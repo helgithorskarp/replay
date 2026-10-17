@@ -1,0 +1,44 @@
+# Swift and Xcode build state
+.build/
+.swiftpm/
+DerivedData/
+build/
+*.dSYM/
+*.xcarchive/
+xcuserdata/
+*.xcuserstate
+.DS_Store
+
+# Local agents, editor state, credentials, and exports
+.agents/
+.claude/
+.codex/
+.vscode/
+.idea/
+.env
+.env.*
+*.p12
+*.mobileprovision
+*.key
+*.pem
+*.log
+*.sqlite*
+*.db
+*.zip
+*.ipa
+
+# Private evaluation material and personal media
+Tools/loop/work/
+Tools/loop/ground-truth.json
+Tools/loop/priority-days.json
+Tests/ReplayCoreTests/Fixtures/device-index-*.json
+ReplayApp/Resources/Intro*.m4v
+ReplayApp/Resources/Assets.xcassets/Intro*.imageset/
+
+# Downloaded model weights (the README keeps the Xcode folder reference valid)
+ReplayApp/Resources/Qwen3-VL-4B-Instruct-4bit/*
+!ReplayApp/Resources/Qwen3-VL-4B-Instruct-4bit/README.md
+ReplayApp/Resources/LFM2.5-VL-450M-8bit/
+*.safetensors
+*.mlmodelc/
+*.mlpackage/

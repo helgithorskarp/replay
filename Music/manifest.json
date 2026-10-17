@@ -1,0 +1,804 @@
+{
+  "schemaVersion": 1,
+  "tracks": [
+    {
+      "id": "lofi-sugar-coffee",
+      "filename": "lofi-sugar-coffee.m4a",
+      "artist": "Loyalty Freak Music",
+      "moodTags": [
+        "lofi",
+        "warm",
+        "morning",
+        "chill"
+      ],
+      "bpm": 75,
+      "energy": 0.283,
+      "valence": 0.6,
+      "loopable": true,
+      "license": "CC0-1.0: https://archive.org/details/lofi-ambient-songs",
+      "attribution": "\"Sugar and Coffee\" by Loyalty Freak Music (CC0 1.0, from \"LOFI AMBIENT SONGS !\") \u2014 excerpt, level-matched"
+    },
+    {
+      "id": "lofi-glad-you-here",
+      "filename": "lofi-glad-you-here.m4a",
+      "artist": "Loyalty Freak Music",
+      "moodTags": [
+        "lofi",
+        "warm",
+        "daylight",
+        "tender"
+      ],
+      "bpm": 94,
+      "energy": 0.407,
+      "valence": 0.66,
+      "loopable": true,
+      "license": "CC0-1.0: https://archive.org/details/lofi-ambient-songs",
+      "attribution": "\"I'm Glad You Are Here With Me\" by Loyalty Freak Music (CC0 1.0, from \"LOFI AMBIENT SONGS !\") \u2014 excerpt, level-matched"
+    },
+    {
+      "id": "lofi-aeroplane",
+      "filename": "lofi-aeroplane.m4a",
+      "artist": "Loyalty Freak Music",
+      "moodTags": [
+        "lofi",
+        "hazy",
+        "travel",
+        "daylight"
+      ],
+      "bpm": 99,
+      "energy": 0.471,
+      "valence": 0.55,
+      "loopable": true,
+      "license": "CC0-1.0: https://archive.org/details/lofi-ambient-songs",
+      "attribution": "\"Aeroplane\" by Loyalty Freak Music (CC0 1.0, from \"LOFI AMBIENT SONGS !\") \u2014 excerpt, level-matched"
+    },
+    {
+      "id": "lofi-dancing-street",
+      "filename": "lofi-dancing-street.m4a",
+      "artist": "Loyalty Freak Music",
+      "moodTags": [
+        "lofi",
+        "warm",
+        "summer",
+        "street"
+      ],
+      "bpm": 75,
+      "energy": 0.468,
+      "valence": 0.63,
+      "loopable": true,
+      "license": "CC0-1.0: https://archive.org/details/lofi-ambient-songs",
+      "attribution": "\"Dancing in the Street\" by Loyalty Freak Music (CC0 1.0, from \"LOFI AMBIENT SONGS !\") \u2014 excerpt, level-matched"
+    },
+    {
+      "id": "lofi-soft-pain",
+      "filename": "lofi-soft-pain.m4a",
+      "artist": "Loyalty Freak Music",
+      "moodTags": [
+        "lofi",
+        "bittersweet",
+        "quiet",
+        "minimal"
+      ],
+      "bpm": 133,
+      "energy": 0.355,
+      "valence": 0.34,
+      "loopable": true,
+      "license": "CC0-1.0: https://archive.org/details/lofi-ambient-songs",
+      "attribution": "\"This Pain Is Soft but Here\" by Loyalty Freak Music (CC0 1.0, from \"LOFI AMBIENT SONGS !\") \u2014 excerpt, level-matched"
+    },
+    {
+      "id": "lofi-kept-so-long",
+      "filename": "lofi-kept-so-long.m4a",
+      "artist": "Loyalty Freak Music",
+      "moodTags": [
+        "lofi",
+        "melancholy",
+        "slow",
+        "minimal"
+      ],
+      "bpm": 70,
+      "energy": 0.352,
+      "valence": 0.28,
+      "loopable": true,
+      "license": "CC0-1.0: https://archive.org/details/lofi-ambient-songs",
+      "attribution": "\"Crying Those Tears I've Kept So Long\" by Loyalty Freak Music (CC0 1.0, from \"LOFI AMBIENT SONGS !\") \u2014 excerpt, level-matched"
+    },
+    {
+      "id": "chill-where-im-high",
+      "filename": "chill-where-im-high.m4a",
+      "artist": "Loyalty Freak Music",
+      "moodTags": [
+        "chill",
+        "dreamy",
+        "hazy",
+        "daylight"
+      ],
+      "bpm": 112,
+      "energy": 0.291,
+      "valence": 0.58,
+      "loopable": true,
+      "license": "CC0-1.0: https://archive.org/details/loyalty-freak-music-chill-for-real",
+      "attribution": "\"Where I'm High\" by Loyalty Freak Music (CC0 1.0, from \"CHILL FOR REAL !\") \u2014 excerpt, level-matched"
+    },
+    {
+      "id": "chill-happy-sadie",
+      "filename": "chill-happy-sadie.m4a",
+      "artist": "Loyalty Freak Music",
+      "moodTags": [
+        "chill",
+        "warm",
+        "sunny",
+        "gentle"
+      ],
+      "bpm": 80,
+      "energy": 0.319,
+      "valence": 0.68,
+      "loopable": true,
+      "license": "CC0-1.0: https://archive.org/details/loyalty-freak-music-chill-for-real",
+      "attribution": "\"Happy Sadie\" by Loyalty Freak Music (CC0 1.0, from \"CHILL FOR REAL !\") \u2014 excerpt, level-matched"
+    },
+    {
+      "id": "chill-dry-pillow",
+      "filename": "chill-dry-pillow.m4a",
+      "artist": "Loyalty Freak Music",
+      "moodTags": [
+        "chill",
+        "soft",
+        "warm",
+        "daylight"
+      ],
+      "bpm": 99,
+      "energy": 0.293,
+      "valence": 0.6,
+      "loopable": true,
+      "license": "CC0-1.0: https://archive.org/details/loyalty-freak-music-chill-for-real",
+      "attribution": "\"Soft as a Dry Pillow\" by Loyalty Freak Music (CC0 1.0, from \"CHILL FOR REAL !\") \u2014 excerpt, level-matched"
+    },
+    {
+      "id": "chill-vroom-heart",
+      "filename": "chill-vroom-heart.m4a",
+      "artist": "Loyalty Freak Music",
+      "moodTags": [
+        "chill",
+        "playful",
+        "neon",
+        "night"
+      ],
+      "bpm": 85,
+      "energy": 0.328,
+      "valence": 0.62,
+      "loopable": true,
+      "license": "CC0-1.0: https://archive.org/details/loyalty-freak-music-chill-for-real",
+      "attribution": "\"Vroom Vroom Heart Heart\" by Loyalty Freak Music (CC0 1.0, from \"CHILL FOR REAL !\") \u2014 excerpt, level-matched"
+    },
+    {
+      "id": "rnb-sunglasses",
+      "filename": "rnb-sunglasses.m4a",
+      "artist": "Loyalty Freak Music",
+      "moodTags": [
+        "rnb",
+        "beat",
+        "summer",
+        "sunny"
+      ],
+      "bpm": 88,
+      "energy": 0.642,
+      "valence": 0.72,
+      "loopable": true,
+      "license": "CC0-1.0: https://archive.org/details/LoyaltyFreakMusic-INSTRUMENTALRBBEATSTOSINGORRAPON",
+      "attribution": "\"Sunglasses\" by Loyalty Freak Music (CC0 1.0, from \"INSTRUMENTAL R&B BEATS TO SING OR RAP ON\") \u2014 excerpt, level-matched"
+    },
+    {
+      "id": "rnb-friend-to-friend",
+      "filename": "rnb-friend-to-friend.m4a",
+      "artist": "Loyalty Freak Music",
+      "moodTags": [
+        "rnb",
+        "beat",
+        "warm",
+        "daylight"
+      ],
+      "bpm": 129,
+      "energy": 0.66,
+      "valence": 0.68,
+      "loopable": true,
+      "license": "CC0-1.0: https://archive.org/details/LoyaltyFreakMusic-INSTRUMENTALRBBEATSTOSINGORRAPON",
+      "attribution": "\"Friend to Friend\" by Loyalty Freak Music (CC0 1.0, from \"INSTRUMENTAL R&B BEATS TO SING OR RAP ON\") \u2014 excerpt, level-matched"
+    },
+    {
+      "id": "rnb-sensual-melancholia",
+      "filename": "rnb-sensual-melancholia.m4a",
+      "artist": "Loyalty Freak Music",
+      "moodTags": [
+        "rnb",
+        "slow",
+        "night",
+        "moody"
+      ],
+      "bpm": 70,
+      "energy": 0.465,
+      "valence": 0.34,
+      "loopable": true,
+      "license": "CC0-1.0: https://archive.org/details/LoyaltyFreakMusic-INSTRUMENTALRBBEATSTOSINGORRAPON",
+      "attribution": "\"Sensual Melancholia\" by Loyalty Freak Music (CC0 1.0, from \"INSTRUMENTAL R&B BEATS TO SING OR RAP ON\") \u2014 excerpt, level-matched"
+    },
+    {
+      "id": "rnb-talk-to-me",
+      "filename": "rnb-talk-to-me.m4a",
+      "artist": "Loyalty Freak Music",
+      "moodTags": [
+        "rnb",
+        "beat",
+        "night",
+        "smooth"
+      ],
+      "bpm": 129,
+      "energy": 0.5,
+      "valence": 0.52,
+      "loopable": true,
+      "license": "CC0-1.0: https://archive.org/details/LoyaltyFreakMusic-INSTRUMENTALRBBEATSTOSINGORRAPON",
+      "attribution": "\"Talk to Me\" by Loyalty Freak Music (CC0 1.0, from \"INSTRUMENTAL R&B BEATS TO SING OR RAP ON\") \u2014 excerpt, level-matched"
+    },
+    {
+      "id": "rnb-dancing-fool",
+      "filename": "rnb-dancing-fool.m4a",
+      "artist": "Loyalty Freak Music",
+      "moodTags": [
+        "rnb",
+        "groove",
+        "club",
+        "night"
+      ],
+      "bpm": 108,
+      "energy": 0.652,
+      "valence": 0.66,
+      "loopable": true,
+      "license": "CC0-1.0: https://archive.org/details/LoyaltyFreakMusic-INSTRUMENTALRBBEATSTOSINGORRAPON",
+      "attribution": "\"Dancing Fool\" by Loyalty Freak Music (CC0 1.0, from \"INSTRUMENTAL R&B BEATS TO SING OR RAP ON\") \u2014 excerpt, level-matched"
+    },
+    {
+      "id": "rnb-slow-pogo",
+      "filename": "rnb-slow-pogo.m4a",
+      "artist": "Loyalty Freak Music",
+      "moodTags": [
+        "rnb",
+        "groove",
+        "warm",
+        "organic"
+      ],
+      "bpm": 129,
+      "energy": 0.654,
+      "valence": 0.6,
+      "loopable": true,
+      "license": "CC0-1.0: https://archive.org/details/LoyaltyFreakMusic-INSTRUMENTALRBBEATSTOSINGORRAPON",
+      "attribution": "\"Slow Pogo\" by Loyalty Freak Music (CC0 1.0, from \"INSTRUMENTAL R&B BEATS TO SING OR RAP ON\") \u2014 excerpt, level-matched"
+    },
+    {
+      "id": "rnb-walking-shoes",
+      "filename": "rnb-walking-shoes.m4a",
+      "artist": "Loyalty Freak Music",
+      "moodTags": [
+        "rnb",
+        "warm",
+        "daylight",
+        "walking"
+      ],
+      "bpm": 86,
+      "energy": 0.513,
+      "valence": 0.64,
+      "loopable": true,
+      "license": "CC0-1.0: https://archive.org/details/LoyaltyFreakMusic-INSTRUMENTALRBBEATSTOSINGORRAPON",
+      "attribution": "\"Walking Shoes\" by Loyalty Freak Music (CC0 1.0, from \"INSTRUMENTAL R&B BEATS TO SING OR RAP ON\") \u2014 excerpt, level-matched"
+    },
+    {
+      "id": "rnb-summer-pride",
+      "filename": "rnb-summer-pride.m4a",
+      "artist": "Loyalty Freak Music",
+      "moodTags": [
+        "rnb",
+        "summer",
+        "sunny",
+        "bright"
+      ],
+      "bpm": 85,
+      "energy": 0.579,
+      "valence": 0.78,
+      "loopable": true,
+      "license": "CC0-1.0: https://archive.org/details/LoyaltyFreakMusic-INSTRUMENTALRBBEATSTOSINGORRAPON",
+      "attribution": "\"Summer Pride\" by Loyalty Freak Music (CC0 1.0, from \"INSTRUMENTAL R&B BEATS TO SING OR RAP ON\") \u2014 excerpt, level-matched"
+    },
+    {
+      "id": "melody-sweet-you",
+      "filename": "melody-sweet-you.m4a",
+      "artist": "Loyalty Freak Music",
+      "moodTags": [
+        "bedroom-pop",
+        "sweet",
+        "warm",
+        "daylight"
+      ],
+      "bpm": 120,
+      "energy": 0.409,
+      "valence": 0.74,
+      "loopable": true,
+      "license": "CC0-1.0: https://archive.org/details/LoyaltyFreakMusicMELODIESWITHABEAT2018030251947223",
+      "attribution": "\"Sweet You\" by Loyalty Freak Music (CC0 1.0, from \"MELODIES WITH A BEAT\") \u2014 excerpt, level-matched"
+    },
+    {
+      "id": "melody-beach",
+      "filename": "melody-beach.m4a",
+      "artist": "Loyalty Freak Music",
+      "moodTags": [
+        "bedroom-pop",
+        "summer",
+        "beach",
+        "sunny"
+      ],
+      "bpm": 120,
+      "energy": 0.467,
+      "valence": 0.76,
+      "loopable": true,
+      "license": "CC0-1.0: https://archive.org/details/LoyaltyFreakMusicMELODIESWITHABEAT2018030251947223",
+      "attribution": "\"Beach\" by Loyalty Freak Music (CC0 1.0, from \"MELODIES WITH A BEAT\") \u2014 excerpt, level-matched"
+    },
+    {
+      "id": "melody-shoepop",
+      "filename": "melody-shoepop.m4a",
+      "artist": "Loyalty Freak Music",
+      "moodTags": [
+        "bedroom-pop",
+        "hazy",
+        "dreamy",
+        "night"
+      ],
+      "bpm": 99,
+      "energy": 0.33,
+      "valence": 0.5,
+      "loopable": true,
+      "license": "CC0-1.0: https://archive.org/details/LoyaltyFreakMusicMELODIESWITHABEAT2018030251947223",
+      "attribution": "\"Shoepop\" by Loyalty Freak Music (CC0 1.0, from \"MELODIES WITH A BEAT\") \u2014 excerpt, level-matched"
+    },
+    {
+      "id": "melody-hangover",
+      "filename": "melody-hangover.m4a",
+      "artist": "Loyalty Freak Music",
+      "moodTags": [
+        "bedroom-pop",
+        "hazy",
+        "slow",
+        "morning"
+      ],
+      "bpm": 120,
+      "energy": 0.371,
+      "valence": 0.44,
+      "loopable": true,
+      "license": "CC0-1.0: https://archive.org/details/LoyaltyFreakMusicMELODIESWITHABEAT2018030251947223",
+      "attribution": "\"Hangover\" by Loyalty Freak Music (CC0 1.0, from \"MELODIES WITH A BEAT\") \u2014 excerpt, level-matched"
+    },
+    {
+      "id": "robot-beat-explosion",
+      "filename": "robot-beat-explosion.m4a",
+      "artist": "Loyalty Freak Music",
+      "moodTags": [
+        "electronic",
+        "dance",
+        "club",
+        "neon"
+      ],
+      "bpm": 70,
+      "energy": 0.779,
+      "valence": 0.7,
+      "loopable": true,
+      "license": "CC0-1.0: https://archive.org/details/ROBOTDANCE",
+      "attribution": "\"High Technologic Beat Explosion\" by Loyalty Freak Music (CC0 1.0, from \"ROBOT DANCE !\") \u2014 excerpt, level-matched"
+    },
+    {
+      "id": "robot-after-party",
+      "filename": "robot-after-party.m4a",
+      "artist": "Loyalty Freak Music",
+      "moodTags": [
+        "electronic",
+        "dance",
+        "night",
+        "late"
+      ],
+      "bpm": 120,
+      "energy": 0.711,
+      "valence": 0.66,
+      "loopable": true,
+      "license": "CC0-1.0: https://archive.org/details/ROBOTDANCE",
+      "attribution": "\"After Party\" by Loyalty Freak Music (CC0 1.0, from \"ROBOT DANCE !\") \u2014 excerpt, level-matched"
+    },
+    {
+      "id": "robot-so-alive",
+      "filename": "robot-so-alive.m4a",
+      "artist": "Loyalty Freak Music",
+      "moodTags": [
+        "electronic",
+        "uplifting",
+        "neon",
+        "night"
+      ],
+      "bpm": 80,
+      "energy": 0.623,
+      "valence": 0.74,
+      "loopable": true,
+      "license": "CC0-1.0: https://archive.org/details/ROBOTDANCE",
+      "attribution": "\"Everyone Is So Alive\" by Loyalty Freak Music (CC0 1.0, from \"ROBOT DANCE !\") \u2014 excerpt, level-matched"
+    },
+    {
+      "id": "bounce-one-cool-minute",
+      "filename": "bounce-one-cool-minute.m4a",
+      "artist": "Loyalty Freak Music",
+      "moodTags": [
+        "minimal",
+        "bounce",
+        "cool",
+        "electronic"
+      ],
+      "bpm": 120,
+      "energy": 0.377,
+      "valence": 0.55,
+      "loopable": true,
+      "license": "CC0-1.0: https://archive.org/details/LoyaltyFreakMusic-minimalAmbientBounce",
+      "attribution": "\"One Cool Minute\" by Loyalty Freak Music (CC0 1.0, from \"Minimal Ambient Bounce\") \u2014 excerpt, level-matched"
+    },
+    {
+      "id": "bounce-no-cadillac",
+      "filename": "bounce-no-cadillac.m4a",
+      "artist": "Loyalty Freak Music",
+      "moodTags": [
+        "minimal",
+        "ambient",
+        "quiet",
+        "icy"
+      ],
+      "bpm": 70,
+      "energy": 0.205,
+      "valence": 0.4,
+      "loopable": true,
+      "license": "CC0-1.0: https://archive.org/details/LoyaltyFreakMusic-minimalAmbientBounce",
+      "attribution": "\"No Cadillac\" by Loyalty Freak Music (CC0 1.0, from \"Minimal Ambient Bounce\") \u2014 excerpt, level-matched"
+    },
+    {
+      "id": "bff-night-owl",
+      "filename": "bff-night-owl.m4a",
+      "artist": "Broke For Free",
+      "moodTags": [
+        "lofi",
+        "hip-hop",
+        "night",
+        "neon"
+      ],
+      "bpm": 129,
+      "energy": 0.657,
+      "valence": 0.6,
+      "loopable": true,
+      "license": "CC-BY-3.0: https://archive.org/details/DirectionlessEP",
+      "attribution": "\"Night Owl\" by Broke For Free (CC BY 3.0, from \"Directionless EP\") \u2014 excerpt, level-matched"
+    },
+    {
+      "id": "bff-my-always-mood",
+      "filename": "bff-my-always-mood.m4a",
+      "artist": "Broke For Free",
+      "moodTags": [
+        "lofi",
+        "warm",
+        "daylight",
+        "mellow"
+      ],
+      "bpm": 140,
+      "energy": 0.533,
+      "valence": 0.62,
+      "loopable": true,
+      "license": "CC-BY-3.0: https://archive.org/details/DirectionlessEP",
+      "attribution": "\"My Always Mood\" by Broke For Free (CC BY 3.0, from \"Directionless EP\") \u2014 excerpt, level-matched"
+    },
+    {
+      "id": "bff-day-bird",
+      "filename": "bff-day-bird.m4a",
+      "artist": "Broke For Free",
+      "moodTags": [
+        "lofi",
+        "warm",
+        "morning",
+        "sunny"
+      ],
+      "bpm": 129,
+      "energy": 0.293,
+      "valence": 0.7,
+      "loopable": true,
+      "license": "CC-BY-3.0: https://archive.org/details/DirectionlessEP",
+      "attribution": "\"Day Bird\" by Broke For Free (CC BY 3.0, from \"Directionless EP\") \u2014 excerpt, level-matched"
+    },
+    {
+      "id": "bff-only-instrumental",
+      "filename": "bff-only-instrumental.m4a",
+      "artist": "Broke For Free",
+      "moodTags": [
+        "electronic",
+        "glitch",
+        "bright",
+        "daylight"
+      ],
+      "bpm": 115,
+      "energy": 0.707,
+      "valence": 0.64,
+      "loopable": true,
+      "license": "CC-BY-3.0: https://archive.org/details/DirectionlessEP",
+      "attribution": "\"Only Instrumental\" by Broke For Free (CC BY 3.0, from \"Directionless EP\") \u2014 excerpt, level-matched"
+    },
+    {
+      "id": "bff-knock-knock",
+      "filename": "bff-knock-knock.m4a",
+      "artist": "Broke For Free",
+      "moodTags": [
+        "electronic",
+        "playful",
+        "upbeat",
+        "daylight"
+      ],
+      "bpm": 115,
+      "energy": 0.725,
+      "valence": 0.72,
+      "loopable": true,
+      "license": "CC-BY-3.0: https://archive.org/details/BrokeForFreeLayers",
+      "attribution": "\"Knock Knock\" by Broke For Free (CC BY 3.0, from \"Layers\") \u2014 excerpt, level-matched"
+    },
+    {
+      "id": "bff-as-colourful",
+      "filename": "bff-as-colourful.m4a",
+      "artist": "Broke For Free",
+      "moodTags": [
+        "electronic",
+        "uplifting",
+        "bright",
+        "summer"
+      ],
+      "bpm": 161,
+      "energy": 0.646,
+      "valence": 0.78,
+      "loopable": true,
+      "license": "CC-BY-3.0: https://archive.org/details/BrokeForFreeLayers",
+      "attribution": "\"As Colourful As Ever\" by Broke For Free (CC BY 3.0, from \"Layers\") \u2014 excerpt, level-matched"
+    },
+    {
+      "id": "bff-caught-in-beat",
+      "filename": "bff-caught-in-beat.m4a",
+      "artist": "Broke For Free",
+      "moodTags": [
+        "funk",
+        "groove",
+        "club",
+        "night"
+      ],
+      "bpm": 161,
+      "energy": 0.772,
+      "valence": 0.72,
+      "loopable": true,
+      "license": "CC-BY-3.0: https://archive.org/details/Slam_Funk-7603",
+      "attribution": "\"Caught In The Beat\" by Broke For Free (CC BY 3.0, from \"Slam Funk\") \u2014 excerpt, level-matched"
+    },
+    {
+      "id": "bff-living-in-reverse",
+      "filename": "bff-living-in-reverse.m4a",
+      "artist": "Broke For Free",
+      "moodTags": [
+        "funk",
+        "groove",
+        "warm",
+        "organic"
+      ],
+      "bpm": 120,
+      "energy": 0.75,
+      "valence": 0.66,
+      "loopable": true,
+      "license": "CC-BY-3.0: https://archive.org/details/Slam_Funk-7603",
+      "attribution": "\"Living In Reverse\" by Broke For Free (CC BY 3.0, from \"Slam Funk\") \u2014 excerpt, level-matched"
+    },
+    {
+      "id": "rose-start-the-day",
+      "filename": "rose-start-the-day.m4a",
+      "artist": "Lee Rosevere",
+      "moodTags": [
+        "chill",
+        "morning",
+        "bright",
+        "daylight"
+      ],
+      "bpm": 111,
+      "energy": 0.574,
+      "valence": 0.68,
+      "loopable": true,
+      "license": "CC-BY-4.0: https://archive.org/details/leerosevere_musicforpodcasts_5",
+      "attribution": "\"Start the Day\" by Lee Rosevere (CC BY 4.0, from \"Music For Podcasts 5\") \u2014 excerpt, level-matched"
+    },
+    {
+      "id": "rose-everywhere",
+      "filename": "rose-everywhere.m4a",
+      "artist": "Lee Rosevere",
+      "moodTags": [
+        "chill",
+        "gentle",
+        "warm",
+        "daylight"
+      ],
+      "bpm": 99,
+      "energy": 0.321,
+      "valence": 0.6,
+      "loopable": true,
+      "license": "CC-BY-4.0: https://archive.org/details/leerosevere_musicforpodcasts_5",
+      "attribution": "\"Everywhere\" by Lee Rosevere (CC BY 4.0, from \"Music For Podcasts 5\") \u2014 excerpt, level-matched"
+    },
+    {
+      "id": "rose-thought-bubbles",
+      "filename": "rose-thought-bubbles.m4a",
+      "artist": "Lee Rosevere",
+      "moodTags": [
+        "chill",
+        "curious",
+        "minimal",
+        "quiet"
+      ],
+      "bpm": 117,
+      "energy": 0.425,
+      "valence": 0.52,
+      "loopable": true,
+      "license": "CC-BY-4.0: https://archive.org/details/leerosevere_musicforpodcasts_6",
+      "attribution": "\"Thought Bubbles\" by Lee Rosevere (CC BY 4.0, from \"Music For Podcasts 6\") \u2014 excerpt, level-matched"
+    },
+    {
+      "id": "rose-going-in-circles",
+      "filename": "rose-going-in-circles.m4a",
+      "artist": "Lee Rosevere",
+      "moodTags": [
+        "chill",
+        "jazzy",
+        "groove",
+        "late"
+      ],
+      "bpm": 99,
+      "energy": 0.586,
+      "valence": 0.55,
+      "loopable": true,
+      "license": "CC-BY-4.0: https://archive.org/details/leerosevere_musicforpodcasts_6",
+      "attribution": "\"Going In Circles\" by Lee Rosevere (CC BY 4.0, from \"Music For Podcasts 6\") \u2014 excerpt, level-matched"
+    },
+    {
+      "id": "reverie",
+      "filename": "sb-reverie.m4a",
+      "artist": "Scott Buckley",
+      "moodTags": [
+        "ambient",
+        "cinematic",
+        "reflective",
+        "dreamy"
+      ],
+      "bpm": 123,
+      "energy": 0.306,
+      "valence": 0.55,
+      "loopable": true,
+      "license": "CC-BY-4.0: https://www.scottbuckley.com.au/library/",
+      "attribution": "\"Reverie\" by Scott Buckley (CC BY 4.0, from \"Creative Commons Music Library\") \u2014 excerpt, level-matched"
+    },
+    {
+      "id": "luminance",
+      "filename": "sb-luminance.m4a",
+      "artist": "Scott Buckley",
+      "moodTags": [
+        "cinematic",
+        "hopeful",
+        "warm",
+        "daylight"
+      ],
+      "bpm": 161,
+      "energy": 0.397,
+      "valence": 0.7,
+      "loopable": true,
+      "license": "CC-BY-4.0: https://www.scottbuckley.com.au/library/",
+      "attribution": "\"Luminance\" by Scott Buckley (CC BY 4.0, from \"Creative Commons Music Library\") \u2014 excerpt, level-matched"
+    },
+    {
+      "id": "aurora",
+      "filename": "sb-aurora.m4a",
+      "artist": "Scott Buckley",
+      "moodTags": [
+        "cinematic",
+        "uplifting",
+        "bright",
+        "summer"
+      ],
+      "bpm": 103,
+      "energy": 0.398,
+      "valence": 0.8,
+      "loopable": true,
+      "license": "CC-BY-4.0: https://www.scottbuckley.com.au/library/",
+      "attribution": "\"Aurora\" by Scott Buckley (CC BY 4.0, from \"Creative Commons Music Library\") \u2014 excerpt, level-matched"
+    },
+    {
+      "id": "electric-dreams",
+      "filename": "sb-electric-dreams.m4a",
+      "artist": "Scott Buckley",
+      "moodTags": [
+        "synth",
+        "night",
+        "neon",
+        "nostalgic"
+      ],
+      "bpm": 75,
+      "energy": 0.598,
+      "valence": 0.56,
+      "loopable": true,
+      "license": "CC-BY-4.0: https://www.scottbuckley.com.au/library/",
+      "attribution": "\"Electric Dreams\" by Scott Buckley (CC BY 4.0, from \"Creative Commons Music Library\") \u2014 excerpt, level-matched"
+    },
+    {
+      "id": "wanderlust",
+      "filename": "sb-wanderlust.m4a",
+      "artist": "Scott Buckley",
+      "moodTags": [
+        "acoustic",
+        "travel",
+        "organic",
+        "daylight"
+      ],
+      "bpm": 129,
+      "energy": 0.469,
+      "valence": 0.74,
+      "loopable": true,
+      "license": "CC-BY-4.0: https://www.scottbuckley.com.au/library/",
+      "attribution": "\"Wanderlust\" by Scott Buckley (CC BY 4.0, from \"Creative Commons Music Library\") \u2014 excerpt, level-matched"
+    },
+    {
+      "id": "petrichor",
+      "filename": "sb-petrichor.m4a",
+      "artist": "Scott Buckley",
+      "moodTags": [
+        "ambient",
+        "calm",
+        "quiet",
+        "rain"
+      ],
+      "bpm": 94,
+      "energy": 0.35,
+      "valence": 0.46,
+      "loopable": true,
+      "license": "CC-BY-4.0: https://www.scottbuckley.com.au/library/",
+      "attribution": "\"Petrichor\" by Scott Buckley (CC BY 4.0, from \"Creative Commons Music Library\") \u2014 excerpt, level-matched"
+    },
+    {
+      "id": "solace",
+      "filename": "sb-solace.m4a",
+      "artist": "Scott Buckley",
+      "moodTags": [
+        "ambient",
+        "tender",
+        "winter",
+        "quiet"
+      ],
+      "bpm": 133,
+      "energy": 0.294,
+      "valence": 0.42,
+      "loopable": true,
+      "license": "CC-BY-4.0: https://www.scottbuckley.com.au/library/",
+      "attribution": "\"Solace\" by Scott Buckley (CC BY 4.0, from \"Creative Commons Music Library\") \u2014 excerpt, level-matched"
+    },
+    {
+      "id": "hiraeth",
+      "filename": "sb-hiraeth.m4a",
+      "artist": "Scott Buckley",
+      "moodTags": [
+        "ambient",
+        "longing",
+        "bittersweet",
+        "piano"
+      ],
+      "bpm": 89,
+      "energy": 0.2,
+      "valence": 0.4,
+      "loopable": true,
+      "license": "CC-BY-4.0: https://www.scottbuckley.com.au/library/",
+      "attribution": "\"Hiraeth\" by Scott Buckley (CC BY 4.0, from \"Creative Commons Music Library\") \u2014 excerpt, level-matched"
+    }
+  ]
+}

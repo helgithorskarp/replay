@@ -1,0 +1,860 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 71;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		A00000000000000000000001 /* ReplayApp/ReplayApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000001 /* ReplayApp/ReplayApp.swift */; };
+		A00000000000000000000002 /* ReplayApp/AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000002 /* ReplayApp/AppModel.swift */; };
+		A00000000000000000000004 /* ReplayApp/Adapters/OfflineTimeZoneResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000004 /* ReplayApp/Adapters/OfflineTimeZoneResolver.swift */; };
+		A00000000000000000000005 /* ReplayApp/Adapters/PhotoLibraryAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000005 /* ReplayApp/Adapters/PhotoLibraryAdapter.swift */; };
+		A00000000000000000000006 /* ReplayApp/Adapters/VisionAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000006 /* ReplayApp/Adapters/VisionAdapter.swift */; };
+		A00000000000000000000007 /* ReplayApp/Debug/DebugInspectorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000007 /* ReplayApp/Debug/DebugInspectorView.swift */; };
+		A00000000000000000000008 /* ReplayApp/Infrastructure/AppPersistence.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000008 /* ReplayApp/Infrastructure/AppPersistence.swift */; };
+		A00000000000000000000009 /* ReplayApp/Infrastructure/BackgroundIndexing.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000009 /* ReplayApp/Infrastructure/BackgroundIndexing.swift */; };
+		A00000000000000000000037 /* ReplayApp/Infrastructure/DisplayImageCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000037 /* ReplayApp/Infrastructure/DisplayImageCache.swift */; };
+		A00000000000000000000031 /* ReplayApp/Infrastructure/DeferredFetchGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000031 /* ReplayApp/Infrastructure/DeferredFetchGate.swift */; };
+		A0000000000000000000000A /* ReplayApp/Infrastructure/MusicLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0000000000000000000000A /* ReplayApp/Infrastructure/MusicLibrary.swift */; };
+		A0000000000000000000000B /* ReplayApp/Infrastructure/StageProfiler.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0000000000000000000000B /* ReplayApp/Infrastructure/StageProfiler.swift */; };
+		A0000000000000000000000C /* ReplayApp/Media/ExportService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0000000000000000000000C /* ReplayApp/Media/ExportService.swift */; };
+		A0000000000000000000000D /* ReplayApp/Media/PlaybackController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0000000000000000000000D /* ReplayApp/Media/PlaybackController.swift */; };
+		A0000000000000000000000E /* ReplayApp/UI/FeedView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0000000000000000000000E /* ReplayApp/UI/FeedView.swift */; };
+		A0000000000000000000000F /* ReplayApp/UI/PostTemplates.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0000000000000000000000F /* ReplayApp/UI/PostTemplates.swift */; };
+		A00000000000000000000010 /* ReplayApp/UI/ReplayRootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000010 /* ReplayApp/UI/ReplayRootView.swift */; };
+		A00000000000000000000032 /* ReplayApp/UI/Globe/GlobeStage.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000032 /* ReplayApp/UI/Globe/GlobeStage.swift */; };
+		A00000000000000000000033 /* ReplayApp/UI/Globe/GlobeRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000033 /* ReplayApp/UI/Globe/GlobeRenderer.swift */; };
+		A00000000000000000000034 /* ReplayApp/UI/Globe/Globe.metal in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000034 /* ReplayApp/UI/Globe/Globe.metal */; };
+		A00000000000000000000035 /* ReplayApp/Resources/GlobeDots.bin in Resources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000035 /* ReplayApp/Resources/GlobeDots.bin */; };
+		A00000000000000000000036 /* ReplayApp/Resources/ReplayGazetteer.bin in Resources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000036 /* ReplayApp/Resources/ReplayGazetteer.bin */; };
+		A00000000000000000000011 /* ReplayApp/UI/SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000011 /* ReplayApp/UI/SettingsView.swift */; };
+		A00000000000000000000012 /* ReplayApp/UI/ShareSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000012 /* ReplayApp/UI/ShareSheet.swift */; };
+		A00000000000000000000013 /* ReplayApp/Resources/Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000013 /* ReplayApp/Resources/Assets.xcassets */; };
+		A00000000000000000000019 /* ReplayApp/Resources/JunkProbe.weights.json in Resources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000019 /* ReplayApp/Resources/JunkProbe.weights.json */; };
+		A0000000000000000000001A /* ReplayApp/Resources/Qwen3-VL-4B-Instruct-4bit in Resources */ = {isa = PBXBuildFile; fileRef = B0000000000000000000001A /* ReplayApp/Resources/Qwen3-VL-4B-Instruct-4bit */; };
+		A00000000000000000000014 /* ReplayApp/Resources/PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000014 /* ReplayApp/Resources/PrivacyInfo.xcprivacy */; };
+		A00000000000000000000015 /* Music/manifest.json in Resources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000015 /* Music/manifest.json */; };
+		A10000000000000000000000 /* Music/lofi-sugar-coffee.m4a in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000000 /* Music/lofi-sugar-coffee.m4a */; };
+		A10000000000000000000001 /* Music/lofi-glad-you-here.m4a in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000001 /* Music/lofi-glad-you-here.m4a */; };
+		A10000000000000000000002 /* Music/lofi-aeroplane.m4a in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000002 /* Music/lofi-aeroplane.m4a */; };
+		A10000000000000000000003 /* Music/lofi-dancing-street.m4a in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000003 /* Music/lofi-dancing-street.m4a */; };
+		A10000000000000000000004 /* Music/lofi-soft-pain.m4a in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000004 /* Music/lofi-soft-pain.m4a */; };
+		A10000000000000000000005 /* Music/lofi-kept-so-long.m4a in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000005 /* Music/lofi-kept-so-long.m4a */; };
+		A10000000000000000000006 /* Music/chill-where-im-high.m4a in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000006 /* Music/chill-where-im-high.m4a */; };
+		A10000000000000000000007 /* Music/chill-happy-sadie.m4a in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000007 /* Music/chill-happy-sadie.m4a */; };
+		A10000000000000000000008 /* Music/chill-dry-pillow.m4a in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000008 /* Music/chill-dry-pillow.m4a */; };
+		A10000000000000000000009 /* Music/chill-vroom-heart.m4a in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000009 /* Music/chill-vroom-heart.m4a */; };
+		A1000000000000000000000A /* Music/rnb-sunglasses.m4a in Resources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000000A /* Music/rnb-sunglasses.m4a */; };
+		A1000000000000000000000B /* Music/rnb-friend-to-friend.m4a in Resources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000000B /* Music/rnb-friend-to-friend.m4a */; };
+		A1000000000000000000000C /* Music/rnb-sensual-melancholia.m4a in Resources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000000C /* Music/rnb-sensual-melancholia.m4a */; };
+		A1000000000000000000000D /* Music/rnb-talk-to-me.m4a in Resources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000000D /* Music/rnb-talk-to-me.m4a */; };
+		A1000000000000000000000E /* Music/rnb-dancing-fool.m4a in Resources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000000E /* Music/rnb-dancing-fool.m4a */; };
+		A1000000000000000000000F /* Music/rnb-slow-pogo.m4a in Resources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000000F /* Music/rnb-slow-pogo.m4a */; };
+		A10000000000000000000010 /* Music/rnb-walking-shoes.m4a in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000010 /* Music/rnb-walking-shoes.m4a */; };
+		A10000000000000000000011 /* Music/rnb-summer-pride.m4a in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000011 /* Music/rnb-summer-pride.m4a */; };
+		A10000000000000000000012 /* Music/melody-sweet-you.m4a in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000012 /* Music/melody-sweet-you.m4a */; };
+		A10000000000000000000013 /* Music/melody-beach.m4a in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000013 /* Music/melody-beach.m4a */; };
+		A10000000000000000000014 /* Music/melody-shoepop.m4a in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000014 /* Music/melody-shoepop.m4a */; };
+		A10000000000000000000015 /* Music/melody-hangover.m4a in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000015 /* Music/melody-hangover.m4a */; };
+		A10000000000000000000016 /* Music/robot-beat-explosion.m4a in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000016 /* Music/robot-beat-explosion.m4a */; };
+		A10000000000000000000017 /* Music/robot-after-party.m4a in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000017 /* Music/robot-after-party.m4a */; };
+		A10000000000000000000018 /* Music/robot-so-alive.m4a in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000018 /* Music/robot-so-alive.m4a */; };
+		A10000000000000000000019 /* Music/bounce-one-cool-minute.m4a in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000019 /* Music/bounce-one-cool-minute.m4a */; };
+		A1000000000000000000001A /* Music/bounce-no-cadillac.m4a in Resources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000001A /* Music/bounce-no-cadillac.m4a */; };
+		A1000000000000000000001B /* Music/bff-night-owl.m4a in Resources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000001B /* Music/bff-night-owl.m4a */; };
+		A1000000000000000000001C /* Music/bff-my-always-mood.m4a in Resources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000001C /* Music/bff-my-always-mood.m4a */; };
+		A1000000000000000000001D /* Music/bff-day-bird.m4a in Resources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000001D /* Music/bff-day-bird.m4a */; };
+		A1000000000000000000001E /* Music/bff-only-instrumental.m4a in Resources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000001E /* Music/bff-only-instrumental.m4a */; };
+		A1000000000000000000001F /* Music/bff-knock-knock.m4a in Resources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000001F /* Music/bff-knock-knock.m4a */; };
+		A10000000000000000000020 /* Music/bff-as-colourful.m4a in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000020 /* Music/bff-as-colourful.m4a */; };
+		A10000000000000000000021 /* Music/bff-caught-in-beat.m4a in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000021 /* Music/bff-caught-in-beat.m4a */; };
+		A10000000000000000000022 /* Music/bff-living-in-reverse.m4a in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000022 /* Music/bff-living-in-reverse.m4a */; };
+		A10000000000000000000023 /* Music/rose-start-the-day.m4a in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000023 /* Music/rose-start-the-day.m4a */; };
+		A10000000000000000000024 /* Music/rose-everywhere.m4a in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000024 /* Music/rose-everywhere.m4a */; };
+		A10000000000000000000025 /* Music/rose-thought-bubbles.m4a in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000025 /* Music/rose-thought-bubbles.m4a */; };
+		A10000000000000000000026 /* Music/rose-going-in-circles.m4a in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000026 /* Music/rose-going-in-circles.m4a */; };
+		A10000000000000000000027 /* Music/sb-reverie.m4a in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000027 /* Music/sb-reverie.m4a */; };
+		A10000000000000000000028 /* Music/sb-luminance.m4a in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000028 /* Music/sb-luminance.m4a */; };
+		A10000000000000000000029 /* Music/sb-aurora.m4a in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000029 /* Music/sb-aurora.m4a */; };
+		A1000000000000000000002A /* Music/sb-electric-dreams.m4a in Resources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000002A /* Music/sb-electric-dreams.m4a */; };
+		A1000000000000000000002B /* Music/sb-wanderlust.m4a in Resources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000002B /* Music/sb-wanderlust.m4a */; };
+		A1000000000000000000002C /* Music/sb-petrichor.m4a in Resources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000002C /* Music/sb-petrichor.m4a */; };
+		A1000000000000000000002D /* Music/sb-solace.m4a in Resources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000002D /* Music/sb-solace.m4a */; };
+		A1000000000000000000002E /* Music/sb-hiraeth.m4a in Resources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000002E /* Music/sb-hiraeth.m4a */; };
+		A0000000000000000000001E /* ReplayCore in Frameworks */ = {isa = PBXBuildFile; productRef = D00000000000000000000001 /* ReplayCore */; };
+		A0000000000000000000001F /* ReplayVLM in Frameworks */ = {isa = PBXBuildFile; productRef = D00000000000000000000003 /* ReplayVLM */; };
+		E00000000000000000000001 /* ReplayAppTests/AppModelObservationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E00000000000000000000002 /* ReplayAppTests/AppModelObservationTests.swift */; };
+		E00000000000000000000011 /* ReplayAppTests/PlaybackPosterGateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E00000000000000000000012 /* ReplayAppTests/PlaybackPosterGateTests.swift */; };
+		E00000000000000000000021 /* ReplayAppTests/ZeroLagRevealTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E00000000000000000000022 /* ReplayAppTests/ZeroLagRevealTests.swift */; };
+		E00000000000000000000031 /* ReplayAppTests/ClipWindowLayoutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E00000000000000000000032 /* ReplayAppTests/ClipWindowLayoutTests.swift */; };
+		E0000000000000000000000E /* ReplayCore in Frameworks */ = {isa = PBXBuildFile; productRef = E0000000000000000000000F /* ReplayCore */; };
+		F00000000000000000000001 /* ReplayUITests/FeedGestureUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000002 /* ReplayUITests/FeedGestureUITests.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		E00000000000000000000009 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = C00000000000000000000009 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = C00000000000000000000006;
+			remoteInfo = Replay;
+		};
+		F00000000000000000000009 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = C00000000000000000000009 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = C00000000000000000000006;
+			remoteInfo = Replay;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		B00000000000000000000001 /* ReplayApp/ReplayApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplayApp/ReplayApp.swift; sourceTree = SOURCE_ROOT; };
+		B00000000000000000000002 /* ReplayApp/AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplayApp/AppModel.swift; sourceTree = SOURCE_ROOT; };
+		B00000000000000000000004 /* ReplayApp/Adapters/OfflineTimeZoneResolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplayApp/Adapters/OfflineTimeZoneResolver.swift; sourceTree = SOURCE_ROOT; };
+		B00000000000000000000005 /* ReplayApp/Adapters/PhotoLibraryAdapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplayApp/Adapters/PhotoLibraryAdapter.swift; sourceTree = SOURCE_ROOT; };
+		B00000000000000000000006 /* ReplayApp/Adapters/VisionAdapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplayApp/Adapters/VisionAdapter.swift; sourceTree = SOURCE_ROOT; };
+		B00000000000000000000007 /* ReplayApp/Debug/DebugInspectorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplayApp/Debug/DebugInspectorView.swift; sourceTree = SOURCE_ROOT; };
+		B00000000000000000000008 /* ReplayApp/Infrastructure/AppPersistence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplayApp/Infrastructure/AppPersistence.swift; sourceTree = SOURCE_ROOT; };
+		B00000000000000000000009 /* ReplayApp/Infrastructure/BackgroundIndexing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplayApp/Infrastructure/BackgroundIndexing.swift; sourceTree = SOURCE_ROOT; };
+		B00000000000000000000037 /* ReplayApp/Infrastructure/DisplayImageCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplayApp/Infrastructure/DisplayImageCache.swift; sourceTree = SOURCE_ROOT; };
+		B00000000000000000000031 /* ReplayApp/Infrastructure/DeferredFetchGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplayApp/Infrastructure/DeferredFetchGate.swift; sourceTree = SOURCE_ROOT; };
+		B0000000000000000000000A /* ReplayApp/Infrastructure/MusicLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplayApp/Infrastructure/MusicLibrary.swift; sourceTree = SOURCE_ROOT; };
+		B0000000000000000000000B /* ReplayApp/Infrastructure/StageProfiler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplayApp/Infrastructure/StageProfiler.swift; sourceTree = SOURCE_ROOT; };
+		B0000000000000000000000C /* ReplayApp/Media/ExportService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplayApp/Media/ExportService.swift; sourceTree = SOURCE_ROOT; };
+		B0000000000000000000000D /* ReplayApp/Media/PlaybackController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplayApp/Media/PlaybackController.swift; sourceTree = SOURCE_ROOT; };
+		B0000000000000000000000E /* ReplayApp/UI/FeedView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplayApp/UI/FeedView.swift; sourceTree = SOURCE_ROOT; };
+		B0000000000000000000000F /* ReplayApp/UI/PostTemplates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplayApp/UI/PostTemplates.swift; sourceTree = SOURCE_ROOT; };
+		B00000000000000000000010 /* ReplayApp/UI/ReplayRootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplayApp/UI/ReplayRootView.swift; sourceTree = SOURCE_ROOT; };
+		B00000000000000000000032 /* ReplayApp/UI/Globe/GlobeStage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplayApp/UI/Globe/GlobeStage.swift; sourceTree = SOURCE_ROOT; };
+		B00000000000000000000033 /* ReplayApp/UI/Globe/GlobeRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplayApp/UI/Globe/GlobeRenderer.swift; sourceTree = SOURCE_ROOT; };
+		B00000000000000000000034 /* ReplayApp/UI/Globe/Globe.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; path = ReplayApp/UI/Globe/Globe.metal; sourceTree = SOURCE_ROOT; };
+		B00000000000000000000035 /* ReplayApp/Resources/GlobeDots.bin */ = {isa = PBXFileReference; lastKnownFileType = file; path = ReplayApp/Resources/GlobeDots.bin; sourceTree = SOURCE_ROOT; };
+		B00000000000000000000036 /* ReplayApp/Resources/ReplayGazetteer.bin */ = {isa = PBXFileReference; lastKnownFileType = file; path = ReplayApp/Resources/ReplayGazetteer.bin; sourceTree = SOURCE_ROOT; };
+		B00000000000000000000011 /* ReplayApp/UI/SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplayApp/UI/SettingsView.swift; sourceTree = SOURCE_ROOT; };
+		B00000000000000000000012 /* ReplayApp/UI/ShareSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplayApp/UI/ShareSheet.swift; sourceTree = SOURCE_ROOT; };
+		B00000000000000000000013 /* ReplayApp/Resources/Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = ReplayApp/Resources/Assets.xcassets; sourceTree = SOURCE_ROOT; };
+		B00000000000000000000019 /* ReplayApp/Resources/JunkProbe.weights.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = ReplayApp/Resources/JunkProbe.weights.json; sourceTree = SOURCE_ROOT; };
+		B0000000000000000000001A /* ReplayApp/Resources/Qwen3-VL-4B-Instruct-4bit */ = {isa = PBXFileReference; lastKnownFileType = folder; path = "ReplayApp/Resources/Qwen3-VL-4B-Instruct-4bit"; sourceTree = SOURCE_ROOT; };
+		B00000000000000000000014 /* ReplayApp/Resources/PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = ReplayApp/Resources/PrivacyInfo.xcprivacy; sourceTree = SOURCE_ROOT; };
+		B00000000000000000000015 /* Music/manifest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = Music/manifest.json; sourceTree = SOURCE_ROOT; };
+		B10000000000000000000000 /* Music/lofi-sugar-coffee.m4a */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Music/lofi-sugar-coffee.m4a"; sourceTree = SOURCE_ROOT; };
+		B10000000000000000000001 /* Music/lofi-glad-you-here.m4a */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Music/lofi-glad-you-here.m4a"; sourceTree = SOURCE_ROOT; };
+		B10000000000000000000002 /* Music/lofi-aeroplane.m4a */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Music/lofi-aeroplane.m4a"; sourceTree = SOURCE_ROOT; };
+		B10000000000000000000003 /* Music/lofi-dancing-street.m4a */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Music/lofi-dancing-street.m4a"; sourceTree = SOURCE_ROOT; };
+		B10000000000000000000004 /* Music/lofi-soft-pain.m4a */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Music/lofi-soft-pain.m4a"; sourceTree = SOURCE_ROOT; };
+		B10000000000000000000005 /* Music/lofi-kept-so-long.m4a */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Music/lofi-kept-so-long.m4a"; sourceTree = SOURCE_ROOT; };
+		B10000000000000000000006 /* Music/chill-where-im-high.m4a */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Music/chill-where-im-high.m4a"; sourceTree = SOURCE_ROOT; };
+		B10000000000000000000007 /* Music/chill-happy-sadie.m4a */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Music/chill-happy-sadie.m4a"; sourceTree = SOURCE_ROOT; };
+		B10000000000000000000008 /* Music/chill-dry-pillow.m4a */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Music/chill-dry-pillow.m4a"; sourceTree = SOURCE_ROOT; };
+		B10000000000000000000009 /* Music/chill-vroom-heart.m4a */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Music/chill-vroom-heart.m4a"; sourceTree = SOURCE_ROOT; };
+		B1000000000000000000000A /* Music/rnb-sunglasses.m4a */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Music/rnb-sunglasses.m4a"; sourceTree = SOURCE_ROOT; };
+		B1000000000000000000000B /* Music/rnb-friend-to-friend.m4a */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Music/rnb-friend-to-friend.m4a"; sourceTree = SOURCE_ROOT; };
+		B1000000000000000000000C /* Music/rnb-sensual-melancholia.m4a */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Music/rnb-sensual-melancholia.m4a"; sourceTree = SOURCE_ROOT; };
+		B1000000000000000000000D /* Music/rnb-talk-to-me.m4a */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Music/rnb-talk-to-me.m4a"; sourceTree = SOURCE_ROOT; };
+		B1000000000000000000000E /* Music/rnb-dancing-fool.m4a */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Music/rnb-dancing-fool.m4a"; sourceTree = SOURCE_ROOT; };
+		B1000000000000000000000F /* Music/rnb-slow-pogo.m4a */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Music/rnb-slow-pogo.m4a"; sourceTree = SOURCE_ROOT; };
+		B10000000000000000000010 /* Music/rnb-walking-shoes.m4a */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Music/rnb-walking-shoes.m4a"; sourceTree = SOURCE_ROOT; };
+		B10000000000000000000011 /* Music/rnb-summer-pride.m4a */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Music/rnb-summer-pride.m4a"; sourceTree = SOURCE_ROOT; };
+		B10000000000000000000012 /* Music/melody-sweet-you.m4a */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Music/melody-sweet-you.m4a"; sourceTree = SOURCE_ROOT; };
+		B10000000000000000000013 /* Music/melody-beach.m4a */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Music/melody-beach.m4a"; sourceTree = SOURCE_ROOT; };
+		B10000000000000000000014 /* Music/melody-shoepop.m4a */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Music/melody-shoepop.m4a"; sourceTree = SOURCE_ROOT; };
+		B10000000000000000000015 /* Music/melody-hangover.m4a */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Music/melody-hangover.m4a"; sourceTree = SOURCE_ROOT; };
+		B10000000000000000000016 /* Music/robot-beat-explosion.m4a */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Music/robot-beat-explosion.m4a"; sourceTree = SOURCE_ROOT; };
+		B10000000000000000000017 /* Music/robot-after-party.m4a */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Music/robot-after-party.m4a"; sourceTree = SOURCE_ROOT; };
+		B10000000000000000000018 /* Music/robot-so-alive.m4a */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Music/robot-so-alive.m4a"; sourceTree = SOURCE_ROOT; };
+		B10000000000000000000019 /* Music/bounce-one-cool-minute.m4a */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Music/bounce-one-cool-minute.m4a"; sourceTree = SOURCE_ROOT; };
+		B1000000000000000000001A /* Music/bounce-no-cadillac.m4a */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Music/bounce-no-cadillac.m4a"; sourceTree = SOURCE_ROOT; };
+		B1000000000000000000001B /* Music/bff-night-owl.m4a */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Music/bff-night-owl.m4a"; sourceTree = SOURCE_ROOT; };
+		B1000000000000000000001C /* Music/bff-my-always-mood.m4a */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Music/bff-my-always-mood.m4a"; sourceTree = SOURCE_ROOT; };
+		B1000000000000000000001D /* Music/bff-day-bird.m4a */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Music/bff-day-bird.m4a"; sourceTree = SOURCE_ROOT; };
+		B1000000000000000000001E /* Music/bff-only-instrumental.m4a */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Music/bff-only-instrumental.m4a"; sourceTree = SOURCE_ROOT; };
+		B1000000000000000000001F /* Music/bff-knock-knock.m4a */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Music/bff-knock-knock.m4a"; sourceTree = SOURCE_ROOT; };
+		B10000000000000000000020 /* Music/bff-as-colourful.m4a */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Music/bff-as-colourful.m4a"; sourceTree = SOURCE_ROOT; };
+		B10000000000000000000021 /* Music/bff-caught-in-beat.m4a */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Music/bff-caught-in-beat.m4a"; sourceTree = SOURCE_ROOT; };
+		B10000000000000000000022 /* Music/bff-living-in-reverse.m4a */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Music/bff-living-in-reverse.m4a"; sourceTree = SOURCE_ROOT; };
+		B10000000000000000000023 /* Music/rose-start-the-day.m4a */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Music/rose-start-the-day.m4a"; sourceTree = SOURCE_ROOT; };
+		B10000000000000000000024 /* Music/rose-everywhere.m4a */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Music/rose-everywhere.m4a"; sourceTree = SOURCE_ROOT; };
+		B10000000000000000000025 /* Music/rose-thought-bubbles.m4a */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Music/rose-thought-bubbles.m4a"; sourceTree = SOURCE_ROOT; };
+		B10000000000000000000026 /* Music/rose-going-in-circles.m4a */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Music/rose-going-in-circles.m4a"; sourceTree = SOURCE_ROOT; };
+		B10000000000000000000027 /* Music/sb-reverie.m4a */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Music/sb-reverie.m4a"; sourceTree = SOURCE_ROOT; };
+		B10000000000000000000028 /* Music/sb-luminance.m4a */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Music/sb-luminance.m4a"; sourceTree = SOURCE_ROOT; };
+		B10000000000000000000029 /* Music/sb-aurora.m4a */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Music/sb-aurora.m4a"; sourceTree = SOURCE_ROOT; };
+		B1000000000000000000002A /* Music/sb-electric-dreams.m4a */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Music/sb-electric-dreams.m4a"; sourceTree = SOURCE_ROOT; };
+		B1000000000000000000002B /* Music/sb-wanderlust.m4a */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Music/sb-wanderlust.m4a"; sourceTree = SOURCE_ROOT; };
+		B1000000000000000000002C /* Music/sb-petrichor.m4a */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Music/sb-petrichor.m4a"; sourceTree = SOURCE_ROOT; };
+		B1000000000000000000002D /* Music/sb-solace.m4a */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Music/sb-solace.m4a"; sourceTree = SOURCE_ROOT; };
+		B1000000000000000000002E /* Music/sb-hiraeth.m4a */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Music/sb-hiraeth.m4a"; sourceTree = SOURCE_ROOT; };
+		B0000000000000000000001E /* ReplayApp/Configuration/Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = ReplayApp/Configuration/Info.plist; sourceTree = SOURCE_ROOT; };
+		B0000000000000000000001F /* ReplayApp/Configuration/Replay.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = ReplayApp/Configuration/Replay.entitlements; sourceTree = SOURCE_ROOT; };
+		B00000000000000000000020 /* Replay.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Replay.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		E00000000000000000000002 /* ReplayAppTests/AppModelObservationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplayAppTests/AppModelObservationTests.swift; sourceTree = SOURCE_ROOT; };
+		E00000000000000000000012 /* ReplayAppTests/PlaybackPosterGateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplayAppTests/PlaybackPosterGateTests.swift; sourceTree = SOURCE_ROOT; };
+		E00000000000000000000022 /* ReplayAppTests/ZeroLagRevealTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplayAppTests/ZeroLagRevealTests.swift; sourceTree = SOURCE_ROOT; };
+		E00000000000000000000032 /* ReplayAppTests/ClipWindowLayoutTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplayAppTests/ClipWindowLayoutTests.swift; sourceTree = SOURCE_ROOT; };
+		E00000000000000000000003 /* ReplayAppTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ReplayAppTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		F00000000000000000000002 /* ReplayUITests/FeedGestureUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplayUITests/FeedGestureUITests.swift; sourceTree = SOURCE_ROOT; };
+		F00000000000000000000003 /* ReplayUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ReplayUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		C00000000000000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A0000000000000000000001E /* ReplayCore in Frameworks */,
+				A0000000000000000000001F /* ReplayVLM in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E00000000000000000000007 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E0000000000000000000000E /* ReplayCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		C00000000000000000000002 = {
+			isa = PBXGroup;
+			children = (
+				C00000000000000000000003 /* ReplayApp */,
+				C00000000000000000000004 /* Music */,
+				E00000000000000000000004 /* ReplayAppTests */,
+				F00000000000000000000004 /* ReplayUITests */,
+				C00000000000000000000005 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		C00000000000000000000003 /* ReplayApp */ = {
+			isa = PBXGroup;
+			children = (
+				B00000000000000000000001 /* ReplayApp/ReplayApp.swift */,
+				B00000000000000000000002 /* ReplayApp/AppModel.swift */,
+				B00000000000000000000004 /* ReplayApp/Adapters/OfflineTimeZoneResolver.swift */,
+				B00000000000000000000005 /* ReplayApp/Adapters/PhotoLibraryAdapter.swift */,
+				B00000000000000000000006 /* ReplayApp/Adapters/VisionAdapter.swift */,
+				B00000000000000000000007 /* ReplayApp/Debug/DebugInspectorView.swift */,
+				B00000000000000000000008 /* ReplayApp/Infrastructure/AppPersistence.swift */,
+				B00000000000000000000009 /* ReplayApp/Infrastructure/BackgroundIndexing.swift */,
+				B00000000000000000000031 /* ReplayApp/Infrastructure/DeferredFetchGate.swift */,
+				B00000000000000000000037 /* ReplayApp/Infrastructure/DisplayImageCache.swift */,
+				B0000000000000000000000A /* ReplayApp/Infrastructure/MusicLibrary.swift */,
+				B0000000000000000000000B /* ReplayApp/Infrastructure/StageProfiler.swift */,
+				B0000000000000000000000C /* ReplayApp/Media/ExportService.swift */,
+				B0000000000000000000000D /* ReplayApp/Media/PlaybackController.swift */,
+				B0000000000000000000000E /* ReplayApp/UI/FeedView.swift */,
+				B0000000000000000000000F /* ReplayApp/UI/PostTemplates.swift */,
+				B00000000000000000000010 /* ReplayApp/UI/ReplayRootView.swift */,
+				B00000000000000000000011 /* ReplayApp/UI/SettingsView.swift */,
+				B00000000000000000000012 /* ReplayApp/UI/ShareSheet.swift */,
+				B00000000000000000000032 /* ReplayApp/UI/Globe/GlobeStage.swift */,
+				B00000000000000000000033 /* ReplayApp/UI/Globe/GlobeRenderer.swift */,
+				B00000000000000000000034 /* ReplayApp/UI/Globe/Globe.metal */,
+				B00000000000000000000035 /* ReplayApp/Resources/GlobeDots.bin */,
+				B00000000000000000000036 /* ReplayApp/Resources/ReplayGazetteer.bin */,
+				B00000000000000000000013 /* ReplayApp/Resources/Assets.xcassets */,
+				B00000000000000000000019 /* ReplayApp/Resources/JunkProbe.weights.json */,
+				B0000000000000000000001A /* ReplayApp/Resources/Qwen3-VL-4B-Instruct-4bit */,
+				B00000000000000000000014 /* ReplayApp/Resources/PrivacyInfo.xcprivacy */,
+				B0000000000000000000001E /* ReplayApp/Configuration/Info.plist */,
+				B0000000000000000000001F /* ReplayApp/Configuration/Replay.entitlements */,
+			);
+			name = ReplayApp;
+			sourceTree = "<group>";
+		};
+		C00000000000000000000004 /* Music */ = {
+			isa = PBXGroup;
+			children = (
+				B00000000000000000000015 /* Music/manifest.json */,
+				B10000000000000000000000 /* Music/lofi-sugar-coffee.m4a */,
+				B10000000000000000000001 /* Music/lofi-glad-you-here.m4a */,
+				B10000000000000000000002 /* Music/lofi-aeroplane.m4a */,
+				B10000000000000000000003 /* Music/lofi-dancing-street.m4a */,
+				B10000000000000000000004 /* Music/lofi-soft-pain.m4a */,
+				B10000000000000000000005 /* Music/lofi-kept-so-long.m4a */,
+				B10000000000000000000006 /* Music/chill-where-im-high.m4a */,
+				B10000000000000000000007 /* Music/chill-happy-sadie.m4a */,
+				B10000000000000000000008 /* Music/chill-dry-pillow.m4a */,
+				B10000000000000000000009 /* Music/chill-vroom-heart.m4a */,
+				B1000000000000000000000A /* Music/rnb-sunglasses.m4a */,
+				B1000000000000000000000B /* Music/rnb-friend-to-friend.m4a */,
+				B1000000000000000000000C /* Music/rnb-sensual-melancholia.m4a */,
+				B1000000000000000000000D /* Music/rnb-talk-to-me.m4a */,
+				B1000000000000000000000E /* Music/rnb-dancing-fool.m4a */,
+				B1000000000000000000000F /* Music/rnb-slow-pogo.m4a */,
+				B10000000000000000000010 /* Music/rnb-walking-shoes.m4a */,
+				B10000000000000000000011 /* Music/rnb-summer-pride.m4a */,
+				B10000000000000000000012 /* Music/melody-sweet-you.m4a */,
+				B10000000000000000000013 /* Music/melody-beach.m4a */,
+				B10000000000000000000014 /* Music/melody-shoepop.m4a */,
+				B10000000000000000000015 /* Music/melody-hangover.m4a */,
+				B10000000000000000000016 /* Music/robot-beat-explosion.m4a */,
+				B10000000000000000000017 /* Music/robot-after-party.m4a */,
+				B10000000000000000000018 /* Music/robot-so-alive.m4a */,
+				B10000000000000000000019 /* Music/bounce-one-cool-minute.m4a */,
+				B1000000000000000000001A /* Music/bounce-no-cadillac.m4a */,
+				B1000000000000000000001B /* Music/bff-night-owl.m4a */,
+				B1000000000000000000001C /* Music/bff-my-always-mood.m4a */,
+				B1000000000000000000001D /* Music/bff-day-bird.m4a */,
+				B1000000000000000000001E /* Music/bff-only-instrumental.m4a */,
+				B1000000000000000000001F /* Music/bff-knock-knock.m4a */,
+				B10000000000000000000020 /* Music/bff-as-colourful.m4a */,
+				B10000000000000000000021 /* Music/bff-caught-in-beat.m4a */,
+				B10000000000000000000022 /* Music/bff-living-in-reverse.m4a */,
+				B10000000000000000000023 /* Music/rose-start-the-day.m4a */,
+				B10000000000000000000024 /* Music/rose-everywhere.m4a */,
+				B10000000000000000000025 /* Music/rose-thought-bubbles.m4a */,
+				B10000000000000000000026 /* Music/rose-going-in-circles.m4a */,
+				B10000000000000000000027 /* Music/sb-reverie.m4a */,
+				B10000000000000000000028 /* Music/sb-luminance.m4a */,
+				B10000000000000000000029 /* Music/sb-aurora.m4a */,
+				B1000000000000000000002A /* Music/sb-electric-dreams.m4a */,
+				B1000000000000000000002B /* Music/sb-wanderlust.m4a */,
+				B1000000000000000000002C /* Music/sb-petrichor.m4a */,
+				B1000000000000000000002D /* Music/sb-solace.m4a */,
+				B1000000000000000000002E /* Music/sb-hiraeth.m4a */,
+			);
+			name = Music;
+			sourceTree = "<group>";
+		};
+		E00000000000000000000004 /* ReplayAppTests */ = {
+			isa = PBXGroup;
+			children = (
+				E00000000000000000000002 /* ReplayAppTests/AppModelObservationTests.swift */,
+				E00000000000000000000012 /* ReplayAppTests/PlaybackPosterGateTests.swift */,
+				E00000000000000000000022 /* ReplayAppTests/ZeroLagRevealTests.swift */,
+				E00000000000000000000032 /* ReplayAppTests/ClipWindowLayoutTests.swift */,
+			);
+			name = ReplayAppTests;
+			sourceTree = "<group>";
+		};
+		F00000000000000000000004 /* ReplayUITests */ = {
+			isa = PBXGroup;
+			children = (
+				F00000000000000000000002 /* ReplayUITests/FeedGestureUITests.swift */,
+			);
+			name = ReplayUITests;
+			sourceTree = "<group>";
+		};
+		C00000000000000000000005 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				B00000000000000000000020 /* Replay.app */,
+				E00000000000000000000003 /* ReplayAppTests.xctest */,
+				F00000000000000000000003 /* ReplayUITests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		C00000000000000000000006 /* Replay */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C0000000000000000000000B /* Build configuration list for PBXNativeTarget "Replay" */;
+			buildPhases = (
+				C00000000000000000000007 /* Sources */,
+				C00000000000000000000001 /* Frameworks */,
+				C00000000000000000000008 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = Replay;
+			packageProductDependencies = (
+				D00000000000000000000001 /* ReplayCore */,
+				D00000000000000000000003 /* ReplayVLM */,
+			);
+			productName = Replay;
+			productReference = B00000000000000000000020 /* Replay.app */;
+			productType = "com.apple.product-type.application";
+		};
+		E00000000000000000000005 /* ReplayAppTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = E0000000000000000000000D /* Build configuration list for PBXNativeTarget "ReplayAppTests" */;
+			buildPhases = (
+				E00000000000000000000006 /* Sources */,
+				E00000000000000000000007 /* Frameworks */,
+				E00000000000000000000008 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				E0000000000000000000000A /* PBXTargetDependency */,
+			);
+			name = ReplayAppTests;
+			packageProductDependencies = (
+				E0000000000000000000000F /* ReplayCore */,
+			);
+			productName = ReplayAppTests;
+			productReference = E00000000000000000000003 /* ReplayAppTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		F00000000000000000000005 /* ReplayUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = F0000000000000000000000D /* Build configuration list for PBXNativeTarget "ReplayUITests" */;
+			buildPhases = (
+				F00000000000000000000006 /* Sources */,
+				F00000000000000000000007 /* Frameworks */,
+				F00000000000000000000008 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				F0000000000000000000000A /* PBXTargetDependency */,
+			);
+			name = ReplayUITests;
+			productName = ReplayUITests;
+			productReference = F00000000000000000000003 /* ReplayUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		C00000000000000000000009 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2660;
+				LastUpgradeCheck = 2660;
+				TargetAttributes = {
+					C00000000000000000000006 = {
+						CreatedOnToolsVersion = 26.6;
+					};
+					E00000000000000000000005 = {
+						CreatedOnToolsVersion = 26.6;
+						TestTargetID = C00000000000000000000006;
+					};
+					F00000000000000000000005 = {
+						CreatedOnToolsVersion = 26.6;
+						TestTargetID = C00000000000000000000006;
+					};
+				};
+			};
+			buildConfigurationList = C0000000000000000000000A /* Build configuration list for PBXProject "Replay" */;
+			compatibilityVersion = "Xcode 16.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = C00000000000000000000002;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				D00000000000000000000002 /* XCLocalSwiftPackageReference "." */,
+			);
+			productRefGroup = C00000000000000000000005 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				C00000000000000000000006 /* Replay */,
+				E00000000000000000000005 /* ReplayAppTests */,
+				F00000000000000000000005 /* ReplayUITests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		C00000000000000000000008 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A00000000000000000000013 /* ReplayApp/Resources/Assets.xcassets in Resources */,
+				A00000000000000000000019 /* ReplayApp/Resources/JunkProbe.weights.json in Resources */,
+				A0000000000000000000001A /* ReplayApp/Resources/Qwen3-VL-4B-Instruct-4bit in Resources */,
+				A00000000000000000000014 /* ReplayApp/Resources/PrivacyInfo.xcprivacy in Resources */,
+				A00000000000000000000035 /* ReplayApp/Resources/GlobeDots.bin in Resources */,
+				A00000000000000000000036 /* ReplayApp/Resources/ReplayGazetteer.bin in Resources */,
+				A00000000000000000000015 /* Music/manifest.json in Resources */,
+				A10000000000000000000000 /* Music/lofi-sugar-coffee.m4a in Resources */,
+				A10000000000000000000001 /* Music/lofi-glad-you-here.m4a in Resources */,
+				A10000000000000000000002 /* Music/lofi-aeroplane.m4a in Resources */,
+				A10000000000000000000003 /* Music/lofi-dancing-street.m4a in Resources */,
+				A10000000000000000000004 /* Music/lofi-soft-pain.m4a in Resources */,
+				A10000000000000000000005 /* Music/lofi-kept-so-long.m4a in Resources */,
+				A10000000000000000000006 /* Music/chill-where-im-high.m4a in Resources */,
+				A10000000000000000000007 /* Music/chill-happy-sadie.m4a in Resources */,
+				A10000000000000000000008 /* Music/chill-dry-pillow.m4a in Resources */,
+				A10000000000000000000009 /* Music/chill-vroom-heart.m4a in Resources */,
+				A1000000000000000000000A /* Music/rnb-sunglasses.m4a in Resources */,
+				A1000000000000000000000B /* Music/rnb-friend-to-friend.m4a in Resources */,
+				A1000000000000000000000C /* Music/rnb-sensual-melancholia.m4a in Resources */,
+				A1000000000000000000000D /* Music/rnb-talk-to-me.m4a in Resources */,
+				A1000000000000000000000E /* Music/rnb-dancing-fool.m4a in Resources */,
+				A1000000000000000000000F /* Music/rnb-slow-pogo.m4a in Resources */,
+				A10000000000000000000010 /* Music/rnb-walking-shoes.m4a in Resources */,
+				A10000000000000000000011 /* Music/rnb-summer-pride.m4a in Resources */,
+				A10000000000000000000012 /* Music/melody-sweet-you.m4a in Resources */,
+				A10000000000000000000013 /* Music/melody-beach.m4a in Resources */,
+				A10000000000000000000014 /* Music/melody-shoepop.m4a in Resources */,
+				A10000000000000000000015 /* Music/melody-hangover.m4a in Resources */,
+				A10000000000000000000016 /* Music/robot-beat-explosion.m4a in Resources */,
+				A10000000000000000000017 /* Music/robot-after-party.m4a in Resources */,
+				A10000000000000000000018 /* Music/robot-so-alive.m4a in Resources */,
+				A10000000000000000000019 /* Music/bounce-one-cool-minute.m4a in Resources */,
+				A1000000000000000000001A /* Music/bounce-no-cadillac.m4a in Resources */,
+				A1000000000000000000001B /* Music/bff-night-owl.m4a in Resources */,
+				A1000000000000000000001C /* Music/bff-my-always-mood.m4a in Resources */,
+				A1000000000000000000001D /* Music/bff-day-bird.m4a in Resources */,
+				A1000000000000000000001E /* Music/bff-only-instrumental.m4a in Resources */,
+				A1000000000000000000001F /* Music/bff-knock-knock.m4a in Resources */,
+				A10000000000000000000020 /* Music/bff-as-colourful.m4a in Resources */,
+				A10000000000000000000021 /* Music/bff-caught-in-beat.m4a in Resources */,
+				A10000000000000000000022 /* Music/bff-living-in-reverse.m4a in Resources */,
+				A10000000000000000000023 /* Music/rose-start-the-day.m4a in Resources */,
+				A10000000000000000000024 /* Music/rose-everywhere.m4a in Resources */,
+				A10000000000000000000025 /* Music/rose-thought-bubbles.m4a in Resources */,
+				A10000000000000000000026 /* Music/rose-going-in-circles.m4a in Resources */,
+				A10000000000000000000027 /* Music/sb-reverie.m4a in Resources */,
+				A10000000000000000000028 /* Music/sb-luminance.m4a in Resources */,
+				A10000000000000000000029 /* Music/sb-aurora.m4a in Resources */,
+				A1000000000000000000002A /* Music/sb-electric-dreams.m4a in Resources */,
+				A1000000000000000000002B /* Music/sb-wanderlust.m4a in Resources */,
+				A1000000000000000000002C /* Music/sb-petrichor.m4a in Resources */,
+				A1000000000000000000002D /* Music/sb-solace.m4a in Resources */,
+				A1000000000000000000002E /* Music/sb-hiraeth.m4a in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E00000000000000000000008 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F00000000000000000000008 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		C00000000000000000000007 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A00000000000000000000001 /* ReplayApp/ReplayApp.swift in Sources */,
+				A00000000000000000000002 /* ReplayApp/AppModel.swift in Sources */,
+				A00000000000000000000004 /* ReplayApp/Adapters/OfflineTimeZoneResolver.swift in Sources */,
+				A00000000000000000000005 /* ReplayApp/Adapters/PhotoLibraryAdapter.swift in Sources */,
+				A00000000000000000000006 /* ReplayApp/Adapters/VisionAdapter.swift in Sources */,
+				A00000000000000000000007 /* ReplayApp/Debug/DebugInspectorView.swift in Sources */,
+				A00000000000000000000008 /* ReplayApp/Infrastructure/AppPersistence.swift in Sources */,
+				A00000000000000000000009 /* ReplayApp/Infrastructure/BackgroundIndexing.swift in Sources */,
+				A00000000000000000000031 /* ReplayApp/Infrastructure/DeferredFetchGate.swift in Sources */,
+				A00000000000000000000037 /* ReplayApp/Infrastructure/DisplayImageCache.swift in Sources */,
+				A0000000000000000000000A /* ReplayApp/Infrastructure/MusicLibrary.swift in Sources */,
+				A0000000000000000000000B /* ReplayApp/Infrastructure/StageProfiler.swift in Sources */,
+				A0000000000000000000000C /* ReplayApp/Media/ExportService.swift in Sources */,
+				A0000000000000000000000D /* ReplayApp/Media/PlaybackController.swift in Sources */,
+				A0000000000000000000000E /* ReplayApp/UI/FeedView.swift in Sources */,
+				A0000000000000000000000F /* ReplayApp/UI/PostTemplates.swift in Sources */,
+				A00000000000000000000010 /* ReplayApp/UI/ReplayRootView.swift in Sources */,
+				A00000000000000000000011 /* ReplayApp/UI/SettingsView.swift in Sources */,
+				A00000000000000000000012 /* ReplayApp/UI/ShareSheet.swift in Sources */,
+				A00000000000000000000032 /* ReplayApp/UI/Globe/GlobeStage.swift in Sources */,
+				A00000000000000000000033 /* ReplayApp/UI/Globe/GlobeRenderer.swift in Sources */,
+				A00000000000000000000034 /* ReplayApp/UI/Globe/Globe.metal in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E00000000000000000000006 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E00000000000000000000001 /* ReplayAppTests/AppModelObservationTests.swift in Sources */,
+				E00000000000000000000011 /* ReplayAppTests/PlaybackPosterGateTests.swift in Sources */,
+				E00000000000000000000021 /* ReplayAppTests/ZeroLagRevealTests.swift in Sources */,
+				E00000000000000000000031 /* ReplayAppTests/ClipWindowLayoutTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F00000000000000000000006 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F00000000000000000000001 /* ReplayUITests/FeedGestureUITests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		E0000000000000000000000A /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = C00000000000000000000006 /* Replay */;
+			targetProxy = E00000000000000000000009 /* PBXContainerItemProxy */;
+		};
+		F0000000000000000000000A /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = C00000000000000000000006 /* Replay */;
+			targetProxy = F00000000000000000000009 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		C0000000000000000000000C /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		C0000000000000000000000D /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				COPY_PHASE_STRIP = YES;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		C0000000000000000000000E /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_ACCENT_COLOR_NAME = AccentColor;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = ReplayApp/Configuration/Replay.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_ASSET_PATHS = "";
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = ReplayApp/Configuration/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = is.replay.app;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		C0000000000000000000000F /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_ACCENT_COLOR_NAME = AccentColor;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = ReplayApp/Configuration/Replay.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_ASSET_PATHS = "";
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = ReplayApp/Configuration/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = is.replay.app;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		E0000000000000000000000B /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = is.replay.app.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Replay.app/Replay";
+			};
+			name = Debug;
+		};
+		E0000000000000000000000C /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = is.replay.app.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Replay.app/Replay";
+			};
+			name = Release;
+		};
+		F0000000000000000000000B /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = is.replay.app.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = Replay;
+			};
+			name = Debug;
+		};
+		F0000000000000000000000C /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = is.replay.app.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = Replay;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		C0000000000000000000000A /* Build configuration list for PBXProject "Replay" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C0000000000000000000000C /* Debug */,
+				C0000000000000000000000D /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		C0000000000000000000000B /* Build configuration list for PBXNativeTarget "Replay" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C0000000000000000000000E /* Debug */,
+				C0000000000000000000000F /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		E0000000000000000000000D /* Build configuration list for PBXNativeTarget "ReplayAppTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E0000000000000000000000B /* Debug */,
+				E0000000000000000000000C /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		F0000000000000000000000D /* Build configuration list for PBXNativeTarget "ReplayUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F0000000000000000000000B /* Debug */,
+				F0000000000000000000000C /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		D00000000000000000000002 /* XCLocalSwiftPackageReference "." */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = .;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		D00000000000000000000001 /* ReplayCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = D00000000000000000000002 /* XCLocalSwiftPackageReference "." */;
+			productName = ReplayCore;
+		};
+		D00000000000000000000003 /* ReplayVLM */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = D00000000000000000000002 /* XCLocalSwiftPackageReference "." */;
+			productName = ReplayVLM;
+		};
+		E0000000000000000000000F /* ReplayCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = D00000000000000000000002 /* XCLocalSwiftPackageReference "." */;
+			productName = ReplayCore;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = C00000000000000000000009 /* Project object */;
+}

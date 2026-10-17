@@ -1,0 +1,70 @@
+import Foundation
+import Testing
+@testable import ReplayCore
+
+/// Public source-level persistence gate. The two regression cases that use a
+/// private device index are intentionally absent from this distribution.
+struct DeviceIndexDecodeTests {
+    @Test
+    func appPersistedStateDecodesEveryStoredPropertyTolerantly() throws {
+        let source = URL(filePath: #filePath)
+            .deletingLastPathComponent() // ReplayCoreTests
+            .deletingLastPathComponent() // Tests
+            .deletingLastPathComponent() // repo root
+            .appending(path: "ReplayApp/Infrastructure/AppPersistence.swift")
+        let text = try String(contentsOf: source, encoding: .utf8)
+
+        for (structName, decodeForm) in [
+            ("PersistedReplayState", "section(."),
+            ("IndexCheckpoint", "forKey: ."),
+            ("UserPreferences", "forKey: ."),
+        ] {
+            let body = try #require(
+                Self.structBody(named: structName, in: text),
+                "\(structName) not found in AppPersistence.swift"
+            )
+            let properties = Self.storedPropertyNames(in: body)
+            #expect(properties.count > 5, "\(structName) parsed as \(properties)")
+            for property in properties {
+                #expect(
+                    body.contains("\(decodeForm)\(property)"),
+                    """
+                    \(structName).\(property) is not decoded tolerantly. \
+                    A missing key must default, never throw: a throw here \
+                    quarantines the index and costs the reader their whole \
+                    roll on the install that adds the field.
+                    """
+                )
+            }
+        }
+
+    }
+
+    private static func structBody(named name: String, in text: String) -> String? {
+        guard let start = text.range(of: "struct \(name): Codable") else { return nil }
+        var depth = 0
+        var started = false
+        var body = ""
+        for character in text[start.lowerBound...] {
+            if character == "{" { depth += 1; started = true }
+            if started { body.append(character) }
+            if character == "}" {
+                depth -= 1
+                if depth == 0 { return body }
+            }
+        }
+        return nil
+    }
+
+    /// `var name` at one level of indentation, ignoring computed properties
+    /// (`var name: T {`) and anything inside a nested initialiser.
+    private static func storedPropertyNames(in body: String) -> [String] {
+        body.split(separator: "\n").compactMap { line in
+            guard line.hasPrefix("    var ") else { return nil }
+            let declaration = line.dropFirst("    var ".count)
+            let name = declaration.prefix { $0.isLetter || $0.isNumber || $0 == "_" }
+            guard !name.isEmpty, !declaration.contains("{") else { return nil }
+            return String(name)
+        }
+    }
+}

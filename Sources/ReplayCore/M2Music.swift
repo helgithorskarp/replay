@@ -1,0 +1,380 @@
+import Foundation
+
+public enum MusicManifestError: Error, Codable, Hashable, Sendable, CustomStringConvertible {
+    case emptyManifest
+    case duplicateTrackID(String)
+    case missingField(trackID: String, field: String)
+    case invalidRange(trackID: String, field: String)
+    case invalidLicense(trackID: String, license: String)
+
+    public var description: String {
+        switch self {
+        case .emptyManifest:
+            return "The music manifest contains no tracks."
+        case let .duplicateTrackID(id):
+            return "The music manifest repeats track id '\(id)'."
+        case let .missingField(id, field):
+            return "Track '\(id)' is missing required field '\(field)'."
+        case let .invalidRange(id, field):
+            return "Track '\(id)' has an invalid \(field) value."
+        case let .invalidLicense(id, license):
+            return "Track '\(id)' has unsupported license '\(license)'."
+        }
+    }
+}
+
+public struct MusicManifest: Codable, Hashable, Sendable {
+    public var tracks: [MusicTrack]
+
+    public init(tracks: [MusicTrack]) throws {
+        self.tracks = tracks
+        try validate()
+    }
+
+    public init(from decoder: any Decoder) throws {
+        if let array = try? decoder.singleValueContainer().decode([MusicTrack].self) {
+            tracks = array
+        } else {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            tracks = try container.decode([MusicTrack].self, forKey: .tracks)
+        }
+        try validate()
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(tracks, forKey: .tracks)
+    }
+
+    public static func decode(_ data: Data) throws -> MusicManifest {
+        try JSONDecoder().decode(MusicManifest.self, from: data)
+    }
+
+    public func validate() throws {
+        guard !tracks.isEmpty else { throw MusicManifestError.emptyManifest }
+        var ids: Set<String> = []
+        for track in tracks {
+            let id = track.id.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !id.isEmpty else {
+                throw MusicManifestError.missingField(trackID: "<unknown>", field: "id")
+            }
+            guard ids.insert(id).inserted else {
+                throw MusicManifestError.duplicateTrackID(id)
+            }
+            guard !track.filename.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw MusicManifestError.missingField(trackID: id, field: "filename")
+            }
+            guard track.bpm >= 20, track.bpm <= 300 else {
+                throw MusicManifestError.invalidRange(trackID: id, field: "bpm")
+            }
+            guard track.energy.isFinite, (0...1).contains(track.energy) else {
+                throw MusicManifestError.invalidRange(trackID: id, field: "energy")
+            }
+            guard track.valence.isFinite, (0...1).contains(track.valence) else {
+                throw MusicManifestError.invalidRange(trackID: id, field: "valence")
+            }
+            let license = track.license.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !license.isEmpty else {
+                throw MusicManifestError.missingField(trackID: id, field: "license")
+            }
+            guard MusicLicensePolicy.isAllowed(license) else {
+                throw MusicManifestError.invalidLicense(trackID: id, license: license)
+            }
+            // A CC-BY track shipped without a credit is a licence violation, so
+            // treat a missing attribution as an invalid licence rather than a
+            // cosmetic omission.
+            guard !MusicLicensePolicy.requiresAttribution(license)
+                || !(track.attribution ?? "")
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                    .isEmpty else {
+                throw MusicManifestError.invalidLicense(trackID: id, license: license)
+            }
+        }
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case tracks
+    }
+}
+
+public enum MusicLicensePolicy {
+    /// Ambiguous marketing terms such as "royalty free" are rejected. A
+    /// purchased replacement must explicitly assert redistribution rights and
+    /// include a human-auditable contract/evidence reference after the colon.
+    public static func isAllowed(_ license: String) -> Bool {
+        let normalized = license
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        let purchasedPrefix = "purchased-for-redistribution:"
+        let purchasedEvidence = normalized.hasPrefix(purchasedPrefix)
+            && !String(normalized.dropFirst(purchasedPrefix.count))
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .isEmpty
+        // CC-BY grants exactly the two rights an export needs — redistribution
+        // and synchronization — provided attribution is given, which the
+        // manifest validator enforces separately. Excluding it previously
+        // limited the bundle to game-loop CC0 filler and ruled out most
+        // well-produced freely licensed music. NC and ND remain unusable: NC
+        // bars commercial distribution, and trimming a track and syncing it to
+        // video is precisely the derivative ND forbids.
+        let attributionRequired = normalized.hasPrefix("cc-by-")
+            || normalized.hasPrefix("cc by ")
+            || normalized.hasPrefix("cc-by ")
+        let excluded = normalized.contains("-nc") || normalized.contains("-nd")
+            || normalized.contains(" nc") || normalized.contains(" nd")
+            || normalized.contains("noncommercial")
+            || normalized.contains("noderiv")
+        return normalized == "cc0"
+            || normalized.hasPrefix("cc0-")
+            || normalized.hasPrefix("cc0 ")
+            || normalized == "generated"
+            || normalized.hasPrefix("generated:")
+            || normalized.hasPrefix("generated by")
+            || (attributionRequired && !excluded)
+            || purchasedEvidence
+    }
+
+    /// True when the licence obliges the bundle to credit the author, so the
+    /// manifest can refuse a track that fails to carry an attribution string.
+    public static func requiresAttribution(_ license: String) -> Bool {
+        let normalized = license
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        return normalized.hasPrefix("cc-by")
+            || normalized.hasPrefix("cc by")
+    }
+}
+
+public struct MusicMatchScore: Codable, Hashable, Sendable {
+    public var trackID: String
+    public var distance: Double
+
+    public init(trackID: String, distance: Double) {
+        self.trackID = trackID
+        self.distance = distance
+    }
+}
+
+public struct MusicMatch: Codable, Hashable, Sendable {
+    public var track: MusicTrack
+    public var distance: Double
+    public var topMatches: [MusicMatchScore]
+
+    public init(track: MusicTrack, distance: Double, topMatches: [MusicMatchScore]) {
+        self.track = track
+        self.distance = distance
+        self.topMatches = topMatches
+    }
+}
+
+public enum MusicMatcher {
+    /// Pure vector matching. Seed jitter is limited to the closest few licensed
+    /// tracks, giving Refresh variety without choosing a musically remote track.
+    ///
+    /// The pool scales with the catalogue. A fixed three was the entire variety
+    /// budget when the bundle held nine tracks; on a catalogue several times
+    /// that size it would have kept Refresh circling the same trio no matter
+    /// how much music was added.
+    public static func match(
+        target: MusicMoodVector,
+        tracks: [MusicTrack],
+        seed: UInt64
+    ) throws -> MusicMatch {
+        let ranked = try rankedTracks(target: target, tracks: tracks)
+        let top = Array(ranked.prefix(min(ranked.count, max(3, ranked.count / 8))))
+        var generator = ReplaySeededGenerator(seed: seed)
+        let selected = top[generator.index(upperBound: top.count)]
+        return MusicMatch(
+            track: selected.track,
+            distance: selected.distance,
+            topMatches: top.map {
+                MusicMatchScore(trackID: $0.track.id, distance: $0.distance)
+            }
+        )
+    }
+
+    static func rankedTracks(
+        target: MusicMoodVector,
+        tracks: [MusicTrack]
+    ) throws -> [(track: MusicTrack, distance: Double)] {
+        let manifest = try MusicManifest(tracks: tracks)
+        var scoredTracks: [(track: MusicTrack, distance: Double)] = []
+        scoredTracks.reserveCapacity(manifest.tracks.count)
+        for track in manifest.tracks {
+            let tags = Set(track.moodTags.map { $0.lowercased() })
+            let warmth = inferredWarmth(tags)
+            let night = inferredNight(tags)
+            let expectedBPM = 65 + ReplayMath.clamp01(target.energy) * 95
+            let bpmDistance = min(1, abs(Double(track.bpm) - expectedBPM) / 100)
+            let energyPart = squared(track.energy - ReplayMath.clamp01(target.energy)) * 0.34
+            let valencePart = squared(track.valence - ReplayMath.clamp01(target.valence)) * 0.25
+            let warmthPart = squared(warmth - ReplayMath.clamp01(target.warmth)) * 0.16
+            let nightPart = squared(night - ReplayMath.clamp01(target.night)) * 0.16
+            let bpmPart = squared(bpmDistance) * 0.06
+            let loopPart = track.loopable ? 0.0 : 0.03
+            let distance = energyPart + valencePart + warmthPart + nightPart + bpmPart + loopPart
+            scoredTracks.append((track: track, distance: distance))
+        }
+        return scoredTracks.sorted {
+            $0.distance == $1.distance
+                ? $0.track.id < $1.track.id
+                : $0.distance < $1.distance
+        }
+    }
+
+    private static func inferredWarmth(_ tags: Set<String>) -> Double {
+        if !tags.isDisjoint(with: ["warm", "sunny", "summer", "organic", "acoustic"]) {
+            return 0.9
+        }
+        if !tags.isDisjoint(with: ["cold", "icy", "winter", "minimal"]) {
+            return 0.2
+        }
+        return 0.52
+    }
+
+    private static func inferredNight(_ tags: Set<String>) -> Double {
+        if !tags.isDisjoint(with: ["night", "club", "neon", "late"]) {
+            return 0.95
+        }
+        if !tags.isDisjoint(with: ["daylight", "morning", "sunny"]) {
+            return 0.08
+        }
+        return 0.42
+    }
+
+    private static func squared(_ value: Double) -> Double {
+        value * value
+    }
+}
+
+public enum MusicSequencePlanner {
+    /// Reassigns music after feed ranking, when final adjacency is known.
+    ///
+    /// The closest tracks form a musical neighborhood. Within it, the recently
+    /// played tracks are blocked, tracks by a recently heard artist are nudged
+    /// down, and underused tracks receive a small balancing advantage. This
+    /// prevents adjacent repeats without sending a quiet memory to a musically
+    /// remote action bed.
+    ///
+    /// Both windows scale with the catalogue, and that is the fix for a feed
+    /// that felt repetitive however much music was added. The neighborhood used
+    /// to be a fixed five tracks and the cooldown a fixed three, so a catalogue
+    /// five times larger still rotated five songs on a three-post gap. The
+    /// moods `M2PostGeneration` derives are narrow by construction — warmth
+    /// takes four discrete values and daytime stills cluster at low energy — so
+    /// nearly every post ranks the catalogue in the same order, and any fixed
+    /// small pool collapses the whole feed onto the same handful of songs.
+    public static func assign(
+        posts: [PostSpec],
+        moodsByCandidateID: [String: MusicMoodVector],
+        tracks: [MusicTrack],
+        priorTrackIDs: [String] = [],
+        cooldown: Int? = nil
+    ) throws -> [PostSpec] {
+        let manifest = try MusicManifest(tracks: tracks)
+        let catalogue = manifest.tracks.count
+        let trackIDs = Set(manifest.tracks.map(\.id))
+        let artistsByTrackID = manifest.tracks.reduce(into: [String: String]()) {
+            guard let artist = $1.artist?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .lowercased(), !artist.isEmpty else { return }
+            $0[$1.id] = artist
+        }
+        let effectiveCooldown = min(
+            max(0, cooldown ?? max(3, catalogue / 3)),
+            max(0, catalogue - 1)
+        )
+        // Two spare slots beyond the cooldown is the floor that keeps a choice
+        // available at all; the proportional term is what actually spends a
+        // larger catalogue instead of banking it.
+        let minimumPoolSize = min(
+            catalogue,
+            max(
+                effectiveCooldown + 2,
+                Int((Double(catalogue) * 0.4).rounded(.up))
+            )
+        )
+        let artistWindow = max(2, effectiveCooldown / 2)
+        var history = priorTrackIDs.filter(trackIDs.contains)
+        var usageCounts = history.reduce(into: [String: Int]()) {
+            $0[$1, default: 0] += 1
+        }
+
+        return try posts.map { post in
+            guard let target = moodsByCandidateID[post.provenance.candidateID] else {
+                history.append(post.trackID)
+                usageCounts[post.trackID, default: 0] += 1
+                return post
+            }
+
+            let ranked = try MusicMatcher.rankedTracks(
+                target: target,
+                tracks: manifest.tracks
+            )
+            let bestDistance = ranked[0].distance
+            let neighborhood = ranked.enumerated().filter { index, item in
+                index < minimumPoolSize || item.distance <= bestDistance + 0.08
+            }.map(\.element)
+            let blocked = Set(history.suffix(effectiveCooldown))
+            var eligible = neighborhood.filter { !blocked.contains($0.track.id) }
+            if eligible.isEmpty {
+                eligible = ranked.filter { !blocked.contains($0.track.id) }
+            }
+            if eligible.isEmpty {
+                eligible = ranked
+            }
+            // A nudge, not a ban: one artist can legitimately supply most of
+            // the catalogue, so a hard artist block would starve the pool.
+            let recentArtists = Set(
+                history.suffix(artistWindow).compactMap { artistsByTrackID[$0] }
+            )
+
+            let selected = eligible.min { lhs, rhs in
+                let lhsScore = adjustedScore(
+                    lhs,
+                    post: post,
+                    usageCount: usageCounts[lhs.track.id, default: 0],
+                    repeatsArtist: artistsByTrackID[lhs.track.id]
+                        .map(recentArtists.contains) ?? false
+                )
+                let rhsScore = adjustedScore(
+                    rhs,
+                    post: post,
+                    usageCount: usageCounts[rhs.track.id, default: 0],
+                    repeatsArtist: artistsByTrackID[rhs.track.id]
+                        .map(recentArtists.contains) ?? false
+                )
+                return lhsScore == rhsScore
+                    ? lhs.track.id < rhs.track.id
+                    : lhsScore < rhsScore
+            } ?? ranked[0]
+
+            var assigned = post
+            assigned.trackID = selected.track.id
+            history.append(selected.track.id)
+            usageCounts[selected.track.id, default: 0] += 1
+            return assigned
+        }
+    }
+
+    private static func adjustedScore(
+        _ item: (track: MusicTrack, distance: Double),
+        post: PostSpec,
+        usageCount: Int,
+        repeatsArtist: Bool
+    ) -> Double {
+        let jitterSeed = ReplayMath.stableSeed(
+            post.id,
+            String(post.seed),
+            item.track.id
+        )
+        let jitter = Double(jitterSeed % 10_000) / 10_000 * 0.008
+        // These stay small on purpose. Neighborhood distances are a few
+        // hundredths apart, so the penalties break ties inside the musically
+        // correct set rather than overriding the match.
+        return item.distance
+            + Double(usageCount) * 0.035
+            + (repeatsArtist ? 0.02 : 0)
+            + jitter
+    }
+}
