@@ -122,8 +122,7 @@ public enum OpenerGuard {
 
     /// A donor pulled forward must sell the feed at a glance: a still shows
     /// instantly, a lone clip needs its play to begin — and the one the namer
-    /// pass first promoted was a video of a television. Read by both
-    /// storefront passes, because both pull a later post into the window.
+    /// pass first promoted was a video of a television.
     static func sellsAtAGlance(
         _ post: PostSpec, assetsByID: [String: AssetRecord]
     ) -> Bool {
@@ -170,139 +169,6 @@ public enum OpenerGuard {
             result.insert(donorPost, at: index)
             // Just past the storefront, order among deferred kept.
             result.insert(nameless, at: min(window + moved, result.count))
-            moved += 1
-            index += 1
-        }
-        guard moved > 0,
-              passesDiversity(
-                  result, against: posts,
-                  assetsByID: assetsByID, timeZone: timeZone,
-                  configuration: configuration
-              ),
-              keepsClusterSpacing(result, against: posts)
-        else { return posts }
-        return result
-    }
-
-    /// A SEAT IN THE STOREFRONT IS NOT WON BY ONE UNCORROBORATED SENTENCE.
-    ///
-    /// `promoteNamers` asks whether a caption names anything. It does not ask
-    /// whether the name is TRUE, and the first dozen posts are where that
-    /// question costs the most: the opening is what the paywall decision is
-    /// made on. The defect that forced this: a lone frame of two boys holding
-    /// yellow-handled bolt cutters, headlined *"here for the metal barbell"*,
-    /// sitting at slot 3.
-    ///
-    /// Nothing about that frame was unknowable. Nine seconds earlier the roll
-    /// holds another frame of the same sitting, and its sentence says nothing
-    /// about a barbell. `PostVerdict`'s sitting-twin arm knows this test and
-    /// applies it — but only when BOTH takes ship as solo POSTS, and on the
-    /// run that shipped the barbell the other take had been absorbed into a
-    /// month bin, so the pair dissolved and the hallucination walked into the
-    /// opening. The witness never went anywhere; only the post did.
-    ///
-    /// So the storefront asks the roll directly. For a lone-frame post in the
-    /// first dozen whose caption names a subject: if the ROLL holds another
-    /// frame of the same sitting that carries its own sentence, that sentence
-    /// is the only independent look at the moment that exists, and it must say
-    /// the noun. If it does not, the seat goes to the next post and this one
-    /// ships a few swipes later, whole.
-    ///
-    /// SILENCE IS NOT EVIDENCE. No second frame of that sitting, or no
-    /// sentence on it, stands the guard down entirely — the describer reaches
-    /// under 7% of this roll, and a rule that read absence as guilt would
-    /// evict "the floral tank, right there" (she is wearing a floral tank) for
-    /// the crime of having been photographed once. A frame's own sentence
-    /// never testifies for itself, which is the whole point: the barbell came
-    /// from that sentence.
-    ///
-    /// Same covenant as every other pass here: moved back, never dropped, and
-    /// the month/lens/hero contract and cluster spacing both still hold or the
-    /// reorder is refused.
-    public static func deferUnvouchedNamers(
-        _ posts: [PostSpec],
-        assetsByID: [String: AssetRecord],
-        signals: [String: VisionSignals],
-        timeZone: TimeZone,
-        configuration: TuningConfiguration
-    ) -> [PostSpec] {
-        guard !RuleSwitches.isDisabled("rank.storefrontVouchedNames"),
-              posts.count > storefrontPostCount
-        else { return posts }
-        // The same sitting the publication verdict's twin arm reads: one
-        // shutter session, not one day.
-        let sittingSeconds: TimeInterval = 180
-        // The described frames of the roll, once, in time order — a sentence
-        // is rare (921 of 13,637 on the reference roll) and this pass asks
-        // about at most a dozen posts, so one sorted pass beats walking every
-        // asset in the library for each of them.
-        let described = assetsByID.values
-            .filter { (signals[$0.stableID]?.sceneDescription?.isEmpty == false) }
-            .sorted {
-                $0.creationDate == $1.creationDate
-                    ? $0.stableID < $1.stableID
-                    : $0.creationDate < $1.creationDate
-            }
-        guard !described.isEmpty else { return posts }
-        let dates = described.map(\.creationDate)
-
-        /// `false` — the seat stands — unless a witness both EXISTS and
-        /// declines to say the noun. Every other answer, including no witness
-        /// at all, leaves the post exactly where the ranker put it.
-        func refusedByItsSitting(_ post: PostSpec) -> Bool {
-            var seen: Set<String> = []
-            let ids = post.orderedAssetIDs.filter { seen.insert($0).inserted }
-            guard ids.count == 1, let only = ids.first,
-                  post.captionNamesNothing != true,
-                  let asset = assetsByID[only],
-                  let subject = DescriptionEditor.headlineSubject(post.headline)
-            else { return false }
-            let lower = asset.creationDate.addingTimeInterval(-sittingSeconds)
-            let upper = asset.creationDate.addingTimeInterval(sittingSeconds)
-            var start = dates.firstIndex(where: { $0 >= lower }) ?? dates.count
-            var sawWitness = false
-            while start < described.count, dates[start] <= upper {
-                defer { start += 1 }
-                let witness = described[start]
-                guard witness.stableID != only,
-                      let sentence = signals[witness.stableID]?.sceneDescription
-                else { continue }
-                sawWitness = true
-                if DescriptionEditor.sentenceVouches(sentence, subject: subject) {
-                    return false
-                }
-            }
-            return sawWitness
-        }
-
-        let window = storefrontPostCount
-        let cap = max(1, configuration.openerGuardMaximumPagesPerPost)
-        var result = posts
-        var moved = 0
-        var index = 0
-        while index < window, moved < storefrontDeferralBudget {
-            guard refusedByItsSitting(result[index]) else {
-                index += 1
-                continue
-            }
-            // The replacement must be able to hold an opening seat on every
-            // count the namer pass already requires — it names something, it
-            // is shallow enough not to swallow the window, it shows at a
-            // glance — and it must not be refused here either. Without the
-            // first of those, evicting the barbell handed slot 3 to "one from
-            // june 14", the exact calendar fallback `promoteNamers` had just
-            // deferred out of the storefront: two rules undoing each other.
-            let reach = min(result.count, window + 30)
-            guard let donor = (window..<reach).first(where: {
-                result[$0].captionNamesNothing != true
-                    && pageDepth(result[$0]) <= cap
-                    && sellsAtAGlance(result[$0], assetsByID: assetsByID)
-                    && !refusedByItsSitting(result[$0])
-            }) else { break }
-            let donorPost = result.remove(at: donor)
-            let unvouched = result.remove(at: index)
-            result.insert(donorPost, at: index)
-            result.insert(unvouched, at: min(window + moved, result.count))
             moved += 1
             index += 1
         }

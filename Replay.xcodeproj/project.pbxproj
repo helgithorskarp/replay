@@ -33,7 +33,6 @@
 		A00000000000000000000012 /* ReplayApp/UI/ShareSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000012 /* ReplayApp/UI/ShareSheet.swift */; };
 		A00000000000000000000013 /* ReplayApp/Resources/Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000013 /* ReplayApp/Resources/Assets.xcassets */; };
 		A00000000000000000000019 /* ReplayApp/Resources/JunkProbe.weights.json in Resources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000019 /* ReplayApp/Resources/JunkProbe.weights.json */; };
-		A0000000000000000000001A /* ReplayApp/Resources/Qwen3-VL-4B-Instruct-4bit in Resources */ = {isa = PBXBuildFile; fileRef = B0000000000000000000001A /* ReplayApp/Resources/Qwen3-VL-4B-Instruct-4bit */; };
 		A00000000000000000000014 /* ReplayApp/Resources/PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000014 /* ReplayApp/Resources/PrivacyInfo.xcprivacy */; };
 		A00000000000000000000015 /* Music/manifest.json in Resources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000015 /* Music/manifest.json */; };
 		A10000000000000000000000 /* Music/lofi-sugar-coffee.m4a in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000000 /* Music/lofi-sugar-coffee.m4a */; };
@@ -84,7 +83,6 @@
 		A1000000000000000000002D /* Music/sb-solace.m4a in Resources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000002D /* Music/sb-solace.m4a */; };
 		A1000000000000000000002E /* Music/sb-hiraeth.m4a in Resources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000002E /* Music/sb-hiraeth.m4a */; };
 		A0000000000000000000001E /* ReplayCore in Frameworks */ = {isa = PBXBuildFile; productRef = D00000000000000000000001 /* ReplayCore */; };
-		A0000000000000000000001F /* ReplayVLM in Frameworks */ = {isa = PBXBuildFile; productRef = D00000000000000000000003 /* ReplayVLM */; };
 		E00000000000000000000001 /* ReplayAppTests/AppModelObservationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E00000000000000000000002 /* ReplayAppTests/AppModelObservationTests.swift */; };
 		E00000000000000000000011 /* ReplayAppTests/PlaybackPosterGateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E00000000000000000000012 /* ReplayAppTests/PlaybackPosterGateTests.swift */; };
 		E00000000000000000000021 /* ReplayAppTests/ZeroLagRevealTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E00000000000000000000022 /* ReplayAppTests/ZeroLagRevealTests.swift */; };
@@ -137,7 +135,6 @@
 		B00000000000000000000012 /* ReplayApp/UI/ShareSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplayApp/UI/ShareSheet.swift; sourceTree = SOURCE_ROOT; };
 		B00000000000000000000013 /* ReplayApp/Resources/Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = ReplayApp/Resources/Assets.xcassets; sourceTree = SOURCE_ROOT; };
 		B00000000000000000000019 /* ReplayApp/Resources/JunkProbe.weights.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = ReplayApp/Resources/JunkProbe.weights.json; sourceTree = SOURCE_ROOT; };
-		B0000000000000000000001A /* ReplayApp/Resources/Qwen3-VL-4B-Instruct-4bit */ = {isa = PBXFileReference; lastKnownFileType = folder; path = "ReplayApp/Resources/Qwen3-VL-4B-Instruct-4bit"; sourceTree = SOURCE_ROOT; };
 		B00000000000000000000014 /* ReplayApp/Resources/PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = ReplayApp/Resources/PrivacyInfo.xcprivacy; sourceTree = SOURCE_ROOT; };
 		B00000000000000000000015 /* Music/manifest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = Music/manifest.json; sourceTree = SOURCE_ROOT; };
 		B10000000000000000000000 /* Music/lofi-sugar-coffee.m4a */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Music/lofi-sugar-coffee.m4a"; sourceTree = SOURCE_ROOT; };
@@ -188,7 +185,6 @@
 		B1000000000000000000002D /* Music/sb-solace.m4a */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Music/sb-solace.m4a"; sourceTree = SOURCE_ROOT; };
 		B1000000000000000000002E /* Music/sb-hiraeth.m4a */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Music/sb-hiraeth.m4a"; sourceTree = SOURCE_ROOT; };
 		B0000000000000000000001E /* ReplayApp/Configuration/Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = ReplayApp/Configuration/Info.plist; sourceTree = SOURCE_ROOT; };
-		B0000000000000000000001F /* ReplayApp/Configuration/Replay.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = ReplayApp/Configuration/Replay.entitlements; sourceTree = SOURCE_ROOT; };
 		B00000000000000000000020 /* Replay.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Replay.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		E00000000000000000000002 /* ReplayAppTests/AppModelObservationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplayAppTests/AppModelObservationTests.swift; sourceTree = SOURCE_ROOT; };
 		E00000000000000000000012 /* ReplayAppTests/PlaybackPosterGateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplayAppTests/PlaybackPosterGateTests.swift; sourceTree = SOURCE_ROOT; };
@@ -205,7 +201,6 @@
 			buildActionMask = 2147483647;
 			files = (
 				A0000000000000000000001E /* ReplayCore in Frameworks */,
-				A0000000000000000000001F /* ReplayVLM in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -260,10 +255,8 @@
 				B00000000000000000000036 /* ReplayApp/Resources/ReplayGazetteer.bin */,
 				B00000000000000000000013 /* ReplayApp/Resources/Assets.xcassets */,
 				B00000000000000000000019 /* ReplayApp/Resources/JunkProbe.weights.json */,
-				B0000000000000000000001A /* ReplayApp/Resources/Qwen3-VL-4B-Instruct-4bit */,
 				B00000000000000000000014 /* ReplayApp/Resources/PrivacyInfo.xcprivacy */,
 				B0000000000000000000001E /* ReplayApp/Configuration/Info.plist */,
-				B0000000000000000000001F /* ReplayApp/Configuration/Replay.entitlements */,
 			);
 			name = ReplayApp;
 			sourceTree = "<group>";
@@ -370,7 +363,6 @@
 			name = Replay;
 			packageProductDependencies = (
 				D00000000000000000000001 /* ReplayCore */,
-				D00000000000000000000003 /* ReplayVLM */,
 			);
 			productName = Replay;
 			productReference = B00000000000000000000020 /* Replay.app */;
@@ -469,7 +461,6 @@
 			files = (
 				A00000000000000000000013 /* ReplayApp/Resources/Assets.xcassets in Resources */,
 				A00000000000000000000019 /* ReplayApp/Resources/JunkProbe.weights.json in Resources */,
-				A0000000000000000000001A /* ReplayApp/Resources/Qwen3-VL-4B-Instruct-4bit in Resources */,
 				A00000000000000000000014 /* ReplayApp/Resources/PrivacyInfo.xcprivacy in Resources */,
 				A00000000000000000000035 /* ReplayApp/Resources/GlobeDots.bin in Resources */,
 				A00000000000000000000036 /* ReplayApp/Resources/ReplayGazetteer.bin in Resources */,
@@ -655,7 +646,6 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				CODE_SIGN_ENTITLEMENTS = ReplayApp/Configuration/Replay.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_ASSET_PATHS = "";
@@ -680,7 +670,6 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				CODE_SIGN_ENTITLEMENTS = ReplayApp/Configuration/Replay.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_ASSET_PATHS = "";
@@ -843,11 +832,6 @@
 			isa = XCSwiftPackageProductDependency;
 			package = D00000000000000000000002 /* XCLocalSwiftPackageReference "." */;
 			productName = ReplayCore;
-		};
-		D00000000000000000000003 /* ReplayVLM */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = D00000000000000000000002 /* XCLocalSwiftPackageReference "." */;
-			productName = ReplayVLM;
 		};
 		E0000000000000000000000F /* ReplayCore */ = {
 			isa = XCSwiftPackageProductDependency;

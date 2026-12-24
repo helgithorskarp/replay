@@ -36,8 +36,8 @@ struct ReplayApplication: App {
         _model = State(initialValue: model)
         BackgroundIndexing.shared.register(appModel: model)
         // The anchor every other milestone is measured from. First line that
-        // can run in our own code — dyld and the 536 MB bundle's page-in are
-        // already behind us, which is a known and stated limit of the number.
+        // can run in our own code — dyld and the bundle's page-in are already
+        // behind us, which is a known and stated limit of the number.
         Task { await FirstOpenTrace.shared.mark("launch") }
     }
 
@@ -47,17 +47,6 @@ struct ReplayApplication: App {
                 .environment(model)
                 .task {
                     await model.start()
-                }
-                // The vision model is by far the largest thing the app can be
-                // holding. When the system says it is short, giving that back
-                // first is the cheapest way to stay alive — captions simply
-                // fall back to templates until it is loaded again.
-                .onReceive(
-                    NotificationCenter.default.publisher(
-                        for: UIApplication.didReceiveMemoryWarningNotification
-                    )
-                ) { _ in
-                    model.releaseVisionModelUnderPressure()
                 }
                 // A foreground index used to die at auto-lock. The screen
                 // going dark is not the user leaving — they put the phone
@@ -111,15 +100,6 @@ struct ReplayApplication: App {
                 // real exit.
                 let name = phase == .inactive ? "app.inactive" : "app.background"
                 Task { await FirstOpenTrace.shared.mark(name) }
-                // R7-2: the describer is 536 MB resident, and a suspended app
-                // holding ~750-990 MB is the first thing jetsam reclaims —
-                // taking the checkpoint race with it. Evicted, the app
-                // suspends at ~250 MB and survives. Only on a real exit:
-                // transient .inactive (control center, notification shade)
-                // would thrash a half-gigabyte reload.
-                if phase == .background {
-                    model.releaseVisionModelUnderPressure()
-                }
                 model.setSceneActive(false)
                 model.playback.pause()
                 // Auto-lock is the system's business again the moment the app

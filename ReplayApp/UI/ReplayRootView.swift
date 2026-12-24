@@ -336,14 +336,10 @@ private struct PhotoPermissionView: View {
                     .padding(.top, 14)
                     .accessibilityHint("Opens the system photo access sheet")
 
-                    // Plain statement of fact, not a trust badge.
-                    //
-                    // Says "no network" no longer, because the app may pull a
-                    // vision model down so captions can be written from the
-                    // photographs themselves. The promise that actually matters
-                    // is directional and is unchanged: nothing goes out. Naming
-                    // the photos explicitly is both truer and stronger than the
-                    // blanket claim it replaces.
+                    // Plain statement of fact, not a trust badge. It promises
+                    // a direction — nothing goes out — and not "no network",
+                    // because a photo that is only in the reader's own iCloud
+                    // does come in when they look at it.
                     Text("Your photos never leave this device. No account, no uploads, no analytics.")
                         .font(.system(size: 12))
                         .foregroundStyle(.white.opacity(0.45))
@@ -1033,9 +1029,8 @@ private enum Horizon {
     }
 }
 
-/// Holds the user until the first feed is worth entering. The gate in
-/// `AppModel` flips the phase to `.ready` once the opening posts are stable;
-/// remaining analysis continues behind the feed and only appends.
+/// Holds the user until the first feed is worth entering. A first pass opens
+/// it when the whole roll has been read (`AppModel.completePass`).
 private struct IndexingView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1191,19 +1186,9 @@ private struct IndexingView: View {
 
     /// The screen's own vocabulary, derived from state it can verify.
     ///
-    /// `model.indexingStatus` is deliberately not printed raw: it says
-    /// "Writing your captions" during a stage where nothing is written by a
-    /// model any more, and a screen whose whole claim is honesty cannot go
-    /// on repeating a line it knows to be stale.
+    /// `model.indexingStatus` is not printed here: it carries a percentage,
+    /// and the horizon's lit line already draws that.
     private var phaseWord: String {
-        // The terminal stage outranks every count: the pass is over and the
-        // describer is looking at the opening posts, one by one, before the
-        // feed is assembled on what it saw. This is the stretch that used to
-        // read "Putting them in order" forever while giving no clue anything
-        // was alive. It said "Writing your captions" until 0821, and then the
-        // captions stopped being written — the stage is still real, it just
-        // buys evidence now instead of words.
-        if model.openingIsFinishing { return "Finishing your feed" }
         // A BAR THAT STARTS AGAIN IS NOT A LIBRARY BEING SEEN FOR THE FIRST
         // TIME. When a migration arm hands already-scored assets back to the
         // plan — new text geometry, a sidecar the index predates — a phone
@@ -1453,10 +1438,7 @@ private struct IndexingView: View {
             HorizonLine(
                 width: size.width,
                 progress: model.indexingProgress,
-                drawn: horizonDrawn,
-                // Reduce Motion holds the line at full, steady light — the
-                // stage is still announced by the phase word and the prose.
-                breathing: model.openingIsFinishing && !reduceMotion
+                drawn: horizonDrawn
             )
             .equatable()
             MarkerLayer(
@@ -1518,16 +1500,10 @@ private struct IndexingView: View {
             }
             .font(.system(size: 10.5, weight: .semibold))
             .tracking(1.4)
-            // The finishing stage steps forward: FINISHING YOUR FEED at
-            // near-full white while every other phase word stays recessed —
-            // "kinda really subtle" was the verdict on it whispering.
-            .foregroundStyle(
-                .white.opacity(model.openingIsFinishing ? 0.95 : 0.55)
-            )
+            .foregroundStyle(.white.opacity(0.55))
             .shadow(color: .black.opacity(0.5), radius: 3)
             .animation(.smooth(duration: 0.45), value: phaseWord)
             .animation(.smooth(duration: 0.4), value: model.formingPosts.count)
-            .animation(.smooth(duration: 0.6), value: model.openingIsFinishing)
         }
         .opacity(wordmarkIn ? 1 : 0)
         .padding(.horizontal, 26)
@@ -1883,9 +1859,9 @@ private struct IndexingView: View {
     }
 
     /// Plain facts, in the order that makes them worth reading: where, when,
-    /// how much. Nothing here is written by a model — the place name is read
-    /// off the photographs' own metadata, the month off the capture date in
-    /// the zone it was captured in, the count off the post itself.
+    /// how much. The place name comes from the post's own caption facts, the
+    /// month off the capture date in the zone it was captured in, the count
+    /// off the post itself.
     private func words(for post: PostSpec, anchor: AssetRecord) -> [String] {
         var parts: [String] = []
         if let place = post.captionInputs?.placeName?
@@ -2291,19 +2267,10 @@ private struct HorizonLine: View, Equatable {
     let width: CGFloat
     let progress: Double?
     let drawn: Bool
-    /// The writing stage: the lit stroke breathes — a slow luminance swell,
-    /// composited as an opacity change on an existing layer, because the
-    /// describer owns the GPU during exactly this stretch and a traveling
-    /// shimmer would re-render the path every frame. Light, not hue: this
-    /// screen's brief pins colour shut.
-    let breathing: Bool
-
-    @State private var breath = false
-    @State private var sweepHead: CGFloat = 0
 
     nonisolated static func == (lhs: HorizonLine, rhs: HorizonLine) -> Bool {
         lhs.width == rhs.width && lhs.progress == rhs.progress
-            && lhs.drawn == rhs.drawn && lhs.breathing == rhs.breathing
+            && lhs.drawn == rhs.drawn
     }
 
     var body: some View {
@@ -2315,10 +2282,7 @@ private struct HorizonLine: View, Equatable {
                     style: StrokeStyle(lineWidth: 1, lineCap: .round)
                 )
 
-            // The non-streamed path clears `progress` before its caption
-            // stage; the pass is complete there, so the writing stage
-            // breathes a full line rather than no line.
-            if let progress = progress ?? (breathing ? 1.0 : nil), drawn {
+            if let progress, drawn {
                 let filled = max(0.004, min(progress, 1))
                 // The glow is a wider, dimmer stroke of the same path rather
                 // than a shadow: a shadow is a blur pass, and this line
@@ -2329,55 +2293,16 @@ private struct HorizonLine: View, Equatable {
                         .white.opacity(0.16),
                         style: StrokeStyle(lineWidth: 5, lineCap: .round)
                     )
-                    .opacity(breathing ? (breath ? 1 : 0.4) : 1)
                 Horizon.path(width: width, baseline: Horizon.bandBaseline)
                     .trim(from: 0, to: filled)
                     .stroke(
                         .white.opacity(0.9),
                         style: StrokeStyle(lineWidth: 1.4, lineCap: .round)
                     )
-                    .opacity(breathing ? (breath ? 1 : 0.55) : 1)
-            }
-
-            // THE LIGHT RUNS THE LINE. A short bright window sweeping the
-            // whole arc end to end, over the breathing base — the
-            // unmistakable mode change the first cut's quiet breathing
-            // failed to be ("some sick animation that says something is
-            // happening NOW"). Costs a sliver-band redraw per frame, paid
-            // only during the writing stage; Reduce Motion never enters
-            // here (the call site passes breathing: false).
-            if breathing, drawn {
-                Horizon.path(width: width, baseline: Horizon.bandBaseline)
-                    .trim(from: max(0, sweepHead - 0.13), to: min(sweepHead, 1))
-                    .stroke(
-                        .white.opacity(0.85),
-                        style: StrokeStyle(lineWidth: 2.2, lineCap: .round)
-                    )
             }
         }
         .animation(.easeInOut(duration: 2.0), value: drawn)
         .animation(.smooth(duration: 0.7), value: progress)
-        .animation(
-            breathing
-                ? .easeInOut(duration: 2.6).repeatForever(autoreverses: true)
-                : .easeOut(duration: 0.6),
-            value: breath
-        )
-        .onChange(of: breathing, initial: true) { _, active in
-            breath = active
-            if active {
-                sweepHead = 0
-                withAnimation(
-                    .linear(duration: 2.4).repeatForever(autoreverses: false)
-                ) {
-                    sweepHead = 1.13
-                }
-            } else {
-                var transaction = Transaction()
-                transaction.disablesAnimations = true
-                withTransaction(transaction) { sweepHead = 0 }
-            }
-        }
         .allowsHitTesting(false)
     }
 }

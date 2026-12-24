@@ -2727,13 +2727,7 @@ public enum PostCandidateGenerator {
                !CoreDedupePolicy.clipStatesAcquisition(
                    asset,
                    signal: signal,
-                   configuration: context.configuration,
-                   // The roll's attested-name index lives at the vision wall,
-                   // which already ran the witness against this clip. Absent
-                   // here it withholds one of the three witnesses rather than
-                   // inventing an answer — the same default the wall's own
-                   // parameter carries.
-                   speaksOnlyUnattestedNames: false
+                   configuration: context.configuration
                ),
                let withheld = probe.probabilityWithoutTheHeader(
                    embedding: signal.featureVector, scalars: scalars
@@ -6420,16 +6414,14 @@ public enum PostCandidateGenerator {
     /// THE SITTING LAW'S OWN CHAIN GAP — a pause under three minutes is the
     /// same sitting.
     ///
-    /// Named here because four rules now measure the same thing with it and a
-    /// fifth was about to type it again: `capRapidSequences`' chain (its own
-    /// note explains why sixty seconds was too short — nine frames of one dog
-    /// in one bed across 4.3 minutes broke into three chains and each kept
-    /// two), the sitting-is-full guards in absorption and in the wall's fold,
-    /// the describer's SITTING-TWIN tier (`DescriptionEditor`, where two
-    /// frames seconds apart whose sentences agree on half their content words
-    /// are one beat photographed twice), and `verdict.sittingTwinPosts`. It is
-    /// not a knob: it is what one sitting means everywhere in the pipeline,
-    /// and a second number would drift from this one invisibly.
+    /// Named here because every rule about one sitting measures the same thing
+    /// with it: `capRapidSequences`' chain (its own note explains why sixty
+    /// seconds was too short — nine frames of one dog in one bed across 4.3
+    /// minutes broke into three chains and each kept two), the sitting-is-full
+    /// guards in absorption and in the wall's fold, and
+    /// `verdict.singleMomentPost`. It is not a knob: it is what one sitting
+    /// means everywhere in the pipeline, and a second number would drift from
+    /// this one invisibly.
     static let sittingChainGap: TimeInterval = 180
 
     /// One thing about to be minted as a `:story-` sibling: a temporal
@@ -8093,13 +8085,6 @@ public enum PostCandidateGenerator {
                 SpeakableLabels.spoken[SpeakableLabels.readable($0)] != nil
             })
             .flatMap { context.labelDayCounts[$0] }
-        // What the vision model wrote about the frame the post OPENS on, if
-        // anything. The lead frame and not the best-scoring one: the caption
-        // is read over the picture the page shows, and the pilot's own worst
-        // case was a zoo post whose describer output came from a frame of a
-        // man on a sidewalk further down the mosaic.
-        let leadDescription = assets.first
-            .flatMap { context.signals[$0.stableID]?.sceneDescription }
         // What this occasion prints about itself. Every frame, not just the
         // lead: the whole admission argument in `RecognizedTextGate` is that a
         // sign photographed twice comes back the same and a misread does not,
@@ -8108,12 +8093,9 @@ public enum PostCandidateGenerator {
             frames: assets.map { asset in
                 RecognizedTextGate.Frame(
                     lines: context.signals[asset.stableID]?.recognizedText ?? [],
-                    sceneDescription: context.signals[asset.stableID]?
-                        .sceneDescription,
-                    // The same gate the describer stands behind. Text on a
-                    // screen is somebody else's text: the measured cases are a
-                    // Word document's title bar, a lecture slide, a Telemundo
-                    // promo and a FIFA press photograph.
+                    // Text on a screen is somebody else's text: the measured
+                    // cases are a Word document's title bar, a lecture slide, a
+                    // Telemundo promo and a FIFA press photograph.
                     mayBeSpokenAbout: SavedContentProvenance.mayDescribe(asset)
                 )
             },
@@ -8247,7 +8229,7 @@ public enum PostCandidateGenerator {
                     for asset in assets {
                         guard let signal = context.signals[asset.stableID]
                         else { continue }
-                        var spoken = signal.sceneDescription?.lowercased() ?? ""
+                        var spoken = ""
                         for line in signal.recognizedText ?? []
                         where line.confidence >= 0.5 {
                             spoken += " " + line.text.lowercased()
@@ -8266,43 +8248,6 @@ public enum PostCandidateGenerator {
                    venueKinds[venue]?.isLandmarkClass == true,
                    !landmarkIsSeen(venue) {
                     resolvedVenue = nil
-                }
-                // THE SHIRT IS NOT THE SHOP. A brand-named POI near a
-                // school day let "Nike — 2020" ship as the venue, and its
-                // "corroboration" was the swoosh on the boys' own hoodies
-                // (clothing labels vouch a clothing store). The describer
-                // settles it: when every member sentence that speaks the
-                // venue's name speaks it as garment branding, the name is
-                // worn, not visited.
-                if let venue = resolvedVenue,
-                   !RuleSwitches.isDisabled("gen.venueIsNotTheShirt") {
-                    var sentences = assets.compactMap {
-                        context.signals[$0.stableID]?.sceneDescription
-                    }.filter { $0.lowercased().contains(venue.lowercased()) }
-                    // The members may be SILENT — mid-pass, or the swoosh
-                    // simply cropped out of the frames the model saw — and a
-                    // guard that reads nothing refuses nothing: "Nike —
-                    // 2020" shipped over the school outing a second time
-                    // through exactly this gap. So when the post's own
-                    // frames have no testimony, the whole roll testifies:
-                    // a name this owner's sentences speak ONLY as garment
-                    // branding is a brand in his life, not a place in it,
-                    // whatever POI wears the name nearby. Roll-derived, no
-                    // brand list — an owner who genuinely visits the
-                    // flagship store has a sentence that says so, and the
-                    // name survives.
-                    if sentences.isEmpty {
-                        let needle = venue.lowercased()
-                        sentences = context.signals.values
-                            .compactMap(\.sceneDescription)
-                            .filter { $0.lowercased().contains(needle) }
-                    }
-                    if !sentences.isEmpty,
-                       sentences.allSatisfy({
-                           ForeignWitness.isBranding(venue, in: $0)
-                       }) {
-                        resolvedVenue = nil
-                    }
                 }
                 // THE NAME MUST BE TRUE OF THE POST, NOT OF ITS GEOTAGS.
                 //
@@ -8431,24 +8376,6 @@ public enum PostCandidateGenerator {
                 // frames speak, they speak a landmark, and it is not this
                 // one. The witness settles it, exactly as it settles a venue
                 // in `gen.venueIsNotTheShirt`.
-                if let locality = resolvedLocality,
-                   !RuleSwitches.isDisabled("gen.oneLandmarkPerPost"),
-                   isLandmarkShaped(locality) {
-                    let mine = locality.lowercased()
-                    let contradicted = assets.contains { asset in
-                        guard let sentence =
-                                context.signals[asset.stableID]?.sceneDescription
-                        else { return false }
-                        return SceneDescriptionReader.properNouns(in: sentence)
-                            .contains { name in
-                                let other = name.lowercased()
-                                return isLandmarkShaped(name)
-                                    && !other.contains(mine)
-                                    && !mine.contains(other)
-                            }
-                    }
-                    if contradicted { resolvedLocality = nil }
-                }
             }
         }
         // THE CLAIM MUST BE TRUE AT THE SCALE OF THE NAME IT SHIPS UNDER.
@@ -8517,12 +8444,6 @@ public enum PostCandidateGenerator {
             holiday: CaptionOccasionFacts.holiday(
                 month: parts.month ?? 0, day: parts.day ?? 0
             ),
-            sceneDescription: leadDescription,
-            // The rest of the post's descriptions, as corroboration for the
-            // lead's nouns — see `CaptionInputs.memberDescriptions`.
-            memberDescriptions: assets.dropFirst().compactMap {
-                context.signals[$0.stableID]?.sceneDescription
-            },
             hasFramePastMidnight: timeFacts.hasFramePastMidnight,
             memberLocalYearMonths: timeFacts.memberLocalYearMonths,
             spanSeconds: spanSeconds,

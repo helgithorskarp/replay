@@ -1087,10 +1087,10 @@ public enum FirstPassRevealHold {
     ///
     /// Under the hold, the whole plan: the reader is waiting for the pass to
     /// END, so the pass's own asset count is the honest denominator and the
-    /// bar moves for every asset scored right through the tail. The bloom
-    /// allowance rides on top exactly as it always has — it is work that
-    /// stands between the reader and the feed, reserved at plan time so the
-    /// denominator never moves under them.
+    /// bar moves for every asset scored right through the tail. An allowance
+    /// for work that still stands between the reader and the feed rides on top,
+    /// reserved at plan time so the denominator never moves under them. Nothing
+    /// asks for one today, and the app passes zero.
     ///
     /// Without the hold, the shipped arithmetic, unchanged: the gate's
     /// eligibility point plus the confirmation assemblies the dense cadence

@@ -24,11 +24,9 @@ import UIKit
 ///     personal hotspot) nor *constrained* (Low Data Mode), and
 ///   - the phone is on external power.
 ///
-/// The vision-model download already refuses expensive and constrained links
-/// (`ModelStore.swift`) — this is that same policy, applied at last to the
-/// thing that actually moves the gigabytes.
-/// PhotoKit offers no equivalent flag, so the check has to happen before the
-/// request rather than inside it, which is exactly what this type is.
+/// PhotoKit has no flag for either condition, so the check has to happen
+/// before the request rather than inside it, which is exactly what this type
+/// is.
 ///
 /// It only ever REFUSES. Nothing here starts a transfer, opens a connection,
 /// or resolves a host; `NWPathMonitor` reports the state of an interface the

@@ -34,6 +34,8 @@ final class AppModelObservationTests: XCTestCase {
             cohesionScore: 1
         )
         var state = PersistedReplayState()
+        // A feed is published only once a pass has completed.
+        state.checkpoint.lastCompletedAt = .now
         state.feedState.queue = [post]
 
         model.replacePersistedStateForTesting(state)

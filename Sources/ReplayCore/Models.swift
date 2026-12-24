@@ -301,31 +301,6 @@ public struct VisionSignals: Codable, Hashable, Sendable {
     public var textRegionCount: Int?
     public var textRegionCoverage: Double?
 
-    /// One plain sentence about what is visible in this frame, written from
-    /// the pixels by the on-device vision model AT INDEX TIME.
-    ///
-    /// It lives here, beside the classifier's labels, rather than being
-    /// fetched when a caption is written, and that is the whole change. On
-    /// the device feed the owner actually read, the describer was called
-    /// per-post from `captionPost` after the feed already existed, behind a
-    /// 480 MB download that only started once there was something to caption:
-    /// eleven of the twelve captions it produced landed at positions 187 and
-    /// beyond, behind the reader. A per-asset field computed once during
-    /// indexing and persisted is available to the caption writer, to ranking,
-    /// to the offline harness and to the renderer — none of which could see
-    /// it before — and is paid for once ever rather than on every launch.
-    ///
-    /// `nil` means not described, which is a normal state and never an error:
-    /// no model resident, a frame the provenance gate refused
-    /// (`SavedContentProvenance`), or an index written before this field
-    /// existed. Optional so those checkpoints keep decoding.
-    ///
-    /// It is EVIDENCE, not copy. Nothing may put this string in front of the
-    /// reader; `SceneDescriptionReader` extracts a noun from it and the
-    /// template engine writes the sentence. The measurement behind that rule
-    /// is in `SceneDescriptionReader`'s own documentation.
-    public var sceneDescription: String?
-
     /// What Vision's `VNRecognizeTextRequest` READ in this frame, at index
     /// time, beside the labels and the faces.
     ///
@@ -340,9 +315,8 @@ public struct VisionSignals: Codable, Hashable, Sendable {
     /// entire speakable vocabulary is 70 common nouns. The stadium names
     /// itself on its own ring boards, five times, at confidence 1.0.
     ///
-    /// IT IS EVIDENCE, NOT COPY — the same contract `sceneDescription` carries
-    /// and a stricter one. No caption may print a line from here. The reader
-    /// is `RecognizedTextGate`, which admits a phrase only when several
+    /// IT IS EVIDENCE, NOT COPY. No caption may print a line from here. The
+    /// reader is `RecognizedTextGate`, which admits a phrase only when several
     /// independent 1.0 reads of the same post agree on it, and every rule it
     /// applies was written against the measured failures: `Hally Potter`,
     /// `LOVIS STADIUM`, `MAKE AMBRICA` and `srom Old Traitore` are all
@@ -462,9 +436,6 @@ public struct VisionSignals: Codable, Hashable, Sendable {
         textRegionCoverage = try container.decodeIfPresent(
             Double.self, forKey: .textRegionCoverage
         )
-        sceneDescription = try container.decodeIfPresent(
-            String.self, forKey: .sceneDescription
-        )
         recognizedText = try container.decodeIfPresent(
             [RecognizedTextLine].self, forKey: .recognizedText
         )
@@ -489,7 +460,6 @@ public struct VisionSignals: Codable, Hashable, Sendable {
         videoFrames: [VideoFrameSignal] = [],
         textRegionCount: Int? = nil,
         textRegionCoverage: Double? = nil,
-        sceneDescription: String? = nil,
         recognizedText: [RecognizedTextLine]? = nil,
         textReadLongestSide: Double? = nil,
         meanLinearRGB: [Double]? = nil,
@@ -506,7 +476,6 @@ public struct VisionSignals: Codable, Hashable, Sendable {
         self.textRegionCoverage = textRegionCoverage.map {
             min(1, max(0, $0))
         }
-        self.sceneDescription = sceneDescription
         self.recognizedText = recognizedText
         self.textReadLongestSide = textReadLongestSide.map { max(0, $0) }
         self.meanLinearRGB = meanLinearRGB.flatMap {
@@ -1166,24 +1135,6 @@ public struct CaptionInputs: Codable, Hashable, Sendable {
     public var memberLocalYearMonths: [Int]
     public var weekday: String?
     public var holiday: String?
-    /// One sentence about what is actually visible in the post's hero frame,
-    /// written by the on-device vision model from the pixels themselves.
-    ///
-    /// `labels` are Vision classifier tags ("people, adult, outdoor") and are
-    /// the reason captions defaulted to the calendar: they describe a category,
-    /// not a moment. This describes the moment. Optional and defaulted so every
-    /// existing payload, fixture and test keeps decoding unchanged, and so the
-    /// caption path stays honest when no model is resident.
-    public var sceneDescription: String?
-    /// What the describer wrote about the post's OTHER frames, in delivered
-    /// order, lead excluded. Corroboration evidence, never copy: the writer
-    /// speaks nouns from `sceneDescription` alone (the caption is read over
-    /// the picture the page shows), and this answers whether the post as a
-    /// whole repeats a noun the lead happens to mention. "The black handbag"
-    /// shipped as an arena post's subhead off one woman at the edge of one
-    /// frame, while six sibling descriptions talked about footballers on a
-    /// pitch — one incidental mention against six silent witnesses.
-    public var memberDescriptions: [String]
 
     // MARK: - Facts the pipeline already computes and used to throw away
     //
@@ -1319,8 +1270,6 @@ public struct CaptionInputs: Codable, Hashable, Sendable {
         isAfterDark: Bool = false,
         weekday: String? = nil,
         holiday: String? = nil,
-        sceneDescription: String? = nil,
-        memberDescriptions: [String] = [],
         hasFramePastMidnight: Bool = false,
         memberLocalYearMonths: [Int] = [],
         spanSeconds: Double = 0,
@@ -1359,8 +1308,6 @@ public struct CaptionInputs: Codable, Hashable, Sendable {
         self.memberLocalYearMonths = memberLocalYearMonths
         self.weekday = weekday
         self.holiday = holiday
-        self.sceneDescription = sceneDescription
-        self.memberDescriptions = memberDescriptions
         self.labels = labels
         self.assetCount = assetCount
         self.anniversaryYears = anniversaryYears
@@ -1406,8 +1353,6 @@ public struct CaptionInputs: Codable, Hashable, Sendable {
         case memberLocalYearMonths
         case weekday
         case holiday
-        case sceneDescription
-        case memberDescriptions
         case spanSeconds
         case subjectDayCount
         case libraryDayCount
@@ -1481,14 +1426,6 @@ public struct CaptionInputs: Codable, Hashable, Sendable {
         ) ?? []
         weekday = try container.decodeIfPresent(String.self, forKey: .weekday)
         holiday = try container.decodeIfPresent(String.self, forKey: .holiday)
-        sceneDescription = try container.decodeIfPresent(
-            String.self,
-            forKey: .sceneDescription
-        )
-        memberDescriptions = try container.decodeIfPresent(
-            [String].self,
-            forKey: .memberDescriptions
-        ) ?? []
         // Absent in every payload written before the writer was told about
         // span, rarity, favourites, face size and burst shape. The defaults
         // are the "we do not know" value for each, and each observation
@@ -1589,13 +1526,6 @@ public struct CaptionInputs: Codable, Hashable, Sendable {
         try container.encode(memberLocalYearMonths, forKey: .memberLocalYearMonths)
         try container.encodeIfPresent(weekday, forKey: .weekday)
         try container.encodeIfPresent(holiday, forKey: .holiday)
-        try container.encodeIfPresent(sceneDescription, forKey: .sceneDescription)
-        // Written only when non-empty: a queue of two hundred recipes should
-        // not grow an empty array apiece for a fact that mid-pass posts do
-        // not have yet.
-        if !memberDescriptions.isEmpty {
-            try container.encode(memberDescriptions, forKey: .memberDescriptions)
-        }
         try container.encode(spanSeconds, forKey: .spanSeconds)
         try container.encodeIfPresent(subjectDayCount, forKey: .subjectDayCount)
         try container.encode(libraryDayCount, forKey: .libraryDayCount)
@@ -1865,13 +1795,11 @@ public struct PostSpec: Codable, Hashable, Identifiable, Sendable {
     /// The facts this post's copy was written from.
     ///
     /// CARRIED ON THE SPEC SO A CAPTION CAN BE REWRITTEN WITHOUT A PIPELINE
-    /// PASS. Until now `captionInputs` lived only on `PostCandidate`, which
-    /// exists only inside a `ReplayPipelineOutput`, which exists only while a
-    /// pass is running. That is why the app could not act on the describer
-    /// arriving after a feed was already built: the queue loaded from disk had
-    /// the words but not the facts behind them, so the only way to re-caption
-    /// was to re-rank the whole feed — which moves posts the reader has
-    /// already read. With this here, a caption pass costs one template call.
+    /// PASS. `PostCandidate.captionInputs` exists only inside a
+    /// `ReplayPipelineOutput`, which exists only while a pass is running. A
+    /// queue loaded from disk with the words but not the facts behind them
+    /// could be re-captioned only by re-ranking the whole feed — which moves
+    /// posts the reader has already read.
     ///
     /// `nil` on posts persisted before the field existed, which is why it is
     /// Optional and not defaulted: Swift's synthesized decoder throws on a

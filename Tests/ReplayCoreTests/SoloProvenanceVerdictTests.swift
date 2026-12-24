@@ -105,8 +105,7 @@ struct SoloProvenanceVerdictTests {
             timeZoneIdentifier: "UTC",
             labels: labels,
             assetCount: 1,
-            peopleCount: labels.contains("people") ? 1 : 0,
-            sceneDescription: nil
+            peopleCount: labels.contains("people") ? 1 : 0
         )
         let candidate = PostCandidate(
             id: id,
@@ -437,12 +436,12 @@ struct SoloProvenanceVerdictTests {
 
     // MARK: - the third arm: a seat, not a frame
 
-    /// The frame that held round 15's install, with its measured signals: a
-    /// full-bleed hero at slot 29 of the opening stretch, shot on his own
-    /// camera with GPS — so nothing about its provenance is suspicious, and
-    /// nothing about it should be. The garment is the whole case.
+    /// A frame off the owner's own camera, GPS and all, so nothing about its
+    /// provenance is suspicious and nothing about it should be. The garment's
+    /// name is the whole case, and it rides here as a label: a word the
+    /// system's classifier does not offer today, pinned for the one that does.
     private static func intimateSignal(_ id: String) -> VisionSignals {
-        var signal = VisionSignals(
+        VisionSignals(
             assetID: id,
             aestheticScore: 0.7157,
             faceRects: [
@@ -452,20 +451,13 @@ struct SoloProvenanceVerdictTests {
                 SceneLabel("people", confidence: 0.8425),
                 SceneLabel("adult", confidence: 0.8306),
                 SceneLabel("structure", confidence: 0.7047),
-                SceneLabel("door", confidence: 0.6665),
                 SceneLabel("clothing", confidence: 0.6338),
-                SceneLabel("textile", confidence: 0.5938),
+                SceneLabel("underwear", confidence: 0.6102),
             ],
-            featureVector: [0.4, 0.1]
+            featureVector: [0.4, 0.1],
+            textRegionCount: 0,
+            textRegionCoverage: 0
         )
-        signal.sceneDescription = """
-            A shirtless man wearing black Puma underwear and a black watch \
-            standing on a bed in a room with a mounted TV, a white door, and \
-            a blue suitcase nearby
-            """
-        signal.textRegionCount = 0
-        signal.textRegionCoverage = 0
-        return signal
     }
 
     private static func ownCamera(_ id: String) -> AssetRecord {
@@ -493,8 +485,7 @@ struct SoloProvenanceVerdictTests {
 
     @Test("A starred one is the owner asking for the page")
     func starredIntimateSoloSurvives() {
-        // The mercy the blur and paperwork arms already grant, in the same
-        // shape: a star is him saying he wants this frame.
+        // A star is him saying he wants this frame.
         var asset = Self.ownCamera("hotel")
         asset.isFavorite = true
         let verdict = Self.verdict(
@@ -527,42 +518,26 @@ struct SoloProvenanceVerdictTests {
 
     @Test("Beachwear and sportswear are not underwear")
     func theWardrobeIsNotTheIntimateList() {
-        // The generality line. The wardrobe list this vocabulary sits beside
-        // holds `shorts`, `vest`, `top` — a roll of holidays and five-a-side
-        // is made of those, and every one of them keeps its page.
-        for sentence in [
-            "A man in blue swim shorts standing at the edge of a hotel pool",
-            "A young man in a white vest and shorts on a football pitch",
-            "A woman in a red bikini lying on a towel on the sand",
-            "A woman in a grey sports bra stretching before a run",
-        ] {
-            #expect(!DescriptionEditor.speaksIntimateClothing(sentence))
-        }
+        // The generality line: a roll of holidays and five-a-side is made of
+        // these, and every one of them keeps its page. All but the last two
+        // are labels the classifier really gives.
+        #expect(!PostVerdict.labelsSpeakIntimateClothing([
+            "clothing", "swimsuit", "wetsuit", "suit", "footwear",
+            "shorts", "bikini",
+        ]))
     }
 
-    @Test("A garment with nobody in it, and a fighter, are not the rule")
-    func theIntimateWordsNeedSomebodyWearingThem() {
-        #expect(
-            !DescriptionEditor.speaksIntimateClothing(
-                "Folded underwear stacked in an open wooden drawer"
-            )
-        )
-        #expect(
-            !DescriptionEditor.speaksIntimateClothing(
-                "Two boxers trading punches in a floodlit ring"
-            )
-        )
-        // And the shapes that can only be the garment still convict.
-        #expect(
-            DescriptionEditor.speaksIntimateClothing(
-                "A man standing in his boxers by the window"
-            )
-        )
-        #expect(
-            DescriptionEditor.speaksIntimateClothing(
-                "A woman in a bra and knickers sitting on the edge of a bed"
-            )
-        )
+    @Test("A label convicts only when it IS the word")
+    func aLabelConvictsOnlyWhenItIsTheWord() {
+        // Classifier labels that carry one of the words inside another. A
+        // substring test would take the page off every one of them.
+        #expect(!PostVerdict.labelsSpeakIntimateClothing([
+            "briefcase", "library", "zebra", "branch", "brass_music",
+            "celebration",
+        ]))
+        #expect(PostVerdict.labelsSpeakIntimateClothing(["people", "Underwear"]))
+        #expect(PostVerdict.labelsSpeakIntimateClothing(["BRA"]))
+        #expect(!PostVerdict.labelsSpeakIntimateClothing([]))
     }
 
     @Test("Both arms are ablatable")

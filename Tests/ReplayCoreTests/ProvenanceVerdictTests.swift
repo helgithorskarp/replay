@@ -115,26 +115,6 @@ struct ProvenanceVerdictTests {
         )
     }
 
-    @Test("The qualification reading asks a question the conviction never would")
-    func rescueQualification() {
-        let doubtful = Self.asset("d", likelihood: 0.07).provenance
-        #expect(doubtful.readsHeaderless(estimatingBelow: 0.2))
-        #expect(!doubtful.headerProvenAbsent)
-        let ordinary = Self.asset("o", likelihood: 0.5).provenance
-        #expect(!ordinary.readsHeaderless(estimatingBelow: 0.2))
-        // No prior at all: the estimate vanishes and nothing is asked.
-        #expect(!Self.asset("n").provenance.readsHeaderless(estimatingBelow: 0.2))
-        // A read header answers for itself either way.
-        #expect(
-            Self.asset("f", hasCameraMetadata: false)
-                .provenance.readsHeaderless(estimatingBelow: 0.2)
-        )
-        #expect(
-            !Self.asset("t", hasCameraMetadata: true)
-                .provenance.readsHeaderless(estimatingBelow: 0.2)
-        )
-    }
-
     // MARK: - the four hand-copied disjunctions, now one
 
     /// `AssetCopies`, `SavedContentProvenance` and the publication verdict all

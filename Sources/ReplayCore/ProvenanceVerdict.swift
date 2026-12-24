@@ -17,13 +17,11 @@ import Foundation
 ///    spellings disagree on 3,153 assets of the reference roll and on 81% of
 ///    a real phone's, which is not a style difference, it is two different
 ///    walls wearing one name.
-///  * **ONE SITE FABRICATED THE FIELD.** The wall's rescue qualification
-///    copied the record, stamped `hasCameraMetadata = false` onto the copy,
-///    and handed the forgery to `ForeignWitness` — because the witness test
-///    demanded a proven-false header and the device produces `nil`. A lie
-///    told to get past an over-strict reader is a reader that was asking the
-///    wrong question; both are gone, and the witness test now takes the
-///    caller's READING of the header as an argument.
+///  * **ONE SITE FABRICATED THE FIELD.** It copied the record, stamped
+///    `hasCameraMetadata = false` onto the copy, and handed the forgery to a
+///    test that demanded a proven-false header where the device produces
+///    `nil`. A lie told to get past an over-strict reader is a reader that
+///    was asking the wrong question.
 ///  * **FOUR HAND-COPIED DISJUNCTIONS.** `isScreenshot || screenRecording ||
 ///    savedFromWeb || imported` was written out in `M2VisionPolicy`,
 ///    `AssetCopies`, `PostVerdict` and `SavedContentProvenance`. Four copies
@@ -55,9 +53,9 @@ import Foundation
 /// condemn a frame — `statesAcquisition`, `headerProvenAbsent`,
 /// `attestsCapture` — answers from stated or read evidence only. The
 /// estimated arm reaches exactly the consumers that already priced it: the
-/// condemn-bar ramp, the rescue qualification, and the download-session
-/// vouch, each of which asks for it by name. That is not caution for its own
-/// sake; it is the 10cc ruling. A clip of a band the owner filmed himself
+/// condemn-bar ramp and the download-session vouch, both of which ask for it
+/// by name. That is not caution for its own sake; it is the 10cc ruling. A
+/// clip of a band the owner filmed himself
 /// died `junk.savedImage` with an EMPTY rule because it failed to produce
 /// papers, and the answer was never a better guess — it was that nothing had
 /// accused it.
@@ -232,20 +230,6 @@ public struct ProvenanceVerdict: Hashable, Sendable {
         if attestsCapture { return true }
         guard !headerWasRead, let cameraConfidence else { return false }
         return cameraConfidence >= bar
-    }
-
-    /// Whether this frame reads as headerless for a QUALIFICATION — a test
-    /// that decides whether a question gets ASKED, never one that condemns.
-    ///
-    /// A read header answers for itself. An unread one qualifies only when
-    /// the roll's own prior puts it far below its header norm (his photo/
-    /// no-GPS cell measures 0.07): the bar sits where the estimate is a
-    /// statement rather than a shrug, mirroring the download-session gate's
-    /// 0.8 in the vouching direction.
-    public func readsHeaderless(estimatingBelow bar: Double) -> Bool {
-        if headerWasRead { return !headerAttested }
-        guard let cameraConfidence else { return false }
-        return cameraConfidence <= bar
     }
 
     /// TWO FILES WHOSE PROVENANCE ANSWERS DIFFER.

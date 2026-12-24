@@ -14,10 +14,9 @@ import Foundation
 /// The post that made the case is post 114 of the feed that shipped to his
 /// phone yesterday, headlined "the start of a long run". ONE frame of a bare
 /// ceiling — renovation documentation, photographed to remember where a cable
-/// ran. `captionInputs.labels` was empty, there were no faces, there was no
-/// scene description, and the strongest scene label read about 0.50 against a
-/// roll whose median top label reads 0.830. It shipped as a solo post wearing
-/// the place-first-regular register because the GEOGRAPHY qualified: the
+/// ran. `captionInputs.labels` was empty, there were no faces, and the
+/// strongest scene label read about 0.50 against a roll whose median top label
+/// reads 0.830. It shipped as a solo post because the GEOGRAPHY qualified: the
 /// coordinate said "somewhere he has been dozens of times", the place gate
 /// said yes, and no gate anywhere was in a position to notice that the post
 /// itself knew nothing at all.
@@ -161,17 +160,10 @@ public enum PostVerdict {
 
     /// ONE CHECK LABEL PER ARM.
     ///
-    /// This gate answers eleven separate questions behind fourteen switches,
-    /// and it used to decline under SIX labels. Three unrelated arms all said
-    /// `utilitySolo` — the text-geometry wall, the describer's screen-smell
-    /// judgment and the two-documentation-noun paperwork test — and two said
-    /// `blurSolo`. So `publication-verdict.utilitySolo` in a rejection
-    /// histogram named a bucket, not a rule: it could not say which of three
-    /// vocabularies convicted a frame, which meant no one could ablate the
-    /// right one, and a rule that cannot be attributed cannot be retired
-    /// either. That is the whole of this change — the arms and their bars are
-    /// untouched, the frames they refuse are the same frames, and a
-    /// regenerated feed is byte-identical. Only the NAME on the refusal moved.
+    /// Three unrelated arms once shared the label `utilitySolo`, so in a
+    /// rejection histogram it named a bucket and not a rule: it could not say
+    /// which test convicted a frame, no one could ablate the right one, and a
+    /// rule that cannot be attributed cannot be retired either.
     ///
     /// The label is also the arm's id in `ArmTally`, so a histogram row and a
     /// firing counter are the same word.
@@ -179,66 +171,38 @@ public enum PostVerdict {
         /// The check label a decline under this arm carries, and its id in the
         /// tally. `publication-verdict.<id>` is the rejection reason.
         public let id: String
-        /// The `REPLAY_DISABLE` name that takes this arm off. Several arms can
-        /// share one switch — that is fine and is the point of separating the
-        /// two: a switch is a unit of ABLATION, a label is a unit of BLAME.
+        /// The `REPLAY_DISABLE` name that takes this arm off. A switch is a
+        /// unit of ABLATION and a label is a unit of BLAME, so the two are
+        /// named apart.
         public let control: String
-        /// Whether the arm's decision comes down to a hand-written WORD LIST.
-        ///
-        /// These are the arms that rot silently. A bar drifts and a
-        /// numeric arm changes its firing rate; a word list simply stops
-        /// matching — the describer's vocabulary moves, the prompt changes,
-        /// and the list convicts nothing while every test that pins it to a
-        /// fixture still passes. `wordListArmIDs` is what the harness asserts
-        /// non-zero on the reference roll for exactly that reason.
-        public let wordList: Bool
 
-        public init(id: String, control: String, wordList: Bool = false) {
+        public init(id: String, control: String) {
             self.id = id
             self.control = control
-            self.wordList = wordList
         }
     }
 
     /// Every arm this gate can decline or trim under, in the order they are
-    /// asked. Adding an arm without adding it here is how the attribution hole
-    /// opened the first time.
+    /// asked. `MintVerdictAgreementTests` holds a post for each.
     public static let arms: [Arm] = [
         Arm(id: "namelessSolo", control: "verdict.namelessSolo"),
         Arm(id: "acquiredSolo", control: "verdict.acquiredSolo"),
         Arm(id: "utilitySolo", control: "verdict.utilitySolo"),
-        Arm(id: "intimateSolo", control: "verdict.intimateSoloStandsDown",
-            wordList: true),
-        Arm(id: "screenSmellSolo", control: "editor.screenSmell", wordList: true),
-        Arm(id: "blurSolo", control: "editor.blurFrames", wordList: true),
-        Arm(id: "openingBlurSolo", control: "editor.blurFrames", wordList: true),
-        Arm(id: "paperworkSolo", control: "editor.docCoverAndTrio", wordList: true),
-        Arm(id: "acquiredSet", control: "verdict.acquiredSet", wordList: true),
+        Arm(id: "intimateSolo", control: "verdict.intimateSoloStandsDown"),
         Arm(id: "singleMomentPost", control: "verdict.singleMomentPost"),
         Arm(id: "sittingTwinPost", control: "verdict.sittingTwinPosts"),
-        Arm(id: "twinFrames", control: "editor.twinFrames", wordList: true),
-        Arm(id: "outlierFrames", control: "editor.outlierFrames", wordList: true),
-        Arm(id: "screenSmellFrames", control: "editor.screenSmell", wordList: true),
-        Arm(id: "blurFrames", control: "editor.blurFrames", wordList: true),
         Arm(id: "sameMomentFrames", control: "verdict.sameMomentFrames"),
         Arm(id: "worstFrame", control: "verdict.worstFrame"),
     ]
 
-    /// The arms whose decision is a hand-written word list, and which the
-    /// reference roll must therefore be able to show FIRING. Zero is a finding.
-    public static var wordListArmIDs: [String] {
-        arms.filter(\.wordList).map(\.id).sorted()
-    }
-
     /// PER-ARM FIRING COUNTERS: what this gate DID, not only what it refused.
     ///
     /// A decline count answers "how many posts were refused". It cannot answer
-    /// "did the intimate-clothing vocabulary match anything at all this pass",
-    /// because an arm can match and still not decline — a favourite spares the
-    /// blur, paperwork and intimate arms, and the editor arms doom a frame the
-    /// archetype floor then keeps. So an arm is counted when its OWN TEST
-    /// passes, before any mercy: that is the number that goes to zero when a
-    /// word list quietly stops matching the describer's current vocabulary,
+    /// "did the intimate-clothing list match anything at all this pass",
+    /// because an arm can match and still not decline: a favourite spares the
+    /// frame, and a doomed frame may only be trimmed. So an arm is counted when
+    /// its OWN TEST passes, before any mercy. That is the number that goes to
+    /// zero when a word list quietly stops matching what the classifier says,
     /// and it is the only number that can.
     public struct ArmTally: Sendable, Equatable {
         public private(set) var firings: [String: Int] = [:]
@@ -257,15 +221,6 @@ public enum PostVerdict {
         public var isEmpty: Bool { firings.isEmpty }
 
         public subscript(arm: String) -> Int { firings[arm] ?? 0 }
-
-        /// The word-list arms that fired NOTHING this pass. On a real roll
-        /// with descriptions this is the dead-rule list; on a roll the
-        /// describer never touched it is simply everything, which is why the
-        /// caller has to know whether descriptions were present before
-        /// reading it as a verdict.
-        public var silentWordListArms: [String] {
-            PostVerdict.wordListArmIDs.filter { firings[$0] == nil }
-        }
 
         /// `arm N, arm N` in a stable order, for a warning line.
         public var report: String {
@@ -314,31 +269,30 @@ public enum PostVerdict {
     /// true rather than intended. A lifted part is judged here at the mint —
     /// "a part that would decline is never lifted" — because on the measured
     /// feed 10 of 17 end-of-line declines were parts minted and then shot,
-    /// each a lost slot and an orphaned frame. But the mint called the
-    /// three-argument convenience, which defaults `assetsByID`, `shapes` and
-    /// `attestedNames` away, and the consequences were not "slightly weaker":
+    /// each a lost slot and an orphaned frame. A mint that called the
+    /// three-argument convenience instead would default `assetsByID` and
+    /// `shapes` away, and that is not a slightly weaker court:
     ///
-    ///  * **THE FAVOURITE MERCY INVERTED.** Four arms spare a starred frame
-    ///    (`blurSolo`, `openingBlurSolo`, `paperworkSolo`, `intimateSolo`) by
-    ///    asking `assetsByID[frame]?.isFavorite`. With an empty dictionary
-    ///    that reads `nil`, the mercy never applies, and a favourited frame
-    ///    was REFUSED at the mint that the exit would have spared. The owner's
-    ///    star is the one input the pipeline is never allowed to overrule; it
-    ///    was being overruled precisely where nobody could see it.
-    ///  * **THREE ARMS RAN DEAD.** `acquiredSolo` needs `shapes`, `acquiredSet`
-    ///    needs `attestedNames`, and `sameMomentFrames`/`aliveClip` want the
-    ///    roll's `faceAreaBar`; without them the mint waved through exactly
-    ///    the parts the exit exists to refuse.
-    ///  * **THE BARS WERE RE-MEASURED PER PART.** `RollBars.measure` walks
-    ///    every signal in the library, and it sat inside a per-part loop.
+    ///  * **THE FAVOURITE MERCY INVERTS.** The intimate arm spares a starred
+    ///    frame by asking `assetsByID[frame]?.isFavorite`. Against an empty
+    ///    dictionary that reads `nil`, the mercy never applies, and a
+    ///    favourited frame is REFUSED at the mint that the exit would have
+    ///    spared. The owner's star is the one input the pipeline is never
+    ///    allowed to overrule, and here nobody would see it overruled.
+    ///  * **THREE ARMS RUN DEAD.** `acquiredSolo` needs `shapes`, and
+    ///    `singleMomentPost` and `sameMomentFrames` need the capture times in
+    ///    `assetsByID`; without them the mint waves through exactly the parts
+    ///    the exit exists to refuse.
+    ///  * **THE BARS ARE RE-MEASURED PER PART.** `RollBars.measure` walks
+    ///    every signal in the library, and the mint sits inside a per-part
+    ///    loop.
     ///
     /// So the context is built once, by one initialiser, and both callers pass
-    /// the same one. `PostVerdictAgreementTests` pins the property.
+    /// the same one. `MintVerdictAgreementTests` pins the property.
     public struct Context: Sendable {
         public let bars: RollBars
         public let assetsByID: [String: AssetRecord]
         public let shapes: SavedContentProvenance.CameraShapes?
-        public let attestedNames: Set<String>
         public let faceAreaBar: Double
 
         /// `assets` is the whole library, not the feed's frames: the solo
@@ -359,14 +313,6 @@ public enum PostVerdict {
             self.shapes = assets.isEmpty
                 ? nil
                 : SavedContentProvenance.CameraShapes(assets: assets)
-            // The witness index for the acquired-set lane, built once per
-            // ruling — empty stands the lane down, exactly like `shapes`.
-            self.attestedNames = assets.isEmpty
-                    || RuleSwitches.isDisabled("verdict.acquiredSet")
-                ? Set<String>()
-                : ForeignWitness.attestedNamePhrases(
-                    assets: assets, signals: signals
-                )
             self.faceAreaBar = faceAreaBar
         }
     }
@@ -385,7 +331,6 @@ public enum PostVerdict {
             configuration: configuration,
             assetsByID: context.assetsByID,
             shapes: context.shapes,
-            attestedNames: context.attestedNames,
             faceAreaBar: context.faceAreaBar
         )
     }
@@ -415,7 +360,6 @@ public enum PostVerdict {
         configuration: TuningConfiguration,
         assetsByID: [String: AssetRecord] = [:],
         shapes: SavedContentProvenance.CameraShapes? = nil,
-        attestedNames: Set<String> = [],
         /// The roll's own frame-scale bar for "somebody is in this frame".
         /// See `RankingContext.faceAreaBar`; the default is the ceiling that
         /// bar is capped at, so an un-threaded caller asks the strictest form
@@ -428,7 +372,7 @@ public enum PostVerdict {
         return assess(
             post: post, signals: signals, bars: bars,
             configuration: configuration, assetsByID: assetsByID,
-            shapes: shapes, attestedNames: attestedNames,
+            shapes: shapes,
             faceAreaBar: faceAreaBar, tally: &tally
         )
     }
@@ -442,7 +386,6 @@ public enum PostVerdict {
         configuration: TuningConfiguration,
         assetsByID: [String: AssetRecord] = [:],
         shapes: SavedContentProvenance.CameraShapes? = nil,
-        attestedNames: Set<String> = [],
         faceAreaBar: Double = CoreDedupePolicy.companyFaceMinimumArea,
         tally: inout ArmTally
     ) -> Verdict {
@@ -476,35 +419,24 @@ public enum PostVerdict {
             }
             // A MAN IN HIS UNDERWEAR IS NOT A POSTER.
             //
-            // Round 15 held the install on one photograph: a full-bleed
-            // hero at slot 29 of the opening stretch, "A shirtless man
-            // wearing black Puma underwear and a black watch standing on a
-            // bed in a room with a mounted TV…". His own camera wrote it,
-            // with GPS, so every provenance wall rightly passed it — the
-            // defect was never the frame, it was the SEAT. The same
-            // photograph rides four-up inside a May telling in the ablated
-            // build, where it is context and reads as one, and that is
-            // where it belongs. So the solo lane refuses it and nothing
-            // else does: the frame stays in the library, stays groupable,
-            // and only the whole-page billing is withdrawn.
+            // The defect is the SEAT, never the frame. His own camera wrote
+            // it, so every provenance wall rightly passes it, and four-up
+            // inside a telling the same photograph is context and reads as
+            // one. So the solo lane refuses it and nothing else does: the
+            // frame stays in the library, stays groupable, and only the
+            // whole-page billing is withdrawn.
             //
-            // Words only — the describer's garment noun, or a vision label
-            // that IS one of those words. No skin, no pose, no body: those
-            // would be a new taxonomy, and this is one vocabulary asked in
-            // one more place. A favourite is spared exactly as the blur and
-            // paperwork arms spare one: a starred frame is the owner saying
-            // he wants this page.
+            // The garment's own name is the whole test. No skin, no pose, no
+            // body: those would be a new taxonomy. A favourite is spared — a
+            // starred frame is the owner saying he wants this page.
             //
-            // THE VOCABULARY IS COUNTED BEFORE THE MERCY. A favourited frame
-            // whose sentence says "underwear" is the arm WORKING and being
-            // overruled; a pass in which the words never matched at all is the
-            // arm dead. Only the first of those two should ever be quiet, and
-            // a counter placed after the favourite test could not tell them
-            // apart. Same shape for every word-list arm below.
+            // THE LABEL IS COUNTED BEFORE THE MERCY. A favourited frame
+            // labelled "underwear" is the arm WORKING and being overruled; a
+            // pass in which the words never matched at all is the arm dead.
+            // Only the first of those two should ever be quiet, and a counter
+            // placed after the favourite test could not tell them apart.
             if !RuleSwitches.isDisabled("verdict.intimateSoloStandsDown"),
-               DescriptionEditor.speaksIntimateClothing(
-                   signals[frames[0]]?.sceneDescription ?? ""
-               ) || DescriptionEditor.labelsSpeakIntimateClothing(
+               labelsSpeakIntimateClothing(
                    (signals[frames[0]]?.sceneLabels ?? []).map(\.label)
                ) {
                 tally.fire("intimateSolo")
@@ -512,110 +444,7 @@ public enum PostVerdict {
                     return .decline(check: "intimateSolo")
                 }
             }
-            // The describer's own sentence as provenance: a solo whose one
-            // frame it calls a screenshot or a chat capture is junk the
-            // metadata missed — the audited feed gave a whole page to a
-            // chat capture and built the headline from its text bubble.
-            if let sentence = signals[frames[0]]?.sceneDescription {
-                let judgment = DescriptionEditor.judge(
-                    orderedMemberIDs: [frames[0]],
-                    descriptions: [frames[0]: sentence]
-                )
-                // ITS OWN LABEL. This said `utilitySolo` and so did the
-                // text-geometry arm above it and the paperwork arm below it:
-                // three vocabularies, one word in the histogram, and no way to
-                // tell which of them was doing the work.
-                if !judgment.screenSmellFrames.isEmpty {
-                    tally.fire("screenSmellSolo")
-                    return .decline(check: "screenSmellSolo")
-                }
-                // A solo whose ONE frame the describer calls whole-frame
-                // blur is a full page showing nothing: "here more than
-                // once, Hveragerði" shipped over a smear no one could
-                // read. A full page carries a lower bar than a trim — the
-                // double-evidence conviction always declines, and a plain
-                // opening-blur sentence declines too when the frame holds
-                // no face (a blurry frame OF someone is a moment; a blurry
-                // frame of nobody is a wasted page). A favourite stays.
-                //
-                // TWO ARMS, TWO LABELS: the double-evidence conviction and
-                // the plain opening-blur sentence are different evidence at
-                // different bars, and both said `blurSolo`.
-                let sparedByAStar = assetsByID[frames[0]]?.isFavorite == true
-                if !judgment.blurFrames.isEmpty {
-                    tally.fire("blurSolo")
-                    if !sparedByAStar { return .decline(check: "blurSolo") }
-                }
-                if DescriptionEditor.isWholeFrameBlur(sentence),
-                   (signals[frames[0]]?.faceCount ?? 0) == 0 {
-                    tally.fire("openingBlurSolo")
-                    if !sparedByAStar {
-                        return .decline(check: "openingBlurSolo")
-                    }
-                }
-                // A full page of paperwork: a solo whose sentence
-                // carries two or more documentation nouns and no face
-                // is the REHAU ceiling, the projector slide — the
-                // outlier arm's vocabulary, applied where there are no
-                // siblings to be an outlier FROM.
-                if DescriptionEditor.documentationHits(sentence) >= 2,
-                   (signals[frames[0]]?.faceCount ?? 0) == 0 {
-                    tally.fire("paperworkSolo")
-                    if !sparedByAStar {
-                        return .decline(check: "paperworkSolo")
-                    }
-                }
-            }
             return .publish
-        }
-        // NEVER A LONE CARD, IN THE PLURAL. The download-session middle
-        // band survives the wall "carrying the flag" on the structural
-        // promise that assembly never gives it a lone card — but two
-        // flagged frames dodge that as a pair: a saved Newcastle portrait
-        // and the transfer-announcement photo shipped together as
-        // "evidence of newcastle united". A post whose EVERY frame is
-        // headerless and GPS-less, where any described member speaks only
-        // names no attested frame ever vouched, is the save binge shipping
-        // as a post. A favourite anywhere spares it, and a roll without
-        // the attestation norm never arms (the index arrives empty).
-        if !RuleSwitches.isDisabled("verdict.acquiredSet"),
-           !attestedNames.isEmpty,
-           frames.count >= 2,
-           frames.allSatisfy({ id in
-               guard let asset = assetsByID[id] else { return false }
-               // Photos must be PROVEN headerless; a video may ride at
-               // unread, because video headers are the class the reader earns
-               // last (and the harness cannot earn at all) — but a single
-               // attested frame of either kind re-classes the whole set, and
-               // an unread header never convicts alone: the set still needs
-               // its proven-headerless photos and its unattested names.
-               let provenance = asset.provenance
-               let headerless = asset.mediaType == .video
-                   ? !provenance.headerAttested
-                   : provenance.headerProvenAbsent
-               return headerless
-                   && !provenance.hasCaptureCoordinate
-                   && !asset.isFavorite
-           }),
-           frames.contains(where: {
-               assetsByID[$0]?.provenance.headerProvenAbsent == true
-           }),
-           frames.contains(where: { id in
-               guard let asset = assetsByID[id] else { return false }
-               // THE CONVICTING READING OF THE HEADER, spelled here because
-               // the wall's rescue qualification hands the same witness a
-               // LENIENT one. A gate that refuses a whole page may lean on
-               // read evidence only; that difference used to be hidden inside
-               // `ForeignWitness` and worked around by forging a record.
-               return ForeignWitness.speaksOnlyUnattestedNames(
-                   asset,
-                   headerless: asset.provenance.headerProvenAbsent,
-                   sentence: signals[id]?.sceneDescription,
-                   attested: attestedNames
-               )
-           }) {
-            tally.fire("acquiredSet")
-            return .decline(check: "acquiredSet")
         }
         // ONE MOMENT IS NOT A STORY (wave G, G2) — the cross-cutting arm.
         //
@@ -741,33 +570,19 @@ public enum PostVerdict {
         let bars = context.bars
         let assetsByID = context.assetsByID
         let shapes = context.shapes
-        let attestedNames = context.attestedNames
         // ONE SITTING, ONE HERO. The within-post twin arms cannot see two
         // SOLO posts minted from one shutter-burst — the bolt-cutter pair
-        // shipped as two heroes twelve slots apart, wearing two captions of
-        // which one named an object that is not in the frame. Judged here
-        // because this is the one gate that sees every assembled post at
-        // once. TRUTH PICKS THE SURVIVOR: a bare-date caption is never
-        // wrong, so when the named caption's own noun appears in neither
-        // sentence, the date-captioned twin is the one that stays.
+        // shipped as two heroes twelve slots apart. Judged here because this
+        // is the one gate that sees every assembled post at once. The frame
+        // with more faces stays, and between equals the better-looking one.
         var sittingTwinDeclines: Set<Int> = []
         if !RuleSwitches.isDisabled("verdict.sittingTwinPosts") {
             struct SoloCard {
                 let index: Int
-                /// OPTIONAL since 0822. The card used to require a banked
-                /// sentence, which made the whole arm STAND DOWN on any roll
-                /// the describer had not reached — the morning after the
-                /// caption cut, his own Start Over rescan shipped SEVEN solo
-                /// twin pairs (2–40 s apart) because no solo had a sentence
-                /// yet and none ever became a card. Text is evidence when it
-                /// exists; its absence must not be an alibi.
-                let sentence: String?
                 let assetID: String
                 let date: Date
                 let faces: Int
                 let aesthetic: Double
-                let namesNothing: Bool
-                let headline: String
             }
             let solos: [SoloCard] = posts.enumerated().compactMap { index, post in
                 var seen: Set<String> = []
@@ -777,13 +592,10 @@ public enum PostVerdict {
                 else { return nil }
                 return SoloCard(
                     index: index,
-                    sentence: signals[only]?.sceneDescription,
                     assetID: only,
                     date: asset.creationDate,
                     faces: signals[only]?.faceCount ?? 0,
-                    aesthetic: signals[only]?.aestheticScore ?? 0,
-                    namesNothing: post.spec.captionNamesNothing ?? false,
-                    headline: post.spec.headline
+                    aesthetic: signals[only]?.aestheticScore ?? 0
                 )
             }
             for i in solos.indices {
@@ -791,7 +603,7 @@ public enum PostVerdict {
                     let a = solos[i], b = solos[j]
                     guard !sittingTwinDeclines.contains(a.index),
                           !sittingTwinDeclines.contains(b.index),
-                          abs(a.date.timeIntervalSince(b.date)) <= 180
+                          abs(a.date.timeIntervalSince(b.date)) <= 60
                     else { continue }
                     // THE SHOOT MERCY (H1). Two solo posts inside one sitting
                     // whose CAST changed between them are not one moment
@@ -813,84 +625,15 @@ public enum PostVerdict {
                        ) {
                         continue
                     }
-                    // Text convicts alone at 0.4. Below that, the CLOCK
-                    // does: two lone-frame posts whose frames are under a
-                    // minute apart are one moment minted twice by
-                    // construction — the bolt-cutter pair sat 8 seconds
-                    // apart while its two sentences hallucinated different
-                    // tools (J=0.29). A weak semantic overlap (0.2) keeps
-                    // two genuinely different portraits from one minute
-                    // apart safe, and the regroup mercy below still
-                    // arbitrates people.
-                    // THREE CONVICTIONS, ONE LADDER. With two sentences in
-                    // hand the text convicts alone at 0.4, or corroborates
-                    // the clock at 0.2 under a minute — unchanged. With
-                    // either sentence missing the CLOCK convicts alone, but
-                    // only inside the tight window where two lone posts are
-                    // one moment BY CONSTRUCTION (≤ 60 s; the seven morning
-                    // pairs sat 2–40 s apart). Between 60 and 180 s with no
-                    // text the arm stands down — that is a gap two genuine
-                    // portraits can honestly own, and silence must not
-                    // convict what it cannot read.
-                    let gap = abs(a.date.timeIntervalSince(b.date))
-                    let convicted: Bool
-                    if let sa = a.sentence, let sb = b.sentence {
-                        let textTwin = DescriptionEditor.sentencesTwin(
-                            sa, sb, bar: 0.4
-                        )
-                        let momentTwin = !textTwin && gap <= 60
-                            && DescriptionEditor.sentencesTwin(sa, sb, bar: 0.2)
-                        convicted = textTwin || momentTwin
-                    } else {
-                        convicted = gap <= 60
-                    }
-                    guard convicted else { continue }
-                    // The regroup mercy, exactly as the within-post tier
-                    // applies it. Without two sentences the people signature
-                    // cannot be read, so a face-count difference spares on
-                    // its own — mercy widens when evidence narrows, never
-                    // the conviction.
+                    // The regroup mercy: people came or went between the two
+                    // frames, so they are two pictures. The face count is all
+                    // there is to say so, and a difference spares on its own.
                     let hi = max(a.faces, b.faces), lo = min(a.faces, b.faces)
                     let facesDiffer = hi - lo >= 2
                         || (lo >= 1 && Double(hi) / Double(lo) >= 1.5)
-                    if facesDiffer {
-                        if let sa = a.sentence, let sb = b.sentence {
-                            if DescriptionEditor.peopleSignature(sa)
-                                != DescriptionEditor.peopleSignature(sb) {
-                                continue
-                            }
-                        } else {
-                            continue
-                        }
-                    }
-                    // Truth picks the survivor: keep the pair member whose
-                    // caption the sentences can stand behind.
-                    // Vouched by the OTHER take's sentence, never its
-                    // own: "the metal barbell" came from its own frame's
-                    // hallucination and must not testify for itself. Two
-                    // independent looks at one instant either agree on a
-                    // noun or the noun is not trusted.
-                    // English headlines are right-headed: "here for the
-                    // metal barbell" claims a barbell, and "metal" in the
-                    // witness must not vouch it. The extraction and the
-                    // vouching test live in `DescriptionEditor` so the
-                    // storefront guard asks the identical question.
-                    func vouched(_ card: SoloCard, by witness: SoloCard) -> Bool {
-                        guard !card.namesNothing,
-                              let head = DescriptionEditor.headlineSubject(card.headline),
-                              let testimony = witness.sentence
-                        else { return true }
-                        return DescriptionEditor.sentenceVouches(
-                            testimony, subject: head
-                        )
-                    }
-                    // With sentences, truth picks the survivor as before.
-                    // Without, the opener law does: life first, then quality
-                    // — the same (faces, aesthetic) pair G6 opens posts with.
+                    if facesDiffer { continue }
                     let dropA: Bool
-                    if a.sentence != nil, b.sentence != nil {
-                        dropA = !vouched(a, by: b) && vouched(b, by: a)
-                    } else if a.faces != b.faces {
+                    if a.faces != b.faces {
                         dropA = a.faces < b.faces
                     } else {
                         dropA = a.aesthetic < b.aesthetic
@@ -916,7 +659,6 @@ public enum PostVerdict {
                 post: post, signals: signals, bars: bars,
                 configuration: configuration,
                 assetsByID: assetsByID, shapes: shapes,
-                attestedNames: attestedNames,
                 faceAreaBar: faceAreaBar,
                 tally: &tally
             )
@@ -932,15 +674,6 @@ public enum PostVerdict {
             verdicts.append(verdict)
         }
         let declined = declinedByCheck.values.reduce(0, +)
-        // HOW MANY POSTS WERE DESCRIBED AT ALL, because it is the difference
-        // between "the word lists are dead" and "there were no words". Every
-        // word-list arm reads `sceneDescription`, and on a roll the describer
-        // never reached they are all silent for a reason that is not rot.
-        let describedPosts = posts.filter { post in
-            post.spec.orderedAssetIDs.contains {
-                (signals[$0]?.sceneDescription?.isEmpty == false)
-            }
-        }.count
         var warning: String?
         if declined > 0 || trimmedPosts > 0 || !tally.isEmpty {
             let breakdown = declinedByCheck.sorted { $0.key < $1.key }
@@ -963,34 +696,18 @@ public enum PostVerdict {
                     .map { String(format: " %.3f", $0) } ?? " unmeasurable")
             // WHICH ARM, AND WHICH ARM SAID NOTHING. The decline breakdown
             // above counts POSTS REFUSED; the tally counts ARMS THAT FIRED,
-            // including the ones a favourite then overruled and the editor
-            // arms whose frames the archetype floor kept. The two disagree by
-            // design, and the gap is the mercy budget.
-            //
-            // The silent list is the point. Eight of this gate's arms decide
-            // on a hand-written word list, and a word list does not degrade
-            // gracefully — it matches or it does not. When the describer's
-            // vocabulary moves, or a prompt changes, the list stops convicting
-            // and every fixture test still passes. A zero here on a roll with
-            // descriptions is a dead rule, made visible on the pass it died.
+            // including the ones a favourite then overruled. The two disagree
+            // by design, and the gap is the mercy budget.
             let armNote = tally.isEmpty
                 ? " No arm fired."
                 : " Arms fired: \(tally.report)."
-            let silent = tally.silentWordListArms
-            let silentNote = (silent.isEmpty || describedPosts == 0)
-                ? (describedPosts == 0
-                    ? " No post carried a description, so the word-list arms"
-                        + " could not have fired."
-                    : "")
-                : " SILENT word-list arm(s) over \(describedPosts) described"
-                    + " post(s): \(silent.joined(separator: ", "))."
             warning = "publication verdict: \(declined) of \(posts.count)"
                 + " assembled posts were declined"
                 + (breakdown.isEmpty ? "" : " (\(breakdown))")
                 + " and \(trimmedPosts) were trimmed of \(droppedFrames)"
                 + " frame(s). The feed ships \(declined) post(s) SHORTER —"
                 + " this gate runs after selection is closed, so a declined"
-                + " post is not replaced.\(armNote)\(silentNote) \(barsNote)."
+                + " post is not replaced.\(armNote) \(barsNote)."
         }
         return Ruling(
             verdicts: verdicts,
@@ -1006,12 +723,11 @@ public enum PostVerdict {
 
     /// A whole full-bleed page given to a photograph nothing can name.
     ///
-    /// Five conditions, and the conjunction is deliberately narrow because the
+    /// Four conditions, and the conjunction is deliberately narrow because the
     /// cost of a false refusal is a lost memory. The post must be ONE frame,
-    /// that frame must hold no face, no model description and no caption
-    /// label, and the classifier must be less sure about it than it usually is
-    /// about this roll. A fjord passes on its label confidence; a portrait
-    /// passes on its face; a described plate of food passes on its sentence.
+    /// that frame must hold no face and no caption label, and the classifier
+    /// must be less sure about it than it usually is about this roll. A fjord
+    /// passes on its label confidence; a portrait passes on its face.
     ///
     /// THE `labels` CLAUSE IS WHAT MAKES IT SAFE, and it was added because the
     /// commissioned rule without it declined a real post. Measured on the
@@ -1046,8 +762,6 @@ public enum PostVerdict {
         let inputs = post.candidate.captionInputs
         guard inputs.labels.isEmpty,
               faceCount(signal) == 0,
-              signal.sceneDescription == nil,
-              inputs.sceneDescription == nil,
               let top = topLabelConfidence(signal)
         else { return false }
         return top < bar
@@ -1159,9 +873,7 @@ public enum PostVerdict {
         // stops here: a goalkeeper press save and a friend's sent portrait
         // are byte-for-byte the same provenance with one real-scale face
         // each (the pinned airDroppedPhotographOfPeopleSurvives doctrine),
-        // and only the DESCRIBER can tell "a goalkeeper in kit" from "a man
-        // at a table" — that separation belongs to the editor lane, not to a
-        // face-count guess.
+        // and no face count can separate them, so both keep their page.
         //
         // The third hand-copy of the stated-acquisition disjunction lived on
         // these five lines; it reads `ProvenanceVerdict` now.
@@ -1240,73 +952,7 @@ public enum PostVerdict {
         faceAreaBar: Double = CoreDedupePolicy.companyFaceMinimumArea,
         tally: inout ArmTally
     ) -> Verdict {
-        // THE EDITOR SPEAKS FIRST, because its convictions are about what
-        // frames ARE, not how they score. A described member that repeats a
-        // sibling's sentence verbatim, or shares meaning with nobody in the
-        // post, is a swipe without content whatever its aesthetic — the
-        // measured audit put 24 of 31 shipped defects in exactly these two
-        // shapes (the three identical schnitzels, the ceiling-bug shot
-        // inside a dog day, the same clip on two pages). Inert until the
-        // sweep describes; deterministic, so the Mac and the phone agree.
         var doomed: [String] = []
-        if !RuleSwitches.isDisabled("verdict.editorTrims") {
-            let descriptions = frames.reduce(into: [String: String]()) {
-                if let sentence = signals[$1]?.sceneDescription {
-                    $0[$1] = sentence
-                }
-            }
-            if !descriptions.isEmpty {
-                let judgment = DescriptionEditor.judge(
-                    orderedMemberIDs: frames,
-                    descriptions: descriptions,
-                    captureDates: frames.reduce(into: [String: Date]()) {
-                        if let asset = assetsByID[$1] {
-                            $0[$1] = asset.creationDate
-                        }
-                    },
-                    faceCounts: frames.reduce(into: [String: Int]()) {
-                        if let signal = signals[$1] {
-                            $0[$1] = signal.faceCount
-                        }
-                    }
-                )
-                // FOUR VOCABULARIES, FOUR COUNTERS. All four doom under the
-                // single label `worstFrame`, which is right — the post is
-                // trimmed, not refused for being any one thing — but it left
-                // the four word lists indistinguishable in every histogram the
-                // project has. Counted here, before the mercies below, so a
-                // list that has quietly stopped matching the describer's
-                // current vocabulary reads as the zero it is.
-                tally.fire("twinFrames", times: judgment.twinFrames.count)
-                tally.fire("outlierFrames", times: judgment.outlierFrames.count)
-                tally.fire(
-                    "screenSmellFrames", times: judgment.screenSmellFrames.count
-                )
-                tally.fire("blurFrames", times: judgment.blurFrames.count)
-                doomed.append(contentsOf: judgment.twinFrames)
-                doomed.append(contentsOf: judgment.outlierFrames)
-                // Screen-smell dooms the COVER too — a chat capture is junk
-                // wherever it sits, and unlike a twin there is nothing to
-                // keep. A solo whose one frame smells of screens declines
-                // via the archetype floor below.
-                doomed.append(contentsOf: judgment.screenSmellFrames.filter {
-                    !doomed.contains($0)
-                })
-                // Whole-frame blur dooms the cover for the same reason: a
-                // smear that OPENS a post is the defect at its worst — the
-                // audited feed led a fourteen-page post with one. Two
-                // mercies, both measured: a favourited frame is a chosen
-                // memory, and a frame the face detector can READ is not a
-                // smear whatever the sentence says — "a blurry close-up of
-                // a person's face with indistinct background" was a
-                // readable portrait, and true smears detect zero faces.
-                doomed.append(contentsOf: judgment.blurFrames.filter {
-                    !doomed.contains($0)
-                        && assetsByID[$0]?.isFavorite != true
-                        && (signals[$0]?.faceCount ?? 0) == 0
-                })
-            }
-        }
         // ONE MOMENT, ONE FRAME PER POST — the same measured joint test
         // absorption already obeys (87% owner-agreement inside the window
         // and under the distance), finally asked of the frames a post was
@@ -1392,66 +1038,6 @@ public enum PostVerdict {
             })
             tally.fire("worstFrame", times: doomed.count - beforeTheFloor)
         }
-        // THE EDITOR JUDGES THE PAGE THAT SHIPS, NOT THE PAGE THAT ARRIVED.
-        //
-        // Measured on "somewhere in september": at the verdict the lecture
-        // slide was the COVER of a four-frame post whose fourth member the
-        // editor doomed — and the trim itself minted the exact slide+dog+dog
-        // trio the editor convicts on sight, one line too late to be seen.
-        // Every trim changes what the survivors are to each other (a new
-        // cover, a new majority, a newly-alone outlier), so the editor runs
-        // again over the survivors until nothing new falls. Bounded by the
-        // frame count: each round dooms at least one frame or stops.
-        if !RuleSwitches.isDisabled("verdict.editorTrims"),
-           !RuleSwitches.isDisabled("verdict.editorConverges") {
-            var stable = false
-            while !stable {
-                stable = true
-                let survivors = frames.filter { !doomed.contains($0) }
-                guard survivors.count >= 2 else { break }
-                let descriptions = survivors
-                    .reduce(into: [String: String]()) {
-                        if let sentence = signals[$1]?.sceneDescription {
-                            $0[$1] = sentence
-                        }
-                    }
-                guard !descriptions.isEmpty else { break }
-                let judgment = DescriptionEditor.judge(
-                    orderedMemberIDs: survivors,
-                    descriptions: descriptions,
-                    captureDates: survivors.reduce(into: [String: Date]()) {
-                        if let asset = assetsByID[$1] {
-                            $0[$1] = asset.creationDate
-                        }
-                    },
-                    faceCounts: survivors.reduce(into: [String: Int]()) {
-                        if let signal = signals[$1] {
-                            $0[$1] = signal.faceCount
-                        }
-                    }
-                )
-                // The same mercies as the first pass, arm for arm — and the
-                // same four counters, because a convergence round is the arm
-                // firing again on a post the trim has re-shaped, which is
-                // exactly the work this loop was added to do.
-                tally.fire("twinFrames", times: judgment.twinFrames.count)
-                tally.fire("outlierFrames", times: judgment.outlierFrames.count)
-                tally.fire(
-                    "screenSmellFrames", times: judgment.screenSmellFrames.count
-                )
-                tally.fire("blurFrames", times: judgment.blurFrames.count)
-                var round = judgment.twinFrames + judgment.outlierFrames
-                round.append(contentsOf: judgment.screenSmellFrames)
-                round.append(contentsOf: judgment.blurFrames.filter {
-                    assetsByID[$0]?.isFavorite != true
-                        && (signals[$0]?.faceCount ?? 0) == 0
-                })
-                for id in round where !doomed.contains(id) {
-                    doomed.append(id)
-                    stable = false
-                }
-            }
-        }
         guard !doomed.isEmpty else { return .publish }
         let survivors = frames.count - doomed.count
         guard survivors >= archetypeFloor(post.spec.archetype, configuration: configuration)
@@ -1476,36 +1062,21 @@ public enum PostVerdict {
         }
     }
 
-    // MARK: - check 3: registerEarned
+    // MARK: - the intimate-clothing labels
 
-    /// May this post's copy reach for a register that claims the day MATTERED?
-    ///
-    /// "the start of a long run", "before this was the usual", "where the habit
-    /// started" — `M2Captions.placeRelation`'s `place-first-regular` list, and
-    /// its neighbours `place-once` and `place-first`. Every one of them is a
-    /// sentence about significance, and significance is the one thing a
-    /// coordinate cannot establish. The ceiling post wore that register on the
-    /// strength of a GPS fix alone.
-    ///
-    /// The test is the plainest possible: the post must know something about
-    /// what is IN it. A label, a face, or a sentence the model wrote from the
-    /// pixels. Any one of the three earns the register; none of the three and
-    /// the writer should fall back to what it can actually see, which is the
-    /// date.
-    ///
-    /// PURE, AND NOT YET WIRED. The construction of `CaptionInputs` and the
-    /// register ladder both live in files this change does not own
-    /// (`M2PostGeneration`, `M2Captions`). The call site is
-    /// `M2Captions.placeRelation` — the guard at the top of the momentous
-    /// branches, beside the existing `allowSingleFrame` firewall. It is
-    /// exposed now so the caption layer can consult it without waiting, and so
-    /// the ranker's decline and the writer's refusal agree about what "this
-    /// post names nothing" means.
-    public static func momentousRegisterAllowed(_ inputs: CaptionInputs) -> Bool {
-        guard !RuleSwitches.isDisabled("verdict.registerEarned") else { return true }
-        return !inputs.labels.isEmpty
-            || inputs.peopleCount > 0
-            || inputs.sceneDescription != nil
+    /// NOTHING SAYS THESE WORDS TODAY. `VNClassifyImageRequest` offers 1,303
+    /// labels on macOS 26 and none of these is among them; the nearest are
+    /// `clothing`, `swimsuit` and `suit`, which describe a wardrobe and convict
+    /// nobody. The list is here for the classifier that learns one of them.
+    static let intimateClothingLabels: Set<String> = [
+        "underwear", "underpants", "undergarment", "undergarments",
+        "briefs", "thong", "thongs", "lingerie", "panties", "knickers",
+        "bra", "bras",
+    ]
+
+    /// A vision label convicts only when it IS one of the words above.
+    static func labelsSpeakIntimateClothing(_ labels: [String]) -> Bool {
+        labels.contains { intimateClothingLabels.contains($0.lowercased()) }
     }
 
     // MARK: - reading a signal

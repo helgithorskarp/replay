@@ -563,20 +563,19 @@ public enum RefreshEngine {
         //
         // This used to assign a fresh `CaptionInputs(...)` with 10 of its 30
         // parameters, so the other 20 silently took their defaults —
-        // `sceneDescription: nil`, `peopleCount: 0`, `holiday: nil`,
-        // `weekday: nil`, `isAfterDark: false`, `spanSeconds: 0`,
-        // `venueName: nil`, `largestFaceArea: 0`, and the rest. That clobbered
-        // the full sheet `makeCaptionInputs` had built moments earlier in the
-        // same refresh.
+        // `peopleCount: 0`, `holiday: nil`, `weekday: nil`,
+        // `isAfterDark: false`, `spanSeconds: 0`, `venueName: nil`,
+        // `largestFaceArea: 0`, and the rest. That clobbered the full sheet
+        // `makeCaptionInputs` had built moments earlier in the same refresh.
         //
         // The words for *this* refresh were already resolved, so the damage was
         // invisible here — but the gutted sheet is what persists on
         // `PostSpec.captionInputs`, and therefore what every LATER writer
-        // reads: the describer backfill and the trim/merge re-captioners. Those
-        // writers were being handed a post with no scene description, nobody in
-        // it, on no weekday, at no venue — which is exactly the "nothing
-        // specific to say, so print the calendar" failure mode, manufactured
-        // after the fact by the refresh itself.
+        // reads: the caption re-stamp and the trim/merge re-captioners. Those
+        // writers were being handed a post with nobody in it, on no weekday, at
+        // no venue — which is exactly the "nothing specific to say, so print
+        // the calendar" failure mode, manufactured after the fact by the
+        // refresh itself.
         //
         // A provable instance: `spanSeconds` defaulted to 0 and the `twin`
         // branch tests `spanSeconds <= 90`, so any two-still post re-captioned

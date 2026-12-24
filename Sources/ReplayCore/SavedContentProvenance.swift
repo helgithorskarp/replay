@@ -16,18 +16,17 @@ import Foundation
 /// a full page in the shipped feed contain people, and no model looking at
 /// pixels has yet told them from a family photograph.
 ///
-/// WHAT THIS GATES. A describer reads a photograph and reports what it sees,
-/// with no idea whose life it is. Run without a gate it described a TikTok of
-/// strangers' dogs, a Fortnite screenshot and a Mr Bean press still as his
-/// own day. A description of somebody else's picture is worse than no
-/// description, because it is specific and confident and wrong.
+/// WHAT THIS GATES. Words read off a photograph can reach a caption
+/// (`RecognizedTextGate`), and the reader has no idea whose life it is
+/// reading. The words on somebody else's picture are worse than no words,
+/// because they are specific and confident and wrong.
 ///
 /// WHAT THIS IS NOT. It is not a junk wall. `CoreDedupePolicy` and
 /// `JunkProbe` decide what ships; this mostly decides what may be SPOKEN
 /// about. A frame can be perfectly worth showing and still be one this refuses
-/// to describe — a picture a friend sent him is a real memory, and the
-/// sentence "a man in a Manchester United shirt holds a trophy" over it is a
-/// claim about his afternoon that nobody can support.
+/// to quote — a picture a friend sent him is a real memory, and the sign in
+/// the background of it is a claim about his afternoon that nobody can
+/// support.
 ///
 /// WITH ONE EXCEPTION, ADDED 2026-08-14, and it is narrow on purpose.
 /// `PostVerdict.declinesAsAcquiredSolo` consults this verdict to refuse a post
@@ -54,9 +53,9 @@ public enum SavedContentProvenance {
         /// A camera wrote this file.
         case ownCamera
 
-        /// Whether a describer may be pointed at this frame.
+        /// Whether the words in this frame may describe the owner's day.
         ///
-        /// `unknown` passes. The alternative — describe only what carries a
+        /// `unknown` passes. The alternative — quote only what carries a
         /// camera header — would silence roughly half the roll to catch the
         /// handful this already catches by provenance, and it would silence
         /// exactly the photographs friends took of him.
@@ -87,7 +86,7 @@ public enum SavedContentProvenance {
     /// clear of `minimumSample`, and convicts 2 more headerless stills: one
     /// rides inside a three-frame post and one ships nowhere, so no post on
     /// the feed changes — the whole effect is that two screen-shaped files
-    /// stop being describable, which is what this gate is for.
+    /// stop being quotable, which is what this gate is for.
     public struct CameraShapes: Sendable {
         private let sizes: Set<Int>
         /// How many camera-attested frames the set was built from. Below a
@@ -167,7 +166,7 @@ public enum SavedContentProvenance {
         // 14,504 of those assets and false for only 559; nil never reaches
         // here. The narrowness is in how rarely the OS states the absence, not
         // in the shape set — and the two consumers are narrow for their own
-        // reasons: the describer only declines to SPEAK, and
+        // reasons: the text gate only declines to QUOTE, and
         // `PostVerdict.declinesAsAcquiredSolo` only refuses a page held by ONE
         // frame with nobody in it. A future reader tempted to lean this
         // verdict harder — to drop the solo confinement, say — should read
@@ -181,8 +180,7 @@ public enum SavedContentProvenance {
         // fifth of a roll and leaves the rest — and every video — unread, so
         // on his own library this arm is nearly silent, and the audit proposed
         // consulting `CameraHeaderPrior` for the unread ones to wake it up.
-        // Measured on `library-bloom`, admitting an estimated header at the
-        // rescue bar:
+        // Measured on `library-bloom`, admitting an estimated header at 0.2:
         //
         //   * as the roll ships (all 15,446 headers read): +1 still.
         //   * with the device's own unread pattern (81% unread,
@@ -197,13 +195,12 @@ public enum SavedContentProvenance {
         // you cannot is not a stricter wall; it is an unmeasurable one.
         //
         // So the conservative reading stands, and it is the doctrine rather
-        // than timidity: this verdict SILENCES a describer and REFUSES a page,
-        // the prior's own contract says it is "evidence, never a verdict … a
-        // guess never sends a frame to the wall", and the frames in question
-        // are UNSURE — which is never convicted. The consumers that may lean
-        // on the estimate ask for it BY NAME (`condemnBar`'s ramp, the rescue
-        // qualification, the download-session vouch), and not one of them
-        // condemns on it.
+        // than timidity: this verdict SILENCES a frame's words and REFUSES a
+        // page, the prior's own contract says it is "evidence, never a verdict
+        // … a guess never sends a frame to the wall", and the frames in
+        // question are UNSURE — which is never convicted. The consumers that
+        // may lean on the estimate ask for it BY NAME (`condemnBar`'s ramp and
+        // the download-session vouch), and neither condemns on it.
         if provenance.headerProvenAbsent,
            let shapes, shapes.isUsable, !shapes.produced(asset),
            asset.mediaType == .photo {
@@ -212,7 +209,7 @@ public enum SavedContentProvenance {
         return .unknown
     }
 
-    /// Convenience for the describer's caller.
+    /// The same answer for a caller that only needs the yes or no.
     public static func mayDescribe(
         _ asset: AssetRecord,
         shapes: CameraShapes? = nil

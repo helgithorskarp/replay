@@ -7,12 +7,11 @@ import Testing
 ///
 /// Post 114 of the feed that shipped to his phone — "the start of a long run"
 /// — was ONE frame of a bare ceiling, photographed as renovation
-/// documentation. It had no faces, no scene description, an empty
-/// `captionInputs.labels`, and a strongest scene label around 0.50 on a roll
-/// whose median top label reads 0.830. It shipped anyway, wearing the
-/// place-first-regular register, because the GEOGRAPHY qualified: every gate
-/// it passed was asking about a frame, a cluster or a place, and none of them
-/// was ever handed the assembled post.
+/// documentation. It had no faces, an empty `captionInputs.labels`, and a
+/// strongest scene label around 0.50 on a roll whose median top label reads
+/// 0.830. It shipped anyway, because the GEOGRAPHY qualified: every gate it
+/// passed was asking about a frame, a cluster or a place, and none of them was
+/// ever handed the assembled post.
 ///
 /// So the fixtures here are shaped like that post, and the tests that matter
 /// most are the ones that say what must NOT be refused: a landscape carried by
@@ -58,7 +57,6 @@ struct PostVerdictTests {
     private static func inputs(
         labels: [String] = [],
         peopleCount: Int = 0,
-        sceneDescription: String? = nil,
         assetCount: Int = 1
     ) -> CaptionInputs {
         CaptionInputs(
@@ -68,8 +66,7 @@ struct PostVerdictTests {
             timeZoneIdentifier: "UTC",
             labels: labels,
             assetCount: assetCount,
-            peopleCount: peopleCount,
-            sceneDescription: sceneDescription
+            peopleCount: peopleCount
         )
     }
 
@@ -154,130 +151,13 @@ struct PostVerdictTests {
         #expect(bars.aestheticFloor == nil)
     }
 
-    /// THE MEASURED TRIO, END TO END. The editor names the lecture-slide
-    /// cover (its own test pins that); this asks the whole verdict the same
-    /// question, because "somewhere in september" shipped all three frames
-    /// while the editor's judgment was correct — meaning the gap, if it
-    /// returns, is between judge() and the trim.
-    @Test("A documentation cover over a coherent pair does not ship whole")
-    func aDocumentationCoverOverACoherentPairDoesNotShipWhole() {
-        var signals = Self.backgroundRoll()
-        signals["slide"] = VisionSignals(
-            assetID: "slide",
-            aestheticScore: 0.51,
-            sceneLabels: [SceneLabel("people", confidence: 0.87)],
-            sceneDescription: "In a presentation slide with text in "
-                + "Icelandic, likely in a lecture or conference room, with a "
-                + "person presenting and audience members seated in front of "
-                + "a projector screen"
-        )
-        signals["dog1"] = VisionSignals(
-            assetID: "dog1",
-            aestheticScore: 0.70,
-            sceneLabels: [SceneLabel("dog", confidence: 0.9)],
-            sceneDescription: "A small white dog lying on a textured gray "
-                + "couch with a person\u{2019}s arm and blue clothing "
-                + "visible in the background"
-        )
-        signals["dog2"] = VisionSignals(
-            assetID: "dog2",
-            aestheticScore: 0.70,
-            sceneLabels: [SceneLabel("dog", confidence: 0.9)],
-            sceneDescription: "A close-up of a dog\u{2019}s nose surrounded "
-                + "by white fur"
-        )
-        let verdict = PostVerdict.assess(
-            post: Self.post(
-                "slide-trio", archetype: .photoDump,
-                frames: ["slide", "dog1", "dog2"],
-                inputs: Self.inputs(assetCount: 3)
-            ),
-            signals: signals,
-            configuration: .default
-        )
-        switch verdict {
-        case .publish:
-            Issue.record("the slide cover shipped untouched")
-        case .decline:
-            break
-        case .trim(let dropping, _):
-            #expect(dropping.contains("slide"))
-        }
-    }
-
-    /// THE MEASURED SHAPE, EXACTLY: the slide arrived as the COVER of a
-    /// FOUR-frame post, the editor doomed the fourth, and the resulting
-    /// slide+dog+dog trio shipped because nothing re-judged the survivors.
-    /// The verdict must converge: a trim that mints a convictable page is
-    /// followed by the conviction.
-    @Test("A trim that mints a convictable trio is followed by the conviction")
-    func aTrimThatMintsAConvictableTrioIsFollowedByTheConviction() {
-        var signals = Self.backgroundRoll()
-        signals["slide"] = VisionSignals(
-            assetID: "slide",
-            aestheticScore: 0.51,
-            sceneLabels: [SceneLabel("people", confidence: 0.87)],
-            sceneDescription: "In a presentation slide with text in "
-                + "Icelandic, likely in a lecture or conference room, with a "
-                + "person presenting and audience members seated in front of "
-                + "a projector screen"
-        )
-        signals["dog1"] = VisionSignals(
-            assetID: "dog1",
-            aestheticScore: 0.70,
-            sceneLabels: [SceneLabel("dog", confidence: 0.9)],
-            sceneDescription: "A small white dog lying on a textured gray "
-                + "couch with a person\u{2019}s arm and blue clothing "
-                + "visible in the background"
-        )
-        signals["dog2"] = VisionSignals(
-            assetID: "dog2",
-            aestheticScore: 0.70,
-            sceneLabels: [SceneLabel("dog", confidence: 0.9)],
-            sceneDescription: "A close-up of a dog\u{2019}s nose surrounded "
-                + "by white fur"
-        )
-        // The fourth member the first pass convicts on its own: a chat
-        // capture. With it present the slide's siblings do NOT cohere
-        // (the chat shares nothing with the dogs), so pass one spares the
-        // slide — exactly the measured state.
-        signals["chat"] = VisionSignals(
-            assetID: "chat",
-            aestheticScore: 0.60,
-            sceneLabels: [SceneLabel("screenshot", confidence: 0.9)],
-            sceneDescription: "A screenshot of a chat conversation with "
-                + "message bubbles on a white background"
-        )
-        let verdict = PostVerdict.assess(
-            post: Self.post(
-                "slide-quartet", archetype: .photoDump,
-                frames: ["slide", "dog1", "dog2", "chat"],
-                inputs: Self.inputs(assetCount: 4)
-            ),
-            signals: signals,
-            configuration: .default
-        )
-        switch verdict {
-        case .publish:
-            Issue.record("the quartet shipped untouched")
-        case .decline:
-            break
-        case .trim(let dropping, _):
-            #expect(dropping.contains("chat"))
-            #expect(
-                dropping.contains("slide"),
-                "the chat fell but the slide it left behind shipped"
-            )
-        }
-    }
-
     // MARK: - namelessSolo: the ceiling
 
     @Test("The ceiling post is declined")
     func theCeilingPostIsDeclined() {
         var signals = Self.backgroundRoll()
-        // Post 114, synthesised: one frame, no faces, no description, empty
-        // caption labels, a perfectly exposed 0.80 photograph of nothing.
+        // Post 114, synthesised: one frame, no faces, empty caption labels, a
+        // perfectly exposed 0.80 photograph of nothing.
         signals["ceiling"] = VisionSignals(
             assetID: "ceiling",
             aestheticScore: 0.80,
@@ -380,26 +260,6 @@ struct PostVerdictTests {
             post: Self.post(
                 "hill", archetype: .heroShot, frames: ["hill"],
                 inputs: Self.inputs(labels: ["outdoor", "land", "hill"])
-            ),
-            signals: signals,
-            configuration: .default
-        )
-        #expect(verdict == .publish)
-    }
-
-    @Test("A described frame passes even with nothing else")
-    func aDescribedFramePasses() {
-        var signals = Self.backgroundRoll()
-        signals["described"] = VisionSignals(
-            assetID: "described",
-            aestheticScore: 0.70,
-            sceneLabels: [SceneLabel("material", confidence: 0.30)],
-            sceneDescription: "a plate of langoustines on a wooden table"
-        )
-        let verdict = PostVerdict.assess(
-            post: Self.post(
-                "described", archetype: .heroShot, frames: ["described"],
-                inputs: Self.inputs()
             ),
             signals: signals,
             configuration: .default
@@ -635,38 +495,6 @@ struct PostVerdictTests {
         )
         #expect(ruling.warning == nil)
         #expect(ruling.declined == 0)
-    }
-
-    // MARK: - registerEarned
-
-    @Test("A post that names nothing may not wear a momentous register")
-    func momentousRegisterIsRefusedWhenThePostNamesNothing() {
-        #expect(PostVerdict.momentousRegisterAllowed(Self.inputs()) == false)
-    }
-
-    @Test("Labels earn the register")
-    func labelsEarnTheRegister() {
-        #expect(
-            PostVerdict.momentousRegisterAllowed(
-                Self.inputs(labels: ["celebration"])
-            ) == true
-        )
-    }
-
-    @Test("A face earns the register")
-    func aFaceEarnsTheRegister() {
-        #expect(
-            PostVerdict.momentousRegisterAllowed(Self.inputs(peopleCount: 2)) == true
-        )
-    }
-
-    @Test("A description earns the register")
-    func aDescriptionEarnsTheRegister() {
-        #expect(
-            PostVerdict.momentousRegisterAllowed(
-                Self.inputs(sceneDescription: "a bare ceiling with a light fitting")
-            ) == true
-        )
     }
 
     // MARK: - singleMomentPost (wave G, G2)

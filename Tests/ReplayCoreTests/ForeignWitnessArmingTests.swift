@@ -2,12 +2,11 @@ import Foundation
 import Testing
 @testable import ReplayCore
 
-/// The mid-pass device roll that stood the witness doctrine down: 45 probed
+/// The mid-pass device roll that stood the saved-media wall down: 45 probed
 /// capture-sized photos, every one of them camera-true, and the absolute
-/// `probed.count >= 50` gate answered "no norm here" — so
-/// `attestedNamePhrases` came back empty, the acquired lane never opened,
-/// and the probe's pixel-read rescue lost its qualification. Press saves the
-/// Mac kills shipped into the feed on the strength of a count.
+/// `probed.count >= 50` gate answered "no norm here" — so a file whose header
+/// was read and found absent meant nothing, and press saves the Mac kills
+/// shipped into the feed on the strength of a count.
 ///
 /// The rate bar is unchanged at 60%. What changed is what counts as knowing
 /// it: the Wilson 95% lower bound on the true rate, which ranks 45-of-45
@@ -21,27 +20,6 @@ struct ForeignWitnessArmingTests {
         !RuleSwitches.isDisabled("wall.evidenceArmsTheNorm")
     }
 
-    /// A capture-sized photo — over the 2400px large-photo floor, not a
-    /// screenshot — with its header probed to the given answer.
-    private func probedLarge(_ index: Int, cameraTrue: Bool) -> AssetRecord {
-        AssetRecord(
-            stableID: "probed-\(index)-\(cameraTrue)",
-            creationDate: Date(timeIntervalSince1970: 1_723_000_000
-                + Double(index) * 60),
-            timeZoneIdentifier: "Atlantic/Reykjavik",
-            pixelWidth: 3024,
-            pixelHeight: 4032,
-            hasCameraMetadata: cameraTrue
-        )
-    }
-
-    private func roll(trueCount: Int, falseCount: Int) -> [AssetRecord] {
-        (0..<trueCount).map { probedLarge($0, cameraTrue: true) }
-            + (0..<falseCount).map {
-                probedLarge(1_000 + $0, cameraTrue: false)
-            }
-    }
-
     // MARK: - The bound
 
     /// THE MOTIVATING CASE. 45/45 → Wilson lower bound 0.921.
@@ -51,9 +29,6 @@ struct ForeignWitnessArmingTests {
             > 0.9)
         guard bound else { return }
         #expect(ForeignWitness.headerIsNorm(attested: 45, probed: 45))
-        #expect(ForeignWitness.headerIsNorm(
-            assets: roll(trueCount: 45, falseCount: 0)
-        ))
     }
 
     /// The old gate's exact boundary — 60% of 50 — passed on a point
@@ -65,9 +40,6 @@ struct ForeignWitnessArmingTests {
             < 0.6)
         guard bound else { return }
         #expect(!ForeignWitness.headerIsNorm(attested: 30, probed: 50))
-        #expect(!ForeignWitness.headerIsNorm(
-            assets: roll(trueCount: 30, falseCount: 20)
-        ))
     }
 
     /// Small-n still refuses. 5/5 is a perfect sample and still only proves
@@ -76,9 +48,6 @@ struct ForeignWitnessArmingTests {
     func fiveOfFiveRefuses() {
         guard bound else { return }
         #expect(!ForeignWitness.headerIsNorm(attested: 5, probed: 5))
-        #expect(!ForeignWitness.headerIsNorm(
-            assets: roll(trueCount: 5, falseCount: 0)
-        ))
         #expect(!ForeignWitness.headerIsNorm(attested: 1, probed: 1))
         #expect(!ForeignWitness.headerIsNorm(attested: 0, probed: 0))
     }
@@ -97,14 +66,11 @@ struct ForeignWitnessArmingTests {
     /// camera-true is 70% with the sample to back it (L = 0.633). The
     /// tightening lands only where the old gate was guessing — the same 70%
     /// read off 50 frames (L = 0.562) is now honestly undecided, and the
-    /// doctrine stands down there rather than convicting on a coin flip.
+    /// wall stands down there rather than convicting on a coin flip.
     @Test
     func aWellAttestedRollKeepsArming() {
         guard bound else { return }
         #expect(ForeignWitness.headerIsNorm(attested: 140, probed: 200))
-        #expect(ForeignWitness.headerIsNorm(
-            assets: roll(trueCount: 140, falseCount: 60)
-        ))
         #expect(!ForeignWitness.headerIsNorm(attested: 35, probed: 50))
     }
 
@@ -118,46 +84,72 @@ struct ForeignWitnessArmingTests {
         #expect(ForeignWitness.headerIsNorm(attested: 1_900, probed: 3_000))
     }
 
-    // MARK: - The norm reaches the doctrine
+    // MARK: - The norm reaches the wall
 
-    /// The stack the count silenced. On the 45/45 roll the attested index
-    /// has to speak the owner's names again — an empty index is what let a
-    /// press save through, because `speaksOnlyUnattestedNames` cannot fire
-    /// on an empty attested set.
-    @Test
-    func theAttestedIndexSpeaksOnTheMidPassRoll() {
-        guard bound else { return }
-        let assets = roll(trueCount: 45, falseCount: 0)
-        var signals: [String: VisionSignals] = [:]
-        for asset in assets {
-            signals[asset.stableID] = VisionSignals(
-                assetID: asset.stableID,
-                aestheticScore: 0.6,
-                sceneDescription: "a football match at Old Trafford"
+    /// A roll of capture-sized photographs whose headers were all read and all
+    /// name a camera, an hour apart and without a coordinate between them, so
+    /// the header is the only provenance this roll has.
+    private func attestedRoll(_ count: Int) -> [AssetRecord] {
+        (0..<count).map { index in
+            AssetRecord(
+                stableID: "attested-\(index)",
+                creationDate: Date(timeIntervalSince1970: 1_723_000_000
+                    + Double(index) * 3_600),
+                timeZoneIdentifier: "Atlantic/Reykjavik",
+                pixelWidth: 3024,
+                pixelHeight: 4032,
+                hasCameraMetadata: true
             )
         }
-        let attested = ForeignWitness.attestedNamePhrases(
-            assets: assets, signals: signals
-        )
-        #expect(attested.contains("old trafford"))
+    }
 
-        let save = AssetRecord(
-            stableID: "press-save",
-            creationDate: Date(timeIntervalSince1970: 1_723_100_000),
-            pixelWidth: 1200,
-            pixelHeight: 800,
-            hasCameraMetadata: false
-        )
-        // The header reading is the CALLER'S now (see `ProvenanceVerdict`):
-        // this save's header was read and found absent, which is the
-        // convicting reading both callers would hand it.
+    /// A saved picture wearing a camera's own dimensions, so its size gives
+    /// nothing away: the header was read, and it names no camera.
+    private let save = AssetRecord(
+        stableID: "press-save",
+        creationDate: Date(timeIntervalSince1970: 1_724_000_000),
+        timeZoneIdentifier: "Atlantic/Reykjavik",
+        pixelWidth: 3024,
+        pixelHeight: 4032,
+        hasCameraMetadata: false
+    )
+
+    private func disposition(
+        of asset: AssetRecord, on roll: [AssetRecord]
+    ) -> AssetDisposition? {
+        let assets = roll + [asset]
+        return CoreDedupePolicy.run(
+            assets: assets,
+            sessions: [],
+            signals: Dictionary(uniqueKeysWithValues: assets.map {
+                (
+                    $0.stableID,
+                    VisionSignals(
+                        assetID: $0.stableID,
+                        aestheticScore: 0.9,
+                        sceneLabels: [SceneLabel("sport", confidence: 0.9)]
+                    )
+                )
+            })
+        ).decisions.first { $0.assetID == asset.stableID }?.disposition
+    }
+
+    /// The wall the count silenced, asked end to end. On the 45-photo roll a
+    /// header that was read and found absent is foreign and the wall says so;
+    /// on a roll of five it is one more photograph nobody can place, and the
+    /// wall stands down.
+    @Test
+    func theWallConvictsAMissingHeaderOnlyWhereHeadersAreTheNorm() {
         #expect(save.provenance.headerProvenAbsent)
-        #expect(ForeignWitness.speaksOnlyUnattestedNames(
-            save,
-            headerless: save.provenance.headerProvenAbsent,
-            sentence: "a Newcastle United player lifting a trophy",
-            attested: attested
-        ))
+        guard bound,
+              !RuleSwitches.isDisabled("wall.probedForeign"),
+              !RuleSwitches.isDisabled("wall.savedImage")
+        else { return }
+        #expect(
+            disposition(of: save, on: attestedRoll(45))
+                == .junk(reason: .savedImage)
+        )
+        #expect(disposition(of: save, on: attestedRoll(5)) == .available)
     }
 
     // MARK: - The switch
@@ -180,9 +172,6 @@ struct ForeignWitnessArmingTests {
     func theAblatedRuleRestoresTheFiftyGate() {
         guard !bound else { return }
         #expect(!ForeignWitness.headerIsNorm(attested: 45, probed: 45))
-        #expect(!ForeignWitness.headerIsNorm(
-            assets: roll(trueCount: 45, falseCount: 0)
-        ))
         #expect(ForeignWitness.headerIsNorm(attested: 30, probed: 50))
     }
 }

@@ -27,14 +27,13 @@ import UIKit
 /// ## WHAT IT COSTS, AND WHO SAYS SO
 ///
 /// `totalCostLimit` is charged in bytes of decoded pixels and derived from the
-/// device's own memory rather than from a number typed here, because this app
-/// is not the only thing in its process worth memory: the describer is 536 MB
-/// resident when it runs, and jetsam takes the largest suspended app first. A
-/// twentieth of physical memory, floored at 32 MB and capped at 128 MB, is
-/// roughly a dozen full-screen frames on any phone the app supports — the
-/// reader's own neighbourhood, which is the whole of what this is for. NSCache
-/// evicts under system pressure by itself; `purge()` is the explicit answer to
-/// a memory warning, which is the moment holding photographs is indefensible.
+/// device's own memory rather than from a number typed here, because jetsam
+/// takes the largest suspended app first. A twentieth of physical memory,
+/// floored at 32 MB and capped at 128 MB, is roughly a dozen full-screen frames
+/// on any phone the app supports — the reader's own neighbourhood, which is the
+/// whole of what this is for. NSCache evicts under system pressure by itself;
+/// `purge()` is the explicit answer to a memory warning, which is the moment
+/// holding photographs is indefensible.
 final class DisplayImageCache: @unchecked Sendable {
     /// The delivery a hit reproduces, in full — including WHICH asset's pixels
     /// these are. A sibling fallback is not the frame that was asked for, and

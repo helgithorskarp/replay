@@ -17,26 +17,7 @@ import Foundation
 /// ATTACH(i,j) := sameLocalCaptureDay(i,j)
 ///              ∨ |t_i − t_j| ≤ G           (default 8h)
 ///              ∨ ‖v_i − v_j‖ ≤ R           (measured, see attachDistanceBar)
-///              ∨ agree(s_i, s_j) ≥ A       (measured, see attachAgreementBar)
 /// ```
-///
-/// THE FOURTH CLAUSE IS WHAT THE VISION MODEL SAYS. A 4B describer writes one
-/// sentence per frame at index time, and until now every one of those
-/// sentences was spent on the caption — read after the feed's shape was
-/// already decided. `agree` is the same sentences asked the question this
-/// relation exists to answer. It is a UNION member like the other three: it
-/// can attach frames nothing else could, and it can never detach a pair the
-/// other clauses joined, so a roll with no descriptions runs the relation it
-/// ran before this clause existed, bit for bit.
-///
-/// What it buys, measured on the owner's richest container (55 readable
-/// descriptions in 15,445 assets — 0.36% coverage): fifteen cross-day links
-/// at the library's own 1% rarity, of which thirteen are his white dog on a
-/// couch across ten months and two are places nothing else in the pipeline
-/// can name — Old Trafford three days apart, Keflavík five months apart, on a
-/// device where geocoding is off and the gazetteer resolves nothing. Those
-/// are the two things the sentence knows and the embedding does not: WHAT the
-/// photograph is of, and WHERE it was, in words.
 ///
 /// Take the connected components of that relation over a post's frames. A post
 /// that is ONE component is a thing. A post whose largest component holds less
@@ -67,11 +48,6 @@ public enum PostCoherence {
         /// no vector. An absent vector means the subject clause simply does
         /// not fire for that pair; it never fabricates an attachment.
         public var vector: [Double]
-        /// Which asset this is, so the description clause can look its
-        /// sentence up. Empty — the default — means "not carried", and the
-        /// description clause then never fires for this frame, which is what
-        /// every caller written before that clause existed wants.
-        public var assetID: String
         /// WHICH CAPTURE EVENT THIS FRAME IS IN — the segmenter's own answer
         /// to "one occasion". Empty means the caller carries no event map and
         /// the clock clauses fall back to the calendar, exactly as they read
@@ -82,13 +58,11 @@ public enum PostCoherence {
             dayKey: String,
             date: Date,
             vector: [Double],
-            assetID: String = "",
             eventKey: String = ""
         ) {
             self.dayKey = dayKey
             self.date = date
             self.vector = vector
-            self.assetID = assetID
             self.eventKey = eventKey
         }
     }
@@ -102,9 +76,7 @@ public enum PostCoherence {
     public static func attachComponents(
         frames: [Frame],
         attachHours: Double,
-        attachDistance: Double,
-        evidence: DescriptionEvidence = .none,
-        agreementBar: Double = 0
+        attachDistance: Double
     ) -> [[Int]] {
         let count = frames.count
         guard count > 1 else { return count == 1 ? [[0]] : [] }
@@ -172,14 +144,6 @@ public enum PostCoherence {
                    distance <= attachDistance {
                     union(a, b)
                     continue
-                }
-                // WHAT THE MODEL SAID. Last of the four because it is the
-                // rarest to fire — 0.36% of the owner's roll carries a
-                // sentence today — and because a pair the first three
-                // already joined must not pay for a description lookup.
-                if agreementBar > 0, !lhs.assetID.isEmpty, !rhs.assetID.isEmpty,
-                   evidence.agreement(lhs.assetID, rhs.assetID) >= agreementBar {
-                    union(a, b)
                 }
             }
         }
@@ -332,68 +296,6 @@ public enum PostCoherence {
             max(0, Int((rarity * Double(distances.count)).rounded()) - 1)
         )
         return sqrt(distances[rank])
-    }
-
-    /// HOW MUCH TWO SENTENCES HAVE TO AGREE BEFORE IT COUNTS AS EVIDENCE —
-    /// read off this roll's own descriptions, in the same currency as
-    /// `attachDistanceBar` and for the same reason.
-    ///
-    /// A cosine of 0.3 means nothing on its own. It means something once the
-    /// roll says how often two of ITS OWN unrelated frames reach it, and that
-    /// number moves with everything: how verbose this describer build is, how
-    /// repetitive the reader's life is, how many descriptions exist yet. So
-    /// what is stated is the same RARITY the visual clause states, and the
-    /// distance falls out of the library. Measured on the owner's richest
-    /// container the 1% bar came out at 0.557; on a roll of a hundred
-    /// near-identical nursery photographs it would come out far higher by
-    /// itself, which is the entire point.
-    ///
-    /// EXHAUSTIVE, NOT SAMPLED — the one place this differs from its sibling.
-    /// The distance bar samples 20,000 pairs out of the ~400,000 a roll
-    /// offers and needs 100 in the tail to keep the sampler from choosing the
-    /// feed's grouping. Described frames are two orders of magnitude fewer,
-    /// so every cross-day pair is enumerated and the quantile is the
-    /// population's own, not an estimate of it: there is no sampler to
-    /// depend on. What remains is whether the population is big enough to
-    /// have a tail at all, and the floor says ten pairs must land in it —
-    /// 45 described frames at 1%.
-    ///
-    /// CROSS-DAY for the same reason as the distance clause: same-day pairs
-    /// attach through the temporal clause already, so they are not the
-    /// population this bar is deciding over.
-    ///
-    /// Returns `nil` — "this roll cannot say" — below the floor, and also
-    /// whenever the quantile lands on zero. THAT SECOND GUARD IS NOT
-    /// COSMETIC. Most description pairs share nothing at all, so on a young
-    /// index the 1% quantile sits inside the atom at zero, and a bar of zero
-    /// would attach every described frame to every other one in a single
-    /// component. A clause that fires on everything is worse than a clause
-    /// that never fires.
-    public static func attachAgreementBar(
-        frames: [Frame],
-        evidence: DescriptionEvidence,
-        rarity: Double
-    ) -> Double? {
-        guard rarity > 0, rarity < 1, !evidence.isEmpty else { return nil }
-        let described = frames.indices.filter {
-            !frames[$0].assetID.isEmpty && !frames[$0].dayKey.isEmpty
-                && evidence.wordsByAsset[frames[$0].assetID] != nil
-        }
-        guard described.count >= 2 else { return nil }
-        var values: [Double] = []
-        for (offset, a) in described.enumerated() {
-            for b in described[(offset + 1)...]
-            where frames[a].dayKey != frames[b].dayKey {
-                values.append(
-                    evidence.agreement(frames[a].assetID, frames[b].assetID)
-                )
-            }
-        }
-        let tail = Int((rarity * Double(values.count)).rounded(.up))
-        guard tail >= 10 else { return nil }
-        values.sort()
-        let bar = values[values.count - tail]
-        return bar > 0 ? bar : nil
     }
 
     /// THE COMPONENT THAT SHARES NO DAY WITH THE POST IT IS IN.

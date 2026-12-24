@@ -1005,51 +1005,7 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
     public var streamingLockIsAPromise: Bool
     /// The feed does not open at all until the assembly offers this many
     /// posts — a two-post feed is a worse first impression than a spinner.
-    ///
-    /// Doubles as the storefront's own unit: the describe queue writes one to
-    /// two of these, because "the smallest feed worth opening for" and "the
-    /// part of the feed that has to read written on day one" are the same
-    /// posts.
     public var streamingRevealMinimumPosts: Int
-    /// How many opening posts the first-pass FINISHING stage covers
-    /// member-deep before the feed is allowed to show. The owner's doctrine,
-    /// verbatim: "I just want on my phone where I can just generate a feed
-    /// and boom, it's what the users actually get" — a bounded stretch of
-    /// extra loading (where the paywall will sit) in exchange for an opening
-    /// the editor and walls have actually judged. Ablate with
-    /// REPLAY_DISABLE=reveal.holdForFinishing.
-    public var revealFinishingDepthPosts: Int
-    /// The finishing stage's whole budget, in LOOKS — one look is one model
-    /// evaluation, the unit the work actually comes in.
-    ///
-    /// It replaced two wall-clock knobs (420 s of member walk + 240 s of
-    /// opening writes) that were measured on one phone on one night: a faster
-    /// phone overspent them and a hot one bought nothing with them, because
-    /// seconds price the phone, not the work. 96 looks is the same intent —
-    /// ~24 posts of member evidence, plus what the twelve opening word
-    /// targets used to cost before the words died — at the measured ~6.5 s a
-    /// look, and the queue's cooling
-    /// (which IS wall-clock, because heat is) is bounded separately by
-    /// `finishingCoolCeilingSeconds`. With the scan front-loading the bank,
-    /// most of this budget is unspent by the time the finishing stage runs.
-    public var revealFinishingLookBudget: Int
-    /// COOL, THEN WRITE. How long the finishing stage waits before re-asking
-    /// a refusing phone, and the most it may EVER wait across all its phases
-    /// together.
-    ///
-    /// Measured on 2026-08-16: the stage began at thermal `serious`
-    /// immediately behind a 35-minute scan, every describe was refused before
-    /// it reached the model, and the phone reached `nominal` about twelve
-    /// minutes after the app had already opened on template words. Two
-    /// minutes is the `readerAheadThermalRearm` interval, for the same
-    /// reason; fifteen minutes is the ceiling that covers that measured cool
-    /// with margin, and it is the term the worst-case first-open figure is
-    /// quoted from.
-    ///
-    /// Ablate the waiting with
-    /// `REPLAY_DISABLE=reveal.finishingCoolThenWrite`.
-    public var finishingCoolRearmSeconds: Double
-    public var finishingCoolCeilingSeconds: Double
     /// How many scored assets one feed slot costs while evidence is partial.
     /// The cap used to scale with scored/LIBRARY, which throttled a 13.6k
     /// roll to one post per ~34 scored assets — he reached the feed's bottom
@@ -1595,10 +1551,6 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
         streamingPublishedPostsPerScoredAsset: Double = 0.02,
         streamingLockIsAPromise: Bool = true,
         streamingRevealMinimumPosts: Int = 12,
-        revealFinishingDepthPosts: Int = 24,
-        revealFinishingLookBudget: Int = 96,
-        finishingCoolRearmSeconds: Double = 120,
-        finishingCoolCeilingSeconds: Double = 900,
         streamingEvidenceAssetsPerPost: Double = 11,
         streamingRevealReaderMargin: Int = 24,
         streamingRevealLookahead: Int = 12,
@@ -1791,10 +1743,6 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
         self.streamingPublishedPostsPerScoredAsset = streamingPublishedPostsPerScoredAsset
         self.streamingLockIsAPromise = streamingLockIsAPromise
         self.streamingRevealMinimumPosts = streamingRevealMinimumPosts
-        self.revealFinishingDepthPosts = revealFinishingDepthPosts
-        self.revealFinishingLookBudget = revealFinishingLookBudget
-        self.finishingCoolRearmSeconds = finishingCoolRearmSeconds
-        self.finishingCoolCeilingSeconds = finishingCoolCeilingSeconds
         self.streamingEvidenceAssetsPerPost = streamingEvidenceAssetsPerPost
         self.streamingRevealReaderMargin = streamingRevealReaderMargin
         self.streamingRevealLookahead = streamingRevealLookahead

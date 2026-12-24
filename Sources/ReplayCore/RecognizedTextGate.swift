@@ -67,24 +67,18 @@ public enum RecognizedTextGate {
     /// One frame's worth of input.
     public struct Frame: Sendable {
         public var lines: [RecognizedTextLine]
-        /// What the describer wrote about the same pixels, when a model was
-        /// resident. Used only to corroborate; absent is the normal case and
-        /// costs nothing, because repetition carries admission by itself.
-        public var sceneDescription: String?
         /// False for a screenshot, a screen recording or a synced import.
         /// Text on a screen is somebody else's text — the measured cases are a
         /// Word document's title bar, a lecture slide, a Telemundo promo and
-        /// an England U20 press photo. `SavedContentProvenance` already owns
-        /// this decision for the describer; this asks it the same question.
+        /// an England U20 press photo. `SavedContentProvenance` owns the
+        /// decision.
         public var mayBeSpokenAbout: Bool
 
         public init(
             lines: [RecognizedTextLine],
-            sceneDescription: String? = nil,
             mayBeSpokenAbout: Bool = true
         ) {
             self.lines = lines
-            self.sceneDescription = sceneDescription
             self.mayBeSpokenAbout = mayBeSpokenAbout
         }
     }
@@ -234,10 +228,7 @@ public enum RecognizedTextGate {
         guard !lines.isEmpty else { return .none }
 
         let owner = ownerName(in: lines, ownerNames: ownerNames)
-        let place = placePhrase(
-            in: lines,
-            descriptions: speakable.compactMap(\.sceneDescription)
-        )
+        let place = placePhrase(in: lines)
         guard place != nil || owner else { return .none }
         var evidence: [String] = []
         if let place { evidence.append("place=\(place.phrase) [\(place.why)]") }
@@ -334,10 +325,7 @@ public enum RecognizedTextGate {
         var why: String
     }
 
-    static func placePhrase(
-        in lines: [Line],
-        descriptions: [String]
-    ) -> Admitted? {
+    static func placePhrase(in lines: [Line]) -> Admitted? {
         // Which lines each token appears in. Distinct LINES rather than
         // distinct frames: the ring boards repeat six times inside one
         // photograph, and that is the strongest signage evidence on the roll.
@@ -347,7 +335,6 @@ public enum RecognizedTextGate {
                 occurrences[token, default: []].append(index)
             }
         }
-        let describedTokens = Set(descriptions.flatMap(tokenize))
 
         // THE BILL ADVERTISES; THE SIGN JUST STANDS THERE. A framed gig
         // poster on a themed bar's wall read out "APPEARING AT THE CAVERN
@@ -422,13 +409,7 @@ public enum RecognizedTextGate {
                 }
                 if independent(indices, of: line) { return true }
             }
-            // Or the describer, reading the same pixels with a different model,
-            // wrote the word out. This is the second reader the
-            // `quotesAreEvidence = false` tombstone in `SceneDescriptionReader`
-            // asks for by name. Absent on a device with no model resident, and
-            // absent in the offline snapshot — the rules above carry admission
-            // on their own, this only ever adds.
-            return describedTokens.contains(token)
+            return false
         }
 
         var best: Admitted?

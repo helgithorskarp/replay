@@ -87,10 +87,8 @@ public enum PostMaterializer {
             tileDimensionsAgree: candidate.tileDimensionsAgree,
             captionNamesNothing: caption.namesNothing,
             captionFamily: caption.copy.family,
-            // The facts, and what the writer could see, travel WITH the words.
-            // A queue loaded from disk can now be re-captioned without a
-            // pipeline pass — which is the whole reason the describer landing
-            // twelve minutes after the feed was built reached nobody.
+            // The facts travel WITH the words, so a queue loaded from disk
+            // can be re-captioned without a pipeline pass.
             captionInputs: candidate.captionInputs
         )
         return PreparedPost(
@@ -1376,36 +1374,6 @@ public enum FeedRanker {
         // it is a fact about the library and neither pass may see a different
         // bar than the other. See `PostCoherence.attachDistanceBar`.
         let attachBar = measuredAttachBar(context: context)
-        // AND THE SAME QUESTION ASKED OF THE SENTENCES. Built once here for
-        // the same reason the distance bar is: it is a fact about the
-        // library, and two passes that disagreed about it would grade the
-        // same pair of frames differently. `.none` on a roll the describer
-        // has not reached yet, which is every roll's first launch.
-        let evidence = DescriptionEvidence.build(
-            assets: context.assets,
-            signals: context.signals,
-            deviceTimeZone: context.deviceTimeZone
-        )
-        let agreementBar = measuredAgreementBar(context: context, evidence: evidence)
-        if let agreementBar {
-            warnings.append(
-                "description evidence: \(evidence.describedCount) of "
-                    + "\(context.assets.count) frames carry a sentence; the "
-                    + "description clause fires at "
-                    + String(format: "%.4f", agreementBar)
-                    + ", the agreement a random cross-day described pair in this "
-                    + "roll reaches "
-                    + String(format: "%.2f%%", context.configuration.coherenceAttachRarity * 100)
-                    + " of the time."
-            )
-        } else if !evidence.isEmpty {
-            warnings.append(
-                "description evidence: \(evidence.describedCount) of "
-                    + "\(context.assets.count) frames carry a sentence — too few "
-                    + "for this roll to say what agreement is surprising, so the "
-                    + "description clause is off this pass."
-            )
-        }
         if let attachBar {
             warnings.append(
                 "coherence bar: the subject clause fires at "
@@ -1423,8 +1391,6 @@ public enum FeedRanker {
             prepared: &prepared,
             assetsByID: assetsByID,
             attachBar: attachBar ?? context.configuration.coherenceAttachDistance,
-            agreementBar: agreementBar ?? 0,
-            evidence: evidence,
             partitions: partitions,
             pageLaw: pageLaw,
             context: context
@@ -1433,16 +1399,11 @@ public enum FeedRanker {
             rejectionReasons[prepared[index].candidate.id, default: []]
                 .insert("merged-into-month-telling")
         }
-        if merge.merged > 0 || merge.refusedAsStrangers > 0 {
+        if merge.merged > 0 {
             warnings.append(
                 "month tellings: \(merge.absorbedIndices.count + merge.merged) posts too "
                     + "small to be a page were merged into \(merge.merged) month "
-                    + "tellings carrying \(merge.frames) frames; no frame was dropped"
-                    + (merge.refusedAsStrangers > 0
-                        ? "; \(merge.refusedAsStrangers) more shared a bag's key but "
-                            + "attached to nothing already in the bin and stayed the "
-                            + "thin posts they were."
-                        : ".")
+                    + "tellings carrying \(merge.frames) frames; no frame was dropped."
             )
         }
 
@@ -1553,8 +1514,6 @@ public enum FeedRanker {
             likedPosts: likedPosts,
             depthScale: depthScale,
             attachBar: attachBar ?? context.configuration.coherenceAttachDistance,
-            evidence: evidence,
-            agreementBar: agreementBar ?? 0,
             context: context
         )
         if coherence.flagged > 0 {
@@ -3174,8 +3133,7 @@ public enum FeedRanker {
     /// just changed them. "six frames from December" shipped over a
     /// four-frame post because the caption was resolved before the
     /// single-use trim; a caption is re-resolved from the surviving frames'
-    /// actual facts. Model-written captions are unaffected: on device they
-    /// are written after ranking, over the final spec.
+    /// actual facts.
     private static func refreshCaptionAfterTrim(
         _ prepared: inout PreparedPost,
         assetsByID: [String: AssetRecord],
@@ -3356,8 +3314,6 @@ public enum FeedRanker {
                     RecognizedTextGate.Frame(
                         lines: context.signals[asset.stableID]?
                             .recognizedText ?? [],
-                        sceneDescription: context.signals[asset.stableID]?
-                            .sceneDescription,
                         mayBeSpokenAbout: SavedContentProvenance
                             .mayDescribe(asset)
                     )
@@ -3398,9 +3354,6 @@ public enum FeedRanker {
         var merged = 0
         var frames = 0
         var absorbedIndices: [Int] = []
-        /// Thin posts a bag's key gathered and the attach relation then sent
-        /// home again — see `binTakesOnlyKin`.
-        var refusedAsStrangers = 0
     }
 
     struct StrandedAbsorptionOutcome {
@@ -5666,11 +5619,6 @@ public enum FeedRanker {
 
     /// The subject clause's distance, measured off this library rather than
     /// typed. `nil` when the library cannot say and the constant stands.
-    ///
-    /// Every scored frame in the LIBRARY, not the feed: the population the
-    /// question is about is "two photographs this reader took", and sampling it
-    /// from the posts the ranker happens to be holding would let the feed's own
-    /// shape set the bar that decides the feed's shape.
     private static func measuredAttachBar(context: RankingContext) -> Double? {
         guard !RuleSwitches.isDisabled("rank.coherenceBarFromRoll") else { return nil }
         let rarity = context.configuration.coherenceAttachRarity
@@ -5682,26 +5630,9 @@ public enum FeedRanker {
         )
     }
 
-    /// The description clause's bar, measured off the same library population
-    /// and stated as the same rarity. `nil` — the common answer on a young
-    /// index — leaves the clause switched off entirely.
-    private static func measuredAgreementBar(
-        context: RankingContext,
-        evidence: DescriptionEvidence
-    ) -> Double? {
-        guard !RuleSwitches.isDisabled("lens.descriptionEvidence") else { return nil }
-        let rarity = context.configuration.coherenceAttachRarity
-        guard rarity > 0 else { return nil }
-        return PostCoherence.attachAgreementBar(
-            frames: libraryFrames(context: context, requiringVector: false),
-            evidence: evidence,
-            rarity: rarity
-        )
-    }
-
     /// Every scored frame in the LIBRARY, as the relation reads them.
     ///
-    /// Not the feed: the population both bars are about is "two photographs
+    /// Not the feed: the population the question is about is "two photographs
     /// this reader took", and sampling it from the posts the ranker happens
     /// to be holding would let the feed's own shape set the bars that decide
     /// the feed's shape.
@@ -5726,7 +5657,6 @@ public enum FeedRanker {
                     ),
                     date: asset.creationDate,
                     vector: vector,
-                    assetID: asset.stableID,
                     eventKey: context.eventOfAsset[asset.stableID] ?? ""
                 )
             )
@@ -5739,8 +5669,6 @@ public enum FeedRanker {
         prepared: inout [PreparedPost],
         assetsByID: [String: AssetRecord],
         attachBar: Double,
-        agreementBar: Double,
-        evidence: DescriptionEvidence,
         partitions: KindPartitionLedger,
         pageLaw: PageLaw,
         context: RankingContext
@@ -5761,73 +5689,6 @@ public enum FeedRanker {
         // truncation — dropping the overflow would be exactly the coverage
         // loss this pass exists to avoid.
         let ceiling = max(pageFloor, context.configuration.photoDumpMaximumFrames)
-
-        // WHICH CELLS ARE PLACES AND WHICH ARE POSTCODES — read from the roll.
-        //
-        // The place rung binds two thin tellings on a grid square, and for a
-        // square the camera visits once that is a real claim. For the square
-        // the camera LIVES in it is no claim at all: on `library-bloom` seven
-        // of the ten place bags formed in two adjacent cells over one
-        // neighbourhood. What separates the two cases is not the cell, it is
-        // how surprising landing in it twice would be — the same question the
-        // attach bar asks of a distance, so it is asked at the same rarity the
-        // library already states. A cell holding share `p` of the roll's
-        // located frames catches two random frames together with probability
-        // `p²`; when that is no rarer than `coherenceAttachRarity`, sharing
-        // the cell is a coincidence and the bag must earn its members some
-        // other way. When it IS rarer, the cell is a place and it binds
-        // exactly as it did before.
-        //
-        // Roll-relative and discovered, so it transfers: nothing here knows the
-        // word "home", and a roll shot in fifty cities has no unsurprising cell
-        // at all. It is a narrowing and not a safety net — measured, it took
-        // the cut on `library-bloom` from six bags to three and left `lib2run`
-        // still shattering, which is what the second gate below is for.
-        //
-        // AND THE RELATION MUST HAVE BOTH ITS CROSS-DAY EYES OPEN TO BE ASKED.
-        //
-        // `PostCoherence`'s relation is a UNION of four clauses, and two of
-        // them — same day, within eight hours — can never fire between the
-        // thin tellings of a bag, which are cross-day by construction. That
-        // leaves the embedding threshold and the described-sentence agreement.
-        // A library carrying no sentences leaves ONE clause: a distance at the
-        // roll's 1% rarity, which is a near-duplicate detector, not a test of
-        // kinship. Used as a gate it refuses nearly everything honest.
-        //
-        // Measured, and this is why the guard exists: on `lib2run` (3,155
-        // assets, zero sentences, bar 0.7068) the cut refused 83 of 148
-        // gathered tellings and took the feed from 274 posts to 331, of which
-        // 48 were new one-frame cards — and the bags it broke were good ones,
-        // nine frames of a baby through one July. On `library-bloom` (921
-        // sentences, bar 0.8386) the same cut refused 3. So the rule speaks
-        // only where the relation can, and a description-blind roll keeps the
-        // behaviour it has today. The describer runs every launch; this turns
-        // itself on as the roll learns to talk.
-        let relationCanSpeakAcrossDays = agreementBar > 0
-        var locatedByCell: [String: Int] = [:]
-        var located = 0
-        if relationCanSpeakAcrossDays,
-           !RuleSwitches.isDisabled("rank.monthBinTakesOnlyKin") {
-            for asset in context.assets {
-                guard let coordinate = asset.coordinate,
-                      ReplayGeography.isValid(coordinate) else { continue }
-                located += 1
-                locatedByCell[
-                    ReplayMath.placeKey(
-                        for: coordinate,
-                        gridDegrees: context.configuration.placeGridDegrees
-                    ),
-                    default: 0
-                ] += 1
-            }
-        }
-        let rarity = context.configuration.coherenceAttachRarity
-        func cellIsAPostcode(_ cell: String) -> Bool {
-            guard located > 0, rarity > 0, let count = locatedByCell[cell]
-            else { return false }
-            let share = Double(count) / Double(located)
-            return share * share >= rarity
-        }
 
         // THE OPENING IS NOT LEFTOVERS. `spreadRepetition` says it first and
         // for the same reason: the opening is a designed sequence, chosen by
@@ -5935,24 +5796,8 @@ public enum FeedRanker {
                 prepared: prepared,
                 assetsByID: assetsByID,
                 attachBar: attachBar,
-                evidence: evidence,
                 context: context
-            ).flatMap { bag -> [[Int]] in
-                guard let cell = bag.placeCell, cellIsAPostcode(cell)
-                else { return [bag.positions] }
-                let kin = kinComponents(
-                    bag.positions,
-                    selected: selected,
-                    prepared: prepared,
-                    assetsByID: assetsByID,
-                    attachBar: attachBar,
-                    agreementBar: agreementBar,
-                    evidence: evidence,
-                    context: context
-                )
-                outcome.refusedAsStrangers += kin.filter { $0.count < 2 }.count
-                return kin
-            }
+            )
             for positions in bags {
             guard positions.count >= 2 else { continue }
             var chunk: [Int] = []
@@ -5994,156 +5839,6 @@ public enum FeedRanker {
         return outcome
     }
 
-    /// THE BIN TAKES ONLY KIN — admission, not survival.
-    ///
-    /// `monthBagGroups` binds on a KEY: a place cell, a discovered subject, a
-    /// described noun. A key is a claim that two posts have something in
-    /// common, and for the tight keys it is a true one — but the place cell
-    /// is as tight as its grid, and the cell a reader lives in swallows years.
-    /// Measured on `library-bloom`: ten of the fourteen bags this pass formed
-    /// bound at the place rung, and **seven of those ten bound in the two
-    /// cells `769:787` and `770:787`** — two adjacent grid squares over one
-    /// neighbourhood, the home cell. That is not a place binding two
-    /// photographs, it is a postcode collecting everything thin that happened
-    /// inside it. It is where slot 19's bag came from (a hero of two people in
-    /// jackets, nine days from a car and a workshop bench) and slot 28's
-    /// (a sofa in July, a window the next day, another sofa in September).
-    ///
-    /// So the PLACE rung may GATHER and the attach relation DECIDES — and the
-    /// decision CUTS the bag rather than emptying it. A place cell's gathering
-    /// is split into the connected components of `PostCoherence`'s relation
-    /// over its tellings, at the same two bars the coherence pass reads from
-    /// this library; every component of two or more becomes its own bin, and a
-    /// telling alone in its component ships as the thin post it already was.
-    /// A genuine chain (A—B, B—C) still makes one bin. Nothing is deleted.
-    ///
-    /// CUTTING, NOT EMPTYING. The first draft admitted only tellings that
-    /// attached to a growing bin and left the rest on the floor, which asks
-    /// the relation a question it was not built to answer — the bin's first
-    /// member is an accident of rank, not a centre. Components ask what the
-    /// relation actually says. Worth being honest about the size of the
-    /// difference: on `library-bloom` the two shapes agree, and on `lib2run`
-    /// components saved one post out of sixty (338 → 337). What made the rule
-    /// safe there was not this; it was the caller's two gates.
-    ///
-    /// THE PLACE RUNG AND ONLY THE PLACE RUNG, AND ONLY ITS POSTCODES. The
-    /// other three keys already bind on what the photographs ARE — a
-    /// discovered recurring subject, a noun a majority of the sentences say,
-    /// or the attach relation itself — and asking this question of them a
-    /// second time is asking it twice. The place cell is the one key that
-    /// binds on where the camera stood; and it is only worthless where the
-    /// camera stands all the time, which the caller measures from the roll
-    /// (`cellIsAPostcode`) rather than assuming.
-    ///
-    /// THIS IS NOT THE COHERENCE TEST AND MUST NOT BECOME IT.
-    /// `rank.monthTellingSurvivesCoherence` exempts a MERGED month telling
-    /// from `splitIncoherentPosts` on purpose — shattering the bins produced
-    /// 65 one-frame month parts, which is the exact card the bin exists to
-    /// avoid. That exemption is untouched here, and this rule cannot shatter
-    /// a bin: it runs strictly EARLIER, over TELLINGS and not frames, and asks
-    /// a different question — not "may this bin survive?" but "which of these
-    /// belong in one bin at all?".
-    private static func kinComponents(
-        _ group: [Int],
-        selected: [Int],
-        prepared: [PreparedPost],
-        assetsByID: [String: AssetRecord],
-        attachBar: Double,
-        agreementBar: Double,
-        evidence: DescriptionEvidence,
-        context: RankingContext
-    ) -> [[Int]] {
-        guard !RuleSwitches.isDisabled("rank.monthBinTakesOnlyKin"),
-              group.count >= 2
-        else { return [group] }
-        func frames(_ position: Int) -> [PostCoherence.Frame] {
-            prepared[selected[position]].spec.orderedAssetIDs
-                .compactMap { assetsByID[$0] }
-                .map { asset in
-                    let zone = ReplayMath.timeZone(
-                        for: asset, fallback: context.deviceTimeZone
-                    )
-                    let parts = ReplayMath.localComponents(
-                        asset.creationDate, timeZone: zone,
-                        components: [.year, .month, .day]
-                    )
-                    return PostCoherence.Frame(
-                        dayKey: String(
-                            format: "%04d-%02d-%02d",
-                            parts.year ?? 0, parts.month ?? 0, parts.day ?? 0
-                        ),
-                        date: asset.creationDate,
-                        vector: context.signals[asset.stableID]?.featureVector ?? [],
-                        assetID: asset.stableID,
-                        eventKey: context.eventOfAsset[asset.stableID] ?? ""
-                    )
-                }
-        }
-        let framesByPosition = Dictionary(
-            uniqueKeysWithValues: group.map { ($0, frames($0)) }
-        )
-        // AND SILENCE IS NOT A REFUSAL. The relation's two cross-day clauses
-        // read a feature vector and a sentence. A telling carrying neither
-        // cannot attach to anything — not because it is a stranger but because
-        // nothing has looked at it yet, which is every roll's first hours and
-        // is the standing condition of any library the describer and the
-        // embedder have not finished. An unreadable telling is therefore never
-        // CUT OUT of a bag by this rule; it keeps the seat its key gave it.
-        func readable(_ position: Int) -> Bool {
-            (framesByPosition[position] ?? []).contains {
-                !$0.vector.isEmpty
-                    || (agreementBar > 0
-                        && !evidence.wordsByAsset[$0.assetID, default: []].isEmpty)
-            }
-        }
-        // ONE DEFINITION OF ATTACHED, asked of two tellings: put their frames
-        // in one bowl, run the relation, and see whether a component holds
-        // frames from both sides. Same four clauses, same bars, one place.
-        func attaches(_ lhs: Int, _ rhs: Int) -> Bool {
-            let left = framesByPosition[lhs] ?? []
-            let right = framesByPosition[rhs] ?? []
-            guard !left.isEmpty, !right.isEmpty else { return true }
-            guard readable(lhs), readable(rhs) else { return true }
-            let split = left.count
-            return PostCoherence.attachComponents(
-                frames: left + right,
-                attachHours: context.configuration.coherenceAttachHours,
-                attachDistance: attachBar,
-                evidence: evidence,
-                agreementBar: agreementBar
-            ).contains { component in
-                component.contains(where: { $0 < split })
-                    && component.contains(where: { $0 >= split })
-            }
-        }
-        var parent = Array(group.indices)
-        func find(_ value: Int) -> Int {
-            var value = value
-            while parent[value] != value {
-                parent[value] = parent[parent[value]]
-                value = parent[value]
-            }
-            return value
-        }
-        for a in group.indices {
-            for b in (a + 1)..<group.count where find(a) != find(b) {
-                guard attaches(group[a], group[b]) else { continue }
-                let (rootA, rootB) = (find(a), find(b))
-                parent[max(rootA, rootB)] = min(rootA, rootB)
-            }
-        }
-        var byRoot: [Int: [Int]] = [:]
-        for offset in group.indices {
-            byRoot[find(offset), default: []].append(group[offset])
-        }
-        // Deterministic order, and each component keeps selection order: the
-        // first member becomes the bin's base and the feed is compared run to
-        // run. Singletons are returned too — the caller's own floor of two
-        // sends them home, and counting them there is how the run reports
-        // what the place cell over-claimed.
-        return byRoot.sorted { $0.key < $1.key }.map(\.value)
-    }
-
     /// THE BAG'S MEMBERSHIP RULE, TIGHTEST KEY FIRST AND THE MONTH LAST.
     ///
     /// A leftover collector has to bind on SOMETHING, and the month is what it
@@ -6170,27 +5865,16 @@ public enum FeedRanker {
     /// Returned groups are in a deterministic order (rung, then first position)
     /// and each group keeps its members in selection order, because the first
     /// member becomes the bag's base and the feed is compared run to run.
-    /// A bag and the rung it bound at — the rung matters downstream, because
-    /// only one of them binds on something other than what the photographs
-    /// are. See `binTakesOnlyKin`.
-    struct MonthBag {
-        /// The place cell this bag bound on, or `nil` when it bound on a key
-        /// that describes the photographs rather than the camera's position.
-        var placeCell: String?
-        var positions: [Int]
-    }
-
     private static func monthBagGroups(
         _ positions: [Int],
         selected: [Int],
         prepared: [PreparedPost],
         assetsByID: [String: AssetRecord],
         attachBar: Double,
-        evidence: DescriptionEvidence,
         context: RankingContext
-    ) -> [MonthBag] {
+    ) -> [[Int]] {
         guard !RuleSwitches.isDisabled("rank.monthBagBindsBeyondCalendar") else {
-            return [MonthBag(placeCell: nil, positions: positions)]
+            return [positions]
         }
         func assets(_ position: Int) -> [AssetRecord] {
             prepared[selected[position]].spec.orderedAssetIDs.compactMap {
@@ -6235,32 +5919,9 @@ public enum FeedRanker {
                 signals: context.signals
             )
         }
-        // RUNG 2b — THE SUBJECT THE MODEL SAW, which the taxonomy cannot name.
-        //
-        // Rung 2 discovers WHICH subject recurs from this roll's labels, but
-        // it can only ever discover one inside a vocabulary that is written
-        // down — dog, cat, pet, food, plant, and the breed suffixes. That
-        // list is the reason the owner's "June, worth keeping" put two home
-        // selfies, a plate of food and a bird from California in one post:
-        // three of those four have no key at all, so they all fell through to
-        // the calendar and the calendar took them.
-        //
-        // A description names anything. `recurringNouns` is what THIS roll
-        // keeps coming back to — a trophy, a playground, a baby, a pitch —
-        // discovered from sentences rather than chosen from a list, and it
-        // binds here on exactly the terms rung 2 does: the noun a majority of
-        // the post's DESCRIBED frames name. Sparse by construction (a post
-        // whose frames carry no sentence simply does not bind at this rung,
-        // which is silence and not evidence against it), and it grows every
-        // launch the describer runs.
-        func describedSubjectKey(_ position: Int) -> String? {
-            evidence.majorityRecurringNoun(
-                of: prepared[selected[position]].spec.orderedAssetIDs
-            ).map { "\u{1f}described:" + $0 }
-        }
-        var groups: [MonthBag] = []
+        var groups: [[Int]] = []
         var remaining = positions
-        for (rung, key) in [placeKey, subjectKey, describedSubjectKey].enumerated() {
+        for key in [placeKey, subjectKey] {
             var buckets: [String: [Int]] = [:]
             var unbound: [Int] = []
             for position in remaining {
@@ -6270,13 +5931,10 @@ public enum FeedRanker {
                     unbound.append(position)
                 }
             }
-            for (bucketKey, bucket) in buckets.sorted(by: { $0.key < $1.key }) {
+            for (_, bucket) in buckets.sorted(by: { $0.key < $1.key }) {
                 if bucket.count >= 2 {
                     groups.append(
-                        MonthBag(
-                            placeCell: rung == 0 ? bucketKey : nil,
-                            positions: bucket
-                        )
+                        bucket
                     )
                 } else {
                     unbound.append(contentsOf: bucket)
@@ -6329,7 +5987,7 @@ public enum FeedRanker {
             for (_, bucket) in byRoot.sorted(by: { $0.key < $1.key })
             where bucket.count >= 2 {
                 groups.append(
-                    MonthBag(placeCell: nil, positions: bucket)
+                    bucket
                 )
             }
         }
@@ -6471,11 +6129,11 @@ public enum FeedRanker {
     /// people and clip counts — is derivation from the member list and applies
     /// unchanged. What a merge additionally invalidates is every fact scoped
     /// to ONE occasion, because the post is no longer about one: a weekday, a
-    /// holiday, a venue and a hero-frame scene description are all claims a
-    /// month-scale collection cannot make. They are dropped rather than
-    /// re-derived; a loose-ends post that speaks in months is honest, and the
-    /// calendar copy the resolver falls back to is exactly the "September,
-    /// unfiltered" shape the generation-side month buckets already ship.
+    /// holiday and a venue are all claims a month-scale collection cannot
+    /// make. They are dropped rather than re-derived; a loose-ends post that
+    /// speaks in months is honest, and the calendar copy the resolver falls
+    /// back to is exactly the "September, unfiltered" shape the
+    /// generation-side month buckets already ship.
     ///
     /// Subject words survive only if they still describe the post. The test is
     /// the 40%-of-frames floor generation uses, applied as a FILTER over the
@@ -6564,7 +6222,6 @@ public enum FeedRanker {
             inputs.holiday = nil
             inputs.venueName = nil
         }
-        inputs.sceneDescription = nil
         // A place survives only if every contributor was already speaking
         // about it. One geotagged member does not put the whole month there.
         let places = Set(contributors.map { $0.placeName ?? "" })
@@ -6574,8 +6231,7 @@ public enum FeedRanker {
         // The name on the certificate belongs to the post that shows the
         // certificate. A merge that pulls in a second occasion is no longer
         // that post, and "my name, in print" over a month of other afternoons
-        // is the anchor talking — the same failure `sceneDescription` is
-        // nilled two lines above to avoid.
+        // is the anchor talking.
         inputs.ownerNameInFrame = !contributors.isEmpty
             && contributors.allSatisfy(\.ownerNameInFrame)
         // WHERE THE MERGED POST WAS, re-asked of every frame it now holds.
@@ -6585,7 +6241,7 @@ public enum FeedRanker {
         // anchor talking. `PlaceIdentity.facts` refuses on exactly that —
         // frames that disagree get no claim — so asking it is both the drop
         // and the keep, and a merge that really did assemble one place still
-        // gets its sentence.
+        // gets its claim.
         inputs.apply(
             placeFacts: context.placeIdentity.facts(
                 for: members, deviceTimeZone: context.deviceTimeZone
@@ -6691,8 +6347,6 @@ public enum FeedRanker {
             frames: sorted.map { asset in
                 RecognizedTextGate.Frame(
                     lines: context.signals[asset.stableID]?.recognizedText ?? [],
-                    sceneDescription: context.signals[asset.stableID]?
-                        .sceneDescription,
                     mayBeSpokenAbout: SavedContentProvenance.mayDescribe(asset)
                 )
             },
@@ -6765,35 +6419,6 @@ public enum FeedRanker {
         // span that runs backwards even if that call changes.
         inputs.startDate = earliest.creationDate
         inputs.endDate = latest.creationDate
-    }
-
-    /// Point a post's fact sheet at the sentence written from the frame the
-    /// page actually OPENS ON. Returns whether anything moved, so the caller
-    /// only pays for a caption resolve when it did.
-    ///
-    /// `M2PostGeneration` sets `sceneDescription` from the lead frame when it
-    /// builds a post, and from then on nothing re-aims it. That is fine while
-    /// a post's opening frame is fixed and wrong the moment a pass re-cuts it:
-    /// a part lifted out of a bag inherits the BAG's sentence, and an anchor
-    /// that loses its first frame keeps a sentence about a photograph it no
-    /// longer shows. Both are the caption-lie class, in the one pass whose
-    /// whole job is that a post is one thing.
-    ///
-    /// It is not an invention: the sentence is a fact about a specific
-    /// photograph, stored per asset, and this only ever hands a post the one
-    /// belonging to its own first frame — or `nil`, when that frame was never
-    /// described, which is the honest answer and the one the writer already
-    /// knows how to refuse on.
-    private static func alignSceneDescriptionToLead(
-        _ prepared: inout PreparedPost,
-        context: RankingContext
-    ) -> Bool {
-        let described = prepared.spec.orderedAssetIDs.first
-            .flatMap { context.signals[$0]?.sceneDescription }
-        guard prepared.candidate.captionInputs.sceneDescription != described
-        else { return false }
-        prepared.candidate.captionInputs.sceneDescription = described
-        return true
     }
 
     struct CoherenceSplitOutcome {
@@ -6880,8 +6505,6 @@ public enum FeedRanker {
         likedPosts: [PostSpec],
         depthScale: DepthScale,
         attachBar: Double,
-        evidence: DescriptionEvidence,
-        agreementBar: Double,
         context: RankingContext
     ) -> CoherenceSplitOutcome {
         var outcome = CoherenceSplitOutcome()
@@ -6900,9 +6523,9 @@ public enum FeedRanker {
 
         // THE MINT'S JUDGE, BUILT ONCE — see `PostVerdict.Context` for what
         // the reduced court it replaces was getting wrong. Lazily, because a
-        // pass in which nothing is lifted must not pay for `CameraShapes` and
-        // the attested-name index; eagerly inside the loop is exactly the
-        // per-part `RollBars.measure` this retires.
+        // pass in which nothing is lifted must not pay for `CameraShapes`;
+        // eagerly inside the loop is exactly the per-part `RollBars.measure`
+        // this retires.
         var builtVerdictContext: PostVerdict.Context?
         func mintVerdictContext() -> PostVerdict.Context {
             if let builtVerdictContext { return builtVerdictContext }
@@ -6946,7 +6569,6 @@ public enum FeedRanker {
                 dayKey: dayKey(asset),
                 date: asset.creationDate,
                 vector: context.signals[asset.stableID]?.featureVector ?? [],
-                assetID: asset.stableID,
                 eventKey: occasionAware
                     ? (context.eventOfAsset[asset.stableID] ?? "")
                     : ""
@@ -7023,9 +6645,7 @@ public enum FeedRanker {
                     let merged = PostCoherence.attachComponents(
                         frames: hostAssets.map(frame) + partFrames,
                         attachHours: attachHours,
-                        attachDistance: attachDistance,
-                        evidence: evidence,
-                        agreementBar: agreementBar
+                        attachDistance: attachDistance
                     )
                     if merged.count == 1 {
                         attach = true
@@ -7116,9 +6736,7 @@ public enum FeedRanker {
             let components = PostCoherence.attachComponents(
                 frames: postFrames,
                 attachHours: attachHours,
-                attachDistance: attachDistance,
-                evidence: evidence,
-                agreementBar: agreementBar
+                attachDistance: attachDistance
             )
             // A COMPONENT FROM ANOTHER DAY IS ITS OWN TELLING, WHATEVER ITS
             // SHARE. `isUnionOfStrangers` measures proportion, and proportion
@@ -7282,9 +6900,8 @@ public enum FeedRanker {
                 var child = prepared[index]
                 child.candidate.id = claimPartID()
                 child.candidate.orderedAssetIDs = partIDs
-                // A deterministic re-seed, so the part asks the writer for a
-                // different sentence than the anchor rather than wearing the
-                // anchor's words over other frames.
+                // A deterministic re-seed, so the exposure ledger knows the
+                // part as a telling of its own and not as the anchor again.
                 let claimedOffset = UInt64(nextPartOffset - 1)
                 child.candidate.noveltySeed =
                     prepared[index].candidate.noveltySeed &+ claimedOffset
@@ -7322,10 +6939,10 @@ public enum FeedRanker {
                 // asymmetry is the point. A part is made of exactly the frames
                 // that did NOT belong to what the post was about, so every
                 // claim it inherits is suspect: the trim refresh leaves labels
-                // and the scene description untouched, and a two-frame part
-                // cut out of a zoo day would ship wearing the word "zoo". The
-                // merge refresh re-filters both against the part's own frames,
-                // and it can only ever DROP a claim, never invent one.
+                // untouched, and a two-frame part cut out of a zoo day would
+                // ship wearing the word "zoo". The merge refresh re-filters
+                // them against the part's own frames, and it can only ever
+                // DROP a claim, never invent one.
                 //
                 // The claims it does not reach are re-derived here, from this
                 // part's own frames and nothing else. See
@@ -7341,22 +6958,6 @@ public enum FeedRanker {
                     assetsByID: assetsByID,
                     context: context
                 )
-                // AND THEN GIVE IT BACK THE ONE CLAIM THAT IS ABOUT A FRAME.
-                //
-                // The merge refresh nils `sceneDescription` because a merge
-                // makes a post about MORE things and the old sentence stops
-                // being true of it. A part is the opposite — a strict subset,
-                // with its own opening photograph — and leaving the field nil
-                // means every lifted part can only print the calendar. The
-                // sentence handed back is the one written from THIS part's
-                // first frame, or nothing at all.
-                if alignSceneDescriptionToLead(&child, context: context) {
-                    refreshCaptionAfterTrim(
-                        &child,
-                        assetsByID: assetsByID,
-                        context: context
-                    )
-                }
                 // JUDGED AT THE MINT, NOT AT THE MORGUE. Nothing between
                 // here and the publication verdict changes a part's frame
                 // set, so the verdict a lifted part meets at the end is
@@ -7384,7 +6985,6 @@ public enum FeedRanker {
                         configuration: context.configuration,
                         assetsByID: judged.assetsByID,
                         shapes: judged.shapes,
-                        attestedNames: judged.attestedNames,
                         faceAreaBar: judged.faceAreaBar,
                         tally: &outcome.mintArms
                     )
@@ -7451,18 +7051,14 @@ public enum FeedRanker {
             prepared[index].spec.layout = nil
             // THE ANCHOR IS A TRIM, NOT A MERGE, and the two refreshes are not
             // interchangeable. `refreshCaptionAfterMerge` exists to strip
-            // claims a post outgrew — it nils the scene description outright
-            // and re-filters every label at a 40%-of-frames floor — because a
-            // merge makes a post about MORE things. A split makes it about
-            // FEWER, and running the merge refresh here cost the reference
-            // feed its best bag headline: "the zoo one, may" became "May,
-            // unfiltered" the moment the post shed two stragglers. The
-            // trim refresh is the one that matches what happened, and it now
-            // clears the one-occasion facts on its own when the post covers
-            // more than one day.
-            // The anchor can lose its own opening frame to a part, and then it
-            // is wearing a sentence about a photograph it no longer shows.
-            _ = alignSceneDescriptionToLead(&prepared[index], context: context)
+            // claims a post outgrew — it re-filters every label at a
+            // 40%-of-frames floor — because a merge makes a post about MORE
+            // things. A split makes it about FEWER, and running the merge
+            // refresh here cost the reference feed its best bag headline:
+            // "the zoo one, may" became "May, unfiltered" the moment the post
+            // shed two stragglers. The trim refresh is the one that matches
+            // what happened, and it now clears the one-occasion facts on its
+            // own when the post covers more than one day.
             refreshCaptionAfterTrim(
                 &prepared[index],
                 assetsByID: assetsByID,

@@ -3,12 +3,9 @@ import ReplayCore
 import SwiftUI
 
 /// Settings holds exactly what a reader can act on, and nothing that only
-/// promises. The name register, the export toggles, the date-range vault
-/// and the vision-model download branches all lived here once — removed
-/// whole, not disabled: the weights ship in the bundle so the download UI
-/// was unreachable, and the rest were features that looked like more than
-/// they did. The model-side machinery survives; a future section can
-/// restore any of them the day one earns its keep.
+/// promises. The owner names, the export options and the excluded date ranges
+/// that `UserPreferences` and `FeedState` can store have no control here until
+/// one earns its place.
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -68,16 +65,22 @@ struct SettingsView: View {
                     Text("Your own songs: Files app → On My iPhone → Replay → Music, and copy in any .m4a, .mp3, .wav or .aiff. Restart Replay and the feed plays them instead of the built-in tracks. Exports always keep the licensed built-in tracks, so nothing you add can end up in a shared video.")
                 }
 
-                // Settings is where the nuance belongs: the intro screen makes
-                // the directional promise, and this says plainly that nothing
-                // crosses the network at all.
+                // Settings is where the nuance belongs: the intro screen
+                // promises that nothing goes out, and this says what can come
+                // in. A first scan reads only what is already on the phone;
+                // the two cases that do download are
+                // `PhotoLibraryAdapter.requestCandidate`, for the photo on
+                // screen, and a later scan that `DeferredFetchGate` allows.
                 Section {
                     Label("Your photos stay on this iPhone", systemImage: "iphone.and.arrow.forward")
-                    Label("Photo requests never download from iCloud", systemImage: "icloud.slash")
+                    Label(
+                        "Photos kept in iCloud are downloaded when you look at them, and later on Wi‑Fi to add them to your feed",
+                        systemImage: "icloud.and.arrow.down"
+                    )
                     Label("No account, analytics, or uploads", systemImage: "network.slash")
                     Label(
-                        "Captions are written on this iPhone, by a model that ships inside the app",
-                        systemImage: "eye"
+                        "Captions are the date and the place, worked out on this iPhone",
+                        systemImage: "mappin.and.ellipse"
                     )
                 } header: {
                     Text("Privacy")

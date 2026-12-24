@@ -65,15 +65,16 @@ public enum RuleSwitches {
     /// THE RULE BUDGET LIVES ON THIS COUNT. From 2026-08-20, adding switch
     /// N+1 requires retiring one — see `TUNING.md`, "The rule budget". The
     /// number below is the ledger that makes the budget checkable at a glance
-    /// rather than an intention nobody can audit.
+    /// rather than an intention nobody can audit. The families that judged or
+    /// protected a written sentence are gone with the model that wrote it.
     public static let knownNames: Set<String> = [
         // assembly (8)
         "assembly.carouselExemption", "assembly.heroAspect",
         "assembly.interestFloor", "assembly.interestFloorLone",
         "assembly.interestFloorOpener", "assembly.multiFrameExemption",
         "assembly.unsureFloorRelief", "assembly.unsureLastResort",
-        // bg (2)
-        "bg.finishesAnInterruptedFirstPass", "bg.thermalIsNotAStall",
+        // bg (1)
+        "bg.finishesAnInterruptedFirstPass",
         // caption (3) — TWENTY-FIVE RETIRED IN ONE NIGHT (0821), with the
         // writer they ablated. `CaptionTemplateEngine`, `CaptionValidator`,
         // `FeedCaptionVariety`, `CaptionResolver` and the speakability oracle
@@ -88,24 +89,9 @@ public enum RuleSwitches {
         // spent against it without saying so here.
         "caption.claimAtTheNamesScale",
         "caption.placeNameNeedsMemberMajority", "caption.placeRelation",
-        // captions (2) — `writerFallbackToSentence` retired 0820 with
-        // `rescue()`: across the whole 0819 live trace (4,656 lines) the
-        // rescue was attempted zero times and landed zero sentences, while
-        // the prompt fix it insured against measured 5/5 on the same
-        // photographs. The loser is gone; the winner keeps its seam. Both
-        // still guard the EVIDENCE look, which outlived the caption it used
-        // to write.
-        "captions.tolerantWriterLabels",
-        "captions.writerPromptNoPlaceholders",
         // dedupe (2)
         "dedupe.fileCopies", "dedupe.videoCopies",
-        // describe (2)
-        "describe.loadRefusalSticks", "describe.weightBundleIsWhole",
-        // editor (7)
-        "editor.blurFrames", "editor.docCoverAndTrio",
-        "editor.groundedNames", "editor.outlierFrames", "editor.screenSmell",
-        "editor.sittingTwins", "editor.twinFrames",
-        // gen (27) — `kindPartitionDrawFloor` and `kindWholePartitionPacing`
+        // gen (30) — `kindPartitionDrawFloor` and `kindWholePartitionPacing`
         // are SEAMS ON THE KIND-SPLIT REDESIGN, the budget's one exemption:
         // they exist to measure the repaired mint against the mint it
         // replaced, and they retire with kind-split rather than on their own.
@@ -116,8 +102,7 @@ public enum RuleSwitches {
         "gen.kindSittingGuard", "gen.kindSplit",
         "gen.kindWholePartitionPacing",
         "gen.landmarkNeedsEvidence", "gen.loneCardAwaitsVision",
-        "gen.momentSlots", "gen.murkyCloseup", "gen.oneLandmarkPerPost",
-        "gen.openerIsChosen",
+        "gen.momentSlots", "gen.murkyCloseup", "gen.openerIsChosen",
         // `oneMintingLaw` is the ONE-TELLING-LAW master seam: ablated, the trip
         // and occasion chapter paths behave as the two forked loops did (the
         // two typed entry floors, no uncut-pool kinds, ship-on-one, no
@@ -132,13 +117,10 @@ public enum RuleSwitches {
         "gen.staticRetake",
         "gen.subSceneChapters", "gen.subSceneGates",
         "gen.tripsCorroborate",
-        "gen.venueIsNotTheShirt",
         // generation (2)
         "generation.bagAnchor", "generation.eventClaimHonesty",
         // layout (3)
         "layout.momentPacking", "layout.packedOpener", "layout.pagePacking",
-        // lens (1)
-        "lens.descriptionEvidence",
         // pack (3) — `pack.videoSharesBand` retired 0821; `pack.videoSoloOnly`
         // and `pack.pageBudget` retired 0822 with the reel itself. All three
         // were one mechanism: a clip allowed into a full-width row, a switch
@@ -151,7 +133,7 @@ public enum RuleSwitches {
         "plan.finishStartedMoments", "plan.momentComplete",
         // provenance (1)
         "provenance.cameraHeaderPrior",
-        // rank (54) — `foldNeedsRoom` retired INTO `foldFindsRoom`: both
+        // rank (55) — `foldNeedsRoom` retired INTO `foldFindsRoom`: both
         // arms answer one question ("has the target room for these frames?"),
         // the archetype refusal being the degenerate case where the answer is
         // structurally no, and one switch that ablates the whole answer is
@@ -172,7 +154,7 @@ public enum RuleSwitches {
         "rank.formPricedInSelection", "rank.globalSequence",
         "rank.kindsShipWholeOrNotAtAll", "rank.lockIsTheSeenPrefix",
         "rank.mintedFollowsVerdict", "rank.monthBagBindsBeyondCalendar",
-        "rank.monthBagHonesty", "rank.monthBinTakesOnlyKin",
+        "rank.monthBagHonesty",
         "rank.monthMerge", "rank.monthTellingSurvivesCoherence",
         "rank.nearDuplicateMedia", "rank.occasionAlreadyTold",
         "rank.occasionClaimSpan", "rank.openerGuard",
@@ -182,18 +164,14 @@ public enum RuleSwitches {
         "rank.recurringSubjectBudget", "rank.semanticEventCooldown",
         "rank.siblingNearDupe",
         "rank.spreadByForm", "rank.spreadRepetition", "rank.staticReelSinks",
-        "rank.storefrontNamers", "rank.storefrontVouchedNames",
+        "rank.storefrontNamers",
         "rank.tellingsAvoidRepeats", "rank.tellingsDoNotInterleave",
         "rank.thenAndNowCap",
         "rank.tripIsOccasion", "rank.verdictAtTheMint",
-        // reader (6)
-        "reader.commaBoundary", "reader.headNounOrNothing",
-        "reader.navigationChain", "reader.participleLead",
-        "reader.positionalDemotion", "reader.theBillIsNotTheVenue",
-        // reveal (2) — the storefront-bloom, storefront-hold, reader-ahead
-        // and cool-then-write switches retired 0820 with the eight-scheduler
-        // caption apparatus they modified; the describe queue is the one
-        // scheduler now, and its cooling is not separable from it.
+        // reader (2)
+        "reader.navigationChain", "reader.theBillIsNotTheVenue",
+        // reveal (2) — `holdForFinishing` keeps its name because sweeps type
+        // it: ablated, the feed opens before the first pass has finished.
         "reveal.holdForFinishing", "reveal.momentQuality",
         // stream (3)
         "stream.lockIsAPromise", "stream.retirementResetsTheReader",
@@ -204,17 +182,15 @@ public enum RuleSwitches {
         // compose.
         "template.breathingSeam", "template.roundedSlots",
         "template.subjectsFitTheSlot",
-        // verdict (13) — `pixelTwins` RETIRED 0822 (zero fires on all four
+        // verdict (10) — `pixelTwins` RETIRED 0822 (zero fires on all four
         // rolls, identical feeds ablated); it pays for `gen.photoshootLaw`.
-        "verdict", "verdict.acquiredSet", "verdict.acquiredSolo",
-        "verdict.editorConverges", "verdict.editorTrims",
+        "verdict", "verdict.acquiredSolo",
         "verdict.intimateSoloStandsDown", "verdict.namelessSolo",
-        "verdict.registerEarned",
         "verdict.sameMomentFrames", "verdict.singleMomentPost",
         "verdict.sittingTwinPosts",
         "verdict.trimKeepsTheLastTelling",
         "verdict.utilitySolo", "verdict.worstFrame",
-        // wall (23)
+        // wall (21)
         "wall.aestheticFloor", "wall.bigFaceGuard",
         "wall.clipJunkNeedsEvidence", "wall.contentFaces",
         "wall.corroboration", "wall.definiteUtilitySubject",
@@ -222,9 +198,9 @@ public enum RuleSwitches {
         "wall.evidenceArmsTheNorm", "wall.metadataSuspects",
         "wall.noCameraTier", "wall.personalDocument",
         "wall.photographedScreen", "wall.probedForeign",
-        "wall.probedForeignNames", "wall.savedImage", "wall.screenCardGrid",
+        "wall.savedImage", "wall.screenCardGrid",
         "wall.screenRecordedClip", "wall.screenshotFaceGuard",
-        "wall.semanticUtility", "wall.unprobedDoesNotUnlockTheRescue",
+        "wall.semanticUtility",
         "wall.utilityJunkClass", "wall.utilityVision",
         // vision (1)
         "vision.textReadRepeatsCorroborate",

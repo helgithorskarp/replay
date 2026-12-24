@@ -8,12 +8,10 @@ import Testing
 struct RecognizedTextGateTests {
     private func frame(
         _ lines: [(String, Double)],
-        described: String? = nil,
         speakable: Bool = true
     ) -> RecognizedTextGate.Frame {
         RecognizedTextGate.Frame(
             lines: lines.map { RecognizedTextLine(text: $0.0, confidence: $0.1) },
-            sceneDescription: described,
             mayBeSpokenAbout: speakable
         )
     }
@@ -92,17 +90,15 @@ struct RecognizedTextGateTests {
     }
 
     @Test
-    func aDescriberThatAgreesRescuesTheSameFrame() {
-        let reading = RecognizedTextGate.read(frames: [frame(
-            [("ZEPHYR STADIUM", 1.0)],
-            described: "A screen shows an unrelated musical performance"
-        )])
-        #expect(reading.placeName == nil)
-        let named = RecognizedTextGate.read(frames: [frame(
-            [("LANTERN THEATRE", 1.0)],
-            described: "A lantern theatre entrance has bright windows"
-        )])
-        #expect(named.placeName == "Lantern Theatre")
+    func aSecondReadIsWhatMakesANameSpeakable() {
+        // The same perfect read is refused from a single frame and spoken once
+        // a second frame agrees.
+        let sign = frame([("LANTERN THEATRE", 1.0)])
+        #expect(RecognizedTextGate.read(frames: [sign]).placeName == nil)
+        #expect(
+            RecognizedTextGate.read(frames: [sign, sign]).placeName
+                == "Lantern Theatre"
+        )
     }
 
     @Test
@@ -180,68 +176,5 @@ struct RecognizedTextGateTests {
     func noFrameMeansNoClaim() {
         #expect(RecognizedTextGate.read(frames: []).isEmpty)
         #expect(RecognizedTextGate.read(frames: [frame([])]).isEmpty)
-    }
-}
-
-/// Invented scene descriptions preserve the subject-versus-backdrop contracts.
-@Suite
-struct SceneDescriptionRoleTests {
-    @Test
-    func whatTheyStandInFrontOfIsASetting() {
-        let sentence = "Four people pose for a photo in front of a cabin "
-            + "surrounded by shrubs, with a path and a blue fence visible"
-        #expect(SceneDescriptionReader.peopleAreSubject(of: sentence))
-        let read = SceneDescriptionReader.reading(of: sentence, avoiding: [])
-        #expect(read?.phrase == "cabin")
-        #expect(read?.role == .setting)
-    }
-
-    @Test
-    func whatTheyAreHoldingIsACompanion() {
-        let sentence = "Three people are standing outside, holding a small trophy"
-        #expect(SceneDescriptionReader.peopleAreSubject(of: sentence))
-        let read = SceneDescriptionReader.reading(of: sentence, avoiding: [])
-        #expect(read?.phrase == "trophy")
-        #expect(read?.role == .companion)
-    }
-
-    @Test
-    func aBabyIsASubjectEvenInAPhotographOfPeople() {
-        let sentence = "A woman and a baby are sitting beside a window, "
-            + "with the woman holding the baby's hand"
-        #expect(SceneDescriptionReader.peopleAreSubject(of: sentence))
-        let read = SceneDescriptionReader.reading(of: sentence, avoiding: [])
-        #expect(read?.phrase == "baby")
-        #expect(read?.role == .subject)
-    }
-
-    @Test
-    func adogIsStillASubject() {
-        let dog = "A large brown dog with short fur is lying beside a green chair"
-        #expect(!SceneDescriptionReader.peopleAreSubject(of: dog))
-        #expect(SceneDescriptionReader.reading(of: dog, avoiding: [])?.role == .subject)
-        let baby = "A newborn baby is sleeping beneath a yellow blanket"
-        #expect(!SceneDescriptionReader.peopleAreSubject(of: baby))
-    }
-
-    @Test
-    func furnitureIsTheRefusal() {
-        #expect(SceneDescriptionReader.isFurniture("green chair"))
-        #expect(SceneDescriptionReader.isFurniture("room"))
-        #expect(!SceneDescriptionReader.isFurniture("brick arches"))
-        #expect(!SceneDescriptionReader.isFurniture("brown dog"))
-    }
-
-    @Test
-    func rolesDoNotReorderTheNouns() {
-        let sentences = [
-            "A woman is taking a selfie near shrubs and a fountain in the background",
-            "Four people pose for a photo in front of a cabin surrounded by shrubs",
-            "A striped tiger is walking up a grassy hillside near tall pine trees"
-        ]
-        for sentence in sentences {
-            #expect(SceneDescriptionReader.readings(of: sentence).map(\.phrase)
-                == SceneDescriptionReader.subjects(of: sentence))
-        }
     }
 }

@@ -383,7 +383,7 @@ if visionIncomplete {
     print("MID-PASS: visionScoringComplete=false — scoring gates run as they do on device")
 }
 
-// THE THREE FRACTIONS: A DEVICE-SHAPED STATE, EXPRESSIBLE.
+// THE TWO FRACTIONS: A DEVICE-SHAPED STATE, EXPRESSIBLE.
 //
 // `REPLAY_VISION_INCOMPLETE` says the pass is unfinished; it does not make the
 // INPUTS unfinished, and those are two different libraries. Every partial
@@ -392,16 +392,11 @@ if visionIncomplete {
 // state that shipped a defect could never be re-run from a command line, and
 // the harness's own gates were all measured on a library nobody owns.
 //
-// Three fractions, because three different things go missing on a phone and
+// Two fractions, because two different things go missing on a phone and
 // each one arms a different set of rules:
 //
 //   REPLAY_SIGNAL_FRACTION=0.18       how much of the roll Vision has scored.
 //                                     (His device mid-pass: 2,771 of 15,445.)
-//   REPLAY_DESCRIPTION_FRACTION=0.07  how much of THAT carries a sentence.
-//                                     The describer runs far behind the
-//                                     scorer, and every word-list verdict arm
-//                                     and every grounding gate is keyed on a
-//                                     sentence being there.
 //   REPLAY_HEADER_NIL_FRACTION=0.81   how much of the roll has NO camera-header
 //                                     verdict, because the original is evicted
 //                                     to iCloud and nobody will pay 49 GB to
@@ -421,8 +416,8 @@ if visionIncomplete {
 // WHICH ASSETS SURVIVE IS NOT ARBITRARY EITHER: the scorer works newest-first,
 // so a partial signal set on a real device is a PREFIX of the roll in reverse
 // chronological order, not a scatter. `REPLAY_SIGNAL_FRACTION` reproduces that
-// shape; the other two are hash-scattered, because eviction and describer
-// order are not chronological.
+// shape; the header one is hash-scattered, because eviction is not
+// chronological.
 func fractionLever(_ name: String) -> Double? {
     guard let raw = environment[name], let value = Double(raw) else { return nil }
     return min(1, max(0, value))
@@ -546,8 +541,8 @@ let placeNames: PlaceNameResolver? = {
     print("gazetteer: loaded [\(environment["REPLAY_GAZETTEER"] == nil ? "bundled" : "REPLAY_GAZETTEER")]")
     return resolver
 }()
-// The three levers applied, in the order the device produces them: the roll
-// first (headers), then what has been scored, then what has been described.
+// The two levers applied, in the order the device produces them: the roll
+// first (headers), then what has been scored.
 var leveredAssets = snap.assets
 if let fraction = fractionLever("REPLAY_HEADER_NIL_FRACTION") {
     var blanked = 0
@@ -585,25 +580,6 @@ if let fraction = fractionLever("REPLAY_SIGNAL_FRACTION"), !stripSignals {
     print(
         "signal fraction \(fraction): \(leveredSignals.count) of"
             + " \(snap.assets.count) assets scored (newest first)"
-    )
-}
-if let fraction = fractionLever("REPLAY_DESCRIPTION_FRACTION") {
-    var kept = 0
-    var dropped = 0
-    leveredSignals = leveredSignals.mapValues { signal in
-        guard signal.sceneDescription != nil else { return signal }
-        if stableFraction(signal.assetID + ":desc") < fraction {
-            kept += 1
-            return signal
-        }
-        var copy = signal
-        copy.sceneDescription = nil
-        dropped += 1
-        return copy
-    }
-    print(
-        "description fraction \(fraction): \(kept) sentences kept,"
-            + " \(dropped) withdrawn"
     )
 }
 let input = ReplayPipelineInput(
@@ -898,7 +874,6 @@ for (position, post) in out.rankingResult.posts.enumerated() {
         frames: frames.map { asset in
             RecognizedTextGate.Frame(
                 lines: snap.signals[asset.stableID]?.recognizedText ?? [],
-                sceneDescription: snap.signals[asset.stableID]?.sceneDescription,
                 mayBeSpokenAbout: SavedContentProvenance.mayDescribe(asset)
             )
         },
@@ -1371,7 +1346,6 @@ if let dumpPath = CommandLine.arguments.dropFirst(2).first {
             row["inPlayedVideoSeconds"] = inputs.playedVideoSeconds
             row["inSubjectDayCount"] = inputs.subjectDayCount ?? -1
             row["inSpanSeconds"] = inputs.spanSeconds
-            row["inSceneDescription"] = inputs.sceneDescription ?? ""
             // WHERE, RELATIVE TO EVERYWHERE ELSE HE GOES. Dumped for the same
             // reason the weekday is: a place claim is only auditable against
             // the fact it was written from. `-1` and `""` are "no claim".

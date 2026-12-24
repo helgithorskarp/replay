@@ -146,8 +146,7 @@ actor StageProfiler {
 ///
 /// Plus the three terms that silently invalidate a measurement and have never
 /// been recorded on this device: thermal state, low-power mode, and the
-/// process's physical footprint (which catches the 536 MB describer being
-/// resident during the scoring pass).
+/// process's physical footprint.
 actor FirstOpenTrace {
     static let shared = FirstOpenTrace()
 
@@ -279,7 +278,7 @@ actor FirstOpenTrace {
     }
 
     /// Physical footprint in MB — the number Xcode's memory gauge shows, and
-    /// the one that answers "was the describer resident while we scored?".
+    /// the one jetsam judges a suspended app by.
     private static func footprintMegabytes() -> Double {
         var info = task_vm_info_data_t()
         var count = mach_msg_type_number_t(

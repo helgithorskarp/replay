@@ -98,8 +98,7 @@ struct ClipJunkNeedsEvidenceTests {
 
     private static func convicted(
         _ asset: AssetRecord,
-        _ signal: VisionSignals,
-        speaksOnlyUnattestedNames: Bool = false
+        _ signal: VisionSignals
     ) -> Bool {
         CoreDedupePolicy.isSavedMediaWithoutContext(
             asset,
@@ -112,7 +111,6 @@ struct ClipJunkNeedsEvidenceTests {
             sessionCompanions: 0,
             headerIsNorm: true,
             typicalLongSide: 4032,
-            speaksOnlyUnattestedNames: speaksOnlyUnattestedNames,
             configuration: .default
         )
     }
@@ -151,7 +149,7 @@ struct ClipJunkNeedsEvidenceTests {
         )
     }
 
-    // MARK: - the three witnesses still convict
+    // MARK: - the witnesses still convict
 
     @Test("A clip whose own frames read as a screen is still junk")
     func aScreenRecordingIsStillConvicted() {
@@ -181,15 +179,6 @@ struct ClipJunkNeedsEvidenceTests {
         #expect(
             Self.convicted(imported, Self.concertSignal(frames: Self.bandFrames()))
         )
-    }
-
-    @Test("A clip that speaks only names this roll's camera never spoke is still junk")
-    func theForeignWitnessStillConvicts() {
-        #expect(Self.convicted(
-            Self.concertClip(),
-            Self.concertSignal(frames: Self.bandFrames()),
-            speaksOnlyUnattestedNames: true
-        ))
     }
 
     // MARK: - nothing behind the wall moved

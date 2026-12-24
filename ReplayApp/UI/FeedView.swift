@@ -98,23 +98,11 @@ struct FeedView: View {
                                 && initialID == opening.postID
                         )
                         if let initialID {
-                            // TWO DIFFERENT LOCKS, AND THE PAGER'S APPEARANCE
-                            // TAKES ONE OF THEM AND NOT THE OTHER.
-                            //
-                            // THE POST HE LANDS ON COUNTS AS READ, for COPY.
-                            // Only `onChange` reported this, so the very first
-                            // post of a session was never marked — and the
-                            // caption backfill that now runs on a launch which
-                            // skips the indexing pass would have been free to
-                            // rewrite the words he was looking at, which is the
-                            // one thing this feed promises never happens.
-                            model.markPostReached(initialID)
-                            // But it is NOT a page turn, for the REVEAL. The
-                            // pager showing a post is not the reader choosing
-                            // it, and treating it as one is what pinned
-                            // `queue[0]` forever on a provisional feed: a launch
-                            // and no swipe froze a local-only opening for good.
-                            // See `AppModel.PostActivation`.
+                            // NOT A PAGE TURN. The pager showing a post is not
+                            // the reader choosing it, and treating it as one is
+                            // what pinned `queue[0]` forever on a provisional
+                            // feed: a launch and no swipe froze a local-only
+                            // opening for good. See `AppModel.PostActivation`.
                             programmaticVisiblePostID = initialID
                             activatePost(
                                 initialID, previousID: nil, activation: .automatic
@@ -123,10 +111,6 @@ struct FeedView: View {
                     }
                     .onChange(of: visiblePostID) { oldValue, newValue in
                         guard let newValue else { return }
-                        // Tell the model what has been read. Copy for a post
-                        // the user has already reached is frozen from here on,
-                        // however much better the pending version might be.
-                        model.markPostReached(newValue)
                         // A post this view PUT here (resume, "back to the top",
                         // a hide reconciling the visible page) arrives through
                         // the same binding as a swipe. Only the swipe is a read.

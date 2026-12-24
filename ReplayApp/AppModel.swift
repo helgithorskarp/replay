@@ -1,11 +1,9 @@
 @preconcurrency import AVFoundation
-import CoreImage
 import CryptoKit
 import Foundation
 import Observation
 import Photos
 import ReplayCore
-import ReplayVLM
 import SwiftUI
 import UIKit
 
@@ -30,24 +28,6 @@ enum IndexReason: String, Sendable {
 struct ShareItem: Identifiable, Sendable {
     let id = UUID()
     let url: URL
-}
-
-/// What one background window's caption bloom achieved.
-///
-/// `modelCaptionsGained` is the number this project has never once been able
-/// to quote from the owner's phone. Three feeds have been pulled off it and
-/// every one of them read zero — not because the writer failed, but because
-/// the sweep was never reachable from the only pass that runs to the end. It
-/// is reported here, and written to the trace, so the next answer comes off
-/// the device instead of out of a harness.
-struct BackgroundSweepReport: Sendable {
-    var outcome: BackgroundWindowOutcome
-    /// Posts whose frames all got their sentence during this window.
-    var described: Int
-    /// Still owed evidence when the window ended.
-    var remaining: Int
-    /// Walks of the queue the window armed.
-    var laps: Int
 }
 
 /// Collapses a STORM of PhotoKit change notifications into one relaunch.
@@ -225,14 +205,10 @@ final class AppModel {
     /// cannot be forgotten.
     ///
     /// Everything `posts` derives from lives in here, and a whitelist of the
-    /// fourteen sites that write to it would be a stale feed one missed edit
-    /// later — the sentence bank writes into it from the describe worker
-    /// without publishing, and a whitelist would miss that. A `didSet` that
-    /// never touches
-    /// `oldValue` is modified in place (SE-0268), so nested writes —
-    /// `persisted.signals[id] = …` in the scoring loop, a caption written into
-    /// one post — cost this assignment and no copy. Measured before it was
-    /// relied on.
+    /// sites that write to it would be a stale feed one missed edit later. A
+    /// `didSet` that never touches `oldValue` is modified in place (SE-0268),
+    /// so nested writes — `persisted.signals[id] = …` in the scoring loop —
+    /// cost this assignment and no copy. Measured before it was relied on.
     @ObservationIgnored private var persisted = PersistedReplayState() {
         didSet { cachedPosts = nil }
     }
@@ -316,11 +292,6 @@ final class AppModel {
     /// only allowed to run while it is not.
     @ObservationIgnored private var isSceneActive = true
 
-    /// The last moment the reader turned a page. Describer inference defers
-    /// while this is fresh: GPU inference racing a live scroll is the recipe
-    /// in all three MLX crash logs pulled off the owner's phone (0807–0808),
-    /// and captions tolerate lateness by design.
-    @ObservationIgnored private var lastReaderTurnAt = Date.distantPast
     /// The moment the reader last ran out of feed — settled on the loading
     /// card, or turned to within a few posts of the tail. The one moment the
     /// system most needs urgency is the one settle() used to throw away: the
@@ -336,48 +307,6 @@ final class AppModel {
     private(set) var stageTimings: [StageTiming] = []
     private(set) var stageTotals: [StageTotal] = []
 
-    /// True exactly while the pre-reveal finishing stage runs — the stretch
-    /// between "the bar finished" and the feed, which used to pass in
-    /// silence ("it just gave me no clues"). The loading screen turns its
-    /// phase word bright and runs the light along the horizon.
-    ///
-    /// It was named for the captions it used to write. The stage now banks
-    /// the opening's evidence and rebuilds the feed on it; the words were
-    /// decided when the posts were.
-    private(set) var openingIsFinishing = false
-
-    /// Readiness of the downloadable vision model, surfaced in Settings.
-    ///
-    /// The download is never automatic. It is over a gigabyte, and starting it
-    /// silently on someone's cellular connection to improve caption wording is
-    /// not a trade the app gets to make on their behalf.
-    private(set) var visionModelState: ModelStore.State = .absent
-
-    /// How many frames this session has bought a sentence for. The three
-    /// counters beside it — upgraded, kept-template, rejected — measured a
-    /// writer that no longer exists.
-    private(set) var captionsDescribed = 0
-
-    /// True when the weights ship in the app, so Settings offers no download
-    /// and no delete — there is nothing for the user to manage.
-    private(set) var visionModelIsBundled = false
-
-    /// True when this build shipped an EMPTY weights folder.
-    ///
-    /// The app behaves exactly as it does with no bundle at all (it offers the
-    /// download), and this is here so the *reason* is legible on the device:
-    /// the build was made without `Tools/loop/fetch-weights.sh`.
-    private(set) var visionModelBundleIncomplete = false
-
-    /// Why the describer is not speaking, when it is not.
-    ///
-    /// `visionModelState` answers "are the weights on disk", which for eleven
-    /// days was read as "will the model produce words". On an install whose
-    /// bundle is truncated or short a shard those two answers disagree
-    /// permanently: the state says `.ready`, every load throws, and nothing in
-    /// the app knows. See `DescriberAvailability`.
-    private(set) var describerAvailability: DescriberAvailability = .noWeights
-
     /// True when a snapshot could not be written for want of room.
     ///
     /// The state this app has never been able to name. A full disk turned
@@ -388,85 +317,6 @@ final class AppModel {
     /// back. See `savePersisted`.
     private(set) var storageIsFull = false
 
-    // MARK: - the describe queue
-
-    /// THE ONE SCHEDULER'S APP-SIDE STATE.
-    ///
-    /// Eight independent describe schedulers lived in this file — the loading
-    /// screen's showcase, the storefront bloom, the opening afterglow, the
-    /// reader-ahead window, the finishing walk, the opening-caption phase,
-    /// the enhancement sweep, and the background window's lap arming — with
-    /// three disagreeing re-arm ladders, two thermal vocabularies, and five
-    /// weight-eviction sites. The 0819 live trace convicted the shape whole:
-    /// thermal NOMINAL at scan start with two successful ~6 s describes,
-    /// thermal SERIOUS at scan end with 0 of 12 opening captions written.
-    /// The cool window existed at the start of the scan and every scheduler
-    /// was aimed at the end of it.
-    ///
-    /// What replaced them: ONE worker (`runDescribeWorker`), single-flight,
-    /// kicked from every place that used to arm a scheduler of its own. Its
-    /// order is `DescribeScheduler.plan` (likely-to-be-seen first), its
-    /// admission is `DescribeAdmission` (one thermal+memory vocabulary), its
-    /// waits are the cancellation-honest `FinishingCoolLoop` core, its
-    /// budgets are counted in LOOKS, and it is the only owner of the model's
-    /// residency. Sentences it banks persist per asset with a version stamp
-    /// (`DescribeBank`) and are never bought twice.
-    @ObservationIgnored private var describeWorkerTask: Task<Void, Never>?
-    /// A kick is owed. Consumed by the worker's loop; set by every kick, so
-    /// a kick during a drain buys exactly one more drain, never a stack.
-    @ObservationIgnored private var describeWorkPending = false
-    /// The newest assembly, for caption inputs. Newest-wins, exactly as the
-    /// retired enhancement sweep held it.
-    @ObservationIgnored private var pendingDescribeAssembly: ReplayPipelineOutput?
-    /// True while a drain is executing looks. `scoringWidth()` narrows the
-    /// scan to two lanes on it — the same structural narrowing the storefront
-    /// bloom's arm flag bought, now owned by the only thing that can load
-    /// weights.
-    @ObservationIgnored private var describerHoldsHardware = false
-    /// The residency mirror: whether the last drain left the weights warm.
-    /// Handed to the engine so its load accounting matches `ModelResidency`
-    /// — a bite that kept the weights is not billed a second load by the
-    /// bite after it. Cleared wherever something outside the queue evicts.
-    @ObservationIgnored private var describeWeightsResident = false
-
-    /// FRONT-LOADING'S BITE, in looks. During the scan the worker banks
-    /// opening sentences in whatever cool minutes the scan has — his trace
-    /// shows the coolest minutes are the FIRST ones — but it yields to
-    /// scoring: one bite per kick, kicked every 64 scored assets, so the
-    /// model spends at most ~2 looks (~12-18 s of GPU) per commit window and
-    /// the lanes narrow only for that stretch. The 0812 bar is the law here:
-    /// scan throughput and the loading screen must not degrade.
-    nonisolated private static let scanBiteLooks = 2
-    /// A post-reveal drain's budget per arming. Work-denominated: enough to
-    /// walk a whole feed's words and evidence once, cheap to re-arm.
-    nonisolated private static let drainLookBudget = 400
-    // MARK: - the two reveal blooms
-
-    /// WHETHER THE PHONE WILL ACCEPT AN INFERENCE RIGHT NOW — as one seam.
-    ///
-    /// The RULE lives in Core (`DescribeAdmission`, one thermal+memory
-    /// vocabulary); `FastVLMSceneDescriber.admitsInferenceNow()` is the
-    /// reading of this process's own thermal state and jetsam headroom. The
-    /// App asks through a closure so the queue's sequencing can be driven
-    /// against a scripted phone — no test can make a Mac run hot, and the
-    /// 0816 defect was entirely about what this app does when the answer is
-    /// NO.
-    @ObservationIgnored
-    var inferenceAdmission: () -> Bool = {
-        FastVLMSceneDescriber.admitsInferenceNow()
-    }
-
-    /// The same seam, keeping the reason. A refusal is not one event: heat
-    /// leaves on its own and is worth waiting out, and a memory floor is
-    /// cleared by giving memory back — which the queue has already done by the
-    /// time it cools. Spending a thermal back-off on a memory refusal is four
-    /// minutes of a cool phone doing nothing, which is what the 0821 trace
-    /// caught it doing.
-    @ObservationIgnored
-    var inferenceRefusal: () -> DescribeRefusal? = {
-        FastVLMSceneDescriber.inferenceRefusalNow()
-    }
-
     /// The loading bar's denominator for this pass. See `FirstPassRevealHold`.
     @ObservationIgnored private var revealBarDenominator = 1
 
@@ -474,115 +324,6 @@ final class AppModel {
     /// `@ObservationIgnored` on purpose: it exists to SUPPRESS observation, so
     /// it must not itself be observed. -1 so the first commit always publishes.
     @ObservationIgnored private var lastPublishedProgressStep = -1
-
-    func refreshVisionModelState() async {
-        visionModelIsBundled = await SceneDescriptionService.shared.isBundled()
-        visionModelBundleIncomplete = await SceneDescriptionService.shared
-            .hasIncompleteBundle()
-        visionModelState = await SceneDescriptionService.shared.state()
-        // The second question, which used to be assumed from the first: not
-        // "are the weights there" but "will asking produce anything". They
-        // disagree for the whole life of an install whose bundle will not
-        // load, and the disagreement was invisible.
-        let availability = await SceneDescriptionService.shared.availability()
-        if availability != describerAvailability {
-            describerAvailability = availability
-            if case .weightsWillNotLoad(let reason) = availability {
-                await FirstOpenTrace.shared.mark(
-                    "describer.degraded",
-                    text: ["reason": reason]
-                )
-            }
-        }
-    }
-
-    /// True once this launch has already tried, so a rebuild does not kick off
-    /// a second attempt while the first is still running.
-    private var didStartVisionModelDownload = false
-
-    /// Starts the download by itself, once, as early as the app can honestly
-    /// start it.
-    ///
-    /// Automatic because a caption model the user has to go and find in
-    /// Settings is one most people will never turn on, and the feature is only
-    /// worth having if it is simply how the app behaves. Kept honest by the
-    /// transfer being Wi-Fi only and deletable — see `ModelStore`.
-    ///
-    /// IT USED TO BE CALLED AFTER THE PASS THAT NEEDED IT. One call site, at
-    /// the very end of `indexLibrary`, with the comment "not at launch — the
-    /// index is the thing the user is waiting on". Reasonable, and fatal: the
-    /// describer is consumed by `describeSilentPosts`, which runs BEFORE that
-    /// line, so the first feed could never carry a description. On the owner's
-    /// phone on 2026-08-06 the pass finished at 17:55 and the weights landed
-    /// at 18:07 — twelve minutes into an empty room, and nothing was waiting
-    /// for them.
-    ///
-    /// So it is armed at the top of the pass instead, and on every launch that
-    /// skips the pass. The bandwidth argument survives intact: indexing reads
-    /// the local photo library, the transfer refuses cellular and expensive
-    /// networks (`ModelStore`), and on a first index measured in tens of
-    /// minutes a Wi-Fi transfer finishes long before the pass does. With the
-    /// weights bundled this is a no-op — it resolves `.ready` and returns —
-    /// and it must stay correct for the build that ships without them.
-    func startVisionModelDownloadIfNeeded() {
-        guard !didStartVisionModelDownload else { return }
-        didStartVisionModelDownload = true
-        Task { [weak self] in
-            guard let self else { return }
-            await self.refreshVisionModelState()
-            guard case .absent = self.visionModelState else { return }
-            self.downloadVisionModel()
-        }
-    }
-
-    /// Hands the weights back the moment the system says it is short.
-    ///
-    /// The load-time headroom check stops us starting when memory is already
-    /// tight; this covers the other direction, where something else on the
-    /// device becomes hungry while the model is resident.
-    func releaseVisionModelUnderPressure() {
-        // The queue's residency mirror goes cold with the weights, or its
-        // next drain would skip the load it is about to cause.
-        describeWeightsResident = false
-        Task { await SceneDescriptionService.shared.releaseMemory() }
-    }
-
-    func downloadVisionModel() {
-        Task { [weak self] in
-            guard let self else { return }
-            self.visionModelState = .downloading(fractionCompleted: 0)
-            do {
-                try await SceneDescriptionService.shared.prepare { fraction in
-                    Task { @MainActor [weak self] in
-                        self?.visionModelState = .downloading(fractionCompleted: fraction)
-                    }
-                }
-            } catch {
-                // `prepare` already recorded the failure; re-read rather than
-                // inventing a state here so Settings and the store agree.
-            }
-            await self.refreshVisionModelState()
-            // THE MODEL ARRIVING IS AN EVENT. This used to end here: the
-            // weights landed and the app did not notice, so a feed captioned
-            // blind stayed captioned blind until something else happened to
-            // run a whole pipeline pass. Now the arrival re-arms the one
-            // worker that describes and re-captions, and it costs nothing on
-            // the far more common path where the download failed or the
-            // feed is already finished — the worker walks the queue, finds
-            // every post stamped finished, and stops.
-            if case .ready = self.visionModelState {
-                self.kickDescribeWorker()
-            }
-        }
-    }
-
-    func deleteVisionModel() {
-        Task { [weak self] in
-            guard let self else { return }
-            try? await SceneDescriptionService.shared.deleteDownloadedModel()
-            await self.refreshVisionModelState()
-        }
-    }
 
     init(photoLibrary: PhotoLibraryAdapter) {
         self.photoLibrary = photoLibrary
@@ -958,32 +699,19 @@ final class AppModel {
         stateLoaded = true
     }
 
-    /// EVERY QUEUED POST'S WORDS, RE-DERIVED FROM ITS OWN FACT SHEET.
+    /// Re-derives every queued post's words from the fact sheet it carries.
     ///
-    /// The 0821 ruling retired model and template captions: a caption is a
-    /// place name and a date rung, and every post carries the sheet those are
-    /// derived from (`PostSpec.captionInputs`, persisted since 0814). So a
-    /// queue already on a phone does not need a pipeline pass to speak the new
-    /// law — it needs one walk, no describer, no model, no pixels, and it is
-    /// finished before the loading screen draws.
+    /// A caption is a place name and a date, and both come out of
+    /// `PostSpec.captionInputs`, so a queue already on a phone gets its words
+    /// from one walk rather than a pipeline pass. It matters because the
+    /// reader meets that queue first: the feed opens on the persisted posts
+    /// while the pass runs behind them.
     ///
-    /// It matters that it happens at all. The epoch bump retires the queue on
-    /// the next full pass, but the reader meets the OLD queue first: the feed
-    /// opens on the persisted posts while the pass runs behind them, and
-    /// without this his opening screenfuls would read "the baby, seen here"
-    /// for another half hour. The opening experience is a first-class target
-    /// ("we can not show a bad initial feed"), and the words are the cheapest
-    /// part of it to fix.
+    /// Stamped, so it runs once per version rather than on every launch.
     ///
-    /// Modelled on `reopenDeadFamilyCaptions`, which it replaces whole — that
-    /// pass hunted the fingerprints of four dead sentence families so the
-    /// writer could have another go at them, and every sentence it was hunting
-    /// is now gone by construction. Same one-shot stamp so it runs once per
-    /// version rather than on every launch forever.
-    ///
-    /// `captionNamesNothing` is deliberately rewritten too. It is a ranking
-    /// input, and leaving a stale one beside fresh words would mean the
-    /// opening guard reasoning about a headline nobody has.
+    /// `captionNamesNothing` is rewritten too. It is a ranking input, and a
+    /// stale one beside fresh words would leave the opening guard reasoning
+    /// about a headline nobody has.
     private func restampCaptionsAsTimeAndPlace() {
         let restampVersion = 1
         guard persisted.checkpoint.timePlaceRestampVersion != restampVersion
@@ -1083,236 +811,23 @@ final class AppModel {
         return true
     }
 
-    // MARK: - the background window
+    // MARK: - background work
 
-    /// TRUE WHILE A GRANTED `BGProcessingTask` WINDOW IS OURS TO SPEND.
-    ///
-    /// This flag is the difference between a describer sweep that happens and
-    /// one that has never happened. `prepareForBackgroundPass` sets
-    /// `isSceneActive = false` — correctly, because a background pass runs
-    /// while nobody is looking — and the describe worker refuses to hand a
-    /// photograph to the model unless the scene is active, because the GPU
-    /// is not ours to hold in an app the system is suspending. Both rules are
-    /// right, and together they made the sweep unreachable from the only pass
-    /// that ever gets to run to the end.
-    ///
-    /// A background window is the one state where both hold at once: nobody is
-    /// looking, AND the system has explicitly granted us the phone. So the
-    /// describer gate asks `mayDescribeOffScreen` rather than `isSceneActive`,
-    /// and this flag is also the BRAKE — dropping it makes the enhancement
-    /// worker's next post return immediately, which is how expiry and thermal
-    /// stops unwind a sweep in someone else's loop without cancelling it.
-    @ObservationIgnored private var backgroundWindowIsOpen = false
-
-    /// Whether the describer may look at a photograph right now: the reader is
-    /// in front of the app, or the system has granted us a window.
-    var mayDescribeOffScreen: Bool { isSceneActive || backgroundWindowIsOpen }
-
-    func beginBackgroundWindow() {
-        backgroundWindowIsOpen = true
-    }
-
-    /// Closes the window AND applies the brake. Idempotent.
-    func closeBackgroundWindow() {
-        backgroundWindowIsOpen = false
-    }
-
-    /// Assets the checkpoint has never scored. Conservative by construction —
-    /// the library fetch is the only place the real plan is known, and asking
-    /// PhotoKit for it is exactly the cost a `.sweep`-only window exists to
-    /// avoid paying.
+    /// Assets the checkpoint has never scored, counted against the last known
+    /// library. Asking PhotoKit for the current one is a full fetch, which is
+    /// too much to pay for a schedule.
     var unscoredAssetCount: Int {
         max(0, persisted.assets.count - persisted.checkpoint.scoredAssetIDs.count)
     }
 
-    /// Posts still holding a frame the describer has never looked at.
-    ///
-    /// THIS USED TO COUNT UNBLOOMED CAPTIONS — posts whose words were written
-    /// by something that had not seen the photograph — and it was the unit the
-    /// whole background window is denominated in. The words no longer wait on
-    /// anything, so the sweep's remaining job is the EVIDENCE: a sentence per
-    /// frame, which the editor's twin and outlier arms and the junk walls
-    /// read. Same shape of question, and the same schedule answers it.
-    ///
-    /// Counted over the queue rather than over the whole roll, because the
-    /// queue is what the sweep walks and what the reader will actually meet.
-    var undescribedPostCount: Int {
-        let shapes = SavedContentProvenance.CameraShapes(assets: persisted.assets)
-        return persisted.feedState.queue.reduce(into: 0) { count, post in
-            if post.orderedAssetIDs.contains(where: {
-                assetNeedsBankedSentence($0, shapes: shapes)
-            }) { count += 1 }
-        }
-    }
-
-    /// Everything the schedule and the window dispatcher need. Async only
-    /// because describer readiness is an actor read; it never downloads.
-    func backgroundWorkState(
-        sweepMadeProgressLastWindow: Bool
-    ) async -> BackgroundPassPolicy.WorkState {
+    /// What the background schedule needs to know about unfinished work.
+    var backgroundWorkState: BackgroundPassPolicy.WorkState {
         BackgroundPassPolicy.WorkState(
             unscoredAssetCount: unscoredAssetCount,
-            undescribedPostCount: undescribedPostCount,
-            // The INSTALL's answer, not the moment's: `isReady()` carries the
-            // thermal-admission arm now (so the caption path stops paying
-            // hero fetches a hot phone will refuse), and a schedule asked at
-            // a hot moment about a cool night would under-ask. Availability
-            // is the question a schedule means.
-            describerIsAvailable: await SceneDescriptionService.shared
-                .availability() == .available,
             firstPassComplete: persisted.checkpoint.lastCompletedAt != nil,
             hasDeferredLibraryChange: persisted.checkpoint.hasDeferredLibraryChange,
-            hasDeferredFetchWork: hasDeferredFetchWork,
-            sweepMadeProgressLastWindow: sweepMadeProgressLastWindow
+            hasDeferredFetchWork: hasDeferredFetchWork
         )
-    }
-
-    /// When the last full pass finished, or nil if none ever has. The window
-    /// dispatcher compares this across the pass it runs: "scoring completed
-    /// inside this window" is a fact about the checkpoint, and asking instead
-    /// whether any assets remain unscored gets a phone whose iCloud-evicted
-    /// assets never come home permanently wrong.
-    var lastPassCompletedAt: Date? {
-        persisted.checkpoint.lastCompletedAt
-    }
-
-    /// RUNS THE DESCRIBER SWEEP INSIDE A GRANTED WINDOW, AND STAYS IN THE
-    /// WINDOW UNTIL IT IS DONE OR TAKEN BACK.
-    ///
-    /// The bug this replaces is structural, not a typo: `indexLibrary` arms
-    /// the enhancement worker as a detached `Task` on its way out and returns.
-    /// `BackgroundIndexing` awaited only `indexLibrary`, called
-    /// `setTaskCompleted`, and the system suspended the process with the
-    /// worker one post in. Every charger night since the sweep existed has
-    /// ended that way.
-    ///
-    /// This is a SUPERVISOR, not a second walker. The enhancement worker keeps
-    /// its single-flight loop and its newest-wins queue exactly as it is —
-    /// two walkers over one queue is how the same post gets described twice
-    /// while the indexer waits for the neural engine. What this adds is the
-    /// three things a walker in someone's pocket needs and a foreground one
-    /// does not: a checkpoint cadence, a thermal ceiling, and an answer to
-    /// "the lap ended and there is still work".
-    ///
-    /// ## HONEST LIMITS
-    ///
-    /// It cannot make the window longer. iOS decides that, and on a phone with
-    /// a poor background budget the window may be minutes. What it can
-    /// guarantee is that a window taken back loses at most one chunk — eight
-    /// posts or forty-five seconds — and that the next night resumes rather
-    /// than restarts, because every closed stamp is on disk.
-    func sweepDescriptionsInBackgroundWindow(
-        isExpired: @escaping @Sendable () -> Bool
-    ) async -> BackgroundSweepReport {
-        let describedAtStart = persisted.feedState.queue.count
-            - undescribedPostCount
-        func report(_ outcome: BackgroundWindowOutcome, laps: Int) -> BackgroundSweepReport {
-            BackgroundSweepReport(
-                outcome: outcome,
-                described: max(
-                    0,
-                    (persisted.feedState.queue.count - undescribedPostCount)
-                        - describedAtStart
-                ),
-                remaining: undescribedPostCount,
-                laps: laps
-            )
-        }
-        guard backgroundWindowIsOpen else { return report(.cancelled, laps: 0) }
-
-        var controller = BackgroundWindowController(phase: .sweep)
-        let openedAt = ContinuousClock.now
-        var laps = 0
-
-        while true {
-            let completed = max(
-                0,
-                (persisted.feedState.queue.count - undescribedPostCount)
-                    - describedAtStart
-            )
-            let elapsed = openedAt.duration(to: .now)
-            let conditions = BackgroundWindowController.Conditions(
-                expired: isExpired(),
-                cancelled: Task.isCancelled,
-                thermal: ThermalLevel(
-                    processInfoRawValue: ProcessInfo.processInfo.thermalState.rawValue
-                ),
-                elapsedSeconds: Double(elapsed.components.seconds),
-                remainingItems: undescribedPostCount,
-                completedItems: completed
-            )
-            switch controller.next(conditions) {
-            case .proceed:
-                break
-            case .checkpointAndProceed:
-                // NOT `saveSoon`. The debounce is right for a foreground app
-                // that will still be alive in four seconds; a background
-                // window can be taken back between the schedule and the fire,
-                // and the whole point of a chunk is that it is on disk before
-                // the next one starts.
-                await checkpointNow()
-                await FirstOpenTrace.shared.mark("bg.sweep.checkpoint", [
-                    "described": Double(completed),
-                    "remaining": Double(undescribedPostCount),
-                ])
-            case .finish(let outcome):
-                // The brake, then the drain. Dropping the flag makes the
-                // worker's next post return at the describer gate, so its own
-                // loop unwinds in milliseconds and releases the weights on the
-                // way out — which is what we want a suspending process to do,
-                // and what cancelling the task from outside would skip.
-                closeBackgroundWindow()
-                await drainDescribeWorker()
-                // AND THE WEIGHTS GO BACK BEFORE THE PROCESS DOES.
-                //
-                // The worker releases them at the bottom of its own loop, but
-                // an expiry does not wait for a loop to reach its bottom — and
-                // a suspended app holding 3.1 GB is the first thing jetsam
-                // reclaims, taking the checkpoint below with it. This is the
-                // same precaution `ReplayApp.swift` takes on a real exit, for
-                // the same measured reason.
-                describeWeightsResident = false
-                await SceneDescriptionService.shared.releaseMemory()
-                await checkpointNow()
-                return report(outcome, laps: laps)
-            }
-
-            // THE LAP ENDED AND THERE IS STILL WORK. The worker finishes one
-            // walk of the queue and exits rather than spinning — correct for
-            // a foreground app, where the next scroll or the next pass re-arms
-            // it, and useless in a window where nothing else will.
-            if describeWorkerTask == nil {
-                guard controller.shouldArmAnotherLap(completedItems: completed)
-                else {
-                    closeBackgroundWindow()
-                    await checkpointNow()
-                    return report(.stalled, laps: laps)
-                }
-                laps += 1
-                await FirstOpenTrace.shared.mark("bg.sweep.lap", [
-                    "lap": Double(laps),
-                    "remaining": Double(undescribedPostCount),
-                    "described": Double(completed),
-                ])
-                kickDescribeWorker()
-            }
-            // Cancellation lands on this sleep, so an expiry is answered in
-            // microseconds rather than at the next poll; the interval only
-            // bounds how often the conditions are re-read on a quiet window.
-            try? await Task.sleep(for: .seconds(1))
-        }
-    }
-
-    /// Waits for the enhancement worker's loop to unwind after the brake, with
-    /// a ceiling. The ceiling is not defensive: one post can be mid-inference
-    /// when the brake goes on, and `withGPULifeline` holds an assertion across
-    /// exactly that — so a few seconds is the honest wait, and hanging the
-    /// window on a worker that somehow never returns is worse than losing it.
-    private func drainDescribeWorker() async {
-        for _ in 0..<40 {
-            if describeWorkerTask == nil { return }
-            try? await Task.sleep(for: .milliseconds(100))
-        }
     }
 
     func start() async {
@@ -1436,22 +951,6 @@ final class AppModel {
                !persisted.checkpoint.hasDeferredLibraryChange {
                 hasStableFirstFeed = true
                 phase = .ready
-                // NOT "no work at all", which is what this used to be and is
-                // the third of the three reasons the describer never reached
-                // his phone. A launch that skips the pass is exactly the
-                // launch on which the model finally exists and the feed was
-                // written without it — the app owes those posts a second
-                // look, and until now it returned here and forgot.
-                //
-                // Both calls are cheap and idempotent. The download resolves
-                // `.ready` and returns when the weights are already there,
-                // and re-arms an interrupted transfer when they are not. The
-                // worker walks the queue reading a persisted stamp, and on
-                // every launch after the backfill has finished it does
-                // nothing at all. Neither touches the feed's order.
-                purgeDegenerateDescriptions()
-                startVisionModelDownloadIfNeeded()
-                kickDescribeWorker()
                 Task {
                     await FirstOpenTrace.shared.mark("open.fromdisk", [
                         "queue": Double(persisted.feedState.queue.count),
@@ -1682,11 +1181,6 @@ final class AppModel {
            posts.isEmpty || !hasStableFirstFeed {
             phase = .indexing
         }
-        // BEFORE THE PASS, NOT AFTER IT. `describeSilentPosts` — the only
-        // consumer — runs inside this function; starting the transfer on the
-        // way out guaranteed the first feed was written blind. See
-        // `startVisionModelDownloadIfNeeded`.
-        startVisionModelDownloadIfNeeded()
         defer {
             // A pass the watchdog abandoned must not unwind the state its
             // REPLACEMENT now owns: the zombie's thaw would set
@@ -1699,24 +1193,6 @@ final class AppModel {
                 if let pendingIndexReason {
                     self.pendingIndexReason = nil
                     launchIndex(reason: pendingIndexReason)
-                } else if isSceneActive,
-                          persisted.feedState.streamingReveal?.isOpen == true {
-                    // The pass held the weights; now that it is done they are
-                    // free, and every post he has not reached yet is owed the
-                    // caption it would have had. Requests raised during the
-                    // yield were recorded, not served — this is where they get
-                    // served, against the newest assembly and with the whole
-                    // neural engine rather than a slice of it.
-                    //
-                    // `isSceneActive` is load-bearing, not defensive. A pass
-                    // ends for four reasons and one of them is the reader
-                    // leaving: without this guard, backgrounding the app would
-                    // end the pass, reach here, and load 3.1 GB of weights into
-                    // a process that is suspending — which is precisely the
-                    // state `ReplayApp.swift` evicts for, and the fastest way
-                    // to be jettisoned that this file could contain. The
-                    // foreground path re-arms it anyway (`setSceneActive`).
-                    kickDescribeWorker()
                 }
             }
         }
@@ -2008,21 +1484,10 @@ final class AppModel {
         // under a thumb drops frames.
         //
         // Read at each dispatch rather than captured once, so the pass narrows
-        // itself the instant the gate opens — which matters most for the
-        // at-open describe pass, which loads half a gigabyte of weights and
-        // must not do it beside four scoring lanes.
-        //
-        // AND NARROW WHILE THE STOREFRONT BLOOM HOLDS THE WEIGHTS. This is
-        // tradeoff (a) enforced structurally rather than hoped for: the
-        // 3.3-3.7 GB / thermal-`serious` / jettisoned-on-background
-        // measurement was the 4B resident beside FOUR lanes. The bloom arms
-        // this flag BEFORE it asks for a container, so the width is already
-        // two by the time a weight is loaded, and the flag drops the moment
-        // the window closes.
+        // itself the instant the gate opens.
         @MainActor func scoringWidth() -> Int {
             phase == .indexing
                 && persisted.feedState.streamingReveal?.isOpen != true
-                && !describerHoldsHardware
                 ? DeviceFeedDefaults.visionScoringWidth
                 : DeviceFeedDefaults.visionScoringWidthSettled
         }
@@ -2037,10 +1502,9 @@ final class AppModel {
         // THIS IS ALSO THE MEMORY BUDGET, and it is the only place decoded
         // pixels accumulate. At most `width + prefetch` 512 px CGImages exist
         // at once — 4 + 12 = 16 while indexing, 2 + 10 = 12 after — at 1-3 MB
-        // decoded each, so under 50 MB of image data against a measured
-        // whole-process peak of 993 MB, 536 MB of which was the describer this
-        // pass now evicts. Results waiting in the reorder buffer hold signals
-        // and a feature vector, never pixels, so a stalled fold cannot grow it.
+        // decoded each, so under 50 MB of image data. Results waiting in the
+        // reorder buffer hold signals and a feature vector, never pixels, so a
+        // stalled fold cannot grow it.
         @MainActor func prefetchDepth() -> Int { scoringWidth() + 8 }
         let allowNetworkFetch = indexingAllowsNetworkFetch
         @MainActor func ensurePrefetch(from index: Int) {
@@ -2094,11 +1558,6 @@ final class AppModel {
         // and sat there for the remaining three quarters of an 11.7-minute
         // scan. See `FirstPassRevealHold.barDenominator` for the measurement
         // and for why the confirmation term goes to zero with it.
-        //
-        // The storefront bloom's reserved band is gone with the bloom itself:
-        // the queue banks the opening's sentences all through the scan, so
-        // there is no block of end-of-scan caption work left to reserve room
-        // for — the finishing stage is assembly plus top-up.
         let holdIsActive = FirstPassRevealHold.isActive(
             firstPassComplete: persisted.checkpoint.lastCompletedAt != nil
         )
@@ -2129,20 +1588,12 @@ final class AppModel {
         // per-asset cost. Measured on his own originals: the 2048 px re-read
         // costs 275 ms on the 66% of stills that pay it, against 14.5 ms for
         // the entire six-request Vision battery. Measured on the gate library,
-        // deferring every one of them moves NOTHING that ships — membership
-        // identical, ORDER identical, junk exactly 23, in both the
-        // calibration-only and the all-512 worlds
-        // (deepfix/R3-ocr-deferral.md §3.2). No junk wall has ever read the
-        // recognised strings: every text-driven conviction reads text
-        // GEOMETRY, which comes out of the 512 px batch and is untouched here.
+        // deferring every one of them moved no post in or out of the feed and
+        // changed no order (deepfix/R3-ocr-deferral.md §3.2).
         //
-        // The one real consumer is caption copy, and caption copy heals:
-        // `backfillTextReads` below and the background passes re-read the
-        // frames, and every post the reader has not yet reached is
-        // re-captioned from the upgraded text at the next rerun. The one place
-        // it cannot heal — the opening posts, whose words freeze the moment a
-        // reader meets them — buys its fidelity back explicitly; see
-        // `upgradeOpeningTextReads`.
+        // Deferred is not skipped: `backfillTextReads` makes the reads after
+        // the loop and before the last rebuild, up to its budget, so the feed
+        // a first pass reveals has had them.
         //
         // On a COMPLETED index the read still rides inline. Those passes score
         // a handful of new photographs at a time, so the cost is invisible and
@@ -2210,15 +1661,15 @@ final class AppModel {
                     dispatchedCount += 1
                     // PROVENANCE RESOLVES BEFORE THE SIGNALS EXIST — the
                     // invariant that makes deferring the metadata-pass sniff
-                    // safe. Junk verdicts, the probe, dedupe and both describer
-                    // gates all key off `signals[id]` being present; with the
-                    // read completing strictly before the signal write, no
-                    // consumer anywhere can observe an asset that has
-                    // pixels-derived signals but unknown provenance. The worker
-                    // makes the one `assetResources` round-trip that yields
-                    // both facts and carries them home; the fold below writes
-                    // them BEFORE it writes the signal, which is where the
-                    // invariant actually lives now.
+                    // safe. Junk verdicts, the probe and dedupe all key off
+                    // `signals[id]` being present; with the read completing
+                    // strictly before the signal write, no consumer anywhere
+                    // can observe an asset that has pixels-derived signals but
+                    // unknown provenance. The worker makes the one
+                    // `assetResources` round-trip that yields both facts and
+                    // carries them home; the fold below writes them BEFORE it
+                    // writes the signal, which is where the invariant actually
+                    // lives now.
                     let probeProvenance =
                         assetsByStableID[assetID]?.hasCameraMetadata == nil
                         && cameraMetadataUpdates[assetID] == nil
@@ -2375,14 +1826,6 @@ final class AppModel {
                         "scored": Double(persisted.checkpoint.scoredAssetIDs.count),
                         "planned": Double(passPlannedCount),
                     ])
-                    // FRONT-LOADING. The queue banks the opening's sentences
-                    // from minute zero, in whatever cool minutes the scan
-                    // has — the 0819 trace shows the coolest minutes are the
-                    // FIRST ones, and the old design threw them away. One
-                    // bounded bite per commit window, yielding to scoring:
-                    // the 0812 bar (scan throughput, loading-screen UI) is
-                    // the law the bite size answers to.
-                    kickDescribeWorker()
                 }
 
                 // Stream the first usable feed aggressively, then progressively
@@ -2432,10 +1875,6 @@ final class AppModel {
                         // for a post the plan does not know, which is exactly
                         // what a deeper prefix produces.
                         publishPersistedState(pageGeometryChanged: false)
-                        // Posts published between reruns used to reach the screen
-                        // wearing template copy until the NEXT rerun re-armed the
-                        // writer; margin 24 makes that window a screenful deep.
-                        kickDescribeWorker()
                     }
                 }
                 // Rerun points grow GEOMETRICALLY past the opening cadence. The
@@ -2563,9 +2002,9 @@ final class AppModel {
                         "eligibility": Double(eligibilityTarget),
                         "streak": Double(persisted.feedState.streamingReveal?.eligibleStreak ?? 0),
                     ])
-                    // The reveal gate opened mid-pass: the bar completes, the
-                    // opening gets its captions, and the user lands in the
-                    // feed. Indexing continues behind it; the footer says so.
+                    // The reveal gate opened mid-pass: the bar completes and
+                    // the user lands in the feed. Indexing continues behind
+                    // it; the footer says so.
                     if phase == .indexing,
                        persisted.feedState.streamingReveal?.isOpen == true {
                         indexingProgress = 1.0
@@ -2583,21 +2022,14 @@ final class AppModel {
                             totals: await StageProfiler.shared.totalsSnapshot()
                         )
                         // Heroes that changed between the last awaiting rerun
-                        // and this one: their full-resolution text lands on
-                        // disk now, so the next rerun's assembly and the
-                        // queue behind the reader both read it. Free when
+                        // and this one: their full-resolution text lands now,
+                        // so the next rerun's assembly reads it. Free when
                         // nothing changed — an already-upgraded frame is a
                         // no-op.
                         await upgradeOpeningTextReads(count: 8)
                         phase = .ready
                         await FirstOpenTrace.shared.mark("phase.ready")
                         indexingProgress = nil
-                        // The reader is in; the queue writes BEHIND them —
-                        // reader-ahead first, opening next, backlog last, all
-                        // one worker with one admission gate. This is the
-                        // whole of what the storefront bloom, the afterglow
-                        // and the reader-ahead window used to be.
-                        kickDescribeWorker(from: output)
                         // AND THE PHONE GOES BACK TO THE READER.
                         //
                         // `launchIndex` gives the WHOLE pass one priority, and
@@ -2621,14 +2053,6 @@ final class AppModel {
                            isSceneActive {
                             demoteAfterReveal = true
                         }
-                    } else if phase == .ready,
-                              persisted.feedState.streamingReveal?.isOpen == true {
-                        // Later reruns during the same streamed pass: newly
-                        // revealed posts get the same treatment. Posts he has
-                        // already reached are protected by `reachedPostIDs` — a
-                        // better caption is never worth words changing under a
-                        // thumb.
-                        kickDescribeWorker(from: output)
                     }
                 }
                 return demoteAfterReveal ? .demoteAfterReveal : nil
@@ -2704,14 +2128,10 @@ final class AppModel {
             break
         }
 
-        // THE TAIL IS A PASS TOO, and until 0819 it was the part of the pass
-        // that could not be stopped. Everything above this line asks whether
-        // it has been abandoned — the scoring loop asks at every commit, the
-        // interruption switch above is built from the answers — and then the
-        // tail ran two multi-minute backfills and a full rebuild without
-        // asking once. A pass cancelled anywhere in here went on to stamp
-        // `lastCompletedAt` and run the finishing stage on behalf of a feed
-        // its replacement was already rebuilding.
+        // THE TAIL IS A PASS TOO, so it asks between stages whether it has been
+        // abandoned, the way the scoring loop asks at every commit. A cancelled
+        // pass that ran on would stamp `lastCompletedAt` for a feed its
+        // replacement is already rebuilding.
         //
         // Between stages only, which is all cooperative cancellation needs to
         // be: a backfill loop already breaks on `Task.isCancelled` at each
@@ -2731,12 +2151,11 @@ final class AppModel {
         // in this function a zombie must never make: `lastCompletedAt` is how
         // every other mechanism in the app decides the first pass is over.
         if await passShouldLeave(passGen: passGen, at: "completion") { return }
-        // Read BEFORE the stamp: this is the transition the bloom hangs off,
-        // and after the next line every pass looks like a completed one.
-        let isFirstCompletion = persisted.checkpoint.lastCompletedAt == nil
-        persisted.checkpoint.lastCompletedAt = .now
-        // The upgrade this pass was carrying is paid for.
-        libraryUpgradeAssetCount = 0
+        let readerIsWaiting = phase == .indexing
+        completePass()
+        if readerIsWaiting, phase == .ready {
+            await FirstOpenTrace.shared.mark("phase.ready")
+        }
         await FirstOpenTrace.shared.mark("pass.complete", [
             "scored": Double(persisted.checkpoint.scoredAssetIDs.count),
             "assets": Double(persisted.assets.count),
@@ -2746,110 +2165,54 @@ final class AppModel {
             "stage.totals.complete",
             totals: await StageProfiler.shared.totalsSnapshot()
         )
-        await flushDescribeTally("describe.tally.complete")
-        // Stamp the draft's clock BEFORE anything reads `feedIsProvisional`
-        // below: this pass is the only place the deferred count can have
-        // moved, and whether it moved is what decides if the draft is still
-        // live or has simply been waiting for a network that is not coming.
+        // Behind the reader: the index is tens of megabytes on a large roll.
+        // A process killed before this lands resumes from the journal with
+        // everything scored, and only the tail to repeat.
+        await savePersisted()
+        await refreshTimings()
+    }
+
+    /// Stamps the finished pass and shows its feed.
+    ///
+    /// Synchronous on purpose. The last rebuild is already applied when this
+    /// runs, so nothing is left that a reader should wait for, and with no
+    /// `await` in here nothing can be put between them and the feed.
+    private func completePass() {
+        persisted.checkpoint.lastCompletedAt = .now
+        // The upgrade this pass was carrying is paid for.
+        libraryUpgradeAssetCount = 0
+        // Before anything reads `feedIsProvisional`: this pass is the only
+        // place the deferred count can have moved, and whether it moved decides
+        // if the draft is still live.
         noteDeferredDraftProgress()
-        // THE FINISHING STAGE — the "bit longer" loading he asked for by
-        // name, where the paywall will sit. ASSEMBLY PLUS TOP-UP now, not a
-        // thermal sprint: the queue has been banking the opening's sentences
-        // since minute zero of the scan (see the front-loading kick in the
-        // commit path), so by this line most of the evidence already exists.
-        // What is left: top up whatever the scan's cool minutes did not
-        // cover, run the pipeline ONCE more so the editor, the walls and the
-        // caption laws judge the opening with evidence, then win the words.
-        // Every wait in here is the queue's own cancellation-honest cooling,
-        // and every budget is counted in looks, not wall-seconds.
-        if isFirstCompletion,
-           !RuleSwitches.isDisabled("reveal.holdForFinishing"),
-           !persisted.feedState.queue.isEmpty {
-            // THE STAGE HAS ONE PHASE NOW. It used to have two — bank the
-            // evidence, rebuild, then WIN THE WORDS with whatever cooling
-            // budget was left — and the second one is what the whole
-            // apparatus was built around. The words are decided at ranking
-            // time from the fact sheet, so the stage's only remaining job is
-            // the evidence the assembly stands on.
-            indexingStatus = "Finishing your feed"
-            openingIsFinishing = true
-            // 1. TOP-UP THE BANK: opening heroes and members still owed a
-            // sentence.
-            let evidence = await drainDescribeQueue(
-                lookBudget: FinishingCoolPolicy.evidenceLookBudget(
-                    configuration: Self.pipelineConfiguration
-                ),
-                keepResidentOnBudgetSpent: false,
-                coolingCeilingSeconds: nil,
-                openingOnly: true
-            )
-            // 2. THE ASSEMBLY: the judgment the sentences feed. One rebuild —
-            // the editor trims, the verdict convicts, the walls read
-            // witnesses — so the queue the reveal publishes is the one those
-            // rules approved.
-            output = await runPipeline()
-            apply(output)
-            openingIsFinishing = false
-            await FirstOpenTrace.shared.mark(
-                "finishing.done",
-                [
-                    "looks": Double(evidence.looks),
-                    "banked": Double(evidence.banked),
-                    "queue": Double(persisted.feedState.queue.count),
-                    "laps": Double(evidence.laps),
-                    "rearms": Double(evidence.rearms),
-                    "loads": Double(evidence.weightLoads),
-                ],
-                text: ["stop": evidence.stop.rawValue]
-            )
-            await flushDescribeTally("describe.tally.finishing")
-        }
-        // The pass is complete: the queue IS the full-pass feed, everything
-        // is revealed, and the streaming bookkeeping retires.
-        //
-        // UNLESS ASSETS ARE STILL DEFERRED AND THE DRAFT IS STILL LIVE. Then
-        // the pass is over but the library is not, and retiring the reveal
-        // here would hand the deferred pass an append-only feed — see
-        // `feedIsProvisional`. The lock stays alive, holding exactly what the
-        // reader has read, and everything past their thumb stays a draft
-        // until the missing quarter comes home — or until the draft times
-        // out, after which this feed is simply the feed.
+        // The queue is the full-pass feed, so the streaming bookkeeping
+        // retires — unless assets are still deferred and the draft is live.
+        // Then the pass is over but the library is not, and retiring the
+        // reveal would hand the deferred pass an append-only feed (see
+        // `feedIsProvisional`). The lock stays, holding exactly what the
+        // reader has read, and everything past it stays a draft.
         if !feedIsProvisional {
             persisted.feedState.streamingReveal = nil
             revealedSpecsByID.removeAll()
         } else if persisted.feedState.streamingReveal?.isOpen != true {
-            // A pass that never streamed (it finished before the gate could
-            // open, or this is a later pass) still needs the lock alive, and
-            // an open lock with seenDepth 0 locks nothing.
+            // A first pass never opens the gate while it runs, and an open
+            // lock with seenDepth 0 locks nothing.
             var reveal = persisted.feedState.streamingReveal
                 ?? StreamingRevealState()
             reveal.isOpen = true
             persisted.feedState.streamingReveal = reveal
         }
-        await savePersisted()
         indexingProgress = nil
+        // The stamp is what `posts` and `firstPassComplete` read, and
+        // `persisted` is not observed. Without this a reader already in the
+        // feed keeps the old depth and the "still building" footer.
+        publishPersistedState()
         if posts.isEmpty {
             phase = .emptyLibrary
         } else {
-            // A LATER completion can still land in front of a waiting reader:
-            // a small roll never streams, so the loading screen is up right
-            // here. The first completion's words were won in the finishing
-            // stage above; a later completion tops up whatever posts are new,
-            // WITHOUT cooling — the reader is waiting, the stamps on
-            // everything they have met are final, and a mostly-finished queue
-            // makes this drain a no-op.
-            // A LATER completion used to stop here and write the words for
-            // whatever posts were new. There are none to write; the words
-            // arrived with the posts.
             hasStableFirstFeed = true
             phase = .ready
         }
-        await refreshTimings()
-        // The same single worker the streamed path arms, so a pass that
-        // revealed early does not end up with two sweeps walking the same
-        // queue. (The weights are now fetched at the TOP of this function —
-        // see `startVisionModelDownloadIfNeeded`.)
-        kickDescribeWorker(from: output)
     }
 
     func checkpointNow() async {
@@ -2911,7 +2274,6 @@ final class AppModel {
     }
 
     func setSceneActive(_ active: Bool) {
-        let wasActive = isSceneActive
         isSceneActive = active
         // THE CLOCK BEHIND `FeedOpenPolicy`, stamped on the way out rather than
         // on the way in: what the next launch needs to know is when this
@@ -2924,50 +2286,6 @@ final class AppModel {
                 forKey: Self.lastActiveAtDefaultsKey
             )
         }
-        // Returning to the foreground restarts the sweep the departure broke.
-        // `describeSilentPosts` bails when the scene goes inactive (the GPU is
-        // not ours to hold in the background) and the worker then finishes —
-        // and nothing else re-armed it until the next launch, so one trip to
-        // the home screen used to cost the whole session its descriptions.
-        // Cheap when there is nothing left to do: the worker walks the queue,
-        // finds every stamp finished, and stops.
-        if active, !wasActive, phase == .ready {
-            kickDescribeWorker()
-        }
-    }
-
-    /// Blocks until the reader has left the pager alone for a beat. Deferral
-    /// only — nothing is cancelled, the sweep just waits out the thumb.
-    private func waitForReaderIdle() async {
-        while !Task.isCancelled {
-            let quiet = Date().timeIntervalSince(lastReaderTurnAt)
-            if quiet >= 1.2 { return }
-            try? await Task.sleep(nanoseconds: UInt64(max(0.2, 1.3 - quiet) * 1_000_000_000))
-        }
-    }
-
-    /// Holds a background-task assertion across one describer evaluation. An
-    /// in-flight Metal command buffer killed because the app left the
-    /// foreground fails the buffer, and MLX turns a failed buffer into an
-    /// uncatchable C++ throw on Metal's completion thread — the other half of
-    /// the mid-scroll crash family. The assertion buys the seconds one
-    /// evaluation needs to land whole.
-    private func withGPULifeline<T: Sendable>(_ body: () async -> T) async -> T {
-        let application = UIApplication.shared
-        var token = UIBackgroundTaskIdentifier.invalid
-        token = application.beginBackgroundTask(withName: "replay.describe") {
-            if token != .invalid {
-                application.endBackgroundTask(token)
-                token = .invalid
-            }
-        }
-        defer {
-            if token != .invalid {
-                application.endBackgroundTask(token)
-                token = .invalid
-            }
-        }
-        return await body()
     }
 
     /// True when new photos arrived while the feed was frozen. Settings offers
@@ -3197,10 +2515,9 @@ final class AppModel {
             // The slowest legitimate single await (a 12-frame video score, a
             // full-format metadata load) is far under a minute, and every
             // stage that can outlast one now beats through it — the two
-            // backfills per frame read, the rebuild per Core stage, a chosen
-            // wait per slice (see `notePassHeartbeat`). The measured worst
-            // silence on the owner's healthy 2,614-asset run was 22 seconds.
-            // Two minutes is still a hang.
+            // backfills per frame read, the rebuild per Core stage (see
+            // `notePassHeartbeat`). The measured worst silence on a healthy
+            // 2,614-asset run was 22 seconds. Two minutes is still a hang.
             //
             // CANCEL, THEN WAIT. THEN ASK AGAIN.
             //
@@ -3210,9 +2527,6 @@ final class AppModel {
             // pass kept running, finished seven seconds later, and spent those
             // seconds writing shared state that its replacement — already
             // launched, already rebuilding the same feed — was writing too.
-            // Then its finishing stage executed on a cancelled task and burned
-            // the entire opening-caption allowance on sleeps that returned
-            // instantly (see `FinishingCoolPolicy`).
             //
             // So the replacement is not launched from here at all. The
             // generation bump makes the old pass a zombie whose `defer` will
@@ -3410,13 +2724,6 @@ final class AppModel {
             // loop drains whatever it finds until none remains.
             pendingIndexReason = nil
         }
-        // The background caption worker holds an assembly of the feed being
-        // wiped; left running it would describe and re-caption posts that no
-        // longer exist.
-        pendingDescribeAssembly = nil
-        describeWorkPending = false
-        describeWorkerTask?.cancel()
-        describeWorkerTask = nil
         playback.pause()
         photoLibrary.stopAllCaching()
         photoLibrary.setSiblingFallbacks([:])
@@ -3435,10 +2742,6 @@ final class AppModel {
         calibrationPlannedIDs = []
         passPlannedCount = 0
         revealedSpecsByID.removeAll()
-        // The "already captioned" lock lives on the posts now
-        // (`PostSpec.captionStamp`), and Start Over discards the queue, so
-        // there is nothing to clear here beyond what the reader has reached.
-        reachedPostIDs.removeAll()
         indexingProgress = nil
         indexingStatus = "Reading photo metadata"
         clearVisiblePostRequest()
@@ -3467,7 +2770,6 @@ final class AppModel {
     /// card is not a post page), which silenced the starvation signal at the
     /// exact moment it mattered. It now demands a rerun and marks the trace.
     func didReachFeedTail() {
-        lastReaderTurnAt = Date()
         guard !firstPassComplete else { return }
         readerStarvedAt = Date()
         Task { await FirstOpenTrace.shared.mark("reader.tail", [
@@ -3490,7 +2792,6 @@ final class AppModel {
         let postsOnArrival = posts
         guard let index = postsOnArrival.firstIndex(where: { $0.id == id })
         else { return }
-        lastReaderTurnAt = Date()
         // Within a handful of posts of the tail, the reader is about to
         // starve — that is rerun pressure NOW, not at the next scheduled
         // backoff point.
@@ -3537,21 +2838,11 @@ final class AppModel {
         // republishes within ~half a second anyway — but with the pass paused
         // (backgrounded and resumed, or finished-for-the-session) the loop is
         // not there to notice, and the reader would walk to the end of a
-        // frozen floor exactly as he did this morning. One revision bump when
-        // the floor actually moved, and the caption worker re-arms so nothing
-        // newly published reaches the screen wearing template copy.
+        // frozen floor. One revision bump, only when the floor actually moved.
         let depthNow = posts.count
         if depthNow > lastPublishedDepth {
             lastPublishedDepth = depthNow
             publishPersistedState(pageGeometryChanged: false)
-            kickDescribeWorker()
-        }
-        // THE MODEL FOLLOWS THE THUMB. The queue's first priority class is
-        // the posts inside the margin ahead of it, so a page turn near
-        // unwritten words is a kick — and only then, because this runs on
-        // every swipe, under the thumb, and a `false` here must cost nothing.
-        if readerIsNearUndescribedPosts(at: index) {
-            kickDescribeWorker()
         }
         let previousIndex = previousID.flatMap { previous in
             posts.firstIndex(where: { $0.id == previous })
@@ -4217,26 +3508,20 @@ final class AppModel {
     }
 
     /// The opening posts' hero frames, read at full resolution before the
-    /// words that will be frozen on them are written.
+    /// assembly that can open the feed mid-pass.
     ///
-    /// Deferring the second read costs the shipped feed nothing — membership,
-    /// order and junk all measured identical (R3 §3.2) — but it can cost
-    /// CAPTION COPY, and there is exactly one place that copy cannot heal. A
-    /// post the reader reaches during the first pass freezes its words forever
-    /// (`reachedPostIDs`), so a marquee sign only legible at 2048 px would be
-    /// lost on precisely the posts that matter most. Everything they do not
-    /// reach heals: the backfill re-reads it and the next rerun re-captions it.
-    ///
-    /// So the opening buys its fidelity back, bounded: at most `count` reads,
-    /// hero frames only, about three seconds, paid inside a wait the user is
-    /// already sitting in.
+    /// The loop defers the second read, so without this the opening would be
+    /// assembled on 512 px text, and a sign only legible at 2048 px is a place
+    /// name those posts could have had. Bounded: at most `count` reads, hero
+    /// frames only, about three seconds, inside a wait the user is already
+    /// sitting in. Everything further down gets its read from
+    /// `backfillTextReads`.
     ///
     /// THE QUEUE, NOT `posts` — before the gate opens the published prefix is
-    /// empty, and this has to run BEFORE the assembly that speaks these words:
-    /// the text gate reads at post generation, so a read landing afterwards
-    /// reaches the next rerun's captions, not this one's. Repeats are free —
-    /// an already-upgraded frame fails the `textReadLongestSide` guard and
-    /// costs nothing.
+    /// empty, and this has to run BEFORE the assembly that uses the text: it
+    /// is read at post generation, so a read landing afterwards reaches the
+    /// next rerun, not this one. Repeats are free — an already-upgraded frame
+    /// fails the `textReadLongestSide` guard and costs nothing.
     private func upgradeOpeningTextReads(count: Int) async {
         // Only when the loop deferred. On a completed index every one of these
         // was read inline at its scoring moment.
@@ -4863,16 +4148,11 @@ final class AppModel {
         photoLibrary.setSiblingFallbacks(siblings)
         if phase != .ready {
             // THE LOOP OWNS THE FIRST TRANSITION. When THIS apply is the one
-            // that just opened the reveal, the indexing loop still has work to
-            // do before a reader may enter: the `reveal.open` trace mark, the
-            // opening describe pass and the opening captions — and only then
-            // `.ready`. Flipping here skipped all of it on every streamed
-            // first open (measured 2026-08-08: no `reveal.open` in the device
-            // trace, the reader landed on un-captioned opening posts), because
-            // the loop's post-open block keys on `phase == .indexing`. An
-            // ALREADY-open reveal — the resume-from-disk path this gate was
-            // widened for — still satisfies it immediately: there the reveal
-            // was open before this pass began, so `revealJustOpened` is false.
+            // that just opened the reveal, the indexing loop still has its
+            // post-open block to run — the `reveal.open` mark, the opening's
+            // text reads — and that block keys on `phase == .indexing`, so
+            // flipping here would skip it. A reveal that was ALREADY open, the
+            // resume-from-disk path, has no such block to wait for.
             if firstFeedGateSatisfied && !revealJustOpened {
                 hasStableFirstFeed = true
                 phase = .ready
@@ -4948,31 +4228,19 @@ final class AppModel {
     /// never watches their feed reorder — and the violation is counted.
     /// Returns whether THIS call transitioned the reveal from closed to open —
     /// the one moment `apply(_:)` must leave the phase alone so the indexing
-    /// loop can run its post-open block (trace mark, opening describe pass,
-    /// opening captions) before the reader is let in.
+    /// loop can run its post-open block before the reader is let in.
     @discardableResult
     private func advanceStreamingReveal() -> Bool {
         guard feedIsProvisional, isIndexing else { return false }
-        // THE FINISHING HOLD. His doctrine, stated three times in one
-        // morning and finally verbatim: "we can not show a bad initial
-        // feed... I just want on my phone where I can just generate a feed
-        // and boom, it's what the users actually get." A mid-scan reveal is
-        // by construction the feed at its worst — walls half-armed, editor
-        // blind, captions template — so on the FIRST pass the gate simply
-        // does not open mid-scan: the loading screen runs the scan to
-        // completion, the finishing stage below describes and re-judges the
-        // opening, and the first feed anyone meets is the reviewed one. The
-        // paywall will live in exactly this stretch. Every later pass still
-        // streams (the reader is already in a feed).
-        // Ablate with REPLAY_DISABLE=reveal.holdForFinishing to restore the
-        // streamed first pass.
+        // A FIRST FEED IS SHOWN WHOLE. An assembly made halfway through the
+        // scan is the feed at its worst: it has not met most of the roll. So on
+        // a first pass the gate stays shut and `completePass` opens the feed.
+        // Later passes still stream, because the reader is already in one.
         //
-        // ASKED THROUGH `FirstPassRevealHold`, WHICH IS THE POINT. This guard
-        // is one of four places that has to know the hold is on — the others
-        // are the loading bar's denominator, the scoring loop's confirmation
-        // cadence, and the door the opening captions go through — and the
-        // three that did not consult it spent 0819 pricing a reveal that could
-        // not happen. One definition, so they cannot disagree again.
+        // Asked through `FirstPassRevealHold` because the loading bar's
+        // denominator and the scoring loop's confirmation cadence turn on the
+        // same answer, and a second copy of the condition is how the three
+        // would come to disagree.
         if FirstPassRevealHold.isActive(
             firstPassComplete: persisted.checkpoint.lastCompletedAt != nil
         ) {
@@ -5132,389 +4400,6 @@ final class AppModel {
         await savePersisted()
     }
 
-    /// Posts the user has actually looked at.
-    ///
-    /// Captioning the opening run before the gate fixes the first screenfuls,
-    /// but the background pass is still walking the rest of the feed while the
-    /// user scrolls, and it will eventually reach a post they have already
-    /// read. Rewriting it there is the same defect one post further down, so
-    /// once a post has been seen its copy is final — a better caption is not
-    /// worth the words changing under someone mid-read.
-    @ObservationIgnored private var reachedPostIDs: Set<String> = []
-
-    /// The post under his thumb right now — the last one the feed reported as
-    /// visible. The only post the bloom below refuses to touch.
-    @ObservationIgnored private var lastReachedPostID: String?
-
-    func markPostReached(_ id: String) {
-        reachedPostIDs.insert(id)
-        lastReachedPostID = id
-    }
-
-    /// THE READER'S WORDS NEVER CHANGE, and now they cannot.
-    ///
-    /// `reachedPostIDs` froze a post's words the moment he looked at it, and
-    /// the blind-reveal bloom released that freeze once at the first
-    /// completion so the 4B could still speak about the posts he had already
-    /// scrolled past. Both existed because the words on screen during the
-    /// first pass were placeholders. They are not: a caption is decided when
-    /// the post is minted and is a fact about the occasion, so nothing can
-    /// rewrite it and there is no freeze left to release. The set survives as
-    /// what it always also was — the record of what he has actually read.
-
-    // MARK: - the describe queue's worker
-
-    /// Asks for the worker. Cheap and idempotent — every site that used to
-    /// arm a scheduler of its own calls this instead: the page turn, the
-    /// scan's commit path, the reveal, the pass tail, the weights arriving,
-    /// the scene returning, the background window's laps.
-    private func kickDescribeWorker(from output: ReplayPipelineOutput? = nil) {
-        if let output { pendingDescribeAssembly = output }
-        describeWorkPending = true
-        guard describeWorkerTask == nil else { return }
-        // The reader is in front of the app, or the system granted a window.
-        // A suspending process loading 2.9 GB is the fastest way to be
-        // jettisoned that this file could contain.
-        guard mayDescribeOffScreen else { return }
-        describeWorkerTask = Task { [weak self] in
-            await self?.runDescribeWorker()
-        }
-    }
-
-    private func takeDescribeWork() -> Bool {
-        defer { describeWorkPending = false }
-        return describeWorkPending
-    }
-
-    /// The single-flight worker: consume a kick, drain, repeat. During the
-    /// scan a "drain" is one bounded BITE that yields straight back to the
-    /// scoring lanes; afterwards it is a walk of everything the feed still
-    /// owes, reader-ahead first.
-    private func runDescribeWorker() async {
-        defer { describeWorkerTask = nil }
-        while !Task.isCancelled, mayDescribeOffScreen, takeDescribeWork() {
-            // THE FLOOR TIER. No weights, a cached load refusal, the
-            // simulator: the queue idles at the cost of one actor read, and
-            // nothing downstream ever blocks on it. The model is a bonus
-            // layer; this return is the never-fails contract.
-            guard await SceneDescriptionService.shared.availability()
-                == .available else { return }
-            let scanIsRunning = isIndexing
-                && persisted.checkpoint.lastCompletedAt == nil
-            let outcome = await drainDescribeQueue(
-                lookBudget: scanIsRunning
-                    ? Self.scanBiteLooks : Self.drainLookBudget,
-                keepResidentOnBudgetSpent: scanIsRunning,
-                // Mid-scan a refusal yields back to scoring instead of
-                // cooling in place — the next commit window re-kicks, which
-                // IS the back-off. Post-scan the full curve applies.
-                coolingCeilingSeconds: scanIsRunning ? 0 : nil,
-                openingOnly: false
-            )
-            // A worker that cooled out or was cancelled must not spin on a
-            // pending flag somebody set while it waited.
-            if outcome.stop == .cooledOut || outcome.stop == .cancelled {
-                return
-            }
-        }
-    }
-
-    /// One drain of the queue: plan targets, execute them under admission,
-    /// cool when refused, account honestly. The engine (Core) owns the
-    /// sequencing and the residency lifetime; this owns what the brain must
-    /// not know — pixels, writers, provenance, the trace.
-    private func drainDescribeQueue(
-        lookBudget: Int,
-        keepResidentOnBudgetSpent: Bool,
-        coolingCeilingSeconds: Double?,
-        openingOnly: Bool
-    ) async -> DescribeDrainOutcome {
-        var configuration = Self.pipelineConfiguration
-        if let coolingCeilingSeconds {
-            configuration.finishingCoolCeilingSeconds = coolingCeilingSeconds
-        }
-        let shapes = SavedContentProvenance.CameraShapes(
-            assets: persisted.assets
-        )
-        // One attempt per target per drain: a frame in iCloud or a writer
-        // that keeps declining is consumed, not re-planned, or the drain
-        // spends its whole budget proving one refusal.
-        var attempted: Set<DescribeTarget> = []
-        // The lanes narrow while the queue holds the hardware — the same
-        // structural width-2 the storefront bloom bought, from the one owner
-        // left.
-        describerHoldsHardware = true
-        defer { describerHoldsHardware = false }
-        let outcome = await DescribeQueueEngine.drain(
-            lookBudget: lookBudget,
-            configuration: configuration,
-            keepResidentOnBudgetSpent: keepResidentOnBudgetSpent,
-            weightsAlreadyResident: describeWeightsResident,
-            isCancelled: { Task.isCancelled },
-            admits: { self.inferenceAdmission() },
-            describerOnFloor: {
-                await SceneDescriptionService.shared.availability()
-                    != .available
-            },
-            nextTargets: { limit in
-                self.describeTargets(
-                    limit: limit,
-                    openingOnly: openingOnly,
-                    excluding: attempted,
-                    shapes: shapes
-                )
-            },
-            execute: { target in
-                attempted.insert(target)
-                return await self.executeDescribeTarget(
-                    target, shapes: shapes
-                )
-            },
-            cool: { attempt in
-                await self.describeCoolWait(attempt: attempt)
-            },
-            releaseWeights: {
-                await SceneDescriptionService.shared.releaseMemory()
-            }
-        )
-        describeWeightsResident = outcome.weightsLeftResident
-        await flushDescribeTally("describe.tally.queue")
-        return outcome
-    }
-
-    /// The queue's view of the feed, handed to the ONE priority function.
-    private func describeTargets(
-        limit: Int,
-        openingOnly: Bool,
-        excluding attempted: Set<DescribeTarget>,
-        shapes: SavedContentProvenance.CameraShapes
-    ) -> [DescribeTarget] {
-        let queue = persisted.feedState.queue
-        guard !queue.isEmpty else { return [] }
-        let openingReach = max(
-            Self.pipelineConfiguration.revealFinishingDepthPosts,
-            2 * Self.pipelineConfiguration.streamingRevealMinimumPosts
-        )
-        let source = openingOnly ? Array(queue.prefix(openingReach)) : queue
-        let planned = DescribeScheduler.plan(
-            posts: source.map {
-                DescribeScheduler.Post(id: $0.id, assetIDs: $0.orderedAssetIDs)
-            },
-            needsSentence: { assetID in
-                self.assetNeedsBankedSentence(assetID, shapes: shapes)
-            },
-            openingReach: openingReach,
-            limit: limit + attempted.count
-        )
-        return Array(
-            planned.lazy.filter { !attempted.contains($0) }.prefix(limit)
-        )
-    }
-
-    /// The bank's question plus the walls that guard it: provenance decides
-    /// whether a frame may EVER be described, the version stamp decides
-    /// whether it still needs to be.
-    private func assetNeedsBankedSentence(
-        _ assetID: String,
-        shapes: SavedContentProvenance.CameraShapes
-    ) -> Bool {
-        guard let record = assetsByStableID[assetID],
-              stagedSavedFromWeb[assetID] != true,
-              SavedContentProvenance.mayDescribe(record, shapes: shapes),
-              let signal = persisted.signals[assetID]
-        else { return false }
-        return DescribeBank.needsLook(
-            sentence: signal.sceneDescription,
-            bankedVersion: persisted.checkpoint.sentenceVersions?[assetID]
-        )
-    }
-
-    private func executeDescribeTarget(
-        _ target: DescribeTarget,
-        shapes: SavedContentProvenance.CameraShapes
-    ) async -> DescribeLookOutcome {
-        switch target.kind {
-        case .sentence:
-            return await describeFrameForBank(
-                assetID: target.assetID, shapes: shapes
-            )
-        }
-    }
-
-    /// One sentence-only look, banked. Heroes during the scan, members
-    /// always — this is the evidence the editor's twin and outlier arms
-    /// read, and the sentences the finishing assembly stands on.
-    private func describeFrameForBank(
-        assetID: String,
-        shapes: SavedContentProvenance.CameraShapes
-    ) async -> DescribeLookOutcome {
-        guard assetNeedsBankedSentence(assetID, shapes: shapes)
-        else { return .skipped }
-        guard await SceneDescriptionService.shared.isReady() else {
-            return .skipped
-        }
-        guard let delivered = await photoLibrary.localCGImage(
-            assetID: assetID,
-            longestSide: 1024
-        ) else { return .skipped }
-        await waitForReaderIdle()
-        guard mayDescribeOffScreen, !Task.isCancelled else { return .skipped }
-        let startedAt = ContinuousClock.now
-        let looked = await withGPULifeline({
-            await SceneDescriptionService.shared
-                .describeReportingIfReady(
-                    image: CIImage(cgImage: delivered.image)
-                )
-        })
-        if let report = looked?.report {
-            await recordDescribe(report, from: .memberSweep)
-        }
-        guard let described = looked?.description else { return .declined }
-        await StageProfiler.shared.record(
-            "app.describe",
-            duration: startedAt.duration(to: .now),
-            itemCount: 1
-        )
-        bankSentence(described, for: delivered.deliveredAssetID)
-        if delivered.deliveredAssetID != assetID {
-            bankSentence(described, for: assetID)
-        }
-        saveSoon(afterSeconds: 8)
-        return .banked
-    }
-
-    /// THE BANK'S ONE WRITE. The sentence into the signal, the version stamp
-    /// into the checkpoint — bought once, kept forever, re-bought only when
-    /// `DescribeBank.sentenceVersion` moves.
-    private func bankSentence(_ sentence: String, for assetID: String) {
-        guard persisted.signals[assetID] != nil else { return }
-        persisted.signals[assetID]?.sceneDescription = sentence
-        var versions = persisted.checkpoint.sentenceVersions ?? [:]
-        versions[assetID] = DescribeBank.sentenceVersion
-        persisted.checkpoint.sentenceVersions = versions
-    }
-
-    /// The page-turn pre-check, O(margin): is there anything ahead of the
-    /// thumb worth waking the worker for? This runs on every swipe, under
-    /// the thumb, and a `false` must cost nothing.
-    ///
-    /// It used to ask whether the posts ahead had UNWRITTEN WORDS, because
-    /// the describer wrote copy two swipes before the reader arrived. Words
-    /// are final at the mint now, so the question is the bank's: does
-    /// anything just ahead still owe a sentence the editor and the walls
-    /// would want?
-    private func readerIsNearUndescribedPosts(at index: Int) -> Bool {
-        let published = posts
-        let margin = Self.pipelineConfiguration.streamingRevealReaderMargin
-        guard margin > 0, index + 1 < published.count else { return false }
-        let last = min(published.count, index + 1 + margin)
-        let shapes = SavedContentProvenance.CameraShapes(assets: persisted.assets)
-        return published[(index + 1)..<last].contains { post in
-            post.orderedAssetIDs.contains {
-                assetNeedsBankedSentence($0, shapes: shapes)
-            }
-        }
-    }
-
-    /// Waits one re-arm interval — the ONE back-off curve
-    /// (`FinishingCoolPolicy`), replacing the three ladders that used to
-    /// disagree — and says so on the trace. Cancellation-honest: a wait that
-    /// did not happen is not a wait (the 0819 lesson), and the sleep is
-    /// sliced so the pass watchdog never mistakes a chosen wait for a hang.
-    ///
-    /// AND IT ASKS ALL THE WAY THROUGH, which is the 0821 lesson. The slices
-    /// were already here, for the watchdog's sake, and every boundary between
-    /// them was a free question this function never asked: a phone that came
-    /// back after twenty seconds was still asleep at a hundred and twenty. The
-    /// trace has it twice on one launch — `waited=120s therm=0`, a cool phone
-    /// spending two minutes in front of a reader waiting for his feed.
-    ///
-    /// The refusal that produced those two lines was not heat at all. It was
-    /// the memory floor, and no amount of sleeping frees memory: what does is
-    /// the eviction the queue performs BEFORE it cools
-    /// (`DescribeQueueEngine.drain`), which lands in milliseconds. So a memory
-    /// refusal costs one slice and another question, and the thermal back-off
-    /// is spent on heat, which is the only thing it was ever about.
-    private func describeCoolWait(attempt: Int) async {
-        let interval = FinishingCoolPolicy.rearmIntervalSeconds(
-            configuration: Self.pipelineConfiguration
-        )
-        let refusal = inferenceRefusal()
-        let plan = FinishingCoolPolicy.coolWaitPlan(
-            refusal: refusal, intervalSeconds: interval
-        )
-        // WHAT THIS WAIT INTENDS TO SPEND, not what the curve says in the
-        // abstract: a memory refusal that reads `waitSeconds: 120` and returns
-        // in twenty is the same kind of lie the waited/cancelled pair was
-        // added to kill.
-        let intent: Double = switch plan {
-        case .noWait: 0
-        case .yieldOneSlice: Self.passHeartbeatSliceSeconds
-        case .sleepInSlices(let seconds): seconds
-        }
-        // -1 where the phone admits and there is nothing to wait for.
-        let cause = Double(refusal?.rawValue ?? -1)
-        await FirstOpenTrace.shared.mark(
-            "finishing.rearm",
-            ["attempt": Double(attempt), "waitSeconds": intent, "cause": cause],
-            text: ["phase": "queue"]
-        )
-        let waitingInsideThePass = isIndexing
-        // Restored rather than reassigned on the way out: this function does
-        // not know which stage it is waiting inside, and until 0821 it put
-        // "Writing your captions" back on a screen where nothing writes.
-        let statusBeforeTheWait = indexingStatus
-        if waitingInsideThePass, plan != .noWait {
-            indexingStatus = "Letting your phone cool down"
-        }
-        let began = ContinuousClock.now
-        let report = await FinishingCoolLoop.sliceWait(
-            plan: plan,
-            sliceSeconds: Self.passHeartbeatSliceSeconds,
-            now: { Self.secondsSinceLaunch() },
-            sleep: { seconds in
-                do {
-                    try await Task.sleep(for: .seconds(seconds))
-                    return true
-                } catch {
-                    // A cancelled task's sleep throws instantly. The wait did
-                    // not happen, so it is not priced as one.
-                    return false
-                }
-            },
-            admits: { [weak self] in self?.inferenceAdmission() ?? true },
-            beat: { [weak self] in
-                guard let self, waitingInsideThePass else { return }
-                self.notePassHeartbeat()
-            }
-        )
-        await FirstOpenTrace.shared.mark(
-            "finishing.rearmed",
-            [
-                "attempt": Double(attempt),
-                "waitSeconds": intent,
-                // Priced from the clock, as it always was — the loop's own
-                // accounting spends the ceiling from this number.
-                "waitedSeconds": Self.wholeSeconds(since: began),
-                "cancelled": report.end == .cancelled ? 1 : 0,
-                "admitted": report.end == .admitted ? 1 : 0,
-                "slices": Double(report.slices),
-                "cause": cause,
-            ],
-            text: ["phase": "queue"]
-        )
-        if waitingInsideThePass, plan != .noWait {
-            indexingStatus = statusBeforeTheWait
-        }
-    }
-
-    /// A monotonic second count for the Core wait primitive. `ContinuousClock`
-    /// is not a `Double`, and the primitive's clock is injected so a test can
-    /// own it.
-    private static func secondsSinceLaunch() -> Double {
-        ProcessInfo.processInfo.systemUptime
-    }
-
     /// ONE ARM GREW THE PLAN, AND HERE IS ITS NAME AND ITS PRICE.
     ///
     /// Silence was the whole defect: five subtractions in `indexLibrary` can
@@ -5533,28 +4418,23 @@ final class AppModel {
         }
     }
 
-    /// Whole seconds since an instant, in the units the trace reports waits
-    /// in.
-    private static func wholeSeconds(since instant: ContinuousClock.Instant) -> Double {
-        Double(instant.duration(to: .now).components.seconds)
-    }
-
-    // MARK: - the storefront's numbers
-
-    /// The loading bar. The denominator is the pass plan
-    /// (`FirstPassRevealHold.barDenominator`); the numerator is scored
-    /// assets. The bloom's asset-equivalent credit went with the bloom — the
-    /// queue banks sentences all through the scan, so there is no block of
-    /// end-of-scan caption work left for the bar to account for.
+    /// The loading bar: scored assets over the pass plan
+    /// (`FirstPassRevealHold.barDenominator`). It stops at 99% because the last
+    /// rebuild still has to run when the last asset is scored.
     private func publishRevealProgress(scoredAssetCount: Int) {
-        let credited = Double(scoredAssetCount)
-        let fraction = min(0.99, credited / Double(max(1, revealBarDenominator)))
+        let fraction = min(
+            0.99, Double(scoredAssetCount) / Double(max(1, revealBarDenominator))
+        )
         let step = Int(fraction * 100)
         guard step != lastPublishedProgressStep else { return }
         lastPublishedProgressStep = step
         indexingStatus = "Loading your feed · \(step)%"
         indexingProgress = fraction
     }
+
+    /// Saved-from-web verdicts earned at scoring moments, awaiting the next
+    /// batched record rewrite (same rhythm as `cameraMetadataUpdates`).
+    @ObservationIgnored private var stagedSavedFromWeb: [String: Bool] = [:]
 
     /// R7-1 — THE PASS CAN DIE WITHOUT A DEATH CERTIFICATE, so something has
     /// to notice. A charger-window BG pass killed by the user opening the app
@@ -5565,13 +4445,6 @@ final class AppModel {
     /// makes abandonment safe (a thawed zombie exits at its next loop boundary
     /// instead of interleaving with its replacement); the heartbeat makes a
     /// hang detectable; `ensurePassAlive` is the noticer.
-    /// Saved-from-web verdicts earned at scoring moments, awaiting the next
-    /// batched record rewrite (same rhythm as `cameraMetadataUpdates`). A
-    /// property rather than a loop local because the describer gates must be
-    /// able to consult it during the between-reruns window — the record
-    /// itself only learns the hint at the batch apply.
-    @ObservationIgnored private var stagedSavedFromWeb: [String: Bool] = [:]
-
     @ObservationIgnored private var passGeneration = 0
     /// How many passes have actually ENTERED `indexLibrary` in this process.
     /// Not a diagnostic ornament: it is the difference between "the starter
@@ -5628,10 +4501,7 @@ final class AppModel {
     /// PASS GOT SOMEWHERE. Not "this pass is alive" — a timer could say that,
     /// and a timer would keep a genuinely wedged pass looking healthy forever.
     /// Every caller is at a boundary the pass only reaches by making progress:
-    /// an asset committed, a re-arm survived, a Core stage finished, one more
-    /// frame read. The one exception is documented where it is taken (the
-    /// storefront hold, which is a wait the pass CHOSE and whose length it
-    /// knows in advance).
+    /// an asset committed, a Core stage finished, one more frame read.
     ///
     /// Cheap by construction — a timestamp write, no allocation, no actor hop
     /// — because the tightest caller runs once per scored asset.
@@ -5639,105 +4509,14 @@ final class AppModel {
         lastPassHeartbeat = .now
     }
 
-    /// How finely a wait the pass CHOSE is cut, so that sitting through it
-    /// cannot be mistaken for a hang.
-    ///
-    /// Comfortably inside the watchdog's two-minute bar with room for a
-    /// scheduler that is busy elsewhere, and coarse enough that the longest
-    /// such wait — the 150-second storefront hold — costs seven timestamp
-    /// writes rather than a poll.
-    nonisolated private static let passHeartbeatSliceSeconds: Double = 20
-
-    /// One launch-time pass over the index for descriptions written before
-    /// the degeneration guard existed. A repetition loop that already
-    /// persisted ("Sheepaepaep…", 0809 — captioned "sheep poop") is erased,
-    /// and the posts it captioned are un-finished so the enhancement worker
-    /// re-opens them: a caption written from a loop is not finished,
-    /// whatever its stamp says. Idempotent and free once the index is clean.
-    private func purgeDegenerateDescriptions() {
-        var poisoned: Set<String> = []
-        for (id, signal) in persisted.signals {
-            if let sentence = signal.sceneDescription,
-               SceneDescriptionReader.looksDegenerate(sentence) {
-                persisted.signals[id]?.sceneDescription = nil
-                // The bank stamp goes with the sentence: a poisoned sentence
-                // never happened, so the asset is owed a fresh look.
-                persisted.checkpoint.sentenceVersions?.removeValue(forKey: id)
-                poisoned.insert(id)
-            }
-        }
-        guard !poisoned.isEmpty else { return }
-        // The posts those sentences fed used to be un-finished here as well,
-        // so the caption worker would re-open them. No caption ever read a
-        // sentence again after 0821 — the words come from the calendar and
-        // the gazetteer — so erasing the sentence and its bank stamp is the
-        // whole repair, and the frame is simply owed a saner look.
-        saveSoon(afterSeconds: 8)
-    }
-
-    /// Which caller paid for a look. A sweep that never describes a member
-    /// frame and a loading screen that describes nothing but the showcase are
-    /// two different bugs, and the outcome alone cannot tell them apart.
-    private enum DescribeCaller: Double {
-        case captionWriter = 0
-        case memberSweep = 1
-        case loadingShowcase = 2
-    }
-
-    /// Every look, counted; the first two of each kind, described.
-    ///
-    /// THE BUDGET IS THE POINT. A line per look is thirteen thousand lines on
-    /// his roll and the trace is the one file that has to survive a jetsam to
-    /// be read — so the rule is: the first two of every outcome class get a
-    /// full line (duration, characters, tokens, whether the token ceiling cut
-    /// it off), everything after that is a counter, and the counters are
-    /// flushed onto the coarse milestones the pass already writes. One pull,
-    /// and the phone names the cause.
-    @ObservationIgnored private var describeOutcomeCounts: [Double: Int] = [:]
-    @ObservationIgnored private var describeOutcomeMilliseconds: [Double: Double] = [:]
-
-    private func recordDescribe(
-        _ report: DescribeReport,
-        from caller: DescribeCaller
-    ) async {
-        let key = report.outcome.rawValue
-        let seen = (describeOutcomeCounts[key] ?? 0) + 1
-        describeOutcomeCounts[key] = seen
-        describeOutcomeMilliseconds[key, default: 0] += report.milliseconds
-        guard seen <= 2 else { return }
-        await FirstOpenTrace.shared.mark("app.describe", [
-            "out": key,
-            "who": caller.rawValue,
-            "ms": report.milliseconds.rounded(),
-            "chars": Double(report.characters),
-            "tokens": Double(report.tokens),
-            "ceiling": report.hitTokenCeiling ? 1 : 0,
-        ])
-    }
-
-    /// `n<outcome>` looks and `ms<outcome>` milliseconds, one line. Cheap
-    /// enough to hang off every milestone that already writes a line.
-    private func flushDescribeTally(_ event: String) async {
-        guard !describeOutcomeCounts.isEmpty else { return }
-        var fields: [String: Double] = [:]
-        for (outcome, count) in describeOutcomeCounts {
-            fields["n\(Int(outcome))"] = Double(count)
-            fields["ms\(Int(outcome))"] =
-                (describeOutcomeMilliseconds[outcome] ?? 0).rounded()
-        }
-        await FirstOpenTrace.shared.mark(event, fields)
-    }
-
     /// - Parameter pageGeometryChanged: whether the QUEUE moved. Pass `false`
-    ///   for a change that rewrites only WORDS.
+    ///   when only the published depth did.
     ///
     ///   The page plan is a projection of the queue — which posts, in what
-    ///   order, holding which photographs. A caption is none of those. The
-    ///   caption backfill publishes once per captioned post, so on his feed
-    ///   that was up to 83 full rebuilds of the whole-feed plan, each one paid
-    ///   inside a `body` while he was scrolling, in exactly the window where he
-    ///   reported the scrolling being rough. Nothing about the drawn geometry
-    ///   differed between any two of them.
+    ///   order, holding which photographs — and a deeper prefix changes none
+    ///   of those. Rebuilding it is paid inside a `body` while the reader is
+    ///   scrolling, and `plannedPages` plans a new post the first time it is
+    ///   asked for one.
     private func publishPersistedState(pageGeometryChanged: Bool = true) {
         persistedStateRevision &+= 1
         // The page plan is a projection of the queue, so it dies with the
@@ -5899,53 +4678,9 @@ final class AppModel {
         publishPersistedState()
     }
 
-    /// The queue's decision surface, for the app-target tests. Values rather
-    /// than behaviour: arming the real worker would load 2.9 GB of weights,
-    /// which is precisely what these rules exist to schedule.
-    var describeQueueForTesting: (
-        workPending: Bool,
-        workerIsArmed: Bool,
-        holdsHardware: Bool,
-        frozen: Set<String>,
-        barDenominator: Int
-    ) {
-        (
-            describeWorkPending,
-            describeWorkerTask != nil,
-            describerHoldsHardware,
-            reachedPostIDs,
-            revealBarDenominator
-        )
-    }
-
-    /// The ONE priority function's answer against the model's live state,
-    /// without a worker, without weights.
-    func describeTargetsForTesting(
-        limit: Int,
-        openingOnly: Bool = false
-    ) -> [DescribeTarget] {
-        describeTargets(
-            limit: limit,
-            openingOnly: openingOnly,
-            excluding: [],
-            shapes: SavedContentProvenance.CameraShapes(
-                assets: persisted.assets
-            )
-        )
-    }
-
-    /// The page-turn pre-check, without the worker it would kick.
-    func readerIsNearUndescribedPostsForTesting(at index: Int) -> Bool {
-        readerIsNearUndescribedPosts(at: index)
-    }
-
-    /// How many posts one full drain of the queue could reach.
-    var describeSweepReachForTesting: Int {
-        posts.count
-    }
-
-    func markPassCompletedForTesting() {
-        persisted.checkpoint.lastCompletedAt = .now
+    /// The end of a pass, without the scan in front of it.
+    func completePassForTesting() {
+        completePass()
     }
 
     #endif

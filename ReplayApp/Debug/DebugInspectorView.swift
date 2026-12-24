@@ -65,26 +65,6 @@ struct DebugInspectorView: View {
                     }
                 }
 
-                // The describer's own account: whether the weights are here,
-                // and how much of the feed it has actually looked at.
-                Section("Describer") {
-                    LabeledContent(
-                        "Vision model",
-                        value: model.visionModelIsBundled
-                            ? "bundled"
-                            : model.visionModelBundleIncomplete
-                                ? "bundle EMPTY · \(model.visionModelState)"
-                                : "\(model.visionModelState)"
-                    )
-                    LabeledContent(
-                        "Frames described", value: "\(model.captionsDescribed)"
-                    )
-                    LabeledContent(
-                        "Posts still owed evidence",
-                        value: "\(model.undescribedPostCount)"
-                    )
-                }
-
                 Section("Browse") {
                     NavigationLink("Sessions and clusters") {
                         ClusterBrowser()

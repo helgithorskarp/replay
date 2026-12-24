@@ -5,10 +5,10 @@ import Testing
 
 /// THE OVERNIGHT PASS, ON THE PHONE THAT NEEDS IT.
 ///
-/// Two independent reasons a granted window achieved nothing, both of them
-/// rules that were right when they were written and wrong after the first-pass
-/// hold shipped: a window refused outright, and a window that ran and then
-/// told the schedule to stay away for a day.
+/// The first-pass hold keeps the reveal shut until a pass completes, so a rule
+/// that admits a window only once a feed has been shown refuses every window on
+/// the large rolls that cannot finish in one sitting. An interrupted pass with
+/// real progress has to be let in.
 @Suite("Background window admission")
 struct BackgroundWindowAdmissionTests {
 
@@ -74,60 +74,5 @@ struct BackgroundWindowAdmissionTests {
             scoredAssetCount: 0,
             revealEligibilityTarget: 0
         ))
-    }
-
-    // MARK: - the stall brake
-
-    @Test("a thermal stop is not evidence about the library")
-    func thermalDoesNotBrake() {
-        #expect(BackgroundPassPolicy.sweepProgressVerdict(
-            outcome: .thermal, described: 0
-        ) == nil)
-        #expect(BackgroundPassPolicy.sweepProgressVerdict(
-            outcome: .expired, described: 0
-        ) == nil)
-        #expect(BackgroundPassPolicy.sweepProgressVerdict(
-            outcome: .cancelled, described: 0
-        ) == nil)
-    }
-
-    @Test("a full lap that changed nothing still buys the next attempt a day")
-    func stalledStillBrakes() {
-        #expect(BackgroundPassPolicy.sweepProgressVerdict(
-            outcome: .stalled, described: 0
-        ) == false)
-        #expect(BackgroundPassPolicy.sweepProgressVerdict(
-            outcome: .completed, described: 0
-        ) == false)
-    }
-
-    @Test("a window that described anything releases the brake, however it ended")
-    func bloomingReleasesTheBrake() {
-        #expect(BackgroundPassPolicy.sweepProgressVerdict(
-            outcome: .completed, described: 3
-        ) == true)
-        #expect(BackgroundPassPolicy.sweepProgressVerdict(
-            outcome: .thermal, described: 1
-        ) == true)
-    }
-
-    @Test("a hot night no longer costs the next day")
-    func thermalNightKeepsTheSchedule() {
-        var state = BackgroundPassPolicy.WorkState(
-            undescribedPostCount: 400,
-            describerIsAvailable: true,
-            firstPassComplete: true
-        )
-        // A window ends on thermal having written nothing. Under the shipped
-        // conflation this wrote `false` and the next request dropped to the
-        // 24-hour floor.
-        if let verdict = BackgroundPassPolicy.sweepProgressVerdict(
-            outcome: .thermal, described: 0
-        ) {
-            state.sweepMadeProgressLastWindow = verdict
-        }
-        let request = BackgroundPassPolicy.request(for: state)
-        #expect(request.reason == .captionBloom)
-        #expect(request.earliestBeginDelay == BackgroundPassPolicy.outstandingDelay)
     }
 }

@@ -454,7 +454,7 @@ public enum ReplayPipeline {
         // evicted by a rule about shape.
         // THE RULES ARE PART OF THE POST. A retained queue accumulates posts
         // exactly as older builds minted them: reruns re-filter members and
-        // the describer backfill rewrites captions, but a post's GROUPING is
+        // captions are re-stamped in place, but a post's GROUPING is
         // frozen at mint — so a queue carried across rule changes shows
         // yesterday's defects beside today's fixes (the audited device queue
         // held five tellings of one concert, a ten-frame dog burst and a
@@ -1068,16 +1068,6 @@ public enum ReplayPipeline {
             rankingResult.posts = OpenerGuard.promoteNamers(
                 rankingResult.posts,
                 assetsByID: includedAssetsByID,
-                timeZone: input.deviceTimeZone,
-                configuration: input.configuration
-            )
-            // And a caption that names something still has to be right about
-            // it to open the feed. Runs AFTER the promotion, because the
-            // promotion is what can put a fresh namer in the window.
-            rankingResult.posts = OpenerGuard.deferUnvouchedNamers(
-                rankingResult.posts,
-                assetsByID: includedAssetsByID,
-                signals: input.signals,
                 timeZone: input.deviceTimeZone,
                 configuration: input.configuration
             )

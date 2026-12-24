@@ -24,16 +24,6 @@ Made with Natural Earth. [Source and terms](https://www.naturalearthdata.com/abo
 
 GeoNames geographical database, by GeoNames contributors, licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). [GeoNames](https://www.geonames.org/) · [Database download](https://download.geonames.org/export/dump/) · [About and attribution](https://www.geonames.org/about.html).
 
-## Optional vision-language model
+## Software
 
-The code references `mlx-community/Qwen3-VL-4B-Instruct-4bit`, an MLX quantization of `Qwen/Qwen3-VL-4B-Instruct`. The publisher identifies it as Apache 2.0. Model weights are not distributed in this repository. When downloading or redistributing them, retain the publisher's license and notices.
-
-[Quantized model](https://huggingface.co/mlx-community/Qwen3-VL-4B-Instruct-4bit) · [Original model](https://huggingface.co/Qwen/Qwen3-VL-4B-Instruct).
-
-## Swift packages
-
-Swift Package Manager downloads these dependencies separately; their source and license files are not vendored here. Their respective license terms apply, including to transitive dependencies listed in `Package.resolved`.
-
-- [MLX Swift LM](https://github.com/ml-explore/mlx-swift-lm)
-- [Swift Transformers](https://github.com/huggingface/swift-transformers)
-- [Swift Hugging Face](https://github.com/huggingface/swift-huggingface)
+Replay uses no third-party packages. It is built on Apple's own frameworks only.

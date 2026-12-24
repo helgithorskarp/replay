@@ -48,14 +48,6 @@ struct IndexCheckpoint: Codable, Hashable, Sendable {
     /// is not happening": when it falls, the clock restarts.
     var deferredDraftStartedAt: Date?
     var deferredDraftAssetCount: Int?
-    /// THE SENTENCE BANK'S STAMPS. Which version of the describer's look
-    /// (`DescribeBank.sentenceVersion`) wrote each asset's persisted
-    /// `sceneDescription`. A banked sentence is bought exactly once and kept
-    /// forever; it is re-bought only when the look itself changes meaning —
-    /// the version bumps — and never because a scheduler happened to walk
-    /// past it again. Keyed by stable asset id; only described assets carry
-    /// an entry. Optional for the standing decoder rule above.
-    var sentenceVersions: [String: Int]?
     /// One-shot stamp for `AppModel.restampCaptionsAsTimeAndPlace`: the 0821
     /// ruling made every caption a place and a date derived from the post's
     /// own persisted fact sheet, so a queue already on a phone is re-worded in
@@ -105,9 +97,6 @@ struct IndexCheckpoint: Codable, Hashable, Sendable {
         )
         deferredDraftAssetCount = try container.decodeIfPresent(
             Int.self, forKey: .deferredDraftAssetCount
-        )
-        sentenceVersions = try container.decodeIfPresent(
-            [String: Int].self, forKey: .sentenceVersions
         )
         timePlaceRestampVersion = try container.decodeIfPresent(
             Int.self, forKey: .timePlaceRestampVersion

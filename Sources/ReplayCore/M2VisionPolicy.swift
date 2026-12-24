@@ -719,9 +719,6 @@ public enum CoreDedupePolicy {
     ///    the evidence a still can never have and a clip always can, which is
     ///    why the affirmative bar is affordable here and is not asked of
     ///    photographs (their 49 kills on the reference roll are untouched).
-    ///  * the foreign-name witness — a headerless, GPS-less clip whose
-    ///    sentence names only entities this roll's own camera has never spoken
-    ///    is the press-save shape itself.
     ///
     /// Nothing behind this wall moved. The download-session arm still condemns
     /// a save binge wholesale, the metadata prefilter still kills sub-1100px
@@ -733,14 +730,12 @@ public enum CoreDedupePolicy {
     static func clipStatesAcquisition(
         _ asset: AssetRecord,
         signal: VisionSignals,
-        configuration: TuningConfiguration,
-        speaksOnlyUnattestedNames: Bool
+        configuration: TuningConfiguration
     ) -> Bool {
         if statesScreenOrSaved(
             asset, signal: signal, configuration: configuration
         ) { return true }
-        if recordsAScreen(signal) { return true }
-        return speaksOnlyUnattestedNames
+        return recordsAScreen(signal)
     }
 
     /// The condemnation bar this frame faces. Provenance tiers it the same way
@@ -808,60 +803,6 @@ public enum CoreDedupePolicy {
         ) ? .condemned : .unsure
     }
 
-    /// Whether the pixel-read rescue owes this frame the witness test.
-    ///
-    /// The qualification asked `hasCameraMetadata == false` — a PROBED answer
-    /// — and on his phone 76% of the roll answers `nil`, because the original
-    /// is evicted to iCloud and nobody will pay 49 GB to read one bit. So the
-    /// door the witness doctrine closed on the harness stood open on the
-    /// device: the live "aston martin and red bull" post's frame sat unprobed
-    /// mid-pass, the test declined to fire, and a press photograph wearing
-    /// memory-shaped pixels was rescued. A frame the roll's own prior puts far
-    /// below its header norm (`CameraHeaderPrior`; his photo/no-GPS cell
-    /// measures 0.07) is headerless enough to be ASKED the question.
-    ///
-    /// QUALIFICATION ONLY, NEVER CONVICTION. Refusing a rescue returns the
-    /// frame to the walls it would have faced anyway — nothing here condemns,
-    /// so a guess still sends no frame to the wall. A roll with no prior at
-    /// all, and any frame whose header is known, read exactly as before.
-    /// Far below the norm, not merely under it: the bar sits where the
-    /// estimate is a statement rather than a shrug, the mirror of the
-    /// download-session gate's 0.8 vouching bar.
-    static let estimatedHeaderlessBar = 0.2
-
-    static func headerlessForRescueQualification(_ asset: AssetRecord) -> Bool {
-        let provenance = asset.provenance
-        if provenance.headerWasRead { return !provenance.headerAttested }
-        guard !RuleSwitches.isDisabled("wall.unprobedDoesNotUnlockTheRescue")
-        else { return false }
-        return provenance.readsHeaderless(estimatingBelow: estimatedHeaderlessBar)
-    }
-
-    /// The witness test as the wall asks it, on the qualification's reading of
-    /// the header rather than the record's.
-    ///
-    /// THE FORGERY IS GONE. This used to copy the record, stamp
-    /// `hasCameraMetadata = false` onto the copy, and hand the fake to
-    /// `ForeignWitness` — because the witness demanded a proven-false header
-    /// and the device produces `nil` for four fifths of a roll. A lie told to
-    /// get past an over-strict reader means the reader was asking the wrong
-    /// question: the witness now takes the CALLER'S reading of the header as
-    /// an argument, and the two callers hand it the two different readings
-    /// they always meant (this one qualifies, the publication verdict
-    /// convicts). Same decisions, no fabricated record.
-    static func speaksOnlyUnattestedNames(
-        _ asset: AssetRecord,
-        sentence: String?,
-        attested: Set<String>
-    ) -> Bool {
-        ForeignWitness.speaksOnlyUnattestedNames(
-            asset,
-            headerless: headerlessForRescueQualification(asset),
-            sentence: sentence,
-            attested: attested
-        )
-    }
-
     /// Stage-D Core policy. Vision utility and the adaptive bottom-percentile
     /// floor are recorded first. Remaining assets only compare within a session;
     /// explicit bursts collapse regardless of feature distance.
@@ -904,34 +845,6 @@ public enum CoreDedupePolicy {
             attested: probedLarge.filter { $0.provenance.headerAttested }.count,
             probed: probedLarge.count
         )
-        // THE ROLL'S OWN NAMES, spoken from attested frames. A press
-        // photograph is MADE to look like a memory, so the probe's
-        // pixel-read rescue cannot see acquisition — but the witness
-        // doctrine can: the owner's lived names ("Old Trafford") are
-        // spoken all over the roll's camera-born sentences, while a saved
-        // transfer photo's names are witnessed only by other saves. Built
-        // once per wall pass; empty when the roll has no attestation norm
-        // or the arm is off.
-        // The witness doctrine at roll scale, shared with the publication
-        // verdict — see `ForeignWitness`. The suspect frame's own names
-        // count in FULL, branding included: a headerless, GPS-less frame
-        // whose only names are a team on a jersey is the press-photo shape
-        // itself. The branding discount protects only the ATTESTED index —
-        // the owner's own hoodie vouches nothing. (Their real kit photos
-        // are camera-born and never reach this test.)
-        let attestedNamePhrases: Set<String> =
-            headerIsNorm && !RuleSwitches.isDisabled("wall.probedForeignNames")
-                ? ForeignWitness.attestedNamePhrases(
-                    assets: sortedAssets, signals: signals
-                )
-                : []
-        func speaksOnlyUnattestedNames(_ asset: AssetRecord) -> Bool {
-            CoreDedupePolicy.speaksOnlyUnattestedNames(
-                asset,
-                sentence: signals[asset.stableID]?.sceneDescription,
-                attested: attestedNamePhrases
-            )
-        }
         // What a download looks like is relative to what this library's camera
         // produces. The wall used a flat 1600px, which silently encodes "an
         // iPhone photo is about four thousand pixels wide" — run against a
@@ -1306,23 +1219,14 @@ public enum CoreDedupePolicy {
             }
             if let p = probeScores[asset.stableID],
                p <= rescueThreshold(for: signal, configuration: configuration),
-               !speaksOnlyUnattestedNames(asset),
-               // …and qualified the same way for a CLIP. The probe reads one
-               // frame's pixels; `recordsAScreen` reads the clip's own
-               // sampled frames, and a vouch off the prettiest of twelve is
-               // not evidence against the four that say `screenshot 0.89`.
+               // …and qualified for a CLIP. The probe reads one frame's
+               // pixels; `recordsAScreen` reads the clip's own sampled
+               // frames, and a vouch off the prettiest of twelve is not
+               // evidence against the four that say `screenshot 0.89`.
                !recordsAScreen(signal) {
                 // A rescue, not a promotion. Near-duplicate collapsing below
                 // still applies: this says the frame is a memory, not that it
-                // is the best frame of its moment. And it is QUALIFIED by
-                // the witness doctrine above: a headerless, GPS-less frame
-                // whose sentence names only entities this roll's own camera
-                // has never spoken falls through to the provenance rules,
-                // whatever its pixels look like — the Verstappen garage
-                // save and the Newcastle transfer photo both wore
-                // memory-shaped pixels through this exact door. Headerless
-                // there means the qualification's reading of the header, not
-                // the probe's: unprobed is the state every real pass is in.
+                // is the best frame of its moment.
                 dispositions[asset.stableID] = .available
                 continue
             }
@@ -1409,7 +1313,6 @@ public enum CoreDedupePolicy {
                 sessionCompanions: sessionCompanions(asset),
                 headerIsNorm: headerIsNorm,
                 typicalLongSide: typicalLongSide,
-                speaksOnlyUnattestedNames: speaksOnlyUnattestedNames(asset),
                 configuration: configuration
             ) {
                 dispositions[asset.stableID] = .junk(reason: .savedImage)
@@ -1732,10 +1635,6 @@ public enum CoreDedupePolicy {
         /// Median long side of this library's own photos. Zero means unknown,
         /// which keeps the original absolute behaviour.
         typicalLongSide: Int = 0,
-        /// The witness test's answer for this asset, computed by the wall
-        /// against the roll's attested name index. False (the default) simply
-        /// withholds one of the three affirmative witnesses below.
-        speaksOnlyUnattestedNames: Bool = false,
         configuration: TuningConfiguration = .default
     ) -> Bool {
         guard !asset.isFavorite, !asset.isScreenshot else { return false }
@@ -1752,8 +1651,7 @@ public enum CoreDedupePolicy {
            !clipStatesAcquisition(
                asset,
                signal: signal,
-               configuration: configuration,
-               speaksOnlyUnattestedNames: speaksOnlyUnattestedNames
+               configuration: configuration
            ) {
             return false
         }

@@ -267,33 +267,37 @@ struct OpenerGuardTests {
     }
 }
 
-/// A STOREFRONT SEAT NEEDS A SECOND WITNESS.
+/// THE STOREFRONT SPEAKS.
 ///
-/// The defect: a lone frame of two boys holding yellow-handled bolt cutters,
-/// headlined "here for the metal barbell", at slot 3 of the reference feed.
-/// The roll held another frame of that sitting nine seconds earlier whose own
-/// sentence said nothing about a barbell — the only independent look at the
-/// moment, and it refused the noun.
+/// The first dozen posts are what the paywall decision is made on, and a
+/// caption that is only a date earns no seat there while a later post can
+/// print a place. Same covenant as the long-run rule: posts move back, never
+/// drop, and nothing about them is rewritten.
 @Suite
-struct StorefrontVouchingTests {
+struct StorefrontNamersTests {
     private let zone = TimeZone(identifier: "Atlantic/Reykjavik") ?? .gmt
 
+    private var bound: Bool {
+        !RuleSwitches.isDisabled("rank.storefrontNamers")
+    }
+
+    /// `nil` is a post written before the field existed: unknown, which is
+    /// not the same as naming nothing.
     private func post(
-        _ id: String, headline: String, frames: [String],
-        month: Int, namesNothing: Bool = false,
-        archetype: PostArchetype = .heroShot, lens: LensType = .hero
+        _ id: String, frames: Int, namesNothing: Bool?
     ) -> PostSpec {
         var spec = PostSpec(
             id: id,
-            archetype: archetype,
-            orderedAssetIDs: frames,
+            archetype: frames == 1 ? .heroShot : .photoDump,
+            orderedAssetIDs: (0..<frames).map { "\(id)-f\($0)" },
             cropRects: [:],
-            headline: headline,
-            subhead: "month \(month)",
+            headline: id,
+            subhead: id,
             trackID: "t",
             seed: 1,
             provenance: PostProvenance(
-                lens: lens, clusterID: "cluster-\(id)", candidateID: "candidate-\(id)"
+                lens: frames == 1 ? .hero : .day,
+                clusterID: "cluster-\(id)", candidateID: "candidate-\(id)"
             ),
             cohesionScore: 1
         )
@@ -301,163 +305,100 @@ struct StorefrontVouchingTests {
         return spec
     }
 
-    private func asset(_ id: String, month: Int, second: Int = 0) -> AssetRecord {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = zone
-        var components = DateComponents()
-        components.year = 2025
-        components.month = month
-        components.day = 4
-        components.hour = 12
-        components.second = second
-        return AssetRecord(
-            stableID: id,
-            creationDate: calendar.date(from: components)
-                ?? Date(timeIntervalSince1970: 0),
-            timeZoneIdentifier: zone.identifier
-        )
-    }
-
-    /// Fourteen posts: a solo naming a barbell at slot 3, a solo naming a
-    /// hedge at slot 12 to take its seat, filler either side.
-    private func feed() -> [PostSpec] {
-        var posts: [PostSpec] = []
-        for index in 0..<14 {
-            let month = 1 + index % 6
+    /// Fourteen posts that all print a place, but for the lone frame at
+    /// `slot`. Another lone frame waits just past the storefront.
+    private func feed(
+        muteAt slot: Int = 3, namesNothing: Bool? = true
+    ) -> [PostSpec] {
+        (0..<14).map { index in
             switch index {
-            case 3:
-                posts.append(
-                    post("barbell", headline: "here for the metal barbell",
-                         frames: ["barbell-f0"], month: month)
-                )
-            case 12:
-                posts.append(
-                    post("hedge", headline: "the clipped hedge, again",
-                         frames: ["hedge-f0"], month: 4)
-                )
-            default:
-                posts.append(
-                    post("p\(index)", headline: "one from month \(month)",
-                         frames: ["p\(index)-f0", "p\(index)-f1"],
-                         month: month, archetype: .photoDump, lens: .day)
-                )
+            case slot: post("mute", frames: 1, namesNothing: namesNothing)
+            case 12: post("named", frames: 1, namesNothing: false)
+            default: post("p\(index)", frames: 2, namesNothing: false)
             }
         }
-        return posts
-    }
-
-    private func assets(_ posts: [PostSpec]) -> [String: AssetRecord] {
-        var out: [String: AssetRecord] = [:]
-        for (index, spec) in posts.enumerated() {
-            for id in spec.orderedAssetIDs {
-                out[id] = asset(id, month: 1 + index % 6)
-            }
-        }
-        // The witness: the same sitting as the barbell frame, nine seconds on.
-        out["barbell-witness"] = asset("barbell-witness", month: 4, second: 9)
-        out["hedge-witness"] = asset("hedge-witness", month: 4, second: 9)
-        return out
-    }
-
-    private func signals(barbellWitness: String) -> [String: VisionSignals] {
-        var out: [String: VisionSignals] = [:]
-        var witness = VisionSignals(assetID: "barbell-witness", aestheticScore: 0.5)
-        witness.sceneDescription = barbellWitness
-        out["barbell-witness"] = witness
-        var own = VisionSignals(assetID: "barbell-f0", aestheticScore: 0.5)
-        own.sceneDescription = "A person holds a metal barbell in a workshop."
-        out["barbell-f0"] = own
-        var hedge = VisionSignals(assetID: "hedge-witness", aestheticScore: 0.5)
-        hedge.sceneDescription = "A clipped hedge beside a gravel path."
-        out["hedge-witness"] = hedge
-        return out
     }
 
     private func run(
-        _ posts: [PostSpec], _ signals: [String: VisionSignals]
+        _ posts: [PostSpec], clips: Set<String> = []
     ) -> [PostSpec] {
-        OpenerGuard.deferUnvouchedNamers(
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        var assets: [String: AssetRecord] = [:]
+        for (index, spec) in posts.enumerated() {
+            for id in spec.orderedAssetIDs {
+                // Six months in rotation, so no reorder can cost the opening
+                // its spread and the rule is judged on its own terms.
+                let date = calendar.date(from: DateComponents(
+                    year: 2025, month: 1 + index % 6, day: 4, hour: 12
+                )) ?? Date(timeIntervalSince1970: 0)
+                assets[id] = AssetRecord(
+                    stableID: id,
+                    creationDate: date,
+                    timeZoneIdentifier: zone.identifier,
+                    mediaType: clips.contains(spec.id) ? .video : .photo
+                )
+            }
+        }
+        return OpenerGuard.promoteNamers(
             posts,
-            assetsByID: assets(posts),
-            signals: signals,
+            assetsByID: assets,
             timeZone: zone,
             configuration: TuningConfiguration()
         )
     }
 
-    /// The witness exists and says something else: the seat changes hands.
+    /// The mute post yields its seat, and that is all that happens to it.
     @Test
-    func aNounNoWitnessWillSayLosesItsStorefrontSeat() {
+    func aPostThatNamesNothingYieldsItsStorefrontSeat() {
         let posts = feed()
-        #expect(posts[3].id == "barbell")
-        let guarded = run(
-            posts,
-            signals(barbellWitness: "Two boys hold long yellow tools indoors.")
-        )
-        let opening = guarded.prefix(OpenerGuard.storefrontPostCount).map(\.id)
-        #expect(!opening.contains("barbell"))
-        #expect(opening.contains("hedge"))
-        // Moved back, never dropped, never rewritten.
-        #expect(Set(guarded.map(\.id)) == Set(posts.map(\.id)))
-        #expect(guarded.count == posts.count)
-        for spec in guarded {
-            #expect(
-                posts.first { $0.id == spec.id }?.orderedAssetIDs
-                    == spec.orderedAssetIDs
-            )
+        let guarded = run(posts)
+        guard bound else {
+            #expect(guarded.map(\.id) == posts.map(\.id))
+            return
         }
-    }
-
-    /// The witness says the noun: nothing moves.
-    @Test
-    func aVouchedNounKeepsItsSeat() {
-        let posts = feed()
-        let guarded = run(
-            posts,
-            signals(
-                barbellWitness: "A boy lifts a metal barbell over his head."
-            )
-        )
-        #expect(guarded.map(\.id) == posts.map(\.id))
-    }
-
-    /// SILENCE IS NOT EVIDENCE. No second frame of the sitting carries a
-    /// sentence, so the roll has said nothing and the ranker's order stands —
-    /// the case that protects "the floral tank, right there".
-    @Test
-    func aSittingWithNoOtherWitnessIsNeverJudged() {
-        let posts = feed()
-        var only: [String: VisionSignals] = [:]
-        var own = VisionSignals(assetID: "barbell-f0", aestheticScore: 0.5)
-        own.sceneDescription = "A person holds a metal barbell in a workshop."
-        only["barbell-f0"] = own
-        #expect(run(posts, only).map(\.id) == posts.map(\.id))
-    }
-
-    /// A frame's own sentence never testifies for itself.
-    @Test
-    func theFramesOwnSentenceCannotVouchForIt() {
-        let posts = feed()
-        // The witness echoes nothing; the barbell's own sentence says
-        // "barbell" and is present in the signals. It must not save it.
-        let guarded = run(
-            posts, signals(barbellWitness: "A cluttered workbench and a window.")
-        )
+        #expect(guarded[3].id == "named")
         #expect(
             !guarded.prefix(OpenerGuard.storefrontPostCount)
-                .map(\.id).contains("barbell")
+                .map(\.id).contains("mute")
+        )
+        #expect(guarded.count == posts.count)
+        #expect(Set(guarded) == Set(posts))
+    }
+
+    @Test
+    func aPostThatPrintsItsPlaceKeepsItsSeat() {
+        let posts = feed(namesNothing: false)
+        #expect(run(posts).map(\.id) == posts.map(\.id))
+    }
+
+    /// SILENCE IS NOT EVIDENCE. A queue written before the field existed says
+    /// nothing about what its captions name, so nothing moves.
+    @Test
+    func aPostNobodyAskedIsNeverJudged() {
+        let posts = feed(namesNothing: nil)
+        #expect(run(posts).map(\.id) == posts.map(\.id))
+    }
+
+    /// A lone clip needs its play to begin before it sells anything, so the
+    /// seat goes to the next still behind it.
+    @Test
+    func aLoneClipIsNotPulledIntoTheStorefront() {
+        guard bound else { return }
+        let guarded = run(feed(muteAt: 7), clips: ["named"])
+        #expect(guarded[7].id == "p13")
+        #expect(
+            !guarded.prefix(OpenerGuard.storefrontPostCount)
+                .map(\.id).contains("named")
         )
     }
 
-    /// English headlines are right-headed, and the extraction the publication
-    /// verdict's twin arm reads is the one this guard reads.
+    /// The opening's own contract outranks the swap. Here the mute frame is
+    /// the first five's only second lens and the one still left to take its
+    /// seat is another day post, so the seat is not for sale.
     @Test
-    func theHeadlineSubjectIsTheRightmostContentWord() {
-        #expect(
-            DescriptionEditor.headlineSubject("here for the metal barbell")
-                == "barbell"
-        )
-        #expect(DescriptionEditor.headlineSubject("one from june 14") == "june")
-        #expect(DescriptionEditor.headlineSubject("here, like always") == nil)
+    func aSwapThatCostsTheOpeningItsVarietyIsRefused() {
+        let posts = feed()
+        #expect(run(posts, clips: ["named"]).map(\.id) == posts.map(\.id))
     }
 }

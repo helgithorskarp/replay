@@ -73,9 +73,9 @@ public enum SpeakableLabels {
         // Vision speaks in breeds and taxonomy where a person says the plain
         // word: on the measured roll "bichon" carries 84 confident hits that
         // never reached a caption because only "canine"/"dog" were mapped.
-        // Each addition names something people point the camera AT; the
-        // classifier's vocabulary holds no volcano/landmark words at all, so
-        // those posts stay date-captioned until the VLM lands.
+        // Each addition names a KIND of thing people point the camera AT. A
+        // particular place is no label's to name: it needs a coordinate or a
+        // printed sign.
         mapping["bichon"] = "dog"
         mapping["terrier"] = "dog"
         mapping["arena"] = "arena"
