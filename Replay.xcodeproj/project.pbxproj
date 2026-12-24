@@ -16,6 +16,7 @@
 		A00000000000000000000014 /* ReplayApp/Resources/PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000014 /* ReplayApp/Resources/PrivacyInfo.xcprivacy */; };
 		A0000000000000000000001E /* ReplayCore in Frameworks */ = {isa = PBXBuildFile; productRef = D00000000000000000000001 /* ReplayCore */; };
 		E0000000000000000000000E /* ReplayCore in Frameworks */ = {isa = PBXBuildFile; productRef = E0000000000000000000000F /* ReplayCore */; };
+		A00000000000000000000040 /* ReplayApp/Resources/AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000040 /* ReplayApp/Resources/AppIcon.icon */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -47,6 +48,7 @@
 		B00000000000000000000020 /* Replay.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Replay.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		E00000000000000000000003 /* ReplayAppTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ReplayAppTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		F00000000000000000000003 /* ReplayUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ReplayUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		B00000000000000000000040 /* ReplayApp/Resources/AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = ReplayApp/Resources/AppIcon.icon; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -170,6 +172,7 @@
 		C000000000000000000000A2 /* Resources */ = {
 			isa = PBXGroup;
 			children = (
+				B00000000000000000000040 /* ReplayApp/Resources/AppIcon.icon */,
 				B00000000000000000000035 /* ReplayApp/Resources/GlobeDots.bin */,
 				B00000000000000000000036 /* ReplayApp/Resources/ReplayGazetteer.bin */,
 				B00000000000000000000013 /* ReplayApp/Resources/Assets.xcassets */,
@@ -319,6 +322,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A00000000000000000000013 /* ReplayApp/Resources/Assets.xcassets in Resources */,
+				A00000000000000000000040 /* ReplayApp/Resources/AppIcon.icon in Resources */,
 				A00000000000000000000019 /* ReplayApp/Resources/JunkProbe.weights.json in Resources */,
 				A00000000000000000000014 /* ReplayApp/Resources/PrivacyInfo.xcprivacy in Resources */,
 				A00000000000000000000035 /* ReplayApp/Resources/GlobeDots.bin in Resources */,
