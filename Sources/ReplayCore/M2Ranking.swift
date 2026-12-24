@@ -168,9 +168,9 @@ public struct RankingContext: Sendable {
     /// map". That admission is what H4 cost. The coherence relation's clock
     /// clauses are both CALENDAR clauses, so inside one local day every pair
     /// of frames attaches by construction and a post made of three unrelated
-    /// sittings reads as one thing — his darts night with his mother asleep at
-    /// home seven hours earlier and thirty-six kilometres away, his raccoon at
-    /// midnight with a friend from six hours before it. The event layer
+    /// sittings reads as one thing — an evening out with a quiet afternoon at
+    /// home seven hours earlier and thirty-six kilometres away, a raccoon at
+    /// midnight with a portrait from six hours before it. The event layer
     /// already knows better: it read the same clock plus the place jump plus
     /// the visual discontinuity. This is that knowledge arriving where the
     /// question is asked.
@@ -6924,7 +6924,7 @@ public enum FeedRanker {
             // (H4). This arm exists to empty a bag that has nothing large
             // enough to lift, and until tonight it emptied it into one-frame
             // posts — which is the scrap G4 spent a whole wave killing. His
-            // mother asleep at home, cut out of a darts night, is right to
+            // quiet hour at home, cut out of an evening out, is right to
             // leave it and wrong to become "November 23, 2024".
             //
             // So a lone frame that attached to nothing in the post it was put

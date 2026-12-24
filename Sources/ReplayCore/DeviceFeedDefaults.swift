@@ -46,13 +46,13 @@ public enum DeviceFeedDefaults {
     /// metadata of its own falls back to.
     ///
     /// The harness used to hardcode `TimeZone(identifier: "UTC")` and the App
-    /// passes `.current`. That row has always been green, but only because the
-    /// owner lives in `Atlantic/Reykjavik` — green by geography rather than by
-    /// agreement, and it would have gone quietly red on any other machine.
-    /// Naming the zone instead of `.current` keeps the harness reproducible
-    /// away from home (running the same library from California re-dated
-    /// frames a day backwards and produced two headlines quality.py called
-    /// false); naming it rather than `UTC` says what is actually meant.
+    /// passes `.current`. That row has always been green, but only because of
+    /// where it was run: green by geography rather than by agreement, and it
+    /// would have gone quietly red on any other machine. Naming the zone
+    /// instead of `.current` keeps the harness reproducible anywhere (running
+    /// the same library eight hours to the west re-dated frames a day
+    /// backwards and produced two headlines quality.py called false); naming
+    /// it rather than `UTC` says what is actually meant.
     /// `Atlantic/Reykjavik` is UTC+0 year-round with no DST, so this is
     /// numerically identical to what the harness did before.
     public static let homeTimeZoneIdentifier = "Atlantic/Reykjavik"

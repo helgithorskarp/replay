@@ -271,9 +271,9 @@ public struct VideoFrameSignal: Codable, Hashable, Sendable {
 /// over every delivered frame of the shipped feed, `conf == 1.0` and `conf ==
 /// 0.5` are two different populations: the 1.0 lines include `WELCOME TO THE
 /// THEATRE OF DREAMS`, `R&DE STANFORD DINING` and `SUPER`/`NINTENDO`/`WORLD`,
-/// and the 0.5 lines include `JALFSTÆDISFLOKKUR` — a misread of an Icelandic
-/// party banner that a previous build printed as a headline. A reader that
-/// throws the confidence away cannot tell those apart.
+/// and the 0.5 lines include a banner misread by one letter that a previous
+/// build printed as a headline. A reader that throws the confidence away
+/// cannot tell those apart.
 public struct RecognizedTextLine: Codable, Hashable, Sendable {
     public var text: String
     public var confidence: Double

@@ -118,8 +118,8 @@ public enum PostCoherence {
                 // a window: an evening that crosses midnight is ONE capture
                 // event by construction, because the segmenter has no same-day
                 // requirement. What stops surviving is a day used as glue —
-                // his mother asleep at home welded to a darts night seven
-                // hours later because the two share a date.
+                // an afternoon at home welded to an evening out seven hours
+                // later because the two share a date.
                 let occasionsKnown = !lhs.eventKey.isEmpty
                     && !rhs.eventKey.isEmpty
                     && !RuleSwitches.isDisabled("rank.coherenceClockIsTheOccasion")

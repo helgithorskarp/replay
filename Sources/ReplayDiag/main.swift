@@ -474,14 +474,14 @@ let referenceDate = ProcessInfo.processInfo.environment["REPLAY_REF_DATE"]
 //
 // `.current` is the zone of whatever Mac the harness happens to be running
 // on, and it is the zone every frame with no capture metadata of its own
-// falls back to. Running the identical binary and library from California
-// instead of Iceland re-dates those frames a day backwards: two posts came
+// falls back to. Running the identical binary and library from eight hours
+// further west re-dates those frames a day backwards: two posts came
 // out headlined "June 29" over frames shot on June 30, and quality.py — which
 // reads the manifest's own +00:00 offset — called them false. Nobody was
 // wrong; the generation simply was not a function of its inputs.
 //
 // This used to say `UTC`, which agreed with the app's `.current` only because
-// the owner lives in Atlantic/Reykjavik. Naming the zone says what is meant
+// of where both were run. Naming the zone says what is meant
 // and keeps the agreement true for a reason instead of by coincidence; the
 // zone is UTC+0 year-round, so nothing about this run changes.
 // REPLAY_OWNER_NAME is the offline stand-in for what the app reads off the

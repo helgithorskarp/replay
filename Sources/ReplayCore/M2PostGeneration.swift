@@ -2416,7 +2416,7 @@ public enum PostCandidateGenerator {
         // three is right about pairs in general and wrong about this one
         // shape: a sitting whose survivors are DIFFERENT SHOTS is not a pair
         // of scraps, it is a photoshoot with two set-ups, and the floor was
-        // refusing his Meta sign and his family at the door — every candidate
+        // refusing a company's sign and a family at the door — every candidate
         // either event ever produced was a one-frame hero, because no story
         // archetype was offered at all.
         let poolIsShoot = isPhotoshoot(assets, context: context)
@@ -8330,8 +8330,8 @@ public enum PostCandidateGenerator {
                     }
                 }
                 // HOME IS NOT A CAPTION. The gazetteer landed and a fifth of
-                // his feed became the name of his own town — "went to
-                // Reykjanesbær", from a man who lives there. The locality is
+                // one feed became the name of the town its owner lives in,
+                // as if it were a place they had been to. The locality is
                 // suppressed when it is the name of the roll's home place
                 // (by NAME, not by placeFacts, so a half-home post cannot
                 // sneak it back in through the plurality vote). Venues stay:

@@ -154,8 +154,8 @@ struct CaptionPlaceNameTests {
         }
     }
 
-    /// "went to Reykjanesbær", from a man who lives there: 21 of 107 posts
-    /// on the 0809 device feed were headlined with his own town. When the
+    /// Nobody goes to the town they live in: 21 of 107 posts on the 0809
+    /// device feed were headlined with the reader's own town. When the
     /// roll's home place is genuinely home — a month of distinct days and a
     /// quarter of everywhere the roll goes — its locality never reaches the
     /// caption inputs. The venue still speaks: a named stadium is content
