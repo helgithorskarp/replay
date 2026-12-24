@@ -341,8 +341,11 @@ public struct ReplayPipelineOutput: Sendable {
 /// being a calendar, bags stopped taking frames from told sittings, and a
 /// queue minted under the old laws holds exactly the posts the owner
 /// convicted from his chair. It retires whole; re-rank, never re-scan.
+/// Epoch 8 is the finishing run (2026-12-24): photographs of papers and cards
+/// are refused before anything can vouch for them, and a queue minted earlier
+/// may be holding one.
 public enum PipelineRules {
-    public static let epoch = 7
+    public static let epoch = 8
 
     /// Whether this feed state's retained queue is about to be retired whole.
     ///

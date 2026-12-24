@@ -214,13 +214,14 @@ public enum RuleSwitches {
         "verdict.sittingTwinPosts",
         "verdict.trimKeepsTheLastTelling",
         "verdict.utilitySolo", "verdict.worstFrame",
-        // wall (21)
+        // wall (23)
         "wall.aestheticFloor", "wall.bigFaceGuard",
         "wall.clipJunkNeedsEvidence", "wall.contentFaces",
         "wall.corroboration", "wall.definiteUtilitySubject",
         "wall.documentCorroborates", "wall.documentationDefersToVerdict",
         "wall.evidenceArmsTheNorm", "wall.metadataSuspects",
-        "wall.noCameraTier", "wall.photographedScreen", "wall.probedForeign",
+        "wall.noCameraTier", "wall.personalDocument",
+        "wall.photographedScreen", "wall.probedForeign",
         "wall.probedForeignNames", "wall.savedImage", "wall.screenCardGrid",
         "wall.screenRecordedClip", "wall.screenshotFaceGuard",
         "wall.semanticUtility", "wall.unprobedDoesNotUnlockTheRescue",

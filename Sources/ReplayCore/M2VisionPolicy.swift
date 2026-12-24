@@ -1193,6 +1193,12 @@ public enum CoreDedupePolicy {
                 dispositions[asset.stableID] = .pendingVision
                 continue
             }
+            // Before anything below is allowed to vouch. See `PersonalDocument`.
+            if !RuleSwitches.isDisabled("wall.personalDocument"),
+               PersonalDocument.isPresent(in: signal) {
+                dispositions[asset.stableID] = .junk(reason: .semanticUtility)
+                continue
+            }
             // Provenance tiers the condemnation bar the same way faces tier
             // the rescue bar: a frame whose header names no camera is
             // overwhelmingly saved content (96% junk among photos, 91% among
@@ -1650,6 +1656,10 @@ public enum CoreDedupePolicy {
         _ signal: VisionSignals,
         configuration: TuningConfiguration = .default
     ) -> String? {
+        if !RuleSwitches.isDisabled("wall.personalDocument"),
+           PersonalDocument.isPresent(in: signal) {
+            return "semantic.personalDocument"
+        }
         // Same order as the wall: the clip poll runs first there too.
         // (`recordsAScreen` asks `wall.screenRecordedClip` for itself.)
         if recordsAScreen(signal) { return "semantic.screenRecordedClip" }
