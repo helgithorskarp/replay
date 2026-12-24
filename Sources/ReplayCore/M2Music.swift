@@ -31,6 +31,8 @@ public struct MusicManifest: Codable, Hashable, Sendable {
         try validate()
     }
 
+    init(validated tracks: [MusicTrack]) { self.tracks = tracks }
+
     public init(from decoder: any Decoder) throws {
         if let array = try? decoder.singleValueContainer().decode([MusicTrack].self) {
             tracks = array
@@ -197,7 +199,8 @@ public enum MusicMatcher {
         target: MusicMoodVector,
         tracks: [MusicTrack]
     ) throws -> [(track: MusicTrack, distance: Double)] {
-        let manifest = try MusicManifest(tracks: tracks)
+        guard !tracks.isEmpty else { throw MusicManifestError.emptyManifest }
+        let manifest = MusicManifest(validated: tracks)
         var scoredTracks: [(track: MusicTrack, distance: Double)] = []
         scoredTracks.reserveCapacity(manifest.tracks.count)
         for track in manifest.tracks {

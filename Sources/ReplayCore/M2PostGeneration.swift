@@ -146,6 +146,8 @@ public struct PostGenerationContext: Sendable {
     /// 12 MB mmap the caller owns, lent to generation the same way
     /// `placeIdentity` is.
     public var placeNames: PlaceNameResolver?
+    let assetsByID: [String: AssetRecord]
+    let placeLocalities: [String?]
     /// THE FACE BAR, computed once here for the same reason worthiness and the
     /// interest floor are: `isLiveFrame` reads it once per asset, inside
     /// per-variant loops, and the bar is a percentile over every detected face
@@ -188,6 +190,7 @@ public struct PostGenerationContext: Sendable {
         self.placeNames = placeNames
         self.downloadSessionAssetIDs = downloadSessionAssetIDs
         self.assets = assets
+        self.assetsByID = Dictionary(uniqueKeysWithValues: assets.map { ($0.stableID, $0) })
         self.signals = signals
         self.referenceDate = referenceDate
         self.deviceTimeZone = deviceTimeZone
@@ -282,9 +285,17 @@ public struct PostGenerationContext: Sendable {
         // The roll's places, over the WHOLE asset list rather than the
         // calibration slice: which place is home is a question about his life
         // and not about whichever subset happens to be scored yet.
-        self.placeIdentity = placeIdentity ?? PlaceIdentity.build(
+        let roll = placeIdentity ?? PlaceIdentity.build(
             assets: assets, deviceTimeZone: deviceTimeZone
         )
+        self.placeIdentity = roll
+        self.placeLocalities = placeNames.map { resolver in
+            roll.places.map {
+                resolver.resolve(
+                    latitude: $0.centre.latitude, longitude: $0.centre.longitude
+                )?.locality
+            }
+        } ?? []
         // Worthiness once per context, never per candidate — the head is a
         // 779-d logistic and the quality sites are called inside per-variant
         // loops.
@@ -2183,7 +2194,7 @@ public enum PostCandidateGenerator {
         skipWorthiness: Bool = false,
         chaptersDisabled: Bool = false
     ) -> [PostCandidate] {
-        let assetsByID = Dictionary(uniqueKeysWithValues: context.assets.map { ($0.stableID, $0) })
+        let assetsByID = context.assetsByID
         let demoted = Set(cluster.assetCohesion.filter(\.isDemoted).map(\.assetID))
         let assets = cluster.assetIDs
             .filter { !demoted.contains($0) }
@@ -8389,17 +8400,13 @@ public enum PostCandidateGenerator {
         if let facts = placeFacts,
            namedPlace == nil, reading.placeName == nil,
            let name = resolvedLocality,
-           let resolver = context.placeNames,
+           context.placeNames != nil,
            !RuleSwitches.isDisabled("caption.claimAtTheNamesScale") {
             claimFacts = context.placeIdentity.nameScaleFacts(
                 replacing: facts,
                 for: assets,
                 named: name,
-                localityOf: {
-                    resolver.resolve(
-                        latitude: $0.latitude, longitude: $0.longitude
-                    )?.locality
-                },
+                localities: context.placeLocalities,
                 deviceTimeZone: context.deviceTimeZone
             )
         }

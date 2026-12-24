@@ -776,7 +776,14 @@ public enum FeedRanker {
 
         // Embeddings of every shipped frame, bucketed by local day, for the
         // cross-post lookalike check in the shrink pass.
+        var dayKeyMemo: [String: String] = [:]
         func shippedDayKey(_ asset: AssetRecord) -> String {
+            if let known = dayKeyMemo[asset.stableID] { return known }
+            let key = computeShippedDayKey(asset)
+            dayKeyMemo[asset.stableID] = key
+            return key
+        }
+        func computeShippedDayKey(_ asset: AssetRecord) -> String {
             let zone = ReplayMath.timeZone(for: asset, fallback: context.deviceTimeZone)
             let parts = ReplayMath.localComponents(
                 asset.creationDate, timeZone: zone, components: [.year, .month, .day]
@@ -865,6 +872,30 @@ public enum FeedRanker {
             }
         }
 
+        var dead: Set<Int> = []
+        var eventMemo: [Int: Set<String>] = [:]
+        let decays = (0..<12).map { pow(0.76, Double($0)) }
+        var settled: Set<Int> = []
+        let permanent: Set<String> = [
+            "occasion-already-told", "cluster-archetype-use-limit",
+            "near-duplicate-media", "sitting-already-told",
+            "repeated-hero-asset", "repeated-hero-event",
+            "feed-asset-use-limit", "cluster-use-limit",
+            "duplicate-media-recipe"
+        ]
+        let useLimitOn = !RuleSwitches.isDisabled("rank.feedAssetUseLimit")
+        let clusterLimitOn = !RuleSwitches.isDisabled("rank.clusterUseLimit")
+        let usesCeiling = max(1, context.configuration.maximumAssetUsesPerFeed)
+        let clusterCeiling = max(1, context.configuration.maximumClusterTellings)
+        func permanentlyRefused(_ index: Int) -> Bool {
+            if useLimitOn, prepared[index].spec.orderedAssetIDs.contains(where: {
+                constraintState.assetUseCounts[$0, default: 0] >= usesCeiling
+            }) { return true }
+            if clusterLimitOn, constraintState.tellingCounts[
+                prepared[index].candidate.clusterID, default: 0
+            ] >= clusterCeiling { return true }
+            return constraintState.recipeSignatures.contains(candidateRecipes[index])
+        }
         func evaluateCandidate(
             _ value: RankedValue,
             allowingMinimumFeedHeroRelaxation: Bool
@@ -887,8 +918,11 @@ public enum FeedRanker {
                     openingHeroLimit: nil,
                     openingHeroCount: 0,
                     assetsByID: assetsByID,
-                    context: context
+                    context: context,
+                    firstOnly: !allowingMinimumFeedHeroRelaxation
                 )
+                if !allowingMinimumFeedHeroRelaxation, let first = reasons.first,
+                   permanent.contains(first) { settled.insert(value.index) }
                 if !reasons.isEmpty {
                     // Reaching a viable feed may overrule the hero *fraction*.
                     // Adjacency only yields when the library holds nothing but
@@ -961,14 +995,16 @@ public enum FeedRanker {
                 // paid no fatigue here and charged none below — bags climbed
                 // over fresh stories (the named fix in M2PostGeneration's
                 // budget-wall note). The fold graph stays on the claim.
-                let candidateEvents = Set(
-                    prepared[value.index].candidate.deliveredEventIDs
-                )
+                let candidateEvents = eventMemo[value.index] ?? {
+                    let made = Set(prepared[value.index].candidate.deliveredEventIDs)
+                    eventMemo[value.index] = made
+                    return made
+                }()
                 let recent = exposureLedger.suffix(12)
                 var fatigue = 0.0
                 for (offset, trace) in recent.enumerated() {
                     let age = Double(recent.count - 1 - offset)
-                    let decay = pow(0.76, age)
+                    let decay = decays[Int(age)]
                     // A sibling chapter on screen is this story *continuing*,
                     // not repeating: part two must not pay exposure for part
                     // one, or the ranker prefers two shallow chapters over
@@ -1166,7 +1202,9 @@ public enum FeedRanker {
             allowingMinimumFeedHeroRelaxation: Bool
         ) -> (value: RankedValue, bonuses: [String: Double], score: Double)? {
             var winner: (value: RankedValue, bonuses: [String: Double], score: Double)?
-            for value in remaining {
+            for value in remaining
+            where !dead.contains(value.index) && !settled.contains(value.index) {
+                if permanentlyRefused(value.index) { dead.insert(value.index); continue }
                 guard let priced = evaluateCandidate(
                     value,
                     allowingMinimumFeedHeroRelaxation: allowingMinimumFeedHeroRelaxation
@@ -1219,6 +1257,9 @@ public enum FeedRanker {
         }
 
 
+        var lookalikeSpent: Set<String> = []
+        var lookalikeIneligible: Set<String> = []
+        var lookalikeSeen: [String: Int] = [:]
         while !remaining.isEmpty, selected.count < selectionCapacity {
             // Shrink-on-overlap. The single-use asset rule is the top refusal
             // on a deep library (620 of a full-roll run), and its victims are
@@ -1240,12 +1281,19 @@ public enum FeedRanker {
             // moments — and at the same widened radius the in-post collapse
             // uses.
             func spentByLookalike(_ id: String) -> Bool {
+                if lookalikeSpent.contains(id) { return true }
+                if lookalikeIneligible.contains(id) { return false }
                 guard let vector = context.signals[id]?.featureVector,
                       vector.count >= 16,
-                      let asset = assetsByID[id] else { return false }
+                      let asset = assetsByID[id] else {
+                    lookalikeIneligible.insert(id); return false
+                }
                 guard let used = usedVectorsByDay[shippedDayKey(asset)] else {
                     return false
                 }
+                let seen = lookalikeSeen[id, default: 0]
+                guard seen < used.count else { return false }
+                lookalikeSeen[id] = used.count
                 // Same time-aware circle as the in-post collapse: the wide
                 // radius only applies to frames shot within the same
                 // two-minute moment as something already on screen. A flat
@@ -1264,14 +1312,16 @@ public enum FeedRanker {
                 // pose repeats return, tighten the WINDOW (120s -> 30s), do
                 // not re-widen the distance.
                 let bar = context.configuration.dedupeDistance
-                return used.contains { entry in
+                let hit = used[seen...].contains { entry in
                     abs(entry.time.timeIntervalSince(asset.creationDate))
                         <= context.configuration.crossPostLookalikeWindow
                         && (ReplayMath.vectorDistance(vector, entry.vector)
                             ?? .infinity) < bar
                 }
+                if hit { lookalikeSpent.insert(id) }
+                return hit
             }
-            for value in remaining {
+            for value in remaining where !dead.contains(value.index) {
                 let index = value.index
                 let archetype = prepared[index].candidate.archetype
                 guard archetype != .heroShot, archetype != .thenAndNow else {
@@ -1288,6 +1338,7 @@ public enum FeedRanker {
                           2, context.configuration.minimumShrunkenStoryAssets
                       )
                 else { continue }
+                settled.remove(index)
                 prepared[index].spec.orderedAssetIDs = keep
                 candidateAssetSets[index] = Set(keep)
                 candidateRecipes[index] = recipeSignature(keep)
@@ -2467,6 +2518,7 @@ public enum FeedRanker {
             )
         ]
         var previousBeam = beam
+        var monthMemo: [Int: String] = [:]
         for position in 0..<target {
             previousBeam = beam
             var next: [OpeningBeam] = []
@@ -2489,14 +2541,19 @@ public enum FeedRanker {
                         openingHeroLimit: openingHeroLimit,
                         openingHeroCount: state.openingHeroCount,
                         assetsByID: assetsByID,
-                        context: context
+                        context: context,
+                        firstOnly: true
                     ).isEmpty else { continue }
                     let candidate = prepared[value.index].candidate
-                    let month = representativeMonth(
-                        candidate,
-                        assetsByID: assetsByID,
-                        timeZone: context.deviceTimeZone
-                    )
+                    let month = monthMemo[value.index] ?? {
+                        let m = representativeMonth(
+                            candidate,
+                            assetsByID: assetsByID,
+                            timeZone: context.deviceTimeZone
+                        )
+                        monthMemo[value.index] = m
+                        return m
+                    }()
                     let year = String(month.prefix(4))
                     var months = state.months
                     var lenses = state.lenses
@@ -2521,8 +2578,6 @@ public enum FeedRanker {
                         + (newYear ? weights.eraDiversity : 0)
                         + (newArchetype ? weights.archetypeDiversity : 0)
                         + firstPostImpact
-                    var nextConstraintState = state.constraintState
-                    nextConstraintState.add(prepared[value.index].spec)
                     next.append(
                         OpeningBeam(
                             indices: state.indices + [value.index],
@@ -2531,7 +2586,7 @@ public enum FeedRanker {
                             lenses: lenses,
                             years: years,
                             archetypes: archetypes,
-                            constraintState: nextConstraintState,
+                            constraintState: state.constraintState,
                             openingHeroCount: state.openingHeroCount
                                 + (candidate.archetype == .heroShot ? 1 : 0)
                         )
@@ -2542,7 +2597,13 @@ public enum FeedRanker {
                 if $0.score != $1.score { return $0.score > $1.score }
                 return signature($0.indices, prepared: prepared)
                     < signature($1.indices, prepared: prepared)
-            }.prefix(max(1, context.configuration.openingBeamWidth)))
+            }.prefix(max(1, context.configuration.openingBeamWidth))).map { state in
+                var state = state
+                if let last = state.indices.last {
+                    state.constraintState.add(prepared[last].spec)
+                }
+                return state
+            }
             if beam.isEmpty { break }
         }
 
@@ -2551,8 +2612,12 @@ public enum FeedRanker {
                 && $0.months.count >= requiredMonths
                 && $0.lenses.count >= requiredLenses
         }
-        let continuationRanked = valid.map { state in
-            let successorCount = eligible.reduce(into: 0) { count, value in
+        let lazySuccessors = !RuleSwitches.isDisabled("rank.openerQualityFirst")
+            && ProcessInfo.processInfo.environment["REPLAY_TRACE_OPENING"] == nil
+        func successors(_ state: OpeningBeam, atMost: Int) -> Int {
+            var count = 0
+            for value in eligible {
+                if count >= atMost { break }
                 guard !state.indices.contains(value.index),
                       hardConstraintReasons(
                           candidateIndex: value.index,
@@ -2570,13 +2635,35 @@ public enum FeedRanker {
                           openingHeroLimit: nil,
                           openingHeroCount: state.openingHeroCount,
                           assetsByID: assetsByID,
-                          context: context
+                          context: context,
+                          firstOnly: true
                       ).isEmpty else {
-                    return
+                    continue
                 }
                 count += 1
             }
-            return (state: state, successorCount: successorCount)
+            return count
+        }
+        var continuationRanked = valid.map { state in
+            (state: state,
+             successorCount: successors(state, atMost: lazySuccessors ? 1 : .max))
+        }
+        if lazySuccessors {
+            let open = continuationRanked.contains { $0.successorCount > 0 }
+            let top = continuationRanked
+                .filter { ($0.successorCount > 0) == open }
+                .map(\.state.score).max()
+            let tied = continuationRanked.indices.filter {
+                (continuationRanked[$0].successorCount > 0) == open
+                    && continuationRanked[$0].state.score == top
+            }
+            if tied.count > 1 {
+                for index in tied {
+                    continuationRanked[index].successorCount = successors(
+                        continuationRanked[index].state, atMost: .max
+                    )
+                }
+            }
         }
         // The instrument that settled what successor count is actually worth,
         // and the reason this reordering ships as a correction rather than as
@@ -2713,6 +2800,13 @@ public enum FeedRanker {
         }
     }
 
+    struct SlimCandidate {
+        var clusterID: String; var lens: LensType
+        var archetype: PostArchetype; var eventIDs: [String]?
+    }
+    struct SlimSpec { var id: String; var orderedAssetIDs: [String] }
+    struct SlimPost { var candidate: SlimCandidate; var spec: SlimSpec }
+    struct SlimPrevious { var candidate: SlimCandidate }
     private static func hardConstraintReasons(
         candidateIndex: Int,
         selectedIndices: [Int],
@@ -2738,9 +2832,37 @@ public enum FeedRanker {
         /// candidate at every position — measured at 16.7s of a 38.7s
         /// four-thousand-asset run, 43% of the whole pipeline.
         assetsByID: [String: AssetRecord],
-        context: RankingContext
+        context: RankingContext,
+        firstOnly: Bool = false
     ) -> [String] {
-        let candidate = prepared[candidateIndex]
+        if firstOnly {
+            let uses = max(1, context.configuration.maximumAssetUsesPerFeed)
+            if !RuleSwitches.isDisabled("rank.feedAssetUseLimit"),
+               prepared[candidateIndex].spec.orderedAssetIDs.contains(where: {
+                   constraintState.assetUseCounts[$0, default: 0] >= uses
+               }) { return ["feed-asset-use-limit"] }
+            if !RuleSwitches.isDisabled("rank.clusterUseLimit"),
+               constraintState.tellingCounts[
+                   prepared[candidateIndex].candidate.clusterID, default: 0
+               ] >= max(1, context.configuration.maximumClusterTellings) {
+                return ["cluster-use-limit"]
+            }
+            if constraintState.recipeSignatures.contains(candidateRecipes[candidateIndex]) {
+                return ["duplicate-media-recipe"]
+            }
+        }
+        let candidate = SlimPost(
+            candidate: SlimCandidate(
+                clusterID: prepared[candidateIndex].candidate.clusterID,
+                lens: prepared[candidateIndex].candidate.lens,
+                archetype: prepared[candidateIndex].candidate.archetype,
+                eventIDs: prepared[candidateIndex].candidate.eventIDs
+            ),
+            spec: SlimSpec(
+                id: prepared[candidateIndex].spec.id,
+                orderedAssetIDs: prepared[candidateIndex].spec.orderedAssetIDs
+            )
+        )
         let descriptor = descriptors[candidateIndex]
         // Adjacency is absolute. The opening may carry more heroes than the
         // configured share when a library cannot fill it any other way, but it
@@ -2793,7 +2915,12 @@ public enum FeedRanker {
         // no cost at all. Spacing belongs downstream of everything that can
         // delete a post.
         if let previousIndex = selectedIndices.last {
-            let previous = prepared[previousIndex]
+            let previous = SlimPrevious(candidate: SlimCandidate(
+                clusterID: prepared[previousIndex].candidate.clusterID,
+                lens: prepared[previousIndex].candidate.lens,
+                archetype: prepared[previousIndex].candidate.archetype,
+                eventIDs: nil
+            ))
             if previous.candidate.clusterID == candidate.candidate.clusterID {
                 reasons.append("adjacent-same-cluster")
             }
@@ -2854,6 +2981,7 @@ public enum FeedRanker {
             }
         }
 
+        if firstOnly, !reasons.isEmpty { return reasons }
         let cooldown = max(1, context.configuration.assetCooldownPositions)
         let candidateAssets = candidateAssetSets[candidateIndex]
         // "Within K positions" is inclusive: positions 0 and K still conflict.
@@ -2876,6 +3004,7 @@ public enum FeedRanker {
             reasons.append("persisted-asset-cooldown")
         }
 
+        if firstOnly, !reasons.isEmpty { return reasons }
         let eventCooldown = max(
             1,
             context.configuration.semanticEventCooldownPositions
@@ -2898,6 +3027,7 @@ public enum FeedRanker {
            }) {
             reasons.append("semantic-event-cooldown")
         }
+        if firstOnly, !reasons.isEmpty { return reasons }
         let retainedEventSlots = max(0, eventCooldown - selectedIndices.count)
         if retainedEventSlots > 0,
            retainedDescriptors.suffix(retainedEventSlots).contains(where: {
@@ -2919,6 +3049,7 @@ public enum FeedRanker {
         // and rely on the cluster/asset limits below. Cohesion siblings
         // (`…:story-a` vs `…:story-b`) pass each other: one fused evening
         // can genuinely hold a concert and an afterparty.
+        if firstOnly, !reasons.isEmpty { return reasons }
         if RankingPolicy.occasionScaleLenses.contains(candidate.candidate.lens),
            let events = candidate.candidate.eventIDs,
            !events.isEmpty,
@@ -2945,6 +3076,7 @@ public enum FeedRanker {
             reasons.append("occasion-already-told")
         }
         }
+        if firstOnly, !reasons.isEmpty { return reasons }
         let maximumUses = max(
             1,
             context.configuration.maximumAssetUsesPerFeed
@@ -2975,7 +3107,7 @@ public enum FeedRanker {
         if candidate.candidate.archetype == .heroShot,
            context.configuration.maximumHeroTellingsPerCluster > 1,
            !sharesMoment(
-               candidate: candidate,
+               candidate: prepared[candidateIndex],
                shippedIDs: Set(
                    constraintState.heroFrameIDsByCluster[
                        candidate.candidate.clusterID
@@ -2990,7 +3122,7 @@ public enum FeedRanker {
             )
         }
         if constraintState.tellingCounts[
-            tellingKey(candidate.candidate),
+            tellingKey(prepared[candidateIndex].candidate),
             default: 0
         ] >= tellingLimit {
             reasons.append("cluster-archetype-use-limit")
@@ -3015,6 +3147,7 @@ public enum FeedRanker {
         // See `refusedAsNearDuplicate`: the recipe signature above is an exact
         // asset-id set, so a duplicate save of one photograph under a second
         // id walks straight through it, and 27 pairs of them shipped.
+        if firstOnly, !reasons.isEmpty { return reasons }
         if !RuleSwitches.isDisabled("rank.nearDuplicateMedia"),
            refusedAsNearDuplicate(
                frames: candidateFrames[candidateIndex],
@@ -3045,6 +3178,7 @@ public enum FeedRanker {
         // pipeline — and the wall only ever refuses a BAG. A telling is free
         // to sit beside another telling of the same minute; that question
         // belongs to the occasion claims above and they answer it.
+        if firstOnly, !reasons.isEmpty { return reasons }
         if !RuleSwitches.isDisabled("rank.bagsYieldToTellings"),
            RankingPolicy.isAggregateBag(candidate.candidate.clusterID) {
             let sitting = PostCandidateGenerator.sittingChainGap
@@ -3090,7 +3224,7 @@ public enum FeedRanker {
                !constraintState.heroEventIDs.isDisjoint(with: events),
                EnvironmentFlags.eventHeroStrict
                    || sharesMomentWithShippedHero(
-                       candidate: candidate,
+                       candidate: prepared[candidateIndex],
                        events: events,
                        constraintState: constraintState,
                        assetsByID: assetsByID,
@@ -8762,6 +8896,13 @@ public enum FeedRanker {
         }
 
         var order = Array(0..<count)
+        var conflict = [UInt8](repeating: 0, count: count * count)
+        for a in 0..<count {
+            for b in 0..<count {
+                conflict[a * count + b] = (assetConflict[a][b] ? 1 : 0)
+                    | (eventConflict[a][b] ? 2 : 0) | (sameCluster[a][b] ? 4 : 0)
+            }
+        }
 
         func heroAt(_ position: Int, _ arrangement: [Int]) -> Bool {
             if position >= 0 { return heroes[arrangement[position]] }
@@ -8773,19 +8914,19 @@ public enum FeedRanker {
             let item = arrangement[position]
             if base + position < earliest[item] { return false }
             if position == 0, forbiddenFirst[item] { return false }
-            if position > 0, sameCluster[arrangement[position - 1]][item] {
+            if position > 0, conflict[arrangement[position - 1] * count + item] & 4 != 0 {
                 return false
             }
             if heroes[item], heroAt(position - 1, arrangement),
                heroAt(position - 2, arrangement) { return false }
             var prior = max(0, position - assetCooldown)
             while prior < position {
-                if assetConflict[arrangement[prior]][item] { return false }
+                if conflict[arrangement[prior] * count + item] & 1 != 0 { return false }
                 prior += 1
             }
             prior = max(0, position - eventCooldown)
             while prior < position {
-                if eventConflict[arrangement[prior]][item] { return false }
+                if conflict[arrangement[prior] * count + item] & 2 != 0 { return false }
                 prior += 1
             }
             return true
@@ -9221,6 +9362,14 @@ public enum FeedRanker {
             }
             let legalBefore = violations(order, from: left)
                 + violations(order, from: right)
+            order.swapAt(left, right)
+            let legalTrial = violations(order, from: left)
+                + violations(order, from: right)
+            order.swapAt(left, right)
+            guard legalTrial <= legalBefore else {
+                outcome.refusedInvalid += 1
+                continue
+            }
             let before = local(order, left) + local(order, right)
             // The quota is a window term, not a pair term, so its delta is
             // taken here — against the counts as they stand — and applied in
@@ -9257,16 +9406,6 @@ public enum FeedRanker {
                 }
             }
             order.swapAt(left, right)
-            let legalAfter = violations(order, from: left)
-                + violations(order, from: right)
-            guard legalAfter <= legalBefore else {
-                order.swapAt(left, right)
-                applyClass(right, leftChange)
-                applyClass(left, -leftChange)
-                undoShape()
-                outcome.refusedInvalid += 1
-                continue
-            }
             let after = local(order, left) + local(order, right)
             let delta = after - before + quotaDelta
             if delta <= 0 || generator.nextUnit() < exp(-delta / max(1e-6, temperature)) {
@@ -10059,10 +10198,7 @@ enum RankingPolicy {
     /// off three different copies of it. A one-day month bag is still a bag,
     /// which is why the test is the id and not the span.
     static func isAggregateBag(_ clusterID: String) -> Bool {
-        clusterID.hasPrefix("month:") || clusterID.hasPrefix("quarter:")
-            || clusterID.hasPrefix("subject:")
-            || clusterID.contains(":footnotes") || clusterID.contains(":residue")
-            || clusterID.contains(":uncovered")
+        ByteScan.isAggregateBag(clusterID)
     }
 
     static func mintedClusterID(_ clusterID: String) -> String {

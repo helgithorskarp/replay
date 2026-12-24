@@ -198,7 +198,7 @@ struct ScanStateTests {
         )
         #expect(
             model.contains(
-                "private var lastPassHeartbeat: ContinuousClock.Instant?"
+                " var lastPassHeartbeat: ContinuousClock.Instant?\n"
             ),
             """
             the pass heartbeat is no longer an in-memory optional that starts \

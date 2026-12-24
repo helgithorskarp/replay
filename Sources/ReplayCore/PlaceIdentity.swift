@@ -404,7 +404,7 @@ public struct PlaceIdentity: Sendable, Equatable {
         replacing facts: PlaceFacts,
         for members: [AssetRecord],
         named name: String,
-        localityOf: (Coordinate) -> String?,
+        localities: [String?],
         deviceTimeZone: TimeZone
     ) -> PlaceFacts {
         // The post's own cluster is always in the union, even when its
@@ -415,7 +415,7 @@ public struct PlaceIdentity: Sendable, Equatable {
         else { return facts }
         var dayIndices: Set<Int> = Set(places[own].dayIndices)
         for index in places.indices where index != own {
-            guard localityOf(places[index].centre) == name else { continue }
+            guard localities[index] == name else { continue }
             dayIndices.formUnion(places[index].dayIndices)
         }
         let merged = dayIndices.sorted()
@@ -452,6 +452,21 @@ public struct PlaceIdentity: Sendable, Equatable {
         honest.firstVisit = ordinal == 1
         honest.everReturned = visitStarts.count > 1
         return honest
+    }
+
+    /// Closure form, kept for callers that hold no per-pass locality table.
+    public func nameScaleFacts(
+        replacing facts: PlaceFacts,
+        for members: [AssetRecord],
+        named name: String,
+        localityOf: (Coordinate) -> String?,
+        deviceTimeZone: TimeZone
+    ) -> PlaceFacts {
+        nameScaleFacts(
+            replacing: facts, for: members, named: name,
+            localities: places.map { localityOf($0.centre) },
+            deviceTimeZone: deviceTimeZone
+        )
     }
 
     private func nearestPlace(to coordinate: Coordinate) -> Int? {

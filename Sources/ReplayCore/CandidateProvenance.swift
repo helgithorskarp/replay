@@ -149,6 +149,7 @@ public struct CandidateProvenance: Hashable, Sendable {
     /// Any story cut — chapters (`ch0`) and the cohesion judge's halves
     /// (`a`, `b`) alike. Sibling-hood is asked at THIS mark.
     static let storyMarker = ":story-"
+    private static let storyMarkerBytes: StaticString = ":story-"
     /// A chapter specifically. History and partition grouping are asked here,
     /// one character deeper, and the difference is load-bearing.
     static let chapterMarker = ":story-ch"
@@ -235,24 +236,7 @@ public struct CandidateProvenance: Hashable, Sendable {
     /// what `range(of:)` found — without the Unicode machinery that made this
     /// two-million-call helper one of ranking's hottest frames.
     private static func prefixLengthBeforeStoryMarker(_ id: String) -> Int? {
-        let marker: [UInt8] = Array(storyMarker.utf8)
-        let buffer = Array(id.utf8)
-        guard buffer.count >= marker.count else { return nil }
-        var offset = 0
-        let limit = buffer.count - marker.count
-        while offset <= limit {
-            if buffer[offset] == marker[0] {
-                var matched = true
-                for index in 1..<marker.count
-                where buffer[offset + index] != marker[index] {
-                    matched = false
-                    break
-                }
-                if matched { return offset }
-            }
-            offset += 1
-        }
-        return nil
+        ByteScan.firstOffset(of: storyMarkerBytes, in: id)
     }
 }
 
