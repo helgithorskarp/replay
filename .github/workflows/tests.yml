@@ -1,0 +1,45 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core:
+    name: Feed engine
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - name: Versions
+        run: xcodebuild -version && swift --version
+      - name: Test
+        # Release, because the engine is written to be fast when optimised and
+        # a debug build spends its time on bounds checks.
+        run: swift test -c release -Xswiftc -enable-testing
+
+  app:
+    name: App builds
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build for the simulator
+        run: |
+          xcodebuild build \
+            -project Replay.xcodeproj \
+            -scheme Replay \
+            -destination 'generic/platform=iOS Simulator' \
+            -configuration Debug \
+            CODE_SIGNING_ALLOWED=NO \
+            | tail -n 40
+          exit ${PIPESTATUS[0]}
