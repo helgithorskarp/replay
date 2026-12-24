@@ -1,0 +1,47 @@
+import SwiftUI
+
+/// One set of measurements for every screen.
+///
+/// The wordmark, the captions and the buttons stand in the same place from
+/// launch to the last post because they all read these numbers. Type uses the
+/// system's text styles, so it grows with the reader's own text size.
+enum ReplayStyle {
+    // MARK: Space
+
+    /// Left and right margin of everything that is not a photograph.
+    static let margin: CGFloat = 18
+    /// Every round glass button, everywhere.
+    static let button: CGFloat = 44
+    static let buttonSpacing: CGFloat = 10
+    /// The wordmark's centre, measured down from the top safe area.
+    static let wordmarkCentre: CGFloat = 28
+
+    // MARK: Type
+
+    /// "Replay". The one fixed size: it is a mark, not a sentence.
+    static let wordmark = Font.system(size: 17, weight: .heavy)
+    static let wordmarkTracking: CGFloat = -0.6
+    static let title = Font.system(.title, weight: .heavy)
+    static let titleTracking: CGFloat = -0.9
+    static let buttonLabel = Font.headline
+    static let body = Font.subheadline
+    static let small = Font.footnote
+    static let smallStrong = Font.footnote.weight(.semibold)
+    static let label = Font.caption2
+    static let headerGlyph = Font.system(size: 15, weight: .semibold)
+    static let actionGlyph = Font.system(size: 18, weight: .semibold)
+
+    // MARK: Ink, on black or on the mount
+
+    static let ink = Color.white
+    static let secondInk = Color.white.opacity(0.85)
+    /// The quietest text allowed. Anything fainter is unreadable outdoors.
+    static let quietInk = Color.white.opacity(0.7)
+
+    // MARK: Movement
+
+    /// The loading screen giving way to the first post.
+    static let arrival = Animation.smooth(duration: 0.7)
+    static let chrome = Animation.easeOut(duration: 0.15)
+    static let reducedMotion = Animation.easeInOut(duration: 0.25)
+}

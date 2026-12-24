@@ -480,7 +480,9 @@ final class GlobeRenderer: NSObject, MTKViewDelegate {
     }
 
     private func buildPipelines() {
-        guard let library = device.makeDefaultLibrary() else { return }
+        guard let library = try? device.makeLibrary(
+            source: GlobeShader.source, options: nil
+        ) else { return }
         func pipeline(vertex: String, fragment: String, additive: Bool)
             -> MTLRenderPipelineState? {
             let descriptor = MTLRenderPipelineDescriptor()

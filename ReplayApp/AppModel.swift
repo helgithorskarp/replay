@@ -196,11 +196,11 @@ final class AppModel {
     /// is already on the phone; see `DeferredFetchGate` for the price this
     /// avoids and `Tools/loop/work/run-0806/recon/local-first-price.md` for
     /// the price it pays.
-    @ObservationIgnored private var indexingAllowsNetworkFetch = false
-    @ObservationIgnored private let vision = VisionAdapter()
-    @ObservationIgnored private let exporter = ExportService()
-    @ObservationIgnored private let persistence = AppPersistence.shared
-    @ObservationIgnored private var musicLibrary: MusicLibrary?
+    @ObservationIgnored var indexingAllowsNetworkFetch = false
+    @ObservationIgnored let vision = VisionAdapter()
+    @ObservationIgnored let exporter = ExportService()
+    @ObservationIgnored let persistence = AppPersistence.shared
+    @ObservationIgnored var musicLibrary: MusicLibrary?
     /// THE INVALIDATION FOR `posts`, in one line and in the only place that
     /// cannot be forgotten.
     ///
@@ -209,39 +209,39 @@ final class AppModel {
     /// `didSet` that never touches `oldValue` is modified in place (SE-0268),
     /// so nested writes — `persisted.signals[id] = …` in the scoring loop —
     /// cost this assignment and no copy. Measured before it was relied on.
-    @ObservationIgnored private var persisted = PersistedReplayState() {
+    @ObservationIgnored var persisted = PersistedReplayState() {
         didSet { cachedPosts = nil }
     }
-    @ObservationIgnored private var started = false
+    @ObservationIgnored var started = false
     /// Whether `persisted` has been read off disk. Separate from `started`
     /// because a background pass loads state without starting the UI.
-    @ObservationIgnored private var stateLoaded = false
-    @ObservationIgnored private var pendingIndexReason: IndexReason?
+    @ObservationIgnored var stateLoaded = false
+    @ObservationIgnored var pendingIndexReason: IndexReason?
     /// A pass whose task EXISTS but has not entered `indexLibrary` yet — the
     /// window `isIndexing` cannot see, and the one two launches in the same
     /// turn both fall into. See `PassLaunchGate`.
-    @ObservationIgnored private var passLaunchInFlight: IndexReason?
+    @ObservationIgnored var passLaunchInFlight: IndexReason?
     /// What the pass that is running was asked for, and whether it has looked
     /// at the library yet. Together they answer "is this launch a request the
     /// running pass is already serving?" — see `PassLaunchGate`.
-    @ObservationIgnored private var passRunningReason: IndexReason?
-    @ObservationIgnored private var passHasReadTheLibrary = false
+    @ObservationIgnored var passRunningReason: IndexReason?
+    @ObservationIgnored var passHasReadTheLibrary = false
     /// See `LibraryChangeCoalescer` for where 20 and 90 come from.
-    @ObservationIgnored private var libraryChangeCoalescer =
+    @ObservationIgnored var libraryChangeCoalescer =
         LibraryChangeCoalescer(quietWindow: 20, maxDefer: 90)
     /// The one armed timer for the current burst of library changes. Exactly
     /// one exists at a time — every arrival cancels and re-arms it.
-    @ObservationIgnored private var libraryChangeTask: Task<Void, Never>?
-    @ObservationIgnored private var inspectorTapCount = 0
-    @ObservationIgnored private var latestPipelineOutput: ReplayPipelineOutput?
+    @ObservationIgnored var libraryChangeTask: Task<Void, Never>?
+    @ObservationIgnored var inspectorTapCount = 0
+    @ObservationIgnored var latestPipelineOutput: ReplayPipelineOutput?
     /// O(1) lookups for per-render asset metadata. `assetRecord(for:)` was a
     /// linear scan over the whole library, called several times per visible
     /// post per body evaluation.
-    @ObservationIgnored private var assetsByStableID: [String: AssetRecord] = [:]
+    @ObservationIgnored var assetsByStableID: [String: AssetRecord] = [:]
     /// True once the user has been let into the feed. From that point the
     /// visible queue is append-only: reruns may add posts and hard exclusions
     /// may remove them, but provisional wholesale rebuilds stop.
-    @ObservationIgnored private var hasStableFirstFeed = false
+    @ObservationIgnored var hasStableFirstFeed = false
     /// THE NEXT PASS IS THIS PASS, CONTINUED — set only by the reveal
     /// demotion (`indexing.demoteAfterReveal`) and consumed by the pass it
     /// launches. A `Task`'s priority cannot be lowered once it exists, so the
@@ -250,60 +250,60 @@ final class AppModel {
     /// re-enter `launchIndex` with `phase == .ready`, which picks `.utility`.
     /// The relaunched pass must not behave like a NEW pass in the one place
     /// that would show: see the `phase` guard in `indexLibrary`.
-    @ObservationIgnored private var passDemotionRelaunch = false
-    @ObservationIgnored private var pendingSaveTask: Task<Void, Never>?
+    @ObservationIgnored var passDemotionRelaunch = false
+    @ObservationIgnored var pendingSaveTask: Task<Void, Never>?
     /// The running indexing pass, retained so Start Over can cancel it and
     /// WAIT for it to unwind before wiping state — a fire-and-forget pass
     /// kept mutating (and re-saving) the freshly wiped state.
-    @ObservationIgnored private var indexTask: Task<Void, Never>?
+    @ObservationIgnored var indexTask: Task<Void, Never>?
     /// P5 sidecar cache: full-fidelity feature prints keyed by assetID. Kept
     /// out of the observable JSON state; the pipeline substitutes these over
     /// the compact 64-d vectors wherever they exist.
-    @ObservationIgnored private var fullEmbeddings: [String: [Float]] = [:]
+    @ObservationIgnored var fullEmbeddings: [String: [Float]] = [:]
     /// Whether the embedding sidecar FILE was there when this process read it.
     /// The one fact that tells a v4 migration from a read that failed — see
     /// `ScanStateGuard.embeddingRescoreIsMigration`.
-    @ObservationIgnored private var embeddingSidecarExists = false
+    @ObservationIgnored var embeddingSidecarExists = false
     /// True once the current pass has attempted Vision on every planned
     /// asset, letting Core's streaming-readiness gate stand down so
     /// permanently unscorable media stops holding real stories back.
-    @ObservationIgnored private var visionPassAttemptedAll = false
+    @ObservationIgnored var visionPassAttemptedAll = false
     /// The pinned calibration sample (see CalibrationPopulation): chosen
     /// once per pass from the full metadata, scored ahead of everything via
     /// the plan's frontload, and frozen for every rerun including the final
     /// one — so no statistical threshold can drift between assemblies.
-    @ObservationIgnored private var calibrationSampleIDs: [String] = []
+    @ObservationIgnored var calibrationSampleIDs: [String] = []
     /// The sample members the plan actually schedules (metadata-prefiltered
     /// members never score and must not hold calibration readiness hostage).
-    @ObservationIgnored private var calibrationPlannedIDs: Set<String> = []
+    @ObservationIgnored var calibrationPlannedIDs: Set<String> = []
     /// How many assets this pass set out to score, for honest fractions.
-    @ObservationIgnored private var passPlannedCount = 0
+    @ObservationIgnored var passPlannedCount = 0
     /// The moments this pass set out to score, for the reveal's completeness
     /// term. Built once, from the same plan that fixes the scoring order —
     /// the plan does not change mid-pass, so neither does this, and each
     /// rerun's check is set arithmetic over it (see `RevealMomentCensus`).
     /// `nil` before the pass reaches its plan, which is the state where the
     /// term stands down and the window term is doing the waiting anyway.
-    @ObservationIgnored private var revealMomentCensus: RevealMomentCensus?
+    @ObservationIgnored var revealMomentCensus: RevealMomentCensus?
     /// Spec copies of every revealed post, so a late assembly upset can pin
     /// the shown posts in place instead of yanking them.
-    @ObservationIgnored private var revealedSpecsByID: [String: PostSpec] = [:]
+    @ObservationIgnored var revealedSpecsByID: [String: PostSpec] = [:]
     /// Whether the feed is on screen. Scheduled and change-driven passes are
     /// only allowed to run while it is not.
-    @ObservationIgnored private var isSceneActive = true
+    @ObservationIgnored var isSceneActive = true
 
     /// The moment the reader last ran out of feed — settled on the loading
     /// card, or turned to within a few posts of the tail. The one moment the
     /// system most needs urgency is the one settle() used to throw away: the
     /// full-roll trace shows him parked on the spinner while the next rerun
     /// sat 19 minutes out. Read by the scoring loop's rerun scheduler.
-    @ObservationIgnored private var readerStarvedAt = Date.distantPast
-    @ObservationIgnored private var lastRerunStartedAt = Date.distantPast
+    @ObservationIgnored var readerStarvedAt = Date.distantPast
+    @ObservationIgnored var lastRerunStartedAt = Date.distantPast
 
     // `persisted` stays ignored so thousands of per-asset Vision writes do not
     // invalidate SwiftUI. View-facing projections explicitly read this token,
     // which is advanced only when a coherent state is ready to publish.
-    private var persistedStateRevision: UInt64 = 0
+    var persistedStateRevision: UInt64 = 0
     private(set) var stageTimings: [StageTiming] = []
     private(set) var stageTotals: [StageTotal] = []
 
@@ -318,12 +318,12 @@ final class AppModel {
     private(set) var storageIsFull = false
 
     /// The loading bar's denominator for this pass. See `FirstPassRevealHold`.
-    @ObservationIgnored private var revealBarDenominator = 1
+    @ObservationIgnored var revealBarDenominator = 1
 
     /// The last whole percent actually published to the loading screen.
     /// `@ObservationIgnored` on purpose: it exists to SUPPRESS observation, so
     /// it must not itself be observed. -1 so the first commit always publishes.
-    @ObservationIgnored private var lastPublishedProgressStep = -1
+    @ObservationIgnored var lastPublishedProgressStep = -1
 
     init(photoLibrary: PhotoLibraryAdapter) {
         self.photoLibrary = photoLibrary
@@ -348,8 +348,8 @@ final class AppModel {
     /// When the app last left the foreground. See `FeedOpenPolicy`.
     static let lastActiveAtDefaultsKey = "replay.lastActiveAt"
 
-    @ObservationIgnored private let launchResumePostID: String?
-    @ObservationIgnored private let launchLastActiveAt: Date?
+    @ObservationIgnored let launchResumePostID: String?
+    @ObservationIgnored let launchLastActiveAt: Date?
 
     /// Where the feed opens on THIS launch, decided against the clock as it
     /// stood when the process started. See `FeedOpenPolicy`.
@@ -401,10 +401,10 @@ final class AppModel {
     /// Everything the answer depends on is either inside `persisted` — whose
     /// `didSet` drops this — or one of the two pass counters below, which are
     /// in the key.
-    @ObservationIgnored private var cachedPosts: [PostSpec]?
-    @ObservationIgnored private var cachedPostsKey: PostsCacheKey?
+    @ObservationIgnored var cachedPosts: [PostSpec]?
+    @ObservationIgnored var cachedPostsKey: PostsCacheKey?
 
-    private struct PostsCacheKey: Equatable {
+    struct PostsCacheKey: Equatable {
         let plannedAssetCount: Int
         let visionPassComplete: Bool
     }
@@ -427,7 +427,7 @@ final class AppModel {
         return computed
     }
 
-    private var computedPosts: [PostSpec] {
+    var computedPosts: [PostSpec] {
         // Mid-first-pass the feed shows its FULL current depth once the gate
         // has opened. Only the part the reader has actually reached is
         // locked (StreamingRevealPolicy); everything past it is free to be
@@ -471,7 +471,7 @@ final class AppModel {
     /// the published-depth cap switched on across that window; without it the
     /// whole assembly is publishable for exactly as long as it takes the pass
     /// to restart, which is the one moment a reader is holding the phone.
-    private var revealPlannedAssetCount: Int {
+    var revealPlannedAssetCount: Int {
         passPlannedCount > 0 ? passPlannedCount : persisted.assets.count
     }
 
@@ -482,7 +482,7 @@ final class AppModel {
     /// It says "no more evidence is coming", not "every asset succeeded" —
     /// which is the distinction the cap's own release condition gets wrong,
     /// because deferred and corrupt assets never enter `scoredAssetIDs`.
-    private var revealVisionPassComplete: Bool {
+    var revealVisionPassComplete: Bool {
         visionPassAttemptedAll || persisted.checkpoint.lastCompletedAt != nil
     }
 
@@ -540,13 +540,13 @@ final class AppModel {
     /// wholesale rebuild of everything past the lock on every index pass, i.e.
     /// a different feed every launch, forever. `deferredDraftIsLive` is what
     /// stops "waiting" from turning into "never".
-    private var feedIsProvisional: Bool {
+    var feedIsProvisional: Bool {
         persisted.checkpoint.lastCompletedAt == nil
             || (deferredAssetCount > 0 && deferredDraftIsLive)
     }
 
     /// The checkpoint's view of the draft, in the shape the policy speaks.
-    private var deferredDraftState: DeferredDraftPolicy.State {
+    var deferredDraftState: DeferredDraftPolicy.State {
         DeferredDraftPolicy.State(
             startedAt: persisted.checkpoint.deferredDraftStartedAt,
             assetCount: persisted.checkpoint.deferredDraftAssetCount
@@ -555,7 +555,7 @@ final class AppModel {
 
     /// Whether the deferred heal is still plausibly on its way — the rule
     /// lives in `DeferredDraftPolicy`, where it can be tested.
-    private var deferredDraftIsLive: Bool {
+    var deferredDraftIsLive: Bool {
         DeferredDraftPolicy.isLive(
             deferredDraftState,
             now: .now,
@@ -565,7 +565,7 @@ final class AppModel {
 
     /// Stamps the deferred draft's clock. Called at the end of every completed
     /// pass, which is the only place `deferredAssetCount` can have changed.
-    private func noteDeferredDraftProgress() {
+    func noteDeferredDraftProgress() {
         let next = DeferredDraftPolicy.advance(
             deferredDraftState,
             deferredAssetCount: deferredAssetCount,
@@ -688,7 +688,7 @@ final class AppModel {
     ///
     /// Idempotent, and does not touch `phase`, permissions, or the pass
     /// scheduler; `start()` still owns all of that.
-    private func loadPersistedStateIfNeeded() async throws {
+    func loadPersistedStateIfNeeded() async throws {
         guard !stateLoaded else { return }
         persisted = try await persistence.load()
         let sidecar = await persistence.loadEmbeddings()
@@ -712,7 +712,7 @@ final class AppModel {
     /// `captionNamesNothing` is rewritten too. It is a ranking input, and a
     /// stale one beside fresh words would leave the opening guard reasoning
     /// about a headline nobody has.
-    private func restampCaptionsAsTimeAndPlace() {
+    func restampCaptionsAsTimeAndPlace() {
         let restampVersion = 1
         guard persisted.checkpoint.timePlaceRestampVersion != restampVersion
         else { return }
@@ -1021,7 +1021,7 @@ final class AppModel {
     /// Writes state immediately instead of on the debounce. Used for the few
     /// facts whose loss is user-visible — losing `onboardingComplete` sent the
     /// user back to onboarding on the next launch.
-    private func persistNow() async {
+    func persistNow() async {
         pendingSaveTask?.cancel()
         pendingSaveTask = nil
         await savePersisted()
@@ -2177,7 +2177,7 @@ final class AppModel {
     /// Synchronous on purpose. The last rebuild is already applied when this
     /// runs, so nothing is left that a reader should wait for, and with no
     /// `await` in here nothing can be put between them and the feed.
-    private func completePass() {
+    func completePass() {
         persisted.checkpoint.lastCompletedAt = .now
         // The upgrade this pass was carrying is paid for.
         libraryUpgradeAssetCount = 0
@@ -2266,7 +2266,7 @@ final class AppModel {
     /// the volume refusing mid-write, which is still possible: the floor asks
     /// the disk a moment before it writes, and a photo import or a system
     /// download can take the room in between.
-    private static func isOutOfRoom(_ error: Error) -> Bool {
+    static func isOutOfRoom(_ error: Error) -> Bool {
         if case PersistenceError.insufficientStorage = error { return true }
         let nsError = error as NSError
         return nsError.domain == NSCocoaErrorDomain
@@ -2302,7 +2302,7 @@ final class AppModel {
     /// A PhotoKit change arrived. See `LibraryChangeCoalescer` for why this
     /// does not simply relaunch: on his 0813 trace eight of these land in
     /// 7.57 seconds and none of them is a photo he took.
-    private func noteLibraryChange() {
+    func noteLibraryChange() {
         guard !RuleSwitches.isDisabled("app.libraryChangeDebounce") else {
             launchIndex(reason: .libraryChange)
             return
@@ -2331,7 +2331,7 @@ final class AppModel {
     /// Drops an armed burst on the floor — permission loss and Start Over.
     /// `serviced()` too, so the next arrival gets a full window rather than
     /// inheriting a ceiling that is already spent.
-    private func cancelPendingLibraryChange() {
+    func cancelPendingLibraryChange() {
         libraryChangeTask?.cancel()
         libraryChangeTask = nil
         libraryChangeCoalescer.serviced()
@@ -2339,7 +2339,7 @@ final class AppModel {
 
     /// Spawns an indexing pass and retains its handle, so Start Over can
     /// cancel a live pass instead of racing it.
-    private func launchIndex(reason: IndexReason) {
+    func launchIndex(reason: IndexReason) {
         // The PASS's own priority, not just the pipeline stage inside it.
         // `await Task.detached(...).value` escalates the detached task to the
         // awaiting task's priority, so a `.utility` pipeline awaited from a
@@ -2619,7 +2619,7 @@ final class AppModel {
     /// owner. A zombie writing its snapshot over its replacement's is the
     /// failure `.atBoundary` above already guards against, and there is no
     /// reason for a second exit to learn it the hard way.
-    private func passShouldLeave(passGen: Int, at stage: String) async -> Bool {
+    func passShouldLeave(passGen: Int, at stage: String) async -> Bool {
         guard Task.isCancelled || passGen != passGeneration else { return false }
         await FirstOpenTrace.shared.mark(
             "pass.abandoned",
@@ -2635,7 +2635,7 @@ final class AppModel {
         return true
     }
 
-    private func startPassWatchdogIfNeeded() {
+    func startPassWatchdogIfNeeded() {
         guard passWatchdogTask == nil else { return }
         passWatchdogTask = Task { [weak self] in
             while !Task.isCancelled {
@@ -2912,9 +2912,9 @@ final class AppModel {
     /// `@ObservationIgnored` on purpose — it is read imperatively when a page
     /// appears, and a view that redrew because some other post's carousel moved
     /// would be a new cost for no reason.
-    @ObservationIgnored private var carouselPages: [String: Int] = [:]
-    @ObservationIgnored private var carouselPageOrder: [String] = []
-    private static let carouselPageMemory = 50
+    @ObservationIgnored var carouselPages: [String: Int] = [:]
+    @ObservationIgnored var carouselPageOrder: [String] = []
+    static let carouselPageMemory = 50
 
     func carouselPage(for postID: String) -> Int {
         carouselPages[postID] ?? 0
@@ -3045,7 +3045,7 @@ final class AppModel {
 
     /// A revealed post the user explicitly removed must leave the reveal
     /// bookkeeping too, or the pin-restore path would resurrect it.
-    private func pruneRevealAfterRemoval() {
+    func pruneRevealAfterRemoval() {
         guard var reveal = persisted.feedState.streamingReveal else { return }
         let liveIDs = Set(persisted.feedState.queue.map(\.id))
         reveal.revealedPostIDs.removeAll { !liveIDs.contains($0) }
@@ -3309,7 +3309,7 @@ final class AppModel {
     /// EXIF head-reads attempted per pass. Local reads of a few kilobytes,
     /// a few milliseconds each when they succeed and a fast refusal when the
     /// original is in iCloud.
-    private static let cameraHeaderBackfillBudget = 800
+    static let cameraHeaderBackfillBudget = 800
 
     /// Earn `hasCameraMetadata` for the assets that still have no verdict —
     /// a slice per pass, ROTATING.
@@ -3332,7 +3332,7 @@ final class AppModel {
     /// field needs. Unreadable stays `nil`, never `false`: nil corroborates
     /// nothing, false condemns, and condemning every evicted photograph is
     /// how a junk wall eats somebody's memories.
-    private func backfillCameraHeaders(into updates: inout [String: Bool]) async {
+    func backfillCameraHeaders(into updates: inout [String: Bool]) async {
         retireStaleVideoCameraHeaders()
         let unresolved = persisted.assets.filter { record in
             record.hasCameraMetadata == nil
@@ -3396,7 +3396,7 @@ final class AppModel {
     /// The cost of being wrong here is bounded and self-healing: an asset put
     /// back to `nil` is exactly an asset the app has not looked at yet, which
     /// is the state 76% of his roll is in already.
-    private func retireStaleVideoCameraHeaders() {
+    func retireStaleVideoCameraHeaders() {
         guard persisted.checkpoint.cameraHeaderReaderVersion
                 != Self.cameraHeaderReaderVersion
         else { return }
@@ -3425,7 +3425,7 @@ final class AppModel {
     nonisolated private static let textReadMinimumUpgrade: Double = 1024
     /// Frames re-read per pass, when their original was not local the first
     /// time. Each is a local fetch plus one recognition request.
-    private static let textReadBackfillBudget = 400
+    static let textReadBackfillBudget = 400
 
     /// Read the text off a real rendition of the original, when the original
     /// is on the phone.
@@ -3445,7 +3445,7 @@ final class AppModel {
     /// The honest limit of that rule is that a frame whose text was too small
     /// to see AT ALL at 512 is never revisited — the cost of finding those is
     /// the whole library, twice.
-    private func upgradeTextRead(for assetID: String, record: AssetRecord) async {
+    func upgradeTextRead(for assetID: String, record: AssetRecord) async {
         guard let signal = persisted.signals[assetID] else { return }
         guard let upgrade = await Self.upgradedTextRead(
             signal: signal,
@@ -3468,7 +3468,7 @@ final class AppModel {
     /// already are and hand the fold nothing but the answer. Exactly one
     /// implementation, so the backfill and the loop can never disagree about
     /// what an upgrade is.
-    private nonisolated static func upgradedTextRead(
+    nonisolated static func upgradedTextRead(
         signal: VisionSignals,
         record: AssetRecord,
         photoLibrary: PhotoLibraryAdapter,
@@ -3522,7 +3522,7 @@ final class AppModel {
     /// is read at post generation, so a read landing afterwards reaches the
     /// next rerun, not this one. Repeats are free — an already-upgraded frame
     /// fails the `textReadLongestSide` guard and costs nothing.
-    private func upgradeOpeningTextReads(count: Int) async {
+    func upgradeOpeningTextReads(count: Int) async {
         // Only when the loop deferred. On a completed index every one of these
         // was read inline at its scoring moment.
         guard persisted.checkpoint.lastCompletedAt == nil else { return }
@@ -3548,7 +3548,7 @@ final class AppModel {
     /// `VisionAdapter` is an actor with no mutable state at all, PhotoKit's
     /// image manager is documented thread-safe and already `nonisolated`, and
     /// the EXIF head-read carries its own lock discipline.
-    private struct ScoredAsset: Sendable {
+    struct ScoredAsset: Sendable {
         /// Dispatch order — which is plan order — and the key the fold
         /// commits by.
         let sequence: Int
@@ -3573,7 +3573,7 @@ final class AppModel {
         let visionDuration: Duration
     }
 
-    private nonisolated static func scoreAsset(
+    nonisolated static func scoreAsset(
         sequence: Int,
         record: AssetRecord,
         prefetched: Task<(String, CGImage)?, Never>?,
@@ -3721,7 +3721,7 @@ final class AppModel {
     /// evicted original refuses every time it is asked, so a pass that always
     /// starts at the front of the roll would spend its whole budget on the
     /// same refusals.
-    private func backfillTextReads() async {
+    func backfillTextReads() async {
         let pending = persisted.assets.filter { record in
             guard record.mediaType != .video,
                   persisted.checkpoint.scoredAssetIDs.contains(record.stableID),
@@ -3779,7 +3779,7 @@ final class AppModel {
         return (read, total)
     }
 
-    private func applyCameraMetadataUpdates(_ updates: inout [String: Bool]) {
+    func applyCameraMetadataUpdates(_ updates: inout [String: Bool]) {
         guard !updates.isEmpty || !stagedSavedFromWeb.isEmpty else { return }
         persisted.assets = persisted.assets.map { record in
             let header = updates[record.stableID]
@@ -3795,7 +3795,7 @@ final class AppModel {
         stagedSavedFromWeb.removeAll()
     }
 
-    private func reconcile(with assets: [AssetRecord]) {
+    func reconcile(with assets: [AssetRecord]) {
         let currentIDs = Set(assets.map(\.stableID))
         // `hasCameraMetadata` is earned per asset by reading the original's
         // EXIF head — PhotoKit's metadata fetch cannot know it, so a fresh
@@ -3842,7 +3842,7 @@ final class AppModel {
         enforceHardExclusions()
     }
 
-    private func runPipeline() async -> ReplayPipelineOutput {
+    func runPipeline() async -> ReplayPipelineOutput {
         let input = makePipelineInput()
         // THE QUEUE VANISHING IS AN EVENT, and until now it was an invisible
         // one. An epoch bump empties the whole retained queue inside
@@ -3929,7 +3929,7 @@ final class AppModel {
     /// 16 KB of JSON, but decoding them per rerun would still be waste — and
     /// a missing or corrupt resource degrades to the hand-written walls, the
     /// exact pre-probe behaviour.
-    private static let pipelineConfiguration: TuningConfiguration =
+    static let pipelineConfiguration: TuningConfiguration =
         TunedProfile.configuration(
             probe: TunedProfile.probe(
                 at: Bundle.main.url(
@@ -3939,7 +3939,7 @@ final class AppModel {
             )
         )
 
-    private func makePipelineInput() -> ReplayPipelineInput {
+    func makePipelineInput() -> ReplayPipelineInput {
         // Provisional wholesale rebuilds are free only while nobody is
         // watching. Once posts are locked (revealed), they are the retained
         // queue: every assembly ranks around them instead of rebuilding
@@ -4041,7 +4041,7 @@ final class AppModel {
     /// attempted — the moment the pinned thresholds become available and the
     /// reveal gate may consider opening. A completed index is trivially
     /// ready: everything scorable was attempted.
-    private var calibrationReady: Bool {
+    var calibrationReady: Bool {
         if persisted.checkpoint.lastCompletedAt != nil { return true }
         return !calibrationPlannedIDs.isEmpty
             && calibrationPlannedIDs.allSatisfy {
@@ -4054,7 +4054,7 @@ final class AppModel {
     /// then — and nothing is revealed until then either, so no drifting
     /// threshold is ever user-visible. The sampler is deterministic, so a
     /// relaunch on a completed index rebuilds the exact same population.
-    private func currentCalibration() -> CalibrationPopulation? {
+    func currentCalibration() -> CalibrationPopulation? {
         guard calibrationReady else { return nil }
         if calibrationSampleIDs.isEmpty {
             calibrationSampleIDs = CalibrationSampler.sample(
@@ -4080,7 +4080,7 @@ final class AppModel {
     /// session exonerates the assembly and points at the pager.
     @ObservationIgnored private(set) var queueGeneration = 0
 
-    private func apply(_ output: ReplayPipelineOutput) {
+    func apply(_ output: ReplayPipelineOutput) {
         latestPipelineOutput = output
         let queueBefore = persisted.feedState.queue.map(\.id)
         defer {
@@ -4178,7 +4178,7 @@ final class AppModel {
     /// rerun, because a reader can swipe through a dozen posts between two
     /// reruns and a post that was read but not yet locked is exactly the
     /// post the next assembly is free to move out from under them.
-    private func lockRevealThroughSeenPost(
+    func lockRevealThroughSeenPost(
         at index: Int,
         activation: PostActivation = .readerTurn
     ) {
@@ -4230,7 +4230,7 @@ final class AppModel {
     /// the one moment `apply(_:)` must leave the phase alone so the indexing
     /// loop can run its post-open block before the reader is let in.
     @discardableResult
-    private func advanceStreamingReveal() -> Bool {
+    func advanceStreamingReveal() -> Bool {
         guard feedIsProvisional, isIndexing else { return false }
         // A FIRST FEED IS SHOWN WHOLE. An assembly made halfway through the
         // scan is the feed at its worst: it has not met most of the roll. So on
@@ -4290,7 +4290,7 @@ final class AppModel {
         return reveal.isOpen && !wasOpen
     }
 
-    private func mergedDecisions(_ decisions: [AssetDecision]) -> [AssetDecision] {
+    func mergedDecisions(_ decisions: [AssetDecision]) -> [AssetDecision] {
         // Current Core output is canonical, but merge defensively so a snapshot
         // from an older build with event-like cohesion decisions cannot trap.
         // Per-cluster detail remains on ClusterCandidate.assetCohesion.
@@ -4321,7 +4321,7 @@ final class AppModel {
         }
     }
 
-    private func decisionPriority(_ disposition: AssetDisposition) -> Int {
+    func decisionPriority(_ disposition: AssetDisposition) -> Int {
         switch disposition {
         case .excluded:
             5
@@ -4338,7 +4338,7 @@ final class AppModel {
         }
     }
 
-    private func decisionSortKey(_ disposition: AssetDisposition) -> String {
+    func decisionSortKey(_ disposition: AssetDisposition) -> String {
         switch disposition {
         case .pendingVision:
             "pending-vision"
@@ -4355,7 +4355,7 @@ final class AppModel {
         }
     }
 
-    private func applyCropHintsAndHardFilters() {
+    func applyCropHintsAndHardFilters() {
         let assetsByID = assetsByStableID
         let hiddenAssets = persisted.feedState.hiddenAssetIDs
         let unavailableAssets = Set(persisted.ioFailureReasons.keys)
@@ -4389,11 +4389,11 @@ final class AppModel {
         }
     }
 
-    private func enforceHardExclusions() {
+    func enforceHardExclusions() {
         applyCropHintsAndHardFilters()
     }
 
-    private func rerankCurrentIndex() async {
+    func rerankCurrentIndex() async {
         guard !persisted.assets.isEmpty, !isIndexing else { return }
         let output = await runPipeline()
         apply(output)
@@ -4407,7 +4407,7 @@ final class AppModel {
     /// consequence is a progress bar that starts again from a number the
     /// reader has already watched go by. A count with a cause makes the next
     /// pull answerable in one line instead of a night.
-    private func noteMigrationRescore(_ cause: PlanGrowthCause, count: Int) {
+    func noteMigrationRescore(_ cause: PlanGrowthCause, count: Int) {
         guard count > 0 else { return }
         let code = Double(cause.rawValue)
         let total = Double(count)
@@ -4421,7 +4421,7 @@ final class AppModel {
     /// The loading bar: scored assets over the pass plan
     /// (`FirstPassRevealHold.barDenominator`). It stops at 99% because the last
     /// rebuild still has to run when the last asset is scored.
-    private func publishRevealProgress(scoredAssetCount: Int) {
+    func publishRevealProgress(scoredAssetCount: Int) {
         let fraction = min(
             0.99, Double(scoredAssetCount) / Double(max(1, revealBarDenominator))
         )
@@ -4434,7 +4434,7 @@ final class AppModel {
 
     /// Saved-from-web verdicts earned at scoring moments, awaiting the next
     /// batched record rewrite (same rhythm as `cameraMetadataUpdates`).
-    @ObservationIgnored private var stagedSavedFromWeb: [String: Bool] = [:]
+    @ObservationIgnored var stagedSavedFromWeb: [String: Bool] = [:]
 
     /// R7-1 — THE PASS CAN DIE WITHOUT A DEATH CERTIFICATE, so something has
     /// to notice. A charger-window BG pass killed by the user opening the app
@@ -4445,35 +4445,35 @@ final class AppModel {
     /// makes abandonment safe (a thawed zombie exits at its next loop boundary
     /// instead of interleaving with its replacement); the heartbeat makes a
     /// hang detectable; `ensurePassAlive` is the noticer.
-    @ObservationIgnored private var passGeneration = 0
+    @ObservationIgnored var passGeneration = 0
     /// How many passes have actually ENTERED `indexLibrary` in this process.
     /// Not a diagnostic ornament: it is the difference between "the starter
     /// began the first pass" and "the starter began the ninth", and the trace
     /// could not tell those apart at all before 0821.
-    @ObservationIgnored private var passesEnteredThisProcess = 0
+    @ObservationIgnored var passesEnteredThisProcess = 0
     /// Whether Start Over has emptied the index under this process. The single
     /// fact that makes a whole-roll re-plan legible instead of alarming.
-    @ObservationIgnored private var wipedThisProcess = false
+    @ObservationIgnored var wipedThisProcess = false
     /// The published depth the feed has last been told about. A property and
     /// not a loop local because TWO things extend the floor now: scoring
     /// progress (the indexing loop) and the reader's own page turns (the
     /// margin publishes ahead of the thumb) — and the page-turn path must
     /// work while the loop is paused, which is exactly the backgrounded-and-
     /// resumed state his morning froze in.
-    @ObservationIgnored private var lastPublishedDepth = 0
-    @ObservationIgnored private var lastPassHeartbeat: ContinuousClock.Instant?
-    @ObservationIgnored private var passWatchdogTask: Task<Void, Never>?
+    @ObservationIgnored var lastPublishedDepth = 0
+    @ObservationIgnored var lastPassHeartbeat: ContinuousClock.Instant?
+    @ObservationIgnored var passWatchdogTask: Task<Void, Never>?
     /// A watchdog relaunch in progress: the abandoned pass has been cancelled
     /// and is being WAITED FOR, and no replacement may start until it has
     /// actually left. See `ensurePassAlive`'s cause-2 branch.
-    @ObservationIgnored private var passHandoffTask: Task<Void, Never>?
+    @ObservationIgnored var passHandoffTask: Task<Void, Never>?
     /// When that drain began — the claim's expiry, and its identity.
     ///
     /// Both, from one value, because both questions are about the same
     /// instant: `ensurePassAlive` asks whether the claim is still young enough
     /// to honour, and the handoff asks on the way out whether the claim it is
     /// about to clear is still its own.
-    @ObservationIgnored private var passHandoffStartedAt: ContinuousClock.Instant?
+    @ObservationIgnored var passHandoffStartedAt: ContinuousClock.Instant?
 
     /// How long a cancelled pass is given to actually stop before the watchdog
     /// gives up on a clean handover and relaunches over the top of it.
@@ -4505,7 +4505,7 @@ final class AppModel {
     ///
     /// Cheap by construction — a timestamp write, no allocation, no actor hop
     /// — because the tightest caller runs once per scored asset.
-    private func notePassHeartbeat() {
+    func notePassHeartbeat() {
         lastPassHeartbeat = .now
     }
 
@@ -4517,7 +4517,7 @@ final class AppModel {
     ///   of those. Rebuilding it is paid inside a `body` while the reader is
     ///   scrolling, and `plannedPages` plans a new post the first time it is
     ///   asked for one.
-    private func publishPersistedState(pageGeometryChanged: Bool = true) {
+    func publishPersistedState(pageGeometryChanged: Bool = true) {
         persistedStateRevision &+= 1
         // The page plan is a projection of the queue, so it dies with the
         // revision that produced it rather than being invalidated at each of
@@ -4536,7 +4536,7 @@ final class AppModel {
     /// multi-photograph pages anywhere in the feed share a silhouette" is a
     /// claim about the feed, not about a post — so a view that asked for one
     /// post's pages in isolation could not answer it.
-    @ObservationIgnored private var feedPagePlan: [String: [PlannedPage]]?
+    @ObservationIgnored var feedPagePlan: [String: [PlannedPage]]?
 
     /// THE PROPORTIONS OF THE PAGE THIS READER'S PHONE DRAWS, width over
     /// height in points. The reference page until the feed measures itself;
@@ -4550,98 +4550,7 @@ final class AppModel {
         }
     }
 
-    /// The pages of one post, in the shapes the packer chose and the templates
-    /// the library chose.
-    func plannedPages(for post: PostSpec) -> [PlannedPage] {
-        _ = persistedStateRevision
-        if let cached = feedPagePlan?[post.id] { return cached }
-        // A PUBLISHED POST THE PLAN HAS NEVER HEARD OF MEANS THE FEED GREW.
-        //
-        // This used to fall straight through to the one-post fallback below,
-        // which is a fresh anti-repetition ledger — correct for a preview,
-        // wrong for a post that has neighbours, and permanently wrong, because
-        // nothing would ever plan it in company again. That was survivable
-        // while every depth change threw the plan away; now that a deeper
-        // prefix keeps it (see the publish in the indexing loop), the growth
-        // has to be planned here instead. The composer is a left-to-right fold
-        // over `posts`, so replanning a longer prefix reproduces the existing
-        // pages exactly and adds the new ones with the ledger they belong to.
-        if feedPagePlan == nil || posts.contains(where: { $0.id == post.id }) {
-            rebuildFeedPagePlan()
-            if let cached = feedPagePlan?[post.id] { return cached }
-        }
-        // A post the reader can see that is not in the published queue — a
-        // preview, a test harness — still has to draw. It gets the same
-        // packing and a fresh ledger, which is exactly one post's worth of
-        // anti-repetition and honest about it.
-        var composer = FeedPageComposer()
-        composer.beginPost()
-        return pagePlan(for: post, composer: &composer)
-    }
-
-    private func rebuildFeedPagePlan() {
-        var composer = FeedPageComposer()
-        var plan: [String: [PlannedPage]] = [:]
-        for post in posts {
-            composer.beginPost()
-            plan[post.id] = pagePlan(for: post, composer: &composer)
-        }
-        feedPagePlan = plan
-    }
-
-    private func pagePlan(
-        for post: PostSpec, composer: inout FeedPageComposer
-    ) -> [PlannedPage] {
-        var assetsForPost: [String: AssetRecord] = [:]
-        for id in post.orderedAssetIDs {
-            if let record = assetsByStableID[id] { assetsForPost[id] = record }
-        }
-        return FeedPagePlanner.plan(
-            posts: [post],
-            assetsByID: assetsForPost,
-            templateFrame: templateFrame(for:),
-            pageAspect: devicePageAspect,
-            composer: &composer,
-            // THE 768-d PRINT, never `persisted.signals[id].featureVector`.
-            // The packer refuses to put two frames of one continuous take on
-            // one page and the bar it uses (`sameMomentPageDistance`) was
-            // fitted in the device's own embedding space; the compact 64-d
-            // fallback is a different geometry, at 8% of the resolution, and
-            // reading it here would apply a bar that means nothing in it. A
-            // frame with no print carries no opinion, which is the same
-            // answer this call gave before the argument existed.
-            vector: { [fullEmbeddings] id in
-                fullEmbeddings[id].map { $0.map(Double.init) }
-            }
-        ).first ?? []
-    }
-
-    /// What one photograph brings to the template solver: its shape, the crop
-    /// hints the device already computed for it, and the colour it averages to.
-    ///
-    /// The hints have been persisted for every asset since long before this and
-    /// had never been drawn — `ExportService` took the parameter and discarded
-    /// it, and every display path was aspect-fit. This is the read that puts
-    /// them on screen.
-    private func templateFrame(for id: String) -> TemplateFrame? {
-        guard let record = assetsByStableID[id] else { return nil }
-        return TemplateFrame(
-            aspect: Double(max(1, record.pixelWidth))
-                / Double(max(1, record.pixelHeight)),
-            // The boxes live on the SIGNAL, not on the hint — the hint has
-            // only ever carried their centre — so they are read here and
-            // handed across. Empty for any frame scored before they were
-            // persisted, which is "never asked", not "no subject".
-            hint: persisted.cropHints[id].map {
-                TemplateCropHint(
-                    $0, salientRects: persisted.signals[id]?.salientRects ?? []
-                )
-            },
-            meanLinearRGB: persisted.signals[id]?.meanLinearRGB
-        )
-    }
-
-    private func rebuildAssetIndex() {
+    func rebuildAssetIndex() {
         assetsByStableID = Dictionary(
             uniqueKeysWithValues: persisted.assets.map { ($0.stableID, $0) }
         )
@@ -4663,7 +4572,7 @@ final class AppModel {
     /// was interrupted — which is every pass on a large roll — could never
     /// leave `.indexing`, however much finished feed it was sitting on. See
     /// the same predicate in `start()`.
-    private var firstFeedGateSatisfied: Bool {
+    var firstFeedGateSatisfied: Bool {
         guard !posts.isEmpty else { return false }
         return persisted.checkpoint.lastCompletedAt != nil
             || persisted.feedState.streamingReveal?.isOpen == true
@@ -4685,7 +4594,7 @@ final class AppModel {
 
     #endif
 
-    private func retainPendingIndexReason(_ reason: IndexReason) {
+    func retainPendingIndexReason(_ reason: IndexReason) {
         guard let pendingIndexReason else {
             self.pendingIndexReason = reason
             return
@@ -4695,7 +4604,7 @@ final class AppModel {
         }
     }
 
-    private func indexPriority(_ reason: IndexReason) -> Int {
+    func indexPriority(_ reason: IndexReason) -> Int {
         switch reason {
         case .manual:
             5
@@ -4714,7 +4623,7 @@ final class AppModel {
     /// covering every asset and signal, so per-swipe saves were a steady CPU
     /// tax; scroll-position bookkeeping tolerates seconds of latency because
     /// scene-phase changes and the Vision loop still checkpoint directly.
-    private func saveSoon(afterSeconds delay: Double = 0.5) {
+    func saveSoon(afterSeconds delay: Double = 0.5) {
         pendingSaveTask?.cancel()
         pendingSaveTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(delay))
@@ -4724,7 +4633,7 @@ final class AppModel {
         }
     }
 
-    private func libraryFingerprint(_ assets: [AssetRecord]) -> String {
+    func libraryFingerprint(_ assets: [AssetRecord]) -> String {
         var hasher = SHA256()
         for asset in assets.sorted(by: { $0.stableID < $1.stableID }) {
             hasher.update(data: Data(asset.stableID.utf8))
@@ -4734,62 +4643,8 @@ final class AppModel {
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
-    private func anonymizedSnapshot() -> IndexSnapshot {
-        let hashedAssets = persisted.assets.map { asset -> AssetRecord in
-            var value = asset
-            value.stableID = hashIdentifier(asset.stableID)
-            value.burstID = asset.burstID.map(hashIdentifier)
-            if let coordinate = asset.coordinate {
-                let grid = 0.2
-                value.coordinate = Coordinate(
-                    latitude: (coordinate.latitude / grid).rounded() * grid,
-                    longitude: (coordinate.longitude / grid).rounded() * grid
-                )
-            }
-            return value
-        }
-        let hashedSignals = Dictionary(uniqueKeysWithValues: persisted.signals.values.map { signal in
-            var value = signal
-            value.assetID = hashIdentifier(signal.assetID)
-            return (value.assetID, value)
-        })
-        let hashedDecisions = persisted.decisions.map { decision -> AssetDecision in
-            let id = hashIdentifier(decision.assetID)
-            let disposition: AssetDisposition
-            switch decision.disposition {
-            case .pendingVision:
-                disposition = .pendingVision
-            case .available:
-                disposition = .available
-            case let .junk(reason):
-                disposition = .junk(reason: reason)
-            case let .deduped(keptSiblingID):
-                disposition = .deduped(keptSiblingID: hashIdentifier(keptSiblingID))
-            case let .cohesionDemoted(clusterID, featureDistance, labelOverlap):
-                disposition = .cohesionDemoted(
-                    clusterID: hashIdentifier(clusterID),
-                    featureDistance: featureDistance,
-                    labelOverlap: labelOverlap
-                )
-            case let .excluded(rule):
-                disposition = .excluded(rule: rule)
-            }
-            return AssetDecision(assetID: id, disposition: disposition)
-        }
-        return IndexSnapshot(
-            assets: hashedAssets,
-            signals: hashedSignals,
-            decisions: hashedDecisions
-        )
-    }
 
-    private func hashIdentifier(_ value: String) -> String {
-        SHA256.hash(data: Data(("Replay.snapshot.v1|" + value).utf8))
-            .map { String(format: "%02x", $0) }
-            .joined()
-    }
-
-    private static func topViewController(
+    static func topViewController(
         from root: UIViewController? = UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
             .flatMap(\.windows)

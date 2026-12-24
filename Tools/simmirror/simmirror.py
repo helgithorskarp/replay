@@ -6,14 +6,10 @@
 `<library dir>` holds `index.json` (a persisted Replay index, or anything with
 an `assets` array of AssetRecords) and `frames/<asset uuid>.jpg`.
 
-Why it exists. The app cannot be looked at off a phone for two reasons, and
-neither of them is the app: a simulator has no library worth looking at, and the
-globe's shader needs the offline Metal compiler. This copies the tree and swaps
-those two edges and NOTHING ELSE, so every view, every animation and every line
-of `AppModel` on the screen is the shipping one:
-
-  * `PhotoLibraryAdapter`  -> `FolderPhotoLibrary.swift`, same interface
-  * `Globe.metal`          -> compiled from source at launch
+Why it exists. A simulator has no library worth looking at. This copies the tree
+and swaps `PhotoLibraryAdapter` for `FolderPhotoLibrary.swift`, which has the same
+interface, and NOTHING ELSE, so every view, every animation and every line of
+`AppModel` on the screen is the shipping one.
 
 It never writes inside the repository. Vision does not run truthfully in a
 simulator (PITFALLS), so judge layout, motion and flow here, never grouping —
@@ -21,7 +17,6 @@ seed the container with a real index and the grouping is the real one.
 """
 import json
 import os
-import re
 import subprocess
 import sys
 
@@ -64,7 +59,7 @@ def main():
     if not os.path.exists(os.path.join(library, 'index.json')):
         sys.exit(f'{library}/index.json is missing')
 
-    swapped = ['PhotoLibraryAdapter.swift', 'GlobeRenderer.swift']
+    swapped = ['PhotoLibraryAdapter.swift']
     # The Qwen folder is git-ignored and nothing reads it, but a checkout that
     # still has it on disk would copy 2.9 GB into every mirror.
     sync(f'{ROOT}/ReplayApp', f'{out}/ReplayApp',
@@ -74,29 +69,14 @@ def main():
     for tests in ('ReplayAppTests', 'ReplayUITests'):
         sync(f'{ROOT}/{tests}', f'{out}/{tests}')
     sync(f'{ROOT}/Replay.xcodeproj', f'{out}/Replay.xcodeproj',
-         'project.pbxproj', 'xcuserdata')
+         'xcuserdata')
     write(f'{out}/Package.swift', PACKAGE)
 
     adapter = open(f'{HERE}/FolderPhotoLibrary.swift').read()
     write(f'{out}/ReplayApp/Adapters/PhotoLibraryAdapter.swift',
           adapter.replace('__REPLAY_LIBRARY__', library))
 
-    globe = open(f'{ROOT}/ReplayApp/UI/Globe/GlobeRenderer.swift').read()
-    shader = open(f'{ROOT}/ReplayApp/UI/Globe/Globe.metal').read()
-    call = 'device.makeDefaultLibrary()'
-    if globe.count(call) != 1:
-        sys.exit('GlobeRenderer no longer loads its library where this expects')
-    write(f'{out}/ReplayApp/UI/Globe/GlobeRenderer.swift',
-          globe.replace(
-              call, 'try? device.makeLibrary(source: globeSource, options: nil)')
-          + '\nprivate let globeSource = #"""\n' + shader + '\n"""#\n')
-
-    project = open(f'{ROOT}/Replay.xcodeproj/project.pbxproj').read()
-    project, dropped = re.subn(
-        r'^.*Globe\.metal in Sources.*\n', '', project, flags=re.M)
-    write(f'{out}/Replay.xcodeproj/project.pbxproj', project)
-    print(json.dumps({'mirror': out, 'library': library,
-                      'project lines dropped': dropped}))
+    print(json.dumps({'mirror': out, 'library': library}))
 
 
 if __name__ == '__main__':

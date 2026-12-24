@@ -1,3 +1,11 @@
+/// The globe's shaders, compiled when the globe is first drawn.
+///
+/// Kept as source so the project builds with a stock Xcode: compiling a
+/// `.metal` file needs a separate toolchain download, and these few functions
+/// compile in a moment on the phone that draws them.
+/// `GlobeShaderTests` compiles this text, so a typo fails a test, not a launch.
+enum GlobeShader {
+    static let source = #"""
 #include <metal_stdlib>
 using namespace metal;
 
@@ -173,4 +181,6 @@ fragment float4 globe_glow_fragment(
     float mask = exp(-d * d * 7.0) * (1.0 - smoothstep(0.86, 1.0, d));
     float a = in.color.a * mask * 0.85;
     return float4(in.color.rgb * a, a);
+}
+"""#
 }
