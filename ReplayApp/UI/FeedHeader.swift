@@ -5,6 +5,8 @@ import SwiftUI
 struct FeedHeader: View {
     let isMuted: Bool
     let toggleMuted: () -> Void
+    /// The song that is playing, if one is.
+    var song: FeedSong?
     /// Nil where there is nothing to go back up to, and then "Replay" is only a
     /// name.
     var backToTop: (() -> Void)?
@@ -16,6 +18,7 @@ struct FeedHeader: View {
     var story: StoryActions?
 
     struct StoryActions {
+        let anotherSong: () -> Void
         /// The full name of the photographs, for VoiceOver.
         let neverShowTitle: String
         let hide: () -> Void
@@ -43,6 +46,13 @@ struct FeedHeader: View {
             Button("Settings", systemImage: "gearshape", action: showSettings)
             if let story {
                 Divider()
+                if let song {
+                    Button(action: story.anotherSong) {
+                        Text("Another song")
+                        Text(song.line)
+                        Image(systemName: "music.note")
+                    }
+                }
                 Button("Hide this post", systemImage: "eye.slash", action: story.hide)
                 // Nothing is lost, and it asks first, so it is not red.
                 Button("Never show again", systemImage: "nosign", action: story.neverShow)
@@ -63,13 +73,15 @@ struct FeedHeader: View {
 struct LovedHeader: View {
     let isMuted: Bool
     let toggleMuted: () -> Void
+    var song: FeedSong?
     let backToTop: (() -> Void)?
     let close: () -> Void
 
     var body: some View {
         TopLine(title: "Loved", backToTop: backToTop) {
             ControlCapsule {
-                SpeakerButton(isMuted: isMuted, toggle: toggleMuted)
+                SongName(song: song)
+                SpeakerButton(isMuted: isMuted, song: song, toggle: toggleMuted)
                 Button(action: close) { ControlSign(systemImage: "xmark") }
                     .accessibilityLabel("Close")
                     .accessibilityShowsLargeContentViewer {
@@ -144,8 +156,49 @@ private struct TopLine<Controls: View>: View {
     }
 }
 
+/// The song, beside the speaker for a few seconds whenever one begins or the top
+/// comes back. The glass opens to make room and closes again.
+private struct SongName: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let song: FeedSong?
+    @State private var named: FeedSong?
+
+    var body: some View {
+        ZStack(alignment: .leading) {
+            if let named {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(named.title).font(ReplayStyle.smallStrong)
+                    if let artist = named.artist { Text(artist).font(ReplayStyle.label) }
+                }
+                .foregroundStyle(ReplayStyle.ink)
+                .lineLimit(1)
+                .frame(maxWidth: Self.room, alignment: .leading)
+                .fixedSize(horizontal: true, vertical: false)
+                .padding(.leading, 14)
+                .transition(.opacity)
+                .id(named.id)
+            }
+        }
+        // The speaker says it to a reader who listens.
+        .accessibilityHidden(true)
+        .task(id: song) {
+            // The largest words would fill the line. The menu says it there.
+            let shown = typeSize.isAccessibilitySize ? nil : song
+            withAnimation(ReplayStyle.appearing) { named = shown }
+            guard shown != nil, (try? await Task.sleep(for: .seconds(4))) != nil else { return }
+            withAnimation(ReplayStyle.appearing) { named = nil }
+        }
+    }
+
+    /// Between the name of the app and the speaker, with some air.
+    private static var room: CGFloat {
+        ReplayStyle.glass.width - 2 * ReplayStyle.margin - ReplayStyle.capsule.width - 72 - 30
+    }
+}
+
 private struct SpeakerButton: View {
     let isMuted: Bool
+    var song: FeedSong?
     let toggle: () -> Void
 
     var body: some View {
@@ -157,6 +210,7 @@ private struct SpeakerButton: View {
                 .animation(.snappy(duration: 0.2), value: isMuted)
         }
         .accessibilityLabel(label)
+        .accessibilityValue(song.map { [$0.title, $0.artist].compactMap(\.self).joined(separator: ", ") } ?? "")
         .accessibilityShowsLargeContentViewer {
             Label(label, systemImage: symbol)
         }

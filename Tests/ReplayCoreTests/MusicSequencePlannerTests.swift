@@ -112,6 +112,84 @@ struct MusicSequencePlannerTests {
         #expect(Set(assigned.map(\.trackID)).count == tracks.count)
     }
 
+    /// The moods of a feed bunch together: here every post measures between .30 and
+    /// .40. The liveliest of them still gets one of the liveliest songs, and the
+    /// calmest one of the calmest.
+    @Test
+    func aPostGetsTheSongThatStandsWhereItStands() throws {
+        let tracks = (0..<20).map { sequenceTrack($0, energy: 0.1 + Double($0) * 0.04) }
+        let posts = (0..<20).map(sequencePost)
+        let moods = Dictionary(uniqueKeysWithValues: posts.enumerated().map {
+            (
+                $0.element.provenance.candidateID,
+                MusicMoodVector(
+                    energy: 0.30 + Double($0.offset) * 0.005,
+                    valence: 0.6, warmth: 0.6, night: 0
+                )
+            )
+        })
+        let energies = Dictionary(uniqueKeysWithValues: tracks.map { ($0.id, $0.energy) })
+        let assigned = try MusicSequencePlanner.assign(
+            posts: posts, moodsByCandidateID: moods, tracks: tracks
+        ).compactMap { energies[$0.trackID] }
+
+        #expect(Set(assigned).count == tracks.count)
+        let calm = assigned.prefix(5).reduce(0, +) / 5
+        let lively = assigned.suffix(5).reduce(0, +) / 5
+        #expect(lively - calm > 0.35, "calm \(calm), lively \(lively)")
+    }
+
+    @Test
+    func standingsSpreadAFeedAndLeaveASinglePostWhereItIs() {
+        #expect(MusicStanding.standings([]) == [])
+        #expect(abs(MusicStanding.standings([0.32])[0] - 0.32) < 0.1)
+        let bunched = MusicStanding.standings((0..<90).map { 0.5 + Double($0) * 0.0001 })
+        #expect(bunched[0] < 0.1)
+        #expect(bunched[89] > 0.9)
+        #expect(bunched == bunched.sorted())
+        let equal = MusicStanding.standings([0.7, 0.7, 0.7])
+        #expect(Set(equal).count == 1)
+    }
+
+    @Test
+    func anotherSongIsTheNearestThatHasNotBeenSentAway() {
+        let tracks = (0..<9).map { sequenceTrack($0, energy: 0.1 + Double($0) * 0.1) }
+        let next = MusicSequencePlanner.another(than: "track-4", among: tracks, avoiding: [])
+        #expect(["track-3", "track-5"].contains(next?.id))
+        let third = MusicSequencePlanner.another(
+            than: "track-4", among: tracks, avoiding: ["track-3", "track-5"]
+        )
+        #expect(["track-2", "track-6"].contains(third?.id))
+        #expect(MusicSequencePlanner.another(
+            than: "track-0", among: tracks, avoiding: Set(tracks.map(\.id))
+        ) == nil)
+        // A song that is no longer shipped still has a successor.
+        #expect(MusicSequencePlanner.another(than: "gone", among: tracks, avoiding: []) != nil)
+    }
+
+    @Test
+    func picturesDecideTheMood() {
+        func mood(_ words: [[String]], hour: Int = 14, season: Season = .summer) -> MusicMoodVector {
+            var hours = Array(repeating: 0, count: 24)
+            hours[hour] = words.count
+            return PostMood.mood(
+                words: words, features: ClusterFeatures(localHourHistogram: hours), season: season
+            )
+        }
+        let stadium = mood([["people", "crowd", "stadium"], ["sport", "grass"]])
+        let baby = mood([["baby", "people"], ["bedding", "baby"]])
+        let lake = mood([["outdoor", "sky", "lake"], ["mountain", "sky"]])
+        let desk = mood([["wood_processed"], ["material"]])
+        #expect(stadium.energy > desk.energy)
+        #expect(desk.energy > lake.energy)
+        #expect(lake.energy > baby.energy)
+        #expect(baby.warmth > stadium.warmth)
+        #expect(mood([["christmas_tree"]]).valence > desk.valence)
+        #expect(mood([["people"]], hour: 23).night > 0.9)
+        #expect(mood([["snow"]], season: .winter).warmth < mood([["snow"]]).warmth)
+        #expect(mood([]).energy.isFinite)
+    }
+
     /// An audio file without a manifest entry has no licence record.
     @Test
     func shippedManifestAndBundledAudioDescribeTheSameCatalogue() throws {
@@ -132,11 +210,14 @@ struct MusicSequencePlannerTests {
             if MusicLicensePolicy.requiresAttribution(track.license) {
                 #expect(!(track.attribution ?? "").isEmpty, "\(track.id) lacks credit")
             }
+            // The feed names every song it plays.
+            #expect(!(track.title ?? "").isEmpty, "\(track.id) lacks a title")
+            #expect(!(track.artist ?? "").isEmpty, "\(track.id) lacks an artist")
         }
     }
 
-    /// About 95 posts is the real workload, and moods are narrow (four warmth values, low
-    /// energy by day), which must not collapse the rotation to a few songs.
+    /// About 95 posts is the real workload, and their moods are narrow, which must not
+    /// collapse the rotation to a few songs.
     @Test
     func shippedCatalogueStaysVariedAcrossAFullLengthFeed() throws {
         let manifest = try MusicManifest.decode(

@@ -976,6 +976,7 @@ if let dumpPath = CommandLine.arguments.dropFirst(2).first {
             // from the text alone — twelve ways of saying "I took this twice"
             // share no words — and this is the writer telling the instrument
             // which sentence it actually spoke.
+            "song": post.trackID,
             "captionFamily": post.captionFamily ?? "",
             "events": post.provenance.eventIDs ?? [],
             "members": members

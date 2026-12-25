@@ -188,6 +188,7 @@ struct FeedView: View {
                     FeedHeader(
                         isMuted: model.playback.isSpeakerOff,
                         toggleMuted: model.toggleMuted,
+                        song: model.songHeard,
                         backToTop: model.requestBackToTop,
                         showLoved: { showLoved(true) },
                         showSettings: { settingsPresented = true },
@@ -287,6 +288,7 @@ struct FeedView: View {
 
     private func storyActions(for post: PostSpec) -> FeedHeader.StoryActions {
         FeedHeader.StoryActions(
+            anotherSong: { model.playAnotherSong(for: post) },
             neverShowTitle: model.neverShowWording(for: post).menuTitle,
             hide: { model.hide(post: post) },
             neverShow: { neverShowCandidate = post }
