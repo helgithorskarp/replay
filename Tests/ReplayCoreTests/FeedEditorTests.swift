@@ -126,9 +126,7 @@ struct FeedEditorTests {
 
     // MARK: - What a page of loose ends is about
 
-    private func things(
-        _ frames: [Frame], subjects: [String: String] = [:]
-    ) -> [[String]] {
+    private func desk(_ frames: [Frame]) -> FeedRanker.EditorDesk {
         let assets = frames.map {
             AssetRecord(
                 stableID: $0.id, creationDate: start.addingTimeInterval($0.second),
@@ -145,14 +143,62 @@ struct FeedEditorTests {
             assets: assets, signals: signals, clusters: [],
             worthByID: Dictionary(uniqueKeysWithValues: frames.map { ($0.id, $0.worth) })
         )
-        let desk = FeedRanker.EditorDesk(
+        return FeedRanker.EditorDesk(
             context: context,
             assetsByID: Dictionary(uniqueKeysWithValues: assets.map { ($0.stableID, $0) })
         )
+    }
+
+    private func things(
+        _ frames: [Frame], subjects: [String: String] = [:]
+    ) -> [[String]] {
         let ids = frames.map(\.id)
         return FeedRanker.looseEndThings(
-            ids, desk: desk, assetSubjectKeys: subjects, lookBar: 0.8
+            ids, desk: desk(frames), assetSubjectKeys: subjects, lookBar: 0.8
         ).map { $0.map { ids[$0] } }
+    }
+
+    private func strangers(
+        _ frames: [Frame], subjects: [String: String] = [:]
+    ) -> Set<String> {
+        FeedRanker.plainStrangers(
+            in: frames.map(\.id), desk: desk(frames),
+            assetSubjectKeys: subjects, lookBar: 0.8
+        )
+    }
+
+    @Test("A plain picture from the other end of the day leaves, a good one stays")
+    func plainStrangersLeave() {
+        let hour = 3_600.0
+        let evening = [
+            Frame(id: "sofa", second: 9 * hour, worth: 0.61, axis: 2),
+            Frame(id: "asleep", second: 14 * hour, worth: 0.47, axis: 4),
+        ]
+        let pet = ["sofa": "dog", "asleep": "dog"]
+        // The same dog twice is the story, however plain the second one is.
+        #expect(strangers(
+            [Frame(id: "classroom", second: 0, worth: 0.45, axis: 0)] + evening,
+            subjects: pet
+        ) == ["classroom"])
+        #expect(strangers(
+            [Frame(id: "sheep", second: 0, worth: 0.58, axis: 0)] + evening,
+            subjects: pet
+        ).isEmpty)
+        #expect(strangers(
+            [Frame(id: "classroom", second: 0, worth: 0.45, axis: 0, loved: true)] + evening,
+            subjects: pet
+        ).isEmpty)
+    }
+
+    @Test("The best picture stays when none of them has anything to do with another")
+    func plainStrangersLeaveSomething() {
+        let hour = 3_600.0
+        #expect(strangers([
+            Frame(id: "gate", second: 0, worth: 0.42, axis: 0),
+            Frame(id: "bridge", second: 3 * hour, worth: 0.49, axis: 4),
+            Frame(id: "street", second: 6 * hour, worth: 0.44, axis: 8),
+        ]) == ["gate", "street"])
+        #expect(strangers([Frame(id: "gate", second: 0, worth: 0.42, axis: 0)]).isEmpty)
     }
 
     @Test("Loose ends are about one thing: one afternoon, the same people, the same pet")

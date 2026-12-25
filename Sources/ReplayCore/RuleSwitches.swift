@@ -179,6 +179,7 @@ public enum RuleSwitches {
         "rank.budgetByPrint", "rank.petShare", "rank.refusedStepAside",
         "rank.sequenceBySubject",
         "rank.spreadByForm", "rank.spreadRepetition", "rank.staticReelSinks",
+        "rank.strangersEarnTheirPage",
         "rank.storefrontNamers",
         "rank.tellingsAvoidRepeats", "rank.tellingsDoNotInterleave",
         "rank.thenAndNowCap",

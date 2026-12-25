@@ -28,6 +28,7 @@ extension FeedRanker {
     struct EditOutcome {
         var filler = 0
         var repeats = 0
+        var strangers = 0
         var trimmedPosts = 0
         var reopened = 0
         var withdrawn: [Int] = []
@@ -42,7 +43,8 @@ extension FeedRanker {
                 format: "(filler under %.2f, posts under %.2f, one picture at %.2f to %.2f)",
                 fillerBar, postBar, strictBar, looseBar
             )
-            return "editor: \(filler) filler frames and \(repeats) repeats left "
+            return "editor: \(filler) filler frames, \(repeats) repeats and "
+                + "\(strangers) plain frames that shared nothing with the rest left "
                 + "\(trimmedPosts) posts, \(reopened) posts open on a better frame, "
                 + "\(withdrawn.count - pets) posts with nothing to stop for did "
                 + "not run, nor \(pets) more of the pet, "
@@ -209,6 +211,39 @@ extension FeedRanker {
             }
     }
 
+    /// Photographs that share nothing with the rest of their post, neither the
+    /// hour nor anybody in them, a pet or a look, and are not worth a swipe by
+    /// themselves.
+    ///
+    /// A day is allowed to hold different things: a child on the sofa, sheep
+    /// in the barn, a skyline. Read by eye those are the good pages. What does
+    /// not belong is the plain picture from the other end of the same day, a
+    /// classroom beside the dog. A plain frame is fine as part of a scene; on
+    /// its own it has to clear what a whole post has to clear.
+    static func plainStrangers(
+        in ids: [String], desk: EditorDesk, assetSubjectKeys: [String: String],
+        lookBar: Double
+    ) -> Set<String> {
+        guard ids.count > 1,
+              !RuleSwitches.isDisabled("rank.strangersEarnTheirPage")
+        else { return [] }
+        let things = looseEndThings(
+            ids, desk: desk, assetSubjectKeys: assetSubjectKeys, lookBar: lookBar
+        )
+        // Strongest first, so of two equal ones the stronger is the story.
+        let most = things.map(\.count).max() ?? 0
+        guard things.count > 1,
+              let story = things.firstIndex(where: { $0.count == most })
+        else { return [] }
+        let bar = EditorOverrides.double("STRANGER", 0.52)
+        return Set(things.enumerated().compactMap { offset, thing in
+            guard offset != story, thing.count == 1 else { return nil }
+            let id = ids[thing[0]]
+            guard desk.worth[id] != nil, desk.appeal(id) < bar else { return nil }
+            return id
+        })
+    }
+
     // MARK: - What a post keeps, and what it opens on
 
     static func editPosts(
@@ -324,6 +359,15 @@ extension FeedRanker {
                 keep = ids.filter { kept.contains($0) }
                 outcome.filler += dull.count
                 outcome.repeats += alike.count
+                if !collection {
+                    let apart = plainStrangers(
+                        in: keep, desk: desk, assetSubjectKeys: assetSubjectKeys,
+                        lookBar: looseBar
+                            ?? context.configuration.coherenceAttachDistance
+                    )
+                    keep.removeAll { apart.contains($0) }
+                    outcome.strangers += apart.count
+                }
             }
             let opener = RuleSwitches.isDisabled("rank.editorOpener")
                 ? keep.first
