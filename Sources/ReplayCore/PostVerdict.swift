@@ -311,6 +311,28 @@ public enum PostVerdict {
             }
             return .publish
         }
+        // A post that is refused does not take a good picture down with it. This is the
+        // strongest of `ids` that could have the post to itself: worth a page alone, and
+        // let through by every question above. A comparison is never halved.
+        func bestAlone(of ids: [String]) -> String? {
+            guard post.spec.archetype != .thenAndNow else { return nil }
+            return ids.filter { id in
+                guard standsAlone(id, assetsByID: assetsByID, worthByID: worthByID)
+                else { return false }
+                var alone = post
+                alone.spec.orderedAssetIDs = [id]
+                var unheard = ArmTally()
+                return assess(
+                    post: alone, signals: signals, bars: bars,
+                    configuration: configuration, assetsByID: assetsByID,
+                    shapes: shapes, faceAreaBar: faceAreaBar,
+                    worthByID: worthByID, tally: &unheard
+                ) == .publish
+            }.max {
+                let a = worthByID[$0] ?? 0, b = worthByID[$1] ?? 0
+                return a == b ? $0 > $1 : a < b
+            }
+        }
         // One moment is not a story. Generation refuses this at the mint, but a post
         // can arrive at this shape later (folds, absorbs, the coherence split, the
         // month merge). A single frame never reaches this arm, `thenAndNow` is exempt
@@ -323,13 +345,18 @@ public enum PostVerdict {
            isOneMoment(frames, signals: signals, assetsByID: assetsByID,
                        configuration: configuration) {
             tally.fire("singleMomentPost")
+            if let best = bestAlone(of: frames) {
+                return .trim(
+                    dropping: frames.filter { $0 != best }, check: "singleMomentPost"
+                )
+            }
             return .decline(check: "singleMomentPost")
         }
         return worstFrameVerdict(
             post: post, frames: frames, signals: signals,
             bars: bars, configuration: configuration,
             assetsByID: assetsByID, faceAreaBar: faceAreaBar,
-            tally: &tally
+            bestAlone: bestAlone, tally: &tally
         )
     }
 
@@ -654,6 +681,7 @@ public enum PostVerdict {
         configuration: TuningConfiguration,
         assetsByID: [String: AssetRecord] = [:],
         faceAreaBar: Double = CoreDedupePolicy.companyFaceMinimumArea,
+        bestAlone: ([String]) -> String?,
         tally: inout ArmTally
     ) -> Verdict {
         var doomed: [String] = []
@@ -682,9 +710,12 @@ public enum PostVerdict {
             tally.fire("worstFrame", times: doomed.count - beforeTheFloor)
         }
         guard !doomed.isEmpty else { return .publish }
-        let survivors = frames.count - doomed.count
-        guard survivors >= archetypeFloor(post.spec.archetype, configuration: configuration)
-        else { return .decline(check: "worstFrame") }
+        let left = frames.filter { !doomed.contains($0) }
+        guard left.count >= archetypeFloor(post.spec.archetype, configuration: configuration)
+        else {
+            guard let best = bestAlone(left) else { return .decline(check: "worstFrame") }
+            return .trim(dropping: frames.filter { $0 != best }, check: "worstFrame")
+        }
         return .trim(dropping: doomed, check: "worstFrame")
     }
 

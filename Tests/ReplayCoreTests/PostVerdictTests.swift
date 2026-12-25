@@ -362,6 +362,50 @@ struct PostVerdictTests {
         #expect(verdict == .decline(check: "worstFrame"))
     }
 
+    /// The verdict on a pair of which one frame is under the floor, by what the
+    /// interest head thinks of the other.
+    private static func verdictOnTheOther(
+        worth: Double, archetype: PostArchetype = .montage, origin: String = "outdoor"
+    ) -> PostVerdict.Verdict {
+        var signals = backgroundRoll()
+        for (id, look) in [("good", 0.74), ("bad", 0.19)] {
+            signals[id] = VisionSignals(
+                assetID: id, aestheticScore: look,
+                sceneLabels: [SceneLabel(id == "good" ? origin : "outdoor", confidence: 0.9)]
+            )
+        }
+        return PostVerdict.assess(
+            post: post(
+                "pair", archetype: archetype, frames: ["good", "bad"],
+                inputs: inputs(labels: ["outdoor"], assetCount: 2)
+            ),
+            signals: signals,
+            context: PostVerdict.Context(
+                signals: signals,
+                assets: ["good", "bad"].enumerated().map {
+                    AssetRecord(
+                        stableID: $1,
+                        creationDate: date(4).addingTimeInterval(Double($0) * 3_600)
+                    )
+                },
+                worthByID: ["good": worth, "bad": 0.2]
+            ),
+            configuration: .default
+        )
+    }
+
+    @Test("A bad picture does not take a good one down with it")
+    func theGoodOneStays() {
+        #expect(Self.verdictOnTheOther(worth: 0.8) == .trim(dropping: ["bad"], check: "worstFrame"))
+        #expect(Self.verdictOnTheOther(worth: 0.5) == .decline(check: "worstFrame"))
+        // Half a comparison compares nothing.
+        #expect(Self.verdictOnTheOther(worth: 0.8, archetype: .thenAndNow)
+            == .decline(check: "worstFrame"))
+        // What may not have a page to itself does not get one this way either.
+        #expect(Self.verdictOnTheOther(worth: 0.8, origin: "underwear")
+            == .decline(check: "worstFrame"))
+    }
+
     @Test("A then-and-now diptych is never broken into a single frame")
     func aDiptychIsDeclinedRatherThanHalved() {
         var signals = Self.backgroundRoll()
