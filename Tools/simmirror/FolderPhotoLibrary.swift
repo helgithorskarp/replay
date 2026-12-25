@@ -321,6 +321,7 @@ extension PhotoLibraryAdapter: ShareSource {
     nonisolated private static func arrive(_ progress: ShareSource.Progress) async throws {
         let environment = ProcessInfo.processInfo.environment
         if environment["REPLAY_SHARE_OFFLINE"] != nil { throw ShareError.inCloud }
+        if environment["REPLAY_SHARE_GONE"] != nil { throw ShareError.gone }
         guard let seconds = environment["REPLAY_SHARE_SECONDS"]
             .flatMap(Double.init) else { return }
         for step in 1...20 {
