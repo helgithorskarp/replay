@@ -248,16 +248,20 @@ struct PageTemplateTests {
     func theMountCompositesFlat(pageHeight: Double, captionGrowth: Double) {
         // A warm room.
         let mount = PlateColor.derived(from: [[0.20, 0.16, 0.12]])
-        for y in stride(from: 0.0, through: pageHeight, by: 7) {
-            let painted = mount.painted(
-                at: y, pageHeight: pageHeight, captionGrowth: captionGrowth
-            )
-            let clear = 1 - PageMetrics.scrimAlpha(
-                at: y, pageHeight: pageHeight, captionGrowth: captionGrowth
-            )
-            #expect(abs(painted.red * clear - mount.red) < 0.005)
-            #expect(abs(painted.green * clear - mount.green) < 0.005)
-            #expect(abs(painted.blue * clear - mount.blue) < 0.005)
+        // The scrims fade away while the reader holds the page.
+        for strength in [1, 0.5, 0] {
+            for y in stride(from: 0.0, through: pageHeight, by: 7) {
+                let painted = mount.painted(
+                    at: y, pageHeight: pageHeight, captionGrowth: captionGrowth,
+                    scrimStrength: strength
+                )
+                let clear = 1 - strength * PageMetrics.scrimAlpha(
+                    at: y, pageHeight: pageHeight, captionGrowth: captionGrowth
+                )
+                #expect(abs(painted.red * clear - mount.red) < 0.005)
+                #expect(abs(painted.green * clear - mount.green) < 0.005)
+                #expect(abs(painted.blue * clear - mount.blue) < 0.005)
+            }
         }
         // The room's hue, with its brightness thrown away.
         #expect(mount.red > mount.blue)

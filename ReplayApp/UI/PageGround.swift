@@ -26,8 +26,10 @@ struct CaptionGrowth: DynamicProperty {
 ///
 /// The scrims are drawn over it, and a scrim over a flat colour is a gradient.
 /// So the mount is painted lighter exactly where they are darker, and what the
-/// eye gets is one colour from edge to edge.
+/// eye gets is one colour from edge to edge. While the reader holds the page the
+/// scrims fade away, and the paint follows them.
 struct MountView: View {
+    @Environment(FeedLook.self) private var look: FeedLook?
     let color: PlateColor
     /// How far above its place in the feed the caption stands. The intro lifts
     /// it clear of its button.
@@ -40,15 +42,26 @@ struct MountView: View {
     }
 
     var body: some View {
-        MountFill(color: color, captionGrowth: growth.points + captionLift)
-            .equatable()
-            .accessibilityHidden(true)
+        let isLooking = look?.isLooking == true
+        MountFill(
+            color: color, captionGrowth: growth.points + captionLift,
+            scrimStrength: isLooking ? 0 : 1
+        )
+        .equatable()
+        .animation(ReplayStyle.chrome, value: isLooking)
+        .accessibilityHidden(true)
     }
 }
 
-private struct MountFill: View, Equatable {
+private struct MountFill: View, Animatable, Equatable {
     let color: PlateColor
     let captionGrowth: CGFloat
+    var scrimStrength: Double
+
+    nonisolated var animatableData: Double {
+        get { scrimStrength }
+        set { scrimStrength = newValue }
+    }
 
     /// Close enough together that the straight lines between the stops stay
     /// within one step of what a display can show.
@@ -70,7 +83,7 @@ private struct MountFill: View, Equatable {
             let location = CGFloat(index) / CGFloat(count)
             let painted = color.painted(
                 at: Double(location * height), pageHeight: Double(height),
-                captionGrowth: Double(captionGrowth)
+                captionGrowth: Double(captionGrowth), scrimStrength: scrimStrength
             )
             return Gradient.Stop(
                 color: Color(

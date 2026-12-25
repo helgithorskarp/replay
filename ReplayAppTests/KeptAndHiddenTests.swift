@@ -110,6 +110,35 @@ final class KeptAndHiddenTests: XCTestCase {
         XCTAssertEqual(model.lovedPosts.map(\.id), ["b"])
     }
 
+    /// A loved post may have left the feed long ago, and its clip still plays.
+    func testAClipPlaysAmongTheLovedWhenTheFeedNoLongerHasIt() {
+        let clip = post("clip", ["v"])
+        let model = model([clip, post("b", ["2"])], videos: ["v"])
+        model.devicePage = (CGSize(width: 400, height: 800), 3)
+        model.toggleLike(clip)
+        model.persisted.feedState.queue.removeAll { $0.id == "clip" }
+        model.publishPersistedState()
+        model.lovedShelf = model.lovedPosts
+        model.keepReady(postID: "clip", page: 0)
+        XCTAssertEqual(model.playback.activeVideoAssetID, "v")
+
+        // What the feed does underneath meanwhile takes nothing away.
+        model.didShowPost(id: "b", activation: .automatic)
+        XCTAssertEqual(model.playback.activeVideoAssetID, "v")
+    }
+
+    /// A heart is a hundred bytes in the reader's file, not a reason to write
+    /// the whole index again.
+    func testAHeartDoesNotAskForTheIndexToBeWritten() {
+        let first = post("a", ["1"])
+        let model = model([first])
+        model.indexNeedsSaving = false
+        model.toggleLike(first)
+        XCTAssertFalse(model.indexNeedsSaving)
+        model.hide(post: first)
+        XCTAssertTrue(model.indexNeedsSaving)
+    }
+
     // MARK: Hide and Undo
 
     func testUndoPutsTheStoryBackWhereItWas() {

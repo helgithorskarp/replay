@@ -485,11 +485,15 @@ public struct PlateColor: Codable, Hashable, Sendable {
     /// What has to be painted at `y` so that, under the scrims, the eye sees
     /// this colour. The divisor is clamped so nothing blows out where the scrim
     /// is heaviest.
+    ///
+    /// `scrimStrength` is how much of the scrims is drawn: 1 as the page stands,
+    /// 0 while the reader holds it to see only the photograph, and everything
+    /// between while they fade.
     public func painted(
         at y: Double, pageHeight: Double = PageMetrics.height,
-        captionGrowth: Double = 0
+        captionGrowth: Double = 0, scrimStrength: Double = 1
     ) -> PlateColor {
-        let alpha = PageMetrics.scrimAlpha(
+        let alpha = scrimStrength * PageMetrics.scrimAlpha(
             at: y, pageHeight: pageHeight, captionGrowth: captionGrowth
         )
         let gain = 1.0 / min(1.0, max(0.22, 1.0 - alpha))

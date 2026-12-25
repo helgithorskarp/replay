@@ -1295,6 +1295,9 @@ private struct PostPage: View {
     @State private var heartBurstID = 0
     @State private var heartBurstVisible = false
     @State private var clipTaps = 0
+    /// The caption grows upwards with the reader's text size, and the hint
+    /// about sound stays clear of it.
+    @ScaledMetric(relativeTo: .body) private var captionHeight: CGFloat = 74
 
     /// The clip this page is PLAYING — never merely a clip the page shows.
     ///
@@ -1357,7 +1360,8 @@ private struct PostPage: View {
                 clipID: isActive ? visibleVideoAssetID : nil,
                 hasSound: model.playback.clipHasSound,
                 isHeard: model.playback.isClipHeard,
-                taps: clipTaps
+                taps: clipTaps,
+                hintInset: ReplayStyle.captionFloor + captionHeight + 56
             )
             .clearsForLooking()
 
