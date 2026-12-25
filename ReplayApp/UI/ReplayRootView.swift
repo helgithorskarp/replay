@@ -19,7 +19,11 @@ struct ReplayRootView: View {
                 // Below and not over: the wait screen draws to its edges.
                 VStack(spacing: 0) {
                     IndexingView()
-                    StorageNotice().padding(.horizontal, ReplayStyle.margin)
+                    StorageNotice()
+                        .padding(.horizontal, ReplayStyle.margin)
+                        // This screen does not scroll, and at the largest
+                        // sizes the notice alone would fill a small one.
+                        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
                 }
                 .background(.black)
                 .transition(.asymmetric(insertion: .identity, removal: .opacity))
