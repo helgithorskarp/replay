@@ -4,51 +4,34 @@ import ReplayCore
 import SwiftUI
 
 extension PostLayout {
-    /// `PostLayout` itself lives in ReplayCore so that the ranker, which
-    /// spreads shapes across an occasion's tellings, and the feed, which draws
-    /// them, cannot disagree about what a shape is.
+    /// `PostLayout` lives in ReplayCore, so the ranker, which spreads shapes across an
+    /// occasion's tellings, and the feed, which draws them, agree on what a shape is.
     ///
-    /// Every page shape goes through the same horizontal paging `ScrollView` a
-    /// carousel uses, with one to six frames on a page instead of always one.
-    /// Reusing that container is deliberate: the vertical feed is a UIKit
-    /// paging scroll view and its pan arbitration must not meet a second
-    /// gesture recogniser (PITFALLS #20), so no layout here may introduce one.
+    /// Every page shape uses the same horizontal paging `ScrollView` as a carousel,
+    /// with one to six frames on a page. The vertical feed is a UIKit paging scroll
+    /// view and its pan arbitration must not meet a second gesture recogniser, so no
+    /// layout here may add one.
     ///
-    /// The shape the ranker CHOSE for this post, not one the view re-derives.
-    /// Generation spreads shapes across an occasion's tellings and the ranker
-    /// may re-shape a winner whose occasion has already worn its natural look;
-    /// re-deriving here would throw both away and draw everything natural
-    /// again. `drawnLayout` falls back to the natural shape on its own when a
-    /// post can no longer wear what was asked for.
+    /// The shape is the one the ranker chose for this post, not one derived here.
+    /// `drawnLayout` falls back to the natural shape when a post can no longer wear it.
     static func of(_ post: PostSpec) -> PostLayout {
         post.drawnLayout
     }
 
-    /// Pages this post will occupy, for the segment bar.
-    ///
-    /// The page plan is per PAGE, not per post: a run of portrait stills
-    /// becomes one tiled page, a run of landscape stills one stacked page, a
-    /// clip keeps its own. So the count cannot be derived from the post's
-    /// shape alone any more — it needs the frames' own dimensions, which the
-    /// asset store holds.
+    /// Pages this post will occupy, for the segment bar. The plan is per page, so the
+    /// count needs the frames' dimensions, which the asset store holds.
     @MainActor
     static func pageCount(_ post: PostSpec, model: AppModel) -> Int {
         pages(post, model: model).count
     }
 
-    /// The pages the reader swipes, in the shapes the packer chose.
-    /// `PagePacker` is pure and lives in ReplayCore beside `PostLayout`, so
-    /// the phone, the diagnostics dump and the off-device renderer cannot
-    /// disagree about what a page is.
+    /// The pages the reader swipes, in the shapes the packer chose. `PagePacker` is
+    /// pure and lives in ReplayCore, so the phone and the off-device renderer agree
+    /// on what a page is.
     ///
-    /// Main-actor because the asset store is: the packer itself is pure and
-    /// isolation-free, and takes the store as a closure precisely so it stays
-    /// that way.
-    /// Moment keys come from the same builder the dump and the renderer use,
-    /// so a page that holds one afternoon on the phone holds the same afternoon
-    /// in the sheets, and the TEMPLATE each page wears comes from a ledger that
-    /// crosses posts — which is why the model owns the plan and the view only
-    /// reads it.
+    /// Main-actor because the asset store is; the packer takes it as a closure. The
+    /// template each page wears comes from a ledger that crosses posts, so the model
+    /// owns the plan and the view only reads it.
     @MainActor
     static func pages(_ post: PostSpec, model: AppModel) -> [PlannedPage] {
         model.plannedPages(for: post)
@@ -68,18 +51,12 @@ struct PostTemplate: View {
     // wrong resting position). Asset ids are unique across posts.
     @State private var scrolledAssetID: String?
 
-    /// The pages the reader swipes. `selectedIndex` indexes THIS, not the raw
-    /// frame list: a tiled page's four photographs are one page, and the
-    /// segment bar and the media prefetcher both have to agree about that.
-    /// Each page keeps the id of its first frame so the scroll-position
-    /// binding stays a `String?` and the comment above about per-post identity
-    /// still holds.
+    /// The pages the reader swipes. `selectedIndex` indexes this, not the frame list,
+    /// and the segment bar and prefetcher must agree. Each page keeps the id of its
+    /// first frame, so the scroll position stays a `String?` keyed by asset.
     ///
-    /// `firstFrameIndex` is the packer's RUNNING TOTAL, never
-    /// `pageIndex * framesPerPage`. That arithmetic was wrong before this
-    /// change too — `PostLayout.pages` balances page sizes, so a six-frame
-    /// mosaic is two pages of three and page 1 begins at frame 3 while the
-    /// old formula told the prefetcher 4.
+    /// `firstFrameIndex` is the packer's running total, never
+    /// `pageIndex * framesPerPage`: page sizes are balanced and not all equal.
     private var pages: [PostFramePage] {
         PostLayout.pages(post, model: model).compactMap { page in
             guard let first = page.assetIDs.first else { return nil }
@@ -98,14 +75,9 @@ struct PostTemplate: View {
 
     private var visibleAssetIDs: [String] { pages.flatMap(\.assetIDs) }
 
-    /// THE CLIPS THIS POST DRAWS AS FROZEN POSTERS: every video the drawn page
-    /// plan put in a cell of a multi-cell page.
-    ///
-    /// Promotion is page-blind by construction — the feed reads the post's
-    /// FRAME order and tells `PlaybackController` which clip is current — and
-    /// that was safe for exactly as long as a clip could only ever wear a page
-    /// of its own. This view is the only thing that knows which cell a frame
-    /// landed in, so it is the thing that has to say so.
+    /// The videos this post draws as frozen posters: those the page plan put in a cell
+    /// of a multi-cell page. Playback works from the post's frame order, and only this
+    /// view knows which cell a frame landed in.
     private var posterOnlyVideoIDs: Set<String> {
         var out: Set<String> = []
         for page in pages where !page.playsFullPage {
@@ -117,9 +89,8 @@ struct PostTemplate: View {
         return out
     }
 
-    /// Declared independently of `isActive` and before anything this view can
-    /// trigger: the feed promotes a post's OPENING clip when the post becomes
-    /// visible, which can happen before this view has drawn a single page.
+    /// Declared independently of `isActive`: the feed promotes a post's opening clip
+    /// when the post becomes visible, possibly before this view has drawn a page.
     private func publishPosterOnlyVideos() {
         model.playback.setPosterOnlyVideos(posterOnlyVideoIDs, forPost: post.id)
     }
@@ -129,15 +100,12 @@ struct PostTemplate: View {
             Color.black
 
             if pages.count > 1 {
-                // A lazy paging ScrollView, matching the vertical feed. The
-                // former `TabView(.page)` builds and retains every page of a
-                // 9-14 image story at once, which is what made long carousels
-                // stutter and flash on the first swipes.
-                // Pages are sized from measured geometry, NOT
-                // `containerRelativeFrame`: inside the feed's UIKit cell a
-                // hosting configuration is the nearest "container" and it
-                // reports a fraction of the screen, which shrank every page
-                // and left the carousel resting between frames.
+                // A lazy paging ScrollView, matching the vertical feed.
+                // `TabView(.page)` builds and retains every page of a long story,
+                // which stutters and flashes on the first swipes.
+                // Pages are sized from measured geometry, not
+                // `containerRelativeFrame`: inside the feed's UIKit cell the nearest
+                // container reports a fraction of the screen.
                 GeometryReader { geometry in
                     ScrollView(.horizontal) {
                         LazyHStack(spacing: 0) {
@@ -171,12 +139,9 @@ struct PostTemplate: View {
                     guard scrolledAssetID != target else { return }
                     scrolledAssetID = target
                 }
-                // No gestures and no phase plumbing here: the vertical feed is
-                // a UIKit paging scroll view, so UIKit's own pan arbitration
-                // decides whether a drag belongs to this carousel or to the
-                // feed. A DragGesture (even simultaneous) must never be added —
-                // it poisons that arbitration after its first recognition
-                // (PITFALLS #20).
+                // No gestures here: UIKit's pan arbitration decides whether a drag
+                // belongs to this carousel or to the feed. Adding a DragGesture, even
+                // a simultaneous one, breaks it after its first recognition.
             } else if let page = pages.first {
                 PostPageContent(
                     page: page,
@@ -196,33 +161,22 @@ struct PostTemplate: View {
             model.recordCarouselPage(newValue, for: post.id)
             prepareVisibleMedia()
         }
-        // Keyed on the PAGES, not on the asset ids: a plan rebuild can hand the
+        // Keyed on the pages, not on the asset ids: a plan rebuild can hand the
         // same frames back in a different shape — the mid-pass feed packs
         // everything `full` until the frames are measured — and it is the shape
         // that decides which clips are posters.
         .onChange(of: pages) { oldPages, newPages in
             publishPosterOnlyVideos()
-            // AND A RE-PACK CAN CHANGE HOW MANY PAGES THERE ARE. Nothing
-            // noticed: `normalizeSelection` ran on appearance and on
-            // activation, and neither of those is a re-pack, so a post that
-            // went from six pages to three under a resting reader kept a
-            // selection indexing a page that no longer exists — which the
-            // segment bar and the prefetcher both read.
+            // A re-pack can change how many pages there are, and nothing else
+            // normalizes the selection then.
             guard oldPages.count != newPages.count else { return }
             normalizeSelection()
         }
         .onChange(of: visibleAssetIDs) { oldIDs, newIDs in
-            // A DIFFERENT SHAPE IS NOT A DIFFERENT POST, and this reset could
-            // not tell them apart. Any republish that re-packed the same
-            // photographs into different pages changed this flattened list and
-            // snapped the reader to page one — mid-story, mid-clip, while they
-            // were reading it. Only frames actually ARRIVING or LEAVING make
-            // the selection meaningless; a regrouping leaves it merely stale,
-            // which `normalizeSelection` handles without moving anyone.
-            //
-            // And never under a reader who is already somewhere: an active post
-            // past its first page is being read right now, and there is no
-            // republish worth interrupting that for.
+            // A regrouping of the same photographs must not send the reader back
+            // to page one; `normalizeSelection` handles a stale index. Reset
+            // only when frames arrive or leave, and never while the reader is
+            // past the first page of the active post.
             let framesChanged = Set(oldIDs) != Set(newIDs)
             guard framesChanged, !(isActive && selectedIndex > 0) else {
                 normalizeSelection()
@@ -288,47 +242,37 @@ struct PostFramePage: Identifiable, Hashable {
     /// Index of this page's first frame in the post, for the media prefetcher.
     /// A running total — pages are not all the same size.
     let firstFrameIndex: Int
-    /// Chosen by `PagePacker`, per page, from the frames' own dimensions.
+    /// Chosen by `PagePacker`, per page, from the frames' dimensions.
     let shape: PageShape
-    /// The template this page is drawn as, and the rectangles that follow from
-    /// it. `nil` for a solo page and for the rare page no template can hold —
-    /// both draw exactly as they did before.
+    /// The template this page is drawn as, and the rectangles that follow from it.
+    /// `nil` for a solo page and for a page no template can hold.
     let composition: PageComposition?
-    /// THE WINDOW A LONE CLIP IS DRAWN THROUGH, solved by `SoloClipPage` in
-    /// ReplayCore. `nil` on every photograph page and on any clip the roll's
-    /// own page is not worth cropping for — both draw exactly as they always
-    /// have. The clip still PLAYS: this moves and scales the picture, it does
-    /// not freeze it.
+    /// The window a lone clip is drawn through, solved by `SoloClipPage` in
+    /// ReplayCore. `nil` on photograph pages and on clips not worth cropping. The
+    /// clip still plays: the picture is moved and scaled, not frozen.
     let soloWindow: SoloClipWindow?
     /// The colour behind this page's photographs.
     let mount: PlateColor
     /// Read straight off `PlannedPage.playsFullPage` rather than re-derived, so
-    /// the branch that DRAWS a clip and the gate that lets one PLAY cannot
+    /// the branch that draws a clip and the gate that lets one play cannot
     /// disagree about which pages those are.
     let playsFullPage: Bool
 }
 
 /// Draws one page in the shape the packer chose for it.
 ///
-/// Every shape but `full` is a grid of cells with one aspect-fit photograph in
-/// each. Video is off inside a cell and has to be: `PlaybackController` keeps
-/// two `AVPlayer`s and plays one, so four playing cells is a different playback
-/// architecture. The play glyph on a cell is therefore not a legacy marker any
-/// more — since `pack.videoSharesBand` the packer puts wide clips in the rows
-/// of a band or a stack on purpose, and the glyph is how the reader tells a
-/// frozen clip from a photograph. What must never appear in a cell is a PLAYER,
-/// and `allowVideo: false` is only half of that: the other half is the gate in
-/// `PostTemplate`/`PlaybackController` that stops a cell-bound clip being
-/// promoted and played behind a poster it can never draw into.
+/// Every shape but `full` is a grid of cells with one aspect-fit photograph each.
+/// Video is off inside a cell: `PlaybackController` keeps two `AVPlayer`s and
+/// plays one. With `pack.videoSharesBand` the packer puts wide clips in bands and
+/// stacks, and the play glyph tells a frozen clip from a photograph. A cell must
+/// never hold a player: `allowVideo: false` is one half of that, the gate in
+/// `PostTemplate` and `PlaybackController` the other.
 private struct PostPageContent: View {
     @Environment(AppModel.self) private var model
     let page: PostFramePage
     let label: (Int) -> String?
 
-    /// The marker a cell wears when the frame in it MOVES. Shared by both
-    /// multi-cell branches: a templated page is as much a page of cells as a
-    /// tiled one, and a clip drawn silently as a still in either of them is a
-    /// clip the reader has no way to recognise.
+    /// The marker on a cell whose frame is a video, in both multi-cell branches.
     @ViewBuilder
     private func playBadge(forAssetID assetID: String) -> some View {
         if model.assetRecord(for: assetID)?.mediaType == .video {
@@ -342,19 +286,11 @@ private struct PostPageContent: View {
         }
     }
 
-    /// WHERE A LONE PHOTOGRAPH IS DRAWN AND HOW BIG — asked of
-    /// `PageShape.photoPlacements`, the same pure function every other page
-    /// asks, rather than computed here, because a second answer to "where does
-    /// this photograph go" is a second page.
-    ///
-    /// Both halves matter now. The OFFSET puts the photograph's block on the
-    /// STAGE's centre instead of the page's, which is ten points and the
-    /// caption's own weight. The SIZE is the page's full width at the frame's
-    /// own aspect — for a lone frame that is the aspect-fit this view already
-    /// drew, and for a stacked page it is not, which is why the size travels.
-    ///
-    /// Nothing for a clip drawn through `SoloClipPage`'s window, which carries
-    /// its own rectangle, and nothing for a frame the index cannot measure.
+    /// Where a lone photograph is drawn and how big, from
+    /// `PageShape.photoPlacements`, the same function every other page asks. The
+    /// offset centres the block on the stage rather than the page, and the size is
+    /// the page's full width at the frame's aspect. Nothing for a clip drawn through
+    /// a window or a frame the index cannot measure.
     private func soloPlacement(pageSize: CGSize) -> (CGSize, CGFloat)? {
         guard page.soloWindow == nil,
               let id = page.assetIDs.first,
@@ -403,26 +339,16 @@ private struct PostPageContent: View {
             }
         } else if let composition = page.composition,
                   composition.rects.count == page.assetIDs.count {
-            // THE TEMPLATE. The view does no geometry: `PageTemplateLibrary`
-            // solved these rectangles in the 440x956 reference page and
-            // reported them as fractions, and the same function answers for the
-            // phone, the diagnostics dump and the off-device renderer.
+            // `PageTemplateLibrary` solved these rectangles as fractions, for
+            // the phone and the off-device renderer alike.
             //
-            // AND THE FRACTIONS ARE THIS PAGE'S, not the reference page's. A
-            // slot is `rect * proxy.size` and the photograph in it is drawn at
-            // `slot / crop`, which is two divisions — one per axis — and is
-            // uniform only while the slot's own proportions are the ones the
-            // crop was solved for. Scaling a 440x956 page to 375x667 scales x
-            // and y by different factors, so every composed page on an SE was
-            // stretched 22% until `PageComposition.fitted(toPageAspect:frames:)`
-            // existed. `FeedPagePlanner` re-fits every composition to the page
-            // it will be drawn on, so the arithmetic below is uniform by
-            // construction; `PageTemplateTests.composedSlotsAreNeverStretched`
-            // holds it at three real phone aspects. What this view must keep
-            // doing is asking `AppModel` for the plan of THIS page — see
-            // `AppModel.devicePageAspect`.
+            // The fractions must be for this page's proportions, or the crop,
+            // drawn at `slot / crop` per axis, stretches. `FeedPagePlanner`
+            // re-fits each composition to the page it will be drawn on (see
+            // `AppModel.devicePageAspect`), and
+            // `PageTemplateTests.composedSlotsAreNeverStretched` holds it.
             //
-            // A slot is FILLED by its crop, never letterboxed.
+            // A slot is filled by its crop, never letterboxed.
             GeometryReader { proxy in
                 ZStack(alignment: .topLeading) {
                     ForEach(slots(composition)) { slot in
@@ -431,15 +357,9 @@ private struct PostPageContent: View {
                                 width: slot.rect.width * proxy.size.width,
                                 height: slot.rect.height * proxy.size.height
                             )
-                            // THE CORNERS ARE SOLVED IN CORE, never here. The
-                            // radii arrive as fractions of the page's WIDTH and
-                            // the only arithmetic this view does is the one
-                            // multiplication below, so the phone and the
-                            // off-device renderer round the same corners by the
-                            // same amount. A corner that sits in the page's own
-                            // corner comes back as zero — a radius on a
-                            // bleeding edge cuts a notch out of the page and
-                            // shows the plate through it.
+                            // Radii come from ReplayCore as fractions of the page's
+                            // width. A corner that sits in the page's own corner is
+                            // zero, or it would cut a notch into a bleeding edge.
                             .clipShape(
                                 UnevenRoundedRectangle(
                                     topLeadingRadius: slot.corners.topLeading
@@ -453,9 +373,7 @@ private struct PostPageContent: View {
                                     style: .continuous
                                 )
                             )
-                            // Layout-neutral, and empty for a photograph: a
-                            // page with no clip on it draws exactly the pixels
-                            // it drew before.
+                            // Empty for a photograph, and takes no layout space.
                             .overlay(alignment: .bottomLeading) {
                                 playBadge(forAssetID: slot.assetID)
                             }
@@ -474,15 +392,10 @@ private struct PostPageContent: View {
                 .clipped()
             }
         } else {
-            // Rows of cells, top down, gutters of two points. A row never ends
-            // in half a screen of black -- that reads as a bug, not a layout --
-            // so `tiles`' lone trailing cell spans its row, which is what
-            // `PageShape.cells` already says.
-            //
-            // THE PAGE MEASURES ITSELF, because where a photograph sits inside
-            // its cell is a question about points and not about fractions:
-            // whether a frame is width- or height-limited depends on the cell's
-            // real size, and the two-point gutters do not scale with it.
+            // Rows of cells, top down, with two-point gutters. A lone trailing cell
+            // spans its row (`PageShape.cells`), so no row ends half empty.
+            // The page measures itself because whether a frame is width- or
+            // height-limited depends on the cell's size in points.
             GeometryReader { proxy in
                 let rows = cellRows(pageSize: proxy.size)
                 VStack(spacing: CGFloat(PageShape.cellGutter)) {
@@ -515,7 +428,7 @@ private struct PostPageContent: View {
         let assetID: String
         let rect: NormalizedRect
         let crop: NormalizedRect
-        /// Radii as fractions of the PAGE's width, solved in `ReplayCore`.
+        /// Radii as fractions of the page's width, solved in `ReplayCore`.
         let corners: SlotCorners
         var id: String { assetID }
     }
@@ -538,10 +451,9 @@ private struct PostPageContent: View {
     /// another frame's state.
     private struct PageCellSlot: Identifiable {
         let assetID: String
-        /// The size the photograph is DRAWN at: the page's full width at its
-        /// own aspect on a standard page, the cell's aspect-fit on a collage.
-        /// `nil` for a page whose frames the index cannot measure, which keeps
-        /// exactly the geometry it had.
+        /// The size the photograph is drawn at: the page's full width at its own
+        /// aspect on a standard page, the cell's aspect-fit on a collage. `nil` when
+        /// the index cannot measure the page's frames.
         let photoSize: CGSize?
         let photoOffsetY: CGFloat
         var id: String { assetID }
@@ -564,10 +476,8 @@ private struct PostPageContent: View {
                 isVideo: record.mediaType == .video
             )
         }
-        // A page whose frames cannot all be measured keeps exactly the geometry
-        // it had. The packer never tiles an unmeasurable frame, so this is a
-        // legacy page off a persisted feed, and moving it is not this change's
-        // business.
+        // A page whose frames cannot all be measured gets no placements. The packer
+        // never tiles an unmeasurable frame, so this is a persisted legacy page.
         let measured = frames.compactMap { $0 }
         let placements = measured.count == frames.count
             ? page.shape.photoPlacements(
@@ -610,15 +520,11 @@ private struct StoryFrame: View {
     let allowVideo: Bool
     /// See `PostFramePage.soloWindow`. Only ever set on a full page.
     var soloWindow: SoloClipWindow?
-    /// THE SIZE THE PHOTOGRAPH IS DRAWN AT, from `PageShape.photoPlacements`.
-    /// `nil` aspect-fits it inside the cell, which is what every page did
-    /// before the standard took the page's whole width: fitting a frame into
-    /// an equal share of the page's height shrank a 4:3 photograph off both
-    /// edges and left mount down each side of it.
+    /// The size the photograph is drawn at, from `PageShape.photoPlacements`.
+    /// `nil` aspect-fits it inside the cell.
     var photoSize: CGSize?
-    /// How far the PHOTOGRAPH moves inside this cell — never the cell.
-    /// It is what centres a block on the STAGE rather than on the page, and
-    /// what makes two neighbouring rows' pictures sit shoulder to shoulder.
+    /// How far the photograph moves inside this cell, never the cell. It centres a
+    /// block on the stage and keeps neighbouring rows' pictures together.
     var photoOffsetY: CGFloat = 0
 
     var body: some View {
@@ -671,10 +577,9 @@ private struct FeedMedia: View {
                     // Clear until the clip has a player and a frame to show,
                     // then it dissolves in over its own poster.
                     //
-                    // THE PLAYER IS DRAWN THROUGH THE SAME WINDOW AS THE
-                    // POSTER, by the same arithmetic, and that is not a detail:
-                    // if the two disagreed by a point the picture would jump
-                    // the moment the clip started.
+                    // The player is drawn through the same window as the poster, by
+                    // the same arithmetic, or the picture would jump when the clip
+                    // starts.
                     let box = videoBox(in: proxy.size)
                     FeedClipView(
                         assetID: assetID, playback: model.playback,
@@ -690,15 +595,9 @@ private struct FeedMedia: View {
         }
     }
 
-    /// The box the moving picture is drawn in: the window's own rectangle
-    /// where there is one, the placement's box where there is one, and the
-    /// whole page otherwise.
-    ///
-    /// IT HAS TO BE THE POSTER'S BOX, to the point. The poster moved to the
-    /// stage's centre and the player layer did not, so a clip would jump ten
-    /// points the instant it started playing — the exact defect the comment
-    /// beside the player warns about, arriving through the one path that had
-    /// no box to hand.
+    /// The box the moving picture is drawn in: the window's rectangle, else the
+    /// placement's box, else the whole page. It must be the poster's box to the
+    /// point, or the clip jumps as it starts.
     private func videoBox(in size: CGSize) -> CGRect {
         if let rect = soloWindow?.rect {
             return CGRect(
@@ -720,9 +619,8 @@ private struct FeedMedia: View {
 // must draw video through the exact same layer as the feed itself.
 struct AspectFitVideoView: UIViewRepresentable {
     let player: AVPlayer
-    /// THE WINDOW OF ITSELF THE CLIP IS DRAWN THROUGH, normalised, origin
-    /// top-left — the same rectangle `AssetImageView` draws its poster through,
-    /// and `nil` is the aspect-fit layer every page took before `SoloClipPage`.
+    /// The part of itself the clip is drawn through, normalised, origin top-left:
+    /// the same rectangle as the poster's. `nil` aspect-fits.
     var window: NormalizedRect?
 
     func makeUIView(context: Context) -> PlayerLayerView {
@@ -753,28 +651,13 @@ private struct FeedClipView: UIViewRepresentable {
     }
 }
 
-/// THE CLIP'S LAYER IS A SUBLAYER, NEVER THIS VIEW'S OWN, AND THAT IS THE
-/// WHOLE DESIGN — see `ClipWindowLayoutTests`.
+/// The clip's layer is a sublayer, never this view's backing layer; see
+/// `ClipWindowLayoutTests`. A windowed layer is larger than the view, and writing
+/// that frame to the backing layer would resize the view inside its own layout
+/// pass, which schedules another pass on the bigger bounds without end.
 ///
-/// This class used to return `AVPlayerLayer` from `layerClass`, which made the
-/// player layer the view's BACKING layer: `playerLayer.frame = x` and
-/// `self.frame = x` were the same statement written two ways. `sourceWindow`
-/// then asked `layoutSubviews` to lay the picture out at `bounds / window` —
-/// wider than the bounds it had just read — and writing that rectangle resized
-/// the view from inside its own layout pass. `CALayer` marks a layer as needing
-/// layout whenever its bounds SIZE changes, so the pass ran again on the bigger
-/// bounds and multiplied it by `1 / window.width` again: a geometric series
-/// with ratio 2.37 for a 16:9 clip in the roll's 3:4 page, and no fixed point
-/// to settle on. The main thread never left the layout pass. On 0815 that was
-/// the owner's first post — music still playing, last frame still on screen,
-/// not one touch delivered.
-///
-/// A sublayer's geometry is not this view's geometry, so a layout pass now
-/// READS `bounds` and WRITES something that is not `bounds`. `layoutSubviews`
-/// is a pure function of `(bounds, sourceWindow)` and idempotent by
-/// construction; there is no state it can dirty and nothing for it to feed
-/// back into. The oversize is masked by `clipsToBounds`, in UIKit, exactly as
-/// before.
+/// As a sublayer, `layoutSubviews` only reads `bounds`, is idempotent, and
+/// `clipsToBounds` masks the overflow.
 final class PlayerLayerView: UIView, ClipScreen {
     var clipID: String?
     private let playerLayer = AVPlayerLayer()
@@ -790,12 +673,9 @@ final class PlayerLayerView: UIView, ClipScreen {
         }
     }
 
-    /// THE CLIP DISSOLVES FROM ITS POSTER WHEN THERE IS A FRAME TO SHOW, not
-    /// when a view appears: until then this layer is a hole over the
-    /// photograph, and fading in a hole ends in a pop.
-    ///
-    /// Opacity only, on the sublayer. It never touches geometry, so it cannot
-    /// ask for a layout pass (`ClipWindowLayoutTests`).
+    /// The clip dissolves in from its poster only when there is a frame to show;
+    /// until then the layer is transparent over the photograph. Opacity only, on the
+    /// sublayer, so it cannot ask for a layout pass.
     private(set) var isRevealed = false
 
     private func conceal() {
@@ -824,12 +704,9 @@ final class PlayerLayerView: UIView, ClipScreen {
 
     /// The source window the clip is drawn through, or `nil` for aspect-fit.
     ///
-    /// THE LAYER IS BIGGER THAN THE VIEW AND SLID, which is exactly what
-    /// `AssetImageView` does with the poster: the whole clip is laid out at the
-    /// size that makes `window` fill this view, and the view clips the rest.
-    /// Doing it as a layout rather than as `videoGravity` is the point — a
-    /// gravity can only ever centre, and a window that has slid onto somebody's
-    /// face is not centred.
+    /// The layer is bigger than the view and slid, as `AssetImageView` does
+    /// with the poster: the whole clip is laid out so that `window` fills the
+    /// view. This is done in layout because `videoGravity` can only centre.
     var sourceWindow: NormalizedRect? {
         didSet {
             guard sourceWindow != oldValue else { return }
@@ -856,27 +733,25 @@ final class PlayerLayerView: UIView, ClipScreen {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        // A LAYER WITH NO VIEW BEHIND IT ANIMATES ITS OWN GEOMETRY BY DEFAULT.
-        // Placing the clip is a layout, not a motion: without this every page
-        // turn would slide the picture into position over a quarter-second.
+        // A layer with no view behind it animates its geometry by default, and
+        // placing the clip must not animate.
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
 
         guard let window = sourceWindow,
               window.width > 1e-6, window.height > 1e-6 else {
-            // Set on BOTH branches, never only on the windowed one: this view
-            // is recycled by SwiftUI, and a gravity left behind by the last
-            // clip would crop the next one that wants none.
+            // Set on both branches: SwiftUI recycles this view, and a gravity
+            // left by the last clip would crop the next.
             playerLayer.videoGravity = .resizeAspect
             playerLayer.frame = CGRect(origin: .zero, size: bounds.size)
             return
         }
         let width = bounds.width / window.width
         let height = bounds.height / window.height
-        // `resizeAspectFill` on a box of the CLIP'S OWN proportions is the
-        // whole clip drawn at that size — no crop of its own, no distortion —
-        // and the offset is the window's corner landing on the view's.
+        // `resizeAspectFill` on a box of the clip's own proportions draws the
+        // whole clip undistorted, offset so the window's corner meets the
+        // view's.
         playerLayer.videoGravity = .resizeAspectFill
         playerLayer.frame = CGRect(
             x: -window.x * width, y: -window.y * height,
@@ -884,13 +759,11 @@ final class PlayerLayerView: UIView, ClipScreen {
         )
     }
 
-    /// Where the picture actually landed. The invariant this class exists to
-    /// keep is that laying out never moves the VIEW, so the tests have to be
-    /// able to read the thing that did move.
+    /// Where the picture landed, for tests: layout must move this and never the
+    /// view.
     var clipLayerFrameForTesting: CGRect { playerLayer.frame }
 
-    /// Proof, readable at runtime, that the frame written above cannot be this
-    /// view's own — the exact identity whose failure froze the phone.
+    /// For tests: the layer whose frame layout writes is not the view's own.
     var clipLayerIsNotTheBackingLayerForTesting: Bool { playerLayer !== layer }
 
     @available(*, unavailable)
@@ -903,41 +776,26 @@ private struct AssetImageView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.displayScale) private var displayScale
     let assetID: String
-    /// See `StoryFrame.photoSize`: the size `PageShape.photoPlacements` says
-    /// this photograph is drawn at, which the view multiplies by nothing and
-    /// derives nothing from. `nil` aspect-fits it inside the cell.
+    /// The size `PageShape.photoPlacements` says this photograph is drawn at. `nil`
+    /// aspect-fits it inside the cell.
     var photoSize: CGSize?
     /// Applied to the photograph only, never to the cell.
     var photoOffsetY: CGFloat = 0
-    /// THE WINDOW OF ITSELF THIS PHOTOGRAPH IS DRAWN THROUGH, normalised,
-    /// origin top-left. `nil` is the aspect-fit path every page took before the
-    /// template library, and it is still what a solo page and an uncomposable
-    /// page take.
-    ///
-    /// The hints behind this rect have been computed and persisted for every
-    /// asset since long before today and had never once been drawn: every
-    /// display path was `.scaledToFit`.
+    /// The part of itself this photograph is drawn through, normalised, origin
+    /// top-left. `nil` aspect-fits, as on a solo page or a page no template holds.
     var crop: NormalizedRect?
-    /// THE LONE CLIP'S WINDOW. When it is set the picture is drawn through
-    /// `soloWindow.crop` inside `soloWindow.rect` instead of aspect-fitting it
-    /// across the whole page. `nil` everywhere else, which is every photograph.
+    /// A lone clip's window: the picture is drawn through `soloWindow.crop` inside
+    /// `soloWindow.rect`. `nil` everywhere else.
     var soloWindow: SoloClipWindow?
     @State private var image: UIImage?
     @State private var loadedAssetID: String?
     @State private var requestToken: UUID?
     @State private var generation = UUID()
     @State private var isUnavailable = false
-    /// WHETHER THESE PIXELS ARE THE FRAME THAT WAS ASKED FOR.
-    ///
-    /// When the requested asset's bytes cannot be produced, the adapter walks
-    /// Core's dedupe siblings and delivers one of THOSE — a different
-    /// photograph of the same moment, at a different framing. Every solved
-    /// geometry on this view was solved against the frame that was asked for:
-    /// `crop` is a window onto a subject in that photograph and `soloWindow` is
-    /// the rectangle its clip is laid out in. Applied to a substitute they cut
-    /// a hole in the wrong place — the reader sees a stranger's elbow filling
-    /// the page, or a stand-in stretched into a window shaped for something
-    /// else. A substitute is drawn safe-fit and whole.
+    /// Whether the pixels delivered are a sibling's. When the requested asset cannot
+    /// be produced, the adapter delivers a duplicate of the same moment, framed
+    /// differently. `crop` and `soloWindow` were solved for the requested frame, so
+    /// a substitute is drawn whole, aspect-fit.
     @State private var drawsSubstituteFrame = false
 
     /// The window this view may draw through: none at all when the pixels came
@@ -958,11 +816,8 @@ private struct AssetImageView: View {
                 // recycled view arrives still holding them.
                 if let image, loadedAssetID == assetID {
                     if let soloWindow = solvedSoloWindow {
-                        // The same arithmetic as the crop branch below, in a
-                        // box that is a fraction of the page rather than the
-                        // whole of it — and the identical rectangle the
-                        // player layer is laid out in, so the poster and the
-                        // clip land on the same pixels.
+                        // The same arithmetic as the crop branch below, in the window's
+                        // rectangle, so the poster lands on the same pixels as the player.
                         let box = CGSize(
                             width: soloWindow.rect.width * proxy.size.width,
                             height: soloWindow.rect.height * proxy.size.height
@@ -984,10 +839,7 @@ private struct AssetImageView: View {
                                 alignment: .topLeading
                             )
                             .clipped()
-                            // THIS ZSTACK CENTRES, so the offset is measured
-                            // from the page's middle and not from its corner —
-                            // which for a centred window is zero, and stays
-                            // right if `SoloClipPage` ever stops centring one.
+                            // The ZStack centres, so the offset is from the page's middle.
                             .offset(
                                 x: (soloWindow.rect.x + soloWindow.rect.width / 2
                                     - 0.5) * proxy.size.width,
@@ -996,11 +848,8 @@ private struct AssetImageView: View {
                             )
                             .accessibilityHidden(true)
                     } else if let crop = solvedCrop {
-                        // The whole photograph, drawn at the size that makes
-                        // `crop` exactly fill this slot, then clipped to it. The
-                        // arithmetic is the definition of the crop and nothing
-                        // more: the drawn box is `slot / crop`, and it is slid
-                        // so the window's own corner lands on the slot's.
+                        // The box drawn is `slot / crop`, slid so the window's corner lands
+                        // on the slot's.
                         let drawn = CGSize(
                             width: proxy.size.width / max(1e-6, crop.width),
                             height: proxy.size.height / max(1e-6, crop.height)
@@ -1020,16 +869,9 @@ private struct AssetImageView: View {
                             .clipped()
                             .accessibilityHidden(true)
                     } else {
-                        // THE SIZE COMES FROM THE PLACEMENT, and the view does
-                        // no geometry: `photoSize` is what
-                        // `PageShape.photoPlacements` said, and a photograph
-                        // aspect-fitted into a box of its own proportions
-                        // fills it exactly. Without it this branch fitted into
-                        // the CELL, which on a stacked page is an equal share
-                        // of the page's height — so a 4:3 frame came out
-                        // narrower than the page with plate down both sides,
-                        // which is the dead side-space the standard exists to
-                        // have none of.
+                        // The size comes from the placement. Fitting into the cell instead
+                        // would leave mount down both sides of a photograph on a stacked
+                        // page.
                         Image(uiImage: image)
                             .resizable()
                             .scaledToFit()
@@ -1037,14 +879,8 @@ private struct AssetImageView: View {
                                 width: photoSize?.width ?? proxy.size.width,
                                 height: photoSize?.height ?? proxy.size.height
                             )
-                            // The photograph, and nothing else, moves. Same
-                            // pixels, same scale — only the point on the page
-                            // it is centred on changes, so a block sits on the
-                            // stage's centre and two neighbouring rows'
-                            // pictures sit shoulder to shoulder. `.offset` is a
-                            // draw-time transform: it does not touch the
-                            // layout, so `proxy.size` and the PhotoKit request
-                            // are exactly what they were.
+                            // Only the photograph moves. `.offset` is a draw-time transform,
+                            // so layout and the PhotoKit request are unchanged.
                             .offset(y: photoOffsetY)
                             .accessibilityHidden(true)
                     }
@@ -1071,21 +907,10 @@ private struct AssetImageView: View {
             .onChange(of: proxy.size) { _, newSize in request(size: newSize) }
             .onChange(of: assetID) { _, _ in request(size: proxy.size) }
             .onDisappear {
-                // THE PIXELS STAY. Dropping them here is what made every
-                // return to a page a spinner: a carousel page swiped past and
-                // swiped back to threw away a fully loaded photograph and
-                // re-earned it from PhotoKit, degraded frame first. The
-                // in-flight REQUEST is still cancelled — a page nobody is
-                // looking at has no claim on the queue — and the generation is
-                // still rolled so a callback already on its way cannot land
-                // against a view that has moved on.
-                //
-                // Nothing here leaks: this state dies with the SwiftUI tree,
-                // and the pager destroys that tree on cell reuse
-                // (`PagerPageCell.prepareForReuse`), so what is held is what is
-                // alive. Everything past the live cells is bounded by
-                // `DisplayImageCache`, which has a cost limit and answers to
-                // memory warnings.
+                // Keep the pixels, so that swiping back to a page shows no spinner.
+                // The request is cancelled and the generation rolled so a late callback
+                // cannot land. The state dies with the SwiftUI tree on cell reuse, and
+                // `DisplayImageCache` bounds everything beyond the live cells.
                 model.photoLibrary.cancelImageRequest(requestToken)
                 requestToken = nil
                 generation = UUID()
@@ -1096,9 +921,8 @@ private struct AssetImageView: View {
     private func request(size: CGSize) {
         guard size.width > 1, size.height > 1 else { return }
         model.photoLibrary.cancelImageRequest(requestToken)
-        // Keep showing the current pixels while a same-asset re-request (size
-        // change, queue republish) is in flight; clearing them here produced a
-        // visible spinner flash every time the page was rebuilt.
+        // Keep the current pixels while the same asset is requested again,
+        // so that rebuilding a page shows no spinner.
         if loadedAssetID != assetID {
             image = nil
             drawsSubstituteFrame = false
@@ -1106,10 +930,9 @@ private struct AssetImageView: View {
         isUnavailable = false
         let requestGeneration = UUID()
         generation = requestGeneration
-        // The pixels are asked for at the size the photograph is DRAWN, which is
-        // larger than its slot when it is cropped or reaches past its cell. It
-        // is the same arithmetic as `PlannedPage.drawnSizes`, so a photograph
-        // fetched ahead of the reader is the one this finds.
+        // Pixels are requested at the size the photograph is drawn, which is
+        // larger than its slot when cropped. Same arithmetic as
+        // `PlannedPage.drawnSizes`, so a prefetched photograph is found.
         let slot = soloWindow.map {
             CGSize(width: size.width * $0.rect.width, height: size.height * $0.rect.height)
         } ?? photoSize ?? size
@@ -1133,10 +956,8 @@ private struct AssetImageView: View {
             else { return }
             image = delivery.image
             loadedAssetID = assetID
-            // See `drawsSubstituteFrame`. The old guard checked only that the
-            // delivery answered THIS view's request — which a sibling fallback
-            // does, by design — so a stand-in frame was drawn through geometry
-            // solved for the frame it stood in for.
+            // A sibling fallback answers this request too, so record it: see
+            // `drawsSubstituteFrame`.
             drawsSubstituteFrame = delivery.usedSiblingFallback
                 || delivery.deliveredAssetID != assetID
             if !delivery.isDegraded { model.photographWasDrawn(assetID) }
