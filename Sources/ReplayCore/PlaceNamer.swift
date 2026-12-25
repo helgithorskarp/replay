@@ -1,0 +1,389 @@
+import Foundation
+
+/// WHERE A POST SAYS IT WAS.
+///
+/// One question, `name(for:)`, answered from a post's frames and nothing
+/// else about the post. It is asked when a post is made and asked again by
+/// every pass that changes which frames the post holds, because a name is a
+/// claim about those frames: a post that was cut in two used to keep the
+/// other half's stadium, and a post that grew kept no place at all.
+///
+/// What it may say, in order:
+///
+///   * **a named ground**, when most of the post stood on it and something
+///     besides the distance says so (`isWitnessed`);
+///   * **the town**, when at least half of the whole post was in it, it beat
+///     every other town in the post, and it is not home;
+///   * **nothing**, and the caption is then the date. A wrong place is worse
+///     than none.
+///
+/// Built once per run over the whole roll, because three of its answers are
+/// about the roll: where home is, which coordinates are only labels, and which
+/// town the neighbouring days were in. Deterministic and offline, so the Mac
+/// harness and the phone give one answer.
+public final class PlaceNamer: @unchecked Sendable {
+    public struct Name: Equatable, Sendable {
+        public var venue: String?
+        public var town: String?
+
+        public init(venue: String? = nil, town: String? = nil) {
+            self.venue = venue
+            self.town = town
+        }
+    }
+
+    private struct Fix {
+        var assetID: String
+        var coordinate: Coordinate
+    }
+
+    /// One frame on one ground.
+    private struct Standing {
+        var frame: AssetRecord
+        var venue: PlaceNameResolver.Venue
+    }
+
+    private struct SpotOnADay: Hashable {
+        var coordinate: Coordinate
+        var day: Int
+    }
+
+    private let resolver: PlaceNameResolver
+    private let signals: [String: VisionSignals]
+    private let placeIdentity: PlaceIdentity
+    private let pinnedNames: Set<String>
+    private let deviceTimeZone: TimeZone
+    private let fixesOfDay: [Int: [Fix]]
+    /// Coordinates this roll holds, to the last digit, on two or more days.
+    /// No receiver gives one answer twice: these are photographs somebody (or
+    /// some app) filed under a city, and they stand on the city's one point,
+    /// which may well be a square or an aquarium.
+    private let filedCoordinates: Set<Coordinate>
+
+    private let lock = NSLock()
+    private var townOfSpot: [Coordinate: PlaceNameResolver.TownAnswer] = [:]
+    private var venuesOfSpot: [Coordinate: [PlaceNameResolver.Venue]] = [:]
+    private var settledTowns: [SpotOnADay: String?] = [:]
+
+    /// `assets` is the whole eligible roll, never one post's frames.
+    /// `pinnedNames` are the owner's own words for places; a re-ask leaves
+    /// them alone.
+    public init(
+        resolver: PlaceNameResolver,
+        assets: [AssetRecord],
+        signals: [String: VisionSignals],
+        placeIdentity: PlaceIdentity,
+        pinnedNames: Set<String> = [],
+        deviceTimeZone: TimeZone
+    ) {
+        self.resolver = resolver
+        self.signals = signals
+        self.placeIdentity = placeIdentity
+        self.pinnedNames = pinnedNames
+        self.deviceTimeZone = deviceTimeZone
+        var fixesOfDay: [Int: [Fix]] = [:]
+        var firstDay: [Coordinate: Int] = [:]
+        var filed: Set<Coordinate> = []
+        for asset in assets {
+            guard let coordinate = Self.position(of: asset),
+                  let day = PlaceIdentity.localDayIndex(
+                      for: asset, deviceTimeZone: deviceTimeZone
+                  )
+            else { continue }
+            fixesOfDay[day, default: []].append(
+                Fix(assetID: asset.stableID, coordinate: coordinate)
+            )
+            if let first = firstDay[coordinate] {
+                if first != day { filed.insert(coordinate) }
+            } else {
+                firstDay[coordinate] = day
+            }
+        }
+        self.fixesOfDay = fixesOfDay
+        filedCoordinates = filed
+    }
+
+    // MARK: - The question
+
+    public func name(for members: [AssetRecord]) -> Name {
+        let located = members.filter { Self.position(of: $0) != nil }
+        guard !located.isEmpty else { return Name() }
+        return Name(
+            venue: venue(of: members, located: located),
+            town: town(of: members, located: located)
+        )
+    }
+
+    /// The same question, for a post whose frames have just changed.
+    ///
+    /// The owner's pin and a sign read off the pixels outrank a gazetteer, and
+    /// neither is this type's to re-derive: the caller settles those first.
+    func rename(_ inputs: inout CaptionInputs, for members: [AssetRecord]) {
+        guard !RuleSwitches.isDisabled("caption.placeFollowsTheCut") else {
+            return
+        }
+        let answer = name(for: members)
+        inputs.venueName = answer.venue
+        if inputs.placeWasRead { return }
+        if let present = inputs.placeName, pinnedNames.contains(present) { return }
+        inputs.placeName = answer.town
+    }
+
+    // MARK: - The ground
+
+    /// Most of the frames that know where they were stood on it, and at least
+    /// half of the whole post did.
+    ///
+    /// Grounds you spend a day inside are asked first, and each frame stands on
+    /// the nearest one: the museum inside a theme park does not split the
+    /// park's vote. Landmarks crowd together, a column in a square in front of
+    /// a gallery, so every one in reach is a candidate and the witness picks.
+    private func venue(
+        of members: [AssetRecord], located: [AssetRecord]
+    ) -> String? {
+        for isGround in [true, false] {
+            var standing: [String: [Standing]] = [:]
+            for frame in located {
+                let here = venues(at: frame).filter {
+                    ($0.kind.coreKilometres != nil) == isGround
+                }
+                for venue in isGround ? Array(here.prefix(1)) : here {
+                    standing[venue.name, default: []].append(
+                        Standing(frame: frame, venue: venue)
+                    )
+                }
+            }
+            let candidates = standing
+                .filter {
+                    $0.value.count * 2 > located.count
+                        && $0.value.count * 2 >= members.count
+                }
+                .sorted {
+                    let (lhs, rhs) = ($0.value, $1.value)
+                    if lhs.count != rhs.count { return lhs.count > rhs.count }
+                    let (near, far) = (
+                        lhs.map(\.venue.kilometres).min() ?? 0,
+                        rhs.map(\.venue.kilometres).min() ?? 0
+                    )
+                    return near == far ? $0.key < $1.key : near < far
+                }
+            if let named = candidates.first(where: {
+                isWitnessed($0.key, standing: $0.value, members: members)
+            }) {
+                return named.key
+            }
+        }
+        return nil
+    }
+
+    /// NEARNESS IS A COINCIDENCE WITH A SMALL NUMBER ON IT.
+    ///
+    /// Somebody eating lunch a hundred metres from a famous lighthouse is not
+    /// at the lighthouse, and a radius alone said they were. So a name needs a
+    /// second witness, and the city is always there to fall back on when it
+    /// has none:
+    ///
+    ///   * a frame SAYS the name, on a sign or a ticket or a wall;
+    ///   * or, for a stadium, a zoo, a theme park or an airport, something
+    ///     seen beside it that same day looks like one;
+    ///   * or the post stood in the middle of a ground one enters on purpose,
+    ///     out of the crowded centre of any town, and nobody in this roll
+    ///     lives next door to it;
+    ///   * or it is a park in open country, where there is no town to name
+    ///     and the park is simply where you are.
+    private func isWitnessed(
+        _ name: String,
+        standing: [Standing],
+        members: [AssetRecord]
+    ) -> Bool {
+        if RuleSwitches.isDisabled("gen.landmarkNeedsEvidence") { return true }
+        if members.contains(where: { says(name, $0) }) { return true }
+        // From here on the camera's position is the evidence, so a frame that
+        // carries only its city's point is none.
+        let fixes = standing.filter {
+            guard let position = Self.position(of: $0.frame) else { return false }
+            return !filedCoordinates.contains(position)
+        }
+        guard let ground = fixes.min(by: {
+            $0.venue.kilometres < $1.venue.kilometres
+        })?.venue else { return false }
+
+        if ground.kind == .park {
+            let inOpenCountry = fixes.filter {
+                Self.position(of: $0.frame).map { !town(at: $0).isInATown } == true
+            }
+            return inOpenCountry.count * 2 > members.count
+        }
+        if looksLikeOne(ground, on: Set(members.compactMap(day(of:)))) {
+            return true
+        }
+        guard let core = ground.kind.coreKilometres else { return false }
+        let distances = fixes.map(\.venue.kilometres).sorted()
+        return distances[distances.count / 2] <= core
+            && !town(at: ground.centre).isDowntown
+            && !placeIdentity.isRegularGround(ground.centre)
+    }
+
+    /// Any frame of those days taken beside the ground, whether or not this
+    /// post holds it: a day out is one day, however it was cut into posts.
+    private func looksLikeOne(
+        _ ground: PlaceNameResolver.Venue, on days: Set<Int>
+    ) -> Bool {
+        let evidence = ground.kind.witnessLabels
+        guard !evidence.isEmpty else { return false }
+        return days.contains { day in
+            (fixesOfDay[day] ?? []).contains { fix in
+                ReplayGeography.distanceKilometers(
+                    from: fix.coordinate, to: ground.centre
+                ) <= 0.4
+                    && (signals[fix.assetID]?.sceneLabels ?? []).contains {
+                        $0.confidence >= 0.3
+                            && !evidence.isDisjoint(with: Self.words(in: $0.label))
+                    }
+            }
+        }
+    }
+
+    /// Whether this frame says the name: every word of it, printed somewhere
+    /// in one frame.
+    ///
+    /// A one-word name is held to more, because half the vocabulary is
+    /// somebody's museum. "Pier" on a line of its own is that museum's sign;
+    /// "Pier 39 parking" is a car park.
+    private func says(_ name: String, _ frame: AssetRecord) -> Bool {
+        func telling(_ text: String) -> Set<String> {
+            Self.words(in: text).filter {
+                ($0.count >= 3 || $0.allSatisfy(\.isNumber)) && $0 != "the"
+            }
+        }
+        let wanted = telling(name)
+        guard !wanted.isEmpty, let signal = signals[frame.stableID] else { return false }
+        let lines = (signal.recognizedText ?? [])
+            .filter { $0.confidence >= 0.5 }
+            .map { telling($0.text) }
+        return wanted.count == 1
+            ? lines.contains(wanted)
+            : lines.reduce(into: Set()) { $0.formUnion($1) }.isSuperset(of: wanted)
+    }
+
+    // MARK: - The town
+
+    /// THE NAME MUST BE TRUE OF THE POST, NOT OF ITS GEOTAGS.
+    ///
+    /// The denominator is every frame, located or not: a post of ten frames
+    /// with one geotag was once named by that one frame. Half is enough, but
+    /// only for a town that beat the others, because a post split evenly
+    /// between two towns was not in either.
+    private func town(
+        of members: [AssetRecord], located: [AssetRecord]
+    ) -> String? {
+        if isHome(located) { return nil }
+        var votes: [String: Int] = [:]
+        for frame in located {
+            if let name = settledTown(of: frame) { votes[name, default: 0] += 1 }
+        }
+        let ranked = votes.sorted {
+            $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value
+        }
+        guard let best = ranked.first else { return nil }
+        if !RuleSwitches.isDisabled("caption.placeNameNeedsMemberMajority") {
+            guard best.value * 2 >= members.count,
+                  ranked.dropFirst().first.map({ $0.value < best.value }) != false
+            else { return nil }
+        }
+        return best.key == homeTown ? nil : best.key
+    }
+
+    /// The town of one frame. Where two towns have equal claims the days
+    /// around it are asked, because a trip is to one of them: whichever rival
+    /// names more frames taken within three days, clear of the argument.
+    private func settledTown(of frame: AssetRecord) -> String? {
+        guard let position = Self.position(of: frame) else { return nil }
+        let answer = town(at: position)
+        guard !answer.rivals.isEmpty, let day = day(of: frame) else {
+            return answer.name
+        }
+        let key = SpotOnADay(coordinate: position, day: day)
+        if let known = lock.withLock({ settledTowns[key] }) { return known }
+        var votes: [String: Int] = [:]
+        for near in (day - 3)...(day + 3) {
+            for fix in fixesOfDay[near] ?? [] {
+                if let name = town(at: fix.coordinate).name {
+                    votes[name, default: 0] += 1
+                }
+            }
+        }
+        var settled: String?
+        for rival in answer.rivals
+        where votes[rival, default: 0] > settled.map({ votes[$0, default: 0] }) ?? 0 {
+            settled = rival
+        }
+        lock.withLock { settledTowns[key] = .some(settled) }
+        return settled
+    }
+
+    // MARK: - Home
+
+    /// HOME IS NOT A CAPTION, and one home can answer to two names: where two
+    /// filed towns meet, half of what is taken around the house resolves to
+    /// the neighbour's. So the name is compared and the distance is asked too.
+    ///
+    /// Only the home this roll discovers for itself, and only when somebody
+    /// plainly lives there. A second city visited often keeps its name.
+    private func isHome(_ located: [AssetRecord]) -> Bool {
+        guard let home = placeIdentity.livedInHome else { return false }
+        let near = located.filter { frame in
+            Self.position(of: frame).map {
+                ReplayGeography.distanceKilometers(from: $0, to: home.centre)
+                    <= PlaceIdentity.membershipRadiusKilometres
+            } == true
+        }
+        return near.count * 2 >= located.count
+    }
+
+    /// A front door between two towns still belongs to the one with the
+    /// stronger claim on it.
+    private var homeTown: String? {
+        placeIdentity.livedInHome.flatMap {
+            let answer = town(at: $0.centre)
+            return answer.name ?? answer.rivals.first
+        }
+    }
+
+    // MARK: - Lookups, once per spot
+
+    private func town(at spot: Coordinate) -> PlaceNameResolver.TownAnswer {
+        if let known = lock.withLock({ townOfSpot[spot] }) { return known }
+        let answer = resolver.town(at: spot)
+        lock.withLock { townOfSpot[spot] = answer }
+        return answer
+    }
+
+    private func venues(at frame: AssetRecord) -> [PlaceNameResolver.Venue] {
+        guard let spot = Self.position(of: frame) else { return [] }
+        if let known = lock.withLock({ venuesOfSpot[spot] }) { return known }
+        let answer = resolver.venues(at: spot)
+        lock.withLock { venuesOfSpot[spot] = answer }
+        return answer
+    }
+
+    private func day(of asset: AssetRecord) -> Int? {
+        PlaceIdentity.localDayIndex(for: asset, deviceTimeZone: deviceTimeZone)
+    }
+
+    private static func position(of asset: AssetRecord) -> Coordinate? {
+        asset.coordinate.flatMap { ReplayGeography.isValid($0) ? $0 : nil }
+    }
+
+    /// Lowercase words with their accents off, so a sign in capitals and a
+    /// filed name can be compared.
+    private static func words(in text: String) -> Set<String> {
+        Set(
+            text.folding(
+                options: [.caseInsensitive, .diacriticInsensitive], locale: nil
+            )
+            .components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .filter { !$0.isEmpty }
+        )
+    }
+}

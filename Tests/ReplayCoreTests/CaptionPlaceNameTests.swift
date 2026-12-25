@@ -9,36 +9,28 @@ import Testing
 /// the generation context — no network, identical on Mac and phone.
 @Suite(.serialized)
 struct CaptionPlaceNameTests {
-    private func fixtureURL() throws -> URL {
-        var data = Data("RGAZ".utf8)
-        func append<T: FixedWidthInteger>(_ value: T) {
-            withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) }
-        }
-        append(UInt32(1))
-        append(UInt32(2))
-        func record(lat: Double, lon: Double, layer: UInt8, kind: UInt8, pop: UInt32, name: String) {
-            append(Int32((lat * 1e5).rounded()))
-            append(Int32((lon * 1e5).rounded()))
-            append(layer)
-            append(kind)
-            append(pop)
-            let blob = Array(name.utf8)
-            append(UInt16(blob.count))
-            data.append(contentsOf: blob)
-        }
-        record(lat: 51.55581, lon: -0.27955, layer: 1, kind: 1, pop: 0, name: "Wembley Stadium")
-        record(lat: 51.55600, lon: -0.29500, layer: 0, kind: 0, pop: 12_000, name: "Wembley")
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("gaz-caption-\(UUID().uuidString).bin")
-        try data.write(to: url)
-        return url
+    /// The roll's namer over one stadium and the town around it.
+    private func namer(
+        _ assets: [AssetRecord], _ signals: [String: VisionSignals],
+        placeIdentity: PlaceIdentity = .empty
+    ) throws -> PlaceNamer {
+        PlaceNamer(
+            resolver: try GazetteerFixture.resolver([
+                GazetteerFixture.venue("Wembley Stadium", .stadium, 51.55581, -0.27955),
+                GazetteerFixture.town("Wembley", 51.55600, -0.29500, population: 12_000),
+            ]),
+            assets: assets, signals: signals,
+            placeIdentity: placeIdentity, deviceTimeZone: .current
+        )
     }
 
-    private func frame(_ id: String, minute: Double) -> (AssetRecord, VisionSignals) {
+    private func frame(
+        _ id: String, minute: Double, latitude: Double = 51.5561
+    ) -> (AssetRecord, VisionSignals) {
         var asset = AssetRecord(
             stableID: id,
             creationDate: Date(timeIntervalSince1970: 1_717_243_200 + minute * 60),
-            coordinate: Coordinate(latitude: 51.5561, longitude: -0.2796),
+            coordinate: Coordinate(latitude: latitude, longitude: -0.2796),
             timeZoneIdentifier: "Europe/London"
         )
         asset.pixelWidth = 3024
@@ -71,12 +63,18 @@ struct CaptionPlaceNameTests {
     /// museum" — a venue claim needs the FRAMES to corroborate the kind
     /// (a stadium claim needs crowd/sport/arena evidence), else the
     /// locality alone answers. A wrong venue is a trust-killer.
+    ///
+    /// The frames stand 310 m from the centre circle, across the road. They
+    /// used to stand on the grass, and nobody eats dinner there by accident:
+    /// inside the ground's core the camera's position is evidence enough.
     @Test
     func aVenueWithoutCorroboratingFramesStaysSilent() throws {
         var assets: [AssetRecord] = []
         var signals: [String: VisionSignals] = [:]
         for index in 0..<6 {
-            let (asset, signal) = frame("q-\(index)", minute: Double(index) * 9)
+            let (asset, signal) = frame(
+                "q-\(index)", minute: Double(index) * 9, latitude: 51.5586
+            )
             assets.append(asset)
             var quiet = signal
             quiet.sceneLabels = [
@@ -97,7 +95,7 @@ struct CaptionPlaceNameTests {
             assets: assets,
             signals: signals,
             configuration: .default,
-            placeNames: try PlaceNameResolver(contentsOf: fixtureURL())
+            placeNamer: try namer(assets, signals)
         )
         let candidates = PostCandidateGenerator.generate(
             cluster: cluster, context: context
@@ -136,7 +134,7 @@ struct CaptionPlaceNameTests {
             assets: assets,
             signals: signals,
             configuration: .default,
-            placeNames: try PlaceNameResolver(contentsOf: fixtureURL())
+            placeNamer: try namer(assets, signals)
         )
         let candidates = PostCandidateGenerator.generate(
             cluster: cluster, context: context
@@ -154,8 +152,116 @@ struct CaptionPlaceNameTests {
         }
     }
 
-    /// Nobody goes to the town they live in: 21 of 107 posts on the 0809
-    /// device feed were headlined with the reader's own town. When the
+    /// Asking for another telling can swap frames for their neighbours, and
+    /// the new telling is named by the frames it ends up holding: here, the
+    /// ones from down the road and not the ones from the stands.
+    @Test
+    func aRefreshedTellingIsNamedByTheFramesItEndsUpWith() throws {
+        var assets: [AssetRecord] = []
+        var signals: [String: VisionSignals] = [:]
+        for index in 0..<12 {
+            let (asset, signal) = frame(
+                "r-\(index)", minute: Double(index) * 9,
+                latitude: index < 6 ? 51.5561 : 51.5650
+            )
+            assets.append(asset)
+            signals[asset.stableID] = signal
+        }
+        let cluster = ClusterCandidate(
+            id: "day:2024-06-01",
+            assetIDs: assets.prefix(6).map(\.stableID),
+            lens: .day,
+            confidence: 0.9,
+            features: ClusterFeatures(),
+            cohesionScore: 0.8
+        )
+        let namer = try namer(assets, signals)
+        var candidate = try #require(
+            PostCandidateGenerator.generate(
+                cluster: cluster,
+                context: PostGenerationContext(
+                    assets: assets, signals: signals, placeNamer: namer
+                )
+            ).first
+        )
+        #expect(candidate.captionInputs.venueName == "Wembley Stadium")
+        candidate.orderedAssetIDs = assets.suffix(6).map(\.stableID)
+        RefreshEngine.refreshDerivedValues(
+            &candidate,
+            cluster: cluster,
+            assetsByID: Dictionary(
+                uniqueKeysWithValues: assets.map { ($0.stableID, $0) }
+            ),
+            context: RefreshContext(
+                assets: assets,
+                signals: signals,
+                musicTracks: [],
+                state: FeedState(),
+                seed: 7,
+                placeNamer: namer
+            )
+        )
+        #expect(candidate.captionInputs.venueName == nil)
+        #expect(candidate.captionInputs.placeName == "Wembley")
+    }
+
+    /// …and dated by them. The first telling showed the first of June, the
+    /// second shows the evening of the first of July, on photographs an ingest
+    /// had stamped with its own zone. The months used to stay behind with the
+    /// old frames and the raw zone moved an evening into the next day, so this
+    /// said "June 2, 2024", a day no frame in it was taken on.
+    @Test
+    func aRefreshedTellingIsDatedByTheFramesItEndsUpWith() throws {
+        var assets: [AssetRecord] = []
+        var signals: [String: VisionSignals] = [:]
+        // 13:00 in London on 1 June, then 23:30 on 1 July.
+        for index in 0..<12 {
+            var (asset, signal) = frame(
+                "d-\(index)",
+                minute: index < 6 ? Double(index) * 9 : 43_824 + Double(index)
+            )
+            asset.timeZoneIdentifier = "Europe/Helsinki"
+            assets.append(asset)
+            signals[asset.stableID] = signal
+        }
+        let cluster = ClusterCandidate(
+            id: "day:2024-06",
+            assetIDs: assets.prefix(6).map(\.stableID),
+            lens: .day,
+            confidence: 0.9,
+            features: ClusterFeatures(),
+            cohesionScore: 0.8
+        )
+        var candidate = try #require(
+            PostCandidateGenerator.generate(
+                cluster: cluster,
+                context: PostGenerationContext(assets: assets, signals: signals)
+            ).first
+        )
+        func said() -> String {
+            TimePlaceCaption.write(inputs: candidate.captionInputs).copy.headline
+        }
+        #expect(said() == "June 1, 2024")
+        candidate.orderedAssetIDs = assets.suffix(6).map(\.stableID)
+        RefreshEngine.refreshDerivedValues(
+            &candidate,
+            cluster: cluster,
+            assetsByID: Dictionary(
+                uniqueKeysWithValues: assets.map { ($0.stableID, $0) }
+            ),
+            context: RefreshContext(
+                assets: assets,
+                signals: signals,
+                musicTracks: [],
+                state: FeedState(),
+                seed: 7
+            )
+        )
+        #expect(said() == "July 1, 2024")
+    }
+
+    /// Nobody writes "went to" about the town they live in, and a fifth of one
+    /// measured feed was headlined with it. When the
     /// roll's home place is genuinely home — a month of distinct days and a
     /// quarter of everywhere the roll goes — its locality never reaches the
     /// caption inputs. The venue still speaks: a named stadium is content
@@ -184,14 +290,15 @@ struct CaptionPlaceNameTests {
             dayIndices: Array(0..<40),
             visitStarts: [0]
         )
+        let identity = PlaceIdentity(
+            places: [home], homeIndex: 0, homecomings: [:]
+        )
         let context = PostGenerationContext(
             assets: assets,
             signals: signals,
             configuration: .default,
-            placeIdentity: PlaceIdentity(
-                places: [home], homeIndex: 0, homecomings: [:]
-            ),
-            placeNames: try PlaceNameResolver(contentsOf: fixtureURL())
+            placeIdentity: identity,
+            placeNamer: try namer(assets, signals, placeIdentity: identity)
         )
         let candidates = PostCandidateGenerator.generate(
             cluster: cluster, context: context
@@ -207,130 +314,5 @@ struct CaptionPlaceNameTests {
                 "\(candidate.id) venue: \(candidate.captionInputs.venueName ?? "nil")"
             )
         }
-    }
-}
-
-/// THE CLAIM MUST BE TRUE AT THE SCALE OF THE NAME IT SHIPS UNDER. Visits
-/// are counted per 1.5 km cluster; the subhead prints a locality. A lakeside
-/// walk, a night drive and a furniture showroom in one town are three honest
-/// clusters, each visited once — and "the only visit, ever · Hafnarfjörður"
-/// shipped three times over. Merged at the name's scale the registers come
-/// back TRUE: the earliest day really is "the first time here".
-@Suite
-struct NameScaleFactsTests {
-    private let town = "Hafnarfjörður"
-
-    private func makeIdentity() -> PlaceIdentity {
-        PlaceIdentity(
-            places: [
-                // The lakeside walk, one day in 2020 (day index 18_495).
-                PlaceIdentity.Place(
-                    centre: Coordinate(latitude: 64.06, longitude: -21.95),
-                    dayIndices: [18_495], visitStarts: [18_495]
-                ),
-                // The night drive, one day in early 2024.
-                PlaceIdentity.Place(
-                    centre: Coordinate(latitude: 64.06, longitude: -21.88),
-                    dayIndices: [19_752], visitStarts: [19_752]
-                ),
-                // The showroom, one day in mid 2024.
-                PlaceIdentity.Place(
-                    centre: Coordinate(latitude: 64.02, longitude: -21.95),
-                    dayIndices: [19_917], visitStarts: [19_917]
-                ),
-            ],
-            homeIndex: nil,
-            homecomings: [:]
-        )
-    }
-
-    private func member(day: Int, at centre: Coordinate) -> AssetRecord {
-        var asset = AssetRecord(
-            stableID: "m\(day)",
-            creationDate: Date(
-                timeIntervalSince1970: Double(day) * 86_400 + 43_200
-            ),
-            coordinate: centre,
-            timeZoneIdentifier: "Atlantic/Reykjavik"
-        )
-        asset.hasCameraMetadata = true
-        return asset
-    }
-
-    @Test
-    func theEarliestClusterBecomesTheFirstOfThreeAtTheNamesScale() throws {
-        let identity = makeIdentity()
-        let members = [member(
-            day: 18_495,
-            at: Coordinate(latitude: 64.06, longitude: -21.95)
-        )]
-        let cluster = try #require(identity.facts(
-            for: members, deviceTimeZone: TimeZone(identifier: "UTC")!
-        ))
-        // Cluster scale: one visit, ever — which is what shipped the lie.
-        #expect(cluster.visitCount == 1)
-        #expect(cluster.firstVisit)
-        #expect(!cluster.everReturned)
-        let honest = identity.nameScaleFacts(
-            replacing: cluster,
-            for: members,
-            named: town,
-            localityOf: { _ in town },
-            deviceTimeZone: TimeZone(identifier: "UTC")!
-        )
-        // Name scale: the first of three — true, and better.
-        #expect(honest.visitCount == 3)
-        #expect(honest.visitOrdinal == 1)
-        #expect(honest.firstVisit)
-        #expect(honest.everReturned)
-        #expect(honest.visitDays == 3)
-    }
-
-    @Test
-    func aLaterClusterMayNotClaimTheFirstTimeAtTheNamesScale() throws {
-        let identity = makeIdentity()
-        let members = [member(
-            day: 19_917,
-            at: Coordinate(latitude: 64.02, longitude: -21.95)
-        )]
-        let cluster = try #require(identity.facts(
-            for: members, deviceTimeZone: TimeZone(identifier: "UTC")!
-        ))
-        // Its own cluster says first visit — the Manchester lie.
-        #expect(cluster.firstVisit)
-        let honest = identity.nameScaleFacts(
-            replacing: cluster,
-            for: members,
-            named: town,
-            localityOf: { _ in town },
-            deviceTimeZone: TimeZone(identifier: "UTC")!
-        )
-        #expect(honest.visitOrdinal == 3)
-        #expect(!honest.firstVisit)
-    }
-
-    /// A name nothing else resolves to changes nothing — the merge finds
-    /// only the post's own cluster and the facts pass through untouched.
-    @Test
-    func aLonelyNameKeepsItsClusterFacts() throws {
-        let identity = makeIdentity()
-        let members = [member(
-            day: 18_495,
-            at: Coordinate(latitude: 64.06, longitude: -21.95)
-        )]
-        let cluster = try #require(identity.facts(
-            for: members, deviceTimeZone: TimeZone(identifier: "UTC")!
-        ))
-        let honest = identity.nameScaleFacts(
-            replacing: cluster,
-            for: members,
-            named: "Elsewhere",
-            localityOf: { centre in
-                centre.latitude > 64.05 && centre.longitude < -21.9
-                    ? "Elsewhere" : town
-            },
-            deviceTimeZone: TimeZone(identifier: "UTC")!
-        )
-        #expect(honest == cluster)
     }
 }

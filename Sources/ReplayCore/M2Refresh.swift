@@ -72,10 +72,10 @@ public struct RefreshContext: Sendable {
     /// download-session survivors (see `DedupeResult`), so a remixed telling
     /// holds the same structural walls the first telling did.
     public var downloadSessionAssetIDs: Set<String>
-    /// The offline gazetteer, lent exactly like `placeIdentity` — a
-    /// refreshed telling must be able to re-earn the place name its first
-    /// telling carried.
-    public var placeNames: PlaceNameResolver?
+    /// The roll's namer, lent exactly like `placeIdentity` — a refreshed
+    /// telling must be able to re-earn the place name its first telling
+    /// carried.
+    public var placeNamer: PlaceNamer?
 
     public init(
         assets: [AssetRecord],
@@ -91,9 +91,9 @@ public struct RefreshContext: Sendable {
         seed: UInt64,
         placeIdentity: PlaceIdentity? = nil,
         downloadSessionAssetIDs: Set<String> = [],
-        placeNames: PlaceNameResolver? = nil
+        placeNamer: PlaceNamer? = nil
     ) {
-        self.placeNames = placeNames
+        self.placeNamer = placeNamer
         self.downloadSessionAssetIDs = downloadSessionAssetIDs
         self.assets = assets
         self.signals = signals
@@ -254,7 +254,7 @@ public enum RefreshEngine {
                 // Lent, never rebuilt: see `RefreshContext.placeIdentity`.
                 placeIdentity: context.placeIdentity ?? .empty,
                 downloadSessionAssetIDs: context.downloadSessionAssetIDs,
-                placeNames: context.placeNames
+                placeNamer: context.placeNamer
             )
             let candidates = PostCandidateGenerator.generate(
                 cluster: cluster,
@@ -595,9 +595,22 @@ public enum RefreshEngine {
             ),
             latitude: earliest.coordinate?.latitude
         ).0
-        candidate.captionInputs.startTimeZoneIdentifier = earliest.timeZoneIdentifier
-        candidate.captionInputs.endTimeZoneIdentifier = latest.timeZoneIdentifier
+        // The clock and the calendar, off the frames the telling ends up with
+        // and resolved as they were the first time. The raw zone is whichever
+        // one the photograph was ingested in, and months left over from the
+        // last selection date this one by frames it does not show.
+        let resolvedZone = candidate.captionInputs.startTimeZoneIdentifier
+            ?? candidate.captionInputs.endTimeZoneIdentifier
+        let timeFacts = CaptionTimeResolver.resolve(
+            members: selected,
+            deviceTimeZone: context.deviceTimeZone,
+            neighborZoneIdentifier: { _ in resolvedZone }
+        )
+        candidate.captionInputs.startTimeZoneIdentifier = timeFacts.startZoneIdentifier
+        candidate.captionInputs.endTimeZoneIdentifier = timeFacts.endZoneIdentifier
         candidate.captionInputs.deviceTimeZoneIdentifier = context.deviceTimeZone.identifier
+        candidate.captionInputs.memberLocalYearMonths = timeFacts.memberLocalYearMonths
+        CaptionOccasionFacts.restate(&candidate.captionInputs)
         candidate.captionInputs.labels = labels
         candidate.captionInputs.assetCount = selected.count
         candidate.captionInputs.anniversaryYears = {
@@ -606,6 +619,8 @@ public enum RefreshEngine {
                   maximum > minimum else { return nil }
             return maximum - minimum
         }()
+        // The frames changed under the name, so the name is asked for again.
+        context.placeNamer?.rename(&candidate.captionInputs, for: selected)
         // A named place is owner-supplied and outranks a name read off the
         // pixels — but ONLY when there is one. `namedPlaces` is empty on a real
         // device, so assigning the lookup unconditionally erased every place

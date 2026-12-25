@@ -32,8 +32,10 @@ import Foundation
 ///
 ///     Christmas 2024          a holiday, and every frame is that one day
 ///     January 4, 2024         every frame is that one day
+///     April 2 to 3, 2026      the first and last day are a week apart at most
 ///     January 2024            every frame shares one month
 ///     April to June 2024      every frame shares one year
+///     Dec 2023 to Jan 2024    one stretch across a new year
 ///     2018 to 2021            it spans years, and says so
 ///
 /// ## What this file does NOT decide
@@ -106,15 +108,14 @@ public enum TimePlaceCaption {
 
     /// `venueName ?? placeName`, spoken the way its source speaks it.
     ///
-    /// No compaction and no rewriting. `makeCaptionInputs` has already done
-    /// every honest thing that can be done to these two fields — the owner's
-    /// pin beats a sign read off the pixels beats the gazetteer's locality,
-    /// the majority vote, the venue corroboration, the home suppression — and
-    /// a caption maker that trims a name it did not earn is a second opinion
-    /// about a question that was already answered. The only edit is a leading
-    /// capital, which turns the venue vocabulary's common nouns ("zoo",
-    /// "amusement park") into the label register the proper nouns already
-    /// read in, and leaves "Old Trafford" exactly as the gazetteer said it.
+    /// No compaction and no rewriting. `makeCaptionInputs` and `PlaceNamer`
+    /// have already done every honest thing that can be done to these two
+    /// fields — the owner's pin beats a sign read off the pixels beats the
+    /// gazetteer's town, the majority vote, the venue's witness, the home
+    /// suppression — and a caption maker that trims a name it did not earn is
+    /// a second opinion about a question that was already answered. The only
+    /// edit is a leading capital, for the names a gazetteer files under a
+    /// small letter ("la Rambla").
     static func placeName(inputs: CaptionInputs) -> String? {
         for candidate in [inputs.venueName, inputs.placeName] {
             guard let value = candidate?
@@ -154,15 +155,7 @@ public enum TimePlaceCaption {
     /// Legacy payloads carry an empty `memberLocalYearMonths`; those fall back
     /// to the endpoint span, which is the reading they were written under.
     static func dateRung(inputs: CaptionInputs) -> Rung {
-        let zones = inputs.captionZones
-        let startCalendar = ReplayMath.calendar(timeZone: zones.start)
-        let endCalendar = ReplayMath.calendar(timeZone: zones.end)
-        let start = startCalendar.dateComponents(
-            [.year, .month, .day], from: inputs.startDate
-        )
-        let end = endCalendar.dateComponents(
-            [.year, .month, .day], from: inputs.endDate
-        )
+        let (start, end) = localEnds(inputs)
         let startYear = start.year ?? 1970
         let startMonth = start.month ?? 1
         let endYear = end.year ?? startYear
@@ -176,11 +169,39 @@ public enum TimePlaceCaption {
         let yearSpan = spanned(
             "\(years.min() ?? startYear)", "\(years.max() ?? endYear)", " to "
         )
+        let days = inclusiveDayCount(start: start, end: end)
+        let plainDates = RuleSwitches.isDisabled("caption.datesSayTheirDays")
+
+        // A FEW DAYS SAY WHICH DAYS. There was no rung between one day and
+        // one month, so a night away read "April 2026", a weekend across a
+        // month's end read "May to June 2025", and four days over a new year
+        // read as two whole years. Every member has to sit in the months the
+        // range prints, for the same reason every other rung asks them all.
+        if !plainDates, (2...dayRangeLongest).contains(days),
+           months.isSubset(of: [
+               startYear * 100 + startMonth, endYear * 100 + endMonth
+           ]) {
+            let first = start.day ?? 1
+            let last = end.day ?? 1
+            let text: String
+            if startYear != endYear {
+                // The year once, after the last day. Said twice the line is
+                // 308 points wide with its frame count, and it has 301.
+                text = "\(shortMonthName(startMonth)) \(first) to "
+                    + "\(shortMonthName(endMonth)) \(last), \(endYear)"
+            } else if startMonth == endMonth {
+                text = "\(monthName(startMonth)) \(first) to \(last), \(endYear)"
+            } else {
+                text = fitted {
+                    "\($0(startMonth)) \(first) to \($0(endMonth)) \(last), \(endYear)"
+                }
+            }
+            return Rung(text: text, family: "date-days")
+        }
 
         if months.count <= 1 {
             let only = months.first ?? (startYear * 100 + startMonth)
             let month = monthName(only % 100)
-            let days = inclusiveDayCount(start: start, end: end)
             if days == 1 {
                 // A HOLIDAY IS A CALENDAR FACT, and the only decoration this
                 // maker allows. It replaces the rung rather than joining it —
@@ -206,18 +227,51 @@ public enum TimePlaceCaption {
                 text: spanned(month, yearSpan, " "), family: "date-month"
             )
         }
+        let ordered = months.sorted()
+        let first = ordered.first ?? 0
+        let last = ordered.last ?? 0
         if years.count <= 1 {
-            let ordered = months.sorted()
-            let span = spanned(
-                monthName((ordered.first ?? 0) % 100),
-                monthName((ordered.last ?? 0) % 100),
-                " to "
-            )
+            let line: ((Int) -> String) -> String = {
+                "\($0(first % 100)) to \($0(last % 100)) \(yearSpan)"
+            }
             return Rung(
-                text: spanned(span, yearSpan, " "), family: "date-months"
+                text: plainDates ? line(monthName) : fitted(line),
+                family: "date-months"
+            )
+        }
+        // ONE WINTER IS NOT TWO YEARS. A post that starts in December and ends
+        // in January says so, up to about half a year; past that the months
+        // at its two ends no longer describe what lies between them.
+        if !plainDates, last / 100 - first / 100 == 1,
+           days <= newYearSpanLongest {
+            return Rung(
+                text: "\(shortMonthName(first % 100)) \(first / 100) to "
+                    + "\(shortMonthName(last % 100)) \(last / 100)",
+                family: "date-months"
             )
         }
         return Rung(text: yearSpan, family: "date-years")
+    }
+
+    /// First and last day a week apart, both counted. Longer than that a range
+    /// starts to describe one continuous trip that nobody took.
+    static let dayRangeLongest = 8
+
+    /// About half a year, both ends counted.
+    static let newYearSpanLongest = 200
+
+    /// The longest line naming two months in full that fits.
+    ///
+    /// The date shares one line with the frame count, and that line has 301
+    /// points on a 393 point phone. Measured in SwiftUI's own layout beside
+    /// "24 frames", every such line of twenty-three characters fits (to the
+    /// point) and most longer ones are cut off at the end.
+    static let twoMonthLineLongest = 23
+
+    /// Two months in full while the line has room for them, short when not.
+    private static func fitted(_ line: ((Int) -> String) -> String) -> String {
+        let full = line(monthName)
+        return full.count <= twoMonthLineLongest ? full : line(shortMonthName)
     }
 
     // MARK: - the moved vocabulary
@@ -231,10 +285,10 @@ public enum TimePlaceCaption {
     /// prints the era twice. The two facts are one fact whenever they are the
     /// same string, and a fact is said once.
     ///
-    /// It is load-bearing three times over in the ladder above — the year
-    /// span itself ("2024", not "2024 to 2024"), the month rung, and the
-    /// holiday decoration — which is why it survived a demolition that took
-    /// six thousand lines of its neighbours.
+    /// It is load-bearing twice over in the ladder above — the year span
+    /// itself ("2024", not "2024 to 2024") and the holiday decoration — which
+    /// is why it survived a demolition that took six thousand lines of its
+    /// neighbours.
     static func spanned(
         _ lower: String,
         _ upper: String,
@@ -249,6 +303,30 @@ public enum TimePlaceCaption {
             "July", "August", "September", "October", "November", "December"
         ]
         return names[min(11, max(0, month - 1))]
+    }
+
+    static func shortMonthName(_ month: Int) -> String {
+        String(monthName(month).prefix(3))
+    }
+
+    /// A post's first and last dates, each read on its own clock.
+    private static func localEnds(
+        _ inputs: CaptionInputs
+    ) -> (start: DateComponents, end: DateComponents) {
+        let zones = inputs.captionZones
+        let fields: Set<Calendar.Component> = [.year, .month, .day]
+        return (
+            ReplayMath.calendar(timeZone: zones.start)
+                .dateComponents(fields, from: inputs.startDate),
+            ReplayMath.calendar(timeZone: zones.end)
+                .dateComponents(fields, from: inputs.endDate)
+        )
+    }
+
+    /// How many local dates a post covers, by the count the ladder prints.
+    static func localDays(_ inputs: CaptionInputs) -> Int {
+        let ends = localEnds(inputs)
+        return inclusiveDayCount(start: ends.start, end: ends.end)
     }
 
     /// Endpoint-local components are mapped into a neutral Gregorian calendar
@@ -286,13 +364,11 @@ public enum TimePlaceCaption {
 /// THE TWO CAPTION FACTS THAT ARE PROPERTIES OF A CALENDAR DAY.
 ///
 /// A weekday and a holiday are pure functions of one instant in one zone, and
-/// the fact sheet derived them from two hand-copied tables in two files:
-/// `M2PostGeneration.makeCaptionInputs` when a post is built, and
-/// `FeedRanker.refreshCaptionAfterTrim` when a post is re-cut. Every pass that
-/// re-cuts a post has to be able to re-derive them from the frames it is left
-/// holding, and a fact that can only be derived at one site is a fact every
-/// other site inherits — which is exactly how a photograph taken on
-/// 2024-08-19 shipped headlined *"the fourth of july, documented"*.
+/// they are derived here for `M2PostGeneration.makeCaptionInputs`, when a post
+/// is built, and for every pass that re-cuts one (`restate`). A fact that can
+/// only be derived at one site is a fact every other site inherits — which is
+/// exactly how a photograph taken on 2024-08-19 shipped headlined *"the fourth
+/// of july, documented"*.
 ///
 /// Moved out of `M2Captions` when the template writer died. The weekday is now
 /// a fact NOBODY PRINTS — no rung of the ladder names a weekday, because
@@ -313,26 +389,84 @@ enum CaptionOccasionFacts {
         return weekdayNames.indices.contains(index) ? weekdayNames[index] : nil
     }
 
+    /// BOTH OF THEM, ASKED AGAIN OF A POST WHOSE FRAMES HAVE CHANGED.
+    ///
+    /// They are facts of one day, so a post that covers two has neither, and a
+    /// post cut back to one has both. Read off the sheet's own ends and
+    /// clocks, which the caller settles first. The passes that re-cut a post
+    /// each did this by hand and disagreed: one dropped the holiday whenever
+    /// the first frame changed, and New Year's Day reached the feed as
+    /// "January 1, 2024".
+    static func restate(_ inputs: inout CaptionInputs) {
+        guard TimePlaceCaption.localDays(inputs) == 1 else {
+            inputs.weekday = nil
+            inputs.holiday = nil
+            return
+        }
+        let zone = inputs.captionZones.start
+        inputs.weekday = weekday(inputs.startDate, timeZone: zone)
+        inputs.holiday = holiday(
+            inputs.startDate, timeZone: zone,
+            zoneIdentifier: inputs.startTimeZoneIdentifier
+        )
+    }
+
     /// Dates a caption may name outright. Deliberately small and unambiguous —
     /// a wrong holiday is worse than none, and these are the ones whose photos
     /// read as that occasion without needing to guess.
-    static func holiday(month: Int, day: Int) -> String? {
+    ///
+    /// `zoneIdentifier` is the clock the frame was TAKEN on, and nil when the
+    /// frame cannot say. Only one of these days asks: the others are the same
+    /// day everywhere, and the Fourth of July is a Tuesday in Paris.
+    static func holiday(
+        month: Int, day: Int, zoneIdentifier: String?
+    ) -> String? {
         switch (month, day) {
         case (12, 24), (12, 25): "Christmas"
         case (12, 31): "New Year's Eve"
         case (1, 1): "New Year's Day"
         case (10, 31): "Halloween"
         case (2, 14): "Valentine's Day"
-        case (7, 4): "the Fourth of July"
+        case (7, 4):
+            isUnitedStates(zoneIdentifier)
+                || RuleSwitches.isDisabled("caption.datesSayTheirDays")
+                ? "Fourth of July" : nil
         default: nil
         }
     }
 
-    static func holiday(_ date: Date, timeZone: TimeZone) -> String? {
+    static func holiday(
+        _ date: Date, timeZone: TimeZone, zoneIdentifier: String?
+    ) -> String? {
         let parts = ReplayMath.localComponents(
             date, timeZone: timeZone, components: [.month, .day]
         )
-        return holiday(month: parts.month ?? 0, day: parts.day ?? 0)
+        return holiday(
+            month: parts.month ?? 0, day: parts.day ?? 0,
+            zoneIdentifier: zoneIdentifier
+        )
+    }
+
+    /// The zones the tz database lists for the United States, and its older
+    /// aliases for them. A located frame's zone comes from
+    /// `CoreTimeZoneResolver`, whose boxes are coarse: a photograph taken just
+    /// over the northern or southern border still reads as American here.
+    private static func isUnitedStates(_ identifier: String?) -> Bool {
+        guard let identifier else { return false }
+        let zones: Set<String> = [
+            "America/New_York", "America/Detroit", "America/Chicago",
+            "America/Menominee", "America/Denver", "America/Boise",
+            "America/Phoenix", "America/Los_Angeles", "America/Anchorage",
+            "America/Juneau", "America/Sitka", "America/Metlakatla",
+            "America/Yakutat", "America/Nome", "America/Adak",
+            "Pacific/Honolulu"
+        ]
+        let families = [
+            "America/Indiana/", "America/Kentucky/", "America/North_Dakota/",
+            "US/"
+        ]
+        return zones.contains(identifier)
+            || families.contains(where: identifier.hasPrefix)
     }
 }
 

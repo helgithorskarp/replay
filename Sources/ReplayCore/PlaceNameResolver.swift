@@ -1,17 +1,12 @@
 import Foundation
 
-/// The name a person would say for a coordinate, answered offline from a
-/// bundled gazetteer (GeoNames extract, CC BY 4.0 — the attribution ships in
-/// the app). Two layers: VENUES a caption can name outright ("Wembley
-/// Stadium", "Loro Parque") and CITIES as the locality fallback. The same
-/// file loads on the Mac harness and the phone — parity is the point; there
-/// is no network path.
-public struct ResolvedPlace: Equatable, Sendable {
-    public var venueName: String?
-    public var venueKind: PlaceNameResolver.VenueKind?
-    public var locality: String?
-}
-
+/// WHICH TOWN A SPOT IS IN, AND WHOSE GROUND IT STANDS ON, answered offline
+/// from a bundled gazetteer (GeoNames extract, CC BY 4.0 — the attribution
+/// ships in the app). The same file loads on the Mac harness and the phone:
+/// parity is the point, and there is no network path.
+///
+/// Geography only. Whether a POST may say any of it — the vote, the witness,
+/// home — is `PlaceNamer`'s question.
 public final class PlaceNameResolver: @unchecked Sendable {
     /// Kind ids are part of the file format (gazetteer-build.py) — append only.
     public enum VenueKind: UInt8, Sendable {
@@ -21,96 +16,116 @@ public final class PlaceNameResolver: @unchecked Sendable {
         case lighthouse = 16, resort = 17, ruins = 18, pyramid = 19
         case touristSite = 20, airport = 21, amusementPark = 22, park = 23
 
-        /// How much ground a thing of this kind plausibly owns. A stadium is
-        /// still hundreds of metres of concourse; a museum is one building
-        /// and may not claim the neighbourhood. Halved after the first device
-        /// feed: nearest-within-radius named venues he was merely near
-        /// ("said i was in some idk museum" — his words), and a wrong venue
-        /// is a trust-killer caption.
+        /// How far from its point a thing of this kind may still be the thing
+        /// underfoot. A theme park runs most of a kilometre from gate to
+        /// gate; a museum is one building and may not claim the street.
         var claimKilometres: Double {
             switch self {
-            case .stadium, .zoo, .resort, .airport, .amusementPark, .ruins:
-                return 0.4
-            case .park:
-                return 0.18
-            default:
-                return 0.12
+            case .zoo, .amusementPark: 0.8
+            case .stadium, .resort, .airport, .ruins: 0.4
+            case .park: 0.18
+            default: 0.12
             }
         }
 
-        /// What the FRAMES must show before a venue of this kind may be
-        /// named. Nil means the kind has no reliable label signature and is
-        /// trusted on its (tight) radius alone. Matched against scene labels
-        /// case-insensitively, substring-both-ways, so "amusement_park"
-        /// meets "amusement" and "flamingo" meets "flamingo".
-        var evidenceLabels: Set<String>? {
+        /// The middle of a ground you buy a ticket to. Standing here is being
+        /// there, whatever the frames happen to show. Nil for everything a
+        /// person can walk past on the way to somewhere else, and not to be
+        /// trusted downtown, where a few hundred metres is another street.
+        var coreKilometres: Double? {
+            switch self {
+            case .stadium: 0.2
+            case .zoo, .amusementPark: 0.3
+            default: nil
+            }
+        }
+
+        /// The classifier's words that only a place of this kind explains.
+        ///
+        /// Whole words, and only for kinds a label can tell apart: "arena"
+        /// beside a stadium is that stadium, but "painting" beside a museum
+        /// is any wall, and which of five museums it was is something only a
+        /// sign can say. Animals people keep are left out — a
+        /// dog is not a zoo.
+        var witnessLabels: Set<String> {
             switch self {
             case .stadium:
-                return ["stadium", "arena", "crowd", "audience", "sport",
-                        "soccer", "football", "concert", "stage", "match"]
+                ["stadium", "arena", "crowd", "concert", "sport", "bleachers",
+                 "scoreboard", "soccer", "football", "rugby", "baseball",
+                 "basketball", "hockey", "athletics", "cricket"]
             case .zoo:
-                return ["zoo", "animal", "bird", "reptile", "mammal",
-                        "aquarium", "fish", "penguin", "tiger", "lion",
-                        "monkey", "elephant", "giraffe", "flamingo"]
+                ["zoo", "aquarium", "penguin", "tiger", "lion", "leopard",
+                 "cheetah", "elephant", "giraffe", "zebra", "rhinoceros",
+                 "hippopotamus", "kangaroo", "koala", "lemur", "panda",
+                 "flamingo", "sealion", "reptile"]
             case .amusementPark:
-                return ["amusement", "rollercoaster", "carnival", "ride",
-                        "ferris", "theme"]
-            case .museum:
-                return ["museum", "art", "painting", "sculpture", "statue",
-                        "exhibit", "gallery"]
+                ["amusement", "rollercoaster", "carnival", "carousel",
+                 "fairground", "ferris", "castle"]
             case .airport:
-                return ["airport", "airplane", "aircraft", "terminal",
-                        "runway", "plane"]
-            case .park, .garden:
-                return ["park", "garden", "grass", "tree", "playground",
-                        "foliage", "plant", "outdoor"]
-            case .theatre, .opera:
-                return ["theater", "theatre", "stage", "concert",
-                        "performance", "audience"]
+                ["airport", "airplane", "aircraft"]
             default:
-                return nil
+                []
             }
         }
-
-        /// A KIND THAT NAMES A SINGLE OBJECT AND HAS NO LABEL SIGNATURE.
-        ///
-        /// The kinds above are checked against what the classifier saw; the
-        /// rest — a monument, a lighthouse, a square, a viewpoint — ride on
-        /// their tight radius alone, because the classifier has no word for
-        /// them. Round 14 shipped the bill twice in one feed:
-        ///
-        ///   * **"Titanic Memorial Lighthouse, 2026"** over three frames of a
-        ///     baby in a hooded coat, one of whose sentences ends *"no brand
-        ///     or institution name visible"*. A lighthouse is a hundred feet
-        ///     of tower; if one had been in the frame the model would have
-        ///     said so.
-        ///   * **"new year's eve in Times Square"** over a frame whose own
-        ///     sentence reads *"…in front of the Rockefeller Center Christmas
-        ///     tree"* — one post naming two landmarks, and the wrong one in
-        ///     the line the reader actually reads.
-        ///
-        /// A radius is not evidence, it is a coincidence with a small number
-        /// on it. So a landmark-class name must be SEEN: the describer's
-        /// sentence says it, or the frame prints it. Localities are untouched
-        /// — "Financial District" and "Reykjavík" are where the day happened
-        /// and never a claim about what is in the picture — which is why this
-        /// lives on the kind and not on the resolver.
-        var isLandmarkClass: Bool { evidenceLabels == nil }
     }
 
-    /// Beyond this, no city claims the spot — open water and wilderness
-    /// resolve to nothing rather than the nearest coast.
-    private static let localityCapKilometres = 20.0
+    /// A named place whose ground reaches the spot that was asked about.
+    public struct Venue: Equatable, Sendable {
+        public var name: String
+        public var kind: VenueKind
+        public var centre: Coordinate
+        public var kilometres: Double
+    }
+
+    public struct TownAnswer: Equatable, Sendable {
+        /// The town a person would say they were in. Nil in open country, and
+        /// nil where two towns have as good a claim as each other.
+        public var name: String?
+        /// Those towns, strongest first. Empty unless it is too close to call.
+        public var rivals: [String] = []
+        /// The spot stands on some town's own ground, whichever town that is.
+        public var isInATown = false
+        /// …and in its crowded middle.
+        public var isDowntown = false
+    }
+
+    // MARK: - The town rule's four numbers
+
+    /// People to a square kilometre of ordinary built-up ground. It turns the
+    /// one size the file knows into a radius: 1 km for a town of thirteen
+    /// thousand, 8 km for eight hundred thousand, 26 km for New York.
+    private static let townDensity = 4_000.0
+
+    /// The densest city centres crowd twenty-five thousand into the same
+    /// square kilometre, and the radius that implies is this share of the
+    /// ordinary one. A place filed inside it is a quarter of the city, not
+    /// its neighbour.
+    private static let denseShare = 0.4
+
+    /// How much bigger a town has to be to swallow another. Two of a size
+    /// that share a valley are two towns.
+    private static let muchLarger = 3.0
+
+    /// A village may name the country road beside it and not the next valley;
+    /// a town may name three times its own radius.
+    private static let smallestReach = 6.0
+
+    /// Claims within a quarter of each other are too close to call.
+    private static let tooClose = 1.25
+
+    /// Past this nobody names a spot, however big the city.
+    private static let ringKilometres = 30.0
+
     private static let cellDegrees = 0.2
 
     private let latitudes: [Int32]
     private let longitudes: [Int32]
-    private let layers: [UInt8]
     private let kinds: [UInt8]
     private let populations: [UInt32]
     private let nameRanges: [Range<Int>]
     private let nameBytes: [UInt8]
-    private let cells: [Int64: [Int32]]
+    private let townCells: [Int64: [Int32]]
+    private let venueCells: [Int64: [Int32]]
 
     public init(contentsOf url: URL) throws {
         let data = try Data(contentsOf: url)
@@ -157,21 +172,27 @@ public final class PlaceNameResolver: @unchecked Sendable {
             offset += length
             ranges.append(start..<names.count)
         }
-        var index: [Int64: [Int32]] = [:]
+        var towns: [Int64: [Int32]] = [:]
+        var venues: [Int64: [Int32]] = [:]
         for i in 0..<count {
-            index[Self.cell(
+            let key = Self.cell(
                 latitude: Double(lats[i]) / 1e5,
                 longitude: Double(lons[i]) / 1e5
-            ), default: []].append(Int32(i))
+            )
+            if lay[i] == 1 {
+                venues[key, default: []].append(Int32(i))
+            } else {
+                towns[key, default: []].append(Int32(i))
+            }
         }
         latitudes = lats
         longitudes = lons
-        layers = lay
         kinds = kin
         populations = pops
         nameRanges = ranges
         nameBytes = names
-        cells = index
+        townCells = towns
+        venueCells = venues
     }
 
     private static func cell(latitude: Double, longitude: Double) -> Int64 {
@@ -180,88 +201,200 @@ public final class PlaceNameResolver: @unchecked Sendable {
         return latBin << 32 | (lonBin & 0xFFFF_FFFF)
     }
 
-    private func name(at index: Int32) -> String {
-        let raw = String(decoding: nameBytes[nameRanges[Int(index)]], as: UTF8.self)
-        // GeoNames names French and Austrian district records after their
-        // parent city plus a code — "Marseille 02", "Wien 13" — and one of
-        // them shipped as "August in Marseille 02". A person says
-        // "Marseille". The trailing number is dropped only when what is left
-        // is still a name; "29 Palms"-style LEADING numbers are real names
-        // and untouched.
-        let words = raw.split(separator: " ")
-        if words.count >= 2,
-           let last = words.last,
-           last.count <= 2,
-           last.allSatisfy(\.isNumber) {
-            return words.dropLast().joined(separator: " ")
+    // MARK: - Asking
+
+    /// Every venue whose ground reaches this spot, nearest first.
+    public func venues(at spot: Coordinate) -> [Venue] {
+        let widest = VenueKind.amusementPark.claimKilometres
+        return rows(of: venueCells, around: spot, within: widest).compactMap { row in
+            guard let kind = VenueKind(rawValue: kinds[Int(row.index)]),
+                  row.kilometres <= kind.claimKilometres,
+                  let name = spokenName(at: row.index, isTown: false)
+            else { return nil }
+            return Venue(
+                name: name, kind: kind, centre: row.centre,
+                kilometres: row.kilometres
+            )
         }
-        return raw
     }
 
-    private func candidates(
-        latitude: Double, longitude: Double, ringKilometres: Double
-    ) -> [Int32] {
-        // Cells are 0.2° tall (~22 km); one ring covers every locality query,
-        // but longitude cells shrink towards the poles, so span enough
-        // columns to cover the ring at this latitude.
-        let latSpan = 1
-        let kmPerLonDegree = max(
-            1.0, 111.32 * cos(latitude * .pi / 180)
+    /// THE TOWN THAT PULLS HARDEST ON THIS SPOT.
+    ///
+    /// Pull is distance over the square root of the population, which is
+    /// distance measured in the town's own radius: a hundred metres from a
+    /// parish and three kilometres from a capital are the same step into
+    /// each. It used to be distance over the logarithm, and a logarithm says
+    /// a capital is less than twice a parish, so districts named cities.
+    ///
+    /// Three refusals keep the answer to a name somebody would say. A town
+    /// too far away has no claim. A place that is part of a much larger town
+    /// yields to it. And where the two best claims are too close to call, the
+    /// answer is both of them and neither: `PlaceNamer` asks the days around.
+    ///
+    /// The file does not say which rows are districts, so "part of" is read
+    /// off the ground: the larger town's middle stands on the place's own
+    /// ground, or the place's middle stands in the larger town's dense core.
+    /// A small town pressed against a metropolis can lose its name to that. A
+    /// NUMBER says it outright, "Marseille 15", "Sector 6": those yield
+    /// wherever the larger town could name the ground they stand on.
+    public func town(at spot: Coordinate) -> TownAnswer {
+        let settlements = rows(
+            of: townCells, around: spot, within: Self.ringKilometres
         )
-        let lonSpan = max(
-            1,
-            Int((ringKilometres / (kmPerLonDegree * Self.cellDegrees)).rounded(.up))
+        let towns = settlements.filter { $0.population > 0 }
+        let isInATown = towns.contains { $0.kilometres <= $0.radius }
+        let isDowntown = towns.contains {
+            $0.kilometres <= Self.denseShare * $0.radius
+        }
+        guard !RuleSwitches.isDisabled("caption.townByPull") else {
+            // The picker this replaced, for the ablation to measure against.
+            let nearest = settlements.filter { $0.kilometres <= 20 }.min {
+                $0.kilometres / log(max($0.population, 10))
+                    < $1.kilometres / log(max($1.population, 10))
+            }
+            return TownAnswer(
+                name: nearest.flatMap { spokenName(at: $0.index, isTown: true) },
+                isInATown: isInATown,
+                isDowntown: isDowntown
+            )
+        }
+        var standing: [Row] = []
+        let claims = towns
+            .filter { $0.kilometres <= $0.reach }
+            .sorted { $0.pull == $1.pull ? $0.index < $1.index : $0.pull < $1.pull }
+        for claim in claims {
+            if let best = standing.first, claim.pull > Self.tooClose * best.pull {
+                break
+            }
+            let numbered = isNumbered(claim.index)
+            let isPartOfAnother = towns.contains { larger in
+                larger.population >= Self.muchLarger * claim.population
+                    && ReplayGeography.distanceKilometers(
+                        from: larger.centre, to: claim.centre
+                    ) <= max(
+                        claim.radius,
+                        numbered ? larger.reach : Self.denseShare * larger.radius
+                    )
+            }
+            if !isPartOfAnother { standing.append(claim) }
+        }
+        var names: [String] = []
+        for claim in standing {
+            if let name = spokenName(at: claim.index, isTown: true),
+               !names.contains(name) {
+                names.append(name)
+            }
+        }
+        // On its own ground the best claim is simply right.
+        let isClear = names.count == 1
+            || standing.first.map { $0.kilometres <= $0.radius } == true
+        return TownAnswer(
+            name: isClear ? names.first : nil,
+            rivals: isClear ? [] : names,
+            isInATown: isInATown,
+            isDowntown: isDowntown
         )
-        var out: [Int32] = []
+    }
+
+    // MARK: - Rows
+
+    private struct Row {
+        var index: Int32
+        var centre: Coordinate
+        var kilometres: Double
+        var population: Double
+
+        var radius: Double {
+            (population / (.pi * PlaceNameResolver.townDensity)).squareRoot()
+        }
+        var pull: Double { kilometres / population.squareRoot() }
+        /// How far out this town may still name a spot.
+        var reach: Double { max(PlaceNameResolver.smallestReach, 3 * radius) }
+    }
+
+    private func rows(
+        of cells: [Int64: [Int32]], around spot: Coordinate,
+        within ring: Double
+    ) -> [Row] {
+        guard ReplayGeography.isValid(spot) else { return [] }
+        // Cells are 0.2 degrees tall (22 km). Longitude cells shrink towards
+        // the poles, so span enough columns to cover the ring at this
+        // latitude.
+        let kilometresPerDegree = 111.32
+        let latSpan = Int(
+            (ring / (kilometresPerDegree * Self.cellDegrees)).rounded(.up)
+        )
+        let lonSpan = Int(
+            (ring / (max(1, kilometresPerDegree * cos(spot.latitude * .pi / 180))
+                * Self.cellDegrees)).rounded(.up)
+        )
+        var out: [Row] = []
         for dLat in -latSpan...latSpan {
             for dLon in -lonSpan...lonSpan {
                 let key = Self.cell(
-                    latitude: latitude + Double(dLat) * Self.cellDegrees,
-                    longitude: longitude + Double(dLon) * Self.cellDegrees
+                    latitude: spot.latitude + Double(dLat) * Self.cellDegrees,
+                    longitude: spot.longitude + Double(dLon) * Self.cellDegrees
                 )
-                if let bucket = cells[key] { out.append(contentsOf: bucket) }
+                for index in cells[key] ?? [] {
+                    let latitude = Double(latitudes[Int(index)]) / 1e5
+                    // A degree of latitude is never shorter than this, so a
+                    // row further off than that needs no trigonometry.
+                    guard abs(latitude - spot.latitude) * 110 <= ring else {
+                        continue
+                    }
+                    let centre = Coordinate(
+                        latitude: latitude,
+                        longitude: Double(longitudes[Int(index)]) / 1e5
+                    )
+                    let distance = ReplayGeography.distanceKilometers(
+                        from: spot, to: centre
+                    )
+                    guard distance <= ring else { continue }
+                    out.append(Row(
+                        index: index, centre: centre, kilometres: distance,
+                        population: Double(populations[Int(index)])
+                    ))
+                }
             }
         }
-        return out
+        return out.sorted {
+            $0.kilometres == $1.kilometres
+                ? $0.index < $1.index : $0.kilometres < $1.kilometres
+        }
     }
 
-    public func resolve(latitude: Double, longitude: Double) -> ResolvedPlace? {
-        let origin = Coordinate(latitude: latitude, longitude: longitude)
-        var bestVenue: (index: Int32, distance: Double)?
-        var bestLocality: (index: Int32, score: Double, distance: Double)?
-        for index in candidates(
-            latitude: latitude, longitude: longitude,
-            ringKilometres: Self.localityCapKilometres
-        ) {
-            let there = Coordinate(
-                latitude: Double(latitudes[Int(index)]) / 1e5,
-                longitude: Double(longitudes[Int(index)]) / 1e5
-            )
-            let distance = ReplayMath.haversineKilometers(origin, there)
-            if layers[Int(index)] == 1 {
-                guard let kind = VenueKind(rawValue: kinds[Int(index)]),
-                      distance <= kind.claimKilometres
-                else { continue }
-                if bestVenue.map({ distance < $0.distance }) != false {
-                    bestVenue = (index, distance)
-                }
-            } else {
-                guard distance <= Self.localityCapKilometres else { continue }
-                // A metropolis a few kilometres out beats a hamlet next
-                // door only when the hamlet is genuinely further afield —
-                // population discounts distance, log-scaled.
-                let score = distance
-                    / log(Double(max(populations[Int(index)], 10)))
-                if bestLocality.map({ score < $0.score }) != false {
-                    bestLocality = (index, score, distance)
-                }
+    // MARK: - Words
+
+    /// The part of a filed name a person would say, or nil for a place the
+    /// file itself marks as gone.
+    private func spokenName(at index: Int32, isTown: Bool) -> String? {
+        let raw = String(
+            decoding: nameBytes[nameRanges[Int(index)]], as: UTF8.self
+        )
+        guard !raw.contains("(historical)") else { return nil }
+        // "Universal Studios, Hollywood", "Zürich (Kreis 1) / Lindenhof",
+        // "Biel/Bienne": what follows is a qualifier or a second name. A
+        // venue's tight slash is part of what it is called.
+        var name = raw
+        for separator in [",", " (", " [", " / "] + (isTown ? ["/"] : []) {
+            if let cut = name.range(of: separator), cut.lowerBound > name.startIndex {
+                name = String(name[..<cut.lowerBound])
             }
         }
-        if bestVenue == nil && bestLocality == nil { return nil }
-        return ResolvedPlace(
-            venueName: bestVenue.map { name(at: $0.index) },
-            venueKind: bestVenue.flatMap { VenueKind(rawValue: kinds[Int($0.index)]) },
-            locality: bestLocality.map { name(at: $0.index) }
-        )
+        return name
+    }
+
+    /// "Lyon 03", "Paris 16 Passy", "Paris 12e Arrondissement". The number is
+    /// last or stands before a capital, so "20 de Noviembre" and "29 Palms"
+    /// are only names.
+    private func isNumbered(_ index: Int32) -> Bool {
+        let words = (spokenName(at: index, isTown: true) ?? "").split(separator: " ")
+        return words.indices.dropFirst().contains { position in
+            let digits = words[position].prefix(while: \.isNumber)
+            return (1...2).contains(digits.count)
+                && ["", "e", "er"].contains(words[position].dropFirst(digits.count))
+                && (position == words.count - 1
+                    || words[position + 1].first?.isUppercase == true)
+        }
     }
 }

@@ -21,8 +21,13 @@ struct PartCaptionFactsTests {
     func aLiftedPartDoesNotInheritTheBagsHoliday() throws {
         // A July-4th frame and a frame six weeks later, attached to nothing —
         // no embeddings, forty-six days apart, so the calendar cannot join
-        // them and neither can the subject.
-        let july = pcAsset("july-fourth", pcDate(2024, 7, 4))
+        // them and neither can the subject. The first was taken in Washington:
+        // the anchor is asked again too, and the fourth is only a holiday
+        // under an American clock.
+        let july = pcAsset(
+            "july-fourth", pcDate(2024, 7, 4),
+            at: Coordinate(latitude: 38.8895, longitude: -77.0353)
+        )
         let august = pcAsset("august-nineteenth", pcDate(2024, 8, 19))
         let ranked = try pcRank(
             assets: [july, august],
@@ -30,9 +35,9 @@ struct PartCaptionFactsTests {
             // The bag's sheet says the Fourth of July, because its anchor
             // frame is the Fourth of July. That is true of the bag and false
             // of half of it.
-            holiday: "the Fourth of July",
+            holiday: "Fourth of July",
             weekday: "Thursday",
-            venue: "zoo"
+            venue: "Regent's Park Zoo"
         )
 
         #expect(ranked.posts.count == 2)
@@ -52,7 +57,7 @@ struct PartCaptionFactsTests {
         let anchor = try #require(
             ranked.posts.first { $0.orderedAssetIDs == ["july-fourth"] }
         )
-        #expect(anchor.captionInputs?.holiday == "the Fourth of July")
+        #expect(anchor.captionInputs?.holiday == "Fourth of July")
     }
 
     /// THE OTHER HALF OF THE RULE. Clearing every holiday on every part would
@@ -76,6 +81,70 @@ struct PartCaptionFactsTests {
         )
         #expect(lifted.captionInputs?.holiday == "Christmas")
         #expect(lifted.captionInputs?.weekday == "Wednesday")
+    }
+
+    /// WHAT STAYS BEHIND IS ASKED TOO. Here the strangers were the earliest
+    /// frames, so the post's first day changed when they left. The holiday used
+    /// to be dropped whenever that happened, and one Christmas morning read
+    /// "December 25, 2024".
+    @Test
+    func whatACutLeavesBehindSaysItsOwnHoliday() throws {
+        let morning = pcDate(2024, 12, 25)
+        let christmas = (0..<3).map {
+            pcAsset("christmas-\($0)", morning.addingTimeInterval(Double($0) * 120))
+        }
+        let ranked = try pcRank(
+            assets: [
+                pcAsset("october", pcDate(2024, 10, 3)),
+                pcAsset("november", pcDate(2024, 11, 10)),
+            ] + christmas,
+            cluster: "quarter:2024-Q4:residue",
+            holiday: nil,
+            weekday: "Thursday",
+            venue: nil
+        )
+        let post = try #require(ranked.posts.first)
+        #expect(Set(post.orderedAssetIDs) == Set(christmas.map(\.stableID)))
+        #expect(post.headline == "Christmas 2024")
+        #expect(post.captionInputs?.weekday == "Wednesday")
+    }
+
+    /// THE NAME FOLLOWS THE CUT, IN BOTH DIRECTIONS.
+    ///
+    /// The bag held one frame in each of two cities, so it could say neither.
+    /// Cut in two, each half was in one city and says so. The half that kept
+    /// the bag's identity used to stay silent and the lifted half was cleared
+    /// for good: a post lost its place because of how it had been made.
+    @Test
+    func bothHalvesOfACutSayTheirOwnTown() throws {
+        let london = pcAsset(
+            "in-london", pcDate(2024, 7, 4),
+            at: Coordinate(latitude: 51.5085, longitude: -0.1257)
+        )
+        let paris = pcAsset(
+            "in-paris", pcDate(2024, 8, 19),
+            at: Coordinate(latitude: 48.8534, longitude: 2.3488)
+        )
+        let ranked = try pcRank(
+            assets: [london, paris],
+            cluster: "quarter:2024-Q3:residue",
+            holiday: nil,
+            weekday: "Thursday",
+            venue: nil,
+            namer: PlaceNamer(
+                resolver: try GazetteerFixture.resolver([
+                    GazetteerFixture.london, GazetteerFixture.paris,
+                ]),
+                assets: [london, paris], signals: [:],
+                placeIdentity: .empty, deviceTimeZone: .gmt
+            )
+        )
+        let headlines = Dictionary(
+            uniqueKeysWithValues: ranked.posts.map {
+                ($0.orderedAssetIDs, $0.headline)
+            }
+        )
+        #expect(headlines == [["in-london"]: "London", ["in-paris"]: "Paris"])
     }
 
     /// The burst count is a count of frames, and a part holds fewer of them.
@@ -130,8 +199,13 @@ private func pcDate(
     )!
 }
 
-private func pcAsset(_ id: String, _ date: Date) -> AssetRecord {
-    AssetRecord(stableID: id, creationDate: date, timeZoneIdentifier: "GMT")
+private func pcAsset(
+    _ id: String, _ date: Date, at coordinate: Coordinate? = nil
+) -> AssetRecord {
+    AssetRecord(
+        stableID: id, creationDate: date, coordinate: coordinate,
+        timeZoneIdentifier: "GMT"
+    )
 }
 
 private func pcInputs(start: Date, end: Date, count: Int) -> CaptionInputs {
@@ -152,7 +226,8 @@ private func pcRank(
     holiday: String?,
     weekday: String?,
     venue: String?,
-    burst: Int = 1
+    burst: Int = 1,
+    namer: PlaceNamer? = nil
 ) throws -> RankingResult {
     let cluster = ClusterCandidate(
         id: clusterID,
@@ -231,7 +306,8 @@ private func pcRank(
             clusters: [cluster],
             referenceDate: pcDate(2026, 1, 1),
             deviceTimeZone: .gmt,
-            configuration: configuration
+            configuration: configuration,
+            placeNamer: namer
         )
     )
 }

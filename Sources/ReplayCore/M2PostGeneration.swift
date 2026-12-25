@@ -141,13 +141,13 @@ public struct PostGenerationContext: Sendable {
     /// would elect a trip as home and caption the trip "the usual spot", so
     /// the roll-wide answer is passed in.
     public var placeIdentity: PlaceIdentity
-    /// The offline gazetteer, when the host loaded one. Nil is fully
-    /// functional (no names, exactly the old behaviour) — the resolver is a
-    /// 12 MB mmap the caller owns, lent to generation the same way
-    /// `placeIdentity` is.
-    public var placeNames: PlaceNameResolver?
+    /// What this roll's posts may say about where they were, when the host
+    /// loaded a gazetteer. Nil is fully functional: the caption is the date.
+    ///
+    /// Passed in for the same reason as `placeIdentity`: it knows the whole
+    /// roll, and one cluster's worth of it would call a trip home.
+    public var placeNamer: PlaceNamer?
     let assetsByID: [String: AssetRecord]
-    let placeLocalities: [String?]
     /// THE FACE BAR, computed once here for the same reason worthiness and the
     /// interest floor are: `isLiveFrame` reads it once per asset, inside
     /// per-variant loops, and the bar is a percentile over every detected face
@@ -185,9 +185,9 @@ public struct PostGenerationContext: Sendable {
         calibration: CalibrationPopulation? = nil,
         placeIdentity: PlaceIdentity? = nil,
         downloadSessionAssetIDs: Set<String> = [],
-        placeNames: PlaceNameResolver? = nil
+        placeNamer: PlaceNamer? = nil
     ) {
-        self.placeNames = placeNames
+        self.placeNamer = placeNamer
         self.downloadSessionAssetIDs = downloadSessionAssetIDs
         self.assets = assets
         self.assetsByID = Dictionary(uniqueKeysWithValues: assets.map { ($0.stableID, $0) })
@@ -289,13 +289,6 @@ public struct PostGenerationContext: Sendable {
             assets: assets, deviceTimeZone: deviceTimeZone
         )
         self.placeIdentity = roll
-        self.placeLocalities = placeNames.map { resolver in
-            roll.places.map {
-                resolver.resolve(
-                    latitude: $0.centre.latitude, longitude: $0.centre.longitude
-                )?.locality
-            }
-        } ?? []
         // Worthiness once per context, never per candidate — the head is a
         // 779-d logistic and the quality sites are called inside per-variant
         // loops.
@@ -7862,7 +7855,6 @@ public enum PostCandidateGenerator {
             neighborZoneIdentifier: { context.nearestCaptionZoneIdentifier(to: $0) }
         )
         let labels: [String]
-        var venueName: String?
         // Hoisted out of the multi-asset branch, where it existed only long
         // enough to gate the venue name. It is a fact about the post and the
         // writer needs it on every path.
@@ -7968,38 +7960,6 @@ public enum PostCandidateGenerator {
             if !distinctive.contains(where: speakable),
                let bestSpeakable = scored.first(where: { speakable($0.0) })?.0 {
                 distinctive = [bestSpeakable] + distinctive.prefix(5)
-            }
-            // A venue is a fact about the OCCASION, so it does not have to
-            // win a share of the frames the way a subject does. `scored`
-            // above has already been cut at the 40% count floor, and that
-            // floor is what silences a day out: the zoo day carries `zoo` on
-            // two of fifteen frames because the other thirteen show animals,
-            // and a stadium day carries `arena` on four of fourteen because
-            // the rest are the pitch. Both then shipped under a weekday.
-            // The conviction bar (0.6 max confidence) is unchanged — it is
-            // what keeps a phantom label out — and the venue must be inside
-            // one occasion, since "we were at the zoo" is a claim about a day
-            // and not about a collection spanning a season.
-            //
-            // It is carried BESIDE the labels rather than pushed into them so
-            // that it cannot displace a subject that did earn its share: an
-            // April five-frame post whose `soccer` cleared the floor read
-            // "arena, documented" the moment the venue led, which is a worse
-            // caption than the one it replaced. The caption engine decides,
-            // and it decides in favour of the subject.
-            if spanSeconds <= 36 * 3600 {
-                venueName = termCounts.keys
-                    .filter {
-                        SpeakableLabels.namesAVenue($0)
-                            && termMaxConfidence[$0, default: 0] >= 0.6
-                    }
-                    .sorted {
-                        let lhs = termMaxConfidence[$0, default: 0]
-                        let rhs = termMaxConfidence[$1, default: 0]
-                        return lhs == rhs ? $0 < $1 : lhs > rhs
-                    }
-                    .first
-                    .flatMap { SpeakableLabels.forms(of: [$0]).first }
             }
             if !distinctive.isEmpty {
                 labels = Array(distinctive)
@@ -8131,285 +8091,9 @@ public enum PostCandidateGenerator {
             timeZone: zone,
             components: [.month, .day]
         )
-        // NAME THE PLACE. The bundled gazetteer answers with the name a
-        // person would say — "Wembley Stadium", "Loro Parque" — instead of a
-        // label kind or a kilometre count. Up to five evenly-sampled member
-        // coordinates vote, so one frame from the drive home cannot rename
-        // the day; a venue needs a strict majority of the resolved votes,
-        // the locality takes a plurality.
-        var resolvedVenue: String?
-        var resolvedLocality: String?
-        if let resolver = context.placeNames {
-            let located = assets.compactMap(\.coordinate)
-            if !located.isEmpty {
-                let step = max(1, located.count / 5)
-                var venueVotes: [String: Int] = [:]
-                var venueKinds: [String: PlaceNameResolver.VenueKind] = [:]
-                var localityVotes: [String: Int] = [:]
-                var votes = 0
-                for index in stride(from: 0, to: located.count, by: step) {
-                    let place = resolver.resolve(
-                        latitude: located[index].latitude,
-                        longitude: located[index].longitude
-                    )
-                    votes += 1
-                    if let venue = place?.venueName {
-                        venueVotes[venue, default: 0] += 1
-                        venueKinds[venue] = place?.venueKind
-                    }
-                    if let locality = place?.locality {
-                        localityVotes[locality, default: 0] += 1
-                    }
-                }
-                func spoken(_ tally: [String: Int], needsMajority: Bool) -> String? {
-                    let best = tally.sorted {
-                        $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value
-                    }.first
-                    guard let best else { return nil }
-                    if needsMajority, best.value * 2 <= votes { return nil }
-                    return best.key
-                }
-                // A venue is CORROBORATED OR SILENT: being near a stadium
-                // while photographing dinner names nothing. The kind's label
-                // signature must appear in some frame's own scene labels;
-                // kinds with no reliable signature ride on their tight
-                // radius alone.
-                resolvedVenue = spoken(venueVotes, needsMajority: true)
-                if let venue = resolvedVenue,
-                   let evidence = venueKinds[venue]?.evidenceLabels {
-                    let seen = Set(assets.flatMap { asset in
-                        (context.signals[asset.stableID]?.sceneLabels ?? [])
-                            .filter { $0.confidence >= 0.3 }
-                            .map { $0.label.lowercased() }
-                    })
-                    let corroborated = seen.contains { label in
-                        evidence.contains { term in
-                            label == term || label.contains(term)
-                                || term.contains(label)
-                        }
-                    }
-                    if !corroborated { resolvedVenue = nil }
-                }
-                // AND A LANDMARK MUST BE SEEN, NOT MERELY APPROACHED.
-                //
-                // The clause above asks the classifier, and it can only ask
-                // where the kind has a label signature. The kinds that have
-                // none — monument, lighthouse, square, viewpoint, castle,
-                // pier — were trusted on their radius alone, and a radius is
-                // a coincidence with a small number on it. See
-                // `VenueKind.isLandmarkClass` for the two lines that bill.
-                //
-                // Pixel or description evidence, and nothing else will do: a
-                // frame whose sentence speaks the name, or whose printed text
-                // reads it back.
-                //
-                // AND SILENCE STANDS THE RULE DOWN, the way it does for every
-                // other roll-read wall in the pipeline. A post whose frames
-                // have said nothing at all — the first hours of any scan, and
-                // the whole of a synthetic roll — is not a post that failed to
-                // name its landmark; it is a post nobody has looked at yet,
-                // and refusing there would take the name off the OPENING feed
-                // and hand it back an hour later. Measured: with this clause
-                // the two reference rolls that carry no sentences come out
-                // parse-identical, and the defects on the roll that DOES talk
-                // still die, because their frames spoke and spoke about
-                // something else.
-                /// A NAME THAT ENDS IN THE VENUE VOCABULARY IS A LANDMARK'S
-                /// NAME, whichever gazetteer layer produced it. The LAST word
-                /// and only the last word, so a district, a borough and a
-                /// town are untouched.
-                func isLandmarkShaped(_ name: String) -> Bool {
-                    guard let last = name.lowercased()
-                        .components(separatedBy: CharacterSet.alphanumerics.inverted)
-                        .last(where: { !$0.isEmpty })
-                    else { return false }
-                    return RecognizedTextGate.venueWords.contains(last)
-                }
-                func landmarkIsSeen(_ name: String) -> Bool {
-                    let needle = name.lowercased()
-                    // Half a name is enough to be seen: "Titanic Memorial
-                    // Lighthouse" is spoken by a sentence that says
-                    // "the lighthouse" only if the sentence says it, and by
-                    // one that says "Titanic Memorial" too. Words of three
-                    // letters or more, so "of" and "de" vouch for nothing.
-                    let words = needle
-                        .components(separatedBy: CharacterSet.alphanumerics.inverted)
-                        .filter { $0.count >= 3 }
-                    var testimony = 0
-                    var seen = false
-                    for asset in assets {
-                        guard let signal = context.signals[asset.stableID]
-                        else { continue }
-                        var spoken = ""
-                        for line in signal.recognizedText ?? []
-                        where line.confidence >= 0.5 {
-                            spoken += " " + line.text.lowercased()
-                        }
-                        guard !spoken.isEmpty else { continue }
-                        testimony += 1
-                        if spoken.contains(needle)
-                            || (!words.isEmpty && words.allSatisfy(spoken.contains)) {
-                            seen = true
-                        }
-                    }
-                    return testimony == 0 || seen
-                }
-                if let venue = resolvedVenue,
-                   !RuleSwitches.isDisabled("gen.landmarkNeedsEvidence"),
-                   venueKinds[venue]?.isLandmarkClass == true,
-                   !landmarkIsSeen(venue) {
-                    resolvedVenue = nil
-                }
-                // THE NAME MUST BE TRUE OF THE POST, NOT OF ITS GEOTAGS.
-                //
-                // His 0814 verdict, point 13: *"'September was for Reykjavik'
-                // over him holding schnitzel — month/place claims must match
-                // member majority."*
-                //
-                // The sampled vote above has two wrong denominators for the
-                // sentence being written. It counts only LOCATED members, and
-                // the locality then wins on a plurality of those. A post of
-                // ten frames with one geotag was named by that one frame:
-                // measured on his evening feed, "went to Tahoma" stood over
-                // ten members of which exactly one carried a coordinate, and
-                // "mostly Keflavík" over four members with one. Eleven of the
-                // seventy-one place headlines in that feed were backed by
-                // fewer than half their own members; four by none at all.
-                //
-                // So the locality is tallied again here over EVERY located
-                // member, and the denominator is the post's whole membership:
-                // the name ships only when most of the post was actually
-                // there. Nothing here is a tuned number — it is the claim's
-                // own words asked of the frames underneath it, so it means the
-                // same thing on a four-frame afternoon and a 300-frame trip.
-                //
-                // WHY A SECOND TALLY RATHER THAN A TEST ON THE FIRST. The
-                // sampled vote draws five frames to stand for all of them,
-                // which is fine for choosing a name and far too noisy to carry
-                // a majority: "Sausalito delivered" was true of 4 of its 10
-                // members and passed a sample-scaled test 3-of-5, because the
-                // stride happened to land on the Sausalito half. An exact
-                // tally costs one binary search per located frame — nothing
-                // beside the Vision work already done on the same frames — and
-                // removes the estimator instead of tuning it. The VENUE keeps
-                // the sampled path untouched: it already answers to a strict
-                // majority of its votes AND label corroboration, and a named
-                // ground is content wherever it stands, while a locality is a
-                // claim about where the day WAS.
-                //
-                // What this does NOT do is require the frames to agree with
-                // `PlaceIdentity` — that was tried and measured first, and it
-                // silenced twenty of the seventy-one, including "this is what
-                // London got" over seven frames all genuinely in London. A
-                // city is wider than a place cluster's radius; being one tight
-                // place is a different question from being true.
-                //
-                // The switch restores the OLD SENTENCE, not merely the old
-                // verdict: ablated, the locality is chosen from the sampled
-                // tally exactly as it was, because the exact tally can pick a
-                // different winner from the sample even when nothing is
-                // refused. An ablation that leaves a changed name behind is
-                // not measuring this rule.
-                if RuleSwitches.isDisabled("caption.placeNameNeedsMemberMajority") {
-                    resolvedLocality = spoken(localityVotes, needsMajority: false)
-                } else {
-                    var everyLocalityVote: [String: Int] = [:]
-                    for coordinate in located {
-                        guard let locality = resolver.resolve(
-                            latitude: coordinate.latitude,
-                            longitude: coordinate.longitude
-                        )?.locality else { continue }
-                        everyLocalityVote[locality, default: 0] += 1
-                    }
-                    resolvedLocality = spoken(
-                        everyLocalityVote, needsMajority: false
-                    ).flatMap { name -> String? in
-                        (everyLocalityVote[name] ?? 0) * 2 >= assets.count
-                            ? name
-                            : nil
-                    }
-                }
-                // HOME IS NOT A CAPTION. The gazetteer landed and a fifth of
-                // one feed became the name of the town its owner lives in,
-                // as if it were a place they had been to. The locality is
-                // suppressed when it is the name of the roll's home place
-                // (by NAME, not by placeFacts, so a half-home post cannot
-                // sneak it back in through the plurality vote). Venues stay:
-                // a named stadium is content wherever it stands, and away
-                // localities are exactly the "when it matters" the rule
-                // wants.
-                if let locality = resolvedLocality,
-                   let homeIndex = context.placeIdentity.homeIndex,
-                   context.placeIdentity.places.indices.contains(homeIndex) {
-                    let homePlace = context.placeIdentity.places[homeIndex]
-                    let locatedDays = context.placeIdentity.places
-                        .reduce(0) { $0 + $1.dayCount }
-                    // Home-like, not merely most-visited: `homeIndex` is
-                    // most-days-wins, so a six-frame fixture or a
-                    // three-week trip crowns a "home" too — and stripping
-                    // THAT name would silence localities on exactly the
-                    // rolls where they matter most. A month of distinct
-                    // days and a quarter of everywhere the roll goes is a
-                    // place someone lives.
-                    if homePlace.dayCount >= 30,
-                       homePlace.dayCount * 4 >= locatedDays,
-                       resolver.resolve(
-                           latitude: homePlace.centre.latitude,
-                           longitude: homePlace.centre.longitude
-                       )?.locality == locality {
-                        resolvedLocality = nil
-                    }
-                }
-                // …AND ONE POST NAMES ONE LANDMARK.
-                //
-                // Localities stay as they are — "Reykjavík", "Stanford",
-                // "Financial District" are where the day happened, not a
-                // claim about what is in the picture, and the measurement
-                // that says so is above. But the gazetteer's populated-place
-                // layer also carries entries like **Times Square**, and a
-                // name whose own last word is the venue vocabulary asserts a
-                // landmark whatever layer it came out of. Round 14 shipped
-                // the proof: headline "new year's eve in Times Square" over
-                // the subhead "Rockefeller Center — December 2018", off a
-                // frame whose sentence says *"in front of the Rockefeller
-                // Center Christmas tree"*. One post, two landmarks, and the
-                // one the reader actually reads is the one nobody witnessed
-                // — the frame sits 0.36 km from Rockefeller Center and
-                // 0.75 km from Times Square.
-                //
-                // A CONTRADICTION AND NOT AN ABSENCE, and the difference was
-                // measured. Silencing every landmark-shaped locality the
-                // frames merely fail to mention moved 80 captions and five
-                // posts on `library-bloom` — `placeName` is a ranking input
-                // (`captionNamesNothing` → `mutedHero`), so a locality rule
-                // is never free. Requiring a witness that names a DIFFERENT
-                // landmark keeps the rule to the case it was built from: the
-                // frames speak, they speak a landmark, and it is not this
-                // one. The witness settles it, exactly as it settles a venue
-                // in `gen.venueIsNotTheShirt`.
-            }
-        }
-        // THE CLAIM MUST BE TRUE AT THE SCALE OF THE NAME IT SHIPS UNDER.
-        // Visit facts are counted per 1.5 km cluster; the subhead prints a
-        // locality. When the printed name is the gazetteer's, the counts are
-        // re-derived over every cluster wearing that name, so "the only
-        // visit, ever" can never ship beside a town the feed visits three
-        // times. Pins and OCR-read names keep cluster scale: they are the
-        // owner's or the frame's own word for THAT spot.
-        var claimFacts = placeFacts
-        if let facts = placeFacts,
-           namedPlace == nil, reading.placeName == nil,
-           let name = resolvedLocality,
-           context.placeNames != nil,
-           !RuleSwitches.isDisabled("caption.claimAtTheNamesScale") {
-            claimFacts = context.placeIdentity.nameScaleFacts(
-                replacing: facts,
-                for: assets,
-                named: name,
-                localities: context.placeLocalities,
-                deviceTimeZone: context.deviceTimeZone
-            )
-        }
+        // WHAT IT IS CALLED. One ladder, asked here and asked again by every
+        // pass that changes these frames. See `PlaceNamer`.
+        let named = context.placeNamer?.name(for: assets)
         return CaptionInputs(
             startDate: anchorDate,
             endDate: latestAsset?.creationDate ?? context.referenceDate,
@@ -8432,14 +8116,12 @@ public enum PostCandidateGenerator {
             // until now this was `nil` on all 4,978 frames and ten written
             // place templates had never once fired.
             // Owner's pin, then a name read off a frame, then the gazetteer's
-            // locality. `placeWasRead` stays an OCR fact — a gazetteer name
+            // town. `placeWasRead` stays an OCR fact — a gazetteer name
             // was not read from the picture and may not claim it was.
-            placeName: namedPlace ?? reading.placeName ?? resolvedLocality,
+            placeName: namedPlace ?? reading.placeName ?? named?.town,
             placeWasRead: namedPlace == nil && reading.placeName != nil,
             ownerNameInFrame: reading.ownerNameInFrame,
-            // The real venue name outranks the label kind ("Loro Parque"
-            // beats "zoo"); the kind remains the no-gazetteer fallback.
-            venueName: resolvedVenue ?? venueName,
+            venueName: named?.venue,
             labels: labels,
             assetCount: assets.count,
             anniversaryYears: anniversaryYears,
@@ -8449,7 +8131,8 @@ public enum PostCandidateGenerator {
             isAfterDark: timeFacts.isAfterDark,
             weekday: CaptionOccasionFacts.weekday(anchorDate, timeZone: zone),
             holiday: CaptionOccasionFacts.holiday(
-                month: parts.month ?? 0, day: parts.day ?? 0
+                month: parts.month ?? 0, day: parts.day ?? 0,
+                zoneIdentifier: timeFacts.startZoneIdentifier
             ),
             hasFramePastMidnight: timeFacts.hasFramePastMidnight,
             memberLocalYearMonths: timeFacts.memberLocalYearMonths,
@@ -8461,16 +8144,14 @@ public enum PostCandidateGenerator {
             leadFaceCount: leadFaceCount,
             tightestBurstCount: tightestBurstCount,
             playedVideoSeconds: playedVideoSeconds,
-            placeVisitDays: claimFacts?.visitDays,
-            placeVisitCount: claimFacts?.visitCount,
-            placeVisitOrdinal: claimFacts?.visitOrdinal,
-            // Geometry stays cluster-scale: home, distance and far are facts
-            // about coordinates, not about the printed word.
+            placeVisitDays: placeFacts?.visitDays,
+            placeVisitCount: placeFacts?.visitCount,
+            placeVisitOrdinal: placeFacts?.visitOrdinal,
             placeIsHome: placeFacts?.isHome ?? false,
             kilometresFromHome: placeFacts?.kilometresFromHome,
             placeIsFar: placeFacts?.isFar ?? false,
-            placeFirstVisit: claimFacts?.firstVisit ?? false,
-            placeEverReturned: claimFacts?.everReturned ?? false,
+            placeFirstVisit: placeFacts?.firstVisit ?? false,
+            placeEverReturned: placeFacts?.everReturned ?? false,
             placeHomecomingAfterDays: placeFacts?.homecomingAfterDays
         )
     }

@@ -67,6 +67,105 @@ struct TimePlaceCaptionTests {
         #expect(written.copy.family == "date-month")
     }
 
+    /// A NIGHT AWAY IS TWO DAYS, NOT A MONTH. Two days in April used to read
+    /// "April 2026", which is true and says nothing.
+    @Test func aFewDaysSayWhichDays() {
+        let written = TimePlaceCaption.write(
+            inputs: inputs(
+                year: 2026, month: 4, day: 2, spanDays: 2, months: [202604]
+            )
+        )
+        #expect(written.copy.headline == "April 2 to 3, 2026")
+        #expect(written.copy.family == "date-days")
+    }
+
+    /// The first and last day may stand a week apart and no more: a range
+    /// longer than that reads as one long trip over what is a collection.
+    @Test func aWeekApartIsTheLongestRange() {
+        #expect(
+            TimePlaceCaption.write(inputs: inputs(spanDays: 8))
+                .copy.headline == "January 4 to 11, 2024"
+        )
+        #expect(
+            TimePlaceCaption.write(inputs: inputs(spanDays: 9))
+                .copy.headline == "January 2024"
+        )
+    }
+
+    @Test func aRangeAcrossTwoMonthsNamesBoth() {
+        let written = TimePlaceCaption.write(
+            inputs: inputs(
+                year: 2025, month: 5, day: 31, spanDays: 2,
+                months: [202505, 202506]
+            )
+        )
+        #expect(written.copy.headline == "May 31 to June 1, 2025")
+        #expect(written.copy.family == "date-days")
+    }
+
+    /// Four days over a new year used to print two whole years.
+    @Test func aRangeAcrossANewYearIsShortAndSaysTheYearOnce() {
+        let written = TimePlaceCaption.write(
+            inputs: inputs(
+                year: 2025, month: 12, day: 30, spanDays: 4,
+                months: [202512, 202601]
+            )
+        )
+        #expect(written.copy.headline == "Dec 30 to Jan 2, 2026")
+    }
+
+    /// A member outside the two printed months is a member the range would
+    /// lie about, so the range stands down and the wider rung answers.
+    @Test func aRangeMustHoldEveryMember() {
+        let written = TimePlaceCaption.write(
+            inputs: inputs(
+                year: 2025, month: 5, day: 31, spanDays: 2,
+                months: [202504, 202505, 202506]
+            )
+        )
+        #expect(written.copy.headline == "April to June 2025")
+    }
+
+    /// ONE LINE, AND THE FRAME COUNT IS ON IT TOO. Two long month names push
+    /// the count off the edge of the phone, so they are said short.
+    @Test func twoLongMonthsAreSaidShort() {
+        #expect(
+            TimePlaceCaption.write(
+                inputs: inputs(
+                    month: 11, day: 28, spanDays: 6, months: [202411, 202412]
+                )
+            ).copy.headline == "Nov 28 to Dec 3, 2024"
+        )
+        #expect(
+            TimePlaceCaption.write(
+                inputs: inputs(
+                    month: 9, spanDays: 80, months: [202409, 202410, 202411]
+                )
+            ).copy.headline == "Sep to Nov 2024"
+        )
+    }
+
+    /// One winter is two months of two years, not "2023 to 2024". Beyond half
+    /// a year the two years are the honest answer again.
+    @Test func oneWinterNamesItsMonths() {
+        let winter = TimePlaceCaption.write(
+            inputs: inputs(
+                year: 2023, month: 12, day: 10, spanDays: 40,
+                months: [202312, 202401]
+            )
+        )
+        #expect(winter.copy.headline == "Dec 2023 to Jan 2024")
+        #expect(winter.copy.family == "date-months")
+        let year = TimePlaceCaption.write(
+            inputs: inputs(
+                year: 2023, month: 6, day: 1, spanDays: 260,
+                months: [202306, 202402]
+            )
+        )
+        #expect(year.copy.headline == "2023 to 2024")
+        #expect(year.copy.family == "date-years")
+    }
+
     /// A MEMBER SITTING IN ANOTHER MONTH IS ANOTHER MONTH, whatever the
     /// endpoints say. The old suite proved the writer would not CLAIM one
     /// month over two; the new one proves it names the span instead of
@@ -133,11 +232,67 @@ struct TimePlaceCaptionTests {
         let written = TimePlaceCaption.write(
             inputs: inputs(
                 year: 2024, month: 7, day: 4, spanDays: 3,
-                months: [202407], holiday: "the Fourth of July"
+                months: [202407], holiday: "Fourth of July"
             )
         )
-        #expect(written.copy.headline == "July 2024")
-        #expect(!written.copy.headline.lowercased().contains("july 4"))
+        // "July 2024" until three days began to say which three. The law is
+        // the one it always was: the days are printed, the holiday is not.
+        #expect(written.copy.headline == "July 4 to 6, 2024")
+        #expect(!written.copy.headline.lowercased().contains("fourth"))
+    }
+
+    /// AN AMERICAN HOLIDAY, SAID WHERE AMERICA IS. The same date is an
+    /// ordinary day in Paris, and a frame that cannot say which country's
+    /// clock it was taken on prints the date and claims nothing.
+    @Test func theFourthOfJulyNeedsAnAmericanClock() {
+        func said(_ zone: String?) -> String? {
+            CaptionOccasionFacts.holiday(month: 7, day: 4, zoneIdentifier: zone)
+        }
+        #expect(said("America/New_York") == "Fourth of July")
+        #expect(said("America/Indiana/Knox") == "Fourth of July")
+        #expect(said("Pacific/Honolulu") == "Fourth of July")
+        #expect(said("Europe/Paris") == nil)
+        #expect(said("America/Toronto") == nil)
+        #expect(said(nil) == nil)
+        // The days the whole calendar shares ask nobody where they are.
+        #expect(
+            CaptionOccasionFacts.holiday(
+                month: 12, day: 25, zoneIdentifier: nil
+            ) == "Christmas"
+        )
+    }
+
+    /// A post is re-cut and its sheet still says what the old frames said. The
+    /// day it covers now decides both facts, on the clock it was taken on: one
+    /// day has them, two days have neither.
+    @Test func aReCutPostIsAskedWhatDayItIs() {
+        func restated(
+            _ date: String, hours: Double, zone: String
+        ) -> (weekday: String?, holiday: String?) {
+            let start = ISO8601DateFormatter().date(from: date)!
+            var sheet = CaptionInputs(
+                startDate: start,
+                endDate: start.addingTimeInterval(hours * 3600),
+                season: .winter,
+                timeZoneIdentifier: "GMT",
+                assetCount: 3,
+                weekday: "Friday",
+                holiday: "Halloween"
+            )
+            sheet.startTimeZoneIdentifier = zone
+            sheet.endTimeZoneIdentifier = zone
+            CaptionOccasionFacts.restate(&sheet)
+            return (sheet.weekday, sheet.holiday)
+        }
+        let newYear = restated("2024-01-01T10:00:00Z", hours: 6, zone: "Europe/London")
+        #expect(newYear == ("Monday", "New Year's Day"))
+        // Still the last evening of the year where the photograph was taken.
+        let eve = restated("2024-01-01T03:00:00Z", hours: 1, zone: "America/New_York")
+        #expect(eve == ("Sunday", "New Year's Eve"))
+        let both = restated("2023-12-31T20:00:00Z", hours: 8, zone: "Europe/London")
+        #expect(both == (nil, nil))
+        let ordinary = restated("2024-01-09T10:00:00Z", hours: 6, zone: "Europe/London")
+        #expect(ordinary == ("Tuesday", nil))
     }
 
     // MARK: - the place
@@ -158,17 +313,19 @@ struct TimePlaceCaptionTests {
         #expect(written.copy.headline == "Loro Parque")
     }
 
-    /// The venue vocabulary speaks common nouns ("zoo", "amusement park").
-    /// They read as a label rather than a shout, and a proper noun that
-    /// already carries its own capital is untouched.
-    @Test func aCommonNounVenueGetsItsCapitalAndNothingElse() {
+    /// Some names are filed under a small letter ("la Rambla"). A headline
+    /// opens with a capital, and a name that already has one is untouched.
+    ///
+    /// This said "zoo" to "Zoo" while a caption could still print the
+    /// classifier's own noun. No such noun reaches a caption any more.
+    @Test func aNameGetsItsCapitalAndNothingElse() {
         #expect(
-            TimePlaceCaption.write(inputs: inputs(venue: "zoo"))
-                .copy.headline == "Zoo"
+            TimePlaceCaption.write(inputs: inputs(place: "la Rambla"))
+                .copy.headline == "La Rambla"
         )
         #expect(
-            TimePlaceCaption.write(inputs: inputs(place: "Keflavík"))
-                .copy.headline == "Keflavík"
+            TimePlaceCaption.write(inputs: inputs(place: "Kraków"))
+                .copy.headline == "Kraków"
         )
     }
 
@@ -193,7 +350,7 @@ struct TimePlaceCaptionTests {
             inputs(spanDays: 9, months: [202401]),
             inputs(month: 4, spanDays: 40, months: [202404, 202406]),
             inputs(place: "Reykjavík"),
-            inputs(place: "Manchester", venue: "stadium"),
+            inputs(place: "Manchester", venue: "Old Trafford"),
             inputs(
                 year: 2018, month: 6, spanDays: 900, months: [201806, 202111]
             ),
@@ -223,7 +380,7 @@ struct TimePlaceCaptionTests {
                 .namesNothing
         )
         #expect(
-            !TimePlaceCaption.write(inputs: inputs(venue: "aquarium"))
+            !TimePlaceCaption.write(inputs: inputs(venue: "Wembley Stadium"))
                 .namesNothing
         )
     }
@@ -240,7 +397,7 @@ struct TimePlaceCaptionTests {
         let cases = [
             inputs(), inputs(spanDays: 9, months: [202401]),
             inputs(month: 4, spanDays: 40, months: [202404, 202406]),
-            inputs(place: "Old Trafford"), inputs(venue: "zoo"),
+            inputs(place: "Manchester"), inputs(venue: "Old Trafford"),
             inputs(
                 year: 2024, month: 12, day: 25, months: [202412],
                 holiday: "Christmas"

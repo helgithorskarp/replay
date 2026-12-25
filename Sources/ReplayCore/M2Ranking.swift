@@ -131,6 +131,11 @@ public struct RankingContext: Sendable {
     /// documented". Empty means ranking may only DROP a place claim, never
     /// re-earn one, which is the safe direction.
     public var placeIdentity: PlaceIdentity
+    /// What a post may say about where it was, asked again of every post this
+    /// pass re-cuts. The SAME namer generation used, for the same reason as
+    /// `placeIdentity`. Nil when the host loaded no gazetteer: a re-cut may
+    /// then only drop a name.
+    public var placeNamer: PlaceNamer?
     /// The roll's own frame-scale bar for "somebody is in this frame", handed
     /// over from generation for the same reason `placeIdentity` is: the ranker
     /// re-decides which frames of a folded sitting travel, and a bar it
@@ -191,11 +196,13 @@ public struct RankingContext: Sendable {
         ownerNames: [String] = [],
         evidenceFraction: Double = 1,
         placeIdentity: PlaceIdentity = .empty,
+        placeNamer: PlaceNamer? = nil,
         faceAreaBar: Double = 0,
         fullEmbeddings: [String: [Float]] = [:],
         pageAspect: Double = PageShape.referencePageAspect,
         eventOfAsset: [String: String] = [:]
     ) {
+        self.placeNamer = placeNamer
         self.fullEmbeddings = fullEmbeddings
         self.pageAspect = pageAspect
         self.eventOfAsset = eventOfAsset
@@ -3282,7 +3289,6 @@ public enum FeedRanker {
                 : $0.creationDate < $1.creationDate
         }
         guard let earliest = sorted.first, let latest = sorted.last else { return }
-        let anchorMoved = inputs.startDate != earliest.creationDate
         // WHERE THE POST WAS, RE-ASKED OF THE FRAMES IT NOW HOLDS.
         //
         // This function is named for the trim and every caller that GROWS a
@@ -3389,55 +3395,18 @@ public enum FeedRanker {
         //
         // This function is named for the trim, and every caller that GROWS a
         // post calls it too: the budget wall's fold apply, `absorbStranded-
-        // Frames`, `absorbAcrossOccasions`. A growth keeps the post's earliest
-        // frame, so `anchorMoved` is false and the branch below never runs —
-        // and a weekday, a holiday and a venue survive onto a post that has
-        // since acquired a second day. That is the caption lie the owner read
-        // on his own phone: post #59, subhead "two photos, same year, same
-        // place, same day", over a nine-frame, two-day, two-occasion post that
-        // had grown after its sentence was written.
+        // Frames`, `absorbAcrossOccasions`. A weekday, a holiday and a venue
+        // used to survive a growth onto a post that had since acquired a
+        // second day. That is the caption lie the owner read on his own
+        // phone: post #59, subhead "two photos, same year, same place, same
+        // day", over a nine-frame, two-day, two-occasion post that had grown
+        // after its sentence was written.
         //
-        // `refreshCaptionAfterMerge` has always cleared these three the moment
-        // a post covers more than one day. The two refresh paths simply
-        // disagreed, and the fold went through the one that does not. A
-        // one-occasion claim over more than one occasion is a lie however the
-        // post got there, so the test is the post's CURRENT member days and
-        // not how they arrived.
-        //
-        // TWO of the merge refresh's three, not all three. A weekday and a
-        // holiday are literally one-day facts and cannot survive a second day.
-        // A VENUE CAN: `CaptionInputs.venueName`'s own note says being at the
-        // zoo is a property of the occasion rather than of a frame, and the
-        // writer's venue branch is deliberately exempt from proportion claims
-        // for the same reason. The merge refresh drops it because a merge
-        // assembles DIFFERENT occasions; a post that merely grew or shed a
-        // straggler is still the occasion it was, and clearing it here cost
-        // the reference feed its best headline — "the zoo one, may" became
-        // "May, unfiltered" over twenty-nine frames still at the zoo.
-        let memberDays = Set(sorted.map { asset -> String in
-            let zone = ReplayMath.timeZone(for: asset, fallback: context.deviceTimeZone)
-            let parts = ReplayMath.localComponents(
-                asset.creationDate, timeZone: zone, components: [.year, .month, .day]
-            )
-            return "\(parts.year ?? 0)-\(parts.month ?? 0)-\(parts.day ?? 0)"
-        })
-        if memberDays.count > 1 {
-            inputs.weekday = nil
-            inputs.holiday = nil
-        }
-        if anchorMoved, memberDays.count == 1 {
-            // Weekday and holiday were derived from a frame that is no
-            // longer in the post. Recompute the weekday in the anchor's
-            // resolved zone; drop the holiday claim rather than risk a wrong
-            // one — the calendar contradiction validator would reject it
-            // anyway. (After-dark is recomputed above for every trim.)
-            let zone = inputs.startTimeZoneIdentifier
-                .flatMap(TimeZone.init(identifier:)) ?? context.deviceTimeZone
-            inputs.weekday = CaptionOccasionFacts.weekday(
-                earliest.creationDate, timeZone: zone
-            )
-            inputs.holiday = nil
-        }
+        // A one-occasion claim over more than one occasion is a lie however
+        // the post got there, so the test is the days the post covers NOW and
+        // not how they arrived. A venue can outlive its day, and whether this
+        // one does is asked of the frames at the end of this function.
+        CaptionOccasionFacts.restate(&inputs)
         // The sign may have been trimmed off the post. Re-read the frames the
         // post ACTUALLY SHIPS: "Super Nintendo World" over a cut that no
         // longer contains the gate is the same class of lie the frame-count
@@ -3460,6 +3429,9 @@ public enum FeedRanker {
             }
             inputs.ownerNameInFrame = reading.ownerNameInFrame
         }
+        // …and so may the stadium. Its name was a claim about the frames that
+        // stood in it, so the frames the post ships are asked again.
+        context.placeNamer?.rename(&inputs, for: kept)
         restamp(&prepared, from: inputs)
     }
 
@@ -6343,19 +6315,9 @@ public enum FeedRanker {
             ? (years.max() ?? 0) - (years.min() ?? 0)
             : nil
 
-        // One occasion's facts, on a post that is now several.
-        let days = Set(members.map { asset -> String in
-            let zone = ReplayMath.timeZone(for: asset, fallback: context.deviceTimeZone)
-            let parts = ReplayMath.localComponents(
-                asset.creationDate, timeZone: zone, components: [.year, .month, .day]
-            )
-            return "\(parts.year ?? 0)-\(parts.month ?? 0)-\(parts.day ?? 0)"
-        })
-        if days.count > 1 {
-            inputs.weekday = nil
-            inputs.holiday = nil
-            inputs.venueName = nil
-        }
+        // One occasion's facts, on a post that may now be several.
+        CaptionOccasionFacts.restate(&inputs)
+        if TimePlaceCaption.localDays(inputs) > 1 { inputs.venueName = nil }
         // A place survives only if every contributor was already speaking
         // about it. One geotagged member does not put the whole month there.
         let places = Set(contributors.map { $0.placeName ?? "" })
@@ -6398,6 +6360,11 @@ public enum FeedRanker {
             kept.append(label)
         }
         inputs.labels = Array(kept.prefix(6))
+        // The drops above are what a merge may keep on the contributors' word
+        // alone. With a gazetteer the merged frames answer for themselves: two
+        // afternoons in one city are still in that city, whatever two
+        // different stadiums they used to print.
+        context.placeNamer?.rename(&inputs, for: members)
 
         restamp(&prepared, from: inputs)
     }
@@ -6408,10 +6375,9 @@ public enum FeedRanker {
     /// A part is a strict subset of a bag that was found not to be one thing,
     /// so a fact the bag holds is a fact about frames the part may not
     /// contain. `refreshCaptionAfterMerge` re-derives the arithmetic — counts,
-    /// dates, faces, labels — but the facts that are properties of a DAY or of
-    /// a PLACE are only dropped there when the post covers more than one day,
-    /// and a one-frame part covers exactly one. So they were inherited whole,
-    /// and the reference feed shipped a photograph taken **2024-08-19** alone
+    /// dates, faces, labels — and the facts of the day. The rest it takes on
+    /// its contributors' word, and a part's only contributor is the bag. The
+    /// reference feed once shipped a photograph taken **2024-08-19** alone
     /// under the headline *"the fourth of july, documented"*, beside the
     /// July-4th frame it was cut away from, wearing the identical words.
     ///
@@ -6424,16 +6390,11 @@ public enum FeedRanker {
     /// of the part's own frames — so a part whose frames really are on
     /// Christmas Day still gets to say so.
     ///
-    /// VENUE IS THE DELIBERATE EXCEPTION AND IT STAYS ONE, in the opposite
-    /// direction from the trim. `CaptionInputs.venueName`'s own note says
-    /// being at the zoo is a property of the OCCASION rather than of a frame,
-    /// which is why `refreshCaptionAfterTrim` does not clear it — a post that
-    /// merely shed a straggler is still the occasion it was, and clearing it
-    /// there cost the reference feed "the zoo one, may". A PART is the other
-    /// case: it is by construction the frames that attached to nothing at that
-    /// occasion, so the occasion's venue is precisely the claim it may not
-    /// make. The split of the zoo day shipped its two stragglers headlined
-    /// "the zoo one, may" before this line existed.
+    /// THE PLACE IS ONLY DROPPED HERE. A part is by construction the frames
+    /// that attached to nothing at that occasion, so the bag's stadium and the
+    /// bag's town are precisely the claims it may not inherit. The merge
+    /// refresh every caller runs next asks `PlaceNamer` about the part's own
+    /// frames, and gives back the name they really carry.
     private static func rederiveOccasionFactsForPart(
         _ inputs: inout CaptionInputs,
         frames: [AssetRecord],
@@ -6453,13 +6414,6 @@ public enum FeedRanker {
         let anchorZone = ReplayMath.timeZone(
             for: earliest, fallback: context.deviceTimeZone
         )
-        // The two one-day facts, recomputed on the part's own anchor day.
-        inputs.weekday = CaptionOccasionFacts.weekday(
-            earliest.creationDate, timeZone: anchorZone
-        )
-        inputs.holiday = CaptionOccasionFacts.holiday(
-            earliest.creationDate, timeZone: anchorZone
-        )
         // The season the part's own anchor day falls in. Inherited, it is the
         // CLUSTER's season, and a residue bucket spans a quarter.
         inputs.season = ReplayMath.season(
@@ -6467,8 +6421,7 @@ public enum FeedRanker {
             timeZone: anchorZone,
             latitude: earliest.coordinate?.latitude
         ).0
-        // See the note above: the exemption that protects a trim is the very
-        // claim a part may not make.
+        // See the note above.
         inputs.venueName = nil
         // What the part's OWN frames print about themselves. The whole
         // admission argument in `RecognizedTextGate` is a claim about a POST —
@@ -6492,11 +6445,8 @@ public enum FeedRanker {
         } else {
             // A resolver place is a fact about the BAG's geotagged members,
             // and a part is by construction the frames that attached to
-            // nothing there — "Old Trafford · the white dog" shipped over a
-            // sofa photo because the residue's stadium name rode onto its
-            // split-off part. Dropped, not re-resolved: the variety pass
-            // may re-earn a place for a lone photograph from its own
-            // relation, and the date is never wrong.
+            // nothing there: a stadium's name used to ride onto a photograph
+            // of somebody's sofa.
             inputs.placeName = nil
         }
         inputs.ownerNameInFrame = reading.ownerNameInFrame

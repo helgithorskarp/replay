@@ -80,15 +80,18 @@ public enum RuleSwitches {
         // `FeedCaptionVariety`, `CaptionResolver` and the speakability oracle
         // are gone: a caption is a place and a date, so there is no register
         // ladder to ablate, no claim window to widen, no family to space and
-        // no observation to prefer over flatness. The three that survive are
-        // the three that were never about words — two guard which PLACE
-        // reaches the fact sheet (the member majority, the name-scale claim)
-        // and one guards the relation `PlaceIdentity` computes.
+        // no observation to prefer over flatness.
         //
         // This is the rule budget's largest single repayment. Nothing may be
-        // spent against it without saying so here.
-        "caption.claimAtTheNamesScale",
+        // spent against it without saying so here. The names wave (1224) spent
+        // nothing: three rules in — which town (`townByPull`), a re-cut post
+        // is asked again (`placeFollowsTheCut`), a few days said as days
+        // (`datesSayTheirDays`) — and three out, `claimAtTheNamesScale`,
+        // `gen.oneLandmarkPerPost` and `gen.venueIsNotTheShirt`. The other two
+        // here guard the vote and the relation `PlaceIdentity` computes.
+        "caption.datesSayTheirDays", "caption.placeFollowsTheCut",
         "caption.placeNameNeedsMemberMajority", "caption.placeRelation",
+        "caption.townByPull",
         // dedupe (2)
         "dedupe.fileCopies", "dedupe.videoCopies",
         // gen (30) — `kindPartitionDrawFloor` and `kindWholePartitionPacing`

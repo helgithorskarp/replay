@@ -1098,14 +1098,12 @@ public struct CaptionInputs: Codable, Hashable, Sendable {
     /// safe to trust a 0.5 read on the one post where it matters, the ceremony
     /// certificate that shipped captioned "one from march 2".
     public var ownerNameInFrame: Bool
-    /// The venue this occasion happened at, when a Vision label names one.
+    /// The named ground this post stood on, when something besides the
+    /// distance witnessed it: a stadium, a museum, a theme park. Always a
+    /// proper name. See `PlaceNamer`.
     ///
-    /// Separate from `labels` because it is held to a different evidence
-    /// standard. A subject word has to appear in a share of the post's frames
-    /// before copy may say it; a venue word does not, because being at the zoo
-    /// is a property of the day rather than of a frame. Separate from
-    /// `placeName` because that is a gazetteer proper noun ("Marseille") and
-    /// this is a common noun that needs an article.
+    /// Separate from `placeName`, which is the town around it: the headline
+    /// prints the ground, and the town is still a fact about the post.
     public var venueName: String?
     public var labels: [String]
     public var assetCount: Int
@@ -1697,12 +1695,13 @@ public struct PostCopy: Codable, Hashable, Sendable {
     public var headline: String
     public var subhead: String
     /// WHICH RUNG THESE WORDS CAME FROM: `place`, or `date-day` /
-    /// `date-month` / `date-months` / `date-years` / `date-holiday`.
+    /// `date-days` / `date-month` / `date-months` / `date-years` /
+    /// `date-holiday`.
     ///
     /// It named the SENTENCE LIST a writer reached into, and the pass that
     /// spaced sentences apart read it — a shipped headline could not be traced
     /// back to its list from its own text. Both are gone; what a caption is
-    /// drawn from is now one of six named facts, and the instruments group by
+    /// drawn from is now one of seven named facts, and the instruments group by
     /// it (`replay-diag`'s family column) so a roll can be asked how much of
     /// itself is a place and how much is a date.
     ///

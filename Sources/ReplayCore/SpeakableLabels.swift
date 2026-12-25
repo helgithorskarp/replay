@@ -6,11 +6,12 @@ import Foundation
 /// Nothing here reaches a headline any more. A caption is a place and a
 /// date (`TimePlaceCaption`), and no Vision label is either. What this
 /// vocabulary still decides is which labels are worth CARRYING on a fact
-/// sheet at all, and — the one that matters — which of them names a VENUE:
-/// `makeCaptionInputs` reads `namesAVenue` to fill `CaptionInputs.venueName`,
-/// and the venue is the strongest thing a headline can print. So the zoo day
-/// still headlines "Zoo" rather than its town, and it does so through this
-/// table.
+/// sheet at all.
+///
+/// It used to name venues too, and that was the last label a caption could
+/// print: a water park read "Pool" and a studio lot "Castle". A label now
+/// only WITNESSES a named ground the photographs stood on (`PlaceNamer`),
+/// and it is matched there by its own words.
 ///
 /// Moved out of `CaptionTemplateEngine` when that file was demolished. Every
 /// list below is unchanged, including its tombstones, because each one is a
@@ -104,62 +105,6 @@ public enum SpeakableLabels {
         mapping["harbour"] = "harbor"
         return mapping
     }()
-
-    /// Speakable words that name WHERE THE DAY HAPPENED rather than what was
-    /// in one frame.
-    ///
-    /// The distinction is not stylistic, it is evidential. A subject word has
-    /// to earn a share of the post's frames before a caption may say it: a
-    /// post with one dog frame in nine is not a dog post. A venue word does
-    /// not, because being at the zoo is a property of the whole occasion —
-    /// the other fourteen frames are also at the zoo, they just show a
-    /// meerkat. Measured on the roll, this is exactly the class the frame
-    /// share was silencing: the fifteen-frame zoo day carries `zoo` on two
-    /// frames and `penguin`, `flamingo`, `feline` and `bird` on one or two
-    /// each, so NOTHING crossed the 40% floor and the richest day in May
-    /// shipped as "that Wednesday in May". The same shape blanks a stadium
-    /// day, a concert and a theme park.
-    ///
-    /// Deliberately narrow: a bounded place you make a trip to, whose name a
-    /// person would use for the whole day. Activity words (`soccer`,
-    /// `swimming`, `hike`) and object words (`bridge`, `boat`, `train`) are
-    /// NOT here — they describe a frame and are exactly the background-object
-    /// class the `art` tombstone above is about. Nor is `park`, which fires on
-    /// any grass.
-    ///
-    /// LANDSCAPE words were tried here and removed after the first
-    /// generation: `lake`, `harbor`, `waterfall`, `beach`, `glacier`. Vision
-    /// fires `lake` on the San Francisco bay at 0.6+ and `harbor` on a pier
-    /// crowd, so a ten-frame family walk on the waterfront was captioned "the
-    /// lake one, december" and a nine-frame portrait set "nothing but harbor,
-    /// december". Both are worse than the date they replaced. A wrong place is
-    /// worse than no place — the same rule `holidayName` above already keeps.
-    /// The venue must be somewhere you can only be on purpose.
-    public static let venues: Set<String> = [
-        "zoo", "aquarium", "amusement park", "museum", "stadium", "arena",
-        "castle", "temple", "market", "playground", "concert", "festival",
-        "carnival", "parade", "wedding", "pool", "lighthouse", "cabin"
-    ]
-
-    /// True when the spoken form of this raw Vision label names a venue.
-    public static func namesAVenue(_ rawLabel: String) -> Bool {
-        guard let word = spoken[readable(rawLabel)] else { return false }
-        return venues.contains(word)
-    }
-
-    /// The spoken forms of the labels a caption input may carry — machine
-    /// taxonomy ("textile", "eyeglasses") never survives this, which is why
-    /// the venue that reaches a headline is always a word a person would use.
-    public static func forms(of labels: [String]) -> [String] {
-        var seen: Set<String> = []
-        var forms: [String] = []
-        for raw in labels {
-            guard let word = spoken[readable(raw)],
-                  seen.insert(word).inserted else { continue }
-            forms.append(word)
-        }
-        return forms
-    }
 
     /// Vision writes `road_trip` and `amusement-park`; a person writes
     /// neither. One normalisation, asked by every reader of the table —

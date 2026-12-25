@@ -378,95 +378,28 @@ public struct PlaceIdentity: Sendable, Equatable {
         )
     }
 
-    /// THE CLAIM MUST BE TRUE AT THE SCALE OF THE NAME IT SHIPS UNDER.
+    /// Home, when somebody plainly lives there.
     ///
-    /// Visits are counted per 1.5 km cluster, and the subhead prints a
-    /// gazetteer locality — two different scales, and the gap between them
-    /// shipped three contradictions in one feed: "the only visit, ever ·
-    /// Hafnarfjörður" while two other Hafnarfjörður posts sat in the same
-    /// scroll (a lakeside walk, a night drive and a furniture showroom are
-    /// three honest clusters, each visited once), and "first time at this
-    /// one · Manchester City Centre" dated three days AFTER another post
-    /// wearing the same name. Every cluster-scale count was true; every
-    /// printed sentence was false, because the reader reads the claim at the
-    /// scale of the word beside it.
-    ///
-    /// So when a post ships under a locality name, the visit facts are
-    /// re-derived over the UNION of every place that resolves to that name:
-    /// merged days, visit breaks recut over the merged run, ordinal re-asked.
-    /// This is not merely a suppression — at the merged scale the registers
-    /// come back TRUE: the 2020 Hafnarfjörður morning is genuinely "the
-    /// first time here", and "we came back after this" is now a fact.
-    ///
-    /// Geometry stays cluster-scale (home, kilometres, far): those are facts
-    /// about coordinates, not about the printed word.
-    public func nameScaleFacts(
-        replacing facts: PlaceFacts,
-        for members: [AssetRecord],
-        named name: String,
-        localities: [String?],
-        deviceTimeZone: TimeZone
-    ) -> PlaceFacts {
-        // The post's own cluster is always in the union, even when its
-        // centre falls just outside the named polygon — the post IS the
-        // evidence that the name covers it.
-        guard let coordinate = members.compactMap(\.coordinate).first,
-              let own = nearestPlace(to: coordinate)
-        else { return facts }
-        var dayIndices: Set<Int> = Set(places[own].dayIndices)
-        for index in places.indices where index != own {
-            guard localities[index] == name else { continue }
-            dayIndices.formUnion(places[index].dayIndices)
+    /// `homeIndex` is most-days-wins, so a six-frame fixture and a three-week
+    /// trip crown a "home" too, and a rule that silences home would then
+    /// silence exactly the places such a roll is about. A month of separate
+    /// days, and a quarter of everywhere the roll goes, is a place someone
+    /// lives.
+    public var livedInHome: Place? {
+        guard let homeIndex, places.indices.contains(homeIndex) else {
+            return nil
         }
-        let merged = dayIndices.sorted()
-        guard merged.count > places[own].dayIndices.count else { return facts }
-        // Visit breaks recut over the merged days, exactly as the builder
-        // cuts them per cluster: a gap wider than `visitBreakDays` starts a
-        // new visit.
-        var visitStarts: [Int] = []
-        var previous: Int?
-        for day in merged {
-            if let previous, day - previous <= Self.visitBreakDays {
-                // same visit
-            } else {
-                visitStarts.append(day)
-            }
-            previous = day
-        }
-        let anchorDay = members
-            .filter { $0.coordinate.map(ReplayGeography.isValid) == true }
-            .compactMap {
-                Self.localDayIndex(for: $0, deviceTimeZone: deviceTimeZone)
-            }.min()
-        var ordinal: Int?
-        if let anchorDay, dayIndices.contains(anchorDay) {
-            for (offset, start) in visitStarts.enumerated()
-            where start <= anchorDay {
-                ordinal = offset + 1
-            }
-        }
-        var honest = facts
-        honest.visitDays = merged.count
-        honest.visitCount = visitStarts.count
-        honest.visitOrdinal = ordinal
-        honest.firstVisit = ordinal == 1
-        honest.everReturned = visitStarts.count > 1
-        return honest
+        let home = places[homeIndex]
+        let locatedDays = places.reduce(0) { $0 + $1.dayCount }
+        return home.dayCount >= 30 && home.dayCount * 4 >= locatedDays
+            ? home : nil
     }
 
-    /// Closure form, kept for callers that hold no per-pass locality table.
-    public func nameScaleFacts(
-        replacing facts: PlaceFacts,
-        for members: [AssetRecord],
-        named name: String,
-        localityOf: (Coordinate) -> String?,
-        deviceTimeZone: TimeZone
-    ) -> PlaceFacts {
-        nameScaleFacts(
-            replacing: facts, for: members, named: name,
-            localities: places.map { localityOf($0.centre) },
-            deviceTimeZone: deviceTimeZone
-        )
+    /// Ground this person is on all the time: home, or a regular place.
+    func isRegularGround(_ coordinate: Coordinate) -> Bool {
+        guard let index = nearestPlace(to: coordinate) else { return false }
+        return places[index].isRegular
+            || (index == homeIndex && livedInHome != nil)
     }
 
     private func nearestPlace(to coordinate: Coordinate) -> Int? {

@@ -343,7 +343,8 @@ public struct ReplayPipelineOutput: Sendable {
 /// convicted from his chair. It retires whole; re-rank, never re-scan.
 /// Epoch 8 is the finishing run (2026-12-24): photographs of papers and cards
 /// are refused before anything can vouch for them, and a queue minted earlier
-/// may be holding one.
+/// may be holding one. Places are named by the new ladder too (`PlaceNamer`),
+/// and a retained post would go on printing the district it was given.
 public enum PipelineRules {
     public static let epoch = 8
 
@@ -868,6 +869,23 @@ public enum ReplayPipeline {
         // through for pixel judgement, that leak widened from an oddity into
         // 35 shipped screenshots, so the pool is now filtered where every
         // stage downstream can inherit the guarantee.
+        //
+        // THE PLACES, over the whole eligible library and not over
+        // `eventAssets`.
+        //
+        // "How many days of my life happened here" is a question about a
+        // life, and `eventAssets` is the dedupe-and-junk survivor pool: a day
+        // whose only frames were bursts or screenshots leaves it entirely.
+        // Counting places over the survivors answers "how many days of my
+        // FEED happened here", and measured, that lost more than half the
+        // days at home and pushed a regular place out of the regular band.
+        let places = PlaceIdentity.build(
+            assets: prefilter.includedAssets,
+            deviceTimeZone: input.deviceTimeZone
+        )
+        let placeNamer = Self.placeNamer(
+            for: input, over: prefilter.includedAssets, places: places
+        )
         let generationContext = PostGenerationContext(
             assets: eventAssets,
             signals: input.signals,
@@ -879,22 +897,9 @@ public enum ReplayPipeline {
             baseSeed: input.seed,
             events: events,
             calibration: survivorCalibration,
-            // OVER THE WHOLE ELIGIBLE LIBRARY, not over `eventAssets`.
-            //
-            // "How many days of my life happened here" is a question about
-            // his life, and `eventAssets` is the dedupe-and-junk survivor
-            // pool: measured on this roll it holds 133 of his 336 home days,
-            // because a day whose only frames were bursts or screenshots
-            // leaves the pool entirely. Counting places over the survivors
-            // would answer "how many days of my FEED happened here", which
-            // is a different question and a wrong one — it shrank his most
-            // regular place out of the regular band altogether.
-            placeIdentity: PlaceIdentity.build(
-                assets: prefilter.includedAssets,
-                deviceTimeZone: input.deviceTimeZone
-            ),
+            placeIdentity: places,
             downloadSessionAssetIDs: Set(dedupe.downloadSessionAssetIDs),
-            placeNames: input.placeNames
+            placeNamer: placeNamer
         )
         // The lone-card pixel bar is derived from the library rather than
         // configured, so it has to be readable after the fact — a bar nobody
@@ -1024,7 +1029,8 @@ public enum ReplayPipeline {
                 // claim from the frames a post is left holding, and a second
                 // clustering over a different asset list would answer a
                 // different question.
-                placeIdentity: generationContext.placeIdentity,
+                placeIdentity: places,
+                placeNamer: placeNamer,
                 // …and the SAME face bar, for the same reason. See
                 // `RankingContext.faceAreaBar`.
                 faceAreaBar: PostCandidateGenerator.faceAreaBar(
@@ -1360,6 +1366,13 @@ public enum ReplayPipeline {
         let allowedAssets = prefilter.includedAssets.filter {
             refreshAssetIDs.contains($0.stableID)
         }
+        // Over the WHOLE eligible library, not over `allowedAssets`. The
+        // refresh context is one cluster plus its siblings; home elected
+        // from that is whatever this post is about.
+        let places = PlaceIdentity.build(
+            assets: prefilter.includedAssets,
+            deviceTimeZone: input.deviceTimeZone
+        )
         let context = RefreshContext(
             assets: allowedAssets,
             signals: input.signals,
@@ -1372,15 +1385,11 @@ public enum ReplayPipeline {
             deviceTimeZone: input.deviceTimeZone,
             configuration: input.configuration,
             seed: seed,
-            // Over the WHOLE eligible library, not over `allowedAssets`. The
-            // refresh context is one cluster plus its siblings; home elected
-            // from that is whatever this post is about.
-            placeIdentity: PlaceIdentity.build(
-                assets: prefilter.includedAssets,
-                deviceTimeZone: input.deviceTimeZone
-            ),
+            placeIdentity: places,
             downloadSessionAssetIDs: Set(dedupe.downloadSessionAssetIDs),
-            placeNames: input.placeNames
+            placeNamer: placeNamer(
+                for: input, over: prefilter.includedAssets, places: places
+            )
         )
         guard let result = try RefreshEngine.refresh(
             previous: previous,
@@ -1396,6 +1405,26 @@ public enum ReplayPipeline {
             return result
         }
         return nil
+    }
+
+    /// The roll's namer, when the host loaded a gazetteer. One per run, lent
+    /// to every stage, so a post re-cut in ranking is asked exactly what it
+    /// was asked when it was made.
+    private static func placeNamer(
+        for input: ReplayPipelineInput,
+        over assets: [AssetRecord],
+        places: PlaceIdentity
+    ) -> PlaceNamer? {
+        input.placeNames.map {
+            PlaceNamer(
+                resolver: $0,
+                assets: assets,
+                signals: input.signals,
+                placeIdentity: places,
+                pinnedNames: Set(input.namedPlaces.values),
+                deviceTimeZone: input.deviceTimeZone
+            )
+        }
     }
 
     private static func filteredSessions(

@@ -1,0 +1,397 @@
+import Foundation
+import Testing
+@testable import ReplayCore
+
+/// WHAT A POST MAY SAY ABOUT WHERE IT WAS.
+///
+/// The gazetteer knows what is near a coordinate. That is not the same as
+/// where the day happened: a landmark a hundred metres off is not the lunch
+/// somebody photographed, the classifier's word "pool" is not the name of a
+/// water park, and a neighbouring town's name is no news about home.
+@Suite
+struct PlaceNamerTests {
+    private typealias Fixture = GazetteerFixture
+
+    /// One frame: where it was, which day, what the classifier and the
+    /// describer made of it.
+    private struct Frame {
+        var latitude: Double?
+        var longitude = 0.0
+        var day = 0
+        var labels: [String] = []
+        var sign: String?
+    }
+
+    private struct Roll {
+        var assets: [AssetRecord] = []
+        var signals: [String: VisionSignals] = [:]
+
+        mutating func add(_ frame: Frame) -> AssetRecord {
+            let id = "frame-\(assets.count)"
+            let asset = AssetRecord(
+                stableID: id,
+                creationDate: Date(
+                    timeIntervalSince1970: 1_717_243_200
+                        + Double(frame.day) * 86_400
+                        + Double(assets.count % 60) * 60
+                ),
+                coordinate: frame.latitude.map {
+                    Coordinate(latitude: $0, longitude: frame.longitude)
+                },
+                timeZoneIdentifier: "Europe/London"
+            )
+            var signal = VisionSignals(
+                assetID: id,
+                aestheticScore: 0.8,
+                sceneLabels: frame.labels.map { SceneLabel($0, confidence: 0.8) }
+            )
+            signal.recognizedText = frame.sign.map {
+                [RecognizedTextLine(text: $0, confidence: 0.9)]
+            } ?? []
+            assets.append(asset)
+            signals[id] = signal
+            return asset
+        }
+    }
+
+    /// Ask the namer about `post`, on a roll that also holds `elsewhere`.
+    private func name(
+        _ rows: [Fixture.Row], _ post: [Frame], elsewhere: [Frame] = [],
+        home: PlaceIdentity? = nil
+    ) throws -> PlaceNamer.Name {
+        var roll = Roll()
+        let members = post.map { roll.add($0) }
+        for frame in elsewhere { _ = roll.add(frame) }
+        return PlaceNamer(
+            resolver: try Fixture.resolver(rows),
+            assets: roll.assets,
+            signals: roll.signals,
+            placeIdentity: home ?? PlaceIdentity.build(
+                assets: roll.assets, deviceTimeZone: .gmt
+            ),
+            deviceTimeZone: .gmt
+        ).name(for: members)
+    }
+
+    /// A roll that lives at this spot: forty separate days of it.
+    private func livingAt(_ latitude: Double, _ longitude: Double) -> PlaceIdentity {
+        PlaceIdentity(
+            places: [
+                PlaceIdentity.Place(
+                    centre: Coordinate(latitude: latitude, longitude: longitude),
+                    dayIndices: Array(0..<40), visitStarts: [0]
+                )
+            ],
+            homeIndex: 0, homecomings: [:]
+        )
+    }
+
+    private static let westminster = [
+        GazetteerFixture.london,
+        GazetteerFixture.venue("Trafalgar Square", .square, 51.50805, -0.12816),
+    ]
+    private static let waterPark = [
+        GazetteerFixture.town("Uttoxeter", 52.89805, -1.86495, population: 13_089),
+        GazetteerFixture.venue("Alton Towers", .amusementPark, 52.99121, -1.89241),
+        GazetteerFixture.town("Cheadle", 52.98659, -1.98944, population: 12_165),
+    ]
+
+    /// The namer over a roll of exactly these frames.
+    private func namer(
+        _ rows: [Fixture.Row], _ frames: [Frame], pinned: Set<String> = []
+    ) throws -> (PlaceNamer, [AssetRecord]) {
+        var roll = Roll()
+        let assets = frames.map { roll.add($0) }
+        let namer = PlaceNamer(
+            resolver: try Fixture.resolver(rows),
+            assets: roll.assets, signals: roll.signals,
+            placeIdentity: .empty, pinnedNames: pinned, deviceTimeZone: .gmt
+        )
+        return (namer, assets)
+    }
+
+    private func sheet(
+        place: String?, venue: String? = nil, wasRead: Bool = false
+    ) -> CaptionInputs {
+        CaptionInputs(
+            startDate: Date(timeIntervalSince1970: 1_717_243_200),
+            endDate: Date(timeIntervalSince1970: 1_717_243_200),
+            season: .summer,
+            placeName: place,
+            placeWasRead: wasRead,
+            venueName: venue,
+            assetCount: 1
+        )
+    }
+
+    // MARK: - landmarks
+
+    /// Three pictures of lunch, a hundred metres from Nelson. A radius is a
+    /// coincidence with a small number on it, and the city is still true.
+    @Test func anUnwitnessedLandmarkFallsBackToTheCity() throws {
+        let answer = try name(Self.westminster, [
+            Frame(latitude: 51.5085, longitude: -0.1285, sign: "PASTA OF THE DAY"),
+            Frame(latitude: 51.5085, longitude: -0.1284, sign: "EXIT"),
+            Frame(latitude: 51.5084, longitude: -0.1285),
+        ])
+        #expect(answer == PlaceNamer.Name(venue: nil, town: "London"))
+    }
+
+    /// Silence is not a witness either: nobody has looked at these frames yet.
+    @Test func framesThatSaidNothingWitnessNothing() throws {
+        let answer = try name(Self.westminster, [
+            Frame(latitude: 51.5085, longitude: -0.1285),
+            Frame(latitude: 51.5085, longitude: -0.1284),
+        ])
+        #expect(answer.venue == nil)
+        #expect(answer.town == "London")
+    }
+
+    @Test func aLandmarkASignNamesIsPrinted() throws {
+        let answer = try name(Self.westminster, [
+            Frame(latitude: 51.5085, longitude: -0.1285, sign: "TRAFALGAR SQUARE WC2"),
+            Frame(latitude: 51.5085, longitude: -0.1284),
+        ])
+        #expect(answer.venue == "Trafalgar Square")
+    }
+
+    /// Landmarks crowd together, and the nearest is not always the one the
+    /// photograph is of. The witness picks, not the metre.
+    @Test func theWitnessPicksBetweenLandmarksInReach() throws {
+        let rows = [
+            Fixture.london,
+            Fixture.venue("Trafalgar Square", .square, 51.50805, -0.12816),
+            Fixture.venue("Nelson's Column", .monument, 51.50777, -0.12792),
+        ]
+        let answer = try name(rows, [
+            Frame(latitude: 51.50776, longitude: -0.12791,
+                  sign: "Trafalgar Square"),
+        ])
+        #expect(answer.venue == "Trafalgar Square")
+    }
+
+    /// A museum called Pier is not named by every sign with a pier on it.
+    @Test func aOneWordNameStandsAloneOnItsSign() throws {
+        let rows = [
+            Fixture.london, Fixture.venue("Pier", .museum, 51.5085, -0.1285),
+        ]
+        let passing = try name(rows, [
+            Frame(latitude: 51.5085, longitude: -0.1285, sign: "PIER 39 PARKING"),
+        ])
+        #expect(passing.venue == nil)
+        let proper = try name(rows, [
+            Frame(latitude: 51.5085, longitude: -0.1285, sign: "The Pier"),
+        ])
+        #expect(proper.venue == "Pier")
+    }
+
+    // MARK: - grounds
+
+    /// Inside the gates the camera's own position is the witness. The labels
+    /// of a water slide are "pool" and "sky", and one post printed "Pool".
+    @Test func theMiddleOfAThemeParkNeedsNoLabel() throws {
+        let answer = try name(Self.waterPark, [
+            Frame(latitude: 52.9920, longitude: -1.8930, labels: ["pool", "sky"]),
+            Frame(latitude: 52.9915, longitude: -1.8915),
+        ])
+        #expect(answer.venue == "Alton Towers")
+    }
+
+    /// Downtown the same three hundred metres is a different street. Tivoli
+    /// stands beside the middle of Copenhagen, and so does everybody's lunch.
+    @Test func aGroundDowntownNeedsAWitness() throws {
+        let rows = [
+            Fixture.town("Copenhagen", 55.67594, 12.56553, population: 1_153_615),
+            Fixture.venue("Tivoli Gardens", .amusementPark, 55.6747, 12.56565),
+        ]
+        let square = Frame(latitude: 55.6757, longitude: 12.5693, labels: ["food"])
+        #expect(try name(rows, [square])
+            == PlaceNamer.Name(venue: nil, town: "Copenhagen"))
+        let ride = Frame(latitude: 55.6740, longitude: 12.5683, labels: ["rollercoaster"])
+        #expect(try name(rows, [square], elsewhere: [ride]).venue == "Tivoli Gardens")
+    }
+
+    /// Half a kilometre out could be the hotel. A roller coaster seen the same
+    /// day beside the park, in this post or not, settles it.
+    @Test func itsEdgeNeedsSomethingSeenThatDay() throws {
+        let edge = [Frame(latitude: 52.9958, longitude: -1.8924)]
+        #expect(try name(Self.waterPark, edge).venue == nil)
+        let witnessed = try name(Self.waterPark, edge, elsewhere: [
+            Frame(latitude: 52.9925, longitude: -1.8924, labels: ["rollercoaster"]),
+        ])
+        #expect(witnessed.venue == "Alton Towers")
+        let anotherDay = try name(Self.waterPark, edge, elsewhere: [
+            Frame(latitude: 52.9925, longitude: -1.8924, day: 9, labels: ["rollercoaster"]),
+        ])
+        #expect(anotherDay.venue == nil)
+    }
+
+    /// "car" is not "carnival". The labels used to match inside each other,
+    /// both ways, so a parked car vouched for a fairground.
+    @Test func aLabelIsAWholeWord() throws {
+        let answer = try name(Self.waterPark, [
+            Frame(latitude: 52.9945, longitude: -1.8924, labels: ["car", "bride"]),
+        ])
+        #expect(answer.venue == nil)
+    }
+
+    /// A picture somebody filed under a place carries that place's one point.
+    /// Two days of exactly that point is a label, however near the pitch it
+    /// falls, and it says nothing about where the camera stood.
+    @Test func aCoordinateRepeatedOnTwoDaysIsALabelAndNotAPosition() throws {
+        let rows = [
+            Fixture.london,
+            Fixture.venue("Wembley Stadium", .stadium, 51.55581, -0.27955),
+        ]
+        let point = Frame(latitude: 51.5570, longitude: -0.2790)
+        var later = point
+        later.day = 40
+        #expect(try name(rows, [point]).venue == "Wembley Stadium")
+        #expect(try name(rows, [point], elsewhere: [later])
+            == PlaceNamer.Name(venue: nil, town: "London"))
+    }
+
+    /// Living beside a stadium is not visiting it.
+    @Test func aGroundBesideHomeNeedsAWitness() throws {
+        let rows = [
+            Fixture.london,
+            Fixture.venue("Wembley Stadium", .stadium, 51.55581, -0.27955),
+        ]
+        let home = livingAt(51.5600, -0.2800)
+        let dinner = Frame(latitude: 51.5561, longitude: -0.2796, labels: ["food"])
+        #expect(try name(rows, [dinner], home: home).venue == nil)
+        let match = Frame(latitude: 51.5561, longitude: -0.2796, labels: ["arena"])
+        #expect(try name(rows, [match], home: home).venue == "Wembley Stadium")
+        #expect(try name(rows, [dinner]).venue == "Wembley Stadium")
+    }
+
+    /// The gazetteer holds ninety thousand parks, most of them corners of a
+    /// town. A park names the day only where there is no town to name it.
+    @Test func aParkNamesOnlyOpenCountry() throws {
+        let hydePark = try name(
+            [Fixture.london, Fixture.venue("Hyde Park", .park, 51.50735, -0.16571)],
+            [Frame(latitude: 51.5074, longitude: -0.1657, labels: ["grass", "tree"])]
+        )
+        #expect(hydePark == PlaceNamer.Name(venue: nil, town: "London"))
+        let yosemite = try name(
+            [Fixture.venue("Yosemite National Park", .park, 37.84835, -119.55696)],
+            [Frame(latitude: 37.8485, longitude: -119.5571)]
+        )
+        #expect(yosemite.venue == "Yosemite National Park")
+    }
+
+    /// Most of the post has to have been there.
+    @Test func aGroundNeedsMostOfThePost() throws {
+        let inside = Frame(latitude: 52.9920, longitude: -1.8930)
+        let town = Frame(latitude: 52.8980, longitude: -1.8650)
+        let answer = try name(Self.waterPark, [inside, town, town])
+        #expect(answer == PlaceNamer.Name(venue: nil, town: "Uttoxeter"))
+    }
+
+    // MARK: - the town
+
+    /// Two of four frames in one town and one in each of two others: the name
+    /// is true of half the post and of nothing else in it.
+    @Test func theTownIsTheOneMostOfThePostWasIn() throws {
+        let rows = [Fixture.london, Fixture.paris, Fixture.cannes]
+        let london = Frame(latitude: 51.5085, longitude: -0.1257)
+        let paris = Frame(latitude: 48.8534, longitude: 2.3488)
+        let cannes = Frame(latitude: 43.5513, longitude: 7.0127)
+        #expect(try name(rows, [london, london, paris, cannes]).town == "London")
+        #expect(try name(rows, [london, london, paris, paris]).town == nil)
+        #expect(try name(rows, [london, paris, cannes, Frame()]).town == nil)
+    }
+
+    /// THE NAME MUST BE TRUE OF THE POST, NOT OF ITS GEOTAGS. One located
+    /// frame in four does not put the other three there.
+    @Test func framesWithNoPositionStillCount() throws {
+        let london = Frame(latitude: 51.5085, longitude: -0.1257)
+        #expect(try name([Fixture.london], [london, Frame(), Frame(), Frame()]).town == nil)
+        #expect(try name([Fixture.london], [london, london, Frame(), Frame()]).town == "London")
+        #expect(try name([Fixture.london], [Frame(), Frame()]) == PlaceNamer.Name())
+    }
+
+    /// Halfway between two towns, the days around the photograph know which
+    /// one the trip was to. With nobody to ask it stays silent.
+    @Test func anAmbiguousSpotGoesToTheTownOfTheDaysAroundIt() throws {
+        let rows = [Fixture.cannes, Fixture.antibes]
+        let between = Frame(latitude: 43.5664, longitude: 7.0690, day: 10)
+        let inCannes = Frame(latitude: 43.5513, longitude: 7.0127, day: 12)
+        #expect(try name(rows, [between]).town == nil)
+        #expect(try name(rows, [between], elsewhere: [inCannes]).town == "Cannes")
+        var months = inCannes
+        months.day = 60
+        #expect(try name(rows, [between], elsewhere: [months]).town == nil)
+    }
+
+    // MARK: - a post that was cut again
+
+    /// The afternoon at the ground and the evening in town were one post, and
+    /// then they were not. Each half answers for its own frames.
+    @Test func aCutPostIsAskedAgain() throws {
+        let match = Frame(latitude: 52.9920, longitude: -1.8930)
+        let evening = Frame(latitude: 52.8980, longitude: -1.8650)
+        let (namer, assets) = try namer(
+            Self.waterPark, [match, match, match, evening, evening]
+        )
+        var inputs = sheet(place: nil)
+        namer.rename(&inputs, for: assets)
+        #expect(inputs.venueName == "Alton Towers")
+        namer.rename(&inputs, for: Array(assets.suffix(2)))
+        #expect(inputs.venueName == nil)
+        #expect(inputs.placeName == "Uttoxeter")
+        // And it is only ever a question about the frames, so putting them
+        // back puts the name back.
+        namer.rename(&inputs, for: assets)
+        #expect(inputs.venueName == "Alton Towers")
+    }
+
+    /// What the owner wrote, and what a sign in the picture says, are better
+    /// words than a gazetteer's. The caller settles those; this leaves them.
+    @Test func aPinAndAReadSignOutrankTheGazetteer() throws {
+        let (namer, assets) = try namer(
+            [Fixture.london], [Frame(latitude: 51.5085, longitude: -0.1257)],
+            pinned: ["Grandma's"]
+        )
+        var pinned = sheet(place: "Grandma's")
+        namer.rename(&pinned, for: assets)
+        #expect(pinned.placeName == "Grandma's")
+        var read = sheet(place: "Theatre of Dreams", wasRead: true)
+        namer.rename(&read, for: assets)
+        #expect(read.placeName == "Theatre of Dreams")
+        var stale = sheet(place: "Paris")
+        namer.rename(&stale, for: assets)
+        #expect(stale.placeName == "London")
+    }
+
+    // MARK: - home
+
+    /// HOME IS NOT A CAPTION, under any name. A house can stand where two
+    /// filed towns meet, and what is taken around it resolves to either:
+    /// comparing names is not enough, so the distance is asked too.
+    @Test func homeUnderANeighbouringNameStaysSilent() throws {
+        let rows = [Fixture.cannes, Fixture.antibes]
+        let home = livingAt(43.5600, 7.0450)
+        // Under three kilometres from the door, and over the town line.
+        let round = Frame(latitude: 43.5715, longitude: 7.0760)
+        #expect(try name(rows, [round]).town == "Antibes")
+        #expect(try name(rows, [round], home: home).town == nil)
+        // The far side of the home town is six kilometres off, and is home.
+        let farSide = Frame(latitude: 43.5500, longitude: 6.9700)
+        #expect(try name(rows, [farSide]).town == "Cannes")
+        #expect(try name(rows, [farSide], home: home).town == nil)
+        // The middle of the next town is somewhere else.
+        let nextTown = Frame(latitude: 43.5813, longitude: 7.1249)
+        #expect(try name(rows, [nextTown], home: home).town == "Antibes")
+    }
+
+    /// `homeIndex` is only the place with the most days, and three days in
+    /// London make London that on a small roll. Nobody lives there on the
+    /// strength of a weekend.
+    @Test func aMostVisitedPlaceIsNotYetAHome() throws {
+        let weekend = (0..<3).map {
+            Frame(latitude: 51.5085, longitude: -0.1257, day: $0)
+        }
+        #expect(try name([Fixture.london], weekend).town == "London")
+    }
+}

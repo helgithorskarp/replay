@@ -75,9 +75,9 @@ struct M2CaptionMusicRankingTests {
         )
         inputs.memberLocalYearMonths = [202312, 202401]
         let written = TimePlaceCaption.write(inputs: inputs)
-        // Local December 31 to local January 2: two months, two years, so the
-        // honest rung is the year span — said once.
-        #expect(written.copy.headline == "2023 to 2024")
+        // Local December 31 to local January 2. Three days say which days,
+        // where they used to print the two years they touch.
+        #expect(written.copy.headline == "Dec 31 to Jan 2, 2024")
         #expect(written.copy.subhead.isEmpty)
         #expect(written.namesNothing)
     }
@@ -86,9 +86,9 @@ struct M2CaptionMusicRankingTests {
     /// locally December 31 in Los Angeles and January 1 in Tokyo — so the post
     /// crosses a year and may claim neither month.
     ///
-    /// The span must be printed ONCE. The month span collapses to the year
-    /// span here, and gluing the two shipped *"2023 to 2024, 2023 to 2024"* on
-    /// the owner's own feed; `spanned` is the guard, and this is its regression.
+    /// The span must be printed ONCE. A month span glued to a year span once
+    /// shipped *"2023 to 2024, 2023 to 2024"* on the owner's own feed. The
+    /// two days now say themselves, and the year is still said once.
     @Test
     func endpointTimezonesControlTheRungAndTheEraIsSaidOnce() {
         var inputs = CaptionInputs(
@@ -104,7 +104,7 @@ struct M2CaptionMusicRankingTests {
         )
         inputs.memberLocalYearMonths = [202312, 202401]
         let written = TimePlaceCaption.write(inputs: inputs)
-        #expect(written.copy.headline == "2023 to 2024")
+        #expect(written.copy.headline == "Dec 31 to Jan 1, 2024")
         #expect(!written.copy.headline.contains("frame"))
         #expect(written.copy.subhead.isEmpty)
     }
