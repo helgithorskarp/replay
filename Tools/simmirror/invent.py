@@ -74,11 +74,12 @@ def weights(name):
     return np.array(head["weights"]), head["bias"]
 
 
-def print_of(journey, number, look, interest, junk):
+def print_of(journey, number, look, wanted, interest, junk):
     """A print the app's own judges take for a photograph worth a stop.
 
     Pictures of one journey resemble each other and those of another do not. A
-    drawing would not pass for a photograph, so the print is moved until it does.
+    drawing would not pass for a photograph, so the print is moved until it does,
+    and until the picture is as interesting as `wanted`.
     """
     interest_weights, interest_bias = interest
     junk_weights, junk_bias = junk
@@ -98,7 +99,6 @@ def print_of(journey, number, look, interest, junk):
     own = np.random.default_rng(1_000 + number).normal(0, 1, PRINT_LENGTH)
     vector = family + own * 0.62
     vector = vector / np.linalg.norm(vector)
-    wanted = np.random.default_rng(number).uniform(0.62, 0.88)
     while True:
         unit = vector / np.linalg.norm(vector)
         is_plain = judged(interest_weights, interest_bias, unit) < wanted
@@ -147,8 +147,11 @@ def main(folder, only_drawn):
             width, height = CLIP_SIZE if is_clip else SIZES[shot.get("shape", "tall")]
             taken = datetime.datetime.fromisoformat(f"{shot.get('day', occasion['day'])}T{shot['time']}")
             taken = taken.replace(tzinfo=ZoneInfo(occasion["zone"]), second=rng.randint(0, 59))
-            look = shot.get("worth", round(rng.uniform(0.89, 0.92), 3))
-            read = signals_of(look, shot["labels"], print_of(journey, number, look, interest, junk))
+            # The picture that stands for its occasion is the best of it.
+            leads = shot.get("leads", False)
+            look = round(rng.uniform(0.89, 0.92), 3) + 0.03 * leads
+            wanted = 0.90 if leads else rng.uniform(0.62, 0.80)
+            read = signals_of(look, shot["labels"], print_of(journey, number, look, wanted, interest, junk))
             assets.append({
                 "stableID": identifier, "mediaType": "video" if is_clip else "photo",
                 "creationDate": int(taken.timestamp() * 1_000),
