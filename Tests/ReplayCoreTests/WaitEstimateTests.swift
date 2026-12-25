@@ -65,6 +65,43 @@ struct WaitEstimateTests {
         #expect(estimate.minutesLeft == 1)
     }
 
+    /// A library that is all in iCloud: every photograph fails and the next
+    /// ones take its place, a chapter at a time, until none are left.
+    @Test func replacingWhatIsInICloudIsPartOfTheWait() {
+        let library = 12_000, chapter = 1_200, seconds = 0.03
+        var estimate = WaitEstimate(), clock = 0.0, looked = 0
+        var chapterOnly = WaitEstimate(), underAMinute = 0.0, truthfully = 0.0
+        while looked < library {
+            clock += seconds
+            looked += 1
+            let left = Double(library - looked) * seconds
+            chapterOnly.looked(
+                at: clock, remaining: Double(chapter - looked % chapter)
+            )
+            estimate.looked(at: clock, remaining: WaitEstimate.leftToLook(
+                wanted: chapter - (looked - 1) % chapter - 1, looked: looked,
+                failed: looked, untried: library - looked
+            ))
+            if chapterOnly.minutesLeft == 1 { underAMinute = max(underAMinute, left) }
+            if estimate.minutesLeft == 1 { truthfully = max(truthfully, left) }
+        }
+        #expect(underAMinute > 300, "what counting one chapter would have said")
+        #expect(truthfully <= 60)
+    }
+
+    @Test func whatIsLeftFollowsWhatCouldBeUsed() {
+        func left(_ wanted: Int, _ looked: Int, _ failed: Int, _ untried: Int) -> Double {
+            WaitEstimate.leftToLook(
+                wanted: wanted, looked: looked, failed: failed, untried: untried
+            )
+        }
+        #expect(left(900, 300, 0, 9_000) == 900)
+        #expect(left(900, 300, 150, 9_000) == 1_800)
+        #expect(left(900, 300, 150, 1_000) == 1_000, "never more than there is")
+        #expect(left(900, 300, 300, 5_000) == 5_000)
+        #expect(left(0, 0, 0, 0) == 0)
+    }
+
     @Test func oneLineAtATime() {
         func line(
             _ estimate: WaitEstimate, finishing: Bool = false,

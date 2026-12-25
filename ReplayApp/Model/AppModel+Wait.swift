@@ -24,12 +24,15 @@ extension AppModel {
 
     // MARK: The line
 
-    /// One more photograph of the first chapter has been looked at.
-    func noteLooked(done: Int, of total: Int) {
+    /// One more photograph has been looked at.
+    ///
+    /// - Parameter left: how many are still to come, where that is not simply
+    ///   what is missing from `total`.
+    func noteLooked(done: Int, of total: Int, left: Double? = nil) {
         guard phase == .indexing else { return }
         waitEstimate.looked(
             at: ProcessInfo.processInfo.systemUptime,
-            remaining: Double(max(0, total - done)) + Self.readingWorth,
+            remaining: (left ?? Double(max(0, total - done))) + Self.readingWorth,
             finishing: 2 * rebuildSeconds
         )
         updateWaitLine()

@@ -25,6 +25,7 @@ extension AppModel {
         waitIsFinishing = false
         updateWaitLine()
         var looked = 0
+        let failedBefore = persisted.ioFailureReasons.count
         // Nothing is asked for twice, whatever became of it the first time.
         var asked = Set<String>()
         var isSketched = false
@@ -49,7 +50,14 @@ extension AppModel {
                     at: pending, readsHeaders: false, passGen: passGen
                 ) { count in
                     looked += 1
-                    noteLooked(done: done + count, of: total)
+                    noteLooked(
+                        done: done + count, of: total,
+                        left: WaitEstimate.leftToLook(
+                            wanted: pending.count - count, looked: looked,
+                            failed: persisted.ioFailureReasons.count - failedBefore,
+                            untried: candidates.readable - done - count
+                        )
+                    )
                     if !isSketched, count >= half, total >= 200 {
                         isSketched = true
                         Task { await sketchWaitStories(passGen: passGen) }
@@ -117,6 +125,8 @@ extension AppModel {
 
     private struct ChapterPlan: Sendable {
         var frames: [String]
+        /// How many photographs of this library could be in a chapter.
+        var readable: Int
         var isWholeLibrary: Bool
     }
 
@@ -134,7 +144,8 @@ extension AppModel {
             ).includedAssets.filter { !failed.contains($0.stableID) }
             let frames = OpeningScanPlan.order(assets: readable, limit: limit)
             return ChapterPlan(
-                frames: frames, isWholeLibrary: frames.count >= readable.count
+                frames: frames, readable: readable.count,
+                isWholeLibrary: frames.count >= readable.count
             )
         }.value
     }

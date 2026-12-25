@@ -61,6 +61,22 @@ public struct WaitEstimate: Equatable, Sendable {
 
     public init() {}
 
+    /// How many photographs still have to be looked at, for a chapter that needs
+    /// `wanted` more it can use. Each one that is only in iCloud is replaced by
+    /// another, so with most of a library there, nearly all of it is gone through.
+    ///
+    /// - Parameter looked: how many have been tried so far.
+    /// - Parameter failed: how many of those could not be looked at.
+    /// - Parameter untried: how many this library has left to try.
+    public static func leftToLook(
+        wanted: Int, looked: Int, failed: Int, untried: Int
+    ) -> Double {
+        let untried = Double(max(0, untried)), wanted = Double(max(0, wanted))
+        guard failed > 0, looked > 0 else { return min(wanted, untried) }
+        let usable = Double(max(0, looked - failed)) / Double(looked)
+        return usable * untried <= wanted ? untried : wanted / usable
+    }
+
     /// The clock stops while the app is away, and what it missed is not speed.
     public mutating func interrupted() { lastAt = nil }
 
