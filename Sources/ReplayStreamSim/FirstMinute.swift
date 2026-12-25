@@ -85,6 +85,7 @@ struct FirstMinute {
         var now = 0.0
         var making: Making?
         var arrangedAt = 0
+        var arrangedPosts = 0
         var queue: [PostSpec] = []
         var isOpen = false
         // Only the words of the opening are missing.
@@ -112,6 +113,7 @@ struct FirstMinute {
                 ready: now + took, looked: known.count,
                 posts: self.arrange(known, promised).state.queue, startedAt: now
             )
+            arrangedPosts = making?.posts.count ?? 0
             arrangedAt = known.count
         }
 
@@ -236,10 +238,18 @@ struct FirstMinute {
                 if reader + 1 >= wanted { break }
             }
 
+            // A better one is due: what is still unread of this one can wait.
+            if !isOpen, !isFinishing, let made = making, made.isRead,
+               known.count > arrangedAt,
+               known.count >= door.nextArrangement(after: arrangedAt, posts: arrangedPosts) || nothingIsLeft {
+                wordsAsked.subtract(toRead)
+                toRead = []
+                making = nil
+            }
             if making == nil {
                 if !isOpen {
                     if known.count > arrangedAt,
-                       known.count >= door.nextArrangement(after: arrangedAt) || nothingIsLeft {
+                       known.count >= door.nextArrangement(after: arrangedAt, posts: arrangedPosts) || nothingIsLeft {
                         arrange(around: [])
                     }
                 } else if now >= resumesAt, known.count > arrangedAt || !line.isEmpty {

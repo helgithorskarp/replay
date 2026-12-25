@@ -100,6 +100,8 @@ final class AppModel {
     @ObservationIgnored var photographsOnTheGlobe: Set<String> = []
     /// Photographs of the posts the feed is about to open with.
     @ObservationIgnored var photographsKeptOffTheGlobe: Set<String> = []
+    /// The globe's first stories are being read.
+    @ObservationIgnored var isReadingStories = false
     @ObservationIgnored var drawnPhotographs: Set<String> = []
     /// The share being prepared, if any. See `AppModel+Share`.
     var sharing: ActiveShare? {

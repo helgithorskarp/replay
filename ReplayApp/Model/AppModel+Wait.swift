@@ -95,7 +95,7 @@ extension AppModel {
     /// Gives the globe places to go, as soon as there is a first arrangement.
     /// Runs beside the scan, which does not wait.
     func beginWaitStories(with queue: [PostSpec], passGen: Int) {
-        guard phase == .indexing, waitStories.isEmpty else { return }
+        guard phase == .indexing, waitStories.isEmpty, !isReadingStories else { return }
         let stories = WaitStories.tellable(queue)
         // One photograph of each, read like any other before it is shown.
         let faces = stories.prefix(WaitStories.kept).compactMap { post in
@@ -104,10 +104,12 @@ extension AppModel {
                     < (persisted.signals[$1]?.aestheticScore ?? 0)
             }
         }
+        isReadingStories = true
         Task {
+            defer { isReadingStories = false }
             _ = await read(
                 faces.filter { persisted.signals[$0]?.textReadLongestSide == nil },
-                width: 1, passGen: passGen
+                width: { 1 }, passGen: passGen
             )
             guard passGen == passGeneration, phase == .indexing, !isArriving else { return }
             waitStories = stories.filter(mayBeTold)

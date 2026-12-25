@@ -50,7 +50,9 @@ extension AppModel {
     ///   again and not judged again.
     /// - Parameter placing: puts the posts in the order they will be shown in,
     ///   before the first of them are read.
-    /// - Returns: nil when the pass was called off half way.
+    /// - Parameter isOutdated: asked while they are read. True when it is better to
+    ///   arrange again than to read on.
+    /// - Returns: nil when it was outdated, or the pass was called off half way.
     func rebuiltFeed(
         readingThrough depth: Int,
         asWholeFeed: Bool = false,
@@ -59,7 +61,8 @@ extension AppModel {
         near part: Set<String>? = nil,
         settled: Set<String> = [],
         passGen: Int,
-        placing: (([PostSpec]) -> [PostSpec])? = nil
+        placing: (([PostSpec]) -> [PostSpec])? = nil,
+        isOutdated: () -> Bool = { false }
     ) async -> ReplayPipelineOutput? {
         @MainActor func arranged() async -> ReplayPipelineOutput {
             let heard = clipsInDoubt
@@ -83,12 +86,16 @@ extension AppModel {
                 through: depth
             )
             guard !unread.isEmpty else { break }
-            // Half of the lanes while photographs are being looked at beside it.
-            let isShared = isLookingAtChapter && !waitIsFinishing
             let lesson = await read(
-                unread, width: isShared ? max(1, scoringWidth / 2) : scoringWidth,
-                passGen: passGen
+                unread,
+                // Half of the lanes while photographs are looked at beside it.
+                width: {
+                    isLookingAtChapter && !waitIsFinishing
+                        ? max(1, scoringWidth / 2) : scoringWidth
+                },
+                isOutdated: isOutdated, passGen: passGen
             )
+            if isOutdated() { return nil }
             if lesson.isWorthArranging(inRound: round) {
                 promised = promisedPostIDs
                 output = await arranged()
@@ -196,27 +203,21 @@ extension AppModel {
     }
 
     /// Reads photographs, a few at a time, and says what came of it.
-    func read(_ ids: [String], width: Int, passGen: Int) async -> Lesson {
+    ///
+    /// - Parameter width: how many at once. Asked again after each of them.
+    /// - Parameter isOutdated: asked again after each. True leaves the rest unread.
+    func read(
+        _ ids: [String], width: () -> Int, isOutdated: () -> Bool = { false },
+        passGen: Int
+    ) async -> Lesson {
         guard !ids.isEmpty else { return .nothing }
-        lanesReading += width
         let start = ContinuousClock.now
-        let count = Double(ids.count)
-        Task { await FirstOpenTrace.shared.mark("reading.begun", ["photographs": count]) }
-        defer {
-            lanesReading -= width
-            let took = start.duration(to: .now)
-            let ready = Double(posts.count)
-            Task {
-                await FirstOpenTrace.shared.mark("reading.done", [
-                    "photographs": count, "lanes": Double(width), "published": ready,
-                    "ms": Double(took.components.seconds) * 1_000
-                        + Double(took.components.attoseconds) / 1e15,
-                ])
-            }
-        }
+        let asked = Double(ids.count)
+        Task { await FirstOpenTrace.shared.mark("reading.begun", ["photographs": asked]) }
         var waiting = ids.compactMap { assetsByStableID[$0] }.makeIterator()
         var lesson = Lesson.nothing
         var headers: [String: Bool] = [:]
+        var lanes = 0, running = 0, count = 0
         await withTaskGroup(of: ReadPhotograph.self) { group in
             @MainActor func dispatch() -> Bool {
                 guard let record = waiting.next() else { return false }
@@ -230,18 +231,27 @@ extension AppModel {
                 group.addTask {
                     await Self.read(record, asked, library: library, vision: reader)
                 }
-                return true
             }
-            for _ in 0..<width where !dispatch() { break }
+            dispatch()
             while let result = await group.next() {
                 guard !Task.isCancelled, passGen == passGeneration else {
                     group.cancelAll()
                     return
                 }
+                running -= 1
+                count += 1
                 lesson = max(lesson, await keep(result, headers: &headers))
-                _ = dispatch()
+                dispatch()
             }
         }
+        lanesReading -= lanes
+        let took = start.duration(to: .now)
+        await FirstOpenTrace.shared.mark("reading.done", [
+            "photographs": Double(count), "lanes": Double(lanes),
+            "published": Double(posts.count),
+            "ms": Double(took.components.seconds) * 1_000
+                + Double(took.components.attoseconds) / 1e15,
+        ])
         applyCameraMetadataUpdates(&headers)
         return lesson
     }

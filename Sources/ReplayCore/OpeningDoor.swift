@@ -31,11 +31,16 @@ public struct OpeningDoor: Sendable {
     public static let standard = OpeningDoor()
 
     /// How many have to be looked at before the next arrangement is worth its
-    /// second or two, after one made of `looked`. One is always made of a whole
-    /// chapter.
-    public func nextArrangement(after looked: Int) -> Int {
+    /// second or two, after one that made `posts` of `looked`: about as many as it
+    /// takes to have enough posts, and a third more at the most. One is always made
+    /// of a whole chapter.
+    public func nextArrangement(after looked: Int, posts: Int) -> Int {
         guard looked > 0 else { return firstArrangement }
-        let next = looked + looked / 3
+        let wanted = DeviceFeedDefaults.openingPosts * choice
+        var next = looked + looked / 3
+        if posts > 0, posts < wanted {
+            next = min(next, max(looked + looked / 12, looked * wanted / posts))
+        }
         let chapter = DeviceFeedDefaults.chapterFrames
         return looked < chapter ? min(next, chapter) : next
     }

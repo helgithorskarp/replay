@@ -49,13 +49,23 @@ struct OpeningDoorTests {
         var looked = 0
         var made = 0
         while looked < DeviceFeedDefaults.chapterFrames {
-            let next = door.nextArrangement(after: looked)
+            let next = door.nextArrangement(after: looked, posts: 0)
             #expect(next > looked)
             looked = next
             made += 1
         }
         #expect((5...8).contains(made))
         #expect(looked == DeviceFeedDefaults.chapterFrames)
+    }
+
+    @Test("The next arrangement comes when there should be enough posts")
+    func nextArrangementAims() {
+        // Nearly there: a little more, not a third.
+        #expect(door.nextArrangement(after: 380, posts: plenty - 1) == 380 + 380 / 12)
+        #expect(door.nextArrangement(after: 240, posts: plenty * 5 / 6) == 240 * plenty / (plenty * 5 / 6))
+        // Far from it, or only waiting for the patience of a quick phone.
+        #expect(door.nextArrangement(after: 240, posts: 3) == 320)
+        #expect(door.nextArrangement(after: 240, posts: plenty) == 320)
     }
 
     @Test("How much is still to come follows what has been learned")

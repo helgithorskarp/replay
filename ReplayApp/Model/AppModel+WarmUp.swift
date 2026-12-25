@@ -11,7 +11,14 @@ extension AppModel {
     ///
     /// - Parameter delay: leaves a screen that is just arriving its first frames.
     func makeReady(after delay: Duration = .zero) {
-        guard readying == nil, isMakingFirstChapter else { return }
+        guard isMakingFirstChapter else { return }
+        if let readying {
+            // They went on before it was done. Being waited for makes it hurry.
+            if delay == .zero {
+                Task.detached(priority: .userInitiated) { await readying.value }
+            }
+            return
+        }
         let vision = vision
         readying = Task.detached(priority: delay == .zero ? .userInitiated : .utility) {
             try? await Task.sleep(for: delay)

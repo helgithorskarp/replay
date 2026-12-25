@@ -131,19 +131,24 @@ extension AppModel {
         _ door: DoorToOpen, on scan: ChapterScan, line: LookLine,
         plan: ChapterPlan, passGen: Int
     ) async -> DoorOutcome {
+        let rules = OpeningDoor.standard
+        // Enough has been looked at since the last arrangement, or there is no more
+        // to come and what it came to may do.
+        func anotherIsDue() -> Bool {
+            let known = persisted.signals.count
+            return known >= rules.nextArrangement(
+                after: door.arranged, posts: door.posts
+            ) || scan.hasEnded && known > max(door.arranged, rules.firstArrangement)
+        }
         while true {
-            let due = OpeningDoor.standard.nextArrangement(after: door.arranged)
-            while persisted.signals.count < due, !scan.hasEnded {
+            while !anotherIsDue(), !scan.hasEnded {
                 try? await Task.sleep(for: .milliseconds(40))
                 if Task.isCancelled || passGen != passGeneration { return .stopped }
             }
             if scan.stop != nil { return .stopped }
             let looked = persisted.signals.count
             let nothingIsLeft = scan.hasEnded && plan.isWholeLibrary && !line.isClosed
-            // The chapter ran out before that many. What it came to may do.
-            let isWorthATry = looked > door.arranged
-                && looked > OpeningDoor.standard.firstArrangement
-            if looked < due, !nothingIsLeft, !isWorthATry { return .needsMore }
+            if !anotherIsDue(), !nothingIsLeft { return .needsMore }
 
             applyCameraMetadataUpdates(&stagedCameraHeaders)
             guard let output = await rebuiltFeed(
@@ -153,7 +158,7 @@ extension AppModel {
                     door.arranged = looked
                     door.posts = queue.count
                     // From here on only words are missing, if this one is to open.
-                    let isLast = OpeningDoor.standard.stands(
+                    let isLast = rules.stands(
                         posts: queue.count, looked: looked, waited: door.waited,
                         nothingIsLeft: nothingIsLeft
                     )
@@ -172,15 +177,20 @@ extension AppModel {
                     let opening = placed.prefix(DeviceFeedDefaults.openingPosts)
                     Task { await self.lookFirst(atDaysOf: opening, in: line) }
                     return placed
-                }
-            ) else { return .stopped }
+                },
+                // A better one can be made: its opening is read, and not this one's.
+                isOutdated: { !waitIsFinishing && anotherIsDue() }
+            ) else {
+                if Task.isCancelled || passGen != passGeneration { return .stopped }
+                continue
+            }
             let queue = output.state.queue
             await FirstOpenTrace.shared.mark("chapter.arranged", [
                 "looked": Double(looked), "posts": Double(queue.count),
                 "cleared": Double(clearedDepth(of: queue)), "waited": door.waited,
             ])
             let promised = min(DeviceFeedDefaults.openingPosts, queue.count)
-            guard OpeningDoor.standard.stands(
+            guard rules.stands(
                 posts: queue.count, looked: looked, waited: door.waited,
                 nothingIsLeft: nothingIsLeft
             ), clearedDepth(of: queue) >= promised || nothingIsLeft else { continue }
