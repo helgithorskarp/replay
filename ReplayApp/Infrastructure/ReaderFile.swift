@@ -1,12 +1,10 @@
 import Foundation
 import ReplayCore
 
-/// WHAT THE READER DID, IN A FILE OF ITS OWN.
-///
-/// The index is tens of megabytes that this phone can make again. What the
-/// reader loved, hid and chose, and how far they have read, is a hundred and
-/// fifty kilobytes that nobody can. So it is written by itself on every change,
-/// it is the one file that goes into the backup, and it does not go down with
+/// What the reader did, in a file of its own. The index is large and can be
+/// made again; what the reader loved, hid and chose, and how far they have
+/// read, is small and cannot. So it is written on every change, it is the one
+/// file that goes into the backup, and it does not go down with the index.
 /// the index.
 struct ReaderPart: Codable, Equatable, Sendable {
     /// Everything in the feed's state except the posts. The whole value and not

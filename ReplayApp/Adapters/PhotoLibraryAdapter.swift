@@ -80,11 +80,9 @@ final class PhotoLibraryAdapter: NSObject {
     // Keeping this handle nonisolated lets the Vision scoring path fetch
     // pixels without ever occupying the main actor, which owns scrolling.
     //
-    // Built on first use rather than at init: constructing a caching image
-    // manager is a use of the photo library, so doing it eagerly raised the
-    // system permission alert the instant the app launched — on top of the
-    // screen whose whole job is to explain the request before it is made.
-    // Nothing asks this adapter for pixels until access has been granted.
+    // Built on first use: constructing a caching image manager is a use of the
+    // photo library, and doing it at init raises the system permission alert at
+    // launch, over the screen that explains the request.
     private let imageManagerLock = NSLock()
     nonisolated(unsafe) private var storedImageManager: PHCachingImageManager?
 
@@ -103,11 +101,10 @@ final class PhotoLibraryAdapter: NSObject {
     private var siblingFallbacks: [String: [String]] = [:]
     private var changeHandler: (@MainActor (PHAuthorizationStatus) -> Void)?
 
-    /// Registering a change observer is itself a use of the photo library, so
-    /// doing it while authorization is `.notDetermined` makes iOS raise the
-    /// permission alert immediately — before the user has tapped anything, and
-    /// straight over the screen that exists to explain what is being asked for.
-    /// Registration is therefore deferred until access has actually been
+    /// Registering a change observer is itself a use of the photo library: while
+    /// authorization is `.notDetermined` it raises the permission alert at once,
+    /// over the screen that explains the request. So registration waits until
+    /// access has been decided.
     /// decided.
     private var isRegisteredForChanges = false
 
@@ -195,16 +192,10 @@ final class PhotoLibraryAdapter: NSObject {
         return ids
     }
 
-    /// How many assets this app can actually see, without reading a single
-    /// one of them. `PHFetchResult.count` is answered from the Photos index,
-    /// so this is cheap enough to ask on the grant path — unlike
-    /// `fetchMetadata()`, which enumerates every asset and calls
-    /// `PHAssetResource.assetResources(for:)` on each still.
-    ///
-    /// It exists because a cancelled limited-access chooser still returns
-    /// `.limited`, and the grant path had no way to tell "the user chose
-    /// photos" from "the user backed out", so it started a full indexing pass
-    /// over nothing.
+    /// How many assets this app can see, without reading any of them.
+    /// `PHFetchResult.count` is answered from the Photos index, so it is cheap
+    /// enough for the grant path: a cancelled limited-access chooser still returns
+    /// `.limited`, and only a count of zero tells that apart from a selection.
     nonisolated var visibleAssetCount: Int {
         PHAsset.fetchAssets(with: PHFetchOptions()).count
     }
@@ -240,16 +231,10 @@ final class PhotoLibraryAdapter: NSObject {
                 if asset.mediaSubtypes.contains(.videoScreenRecording) {
                     sourceHints.insert(.screenRecording)
                 }
-                // The PNG/WebP/GIF saved-from-web sniff used to run HERE — a
-                // synchronous `PHAssetResource.assetResources` round-trip per
-                // plain photo, ~43 ms each, 107 measured seconds of a launch
-                // spent convicting 68 files while the CPU idled at 3%. It now
-                // rides the per-asset provenance probe at each photo's scoring
-                // moment (`provenanceProbe`), where the same resources call is
-                // already being paid for the camera header. The invariant that
-                // makes the move safe: provenance resolves BEFORE the asset's
-                // signals are written, so no consumer can ever observe
-                // signals-without-provenance. See deepfix/R2-dead-time.md §2.
+                // Whether a still was saved from the web is not asked here: that costs a
+                // `PHAssetResource.assetResources` call per photo, too slow for a launch.
+                // `provenanceProbe` asks when each photo is scored, and it resolves before
+                // the asset's signals are written, so nothing sees signals without it.
                 if asset.sourceType.contains(.typeCloudShared) {
                     sourceHints.insert(.shared)
                 }
@@ -294,28 +279,18 @@ final class PhotoLibraryAdapter: NSObject {
         unavailable: @escaping @MainActor () -> Void
     ) -> UUID {
         let token = UUID()
-        // THE MEMORY IS ASKED FIRST. Everything below this line is a round trip
-        // through Photos that ends in an opportunistic delivery — a degraded
-        // thumbnail, then the frame — and paying it for a photograph the reader
-        // saw four seconds ago is the whole of the spinner-then-blur-then-sharp
-        // complaint. A hit is a FULL delivery: same handler, same shape, never
-        // degraded, and carrying the sibling verdict the pixels were fetched
-        // under. No request is started, so the token names nothing and
-        // cancelling it is the no-op it should be.
+        // The cache is asked first, so a photograph seen a moment ago does not go
+        // through Photos again and show spinner, blur, then sharp. A hit is a full
+        // delivery: same handler, never degraded, with the sibling verdict the pixels
+        // were fetched under. No request is started, so cancelling its token does
+        // nothing.
         if let cached = DisplayImageCache.shared.entry(
             assetID: assetID, targetSize: targetSize, contentMode: contentMode
         ) {
-            // ON THE NEXT TURN, NOT THIS ONE, and that is deliberate rather
-            // than incidental. Every delivery this app has ever made arrives
-            // asynchronously (PhotoKit's callback is hopped onto the main actor
-            // below), and its handlers are written against that: they compare a
-            // `@State` generation stamped by the caller a line or two earlier,
-            // and a callback running INSIDE that same call would be reading a
-            // value SwiftUI has not necessarily published yet. A hit that lost
-            // that comparison would be dropped with no request in flight to
-            // replace it — a spinner that never ends, which is the exact defect
-            // this cache exists to remove. One main-actor turn costs nothing
-            // against the round trip it replaces.
+            // Delivered on the next main-actor turn, not inside this call. Every other
+            // delivery is asynchronous, and handlers compare a `@State` generation the
+            // caller set just before; SwiftUI may not have published it yet, and a hit
+            // dropped for that reason would leave a spinner with no request behind it.
             Task { @MainActor in
                 delivery(
                     ImageDelivery(
@@ -376,11 +351,8 @@ final class PhotoLibraryAdapter: NSObject {
                 width: max(1, CGFloat(asset.pixelWidth) / ratio),
                 height: max(1, CGFloat(asset.pixelHeight) / ratio)
             )
-            // Which delivery path served each asset, and what each one
-            // cost. The pass's dominant term has only ever been estimated
-            // by subtraction (75 min − Vision − Core ⇒ "the fetch is
-            // probably 60%"); these three counters replace that guess with
-            // a measurement the next device run records for free.
+            // Each delivery path has its own counter, so a profile shows which one
+            // served the assets and what it cost.
             let localStart = ContinuousClock.now
             if let image = await requestSingleImage(asset: asset, targetSize: size)?.cgImage {
                 await StageProfiler.shared.record(
@@ -390,14 +362,10 @@ final class PhotoLibraryAdapter: NSObject {
                 )
                 return (identifier, image)
             }
-            // With "Optimize iPhone Storage" the original is not on disk. A
-            // local thumbnail is tried first; when even that is absent the
-            // asset used to be recorded as permanently unavailable, which on a
-            // real device silently excluded a quarter of the library from the
-            // feed. Indexing is a background pass, so it may fetch the asset
-            // from the user's own iCloud — no third party is involved and the
-            // pixels are already theirs. Feed rendering stays strictly local,
-            // where a network stall would show as a gray frame mid-scroll.
+            // With "Optimize iPhone Storage" the original is not on disk, so a local
+            // thumbnail is tried next. Only when the caller allows it is the asset then
+            // fetched from the user's own iCloud. Feed rendering does not come through
+            // here.
             let thumbStart = ContinuousClock.now
             if let image = await requestSingleImage(
                 asset: asset,
@@ -463,9 +431,8 @@ final class PhotoLibraryAdapter: NSObject {
             targetSize: size,
             deliveryMode: .highQualityFormat
         )?.cgImage else { return nil }
-        // Its own counter: this is the one fetch added to the indexing pass
-        // by the high-resolution text read, and the next device pass has to
-        // be able to price it without subtraction.
+        // Its own counter, so the high-resolution text read can be priced apart
+        // from the rest of indexing.
         await StageProfiler.shared.record(
             "fetch.text",
             duration: start.duration(to: .now),
@@ -480,9 +447,8 @@ final class PhotoLibraryAdapter: NSObject {
     ) async -> AVAsset? {
         guard let asset = fetchAsset(id: assetID), asset.mediaType == .video else { return nil }
         let options = PHVideoRequestOptions()
-        // Indexing may pull an offloaded video from the user's own iCloud —
-        // otherwise every Optimize-Storage video fails scoring and the feed
-        // silently loses all motion. Feed playback stays local-only.
+        // Without the network an offloaded video cannot be scored. The caller says
+        // whether this request may download it.
         options.isNetworkAccessAllowed = allowNetwork
         options.deliveryMode = .fastFormat
         options.version = .current
@@ -499,31 +465,18 @@ final class PhotoLibraryAdapter: NSObject {
         }.value
     }
 
-    /// Whether the asset's original carries a camera "Make" header — the
-    /// signal that separates a photographed moment from a saved meme or a
-    /// news screenshot, which arrives as a JPEG with no EXIF and slides
-    /// straight past the PNG-extension rule. Measured on the labelled roll:
-    /// 789 reachable assets have no Make and 88.6% of them are junk, 621 of
-    /// them JPEGs — exactly the saved-content posts the owner named.
+    /// Both provenance facts from one `assetResources` call: the camera make
+    /// (needs file bytes, so nil for evicted originals) and whether the still was
+    /// saved from the web (needs only the resource's type, which the Photos
+    /// database always knows). A JPEG with no camera make is the usual mark of a
+    /// saved picture that the file-type rule misses.
     ///
-    /// Local bytes only, head of the file only: EXIF lives in the first few
-    /// kilobytes, so chunks feed an incremental image source and the request
-    /// is cancelled the moment properties resolve (or a 256 KB budget runs
-    /// out). `nil` means "could not determine here" — the probe reads that
-    /// as unknown, never as absent — `CameraHeaderPrior` estimates the value
-    /// from provenance the Photos database can answer for itself, and every
-    /// rule that CONVICTS on a missing header keeps reading nil. That is why
-    /// the video path below would rather say nothing than say the wrong
-    /// thing: a `nil` here costs a fraction of what a wrong `false` costs.
-    /// Both provenance facts from the one `assetResources` round-trip the
-    /// header read already makes: the camera make (needs bytes, nil for
-    /// evicted originals) and the saved-from-web verdict (needs only the
-    /// resource's UTI, which lives in the Photos database and therefore
-    /// ALWAYS resolves — the half that must be deterministic on first
-    /// attempt is the half that cannot fail).
+    /// A nil make means "could not tell here", never "absent": `CameraHeaderPrior`
+    /// estimates it from provenance, and rules that reject on a missing header
+    /// keep reading nil. A wrong `false` costs far more than a nil.
     ///
-    /// The header is the dear half, tens of milliseconds an original, so a
-    /// caller somebody is waiting for can ask for the cheap half alone.
+    /// Reading the header takes tens of milliseconds per original, so a caller
+    /// somebody is waiting for can ask for the cheap half alone.
     nonisolated func provenanceProbe(
         assetID: String, readingHeader: Bool = true
     ) async -> (hasMake: Bool?, origin: SourceHint?) {
@@ -541,9 +494,8 @@ final class PhotoLibraryAdapter: NSObject {
         }
         guard asset.mediaType == .image else { return (nil, nil) }
         let resources = PHAssetResource.assetResources(for: asset)
-        // The sniff, verbatim from the metadata pass it used to live in:
-        // cameras never write PNG/WebP/GIF stills; screenshots and Live
-        // Photos are exempt exactly as before.
+        // Cameras never write PNG, WebP, GIF or BMP stills. Screenshots and Live
+        // Photos are exempt.
         var origin: SourceHint?
         if !asset.mediaSubtypes.contains(.photoLive),
            !asset.mediaSubtypes.contains(.photoScreenshot) {
@@ -661,33 +613,11 @@ final class PhotoLibraryAdapter: NSObject {
         }
     }
 
-    /// The video half of `provenanceProbe`, and the reason it is its own method.
-    ///
-    /// It used to reuse `localAVAsset`, which is built for Vision scoring and
-    /// therefore asks PhotoKit for `.fastFormat` of `.current`. Both words
-    /// matter: `.fastFormat` lets PhotoKit hand back a **transcode** rather
-    /// than the file the camera wrote, and `.current` hands back the **edit**
-    /// — an `AVComposition` assembled from a render, with no source container
-    /// at all. Neither carries the QuickTime `mdta` make. The old code then
-    /// read "no make" off that rendition and recorded a confident `false`.
-    ///
-    /// Measured against a full AVFoundation read of the same originals on the
-    /// Mac: of the **308** videos his phone claims to have read, **54 are
-    /// wrong — 17.5% — every one of them `true` recorded as `false`, and not
-    /// one wrong the other way**. (This said "54 of 153, 35%" until the
-    /// verifier checked it against the script's own output: 153 is the count
-    /// whose ORIGINAL carries a header, which is a different denominator and
-    /// doubles the apparent error rate.) That asymmetry is the signature — a
-    /// transcode can only lose a header, never invent one — and it is
-    /// expensive, because a wrong
-    /// `false` is the one input this whole design cannot repair: the prior
-    /// deliberately never overrides a stated verdict. Four of the must
-    /// clusters his feed is missing are 4K videos condemned this way.
-    ///
-    /// So: ask for the ORIGINAL, at high quality, still strictly local, and
-    /// refuse to answer unless what came back is a real file. Anything that
-    /// is not an `AVURLAsset` is a rendition, and a rendition's silence is
-    /// not evidence about the original.
+    /// The video half of `provenanceProbe`. It asks for the original at high
+    /// quality, strictly local, and answers only for a real file: `.fastFormat`
+    /// may return a transcode and `.current` returns the edit, and either can lose
+    /// the QuickTime make, which would read as a confident `false`. A rendition's
+    /// silence is not evidence about the original.
     nonisolated func videoHasCameraMake(assetID: String) async -> Bool? {
         guard let asset = fetchAsset(id: assetID), asset.mediaType == .video
         else { return nil }
@@ -709,11 +639,9 @@ final class PhotoLibraryAdapter: NSObject {
         // read the original, so we know nothing about the original.
         guard let urlAsset = delivered.value as? AVURLAsset else { return nil }
         guard var items = try? await urlAsset.load(.metadata) else { return nil }
-        // `AVAsset.metadata` is one format — the common one. An iPhone writes
-        // its make into the QuickTime metadata keyspace, so every available
-        // format is asked. Measured over 911 of his own video originals on the
-        // Mac the two readings never disagree, which is the point: this costs
-        // nothing and removes a whole class of container-dependent misses.
+        // `AVAsset.metadata` is one format, the common one. An iPhone writes its
+        // make into the QuickTime metadata keyspace, so every available format is
+        // asked.
         if let formats = try? await urlAsset.load(.availableMetadataFormats) {
             for format in formats {
                 items += (try? await urlAsset.loadMetadata(for: format)) ?? []
@@ -729,29 +657,12 @@ final class PhotoLibraryAdapter: NSObject {
     private func requestCandidate(in context: ImageContext) {
         guard imageContexts[context.token] === context else { return }
         if context.candidateIndex >= context.candidates.count {
-            // Every candidate is missing locally. With "Optimize iPhone
-            // Storage" that is routine — the original lives in the user's own
-            // iCloud — and refusing to fetch it did not avoid a stall, it
-            // produced a permanent one: the frame sat on a black spinner
-            // forever and survived relaunches, because nothing about the
-            // asset changes between launches. A brief spinner while their own
-            // photo downloads is the better failure. Only once, and only after
-            // local has been exhausted, so the scrolling path is untouched.
+            // Every candidate is missing locally. With "Optimize iPhone Storage" that
+            // is routine, and without a fetch the frame would sit on a spinner for good.
+            // So the list is walked once more with the network allowed.
             //
-            // KEPT WHEN INDEXING WENT LOCAL-ONLY, and the two are not the
-            // same case. Indexing is a sweep over the whole roll that nobody
-            // asked for asset by asset — thousands of downloads, unbounded in
-            // the roll size, to produce thumbnails the user never sees. This
-            // is one photograph, at display size, that a person is looking at
-            // right now and cannot see. The bound is the reader's thumb, not
-            // the library.
-            //
-            // In practice the local-first index makes this rarer, not more
-            // common: the first feed is assembled only from assets that had
-            // local pixels at index time, so the frames it ships are by
-            // construction the ones this path never needs. What reaches here
-            // is an asset iOS evicted AFTER it was scored — which is exactly
-            // the case the permanent-spinner bug was about.
+            // This differs from indexing, which sweeps the whole library: here a person
+            // is looking at one photograph, at display size, and cannot see it.
             guard context.mayUseNetwork, !context.allowsNetwork else {
                 if imageContexts.removeValue(forKey: context.token) != nil {
                     context.unavailable()
@@ -799,9 +710,7 @@ final class PhotoLibraryAdapter: NSObject {
                         )
                     )
                     if !isDegraded {
-                        // Only the finished frame is kept. A degraded delivery
-                        // is the placeholder this cache exists to stop showing
-                        // twice, so caching one would be caching the defect.
+                        // Only the finished frame is cached; a degraded delivery is a placeholder.
                         DisplayImageCache.shared.insert(
                             image,
                             assetID: context.requestedAssetID,
@@ -854,20 +763,11 @@ final class PhotoLibraryAdapter: NSObject {
         return options
     }
 
-    /// A `PHAsset` handle per local identifier, so drawing a page does not run
-    /// a Photos database query per frame.
+    /// A `PHAsset` handle per local identifier, so drawing a page does not run a
+    /// Photos database query per frame while the reader is scrolling.
     ///
-    /// `fetchAsset(id:)` is called once for every frame a page displays, and a
-    /// six-up templated page therefore ran six synchronous
-    /// `PHAsset.fetchAssets(withLocalIdentifiers:)` queries — inside the
-    /// hosting view that SwiftUI rebuilds from scratch on every page turn
-    /// (`FeedView.PagerPageCell.prepareForReuse`), i.e. while the reader's
-    /// thumb is on the glass. 23% of his feed carries such a page, which is
-    /// the shape of "sometimes laggy".
-    ///
-    /// Handles are invalidated wholesale on any library change, which is the
-    /// only event that can retire one. A miss falls through to the original
-    /// query, so behaviour is unchanged — only repetition is removed.
+    /// Any library change empties it, since that is the only event that can retire
+    /// a handle. A miss falls through to the query.
     private let assetCacheLock = NSLock()
     nonisolated(unsafe) private var cachedAssets: [String: PHAsset] = [:]
 
@@ -881,9 +781,8 @@ final class PhotoLibraryAdapter: NSObject {
         guard !assets.isEmpty else { return }
         assetCacheLock.lock()
         defer { assetCacheLock.unlock() }
-        // A reader works a handful of posts at a time. Starting again after a
-        // few hundred costs one query, and keeps a scan or a very long scroll
-        // from holding a handle on the whole library.
+        // A reader works a few posts at a time. Starting again after a few hundred
+        // costs one query and keeps a long scroll from holding the whole library.
         if cachedAssets.count + assets.count > 600 { cachedAssets.removeAll(keepingCapacity: true) }
         for asset in assets { cachedAssets[asset.localIdentifier] = asset }
     }
@@ -920,14 +819,11 @@ final class PhotoLibraryAdapter: NSObject {
 extension PhotoLibraryAdapter: PHPhotoLibraryChangeObserver {
     nonisolated func photoLibraryDidChange(_ changeInstance: PHChange) {
         let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
-        // A library change is the one event that can retire a `PHAsset`
-        // handle — an edit, a delete, or a narrowed limited selection. Drop
-        // them all rather than reason about which; refilling is one batch
-        // query on the next caching window.
+        // An edit, a delete or a narrowed selection can retire a handle. All are
+        // dropped; one batch query refills them.
         invalidateAssetCache()
-        // The same argument applies to the pixels: an edited photograph keeps
-        // its identifier, so a display image that outlived the edit draws the
-        // version the user just replaced.
+        // The pixels too: an edited photograph keeps its identifier, so a cached
+        // image would still show the old version.
         DisplayImageCache.shared.purge()
         Task { @MainActor [weak self] in
             self?.changeHandler?(status)

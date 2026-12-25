@@ -22,12 +22,9 @@ actor StageProfiler {
     static let shared = StageProfiler()
 
     private var timings: [StageTiming] = []
-    /// Running totals per stage, kept for the whole pass. The rolling window
-    /// below holds only the last 300 samples, and an index of five thousand
-    /// assets records three fetch counters and ten core stages apiece — so
-    /// the window is overwritten within about a hundred assets and every
-    /// question worth asking of a full pass ("was this download-bound or
-    /// decode-bound?") was unanswerable from it. Totals cost two doubles a
+    /// Running totals per stage for the whole pass. The rolling window below holds
+    /// only the last 300 samples, which a large library overwrites long before the
+    /// end; totals cost two doubles a stage.
     /// stage and survive the whole run.
     private var totals: [String: StageTotal] = [:]
 
@@ -105,47 +102,18 @@ actor StageProfiler {
 
 // MARK: - First-open trace
 
-/// THE NUMBER NOBODY HAS EVER MEASURED.
+/// Wall-clock and device state of a first open, recorded on the device itself,
+/// because timings from a Mac do not predict a phone. Ships in Release: a
+/// debug build measures something nobody runs.
 ///
-/// The owner was told to expect a ~2.5 minute first open and his phone took
-/// ~18. The 2.5 came from Mac harness CPU and was presented as phone
-/// wall-clock. Every wait figure this project has ever published has the same
-/// provenance, and the standing law that came out of it — *Mac numbers are not
-/// phone numbers* — has no instrument behind it: nothing has ever recorded
-/// first-open wall-clock **on the device**.
+/// One NDJSON line per milestone, appended to `first-open-v1.ndjson` beside the
+/// index, where `devicectl` can copy it off. A save never removes it, since the
+/// interrupted runs matter; a torn last line is skipped by the reader.
 ///
-/// This is that instrument. It ships in Release, because a measurement that
-/// only exists in DEBUG measures a build nobody runs.
-///
-/// ## WHAT IT WRITES, AND WHY THERE
-///
-/// NDJSON, one line per milestone, appended to
-/// `Library/Application Support/Replay/first-open-v1.ndjson` — beside
-/// `index-v1.json`, in the app data container, which is exactly what
-/// `xcrun devicectl device copy from` can reach without a jailbreak or a
-/// Mac-side profiler attached at the moment of interest. A first open takes
-/// twenty minutes; nobody is holding a cable for it.
-///
-/// **Append-only, and never removed by a save.** The vision journal is deleted
-/// on every successful `save()`; this is not, because the interesting runs are
-/// the ones that were interrupted. A force-quit can at worst truncate the last
-/// line, and the reader drops unparsable lines the same way the journal replay
-/// does.
-///
-/// ## THE THREE CLOCKS, AND WHY IT KEEPS ALL OF THEM
-///
-/// - `up` — `systemUptime`, monotonic. **Differences in `up` ARE the wall-clock
-///   answer**, and unlike a `Date` they survive an NTP step or the user
-///   changing the clock mid-pass.
-/// - `wall` — absolute, so lines from separate launches can be joined into one
-///   story.
-/// - `cpu` — process CPU seconds across every thread. **`Δcpu / Δup` is the
-///   whole diagnosis in one ratio**: much greater than 1 means real
-///   parallelism, about 1 means a single core pinned, far below 1 means the
-///   phone was waiting on I/O and no amount of faster code will help.
-///
-/// Plus the three terms that silently invalidate a measurement and have never
-/// been recorded on this device: thermal state, low-power mode, and the
+/// Each line carries `up` (monotonic uptime, whose differences are the elapsed
+/// time), `wall` (to join separate launches) and `cpu` (process seconds over
+/// all threads: `Δcpu / Δup` far below 1 means waiting on I/O), plus thermal
+/// state, low power mode and memory footprint.
 /// process's physical footprint.
 actor FirstOpenTrace {
     static let shared = FirstOpenTrace()
@@ -159,16 +127,11 @@ actor FirstOpenTrace {
         return root.appending(path: "first-open-v1.ndjson")
     }()
 
-    /// Records one milestone. Every argument beyond the name is optional
-    /// context; the clocks and the device state are always attached.
+    /// Records one milestone, with the clocks and device state attached. `text`
+    /// is for values that are identities rather than numbers, such as a post.
     ///
-    /// `text` exists because the scroll questions are about IDENTITY, not
-    /// magnitude: "which post did the feed open on" cannot be written as a
-    /// number, and encoding one as a hash would make the line unreadable
-    /// against the queue it is about.
-    ///
-    /// Never throws and never blocks a caller on failure: an instrument that
-    /// can break the thing it measures is worse than no instrument. The first
+    /// Never throws: an instrument must not break what it measures, and the first
+    /// write failure turns it off for the process.
     /// write failure disables it for the process.
     func mark(
         _ event: String,
@@ -193,10 +156,8 @@ actor FirstOpenTrace {
         write(data + Data("\n".utf8))
     }
 
-    /// Folds every `StageProfiler` total onto one line. These counters already
-    /// exist and are already recorded on device — they have simply never been
-    /// persisted, so nobody has read one off a phone. This is what makes the
-    /// instrument small: the expensive part was already there.
+    /// Folds every `StageProfiler` total onto one line, so the totals are kept
+    /// after the process ends.
     func markStageTotals(_ event: String, totals: [StageTotal]) {
         guard !didFail, !totals.isEmpty else { return }
         var line: [String: Any] = [
@@ -220,11 +181,8 @@ actor FirstOpenTrace {
         write(data + Data("\n".utf8))
     }
 
-    /// Above this the file is started again. A full pass over a 5,000-photo
-    /// roll writes roughly 90 lines and a resumed launch about four, so this is
-    /// years of use — but "append for ever, delete never" is not a property to
-    /// leave in an app, and a diagnostic file is not precious enough to keep
-    /// past the point where it is a liability on someone's phone.
+    /// Above this the file is started again. It is far more than years of use
+    /// writes, and keeps an append-only file from growing without end.
     private static let sizeCapBytes = 4 * 1_024 * 1_024
 
     private func write(_ data: Data) {
@@ -242,10 +200,8 @@ actor FirstOpenTrace {
                     )
                 }
                 if !FileManager.default.fileExists(atPath: url.path) {
-                    // The same protection class the index uses. Without it a
-                    // background pass that runs after a reboot and before the
-                    // first unlock cannot write, which is precisely the pass
-                    // worth measuring.
+                    // The same protection class as the index, so a background pass before the
+                    // first unlock can still write.
                     FileManager.default.createFile(
                         atPath: url.path,
                         contents: nil,
@@ -260,9 +216,8 @@ actor FirstOpenTrace {
                 try handle?.seekToEnd()
             }
             try handle?.write(contentsOf: data)
-            // Per line. The runs that matter are the ones that end in a
-            // force-quit or a jetsam, and a buffered trace of those is a blank
-            // file.
+            // Per line: a buffered trace of a run ended by a force-quit or memory
+            // pressure would be blank.
             try handle?.synchronize()
         } catch {
             didFail = true

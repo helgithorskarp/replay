@@ -2,37 +2,17 @@ import Foundation
 import Network
 import UIKit
 
-/// The one place in the app that is allowed to say "yes, download the user's
-/// photos from their iCloud now".
+/// The one place that may say "download the user's photos from their iCloud
+/// now".
 ///
-/// WHY THIS EXISTS. Indexing used to fetch every asset with the network on,
-/// unconditionally, at `.highQualityFormat` — which for an iCloud-evicted
-/// asset means PhotoKit downloads the FULL-RESOLUTION MASTER in order to hand
-/// back a 512 px thumbnail. Measured on the owner's roll: 12.93 MB down per
-/// asset to use 48 KB. 262:1. At 15,000 assets on "Optimize iPhone Storage"
-/// that is 48.5 GB and 3.2 hours on a loading screen, on whatever connection
-/// the phone happened to be holding — a metered plan included, because
-/// `PHImageRequestOptions` has no cellular flag and nothing in the app ever
-/// looked at the path. (`Tools/loop/work/run-0806/recon/app-weight.md` §1.4,
-/// §1.6, §1.7.)
+/// The first indexing pass reads only what is on the phone. What is left over
+/// is fetched only on a network that is neither expensive nor constrained, and
+/// on external power: a small thumbnail of an evicted photo costs a download
+/// of the full master, and PhotoKit has no flag for either condition.
 ///
-/// So the first indexing pass no longer touches the network at all, and the
-/// assets it could not read locally are deferred to a pass that runs only
-/// when BOTH of these hold:
-///
-///   - the phone is on a network that is neither *expensive* (cellular,
-///     personal hotspot) nor *constrained* (Low Data Mode), and
-///   - the phone is on external power.
-///
-/// PhotoKit has no flag for either condition, so the check has to happen
-/// before the request rather than inside it, which is exactly what this type
-/// is.
-///
-/// It only ever REFUSES. Nothing here starts a transfer, opens a connection,
-/// or resolves a host; `NWPathMonitor` reports the state of an interface the
-/// system already knows about. That is why `Tools/audit-offline.sh`
-/// allowlists this file by name and asserts that it is the only `Network`
-/// import in the app.
+/// It only refuses. `NWPathMonitor` reports an interface the system already
+/// knows about and nothing here connects anywhere, which is why
+/// `Tools/audit-offline.sh` allows the `Network` import in this file alone.
 @MainActor
 final class DeferredFetchGate {
     static let shared = DeferredFetchGate()
@@ -96,9 +76,8 @@ final class DeferredFetchGate {
     }
 
     /// The current reading, waiting up to `timeout` for the monitor's first
-    /// callback. An unknown path reads as metered: the failure this whole
-    /// change exists to prevent is spending someone's data plan by accident,
-    /// and "we have not heard from the network yet" is not consent.
+    /// callback. An unknown path reads as metered: not yet having heard from the
+    /// network is not permission to use it.
     func reading(timeout: Duration = .milliseconds(1_500)) async -> Reading {
         start()
         if pathIsUnmetered == nil {

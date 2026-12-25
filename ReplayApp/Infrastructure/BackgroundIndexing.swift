@@ -72,16 +72,10 @@ final class BackgroundIndexing {
         await submitIfNeeded()
     }
 
-    /// Submits a request only when there is not already an adequate one
-    /// pending, and traces both outcomes.
-    ///
-    /// The submit failure is the reason this is traced at all. It used to be
-    /// swallowed into a `#if DEBUG print`, which means that in the build the
-    /// owner actually runs, "the app asked and was refused" and "the app never
-    /// asked" produce byte-identical evidence: nothing. `BGTaskScheduler`
-    /// refuses for reasons that are entirely plausible here — too many
-    /// pending requests, the identifier missing from the plist in some build
-    /// variant, Background App Refresh switched off by the user — and every
+    /// Submits a request only when there is not already an adequate one pending,
+    /// and traces both outcomes. `BGTaskScheduler` can refuse (too many pending
+    /// requests, an identifier missing from the plist, Background App Refresh
+    /// off), and without a trace a refusal looks the same as never asking.
     /// one of them looks like "the pass just doesn't finish".
     private func submitIfNeeded() async {
         guard let appModel else { return }
@@ -99,16 +93,8 @@ final class BackgroundIndexing {
                 pendingRequiresNetwork: existingRequiresNetwork,
                 wanted: wanted
             ) {
-                // THE OTHER HALF OF THE ANSWER, and the half that was missing.
-                //
-                // Leaving a pending request alone used to log nothing, so a
-                // launch on a phone that has been waiting three days for a
-                // window produced exactly the same evidence as a launch on a
-                // phone that never asked. `beginsIn` going deeply negative
-                // here is the readable form of "iOS has been sitting on our
-                // request since then and has granted nothing" — which is a
-                // fact about the system, not a bug to fix in this file, and
-                // the only way anyone will ever know it is true.
+                // A request left pending is traced too: a `beginsIn` far below zero means
+                // iOS has been holding the request and granting no window.
                 await FirstOpenTrace.shared.mark("bg.pending", [
                     "beginsIn": beginsIn,
                     "net": existingRequiresNetwork ? 1 : 0,
@@ -121,12 +107,9 @@ final class BackgroundIndexing {
         }
 
         let request = BGProcessingTaskRequest(identifier: Self.identifier)
-        // Kept true, deliberately. Scoring is hours of neural engine, the
-        // deferred pass is a download-and-decode marathon, and `DeferredFetchGate`
-        // refuses the network off external power anyway — so a window granted
-        // on battery would be spent discovering it cannot do the work, on
-        // someone's battery. Apple's own posture for this workload is the
-        // same: processing tasks are "scheduled overnight when device
+        // Scoring and the deferred downloads are long, and `DeferredFetchGate`
+        // refuses the network off external power anyway, so a window granted on
+        // battery could not do the work.
         // charges".
         request.requiresExternalPower = wanted.requiresExternalPower
         request.requiresNetworkConnectivity = wanted.requiresNetworkConnectivity
@@ -146,8 +129,8 @@ final class BackgroundIndexing {
         ])
     }
 
-    /// Trace fields are doubles, so the reason travels as a code. The numbers
-    /// are a contract with every trace already taken, gaps included.
+    /// Trace fields are doubles, so the reason travels as a code. The numbers are
+    /// read from existing traces, so they stay as they are, gaps included.
     ///
     /// 0 firstPassUnfinished · 1 scoringIncomplete · 2 deferredFetch · 4 settled
     private static func reasonCode(
@@ -171,13 +154,9 @@ final class BackgroundIndexing {
     }
 
     private func handle(_ task: BGProcessingTask) async {
-        // FIRST, AND BEFORE ANYTHING CAN FAIL. The request that launched us is
-        // consumed; if this process is killed outright — no expiry, no unwind
-        // — an app with no pending request has no more nights until the owner
-        // next opens it. The end-of-window submit below refines this one with
-        // facts that only exist after the work; it can never postpone it,
-        // because `pendingIsAdequate` only ever replaces a pending request
-        // with a SOONER one.
+        // First, before anything can fail: the request that launched us is used up,
+        // and if this process is killed outright no night follows until the app is
+        // opened again. The submit after the work can only move it sooner.
         scheduleNextPass()
 
         guard let appModel else {
@@ -185,11 +164,10 @@ final class BackgroundIndexing {
             return
         }
 
-        // INSTALLED BEFORE THE FIRST AWAIT, not before the first asset.
-        // `prepareForBackgroundPass` decodes the whole index — 13 MB on his
-        // phone — and a window expiring inside that decode with no handler
-        // installed is a process the system kills rather than asks. It is
-        // re-pointed at the pass itself once there is one to cancel.
+        // Installed before the first await: `prepareForBackgroundPass` decodes the
+        // whole index, and a window that expires during that with no handler gets
+        // the process killed rather than asked. Replaced once there is a pass to
+        // cancel.
         let expiration = ExpirationFlag()
         task.expirationHandler = { expiration.set() }
 
@@ -199,10 +177,8 @@ final class BackgroundIndexing {
             return
         }
         guard !expiration.isExpired else {
-            // A window whose whole grant was spent loading the index. Traced
-            // under its own name because it is a different diagnosis from a
-            // window that worked and ran out: it says the grant is shorter
-            // than this app's cold start, which no amount of chunking fixes.
+            // The whole grant went on loading the index. Traced under its own name: it
+            // means the grant is shorter than a cold start.
             await FirstOpenTrace.shared.mark("bg.window.expiredInPrepare")
             task.setTaskCompleted(success: false)
             return

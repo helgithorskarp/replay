@@ -3,9 +3,9 @@ import Observation
 import ReplayCore
 import StoreKit
 
-/// WHETHER REPLAY SELLS ANYTHING. Off: no page, no row in Settings, and the
-/// App Store is never contacted. Turning it on is this one word, plus the
-/// product in App Store Connect (docs/app-store.md).
+/// Whether Replay sells anything. Off means no page, no row in Settings, and no
+/// contact with the App Store. Turning it on is this one word, plus the product
+/// in App Store Connect (docs/app-store.md).
 enum UnlockSwitch {
     static let isBuiltOn = false
 

@@ -125,20 +125,11 @@ struct MusicLibrary: Sendable {
         filesByTrackID[trackID]
     }
 
-    /// Deterministic per-post pick from the user's dropped-in songs, stable
-    /// across scroll passes and relaunches.
-    ///
-    /// The index is derived from the bundled track the sequence planner already
-    /// chose rather than from the raw post seed. That inherits the planner's
-    /// cooldown, artist spacing and usage balancing for free: neighbouring
-    /// posts carry different bundled tracks, so they land on different personal
-    /// songs. A raw `seed % count` had no such property — it would happily play
-    /// the same file on consecutive posts, which is the complaint that made
-    /// personal music worth fixing in the first place.
-    ///
-    /// Personal files are not mood-matched. Nothing on disk says what a dropped
-    /// song sounds like, and inventing a mood for it would be a guess dressed
-    /// as a match; borrowing the bundled track's ordering is an honest proxy.
+    /// The pick from the user's own songs for a post, the same on every scroll and
+    /// relaunch. It follows the bundled track the sequence planner chose, so it
+    /// inherits its spacing and neighbouring posts get different songs, which a
+    /// plain seed modulo would not ensure. Nothing on disk says what a dropped-in
+    /// file sounds like, so there is no mood matching.
     func personalTrack(forTrackID trackID: String, seed: UInt64) -> PersonalMusicTrack? {
         guard !personalTracks.isEmpty else { return nil }
         let key = trackID.isEmpty ? "seed:\(seed)" : trackID

@@ -1,39 +1,18 @@
 import Photos
 import UIKit
 
-/// THE CACHE THIS APP DID NOT HAVE.
+/// Display images the feed has already fetched, so swiping back to a page does
+/// not rebuild it from a spinner through a degraded thumbnail.
+/// `startCachingImages` is only a prefetch hint; nothing can be read back
+/// from it.
 ///
-/// Not "a cache that was too small", not "a cache with the wrong policy" —
-/// none at all. Every photograph the feed drew went to PhotoKit, every time,
-/// including the one the reader had been looking at four seconds ago: swipe
-/// down, swipe back, and the page you just left rebuilds from a spinner
-/// through a degraded thumbnail to the real frame. `PHCachingImageManager`'s
-/// `startCachingImages` is a PREFETCH hint for a moving window, not a store the
-/// app can read from — a request still round-trips through Photos and still
-/// arrives opportunistically, degraded first.
+/// The key is the asset and the size asked for, so a small cell's image is
+/// never handed to a full page. Sizes are rounded up to 64-pixel buckets so
+/// that small layout differences still hit.
 ///
-/// So the pixels are kept here, on the way past.
-///
-/// ## THE KEY IS THE ASSET AND THE SIZE IT WAS ASKED FOR
-///
-/// The same photograph is drawn at genuinely different sizes on the same feed —
-/// full-bleed, one cell of a six-up page, a band — and handing a cell's
-/// thumbnail to a full page would be the soft-image defect with extra steps.
-/// Sizes are bucketed to 64 pixels so that the small measurement differences a
-/// layout produces (a safe-area inset, a rounding) still hit, and rounded UP so
-/// a hit is never asked to fill more than it was fetched for by more than one
-/// bucket.
-///
-/// ## WHAT IT COSTS, AND WHO SAYS SO
-///
-/// `totalCostLimit` is charged in bytes of decoded pixels and derived from the
-/// device's own memory rather than from a number typed here, because jetsam
-/// takes the largest suspended app first. A twentieth of physical memory,
-/// floored at 32 MB and capped at 128 MB, is roughly a dozen full-screen frames
-/// on any phone the app supports — the reader's own neighbourhood, which is the
-/// whole of what this is for. NSCache evicts under system pressure by itself;
-/// `purge()` is the explicit answer to a memory warning, which is the moment
-/// holding photographs is indefensible.
+/// The cost limit is in bytes of decoded pixels, a twentieth of physical
+/// memory between 32 and 128 MB, because memory pressure ends the largest
+/// suspended app first. A memory warning empties the cache.
 final class DisplayImageCache: @unchecked Sendable {
     /// The delivery a hit reproduces, in full — including WHICH asset's pixels
     /// these are. A sibling fallback is not the frame that was asked for, and
@@ -122,10 +101,8 @@ final class DisplayImageCache: @unchecked Sendable {
         )
     }
 
-    /// Everything, now. Two callers: a memory warning, and a library change —
-    /// an edited photograph keeps its identifier and gets new pixels, so an
-    /// entry that outlived the edit would draw the version the user just
-    /// replaced.
+    /// On a memory warning, and on a library change: an edited photograph keeps
+    /// its identifier and gets new pixels.
     func purge() {
         entries.removeAllObjects()
     }

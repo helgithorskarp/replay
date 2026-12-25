@@ -10,56 +10,36 @@ struct IndexCheckpoint: Codable, Hashable, Sendable {
     /// been ranked with yet. Set while a catch-up works and cleared when its
     /// posts are in, so one that is cut short is picked up at the next visit.
     var hasDeferredLibraryChange = false
-    /// Where the last pass stopped asking originals whether a camera wrote
-    /// them, so the next one carries on instead of restarting at the front of
-    /// the roll and re-failing on the same iCloud-evicted assets forever.
-    /// See `AppModel.backfillCameraHeaders`.
+    /// Where the last pass stopped asking originals whether a camera wrote them,
+    /// so the next one carries on instead of failing on the same iCloud-evicted
+    /// assets again. See `AppModel.backfillCameraHeaders`.
     ///
-    /// OPTIONAL ON PURPOSE: Swift's synthesized decoder throws on a missing
-    /// key rather than falling back to a property's default, so a
-    /// non-optional addition here would fail to decode every index already on
-    /// a phone.
+    /// Optional on purpose: the synthesized decoder throws on a missing key
+    /// rather than using a property's default.
     var cameraHeaderCursor: Int?
-    /// Which version of the camera-header READER produced the verdicts already
-    /// stored on this index. See `AppModel.cameraHeaderReaderVersion`.
+    /// Which version of the camera-header reader produced the stored answers.
+    /// See `AppModel.cameraHeaderReaderVersion`.
     ///
-    /// A stored `false` is permanent — `backfillCameraHeaders` only visits
-    /// assets whose verdict is still `nil`, and `CameraHeaderPrior` never
-    /// overrides a stated verdict — so when the reader is FIXED there is no
-    /// path by which it re-answers what the broken one got wrong. On his phone
-    /// that is 54 videos, every one a `true` recorded as `false`, and four of
-    /// the must clusters his feed is missing are among them. This stamp is how
-    /// a reader fix reaches records that already exist: once, bounded, and only
-    /// ever by clearing a verdict back to "unknown", which convicts nothing.
-    ///
-    /// Optional for the same decoder reason as the cursor above; a missing key
-    /// reads as nil, which correctly means "written before this existed".
+    /// A stored `false` is permanent, since the backfill only visits assets whose
+    /// answer is nil and `CameraHeaderPrior` never overrides a stated one. This
+    /// stamp lets a fixed reader reach old records: once, and only by clearing an
+    /// answer back to unknown, which rejects nothing. Nil means written before
+    /// the stamp existed.
     var cameraHeaderReaderVersion: Int?
-    /// When the feed last became a DRAFT waiting on deferred assets, and how
-    /// many it was waiting on then.
-    ///
-    /// Both Optional for the reason above, and both exist so the draft can
-    /// EXPIRE: a phone that is never on Wi-Fi and power would otherwise have
-    /// its unread posts ranked again for ever — see
-    /// `AppModel.redraftUnread` and `TuningConfiguration.deferredDraftLifetime`.
-    /// The count is what distinguishes "the heal is under way" from "the heal
-    /// is not happening": when it falls, the clock restarts.
+    /// When the feed last became a draft waiting on deferred assets, and how many
+    /// it was waiting on. The draft has to expire, or a phone that is never on
+    /// Wi-Fi and power keeps its unread posts ranked again for ever; a falling
+    /// count restarts the clock. See `AppModel.redraftUnread` and
+    /// `TuningConfiguration.deferredDraftLifetime`.
     var deferredDraftStartedAt: Date?
     var deferredDraftAssetCount: Int?
     /// Photographs read since the feed was last ranked with all it had. A
     /// catch-up cut short leaves them here, so the next one still knows whose
     /// posts it is there to bring.
     var unrankedAssetIDs: Set<String>?
-    /// One-shot stamp for `AppModel.restampCaptionsAsTimeAndPlace`: the 0821
-    /// ruling made every caption a place and a date derived from the post's
-    /// own persisted fact sheet, so a queue already on a phone is re-worded in
-    /// one walk at load rather than waiting for the epoch to retire it.
-    /// Stamped once per migration version; a nil reads as "never run", which
-    /// is correct for every index that predates this.
-    ///
-    /// It replaces `deadFamilyReopenVersion`, whose sweep hunted the
-    /// fingerprints of four dead sentence families — all of which are now gone
-    /// by construction. The old key is simply ignored on decode.
+    /// One-shot stamp for `AppModel.restampCaptionsAsTimeAndPlace`, which words a
+    /// stored queue again at load, from each post's own fact sheet. Nil reads as
+    /// never run.
     var timePlaceRestampVersion: Int?
 
     init() {}
@@ -147,50 +127,17 @@ struct PersistedReplayState: Codable, Sendable {
 
     init() {}
 
-    /// THE RULE: A FIELD ADDED TO A PERSISTED TYPE MAY NEVER COST A USER
-    /// THEIR INDEX. AN INSTALL IS A NO-OP TO STATE.
+    /// A field added to a persisted type must never cost a user their index:
+    /// installing an update changes nothing in the state.
     ///
-    /// This is PREVENTION, not a post-mortem, and the difference matters
-    /// enough to write down. It was built while chasing the 0813 install that
-    /// reset the owner's index (3,266 signals → 2,046, 71 scene descriptions
-    /// → 4). DECODE WAS NOT THE CAUSE: the exact pre-wipe bytes off his phone
-    /// are checked in at `Tests/ReplayCoreTests/Fixtures/`, and they decode
-    /// whole and complete against the very commits that shipped that install —
-    /// every asset, every signal, every post. Whatever reset that index, it
-    /// was not this file refusing to read. Do not re-derive the wrong cause
-    /// from the existence of this initialiser; the open leads are recorded in
-    /// the run notes, and the decisive device-side check is whether
-    /// `index-v1.json.unreadable` exists in the container (it only can if
-    /// `load()` quarantined).
-    ///
-    /// What the investigation DID establish is that the hazard is real and was
-    /// unguarded. There is no version field on this struct — the file is
-    /// called `index-v1` and nothing reads the `1` — so the synthesized
-    /// decoder throws on ANY missing non-Optional key, ANYWHERE in the graph:
-    /// `PostSpec`, `VisionSignals`, `ClusterCandidate`, a nested
-    /// `NormalizedRect`. `load()` answers a throw by quarantining the file and
-    /// handing back a virgin state, so one strict field in one nested type
-    /// would reindex every phone that already had a roll. Measured on that
-    /// fixture by deleting each distinct key in turn: 106 of its 211 keys were
-    /// load-bearing that way — 106 standing chances to wipe an install — and
-    /// with the tolerant decoders in this file and `Models.swift`, 0 are. The
-    /// convention that was supposed to prevent it — "add only Optionals" — was
-    /// written in a comment and enforced by nothing; it is enforced by
-    /// `DeviceIndexDecodeTests` now.
-    ///
-    /// So the graph is decoded SECTION BY SECTION, each in its own failure
-    /// domain. A section that will not decode falls back to its empty value
-    /// and the others survive, which turns the blast radius of a schema
-    /// change from "the reader's whole library" into "the one section that
-    /// changed" — and every section here except `preferences` and the
-    /// reader's feed choices is DERIVED, so rebuilding it is invisible.
-    ///
-    /// What this does NOT do is paper over the loss. A section that is gone
-    /// has to be rebuilt, and the checkpoint is the thing that decides
-    /// whether it ever will be, so it is reconciled below rather than
-    /// trusted. Corruption of the file as a whole — not an object, truncated,
-    /// unreadable bytes — still throws from the container call above and
-    /// still lands in `load()`'s recovery, which is where a genuinely
+    /// There is no version field, and the synthesized decoder throws on any
+    /// missing non-Optional key anywhere in the graph, which `load()` answers by
+    /// setting the file aside and starting over. So the graph is decoded section
+    /// by section: one that will not decode falls back to empty and the others
+    /// survive. Everything but `preferences` and the reader's feed choices is
+    /// derived and can be rebuilt, and the checkpoint is reconciled below so that
+    /// it is. A file that is not an object at all still throws from the container
+    /// call and reaches `load()`'s recovery.
     /// unreadable index belongs.
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -216,20 +163,11 @@ struct PersistedReplayState: Codable, Sendable {
         checkpoint = section(.checkpoint, IndexCheckpoint())
         generation = section(.generation, 0)
 
-        // SCORED MEANS "ITS SIGNALS ARE ON DISK", AND THAT HAS TO STAY TRUE.
-        //
-        // `scoredAssetIDs` is the plan's only memory of what it can skip. If
-        // the signals went and the checkpoint stayed, every one of those
-        // assets would be skipped by every future pass while having nothing
-        // to contribute to a post — a roll that shrinks silently and can
-        // never heal, which is strictly worse than the reindex this whole
-        // initialiser exists to avoid. Clearing the checkpoint costs one pass
-        // and gets everything back.
-        //
-        // `cropHints` deliberately does NOT do this. A missing hint is a
-        // fallback crop on a page, not a missing memory, and rescoring the
-        // library to recover framing would be paying the reindex to avoid a
-        // rounding error.
+        // Scored has to mean that the signals are on disk. `scoredAssetIDs` is the
+        // only memory of what a pass may skip, so signals lost under a surviving
+        // checkpoint would never be rebuilt. `cropHints` is left out on purpose: a
+        // missing hint only means a fallback crop, not worth scoring the library
+        // again.
         if lostSections.contains("signals") {
             checkpoint.scoredAssetIDs = []
         }
@@ -241,12 +179,9 @@ private struct VisionCheckpointDelta: Codable, Sendable {
     let signal: VisionSignals?
     let cropHint: CropHint?
     let failureReason: String?
-    /// Provenance earned at the scoring moment (deepfix R2). Journalled with
-    /// the signal so a force-quit between the score and the next rerun save
-    /// cannot produce a scored-but-provenance-less asset on resume — the one
-    /// gap the deleted calibration sweep used to paper over, and a gap the
-    /// camera header had on every path until now. Optional: old journals
-    /// decode as absent, nothing migrates.
+    /// Provenance found while scoring. Journalled with the signal, so a
+    /// force-quit before the next save cannot leave an asset scored but without
+    /// provenance. Optional, so old journals still decode.
     var hasCameraMake: Bool? = nil
     /// Written by versions before `origin`; still read from their journals.
     var savedFromWeb: Bool? = nil
@@ -255,11 +190,9 @@ private struct VisionCheckpointDelta: Codable, Sendable {
 
 enum PersistenceError: Error {
     case invalidContainer
-    /// Refused BEFORE the write rather than reported after it: an atomic write
-    /// that runs out of room part-way leaves a half-written temporary beside a
-    /// good snapshot, and the failure the caller sees is indistinguishable
-    /// from an encoding error. Refusing first makes the state nameable — see
-    /// `StorageFloor` — and leaves the last good index exactly where it was.
+    /// Refused before the write, not reported after it: an atomic write that runs
+    /// out of room part-way leaves a half-written temporary beside a good
+    /// snapshot. See `StorageFloor`.
     case insufficientStorage(needed: Int64, available: Int64)
 }
 
@@ -319,25 +252,11 @@ actor AppPersistence {
         self.decoder = decoder
     }
 
-    /// An index that cannot be read costs a reindex, not the app.
+    /// An index that cannot be read costs a reindex, not the app. A throw here
+    /// ends in a failure screen with no way to rebuild.
     ///
-    /// This used to rethrow, and a throw here is terminal: `AppModel.start()`
-    /// turns it into `.failed`, which draws `FailureView` — three lines of text
-    /// and **no control of any kind**. The screen tells the reader a rebuild
-    /// will happen and then offers no way to make one happen. The only exits
-    /// were deleting the app or reinstalling it.
-    ///
-    /// The ways to get here are not exotic. There is **no version field** on
-    /// `PersistedReplayState` — the file is called `index-v1` and nothing reads
-    /// the `1` — so the synthesized decoder throws on any missing non-Optional
-    /// key. The convention that keeps that from happening ("add only
-    /// Optionals") is documented at the top of this file and enforced by
-    /// nothing: the first non-Optional field anyone adds bricks every install
-    /// that already exists. A truncated write from a force-quit does the same.
-    ///
-    /// So: keep the unreadable file aside — it is the only forensic copy, and
-    /// throwing it away would delete the evidence of whatever broke it — drop
-    /// the sidecars that are now meaningless without it, and hand back a virgin
+    /// The unreadable file is kept aside as the only evidence of what broke it,
+    /// the journal that depended on it is dropped, and a fresh state is returned.
     /// state. The user pays one reindex. Nothing else in the app has to know.
     func load() throws -> PersistedReplayState {
         // Half a save that a kill left behind, as big as the index itself.
@@ -346,21 +265,11 @@ actor AppPersistence {
         var indexWasRead = false
         var journalIsMeaningless = false
         if fileManager.fileExists(atPath: stateURL.path) {
-            // READ AND DECODE ARE NOT THE SAME FAILURE, AND ONLY ONE OF THEM
-            // MEANS THE FILE IS BAD.
-            //
-            // Reading the bytes is done OUTSIDE the recovery `catch` and the
-            // error is rethrown untouched. A read can fail for reasons that
-            // have nothing to do with the contents and are gone by the next
-            // launch — and one of them is routine: this file is written
-            // `completeUntilFirstUserAuthentication`, so a background pass that
-            // wakes after a reboot and before the first unlock CANNOT read it.
-            // Quarantining on that would have destroyed a perfectly good index
-            // on a schedule, which is worse than the terminal screen this
-            // recovery exists to remove.
-            //
-            // Failing loud here costs nothing: `start()` shows the failure and
-            // the file is untouched, so the next launch simply works.
+            // Reading and decoding fail differently. The bytes are read outside the
+            // recovery `catch`: a read can fail for reasons that pass, for example a
+            // background wake before the first unlock, and setting the file aside then
+            // would throw away a good index. Failing here leaves it untouched for the
+            // next launch.
             let data = try Data(contentsOf: stateURL, options: .mappedIfSafe)
             do {
                 state = try IndexFile.read(data)
@@ -376,12 +285,9 @@ actor AppPersistence {
         } else {
             state = PersistedReplayState()
         }
-        // A journal written against a state we could not read describes assets
-        // that no longer exist here; replaying it is at best noise. It is only
-        // replayed when the snapshot it belongs to survived — and when it is,
-        // a read failure still throws, so a transient one leaves the journal on
-        // disk for the next launch instead of being silently discarded by the
-        // very next `save()`.
+        // A journal written against a state that could not be read is not replayed.
+        // Otherwise a read failure throws, so the journal stays on disk for the next
+        // launch instead of being discarded by the next `save()`.
         if !journalIsMeaningless {
             try replayVisionJournal(into: &state)
         }
@@ -413,32 +319,20 @@ actor AppPersistence {
     /// it. Every step is best-effort: a recovery path that can itself throw is
     /// not a recovery path.
     private func quarantineUnreadableState() {
-        // ONE COPY, NOT ONE PER LAUNCH. The name used to carry a
-        // `timeIntervalSince1970` stamp, which is a non-monotonic clock at
-        // one-second granularity — so repeated failures either piled up full
-        // 13 MB copies for ever (nothing anywhere deletes them, including
-        // Start Over) or, if the wall clock ever stepped backwards, collided
-        // and fell through to the unconditional delete below, destroying the
-        // one forensic copy this whole path exists to keep.
+        // One copy under a fixed name, so repeated failures do not pile up files as
+        // large as the index.
         try? fileManager.removeItem(at: quarantineURL)
         try? fileManager.moveItem(at: stateURL, to: quarantineURL)
         leaveOutOfBackup(quarantineURL)
-        // If the move still failed, leave the original ALONE. Deleting it was
-        // the old fallback and it threw away the evidence; a file that fails to
-        // decode is re-quarantined harmlessly next launch, and this process
+        // If the move failed, the original is left alone; it is set aside again at
+        // the next launch.
         // already has its virgin state.
         guard !fileManager.fileExists(atPath: stateURL.path) else { return }
-        // THE EMBEDDINGS ARE MOVED, NOT DELETED. The old justification —
-        // "keeping them would leave vectors for assets with no signals" — does
-        // not hold: the sidecar is keyed by stable asset id and is consulted by
-        // id, so a reindex matches what survived and ignores what it cannot
-        // place. Hard-deleting it threw away 1,768 full-fidelity feature prints
-        // that nothing can regenerate without re-running Vision over the whole
-        // roll, and it did so on the same untyped failure that could just be a
-        // file the phone declined to read this once.
+        // The embeddings and plates are set aside, not deleted: they are keyed by
+        // asset id, so a reindex can match what survived, and only a new pass over
+        // the library could make them again.
         //
-        // The journal IS deleted: it is a list of deltas against a snapshot
-        // that is now gone, it is small, and replaying it against a virgin
+        // The journal is deleted: it is a list of changes to a snapshot that is gone.
         // state describes assets that do not exist there.
         embeddings.setAside()
         plates.setAside()
@@ -474,18 +368,11 @@ actor AppPersistence {
         try ensureDirectory(directory)
         var state = state
         state.generation = generation + 1
-        // ASK THE DISK BEFORE COMMITTING TENS OF MEGABYTES TO IT.
-        //
-        // A full disk was a silent loss: the checkpoint discarded, the pass
-        // carrying on as if it had been written, and the next launch reading
-        // the library again from wherever the last good write happened to be.
-        // The file there now is the best guess at the size of the next one, and
-        // once that one is written its own size settles it.
-        //
-        // The floor is a share of the payload rather than a fixed reserve
-        // (`StorageFloor`), because a 300-asset roll's index is a few hundred
-        // kilobytes and has no business demanding the same slack as a
-        // 15,000-asset one.
+        // Room is checked before committing to a large write, so a full disk is an
+        // error rather than a silently lost checkpoint. The size of the file there
+        // now is the first estimate of the next one. The floor is a share of the
+        // payload (`StorageFloor`), so a small library does not need the slack of a
+        // large one.
         try? fileManager.removeItem(at: nextStateURL)
         let earlier = try? fileManager.attributesOfItem(atPath: stateURL.path)[.size] as? Int
         try requireStorage(for: earlier ?? 0, at: directory)
@@ -519,13 +406,10 @@ actor AppPersistence {
 
     // MARK: - Embedding sidecar (P5)
 
-    /// What one read of the sidecar found, and whether the file could be read
-    /// at all.
-    ///
-    /// The second half is not bookkeeping. A signal with no vector reads the
-    /// same whether its record was lost or the file simply did not open this
-    /// launch, and a photo with no vector is read again. Only the reader can
-    /// tell the two apart, and only at the moment it looks. See
+    /// What one read of the sidecar found, and whether the file could be read at
+    /// all. A signal with no vector looks the same whether its record was lost or
+    /// the file did not open this launch, and only the reader can tell which. See
+    /// `ScanStateGuard.vectorsToReadAgain`.
     /// `ScanStateGuard.vectorsToReadAgain`.
     struct EmbeddingSidecar: Sendable {
         var vectors: [String: [Float]] = [:]
@@ -586,10 +470,8 @@ actor AppPersistence {
         try flushVisionJournal()
     }
 
-    /// The factory-reset: every file gone, every buffer dropped, a virgin
-    /// state returned. This keeps NOTHING — not preferences, not exclusions,
-    /// not hidden media — because its purpose is re-living the first launch
-    /// exactly.
+    /// The factory reset: every file and buffer is dropped, preferences,
+    /// exclusions and hidden media included, so the next launch is a first one.
     func wipeAllState() -> PersistedReplayState {
         visionJournalBuffer.removeAll(keepingCapacity: false)
         visionJournalBatch.landed()
@@ -603,13 +485,9 @@ actor AppPersistence {
         return PersistedReplayState()
     }
 
-    /// Refuses a write the volume cannot land, by name.
-    ///
-    /// `volumeAvailableCapacityForImportantUsage` rather than plain free
-    /// space: it is the one iOS answer that accounts for purgeable content the
-    /// system will reclaim for a write it considers important, which is
-    /// exactly what a user's index is. A volume that declines to answer is not
-    /// a refusal — the write proceeds and fails honestly if it must.
+    /// Refuses, by name, a write the volume cannot take. The important-usage
+    /// capacity counts purgeable content the system would reclaim for the write.
+    /// A volume that gives no answer is not a refusal.
     private func requireStorage(
         for payloadBytes: Int, at directory: URL, alreadyWritten: Int = 0
     ) throws {
