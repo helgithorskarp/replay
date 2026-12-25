@@ -1571,11 +1571,18 @@ public enum PagePacker {
         var oneTakePerPage: Bool = true
         /// The biggest page of a post holds at most half of it.
         var splitEarns: Bool = true
+        /// A story with more pages behind it opens on its picture. The first
+        /// frame is the best one of the story, and a page of four shows it at
+        /// a quarter of its size to everybody who does not swipe. A story that
+        /// is one page may still be a page of four, and wide pictures stacked
+        /// at the full width of the page may still open one.
+        var opensOnAPicture: Bool = true
 
         static var live: PackRules {
             PackRules(
                 oneTakePerPage: !RuleSwitches.isDisabled("pack.oneTakePerPage"),
-                splitEarns: !RuleSwitches.isDisabled("pack.splitEarns")
+                splitEarns: !RuleSwitches.isDisabled("pack.splitEarns"),
+                opensOnAPicture: !RuleSwitches.isDisabled("pack.opensOnAPicture")
             )
         }
     }
@@ -1773,6 +1780,12 @@ public enum PagePacker {
                         // AND A SPLIT EARNS ITS PLACE. A page may be the whole
                         // post or at most half of it; see `splitCap`.
                         if rules.splitEarns, size > 1, size < n, size > splitCap {
+                            continue
+                        }
+                        // THE FIRST PAGE IS WHAT EVERYBODY SEES, so it keeps
+                        // its picture at the full width of the page.
+                        if rules.opensOnAPicture, i == 0, size < n,
+                           !shape.isFullWidth {
                             continue
                         }
                         let moment = momentCost(i..<(i + size))

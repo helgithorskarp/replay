@@ -384,15 +384,56 @@ public enum SameShot {
                 ? ($0.post, $0.place) < ($1.post, $1.place)
                 : $1.rank.lexicographicallyPrecedes($0.rank)
         }
+        let manyDays = tellings.map { isAboutManyDays($0.frames, in: context) }
         var staying = Shown(in: context)
+        var kept = [[String]](repeating: [], count: tellings.count)
         var leaving = [Set<String>](repeating: [], count: tellings.count)
         for claim in claims {
-            if !tellings[claim.post].isLocked, staying.shows(claim.id) {
-                leaving[claim.post].insert(claim.id)
+            let post = claim.post
+            if !tellings[post].isLocked,
+               staying.shows(claim.id) || manyDays[post] && kept[post].contains(where: {
+                   isOneMoment($0, claim.id, in: context)
+               }) {
+                leaving[post].insert(claim.id)
             } else {
                 staying.insert(claim.id)
+                kept[post].append(claim.id)
             }
         }
         return leaving
+    }
+
+    // MARK: One moment in a post about many days
+
+    /// A post that reaches this far is about a season or a dog, not about an
+    /// evening.
+    static let manyDays: TimeInterval = 2 * 86_400
+
+    private static func isAboutManyDays(
+        _ frames: [String], in context: Context
+    ) -> Bool {
+        let dates = frames.compactMap { context.assets[$0]?.creationDate }
+        guard let first = dates.min(), let last = dates.max() else { return false }
+        return last.timeIntervalSince(first) > manyDays
+    }
+
+    /// Two close-ups of a dog, seconds apart, are the story of that evening.
+    /// In a post about half a year they are one picture shown twice, however
+    /// little their prints agree. A minute later the dog is laughing, and that
+    /// is another picture there too. So is the same tree with other people in
+    /// front of it, and what the owner marked stays.
+    private static func isOneMoment(
+        _ a: String, _ b: String, in context: Context
+    ) -> Bool {
+        guard !RuleSwitches.isDisabled("shot.oneMoment"),
+              let left = context.assets[a], let right = context.assets[b],
+              left.mediaType != .video, right.mediaType != .video,
+              !left.isFavorite || !right.isFavorite,
+              abs(left.creationDate.timeIntervalSince(right.creationDate))
+                <= sceneWindow
+        else { return false }
+        return !isNewCast(
+            context.signals[a]?.faceCount ?? 0, context.signals[b]?.faceCount ?? 0
+        )
     }
 }

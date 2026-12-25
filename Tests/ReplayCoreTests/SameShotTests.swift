@@ -62,6 +62,32 @@ struct SameShotTests {
         #expect(!SameShot.isSame("group", "next sitting", in: roll.context))
     }
 
+    @Test("A post about half a year shows one moment once")
+    func oneMoment() {
+        var roll = Roll()
+        roll.add("close", at: 0, print: 1)
+        roll.add("closer", at: 17, print: 2)
+        roll.add("laughing", at: 80, print: 6)
+        roll.add("the tree", at: 90_000, print: 3, faces: 3)
+        roll.add("the tree with others", at: 90_020, print: 4, faces: 2)
+        roll.add("in spring", at: 9_000_000, print: 5)
+        let halfAYear = [
+            "in spring", "close", "closer", "laughing", "the tree",
+            "the tree with others",
+        ]
+        let gone = SameShot.leaving([.init(frames: halfAYear)], in: roll.context)[0]
+        #expect(gone.count == 1)
+        #expect(gone.isSubset(of: ["close", "closer"]))
+        // The evening itself is told with both.
+        #expect(SameShot.leaving(
+            [.init(frames: ["close", "closer"])], in: roll.context
+        )[0].isEmpty)
+        // And what the reader already holds loses nothing.
+        #expect(SameShot.leaving(
+            [.init(frames: halfAYear, isLocked: true)], in: roll.context
+        )[0].isEmpty)
+    }
+
     @Test("A dog asleep is one picture for an hour, two boys in one shirt are two")
     func nobodyInIt() {
         let first = Scene(1).plate(people: 11), moved = Scene(1).plate(people: 12)

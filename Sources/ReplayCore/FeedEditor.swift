@@ -411,18 +411,8 @@ extension FeedRanker {
             ? longFeedBar
             : outcome.fillerBar + (longFeedBar - outcome.fillerBar) * length
         outcome.postBar = postBar
-        // A clip alone on its page has to hold the reader without a second
-        // picture: of the lone clips two people's feeds ever showed, 7 in 10
-        // were plain. It needs what a still needs and a little more.
-        let clipBar = min(0.60, postBar + EditorOverrides.double("LONECLIP", 0.12))
         outcome.withdrawn = zip(selected, best).filter { index, value in
-            let ids = prepared[index].spec.orderedAssetIDs
-            guard ids.count == 1 else { return value < postBar }
-            if ids.first.map(desk.isClip) == true { return value < clipBar }
-            // A leftover standing alone was nobody's story to begin with.
-            return value < (PostCandidateGenerator.isAggregateCluster(
-                prepared[index].spec.provenance.clusterID
-            ) ? min(loneLeftoverBar, postBar + 0.10) : postBar)
+            value < bar(for: prepared[index].spec, postBar: postBar, assetsByID: assetsByID)
         }.map(\.0)
         let gone = Set(outcome.withdrawn)
         selected.removeAll { gone.contains($0) }
@@ -435,6 +425,50 @@ extension FeedRanker {
         outcome.withdrawn += pets.sorted()
         outcome.pets = pets.count
         return outcome
+    }
+
+    /// What the best picture of this post has to be worth for it to run.
+    private static func bar(
+        for spec: PostSpec, postBar: Double, assetsByID: [String: AssetRecord]
+    ) -> Double {
+        guard spec.orderedAssetIDs.count == 1, let only = spec.orderedAssetIDs.first
+        else { return postBar }
+        // A clip alone on its page has to hold the reader without a second
+        // picture: of the lone clips two people's feeds ever showed, 7 in 10
+        // were plain. It needs what a still needs and a little more.
+        if assetsByID[only]?.mediaType == .video {
+            return min(0.60, postBar + EditorOverrides.double("LONECLIP", 0.12))
+        }
+        // A leftover standing alone was nobody's story to begin with.
+        return PostCandidateGenerator.isAggregateCluster(spec.provenance.clusterID)
+            ? min(loneLeftoverBar, postBar + 0.10) : postBar
+    }
+
+    /// WHAT IS LEFT ALONE IS ASKED AGAIN.
+    ///
+    /// The passes behind the editor take pictures out of posts: what was made
+    /// on a screen, half a partition, a shot that is up already. The last one
+    /// left was let through as part of something that is no longer there: a
+    /// rucksack on the floor, filmed among friends, stood as a post of its own.
+    /// Two or more that are left are still the evening they were let through as.
+    static func withdrawLeftAlone(
+        selected: inout [Int], approved: [Int: [String]], postBar: Double,
+        prepared: [PreparedPost], assetsByID: [String: AssetRecord],
+        context: RankingContext
+    ) -> [Int] {
+        guard postBar > 0, !RuleSwitches.isDisabled("rank.editorLooksAgain")
+        else { return [] }
+        let gone = selected.filter { index in
+            let spec = prepared[index].spec
+            guard let before = approved[index], before.count > 1,
+                  spec.orderedAssetIDs.count == 1, let only = spec.orderedAssetIDs.first,
+                  assetsByID[only]?.isFavorite != true, let worth = context.worthByID[only]
+            else { return false }
+            return worth < bar(for: spec, postBar: postBar, assetsByID: assetsByID)
+        }
+        let leaving = Set(gone)
+        selected.removeAll { leaving.contains($0) }
+        return gone
     }
 
     /// A PET GETS ABOUT ONE POST IN SEVEN.

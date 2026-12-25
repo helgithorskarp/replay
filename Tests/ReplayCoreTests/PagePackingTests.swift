@@ -72,16 +72,16 @@ func aStackDrawsAWidePhotographAtExactlyItsFullPageSize() {
 }
 
 @Test
-func sixPortraitFramesBecomeAQuadAndTwoHeldLooksAndNeverAContactSheet() {
+func sixPortraitFramesBecomeAPictureAQuadAndAPictureAndNeverAContactSheet() {
     // THE 2x3 FIELD IS RETIRED. Six portraits at 92% of the page was the best
     // page any of the three vocabularies could measure, and the owner opened it
     // and called the result cramped: six photographs on one phone screen are
     // six thumbnails. The menu's biggest page is four.
     let pages = plan(Array(repeating: 0.75, count: 6))
     #expect(pages.count == 3)
-    #expect(pages.map(\.assetIDs.count) == [4, 1, 1])
-    #expect(pages[0].shape == .tiles)
-    #expect(pages[0].assetIDs == ["0", "1", "2", "3"])
+    #expect(pages.map(\.assetIDs.count) == [1, 4, 1])
+    #expect(pages[1].shape == .tiles)
+    #expect(pages[1].assetIDs == ["1", "2", "3", "4"])
     #expect(PageShape.grid.capacity.isEmpty)
     #expect(!PageShape.grid.admits(
         Array(repeating: FrameGeometry(aspect: 0.75, isVideo: false), count: 6)
@@ -696,6 +696,29 @@ func theBiggestPageOfAPostHoldsAtMostHalfOfIt() {
     #expect(plan(five, video: [], rules: ablated).contains { $0.assetIDs.count == 4 })
     #expect(plan(five, video: [], rules: live)
         .allSatisfy { $0.assetIDs.count <= PagePacker.splitCap(frames: 5) })
+}
+
+@Test
+func aStoryWithMorePagesOpensOnItsPicture() {
+    let live = PagePacker.PackRules()
+    let ablated = PagePacker.PackRules(opensOnAPicture: false)
+    for count in 5...12 {
+        let portraits = Array(repeating: 0.75, count: count)
+        #expect(plan(portraits, rules: ablated)[0].assetIDs.count == 4)
+        let pages = plan(portraits, rules: live)
+        #expect(pages[0].assetIDs == ["0"])
+        #expect(pages[0].shape == .full)
+        // Every picture is still there, in its place, and there is still a
+        // page of four behind the first.
+        #expect(pages.flatMap(\.assetIDs) == ids(count))
+        #expect(pages.contains { $0.assetIDs.count == 4 })
+    }
+    // One page is the whole story: nothing is behind it.
+    #expect(plan(Array(repeating: 0.75, count: 4), rules: live).count == 1)
+    #expect(plan([1.5, 1.5, 1.5], rules: live).count == 1)
+    // Wide pictures at the page's full width are as large there as alone.
+    #expect(plan(Array(repeating: 1.5, count: 6), rules: live)[0]
+        .assetIDs.count == 3)
 }
 
 @Test

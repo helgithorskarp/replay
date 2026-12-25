@@ -75,7 +75,7 @@ public enum RuleSwitches {
         // what the reader meets first. Measurements: `TUNING.md`, "The editor".
         "interest.scenery",
         "rank.editor", "rank.editorCollections", "rank.editorOpener",
-        "rank.editorRepeats", "rank.editorWithdraws", "rank.interestQuality",
+        "rank.editorLooksAgain", "rank.editorRepeats", "rank.editorWithdraws", "rank.interestQuality",
         "rank.storefront", "rank.subjectByPrint",
         // assembly (8)
         "assembly.carouselExemption", "assembly.heroAspect",
@@ -144,7 +144,8 @@ public enum RuleSwitches {
         // it. Video-alone is law now — `PageShape.admits` takes no parameter
         // that could permit a clip in a cell — so none of the three had a page
         // left to move. They pay the budget for the vocabulary's own rules.
-        "pack.oneTakePerPage", "pack.splitEarns", "pack.wideClipSolo",
+        "pack.oneTakePerPage", "pack.opensOnAPicture", "pack.splitEarns",
+        "pack.wideClipSolo",
         // plan (2)
         "plan.finishStartedMoments", "plan.momentComplete",
         // provenance (1)
@@ -196,7 +197,8 @@ public enum RuleSwitches {
         "reader.navigationChain", "reader.theBillIsNotTheVenue",
         // shot (4) — the three witnesses `SameShot` added to clock and print,
         // and the camera whose clock was set to another time zone.
-        "shot.plates", "shot.sitting", "shot.still", "shot.twoCameraClocks",
+        "shot.oneMoment", "shot.plates", "shot.sitting", "shot.still",
+        "shot.twoCameraClocks",
         // stream (4)
         "stream.lockIsAPromise", "stream.retirementResetsTheReader",
         "stream.rulesEpoch", "stream.shownOutlivesTwin",

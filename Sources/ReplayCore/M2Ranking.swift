@@ -1665,6 +1665,9 @@ public enum FeedRanker {
             rejectionReasons[prepared[index].candidate.id, default: []]
                 .insert("editor-nothing-to-stop-for")
         }
+        let approved = Dictionary(uniqueKeysWithValues: selected.map {
+            ($0, prepared[$0].spec.orderedAssetIDs)
+        })
         let ownLife = keepTheirOwnLife(
             selected: &selected,
             prepared: &prepared,
@@ -2092,6 +2095,13 @@ public enum FeedRanker {
         for index in repeats.withdrawn {
             rejectionReasons[prepared[index].candidate.id, default: []]
                 .insert("same-shot-already-shown")
+        }
+        for index in withdrawLeftAlone(
+            selected: &selected, approved: approved, postBar: edit.postBar,
+            prepared: prepared, assetsByID: assetsByID, context: context
+        ) {
+            rejectionReasons[prepared[index].candidate.id, default: []]
+                .insert("editor-nothing-left-to-stop-for")
         }
         if repeats.frames + repeats.withdrawn.count + repeats.sources > 0 {
             warnings.append(

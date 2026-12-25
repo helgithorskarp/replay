@@ -63,11 +63,10 @@ struct AssemblyOrderTests {
 
     @Test("the arriving page is the packed page, not the pre-packing grouping")
     func arrivingPageIsPacked() {
-        // Six portrait stills. `PostLayout.mosaic.pages` groups them in threes;
-        // the packer draws the first four as one quad, so the reader arrives on
-        // four at once and every spacing rule keyed to the arriving page has to
-        // see four.
-        let ids = (0..<6).map { "frame-\($0)" }
+        // Four portrait stills. As a carousel they were one to a page; the
+        // packer draws them as one quad, so the reader arrives on four at once
+        // and every spacing rule keyed to the arriving page has to see four.
+        let ids = (0..<4).map { "frame-\($0)" }
         let assets = Dictionary(
             uniqueKeysWithValues: ids.enumerated().map {
                 ($0.element, Self.asset($0.element, day: 1, minute: $0.offset))
@@ -81,7 +80,8 @@ struct AssemblyOrderTests {
                 featureVector: (0..<16).map { Double($0 == offset ? 1 : 0) }
             )
         }
-        let spec = Self.spec(ids)
+        var spec = Self.spec(ids)
+        spec.layout = .carousel
 
         let law = PageLaw(assetsByID: assets)
         let unpacked = RankingPolicy.arrivingPageVectors(spec, signals: signals)
@@ -117,11 +117,10 @@ struct AssemblyOrderTests {
 
     @Test("the page-shape key is the packed page, not the pre-packing grouping")
     func pageShapeKeyIsPacked() {
-        // The same six portrait stills as above. A key read off `drawnLayout`
-        // would call this a three-cell post; the packer draws a quad and two
-        // held looks, and the reader arrives on four. Form spacing has to space
-        // what is drawn.
-        let ids = (0..<6).map { "frame-\($0)" }
+        // The same four portrait stills as above. A key read off `drawnLayout`
+        // would call this a smaller post; the packer draws a quad, and the
+        // reader arrives on four. Form spacing has to space what is drawn.
+        let ids = (0..<4).map { "frame-\($0)" }
         let assets = Dictionary(
             uniqueKeysWithValues: ids.enumerated().map {
                 ($0.element, Self.asset($0.element, day: 1, minute: $0.offset))
