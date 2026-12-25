@@ -147,7 +147,7 @@ def main(folder, only_drawn):
             width, height = CLIP_SIZE if is_clip else SIZES[shot.get("shape", "tall")]
             taken = datetime.datetime.fromisoformat(f"{shot.get('day', occasion['day'])}T{shot['time']}")
             taken = taken.replace(tzinfo=ZoneInfo(occasion["zone"]), second=rng.randint(0, 59))
-            look = round(rng.uniform(0.76, 0.95), 3)
+            look = shot.get("worth", round(rng.uniform(0.89, 0.92), 3))
             read = signals_of(look, shot["labels"], print_of(journey, number, look, interest, junk))
             assets.append({
                 "stableID": identifier, "mediaType": "video" if is_clip else "photo",

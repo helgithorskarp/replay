@@ -241,8 +241,9 @@ only the first three:
 - No screen that only a debug build has, and no sound badge in the way.
 - Everyone who can be recognised has to agree first. Pictures without people
   need nobody's permission.
-- Where that is too much to ask, `Tools/simmirror/invent.py` draws a library
-  nobody took. The pictures on the GitHub page were made with it.
+- Where that is too much to ask, `Tools/simmirror/invent.py` makes a library
+  nobody took, with a renderer of its own on a Mac. The pictures on the GitHub
+  page were made with it.
 - For the usual 9:41 and a full battery in a simulator:
   `xcrun simctl status_bar booted override --time 9:41 --batteryState charged --batteryLevel 100`
 
