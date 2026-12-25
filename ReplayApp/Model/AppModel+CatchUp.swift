@@ -238,9 +238,12 @@ extension AppModel {
     private func finishOldReadings(passGen: Int) async {
         var headers: [String: Bool] = [:]
         await backfillCameraHeaders(into: &headers)
+        // Where the asking stopped is worth keeping and not worth writing the
+        // whole index for: it goes with the next save, or on the way out.
+        let hasLearned = !headers.isEmpty || !stagedOrigins.isEmpty
         applyCameraMetadataUpdates(&headers)
         if await passShouldLeave(passGen: passGen, at: "catchUp.old") { return }
-        await savePersisted()
+        if hasLearned { await savePersisted() }
     }
 
     /// A finished feed's old readings give way to whatever is asked for next.
@@ -320,7 +323,9 @@ extension AppModel {
         ) else { return false }
         // And once more: the reader has turned pages meanwhile.
         apply(output, placing: place)
-        await savePersisted()
+        // The last one is saved with the stamp that finishes the pass, a moment
+        // from now. The index is written whole every time.
+        if !libraryIsRead { await savePersisted() }
         return true
     }
 

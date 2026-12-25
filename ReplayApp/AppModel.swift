@@ -1,5 +1,4 @@
 @preconcurrency import AVFoundation
-import CryptoKit
 import Foundation
 import Observation
 import Photos
@@ -1123,7 +1122,6 @@ final class AppModel {
             ])
         }
         publishPersistedState()
-        persisted.checkpoint.libraryFingerprint = libraryFingerprint(assets)
         persisted.checkpoint.metadataComplete = true
 
         if isCatchUp {
@@ -1218,11 +1216,7 @@ final class AppModel {
         let exclusions = MetadataExclusions(feedState: persisted.feedState)
         let configuration = Self.pipelineConfiguration
         (calibrationSampleIDs, calibrationPlannedIDs) = await Task.detached {
-            let sample = CalibrationSampler.sample(
-                assets: records,
-                size: DeviceFeedDefaults.calibrationSampleSize,
-                seed: DeviceFeedDefaults.calibrationSampleSeed
-            ).map(\.stableID)
+            let sample = Self.calibrationSample(of: records)
             let readable = MetadataPrefilter.run(
                 assets: records, exclusions: exclusions, configuration: configuration
             ).includedAssets.map(\.stableID)
@@ -2056,7 +2050,10 @@ final class AppModel {
                 && persisted.checkpoint.scoredAssetIDs.contains(record.stableID)
         }
         guard !unresolved.isEmpty else {
-            persisted.checkpoint.cameraHeaderCursor = 0
+            // Said only when it is news: every change here writes the index.
+            if persisted.checkpoint.cameraHeaderCursor != 0 {
+                persisted.checkpoint.cameraHeaderCursor = 0
+            }
             return
         }
         // The cursor indexes this pass's unresolved list, which shrinks as
@@ -2359,9 +2356,17 @@ final class AppModel {
             return record
         }
         rebuildAssetIndex()
-        persisted.signals = persisted.signals.filter { currentIDs.contains($0.key) }
-        persisted.cropHints = persisted.cropHints.filter { currentIDs.contains($0.key) }
-        persisted.ioFailureReasons = persisted.ioFailureReasons.filter { currentIDs.contains($0.key) }
+        // One at a time: nearly always none are gone, and a filter would build
+        // every table again to say so.
+        for id in persisted.signals.keys.filter({ !currentIDs.contains($0) }) {
+            persisted.signals.removeValue(forKey: id)
+        }
+        for id in persisted.cropHints.keys.filter({ !currentIDs.contains($0) }) {
+            persisted.cropHints.removeValue(forKey: id)
+        }
+        for id in persisted.ioFailureReasons.keys.filter({ !currentIDs.contains($0) }) {
+            persisted.ioFailureReasons.removeValue(forKey: id)
+        }
         persisted.checkpoint.scoredAssetIDs.formIntersection(currentIDs)
         // Never-show choices outlive limited-library visibility. If access is
         // later broadened, a previously hidden identifier must stay hidden.
@@ -2380,6 +2385,7 @@ final class AppModel {
         around base: [PostSpec]? = nil
     ) async -> ReplayPipelineOutput {
         await embeddingLoad?.value
+        await prepareForPipeline()
         var given = makePipelineInput()
         if asWholeFeed { given.visionScoringComplete = true }
         if !libraryIsRead { given.visionScoringComplete = false }
@@ -2472,6 +2478,28 @@ final class AppModel {
     /// two learned heads from the bundle, one for "is this clutter" and one
     /// for "would you stop on it". Loaded once. A missing or corrupt file
     /// degrades to the hand-written rules rather than to no feed.
+    /// What every rebuild asks for once per launch, worked out away from the
+    /// main thread: with sixty thousand photographs the reader would feel it.
+    private func prepareForPipeline() async {
+        let records = calibrationSampleIDs.isEmpty && calibrationReady
+            ? persisted.assets : []
+        let sample = await Task.detached {
+            _ = Self.placeNames
+            return Self.calibrationSample(of: records)
+        }.value
+        if calibrationSampleIDs.isEmpty { calibrationSampleIDs = sample }
+    }
+
+    nonisolated private static func calibrationSample(
+        of assets: [AssetRecord]
+    ) -> [String] {
+        CalibrationSampler.sample(
+            assets: assets,
+            size: DeviceFeedDefaults.calibrationSampleSize,
+            seed: DeviceFeedDefaults.calibrationSampleSeed
+        ).map(\.stableID)
+    }
+
     static let pipelineConfiguration: TuningConfiguration =
         TunedProfile.configuration(
             probe: bundledHead("JunkProbe.weights"),
@@ -2564,7 +2592,7 @@ final class AppModel {
     /// The bundled offline gazetteer (GeoNames extract, CC BY 4.0 — see the
     /// attribution in Settings). Loaded once per process; nil only if the
     /// bundle is broken, and the pipeline then simply names no places.
-    static let placeNames: PlaceNameResolver? = {
+    nonisolated static let placeNames: PlaceNameResolver? = {
         guard let url = Bundle.main.url(
             forResource: "ReplayGazetteer", withExtension: "bin"
         ) else { return nil }
@@ -2591,11 +2619,7 @@ final class AppModel {
     func currentCalibration() -> CalibrationPopulation? {
         guard calibrationReady else { return nil }
         if calibrationSampleIDs.isEmpty {
-            calibrationSampleIDs = CalibrationSampler.sample(
-                assets: persisted.assets,
-                size: DeviceFeedDefaults.calibrationSampleSize,
-                seed: DeviceFeedDefaults.calibrationSampleSeed
-            ).map(\.stableID)
+            calibrationSampleIDs = Self.calibrationSample(of: persisted.assets)
         }
         let sampleAssets = calibrationSampleIDs.compactMap { assetsByStableID[$0] }
         guard !sampleAssets.isEmpty else { return nil }
@@ -3134,16 +3158,6 @@ final class AppModel {
         case .background:
             1
         }
-    }
-
-    func libraryFingerprint(_ assets: [AssetRecord]) -> String {
-        var hasher = SHA256()
-        for asset in assets.sorted(by: { $0.stableID < $1.stableID }) {
-            hasher.update(data: Data(asset.stableID.utf8))
-            var milliseconds = Int64(asset.creationDate.timeIntervalSince1970 * 1_000).bigEndian
-            withUnsafeBytes(of: &milliseconds) { hasher.update(bufferPointer: $0) }
-        }
-        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
     static func topViewController(

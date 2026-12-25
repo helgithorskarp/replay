@@ -103,12 +103,17 @@ public enum CalibrationSampler {
         var sampled: [AssetRecord] = []
         sampled.reserveCapacity(size)
         for allocation in allocations where allocation.base > 0 {
-            let members = buckets[allocation.key]!.sorted {
-                let lhs = ReplayMath.stableSeed("cal", String(seed), $0.stableID)
-                let rhs = ReplayMath.stableSeed("cal", String(seed), $1.stableID)
-                return lhs == rhs ? $0.stableID < $1.stableID : lhs < rhs
+            var members: [(rank: UInt64, asset: AssetRecord)] = []
+            for asset in buckets[allocation.key]! {
+                members.append((
+                    ReplayMath.stableSeed("cal", String(seed), asset.stableID), asset
+                ))
             }
-            sampled.append(contentsOf: members.prefix(allocation.base))
+            members.sort { lhs, rhs in
+                lhs.rank == rhs.rank
+                    ? lhs.asset.stableID < rhs.asset.stableID : lhs.rank < rhs.rank
+            }
+            for member in members.prefix(allocation.base) { sampled.append(member.asset) }
         }
         return sampled.sorted {
             $0.creationDate == $1.creationDate
