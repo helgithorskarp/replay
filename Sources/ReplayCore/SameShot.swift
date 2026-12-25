@@ -46,10 +46,8 @@ public enum SameShot {
     /// distance in time. Slides of one lecture reach .54, so this may not drop.
     static let copyDetail: Float = 0.55
     static let copyFrame: Float = 0.75
-    /// A far pair is only compared pixel by pixel when its prints are in the
-    /// same half of the space, or its thumbnails are as good as equal.
+    /// How far apart the prints of two files of one picture may be.
     static let copyPrintDistance = 0.60
-    static let copyThumb: Float = 0.90
 
     /// Everything the question needs, so a caller holding two ids can ask it.
     public struct Context: Sendable {
@@ -57,9 +55,10 @@ public enum SameShot {
         public let signals: [String: VisionSignals]
         public let configuration: TuningConfiguration
         let plates: [String: GreyPlate]
-        /// Files of one picture: saved again later, or with the same date to
-        /// the instant.
-        let copies: [String: Set<String>]
+        /// Files with a plate, and which of them a camera is known to have
+        /// written. Two of those with two dates are two presses, not copies.
+        let files: [AssetRecord]
+        let fromCamera: Set<String>
 
         /// `plates` should hold survivors of the junk walls only. Two captures
         /// of one app's screen line up as well as two takes of a sunset.
@@ -73,52 +72,16 @@ public enum SameShot {
             self.signals = signals
             self.configuration = configuration
             self.plates = RuleSwitches.isDisabled("shot.plates") ? [:] : plates
-            copies = Self.copies(
-                among: self.plates, assets: assets, signals: signals
+            files = self.plates.keys.sorted().compactMap { assets[$0] }
+            fromCamera = Set(
+                files.filter(\.provenance.attestsCapture).map(\.stableID)
             )
         }
 
-        private static func copies(
-            among plates: [String: GreyPlate],
-            assets: [String: AssetRecord],
-            signals: [String: VisionSignals]
-        ) -> [String: Set<String>] {
-            guard plates.count > 1 else { return [:] }
-            var holders: [UInt64: [String]] = [:]
-            for (id, plate) in plates where assets[id] != nil {
-                holders[plate.key, default: []].append(id)
-            }
-            let alike = PlateDesk.shared.lookalikes(
-                of: plates.values.sorted { $0.key < $1.key }
-            )
-            var result: [String: Set<String>] = [:]
-            // Two presses seconds apart can line up as well as two files of one
-            // picture. They are takes, and the better take stays, not the
-            // larger file.
-            func pair(_ a: String, _ b: String) {
-                guard let left = assets[a], let right = assets[b] else { return }
-                let gap = abs(left.creationDate.timeIntervalSince(right.creationDate))
-                guard gap == 0 || gap > PostCandidateGenerator.sittingChainGap
-                else { return }
-                result[a, default: []].insert(b)
-                result[b, default: []].insert(a)
-            }
-            for (key, ids) in holders {
-                for a in ids { for b in ids where a < b { pair(a, b) } }
-                for other in alike[key] ?? [] where other.key > key {
-                    for b in holders[other.key] ?? [] {
-                        for a in ids {
-                            guard let left = plates[a], let right = plates[b],
-                                  other.score >= copyThumb
-                                    || (distance(signals[a], signals[b]) ?? .infinity)
-                                        <= copyPrintDistance
-                            else { continue }
-                            if isCopy(PlateDesk.shared.match(left, right)) { pair(a, b) }
-                        }
-                    }
-                }
-            }
-            return result
+        /// Every other file of this picture on the roll.
+        func copies(of id: String) -> [AssetRecord] {
+            guard plates[id] != nil, let asset = assets[id] else { return [] }
+            return files.filter { $0.stableID != id && isCopy(asset, $0, in: self) }
         }
     }
 
@@ -139,7 +102,7 @@ public enum SameShot {
         let a = left.stableID, b = right.stableID
         let gap = abs(left.creationDate.timeIntervalSince(right.creationDate))
         guard gap <= PostCandidateGenerator.sittingChainGap else {
-            return isCopy(a, b, in: context)
+            return isCopy(left, right, in: context)
         }
         guard a != b else { return true }
         let one = context.signals[a], two = context.signals[b]
@@ -174,9 +137,52 @@ public enum SameShot {
                 && match.fine >= sceneDetail)
     }
 
-    /// Two files of one picture, whatever their clocks say.
+    /// Two files of one picture: saved again later, or with the same date to
+    /// the instant.
+    ///
+    /// Two presses seconds apart can line up as well as two files do. They are
+    /// takes, and the better take stays, not the larger file. And the prints
+    /// have to agree before the pixels are asked: two pages of one app line up
+    /// as well as two files of one photo, and only the prints tell them apart.
+    static func isCopy(
+        _ a: AssetRecord, _ b: AssetRecord, in context: Context
+    ) -> Bool {
+        let gap = abs(a.creationDate.timeIntervalSince(b.creationDate))
+        guard gap == 0 || gap > PostCandidateGenerator.sittingChainGap
+                && !(context.fromCamera.contains(a.stableID)
+                    && context.fromCamera.contains(b.stableID)),
+              let first = context.plates[a.stableID],
+              let second = context.plates[b.stableID],
+              let one = context.signals[a.stableID]?.featureVector,
+              let two = context.signals[b.stableID]?.featureVector,
+              isWithin(copyPrintDistance, one, two)
+        else { return false }
+        return isCopy(PlateDesk.shared.match(first, second))
+    }
+
     static func isCopy(_ a: String, _ b: String, in context: Context) -> Bool {
-        context.copies[a]?.contains(b) == true
+        guard let left = context.assets[a], let right = context.assets[b]
+        else { return false }
+        return isCopy(left, right, in: context)
+    }
+
+    /// Asked of a whole roll for every picture that is up, so it stops as soon
+    /// as it knows.
+    private static func isWithin(
+        _ bar: Double, _ one: [Double], _ two: [Double]
+    ) -> Bool {
+        guard one.count >= 16, two.count >= 16 else { return false }
+        let count = min(one.count, two.count)
+        var left = bar * bar, at = 0
+        while at < count, left >= 0 {
+            let stop = min(at + 64, count)
+            while at < stop {
+                let apart = one[at] - two[at]
+                left -= apart * apart
+                at += 1
+            }
+        }
+        return left >= 0
     }
 
     private static func isCopy(_ match: PlateMatch) -> Bool {
@@ -209,7 +215,7 @@ public enum SameShot {
         guard let left = context.assets[a], let right = context.assets[b]
         else { return false }
         if left.isFavorite != right.isFavorite { return left.isFavorite }
-        if isCopy(a, b, in: context) { return isSource(left, of: right) }
+        if isCopy(left, right, in: context) { return isSource(left, of: right) }
         return (left.mediaType == .video) != (right.mediaType == .video)
             && max(left.pixelWidth, left.pixelHeight)
                 > 2 * max(right.pixelWidth, right.pixelHeight)
@@ -240,6 +246,10 @@ public enum SameShot {
         let context: Context
         private var ids: Set<String> = []
         private var sittings: [Int: [AssetRecord]] = [:]
+        /// What a camera is not known to have written: the only frames that
+        /// can be copies of one it did.
+        private var loose: [AssetRecord] = []
+        private var all: [AssetRecord] = []
 
         init(_ frames: some Sequence<String> = [], in context: Context) {
             self.context = context
@@ -250,6 +260,9 @@ public enum SameShot {
             guard let asset = context.assets[id], ids.insert(id).inserted
             else { return }
             sittings[Self.sitting(asset), default: []].append(asset)
+            guard context.plates[id] != nil else { return }
+            all.append(asset)
+            if !context.fromCamera.contains(id) { loose.append(asset) }
         }
 
         func contains(_ id: String) -> Bool { ids.contains(id) }
@@ -258,7 +271,11 @@ public enum SameShot {
         func twins(of id: String) -> [String] {
             guard let asset = context.assets[id] else { return [] }
             let at = Self.sitting(asset)
-            var found = (context.copies[id] ?? []).filter(ids.contains)
+            var found: Set<String> = []
+            for other in context.fromCamera.contains(id) ? loose : all
+            where other.stableID != id && isCopy(asset, other, in: context) {
+                found.insert(other.stableID)
+            }
             for sitting in (at - 1)...(at + 1) {
                 for other in sittings[sitting] ?? []
                 where other.stableID != id && !found.contains(other.stableID)

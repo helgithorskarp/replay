@@ -58,4 +58,53 @@ struct OpeningSurvivesTheScanTests {
             !twins.isDisjoint(with: $0.orderedAssetIDs)
         })
     }
+
+    /// The shown photo lost its place to a sharper twin, and still it is what
+    /// the reader sees. A forward of it, saved a year on, is that picture.
+    @Test("a copy of a shown photo stays out even after a twin outranked the photo")
+    func copyOfAShownTwin() throws {
+        var (assets, signals) = InventedRoll.days(30, framesPerDay: 4)
+        for (at, asset) in assets.enumerated() {
+            signals[asset.stableID]?.featureVector = Roll.print(at + 1, off: 0)
+        }
+        let first = ReplayPipeline.run(
+            InventedRoll.input(assets: assets, signals: signals)
+        ).state
+        let shown = try #require(first.queue.first)
+        let id = shown.orderedAssetIDs[0]
+        let original = try #require(assets.first { $0.stableID == id })
+        func add(_ name: String, after seconds: Double, camera: Bool?) throws {
+            var asset = AssetRecord(
+                stableID: name,
+                creationDate: original.creationDate.addingTimeInterval(seconds),
+                coordinate: original.coordinate, timeZoneIdentifier: "UTC"
+            )
+            asset.hasCameraMetadata = camera
+            assets.append(asset)
+            var signal = try #require(signals[id])
+            signal.assetID = name
+            signal.aestheticScore = 0.99
+            signals[name] = signal
+        }
+        try add("twin", after: 1, camera: true)
+        try add("forward", after: 400 * 86_400, camera: nil)
+
+        func ships(plates: Bool) -> Bool {
+            var input = InventedRoll.input(assets: assets, signals: signals)
+            if plates {
+                input.plates = [id: Scene(1).plate(), "forward": Scene(1).plate(gain: 0.9)]
+            }
+            input.feedState = FeedState().carryingPipelineResult(first)
+            var reveal = StreamingRevealState()
+            reveal.isOpen = true
+            reveal.revealedPostIDs = [shown.id]
+            input.feedState.streamingReveal = reveal
+            input.retainedQueueIsLocked = true
+            let queue = ReplayPipeline.run(input).state.queue
+            #expect(queue.first?.orderedAssetIDs == shown.orderedAssetIDs)
+            return queue.contains { $0.orderedAssetIDs.contains("forward") }
+        }
+        #expect(ships(plates: false))
+        #expect(!ships(plates: true))
+    }
 }

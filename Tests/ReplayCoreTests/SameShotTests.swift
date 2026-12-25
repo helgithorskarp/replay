@@ -130,6 +130,25 @@ struct SameShotTests {
         #expect(!SameShot.outranks("forwarded", "source", in: context))
     }
 
+    @Test("Two pages of one app are not copies, nor are two presses a camera dated")
+    func whatLinesUpAndIsNoCopy() {
+        var roll = Roll()
+        roll.add("page", at: 0, print: 1, plate: Scene(1).plate())
+        roll.add("next page", at: 9_000_000, print: 2, plate: Scene(1).plate())
+        roll.add("today", at: 0, print: 3, camera: true, plate: Scene(3).plate())
+        roll.add("a year on", at: 30_000_000, print: 3, camera: true,
+                 plate: Scene(3).plate())
+        roll.add("sent back", at: 31_000_000, print: 3, camera: false,
+                 plate: Scene(3).plate())
+        let context = roll.context
+        #expect(!SameShot.isSame("page", "next page", in: context))
+        #expect(!SameShot.isSame("today", "a year on", in: context))
+        #expect(SameShot.isSame("today", "sent back", in: context))
+        #expect(SameShot.Shown(["sent back"], in: context).shows("today"))
+        #expect(!SameShot.Shown(["today"], in: context).shows("a year on"))
+        #expect(context.copies(of: "sent back").map(\.stableID) == ["a year on", "today"])
+    }
+
     @Test("Two presses seconds apart are takes, and the larger file is not a source")
     func takesAreNotCopies() {
         var roll = Roll()
@@ -563,7 +582,7 @@ struct GreyPlateTests {
 
 /// A made-up scene: forty soft and hard shapes at places a seed picks. Any
 /// window of it can be photographed at any size.
-private struct Scene {
+struct Scene {
     private var shapes: [(x: Double, y: Double, r: Double, tone: Double, hard: Bool)]
 
     init(_ seed: Int) {
@@ -621,7 +640,7 @@ private struct Scene {
     }
 }
 
-private struct Roll {
+struct Roll {
     private(set) var assets: [AssetRecord] = []
     private(set) var signals: [String: VisionSignals] = [:]
     private var plates: [String: GreyPlate] = [:]
@@ -750,7 +769,7 @@ private struct Roll {
     }
 
     /// Two unit vectors at angle t are 2 sin(t/2) apart.
-    private static func print(_ seed: Int, off: Double) -> [Double] {
+    static func print(_ seed: Int, off: Double) -> [Double] {
         let home = unit(seed), away = unit(seed + 1_000)
         let along = zip(home, away).reduce(0) { $0 + $1.0 * $1.1 }
         let square = normalized(zip(away, home).map { $0 - along * $1 })

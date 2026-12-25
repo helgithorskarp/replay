@@ -77,8 +77,10 @@ extension FeedRanker {
             let frames = prepared[index].spec.orderedAssetIDs
             var sources: [String: String] = [:]
             for id in frames {
-                guard let copy = assetsByID[id] else { continue }
-                let better = (shot.copies[id] ?? []).compactMap { assetsByID[$0] }
+                // What the camera wrote is the source.
+                guard let copy = assetsByID[id], !shot.fromCamera.contains(id)
+                else { continue }
+                let better = shot.copies(of: id)
                     .filter {
                         SameShot.isSource($0, of: copy)
                             && !context.feedState.hiddenAssetIDs.contains($0.stableID)

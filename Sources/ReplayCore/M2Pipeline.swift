@@ -903,12 +903,16 @@ public enum ReplayPipeline {
         // 35 shipped screenshots, so the pool is now filtered where every
         // stage downstream can inherit the guarantee.
         // Plates of survivors only: two captures of one app's screen line up
-        // as well as two takes of a sunset.
+        // as well as two takes of a sunset. And of the twins a shown post
+        // kept, or the last look could not see what is already in front of
+        // the reader.
         let sameShot = SameShot.Context(
             assets: includedAssetsByID,
             signals: input.signals,
             configuration: input.configuration,
-            plates: input.plates.filter { visionAvailableIDs.contains($0.key) }
+            plates: input.plates.filter {
+                visionAvailableIDs.contains($0.key) || shownTwinIDs.contains($0.key)
+            }
         )
         // THE PLACES, over the whole eligible library and not over
         // `eventAssets`.
