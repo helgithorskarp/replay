@@ -3,73 +3,49 @@ import Foundation
 import Photos
 import ReplayCore
 
-// Renders a feed as images so it can be *looked at* off-device.
+// Renders a feed as images so it can be looked at off the phone.
 //
-// WHAT THIS DRAWS, AND WHY IT CHANGED (2026-08-05)
-// ------------------------------------------------
-// Until today this tool drew every post as a horizontal filmstrip of raw-aspect
-// thumbnails. That is not what the phone shows, and every eye-judgement made off
-// these sheets inherited the difference. The phone shows one PAGE per swipe,
-// shaped like the screen, with the photograph whole at the page's full width on
-// one flat mount (`ReplayApp/UI/PostTemplates.swift`). A landscape photograph
-// therefore occupies about a third of the page. A filmstrip
-// hides that completely: it shows landscape and portrait at the same size, so
-// post shape — the thing this project is currently being judged on — is exactly
-// what the old sheets could not show.
+// A page is drawn as the phone shows it: one page per swipe, shaped like the
+// screen, each photograph on a flat mount (`ReplayApp/UI/PostTemplates.swift`).
+// A filmstrip would show landscape and portrait at the same size and hide the
+// shape of a post; `--legacy-strip` draws that strip from the same pixels, for
+// comparison.
 //
-// So a page is now drawn as a page. `--legacy-strip` reproduces the old
-// geometry from the same pixels, which is how the two are compared.
-//
-// ON CROPPING — THE NEGATIVE THAT STOPPED BEING ONE (2026-08-07)
-// --------------------------------------------------------------
-// Until the template library shipped, this comment recorded a defect: 512 of
-// the device feed's 633 delivered frames carried a computed, non-full
-// `CropHint.preferredRect` and NOTHING EVER APPLIED ONE. Every display path was
-// aspect-fit and `ExportService` took the parameter as `crop _:`.
-//
-// A MULTI-PHOTOGRAPH PAGE NOW DRAWS ITS CROP. `PageTemplateLibrary` gives each
-// such page a template and each photograph on it a source window, both of them
-// solved in ReplayCore, and this renderer draws exactly those rectangles —
-// which is the whole reason it links ReplayCore rather than owning a second
-// page geometry. `--parity` re-solves every page from its template name and
-// refuses to finish if any rectangle differs by more than half a point.
-//
-// SOLO pages are unchanged: they are still aspect-fit, exactly as the phone
-// draws them, and the amber hint marker still says which
-// of them carry a rectangle nothing uses.
+// Cropping: a photograph on a templated page is drawn through the source
+// window ReplayCore solved, and a lone clip through its `SoloClipPage` window.
+// Solo photographs are aspect-fit, as on the phone, so their stored crop hints
+// are only marked. This tool links ReplayCore so that it has no page geometry
+// of its own; `--parity` re-solves every composed page from its template name
+// and fails if a rectangle differs by more than half a point.
 //
 // USAGE
 //   replay-feed-render <pulled-index-v1.json> <output-dir> [options]
 //   replay-feed-render <snapshot.json> <output-dir> <posts-dump.json> [options]
 //
 //   --thumbs DIR     take pixels from a local thumbnail folder (NAME.jpg)
-//                    instead of PhotoKit. Needed on machines where Photos
-//                    access is denied, and makes the tool reproducible.
+//                    instead of PhotoKit. For machines where Photos access is
+//                    denied; also makes a run reproducible.
 //   --idmap FILE     JSON {feedAssetID: thumbnailName} used with --thumbs
 //                    (Tools/loop/work/arch-0805/dev2lib.json).
-//   --page W:H       page aspect. Default 440:956, an iPhone 16 Pro Max in
-//                    points — the phone this feed was pulled from.
-//   --page-height N  how tall one drawn page is, in pixels. Default 480, which
-//                    is a sheet-sized page. Pass 956 to draw at TRUE phone
-//                    geometry: the two-point gutter between cells is an
-//                    absolute number, so at 480 it is more than twice the gap
-//                    the phone shows and the page is not quite the phone's.
+//   --page W:H       page aspect. Default 440:956, the reference phone.
+//   --page-height N  how tall one drawn page is, in pixels. Default 480, a
+//                    sheet-sized page. 956 is true phone geometry: the gutter
+//                    between cells is a fixed number, so on a smaller page it
+//                    is relatively wider than on the phone.
 //   --only A,B,C     render only these 0-based post indices.
 //   --per-sheet N    posts per audit sheet (default 6).
 //   --max-pages N    pages drawn per post strip (default 10).
-//   --legacy-strip   draw the pre-2026-08-05 filmstrip instead of pages.
-//   --hints          outline each frame's stored crop hint on a SOLO page,
+//   --legacy-strip   draw a filmstrip instead of pages.
+//   --hints          outline each frame's stored crop hint on a solo page,
 //                    where nothing applies it.
-//   --no-templates   draw multi-photograph pages the way the app drew them
-//                    before the template library, for a before/after off the
-//                    same pixels.
+//   --no-templates   draw multi-photograph pages without the template library,
+//                    for a before and after from the same pixels.
 //   --parity         re-solve every composed page from its template name and
 //                    exit non-zero if any rectangle moves by over 0.5pt.
 //   --names          print the template each page takes, one line per post.
-//   --scrims         draw the two shipping scrims over each page, and paint the
-//                    plate compensated underneath them, so the sheet is the
-//                    phone's own composite rather than the colour it resolves
-//                    to. Still no wordmark, position bar, caption or buttons.
+//   --scrims         draw the two shipping scrims over each page, with the
+//                    plate compensated underneath, as the phone composites it.
+//                    No wordmark, position bar, caption or buttons.
 //
 // Output: NN-<archetype>-<headline>.jpg per post, sheet-NN.jpg audit sheets,
 // feed-summary.txt. Nothing leaves the machine.
@@ -127,11 +103,8 @@ let onlyIndices: Set<Int>? = flagValue("--only").map {
     Set($0.split(separator: ",").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) })
 }
 
-// The page is the phone's screen, not a nominal 9:16. `FeedView` renders every
-// page `.ignoresSafeArea()`, so the page IS the display: 440x956 points on the
-// iPhone 16 Pro Max this feed came off. The difference is not cosmetic — a 4:3
-// landscape frame fills 42% of a 9:16 page and 35% of this one, and how much
-// mount surrounds a frame is the whole point of drawing pages at all.
+// The page is the phone's screen, not a nominal 9:16: `FeedView` draws every
+// page `.ignoresSafeArea()`. How much mount surrounds a frame depends on it.
 var pageAspect: CGFloat = 440.0 / 956.0
 if let spec = flagValue("--page") {
     let parts = spec.split(separator: ":").compactMap { Double($0) }
@@ -146,9 +119,8 @@ guard let data = try? Data(contentsOf: stateURL),
 let assetRows = root["assets"] as? [[String: Any]] ?? []
 
 /// The frames' own dimensions, dates and media type, as `ReplayCore` wants
-/// them. Only the fields the packer reads are filled in; everything else keeps
-/// `AssetRecord`'s defaults, because a renderer that invented a `sourceHint` or
-/// a coordinate would be inventing evidence.
+/// them. Only the fields the packer reads are filled in; inventing a source
+/// hint or a coordinate would be inventing evidence.
 let assetRecordsByID: [String: AssetRecord] = assetRows.reduce(into: [:]) { out, row in
     guard let id = row["stableID"] as? String,
           let millis = row["creationDate"] as? Double,
@@ -163,15 +135,11 @@ let assetRecordsByID: [String: AssetRecord] = assetRows.reduce(into: [:]) { out,
     )
 }
 
-/// THE EMBEDDING SIDECAR, beside the snapshot, in the device's own 768-d space.
+/// The embedding sidecar beside the snapshot, in the device's 768-d space.
 ///
-/// The packer refuses to put two frames of one continuous take on one page
-/// (`FrameGeometry.repeatKey`), and it can only do that where it can compare
-/// the pixels. Without this the sheets would draw the pre-0814 page for every
-/// clip run in the feed and be believed anyway — the same class of divergence
-/// as a sheet that re-implements the packer. The line below is the proof it
-/// loaded; a run that prints `sidecar: none` is a run whose clip pages are not
-/// the phone's.
+/// The packer keeps two frames of one take off one page only where it can
+/// compare them (`FrameGeometry.repeatKey`). A run that prints
+/// `sidecar: none` has clip pages that may differ from the phone's.
 let embeddingsByID: [String: [Double]] = {
     let candidates = [
         stateURL.deletingLastPathComponent()
@@ -214,22 +182,12 @@ let embeddingsByID: [String: [Double]] = {
     return out
 }()
 
-/// THE PAGE PLAN OF A PERSISTED FEED, run through the phone's own packer.
+/// The page plan of a persisted feed, run through the phone's own packer,
+/// because a pulled `index-v1.json` carries none and a second derivation would
+/// draw pages the phone does not.
 ///
-/// A pulled `index-v1.json` carries no plan, and until 2026-08-06 this renderer
-/// answered that with a hand-rolled `Layout.pages` that only ever emits `tiles`
-/// and `full` — never `grid`, `stack` or `band` — and cuts the pages in
-/// different places. On post 26 of the pulled device feed the phone draws
-/// `[T4 G6 T3]` and the sheets drew `[T5 T4 T4]`; `T5` is a shape `PagePacker`
-/// CANNOT produce (`tiles.capacity == [3, 4]`, and `admits` rejects its
-/// landscape spanning cell for portrait frames). So every eye verdict ever
-/// taken off a device-feed sheet was judged against pages the phone never drew.
-/// This is the same class of defect as a harness that loads a model the app
-/// does not, and it does not survive this run.
-///
-/// `nil` only when the post cannot be measured at all — an unknown archetype or
-/// a frame missing from the asset table — in which case the caller keeps the
-/// old derivation rather than guessing.
+/// `nil` when the post cannot be measured (an unknown archetype or a frame
+/// missing from the asset table); the caller then derives pages by layout.
 func packedPlan(
     archetype rawArchetype: String,
     requestedLayout: String?,
@@ -276,17 +234,14 @@ struct PostRow {
     let headline: String
     let subhead: String
     let assetIDs: [String]
-    /// The DRAWN layout as the pipeline dumped it. The renderer must not
-    /// re-derive shape from the archetype: the ranker re-shapes posts (form
-    /// substitution) and the conditional-mosaic rule refuses tiles for video
-    /// or disagreeing dimensions, and a sheet that re-derives silently draws
-    /// a feed the phone does not show. nil on dumps older than the field.
+    /// The drawn layout as the pipeline dumped it. Not re-derived from the
+    /// archetype: the ranker re-shapes posts and refuses tiles for clips, so a
+    /// derivation could draw a feed the phone does not show. `nil` on dumps
+    /// without the field.
     let layout: String?
-    /// The PAGE PLAN the pipeline decided: one entry per swipe, each naming
-    /// its shape and the frames on it. The renderer DRAWS THIS and does not
-    /// re-derive it — a sheet that re-implements the packer is a sheet that
-    /// will one day disagree with the phone and be believed anyway.
-    /// nil on dumps older than the field, which fall back to the derivation.
+    /// The page plan the pipeline decided: one entry per swipe, with its shape
+    /// and frames. Drawn as given, so the sheet cannot disagree with the phone.
+    /// `nil` on dumps without the field.
     let pages: [(shape: String, ids: [String])]?
 }
 
@@ -329,10 +284,8 @@ if let dumpURL {
             subhead: post["subhead"] as? String ?? "",
             assetIDs: assetIDs,
             layout: layout,
-            // A persisted feed carries no plan, so the plan is RECOMPUTED with
-            // the packer the phone itself runs. It used to fall back to a
-            // derivation that could only draw `tiles` and `full` — see
-            // `packedPlan` for what that cost.
+            // A persisted feed carries no plan, so it is recomputed with the
+            // phone's packer.
             pages: packedPlan(
                 archetype: archetype,
                 requestedLayout: layout,
@@ -386,7 +339,7 @@ enum Layout: String {
     }
 }
 
-// MARK: - Crop hints (recorded, marked, never applied)
+// MARK: - Crop hints
 
 struct HintState {
     /// nil when the feed recorded no hint for this frame at all.
@@ -399,27 +352,20 @@ struct HintState {
 }
 
 var hintByID: [String: HintState] = [:]
-/// The SAME hints, as `ReplayCore` wants them — Vision's own space, origin
-/// bottom-left, faces and saliency included. The template library's crop solver
-/// reads these, so a sheet crops where the phone crops.
+/// The same hints as `ReplayCore` wants them, in Vision's space with origin
+/// bottom-left, so a sheet crops where the phone crops.
 var cropHintByID: [String: CropHint] = [:]
-/// THE SALIENT BOXES, off the signals rather than off the hints — the hint has
-/// only ever carried their centre. Read here so a rendered sheet places frames
-/// in slots by the same subject geometry the phone places them by; PARITY IS
-/// PERMANENT, and an index written before the field existed simply has none.
+/// The salient boxes, read from the signals: the hint carries only their
+/// centre. The phone places frames in slots by the boxes, so the sheet must.
 var salientRectsByID: [String: [NormalizedRect]] = [:]
 @MainActor func templateHint(_ id: String) -> TemplateCropHint? {
     cropHintByID[id].map {
         TemplateCropHint($0, salientRects: salientRectsByID[id] ?? [])
     }
 }
-// A LIBRARY SNAPSHOT CARRIES NO HINTS, ONLY THE FACES THEY ARE BUILT FROM, and
-// the difference used to be invisible because nothing on a solo page read one.
-// `CropPlanner.hint` on the phone is `faceRects: signal?.faceRects ?? []`, so
-// the same faces are the same hint — and without this a sheet rendered from a
-// snapshot crops a clip the phone refuses to crop, which is the parity bug this
-// whole instrument exists to prevent. A pulled state's own `cropHints` still
-// win: they are the record, this is the reconstruction.
+// A library snapshot carries no hints, only the faces they are built from. The
+// phone builds a hint from the same faces, so reconstructing it keeps a clip
+// from being cropped here and not there. A pulled state's own `cropHints` win.
 if let signals = root["signals"] as? [String: [String: Any]] {
     for (id, signal) in signals {
         let faces = (signal["faceRects"] as? [[String: Double]] ?? []).map {
@@ -469,7 +415,7 @@ if let hints = root["cropHints"] as? [String: [String: Any]] {
             )
         } else {
             // A nil `preferredRect` is the planner saying "letterbox this, do
-            // not clip it" — which is what the app does to every solo frame.
+            // not clip it", which is what the app does to a solo photograph.
             hintByID[id] = HintState(rect: nil, recorded: true)
         }
     }
@@ -572,22 +518,12 @@ func localThumbnail(for id: String, in directory: URL) -> NSImage? {
     return nil
 }
 
-/// A CLIP'S THUMBNAIL IN THIS FOLDER IS A FILMSTRIP, and every sheet drawn from
-/// one has been a lie about the page.
+/// Returns the poster frame of a clip's thumbnail.
 ///
-/// `Tools/loop/work/thumbs` stores a video as N sampled frames laid side by
-/// side — 3568x400 for a 3840x2160 clip, which is five 713x400 frames — and
-/// this tool drew the whole strip into the page as if it were the poster. On a
-/// solo page that was survivable, because a 8.9:1 image aspect-fit into a 0.46
-/// page is a thin band either way; the moment a page CROPS — a composed slot,
-/// or `SoloClipPage`'s window — it is not survivable at all: the crop lands on
-/// four repeats of one face and the sheet shows a page the phone never draws.
-///
-/// The strip is self-describing: its frames are the asset's own shape, so the
-/// count is the strip's aspect over the asset's, and a strip of one is a
-/// poster. Only an image at least half a frame wider than the asset's aspect is
-/// treated as one, so a photograph — and a video already stored as a poster —
-/// is returned untouched.
+/// This folder may store a video as sampled frames side by side, and drawing
+/// the strip would crop to repeats of one face. The frames have the asset's
+/// shape, so their count is the strip's aspect over the asset's; only an image
+/// at least half a frame wider than the asset is treated as a strip.
 @MainActor
 func posterFrame(of image: NSImage, id: String) -> NSImage {
     guard let meta = metaByID[id], meta.isVideo,
@@ -620,30 +556,26 @@ func pixels(for id: String, height: CGFloat) async -> NSImage? {
     return await photoKitImage(for: match, height: height)
 }
 
-// MARK: - The templates, chosen for the WHOLE feed in order
+// MARK: - The templates, chosen for the whole feed in order
 
 /// One page the reader swipes, after the template library has had it.
 struct RenderPage {
     let shape: String
     let ids: [String]
     /// `nil` for a solo page, a page holding a clip, and a page no template can
-    /// hold — all three draw the way the app drew them before.
+    /// hold: all three draw without a template.
     let composition: PageComposition?
-    /// THE LONE CLIP'S WINDOW, from `SoloClipPage` — the same pure function the
-    /// phone calls, never a second answer. `nil` on every page but a solo clip
-    /// the roll's own page is worth cropping for.
+    /// The lone clip's window, from `SoloClipPage`; `nil` except on a solo clip
+    /// that is worth cropping.
     var soloWindow: SoloClipWindow?
 }
 
-/// THE COLOUR A FRAME AVERAGES TO, in linear light, from a 16x16 downsample —
-/// the same quantity `VisionAdapter.meanLinearRGB` records on the phone, read
-/// here from whatever pixels this run has, because a pulled index written
-/// before the field existed carries none.
+/// The colour a frame averages to, in linear light, from a 16x16 downsample:
+/// what `VisionAdapter.meanLinearRGB` records on the phone, read from the
+/// pixels here because a pulled index may lack it.
 ///
-/// It decides the PLATE, and it decides whether a set of photographs is a
-/// typology — which decides whether a page gets a hero or gets equality. So it
-/// cannot be skipped for the pages that are not being drawn: the ledger has to
-/// walk the whole feed or a `--only` sheet shows a different feed.
+/// It decides the plate and whether a set is a typology, and so the choice of
+/// template, so it is needed for every page, including those `--only` skips.
 @MainActor
 func meanLinearRGB(_ image: NSImage) -> [Double]? {
     guard let tiff = image.tiffRepresentation,
@@ -673,7 +605,7 @@ func meanLinearRGB(_ image: NSImage) -> [Double]? {
 var meanColorByID: [String: [Double]] = [:]
 var pagesByPost: [[RenderPage]] = []
 if !legacyStrip, !noTemplates {
-    // Every frame that shares a page with another, across the WHOLE queue.
+    // Every frame that shares a page with another, across the whole queue.
     var needed: [String] = []
     var seenNeeded: Set<String> = []
     for post in posts {
@@ -726,9 +658,8 @@ if !legacyStrip, !noTemplates {
                 .map { (shape: $0.count > 1 ? "tiles" : "full", ids: $0) }
         var out: [RenderPage] = []
         for page in plan {
-            // NO COMPOSED PAGE HOLDS A CLIP (0822). The packer cannot plan
-            // one, and a page arriving from a persisted index is refused here
-            // on the same sentence: a frame with motion in it gets a page.
+            // A composed page never holds a clip, including one from a
+            // persisted index.
             guard page.ids.count > 1,
                   !page.ids.contains(where: { metaByID[$0]?.isVideo ?? false })
             else {
@@ -753,9 +684,8 @@ if !legacyStrip, !noTemplates {
         }
         pagesByPost.append(out)
     }
-    // The packer's plan, in `replay-pagelab`'s own input shape, so the whole
-    // feed can be MEASURED — fill, dead band, template spread — by the same
-    // instrument that proved the port against the design.
+    // The packer's plan in `replay-pagelab`'s input shape, so the whole feed
+    // can be measured (fill, dead band, template spread).
     if let planPath = flagValue("--plan-json") {
         var rows: [[String: Any]] = []
         for (index, post) in posts.enumerated() {
@@ -821,8 +751,8 @@ struct Frame {
     let isVideo: Bool
     let hint: HintState?
     /// width / height of the picture this tile draws. Taken from the pixels
-    /// actually in hand when there are any — the page geometry has to be the
-    /// geometry of what is drawn — and from the feed's own asset table when
+    /// actually in hand when there are any, since the page geometry has to be the
+    /// geometry of what is drawn, and from the feed's own asset table when
     /// there are not.
     let aspect: Double
 }
@@ -852,7 +782,7 @@ func drawPhotograph(_ frame: Frame, in rect: NSRect, ordinal: Int?) {
 
     // The stored crop hint, drawn over the frame it was computed for and never
     // applied to it. Normalized rects here are Vision's, origin bottom-left,
-    // which is also AppKit's — so the outline needs no flip.
+    // which is also AppKit's, so the outline needs no flip.
     if showHints, let hint = frame.hint, let stored = hint.rect, hint.isNonFull {
         let outline = NSRect(
             x: fitted.minX + stored.x * fitted.width,
@@ -867,9 +797,9 @@ func drawPhotograph(_ frame: Frame, in rect: NSRect, ordinal: Int?) {
         path.stroke()
     }
 
-    // Hint state, always. Filled amber square = a computed non-full crop that
-    // the app throws away; hollow grey = a hint that asks for nothing (full
-    // rect, or nil meaning "letterbox me"); nothing = no hint recorded.
+    // Hint state: a filled amber square is a computed non-full crop, a hollow
+    // grey one a hint that asks for nothing (full rect or nil), and no square
+    // means no hint.
     if let hint = frame.hint {
         let marker = NSRect(x: rect.maxX - 13, y: rect.maxY - 13, width: 7, height: 7)
         if hint.isNonFull {
@@ -895,13 +825,11 @@ func drawPhotograph(_ frame: Frame, in rect: NSRect, ordinal: Int?) {
     }
 }
 
-/// THE MOUNT.
+/// The mount.
 ///
-/// On the phone it is painted `value / (1 - alpha(y))` and the shipping scrims
-/// bring it back down, so what the eye sees is one flat colour. Without
-/// `--scrims` this paints that flat colour directly; with it, it paints the
-/// ramp and the scrims are drawn over the page, which is the same picture
-/// arrived at the phone's way and the only setting in which a sheet can be
+/// The phone paints it `value / (1 - alpha(y))` and the scrims bring it back to
+/// one flat colour. Without `--scrims` that colour is painted directly; with
+/// it, the ramp is painted and the scrims drawn over, which is what can be
 /// compared with a screenshot.
 func drawMount(_ color: PlateColor, in rect: NSRect, compensated: Bool) {
     guard compensated else {
@@ -915,8 +843,8 @@ func drawMount(_ color: PlateColor, in rect: NSRect, compensated: Bool) {
     let bands = 256
     let height = rect.height / CGFloat(bands)
     for band in 0..<bands {
-        // AppKit's origin is bottom-left; the compensation is a function of
-        // distance DOWN the page.
+        // AppKit's origin is bottom-left; the compensation depends on distance
+        // down the page.
         let down = (Double(bands - band) - 0.5) / Double(bands)
         let painted = color.painted(at: down * PageMetrics.height)
         NSColor(
@@ -930,11 +858,10 @@ func drawMount(_ color: PlateColor, in rect: NSRect, compensated: Bool) {
     }
 }
 
-// MARK: - The chrome, drawn and never designed
+// MARK: - The chrome
 //
-// `PageMetrics` and `ReplayStyle` as they ship. NOTHING here is a surface: no
-// composition in the template library asks one pixel of it to move, and it is
-// drawn only so a sheet shows the page the reader actually meets.
+// Drawn from `PageMetrics` and `ReplayStyle` so a sheet shows the page the
+// reader meets:
 //
 //   FeedHeader        "Replay" 17 heavy and two 44pt circles, centred 72 below
 //                     the top of the glass
@@ -1047,12 +974,8 @@ enum Chrome {
     }
 }
 
-/// THE SHIPPING SCRIMS, read from `PageMetrics` and drawn over a finished page.
-///
-/// They are drawn, never designed: this is `FeedScrims` as it ships, and the
-/// only reason the tool can draw them at all is that the template library had
-/// to measure them to refuse compositions that park a photograph under the
-/// heaviest part of one.
+/// The shipping scrims (`FeedScrims`), read from `PageMetrics` and drawn over a
+/// finished page.
 func drawScrims(in rect: NSRect) {
     let bands = 256
     let height = rect.height / CGFloat(bands)
@@ -1068,13 +991,9 @@ func drawScrims(in rect: NSRect) {
     }
 }
 
-/// THE SLOT'S OWN OUTLINE, rounded exactly where `SlotCorners` says.
-///
-/// The radii are solved in `ReplayCore` and are fractions of the PAGE's width;
-/// this multiplies by the drawn page's width and nothing else, so a sheet at
-/// 480pt tall and a phone at 956 wear the same shape rather than the same
-/// number of pixels. AppKit's y runs UP and the page's runs DOWN, so "top"
-/// here is `maxY`.
+/// The slot's outline, rounded where `SlotCorners` says. The radii are
+/// fractions of the page's width, so every page size has the same shape.
+/// AppKit's y runs up and the page's down, so "top" here is `maxY`.
 func slotPath(_ slot: NSRect, corners: SlotCorners, pageWidth: CGFloat) -> NSBezierPath {
     let limit = min(slot.width, slot.height) / 2
     func radius(_ value: Double) -> CGFloat {
@@ -1129,8 +1048,8 @@ func drawComposedFrame(
     outline.setClip()
     let width = slot.width / CGFloat(max(1e-6, window.width))
     let height = slot.height / CGFloat(max(1e-6, window.height))
-    // The window is measured from the TOP of the photograph and AppKit draws
-    // from the bottom, so the vertical offset is taken from its far edge.
+    // The window is measured from the top of the photograph and AppKit draws
+    // from the bottom, so the vertical offset is taken from the far edge.
     image.draw(in: NSRect(
         x: slot.minX - CGFloat(window.x) * width,
         y: slot.minY - CGFloat(1 - window.y - window.height) * height,
@@ -1227,15 +1146,14 @@ func drawPage(
 
 // MARK: - Render
 
-// One page, in pixels. The gutter between cells is 2 POINTS on the phone and 2
-// pixels here, so only at the phone's own 956 is a sheet the phone's geometry
-// exactly; 480 remains the default because a sheet holds six posts.
+// One page, in pixels. The gutter between cells is the phone's seam in points,
+// used here as pixels, so only at 956 is a sheet the phone's geometry exactly;
+// 480 is the default so that a sheet holds six posts.
 let pageHeight = CGFloat(flagValue("--page-height").flatMap(Double.init) ?? 480)
 let pageWidth = (pageHeight * pageAspect).rounded()
 let pageGap: CGFloat = 8
-// How many of a post's pages a strip shows. Ten is enough for the feed at
-// large; a before/after of a post that used to be 36 swipes is not readable
-// unless both sides can show all of them, hence `--max-pages`.
+// How many of a post's pages a strip shows; `--max-pages` raises it to compare
+// long posts.
 let maxPagesDrawn = flagValue("--max-pages").flatMap(Int.init) ?? 10
 let legacyStripHeight: CGFloat = 340
 
@@ -1256,10 +1174,9 @@ func writeJPEG(_ image: NSImage, to url: URL) {
 
 // MARK: - The catalogue
 //
-// THE WHOLE LIBRARY ON HIS OWN PHOTOGRAPHS, one page per template, at true
-// phone geometry with the shipping chrome. The selection rule is bypassed on
-// purpose: this sheet answers "is this page any good", and the rule's job is
-// answering "which page should this post get", which the feed sheets show.
+// One page per template on real photographs, at phone geometry with the
+// chrome. The selection rule is bypassed: this asks whether a page is good,
+// while the feed sheets show which page a post gets.
 struct CatalogueEntry: Decodable {
     let template: String
     let ids: [String]
@@ -1281,9 +1198,7 @@ if let cataloguePath = flagValue("--catalogue") {
     // rather than one per attempt.
     var alreadyDrawn: Set<String> = []
     for entry in input.pages {
-        // `--every-page` keeps repeats, which is what a CONSECUTIVE RUN needs:
-        // the same template can and does come round again, and whether that
-        // reads as repetition is the whole question the sheet is asked.
+        // `--every-page` keeps repeats, for judging a run of one template.
         guard hasFlag("--every-page") || !alreadyDrawn.contains(entry.template)
         else { continue }
         guard let template = PageTemplateLibrary.all.first(where: {
@@ -1423,27 +1338,24 @@ for (index, post) in posts.enumerated() {
     }
     framesWithoutPixels += missing
 
-    // Dump rows carry `drawnLayout` — what the phone draws — and that wins.
-    // Only a dump older than the field falls back to the derivation, and a
-    // derived mosaic is refused when the row shows any video frame: the
-    // conditional-mosaic rule (Models.swift `PostLayout.available`) never
-    // tiles motion, and a sheet must not show a shape the app cannot.
+    // A dump row's `drawnLayout` wins. A dump without it falls back to the
+    // derivation, and a derived mosaic is refused for a row with any video
+    // frame, because the app never tiles motion (`PostLayout.available`).
     let derived = Layout.of(archetype: post.archetype, frameCount: post.assetIDs.count)
     var layout = post.layout.flatMap(Layout.init(rawValue:)) ?? derived
     if layout == .mosaic, frames.contains(where: \.isVideo) {
-        // Even an explicit "mosaic" loses to the video hard rule: the app's
-        // `resolve` re-draws a persisted video-mosaic as a carousel, so the
-        // sheet does too.
+        // An explicit "mosaic" also gives way to the video rule, as the app's
+        // `resolve` does.
         layout = .carousel
     }
-    // The dumped PAGE PLAN wins over everything: it is what the phone draws.
-    // Only a dump older than the field falls back to the post-level shape.
+    // The dumped page plan wins over everything; the post-level shape is the
+    // fallback.
     let frameByID = Dictionary(frames.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
     let pages: [(shape: String, frames: [Frame], composition: PageComposition?,
                  soloWindow: SoloClipWindow?)]
     if index < pagesByPost.count {
-        // The TEMPLATED plan, chosen for the whole feed in order so the
-        // anti-repetition ledger is the feed's and not this post's.
+        // The templated plan, chosen for the whole feed in order, so that the
+        // ledger is the feed's and not this post's.
         pages = pagesByPost[index].map {
             ($0.shape, $0.ids.compactMap { frameByID[$0] }, $0.composition,
              $0.soloWindow)
@@ -1457,10 +1369,8 @@ for (index, post) in posts.enumerated() {
             ($0.count > 1 ? "tiles" : "full", $0, nil, nil)
         }
     }
-    // PARITY. Every rectangle the sheet is about to draw is re-solved from the
-    // template's own name and compared against the plan. It is the invariant
-    // that keeps a render honest: if these two ever disagree, every eye verdict
-    // taken off a sheet is a verdict on a page the phone never drew.
+    // Parity: every rectangle about to be drawn is re-solved from the
+    // template's name and compared with the plan.
     if checkParity {
         for page in pages {
             guard let composition = page.composition,
@@ -1509,9 +1419,8 @@ for (index, post) in posts.enumerated() {
     // The page shapes, in order, so the sheet's label says what the reader
     // will actually swipe through rather than one post-level word for it.
     let shapeRun = pages.map { page -> String in
-        // The TEMPLATE is what the reader meets, so it is what the label says;
-        // the packer's shape is only the fallback name for a page no template
-        // holds.
+        // The label names the template, or the packer's shape where no
+        // template holds the page.
         if let name = page.composition?.templateName { return name }
         switch page.shape {
         case "full": return "1"
@@ -1532,10 +1441,7 @@ for (index, post) in posts.enumerated() {
 
     let body: NSImage
     if legacyStrip {
-        // The pre-2026-08-05 geometry, kept so the two can be compared from the
-        // same pixels: every frame at its own aspect ratio, all the same height,
-        // no page. Nothing on this strip tells you that the
-        // landscape frame occupies a third of the screen it is shown on.
+        // The filmstrip: every frame at its own aspect, all one height.
         let drawn = frames.compactMap { frame -> (NSImage, Frame)? in
             guard let image = frame.image else { return nil }
             return (image, frame)
@@ -1566,12 +1472,9 @@ for (index, post) in posts.enumerated() {
         }
         body.unlockFocus()
     } else {
-        // A strip wider than the graphics backing store comes back ENTIRELY
-        // BLACK from `lockFocus` — no error, no warning, a black JPEG that
-        // looks like a rendering bug in the feed rather than in the sheet.
-        // A 36-page post on a retina display crosses it (16,472 px against a
-        // 16,384 limit). Clamp, and say so in the summary, because a sheet
-        // that quietly omits something is what this renderer was fixed for.
+        // An image wider than the graphics backing store comes back black from
+        // `lockFocus` with no error, so clamp the strip and say so in the
+        // summary.
         let widthCap = Int((8000 - pageGap) / (pageWidth + pageGap))
         let drawable = min(maxPagesDrawn, max(1, widthCap))
         if pages.count > drawable {
@@ -1631,8 +1534,7 @@ for (index, post) in posts.enumerated() {
 
 // MARK: - Audit sheets
 
-// Every sheet says what it is and what it is not, because a sheet that quietly
-// omits something is exactly the failure this renderer was fixed for.
+// Every sheet says what it is and what it leaves out.
 let banner: String = {
     if legacyStrip {
         return "LEGACY STRIP — raw-aspect thumbnails, NOT what the phone shows. "

@@ -2,15 +2,14 @@ import Foundation
 import Testing
 @testable import ReplayCore
 
-/// The template library's own contracts, stated as tests rather than as prose.
+/// The template library's contracts as tests.
 ///
-/// The library was designed and judged in Python
-/// (`Tools/loop/work/run-0806/recon/templates/FINAL/`) and `replay-pagelab`
-/// proves the port reproduces that reference page for page on the owner's roll.
-/// These are the invariants that must survive every later edit, and the ones a
-/// sheet cannot show: a crop cap that holds by construction, a face that is
-/// never cut, a page that is never dimmed to make room for the wordmark, and a
-/// ledger that gives the same feed the same pages every time.
+/// The library was designed in Python
+/// (`Tools/loop/work/run-0806/recon/templates/FINAL/`), which `replay-pagelab`
+/// checks the port against. These are the invariants a rendered sheet cannot
+/// show: a crop cap that holds by construction, a face that is never cut, a
+/// page that is not dimmed to make room for the wordmark, and a ledger that
+/// gives the same feed the same pages every time.
 @Suite("Page templates")
 struct PageTemplateTests {
 
@@ -24,16 +23,12 @@ struct PageTemplateTests {
 
     @Test("the vocabulary is two collages and neither can be ragged")
     func libraryIsDistinct() {
-        // TWO. The standard — full-width frames stacked — is the packer's, not
-        // the library's, and a collage now has to earn the page it takes.
+        // Two: the full-width stack belongs to the packer, not the library.
         #expect(PageTemplateLibrary.all.count == 2)
         #expect(Set(PageTemplateLibrary.all.map(\.name))
             == ["PAIR-2", "QUAD-4"])
-        // THE RAGGED PAGE IS UNSPELLABLE, not merely unlikely. Solve every
-        // template over frames of ONE aspect — which is the page's structure
-        // with the photographs' own shapes taken out of it — and count the
-        // distinct column widths. Two is a grid with a hero band in it; three
-        // is the six-tile mosaic the owner called AWFUL.
+        // No ragged page: solve every template over frames of one aspect, which
+        // leaves only the page's structure, and count the column widths.
         for aspect in [0.75, 1.0, 4.0 / 3] {
             for template in PageTemplateLibrary.all {
                 let frames = Array(
@@ -47,20 +42,16 @@ struct PageTemplateTests {
                 where widths.last.map({ abs(width - $0) > 1 }) ?? true {
                     widths.append(width)
                 }
-                // ONE width, not two: every row is `1|1`, so a hero band —
-                // the last thing that could put two widths on a page — is
-                // unspellable as well as unused.
+                // One width: every row is `1|1`, so there is no hero band.
                 #expect(
                     widths.count == 1,
                     "\(template.name) draws \(widths.count) tile widths at \(aspect)"
                 )
             }
         }
-        // THE QUAD COVERS THE ROLL'S OWN PAGE AND CROPS AS LITTLE AS IT CAN
-        // TO DO IT. Four 3:4 portraits land at 630pt of the stage's 702 and a
-        // 92% keep — not the 672 and 86% the cap would allow, because a taller
-        // block is a deeper crop and the deeper crop is what made the face
-        // solver refuse two thirds of the quads on his roll.
+        // The quad covers enough of the page and crops no more than it must:
+        // four 3:4 portraits come to 630pt and keep 92%, since a taller block
+        // is a deeper crop that the face solver would refuse more often.
         let quad = TemplateSolver.evaluate(
             PageTemplateLibrary.all.first { $0.name == "QUAD-4" }!,
             frames: portraits(4)
@@ -107,15 +98,8 @@ struct PageTemplateTests {
 
     @Test("every page is centred on the stage, and there is no second state")
     func everyPageIsCentredOnTheStage() {
-        // T2: the block's CENTRE is the stage's centre, on every page, at every
-        // arity, in every build. What this replaces is a single top ANCHOR
-        // whose own gate read a variance of 0.000000 over 447 pages while the
-        // owner was looking at solos stuck to the top and stacks pulled to the
-        // bottom: one consistent top edge throws every page's slack to
-        // whichever end is left over.
-        //
-        // The FORM asserted here is the audit's: the gap above the block inside
-        // the stage equals the gap below it.
+        // The block's centre is the stage's centre on every page and arity:
+        // the gap above the block inside the stage equals the gap below it.
         var pages = 0
         for count in 2...12 {
             for aspects in [[0.75], [4.0 / 3], [1.0], [0.75, 4.0 / 3]] {
@@ -352,16 +336,10 @@ struct PageTemplateTests {
         let first = walk()
         #expect(first.count == 16)
         #expect(first == walk())
-        // CONSISTENCY IS THE DESIGN, and this is where the old doctrine used
-        // to be asserted the other way round ("no two consecutive pages share
-        // a silhouette… at least six distinct templates in the run"). The same
-        // photographs get the same page wherever they land in the feed: four
-        // portraits are always a quad. Variety comes from the photographs.
+        // The same photographs get the same page wherever they are in the feed.
         #expect(Set(first) == ["QUAD-4"])
-        // The one nudge that survives — 0.05 against the template that drew
-        // the page before — MAY NEVER STARVE A PAGE. It is a tiebreak, and a
-        // tiebreak that can refuse the only candidate is a page the reader
-        // never sees.
+        // The penalty for repeating the previous template only orders
+        // candidates; it must never leave a page without one.
         for count in 2...12 {
             for frames in [portraits(count), landscapes(count)] {
                 let free = PageTemplateLibrary.choose(
@@ -386,9 +364,8 @@ struct PageTemplateTests {
 
     @Test("a page nothing can hold is cut into pages the library can hold")
     func refusalSplitsRatherThanGuesses() {
-        // A face wider than the photograph it is in — a real hint on the
-        // owner's roll — cannot be kept whole in any window, so every page
-        // holding this frame is refused.
+        // A face wider than its photograph (a bad measurement that does occur)
+        // cannot be kept whole, so every page holding the frame is refused.
         let impossible = TemplateFrame(
             aspect: 1911.0 / 4032.0,
             hint: TemplateCropHint(CropHint(
@@ -455,30 +432,26 @@ struct PageTemplateTests {
         #expect(planned.count >= packed.count)
     }
     // -----------------------------------------------------------------------
-    // THE 0814 GEOMETRY: breathing gutters and rounded corners.
+    // Breathing gutters and rounded corners.
 
     @Test("one number sets both the gutter and the corner")
     func seamAndCornerAreOneNumber() {
-        // A page carries a single answer to "how far apart are the pictures"
-        // and "how hard are their corners", so the void between four adjacent
-        // slots is a circle rather than a cross of two different widths.
+        // One number for the gap and the corner, so the void between four
+        // slots is a circle and not a cross of two widths.
         #expect(PageMetrics.cornerRadius(shortSide: 1_000) == PageMetrics.seam)
-        // The cap is a guard, not a knob: it cannot bind on any slot the
-        // library can legally produce, whose short side is at least
+        // The cap cannot bind on any legal slot, whose short side is at least
         // `minimumCellWidth`.
         #expect(PageMetrics.cornerRadius(shortSide: PageMetrics.minimumCellWidth)
                 == PageMetrics.seam)
-        // And it does bind on a slot narrower than twice the seam, which is the
-        // day one of the two numbers moves without the other being re-read.
+        // It does bind on a slot narrower than twice the seam.
         #expect(PageMetrics.cornerRadius(shortSide: PageMetrics.seam)
                 == PageMetrics.seam / 2)
     }
 
     @Test("every corner rounds except the page's own four")
     func onlyPageCornersStaySquare() {
-        // The old rule was "square, always", and its argument survives inside
-        // the new one: a radius on a BLEEDING edge cuts a notch out of the page
-        // corner and shows the plate through it.
+        // A page corner stays square: a radius on a bleeding edge would notch
+        // it and show the plate through.
         let full = PageRect(
             x: 0, y: 0, width: PageMetrics.width, height: PageMetrics.height
         )
@@ -493,7 +466,7 @@ struct PageTemplateTests {
         #expect(inner.bottomLeading > 0)
         #expect(inner.bottomTrailing > 0)
 
-        // The top-left slot of a bleeding grid keeps ONE corner square.
+        // The top-left slot of a bleeding grid keeps one corner square.
         let topLeft = PageRect(x: 0, y: 0, width: 200, height: 200)
         let mixed = SlotCorners.of(topLeft)
         #expect(mixed.topLeading == 0)
@@ -501,9 +474,8 @@ struct PageTemplateTests {
         #expect(mixed.bottomLeading > 0)
         #expect(mixed.bottomTrailing > 0)
 
-        // The radius is a fraction of the PAGE's width, never points: the phone
-        // draws at 956 and a sheet at 480, and a radius in points would be a
-        // different shape in each.
+        // The radius is a fraction of the page's width, so a phone and a sheet
+        // of any size draw the same shape.
         #expect(abs(inner.topLeading * PageMetrics.width - PageMetrics.seam) < 1e-9)
     }
 
@@ -528,20 +500,19 @@ struct PageTemplateTests {
     }
 
     // -----------------------------------------------------------------------
-    // THE ONE PAGE: the same page on every phone, and the same membership
-    // wherever it is asked.
+    // One page: the same page on every phone, and the same membership wherever
+    // it is asked.
 
-    /// Three real page sizes: a 16 Pro Max (the reference the library was
-    /// solved on), a 16 Pro, and an SE. The SE is 22% off the reference and is
-    /// the phone every composed page was anisotropically stretched on.
+    /// Three real page sizes: the reference (16 Pro Max), a 16 Pro, and an SE,
+    /// whose proportions are 22% off the reference.
     private static let phonePages: [(name: String, width: Double, height: Double)] = [
         ("16 Pro Max", 440, 956), ("16 Pro", 402, 874), ("SE", 375, 667)
     ]
 
     @Test("a composed slot is never stretched, on any phone")
     func composedSlotsAreNeverStretched() {
-        // Every arity the library composes, in both orientations plus a mix —
-        // the mix is what a real page holds and is where a re-crop is most
+        // Every arity the library composes, in both orientations plus a mix,
+        // which is what a real page holds and is where a re-crop is most
         // likely to refuse and fall to the aspect-fit floor.
         let sets: [[TemplateFrame]] = [
             portraits(2), portraits(4),
@@ -568,9 +539,8 @@ struct PageTemplateTests {
                         Issue.record("no drawn size for slot \(index)")
                         continue
                     }
-                    // ZERO, not "small". Both branches of the re-fit are exact:
-                    // a re-cropped slot fills its own rectangle and a fitted one
-                    // shrinks its rectangle onto the window it already had.
+                    // Zero, not small: a re-cropped slot fills its rectangle
+                    // and a fitted one shrinks to its window.
                     #expect(
                         anisotropy < 1e-9,
                         "\(page.name) slot \(index) drawn \(anisotropy) off its own shape"
@@ -585,10 +555,8 @@ struct PageTemplateTests {
             }
         }
         #expect(checked > 0, "no composition to measure proves nothing")
-        // THE SAME ARITHMETIC UNFITTED IS THE BUG, and it is stated here so
-        // the number in the doctrine comment is a measurement rather than a
-        // memory: a 3:4 photograph in a 3:4 slot, drawn on an SE without the
-        // re-fit, is stretched by the ratio of the two page aspects.
+        // Without the re-fit, a 3:4 photograph in a 3:4 slot drawn on an SE is
+        // stretched by the ratio of the two page aspects.
         var composer = FeedPageComposer()
         composer.beginPost()
         if let reference = composer.compose(portraits(4)) {
@@ -615,12 +583,9 @@ struct PageTemplateTests {
 
     @Test("page membership is the same in feed order and out of it")
     func pageMembershipIgnoresTheLedger() {
-        // THE CLAIM `PageLaw` RESTS ON. Which TEMPLATE a page wears depends on
-        // what the feed showed just before it; whether a page composes AT ALL
-        // does not, because `compose` returns nil exactly when the library has
-        // no candidate for those frames and the anti-repetition ledger only
-        // re-scores candidates that exist. So a ranking rule may read page
-        // membership off a post it has not yet placed.
+        // `PageLaw` rests on this: which template a page wears depends on the
+        // feed before it, but whether it composes does not, because the ledger
+        // only re-scores candidates that exist.
         let sets: [[TemplateFrame]] = [
             portraits(2), portraits(4),
             [TemplateFrame(aspect: 3.0 / 4.0), TemplateFrame(aspect: 4.0 / 3.0),
@@ -675,27 +640,18 @@ struct PageTemplateTests {
         #expect(tinyFace.subjectValue > tightBox.subjectValue)
         #expect(tightBox.subjectValue > looseBox.subjectValue)
         #expect(looseBox.subjectValue > blind.subjectValue)
-        // Concentration, not size: Vision returns exactly one attention box on
-        // every frame, so a big one is a landscape and a small one is a thing.
+        // Vision returns an attention box on every frame, so a wide one is
+        // scenery and a tight one is a thing.
         #expect(tightBox.subjectValue > 1.9)
         #expect(looseBox.subjectValue < 1.1)
     }
 
     @Test("the subject gets the best slot, whatever order it was taken in")
     func theSubjectGetsTheHero() {
-        // THE BEST SLOT IS NO LONGER THE BIGGEST ONE, because the 0822
-        // vocabulary has no unequal cells left to be biggest: a collage whose
-        // cells come out different sizes is refused outright. The objective is
-        // unchanged — `area · (1 − shade)` — and with the areas equal what is
-        // left of it is the SCRIM: a quad's bottom row sits in the caption's
-        // ramp and its top row does not.
-        //
-        // AND THE SCRIM IS ASKED OVER THE SUBJECT'S OWN BAND, which is why the
-        // face here is LOW in its frame. A face in the middle of a photograph
-        // is barely dimmed by a bottom slot and the objective correctly leaves
-        // it there; a face near the frame's foot lands in the caption's ramp
-        // and has to be moved. Four portraits, the faced one taken LAST — the
-        // bottom-right slot the clock would have given it.
+        // A quad's cells are equal, so what separates them is the scrim: the
+        // bottom row sits in the caption's ramp. The scrim is asked over the
+        // subject's band, which is why the face here is low in its frame. The
+        // faced portrait is taken last, the bottom-right slot by capture order.
         let frames = [
             TemplateFrame(aspect: 3.0 / 4.0),
             TemplateFrame(aspect: 3.0 / 4.0),
@@ -717,12 +673,8 @@ struct PageTemplateTests {
 
     @Test("a moment run is never shuffled")
     func momentRunsKeepTheirOrder() {
-        // ASKED OF THE ASSIGNMENT DIRECTLY, and it has to be. With every cell
-        // of a collage the same size, a permutation moves which FRAME is in
-        // which slot and moves no rectangle at all, so comparing the composed
-        // page's rects to a control's can no longer see the difference it was
-        // written to see. `SlotAssignment.order` is where the constraint lives
-        // and it is what this asserts.
+        // Ask the assignment directly: with equal cells a permutation moves no
+        // rectangle, so comparing rects would see nothing.
         let frames = [
             TemplateFrame(aspect: 3.0 / 4.0),
             TemplateFrame(aspect: 3.0 / 4.0),
@@ -742,12 +694,9 @@ struct PageTemplateTests {
         )
         // The control moves the face out of the shaded bottom row.
         #expect(free != [0, 1, 2, 3], "the control did not reorder")
-        // The same four photographs, now one continuous stretch of one
-        // afternoon: their order is the telling and the page may not touch it.
-        // Asked as the PREFERENCE the objective contains rather than as the
-        // ceiling constraint, because a run that cannot satisfy the ceiling has
-        // no legal order at all and comes back `nil` — which is a refusal, not
-        // a shuffle, and `place` falls through to exactly this call.
+        // The same four photographs as one moment: their order is kept. Asked
+        // as a preference, since a run that cannot meet the scrim ceiling has
+        // no legal order and returns `nil`, and `place` falls back to this.
         let locked = SlotAssignment.order(
             rects: solved.rects, frames: frames,
             groups: ["m0", "m0", "m0", "m0"], enforceCeiling: false
@@ -757,8 +706,8 @@ struct PageTemplateTests {
 
     @Test("nothing moves when nothing was ever measured")
     func captureOrderSurvivesWithoutEvidence() {
-        // Every frame identical and unmeasured: the objective is flat, so the
-        // page that shipped is the page that ships. This is the parity claim.
+        // Identical, unmeasured frames: the objective is flat, so capture order
+        // stands.
         for count in [2, 3, 4, 6] {
             var composer = FeedPageComposer()
             composer.beginPost()
@@ -778,10 +727,8 @@ struct PageTemplateTests {
 
     @Test("a face is never left under a scrim a permutation could have lifted it out of")
     func theSubjectScrimCeilingIsEnforced() {
-        // A QUAD, whose bottom row sits in the caption scrim's ramp. A face at
-        // the BOTTOM of its own frame, put in a bottom slot, lands under it —
-        // so the ceiling has to move it even when nothing about the slot's SIZE
-        // says it should.
+        // In a quad, a face low in its frame and put in a bottom slot lands
+        // under the scrim, so the ceiling has to move it.
         let frames = [
             TemplateFrame(aspect: 3.0 / 4.0),
             TemplateFrame(aspect: 3.0 / 4.0),
@@ -833,7 +780,7 @@ struct PageTemplateTests {
 
     @Test("salient boxes are flipped into the draw space exactly once")
     func salientBoxesFlipWithTheFaces() {
-        // Vision reports origin BOTTOM-LEFT; the renderer draws TOP-LEFT.
+        // Vision reports origin bottom-left; the renderer draws from top-left.
         let hint = TemplateCropHint(
             CropHint(frame: .fullBleed9x16),
             salientRects: [NormalizedRect(
