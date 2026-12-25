@@ -548,12 +548,14 @@ struct FeedEditorTests {
 
     @Test("A pet gets about one post in seven, and the best of them")
     func thePetIsNotTheFeed() {
-        #expect(petsLeft(others: 60, pets: 20) == Set(10..<20))
+        #expect(petsLeft(others: 60, pets: 20) == Set(13..<20))
         // Somebody whose library is mostly their cat came to see the cat.
         #expect(petsLeft(others: 12, pets: 20) == Set(0..<20))
         // A favourite stays, and so does the picture with somebody in it.
-        #expect(petsLeft(others: 60, pets: 20, loved: [0]) == Set([0] + Array(11..<20)))
+        #expect(petsLeft(others: 60, pets: 20, loved: [0]) == Set([0] + Array(14..<20)))
         #expect(petsLeft(others: 60, pets: 20, peopled: [1]).contains(1))
+        // Pictures of the two of you leave less room for the pet alone.
+        #expect(petsLeft(others: 60, pets: 20, peopled: Set(0..<6)) == Set(Array(0..<6) + Array(16..<20)))
     }
 
     @Test("Two posts of one pet are never neighbours")

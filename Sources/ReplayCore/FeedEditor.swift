@@ -410,10 +410,10 @@ extension FeedRanker {
     /// the opening. One is lovely and the thirteenth is not. So the strongest
     /// stay, and the rest are what the yearly collections are for.
     ///
-    /// Not touched: a post with somebody in it, which is about them; a
-    /// favourite; a collection; and any feed that would drop under forty
-    /// posts, because somebody whose library is mostly their cat came to see
-    /// the cat.
+    /// Not touched: a post with somebody in it or from a journey, which is
+    /// about more than the pet and counts for half; a favourite; a collection;
+    /// and any feed that would drop under forty posts, because somebody whose
+    /// library is mostly their cat came to see the cat.
     private static func petPostsOverShare(
         _ posts: Zip2Sequence<[Int], [Double]>,
         prepared: [PreparedPost], desk: EditorDesk,
@@ -421,9 +421,7 @@ extension FeedRanker {
     ) -> Set<Int> {
         guard !RuleSwitches.isDisabled("rank.petShare"),
               !assetSubjectKeys.isEmpty else { return [] }
-        func pet(_ spec: PostSpec) -> String? {
-            // An animal met on a journey belongs to the journey.
-            guard spec.provenance.lens != .trip else { return nil }
+        func pet(_ spec: PostSpec) -> (key: String, alone: Bool)? {
             let ids = spec.orderedAssetIDs
             var frames: [String: Int] = [:]
             for id in ids {
@@ -433,28 +431,32 @@ extension FeedRanker {
             }
             guard let most = frames.max(by: {
                 $0.value == $1.value ? $0.key > $1.key : $0.value < $1.value
-            }), most.value * 2 > ids.count,
-                ids.allSatisfy({ desk.presence($0) == 0 })
-            else { return nil }
-            return most.key
+            }), most.value * 2 > ids.count else { return nil }
+            return (most.key, spec.provenance.lens != .trip
+                && ids.allSatisfy { desk.presence($0) == 0 })
         }
         var shown: [String: Int] = [:]
-        for spec in retained {
-            if let key = pet(spec) { shown[key, default: 0] += 1 }
-        }
+        var shared: [String: Int] = [:]
         var byPet: [String: [(index: Int, best: Double)]] = [:]
+        for spec in retained {
+            guard let post = pet(spec) else { continue }
+            if post.alone { shown[post.key, default: 0] += 1 }
+            else { shared[post.key, default: 0] += 1 }
+        }
         var total = retained.count
         for (index, best) in posts {
             total += 1
-            if let key = pet(prepared[index].spec) {
-                byPet[key, default: []].append((index, best))
-            }
+            guard let post = pet(prepared[index].spec) else { continue }
+            if post.alone { byPet[post.key, default: []].append((index, best)) }
+            else { shared[post.key, default: 0] += 1 }
         }
         var over: Set<Int> = []
         for (key, mine) in byPet {
             let already = shown[key] ?? 0
-            let others = total - mine.count - already
-            var allowed = max(40 - others, others / 6) - already
+            let company = shared[key] ?? 0
+            let others = total - mine.count - already - company
+            var allowed = max(40 - others - company, others / 8 - company / 2)
+                - already
             for post in mine.sorted(by: {
                 $0.best == $1.best ? $0.index < $1.index : $0.best > $1.best
             }) {
