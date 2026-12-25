@@ -425,6 +425,9 @@ public enum SameShot {
                 kept[post].append(claim.id)
             }
         }
+        for (post, id) in scenesAgain(tellings, kept: kept, in: context) {
+            leaving[post].insert(id)
+        }
         return leaving
     }
 
@@ -447,6 +450,53 @@ public enum SameShot {
         let edges = (Double(asset.pixelWidth), Double(asset.pixelHeight))
         return asset.mediaType != .video
             && max(edges.0, edges.1) >= panorama * max(1, min(edges.0, edges.1))
+    }
+
+    // MARK: The same scene on another day
+
+    /// How near two prints have to be for a scene with nobody in it to be the
+    /// same picture whatever the day. In two whole libraries the pairs that
+    /// were are .22 apart, and from .31 up they show one subject in two moods.
+    static let againDistance = 0.25
+
+    /// What two posts both show, though not from one sitting. Neither post
+    /// goes for it if one of them can spare the picture: the longer one gives
+    /// it up, and between equals the better picture stays.
+    private static func scenesAgain(
+        _ tellings: [Telling], kept: [[String]], in context: Context
+    ) -> [(post: Int, id: String)] {
+        guard !RuleSwitches.isDisabled("shot.sceneAgain") else { return [] }
+        var left = kept.map(\.count)
+        let scenes = kept.enumerated().flatMap { post, ids in
+            ids.compactMap { id -> (post: Int, id: String, print: [Double])? in
+                guard let signal = context.signals[id], signal.faceCount == 0,
+                      signal.featureVector.count >= 16,
+                      context.assets[id]?.mediaType != .video else { return nil }
+                return (post, id, signal.featureVector)
+            }
+        }
+        var gone: [Bool] = Array(repeating: false, count: scenes.count)
+        for one in scenes.indices {
+            for two in scenes.indices.dropFirst(one + 1)
+            where !gone[one] && !gone[two] && scenes[one].post != scenes[two].post
+                && isWithin(againDistance, scenes[one].print, scenes[two].print) {
+                /// What it costs to take this one down, dearest first.
+                func price(_ at: Int) -> [Double] {
+                    let (post, id, _) = scenes[at]
+                    return [
+                        tellings[post].isLocked ? 1 : 0,
+                        context.assets[id]?.isFavorite == true ? 1 : 0,
+                        left[post] == 1 ? 1 : 0,
+                        worth(id, in: context),
+                    ]
+                }
+                let leaves = price(one).lexicographicallyPrecedes(price(two)) ? one : two
+                guard !tellings[scenes[leaves].post].isLocked else { continue }
+                gone[leaves] = true
+                left[scenes[leaves].post] -= 1
+            }
+        }
+        return scenes.indices.filter { gone[$0] }.map { (scenes[$0].post, scenes[$0].id) }
     }
 
     // MARK: One moment in a post about many days

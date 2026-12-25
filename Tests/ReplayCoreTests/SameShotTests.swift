@@ -257,6 +257,32 @@ struct SameShotTests {
 
     // MARK: The last look
 
+    @Test("One scene on two evenings is up once, and neither post goes for it")
+    func theSceneAgain() {
+        let day = 86_400.0
+        var roll = Roll()
+        roll.add("the tree", at: 0, print: 1)
+        roll.add("the tree again", at: 2 * day, print: 1, off: 0.22)
+        roll.add("the party", at: 2 * day + 7_000, print: 2, faces: 3)
+        roll.add("the sofa", at: 5 * day, print: 4)
+        roll.add("the sofa later", at: 9 * day, print: 4, off: 0.31)
+        roll.add("the two of us", at: 20 * day, print: 5, faces: 2)
+        roll.add("the two of us later", at: 24 * day, print: 5, off: 0.22, faces: 2)
+        let gone = SameShot.leaving([
+            .init(frames: ["the tree"]),
+            .init(frames: ["the party", "the tree again"]),
+            .init(frames: ["the sofa"]), .init(frames: ["the sofa later"]),
+            .init(frames: ["the two of us"]), .init(frames: ["the two of us later"]),
+        ], in: roll.context)
+        #expect(gone == [[], ["the tree again"], [], [], [], []])
+        // What the reader has been given stays, and the other makes room.
+        let given = SameShot.leaving([
+            .init(frames: ["the tree"]),
+            .init(frames: ["the party", "the tree again"], isLocked: true),
+        ], in: roll.context)
+        #expect(given == [["the tree"], []])
+    }
+
     /// B is like A and like C, and A and C are nothing alike. Judged pair by
     /// pair C could give way to B and B to A, and C's picture would be gone.
     @Test("Whatever leaves, leaves for a frame that is still there")
