@@ -1,33 +1,107 @@
 import SwiftUI
 import UIKit
 
-/// Whether the reader is looking at the photograph alone. One value for the
-/// whole feed, because what it clears lives in two places: the pinned header
-/// and the page.
+/// What stands over the photograph just now. One value for the whole feed,
+/// because what comes and goes lives in three places: the pinned top, the
+/// pinned foot, and the page.
 @Observable @MainActor
 final class FeedLook {
-    fileprivate(set) var isLooking = false
+    /// The reader is looking at the photograph alone.
+    fileprivate(set) var isLooking = false {
+        didSet { pace = ReplayStyle.chrome }
+    }
     /// Looking with one finger held down, which shows a cropped picture whole.
     /// Under two fingers it stays as it is, and grows with them.
     fileprivate(set) var isHolding = false
-    /// On the card after the last post, where there is no story to act on.
+    /// On the card after the last post, where there is no post to act on.
     var isOnTail = false
+
+    /// The first post is still being uncovered, and nothing stands on it yet.
+    var isArriving = false {
+        didSet { pace = ReplayStyle.appearing }
+    }
+    /// Whether the buttons and the words are there at all.
+    var isClear: Bool { isLooking || isArriving }
+
+    let messages = FeedMessages()
+
+    // MARK: The top
+
+    /// The name, the sound, the menu and the clock stand over the first post
+    /// after opening and leave when somebody starts to read.
+    private var topIsWanted = true {
+        didSet { pace = ReplayStyle.appearing }
+    }
+    /// For a reader who finds a control by its name or one after the other, or
+    /// who reads at the largest sizes: it never leaves.
+    var topStands = false
+    var showsTop: Bool { !isClear && (topIsWanted || topStands || isOnTail) }
+    /// How fast the last change goes: a hold clears the glass at once.
+    @ObservationIgnored private(set) var pace = ReplayStyle.appearing
+    @ObservationIgnored private var leaving: Task<Void, Never>?
+
+    func showTop() {
+        keepTop()
+        if !topIsWanted { topIsWanted = true }
+    }
+
+    func leaveTop() {
+        keepTop()
+        if topIsWanted { topIsWanted = false }
+    }
+
+    func toggleTop() { topIsWanted ? leaveTop() : showTop() }
+
+    /// Long enough to see what a tap has done to the speaker.
+    func glanceAtTop(for time: Duration = .seconds(2.5)) {
+        guard !topIsWanted || leaving != nil else { return }
+        showTop()
+        leaving = Task { [weak self] in
+            guard (try? await Task.sleep(for: time)) != nil else { return }
+            self?.leaveTop()
+        }
+    }
+
+    /// It was only to stay a moment, and somebody has reached for it.
+    func keepTop() {
+        touched()
+        leaving?.cancel()
+        leaving = nil
+    }
+
+    // MARK: Rest
+
+    @ObservationIgnored private var touchedAt = ContinuousClock.now
+
+    func touched() { touchedAt = .now }
+
+    /// Returns when nobody has touched the feed for this long and nothing else
+    /// is being said. False when the page has gone meanwhile.
+    func rest(for patience: Duration) async -> Bool {
+        let began = ContinuousClock.now
+        while !Task.isCancelled {
+            let left = patience - max(touchedAt, began).duration(to: .now)
+            if left <= .zero, !isLooking, messages.current == nil { return true }
+            try? await Task.sleep(for: max(left, .milliseconds(200)))
+        }
+        return false
+    }
 }
 
 private struct ClearsForLooking: ViewModifier {
     @Environment(FeedLook.self) private var look: FeedLook?
 
     func body(content: Content) -> some View {
-        let isLooking = look?.isLooking == true
+        let isClear = look?.isClear == true
         content
-            .opacity(isLooking ? 0 : 1)
-            .animation(ReplayStyle.chrome, value: isLooking)
+            .opacity(isClear ? 0 : 1)
+            .animation(look?.pace, value: isClear)
     }
 }
 
 extension View {
-    /// For everything drawn over a photograph: gone while the reader holds or
-    /// pinches, back when they let go.
+    /// For words and shades over a photograph: gone while the reader holds or
+    /// pinches, back when they let go. Glass does not fade; see `ControlGlass`.
     func clearsForLooking() -> some View { modifier(ClearsForLooking()) }
 }
 
@@ -71,6 +145,8 @@ final class FeedLookGestures: NSObject, UIGestureRecognizerDelegate {
     private let holdClip: (Bool) -> Void
     /// A post, and not the card at the end.
     private let isOnPost: () -> Bool
+    /// Every finger that lands on the feed, whatever becomes of it.
+    private let didTouch: () -> Void
     /// Runs when the page is back as it was.
     private let didLetGo: () -> Void
 
@@ -85,12 +161,14 @@ final class FeedLookGestures: NSObject, UIGestureRecognizerDelegate {
         pager: UICollectionView,
         look: FeedLook,
         isOnPost: @escaping () -> Bool,
+        didTouch: @escaping () -> Void,
         holdClip: @escaping (Bool) -> Void,
         didLetGo: @escaping () -> Void
     ) {
         self.pager = pager
         self.look = look
         self.isOnPost = isOnPost
+        self.didTouch = didTouch
         self.holdClip = holdClip
         self.didLetGo = didLetGo
         super.init()
@@ -214,15 +292,17 @@ final class FeedLookGestures: NSObject, UIGestureRecognizerDelegate {
         _ gesture: UIGestureRecognizer, shouldReceive touch: UITouch
     ) -> Bool {
         guard let pager else { return false }
-        if gesture === hold { pressedAt = touch.timestamp }
+        if gesture === hold {
+            pressedAt = touch.timestamp
+            didTouch()
+        }
         // A thumb at the very edge is holding the phone.
         let point = touch.location(in: pager)
         guard !isScrolling,
               pager.bounds.insetBy(dx: ReplayStyle.margin, dy: 0).contains(point)
         else { return false }
         // A finger resting on the heart or on share is pressing a button.
-        return gesture === pinch
-            || !ReplayStyle.actionColumn(in: pager.bounds).contains(point)
+        return gesture === pinch || !(touch.view?.isInside(PagerFoot.self) ?? false)
     }
 
     /// The second finger of a pinch often lands after the first has been held
@@ -257,6 +337,12 @@ final class FeedLookGestures: NSObject, UIGestureRecognizerDelegate {
 }
 
 private extension UIView {
+    func isInside(_ kind: UIView.Type) -> Bool {
+        sequence(first: self, next: \.superview).contains { type(of: $0) == kind }
+    }
+}
+
+extension UIView {
     var firstScrollView: UIScrollView? {
         for view in subviews {
             if let found = view as? UIScrollView ?? view.firstScrollView {
@@ -267,7 +353,7 @@ private extension UIView {
     }
 }
 
-private extension UIScrollView {
+extension UIScrollView {
     /// Drops the drag in progress. The view settles on its nearest page and
     /// takes the next touch as usual.
     func endDrag() {

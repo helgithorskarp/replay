@@ -1,7 +1,11 @@
 import SwiftUI
 
 /// The material behind every floating control: system glass, or solid dark when
-/// the reader has asked for less transparency. Never on content.
+/// the reader has asked for less transparency. Never on content, and one shape
+/// for controls that stand together.
+///
+/// Glass at half its opacity is a grey plate, so it never fades: what comes and
+/// goes is taken out of its `GlassEffectContainer`, and the glass materialises.
 private struct ControlGlass<Outline: Shape>: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     let outline: Outline
@@ -11,8 +15,11 @@ private struct ControlGlass<Outline: Shape>: ViewModifier {
             content
                 .background(ReplayStyle.solidControl, in: outline)
                 .overlay { outline.stroke(.white.opacity(0.25), lineWidth: 1) }
+                .transition(.opacity)
         } else {
-            content.glassEffect(.regular.interactive(), in: outline)
+            content
+                .glassEffect(.regular.interactive(), in: outline)
+                .glassEffectTransition(.materialize)
         }
     }
 }
@@ -32,5 +39,35 @@ extension View {
 
     func controlGlass(in outline: some Shape) -> some View {
         modifier(ControlGlass(outline: outline))
+    }
+}
+
+/// Two neighbouring buttons on one piece of glass, at the top and at the foot.
+struct ControlCapsule<Buttons: View>: View {
+    @ViewBuilder let buttons: Buttons
+
+    var body: some View {
+        HStack(spacing: 0) { buttons }
+            .buttonStyle(.plain)
+            .frame(width: ReplayStyle.capsule.width, height: ReplayStyle.capsule.height)
+            .controlGlass(in: .capsule)
+    }
+}
+
+/// One sign in a capsule, and everything around it that answers the finger.
+struct ControlSign: View {
+    let systemImage: String
+    var tint = ReplayStyle.ink
+    /// Moves a sign whose weight is not in its middle.
+    var lift: CGFloat = 0
+
+    var body: some View {
+        Image(systemName: systemImage)
+            .font(ReplayStyle.capsuleGlyph)
+            .symbolRenderingMode(.monochrome)
+            .foregroundStyle(tint)
+            .offset(y: -lift)
+            .frame(width: ReplayStyle.button, height: ReplayStyle.button)
+            .contentShape(.rect)
     }
 }

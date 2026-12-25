@@ -64,6 +64,13 @@ extension View {
         standing(side, centre: ReplayStyle.footCentre)
     }
 
+    /// The words of a post: on the line, beside the capsule. Three lines of large
+    /// type would run into the marks beneath, so they grow upwards from there. At
+    /// the accessibility sizes they leave the line and take the whole width above
+    /// the capsule, at most twice as large as usual: past that the page is a sign
+    /// with a photograph behind it.
+    func standsAsCaption() -> some View { modifier(CaptionPlace()) }
+
     /// Stands where the page marks stand.
     func underTheFootLine() -> some View {
         standing(.leading, centre: ReplayStyle.marksCentre)
@@ -76,5 +83,27 @@ extension View {
                 maxWidth: .infinity, maxHeight: .infinity,
                 alignment: Alignment(horizontal: side, vertical: .bottom)
             )
+    }
+}
+
+private struct CaptionPlace: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    func body(content: Content) -> some View {
+        let isLarge = typeSize.isAccessibilitySize
+        let line = ReplayStyle.footCentre, marks = ReplayStyle.marksCentre
+        content
+            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+            .alignmentGuide(.bottom) { words in
+                isLarge
+                    ? words.height + line + ReplayStyle.button / 2 + 12
+                    : max(words.height / 2 + line, words.height + marks + PageMarks.height + 4)
+            }
+            .padding(.leading, ReplayStyle.margin)
+            .padding(
+                .trailing,
+                ReplayStyle.margin + (isLarge ? 0 : ReplayStyle.capsule.width + 14)
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
     }
 }

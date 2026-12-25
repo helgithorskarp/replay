@@ -5,7 +5,7 @@ import UIKit
 /// One entry in the vertical pager: a story page, the still-building card, or the
 /// closing card. "All caught up" exists only once the pass is complete; before
 /// that the feed says more is on the way.
-private enum FeedPage: Hashable {
+enum FeedPage: Hashable {
     case post(id: String)
     case loadingMore
     case fin
@@ -13,24 +13,53 @@ private enum FeedPage: Hashable {
     case unlock
 }
 
-/// The single active page, observed by every cell so activation flips through
-/// SwiftUI observation instead of reconfiguring cells mid-scroll.
+/// Where one pager stands, observed by its pages and by its foot, so a turned
+/// page reaches them through SwiftUI's observation instead of configuring cells
+/// again in the middle of a swipe.
 @Observable @MainActor
-private final class PagerActiveState {
-    var activePostID: String?
+final class PagerState {
+    let kind: FeedPagerView.Kind
+    /// The post that plays. It follows when the pager comes to rest.
+    fileprivate(set) var activePostID: String?
+    /// The post under the middle of the glass, which the heart and share at the
+    /// foot are about. It changes half way through a swipe, and is nil on the
+    /// card at the end.
+    fileprivate(set) var front: PostSpec?
+    /// A heart is on its way to its button, which fills when it gets there.
+    fileprivate(set) var heartIsFlying = false
+    fileprivate(set) var heartsLanded = 0
     /// False while the loved posts are open over the feed. The page keeps its
     /// place and stops playing.
-    var isInFront = true
+    fileprivate(set) var isInFront = true
     /// Where each post stands now. Taking one out renumbers every page behind
     /// it, and the pages already built are not built again for that.
-    var indexByID: [String: Int] = [:]
+    fileprivate(set) var indexByID: [String: Int] = [:]
+
+    /// Where the last message at the foot stood.
+    @ObservationIgnored var messageFrame: CGRect?
+    /// Shows a heart where a finger was; true for a post that had none.
+    @ObservationIgnored fileprivate(set) var giveHeart: (CGPoint, Bool) -> Void = { _, _ in }
+    /// Shows the edge of the next post, or of the next page of this one.
+    @ObservationIgnored fileprivate(set) var nudge: (Axis) async -> Bool = { _ in false }
+
+    init(kind: FeedPagerView.Kind) { self.kind = kind }
 
     func isActive(_ id: String) -> Bool { isInFront && activePostID == id }
+
+    /// What is said over this pager. The loved posts have nothing to undo and
+    /// nothing to teach.
+    func message(of look: FeedLook) -> FeedMessage? {
+        let message = look.messages.current
+        return kind == .feed || message == .sound ? message : nil
+    }
 }
 
 struct FeedView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
     @State private var visiblePostID: String?
     /// The visit the pager was last placed for.
     @State private var placedVisit: Int?
@@ -41,10 +70,6 @@ struct FeedView: View {
     @State private var look = FeedLook()
     /// See `FeedPagerView.recall`.
     @State private var recall = 0
-    /// The capsule stands above the caption, which grows with the reader's
-    /// text size.
-    @ScaledMetric(relativeTo: .body) private var captionHeight: CGFloat = 74
-
     /// A post this view is about to select on the reader's behalf. The pager
     /// binding cannot tell a swipe from an assignment, and the reveal lock
     /// must: while the feed is still a draft, only a thumb may deepen it.
@@ -103,6 +128,7 @@ struct FeedView: View {
                         if isNewVisit {
                             placedVisit = model.visitNumber
                             lastActivatedPostID = nil
+                            look.showTop()
                         }
                         model.rememberFreePosts()
                         let postIDs = model.readablePosts.map(\.id)
@@ -167,21 +193,14 @@ struct FeedView: View {
                         story: look.isOnTail ? nil : currentPost.map(storyActions)
                     )
                     .pinnedAsHeader()
-                    .clearsForLooking()
                     .accessibilityHidden(lovedPresented)
-
-                    SwipeUpHint().clearsForLooking()
                 }
 
-                // Outside the branch above: the story that was hidden may have
-                // been the only one there was.
-                if model.justHidden != nil {
-                    UndoCapsule(undo: model.undoHide)
-                        .padding(.horizontal, ReplayStyle.margin)
-                        .padding(.bottom, ReplayStyle.captionFloor + captionHeight)
-                        .frame(maxHeight: .infinity, alignment: .bottom)
-                        .clearsForLooking()
-                        .accessibilityHidden(lovedPresented)
+                // The post that was hidden may have been the only one there
+                // was, and then there is no pager to say so.
+                if posts.isEmpty, model.justHidden != nil {
+                    FeedMessageCapsule(message: .hidden, act: model.undoHide)
+                        .onTheFootLine()
                         .transition(.opacity)
                 }
 
@@ -196,10 +215,13 @@ struct FeedView: View {
                 }
             }
             .environment(look)
-            .animation(ReplayStyle.reducedMotion, value: model.justHidden != nil)
-            // Without a notch the safe area is the status bar, and hiding the
-            // one would move everything that is measured from the other.
-            .statusBarHidden(look.isLooking && viewport.safeAreaInsets.top > 24)
+            .animation(ReplayStyle.appearing, value: model.justHidden != nil)
+            // The clock comes and goes with the top. Without a notch the safe
+            // area is the status bar, and hiding the one would move everything
+            // that is measured from the other.
+            .statusBarHidden(
+                !look.showsTop && !look.isArriving && viewport.safeAreaInsets.top > 24
+            )
             // The page every layout is planned for. Read inside
             // `ignoresSafeArea`: outside it this is the screen without its
             // status bar and home indicator.
@@ -211,6 +233,30 @@ struct FeedView: View {
             // In here and not on the reader: a reader that ignores the safe
             // area is told that there is none, and the pages of words need it.
             .ignoresSafeArea()
+        }
+        .onChange(of: voiceOver || switchControl || typeSize.isAccessibilitySize, initial: true) {
+            look.topStands = $1
+        }
+        .onChange(of: model.isArriving, initial: true) { look.isArriving = $1 }
+        .onChange(of: model.justHidden != nil) { _, canUndo in
+            canUndo ? look.messages.say(.hidden) : look.messages.withdraw(.hidden)
+        }
+        .task(id: model.storageIsFull && !model.isWaiting) {
+            // Once, when it becomes true, and never over the first glance.
+            guard model.storageIsFull, !model.isWaiting,
+                  await look.rest(for: .seconds(2)) else { return }
+            look.messages.say(.almostFull)
+        }
+        .onChange(of: look.messages.answered) { _, message in
+            guard let message else { return }
+            look.messages.answered = nil
+            look.messages.withdraw(message)
+            switch message {
+            case .hidden: model.undoHide()
+            case .almostFull: settingsPresented = true
+            case .kept: showLoved(true)
+            case .sound, .hold, .swipe: break
+            }
         }
         .onChange(of: model.requestedVisiblePostID) { _, requested in
             guard let requested else { return }
@@ -375,7 +421,11 @@ struct FeedPagerView: UIViewRepresentable {
         /// lookup that has no business walking an enum to make it.
         private var pageIDs: [String] = []
         private var lastPosts: [PostSpec] = []
-        private let activeState = PagerActiveState()
+        private var activeState = PagerState(kind: .feed)
+        /// The page `PagerState.front` was read from.
+        private var frontIndex: Int?
+        private var foot: PagerFoot?
+        private let pageNudge = PageNudge()
         private var hasLaidOut = false
         /// The last id this coordinator itself wrote into the binding (or
         /// scrolled to). SwiftUI delivers binding writes asynchronously, so an
@@ -408,22 +458,98 @@ struct FeedPagerView: UIViewRepresentable {
         /// every photograph in between.
         private static let longestJourney = 3
 
-        /// Loved opens over the feed with a pager of its own, and what that one
-        /// settles on says nothing about the card the feed is waiting on.
-        private func showsTail(_ isShown: Bool) {
-            guard let parent, parent.kind == .feed else { return }
-            parent.look.isOnTail = isShown
+        /// Tells the pinned parts which post is under the middle of the glass.
+        /// Called on every step of a scroll and does nothing on nearly all.
+        ///
+        /// Going on sends the top away and going back brings it, but only when
+        /// somebody goes: a feed that changes around its reader does neither.
+        private func followFront(anew: Bool = false) {
+            guard hasLaidOut, let collectionView, let parent,
+                  collectionView.bounds.height > 0, !pages.isEmpty else { return }
+            let index = min(max(0, offsetPage(
+                height: collectionView.bounds.height, in: collectionView
+            )), pages.count - 1)
+            guard anew || index != frontIndex else { return }
+            if !anew, let frontIndex {
+                if index < frontIndex {
+                    parent.look.showTop()
+                } else if scrollIsInMotion {
+                    parent.look.leaveTop()
+                }
+            }
+            frontIndex = index
+            let id = pageIDs.indices.contains(index) ? pageIDs[index] : nil
+            let post = id.flatMap { id in lastPosts.first { $0.id == id } }
+            if activeState.front != post { activeState.front = post }
+            // Loved opens over the feed with a pager of its own, and says
+            // nothing about the card the feed is waiting on.
+            if parent.kind == .feed, parent.look.isOnTail != (id == nil) {
+                parent.look.isOnTail = id == nil
+            }
+        }
+
+        /// The foot's buttons, for a finger that is not turning the page: a
+        /// heart given while the photographs move could go to the wrong one.
+        private func isAButton(at point: CGPoint) -> Bool {
+            guard let collectionView, let parent, !parent.look.isLooking else { return false }
+            let page = collectionView.bounds.size
+            let offset = collectionView.contentOffset.y
+            guard !scrollIsInMotion && pendingScrollTargetID == nil
+                || abs(offset - (offset / page.height).rounded() * page.height) < 8
+            else { return false }
+            let line = page.height - ReplayStyle.footCentre, size = ReplayStyle.capsule
+            let capsule = CGRect(
+                x: page.width - ReplayStyle.margin - size.width,
+                y: line - size.height / 2, width: size.width, height: size.height
+            )
+            // A finger that just misses a button meant the button.
+            if activeState.front != nil, capsule.insetBy(dx: -8, dy: -8).contains(point) {
+                return true
+            }
+            return activeState.message(of: parent.look)?.action != nil
+                && activeState.messageFrame?.contains(point) == true
+        }
+
+        private func nudge(_ axis: Axis) async -> Bool {
+            guard let collectionView, hasLaidOut, !readerOwnsScroll,
+                  pendingScrollTargetID == nil else { return false }
+            switch axis {
+            case .vertical:
+                return await pageNudge.run(on: collectionView, by: CGPoint(x: 0, y: 40))
+            case .horizontal:
+                let middle = CGPoint(x: collectionView.bounds.midX, y: collectionView.bounds.midY)
+                guard let carousel = collectionView.indexPathForItem(at: middle)
+                    .flatMap(collectionView.cellForItem)?.firstScrollView
+                else { return false }
+                return await pageNudge.run(on: carousel, by: CGPoint(x: 28, y: 0))
+            }
+        }
+
+        private func giveHeart(at point: CGPoint, isNew: Bool) {
+            guard isNew else { foot?.giveHeart(at: point, landed: nil); return }
+            activeState.heartIsFlying = true
+            foot?.giveHeart(at: point) { [activeState] in
+                activeState.heartIsFlying = false
+                activeState.heartsLanded += 1
+            }
         }
 
         func install(on collectionView: PagerCollectionView, parent: FeedPagerView) {
             self.collectionView = collectionView
             self.parent = parent
             lastRecall = parent.recall
+            activeState = PagerState(kind: parent.kind)
+            activeState.giveHeart = { [weak self] in self?.giveHeart(at: $0, isNew: $1) }
+            activeState.nudge = { [weak self] in await self?.nudge($0) ?? false }
             collectionView.delegate = self
             lookGestures = FeedLookGestures(
                 pager: collectionView,
                 look: parent.look,
                 isOnPost: { [weak self] in self?.activeState.activePostID != nil },
+                didTouch: { [weak self] in
+                    self?.parent?.look.touched()
+                    self?.pageNudge.stop()
+                },
                 holdClip: { [weak self] in self?.parent?.model.playback.holdClip($0) },
                 didLetGo: { [weak self] in self?.applyDeferredUpdateIfNeeded() }
             )
@@ -436,7 +562,6 @@ struct FeedPagerView: UIViewRepresentable {
                 cell.contentConfiguration = UIHostingConfiguration {
                     FeedPageCellView(
                         page: page,
-                        kind: parent.kind,
                         // The generation the snapshot was built from, not
                         // whatever the last `updateUIView` carried. A page can
                         // only be dequeued for an id the snapshot holds, and
@@ -444,7 +569,7 @@ struct FeedPagerView: UIViewRepresentable {
                         // ahead of the snapshot draws a black page for a post
                         // whose removal has not been applied yet.
                         posts: self.lastPosts,
-                        activeState: self.activeState,
+                        pager: self.activeState,
                         safeAreaInsets: parent.safeAreaInsets
                     )
                     .environment(parent.model)
@@ -469,6 +594,16 @@ struct FeedPagerView: UIViewRepresentable {
             collectionView.onLayoutSizeChange = { [weak self] in
                 self?.boundsChanged()
             }
+            let foot = PagerFoot(content: UIHostingConfiguration {
+                FeedFoot(pager: activeState)
+                    .environment(parent.model)
+                    .environment(parent.look)
+                    .ignoresSafeArea()
+            }.margins(.all, 0).makeContentView()) { [weak self] in
+                self?.isAButton(at: $0) == true
+            }
+            self.foot = foot
+            collectionView.foot = foot
             update(parent: parent)
         }
 
@@ -522,6 +657,7 @@ struct FeedPagerView: UIViewRepresentable {
                 restatingAcrossStructure: anchorHolds
             )
             deferredStructuralUpdate = false
+            defer { followFront(anew: true) }
 
             guard anchorHolds else {
                 if !parkedOnTail {
@@ -847,7 +983,6 @@ struct FeedPagerView: UIViewRepresentable {
             }
             if hasPlacedInitialPage, !isNear {
                 collectionView.crossfade(move)
-                showsTail(false)
             } else {
                 move()
             }
@@ -927,6 +1062,7 @@ struct FeedPagerView: UIViewRepresentable {
             collectionView.contentOffset = CGPoint(x: 0, y: CGFloat(index) * height)
             activeState.activePostID = anchorID
             lastKnownID = anchorID
+            followFront(anew: true)
         }
 
         // MARK: UICollectionViewDelegateFlowLayout
@@ -967,9 +1103,11 @@ struct FeedPagerView: UIViewRepresentable {
             settle(scrollView)
         }
 
-        /// VoiceOver moves the page to follow its cursor and reports no
-        /// landing. Whatever is lined up with the screen has landed.
+        /// The pinned parts follow at once. VoiceOver moves the page to follow
+        /// its cursor and reports no landing: whatever is lined up with the
+        /// screen has landed.
         func scrollViewDidScroll(_ scrollView: UIScrollView) {
+            followFront()
             guard UIAccessibility.isVoiceOverRunning, !scrollIsInMotion,
                   pendingScrollTargetID == nil, hasPlacedInitialPage,
                   let anchor = currentAnchor(), anchor.id != activeState.activePostID,
@@ -988,6 +1126,7 @@ struct FeedPagerView: UIViewRepresentable {
         func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
             pendingScrollTargetID = nil
             supersededBindingID = nil
+            foot?.finishHeart()
         }
 
         /// Leaving the app stops a page turn where it is and reports no
@@ -1028,7 +1167,6 @@ struct FeedPagerView: UIViewRepresentable {
             // means the reader has run out of feed, which a running first pass
             // must hear of, so that what arrives next lands here.
             if case let .post(id) = pages[index] {
-                showsTail(false)
                 // Here and not only in `didShowPost`, which the binding reaches
                 // one update later: long enough for a sheet to open.
                 parent?.model.cancelShare(unlessShowing: id)
@@ -1043,7 +1181,6 @@ struct FeedPagerView: UIViewRepresentable {
                 // post lets `PostTemplate` re-arm when the reader swipes back, and
                 // the explicit suspend silences the player, since nothing acts on a
                 // post becoming inactive.
-                showsTail(true)
                 activeState.activePostID = nil
                 parent?.model.didReachFeedTail()
                 parent?.model.cancelShare()
@@ -1115,9 +1252,19 @@ final class PagerPageCell: UICollectionViewCell {
 /// bounds change (first layout, rotation) so cells always match the viewport.
 final class PagerCollectionView: UICollectionView {
     var onLayoutSizeChange: (() -> Void)?
+    /// Stands still over the pages, wherever they have moved to.
+    var foot: PagerFoot? {
+        didSet { foot.map(addSubview) }
+    }
     private var lastLayoutSize = CGSize.zero
 
     override func layoutSubviews() {
+        defer {
+            if let foot {
+                foot.frame = bounds
+                if subviews.last !== foot { bringSubviewToFront(foot) }
+            }
+        }
         if bounds.size != lastLayoutSize {
             lastLayoutSize = bounds.size
             collectionViewLayout.invalidateLayout()
@@ -1132,21 +1279,18 @@ final class PagerCollectionView: UICollectionView {
 private struct FeedPageCellView: View {
     @Environment(AppModel.self) private var model
     let page: FeedPage
-    let kind: FeedPagerView.Kind
     let posts: [PostSpec]
-    let activeState: PagerActiveState
+    let pager: PagerState
     let safeAreaInsets: EdgeInsets
 
     var body: some View {
         switch page {
         case let .post(id):
             if let post = posts.first(where: { $0.id == id }) {
-                let index = activeState.indexByID[id] ?? 0
+                let index = pager.indexByID[id] ?? 0
                 PostPage(
-                    post: post,
-                    position: index + 1,
-                    canHide: kind == .feed,
-                    isActive: activeState.isActive(id)
+                    post: post, position: index + 1,
+                    isActive: pager.isActive(id), pager: pager
                 )
                 // Explicit per-post identity: without it a recycled cell's
                 // SwiftUI tree keeps the previous post's @State (carousel
@@ -1155,7 +1299,7 @@ private struct FeedPageCellView: View {
                 .id(id)
                 // Positional identifier lets UI tests assert exactly which
                 // page is on screen after a gesture.
-                .accessibilityIdentifier("\(kind.rawValue)-\(index)")
+                .accessibilityIdentifier("\(pager.kind.rawValue)-\(index)")
             } else {
                 Color.black
             }
@@ -1175,204 +1319,5 @@ private struct FeedPageCellView: View {
                 .accessibilityIdentifier("feed-page-unlock")
             }
         }
-    }
-}
-
-private struct PostPage: View {
-    @Environment(AppModel.self) private var model
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    let post: PostSpec
-    /// Counted from one, for VoiceOver.
-    let position: Int
-    let canHide: Bool
-    let isActive: Bool
-    @State private var selectedMediaIndex = 0
-    @State private var heartBurstID = 0
-    @State private var heartBurstVisible = false
-    @State private var clipTaps = 0
-    /// The caption grows upwards with the reader's text size, and the hint
-    /// about sound stays clear of it.
-    @ScaledMetric(relativeTo: .body) private var captionHeight: CGFloat = 74
-
-    /// The clip that plays on the page in front of the reader.
-    private var visibleVideoAssetID: String? {
-        let pages = model.plannedPages(for: post)
-        guard pages.indices.contains(selectedMediaIndex) else { return nil }
-        return pages[selectedMediaIndex].clip {
-            model.assetRecord(for: $0)?.mediaType == .video
-        }
-    }
-
-    var body: some View {
-        ZStack {
-            PostTemplate(
-                post: post,
-                selectedIndex: $selectedMediaIndex,
-                isActive: isActive
-            )
-            .onTapGesture(count: 2) {
-                // Never takes a heart away: the second double tap means the
-                // same as the first.
-                if model.isLiked(post) {
-                    Haptics.heart()
-                } else {
-                    model.toggleLike(post)
-                }
-                heartBurstID += 1
-                withAnimation(
-                    reduceMotion
-                        ? ReplayStyle.chrome
-                        : .spring(duration: 0.32, bounce: 0.5)
-                ) {
-                    heartBurstVisible = true
-                }
-            }
-            // Registered after the double-tap so a like never also toggles
-            // sound. Only meaningful while a video page is on screen.
-            .onTapGesture {
-                guard visibleVideoAssetID != nil else { return }
-                model.toggleClipSound()
-                clipTaps += 1
-            }
-            .modifier(PostSpeech(
-                post: post,
-                position: position,
-                canHide: canHide,
-                isOnClip: visibleVideoAssetID != nil,
-                selectedPage: $selectedMediaIndex
-            ))
-
-            ClipSoundBadge(
-                clipID: isActive ? visibleVideoAssetID : nil,
-                hasSound: model.playback.clipHasSound,
-                isHeard: model.playback.isClipHeard,
-                isWaiting: model.playback.isClipWaiting,
-                taps: clipTaps,
-                hintInset: ReplayStyle.captionFloor + captionHeight + 56
-            )
-            .clearsForLooking()
-
-            if heartBurstVisible {
-                Image(systemName: "heart.fill")
-                    .font(.system(size: 104))
-                    .foregroundStyle(.white)
-                    .shadow(color: .black.opacity(0.45), radius: 18, y: 6)
-                    .transition(
-                        reduceMotion
-                            ? .opacity
-                            : .scale(scale: 0.4).combined(with: .opacity)
-                    )
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-                    .task(id: heartBurstID) {
-                        try? await Task.sleep(for: .milliseconds(650))
-                        withAnimation(.easeOut(duration: 0.22)) {
-                            heartBurstVisible = false
-                        }
-                    }
-            }
-
-            ProtectedOverlay(
-                post: post,
-                selectedMediaIndex: selectedMediaIndex
-            )
-            .clearsForLooking()
-        }
-        .background(.black)
-        .clipped()
-        .accessibilityElement(children: .contain)
-    }
-}
-
-private struct ProtectedOverlay: View {
-    @Environment(AppModel.self) private var model
-    let post: PostSpec
-    let selectedMediaIndex: Int
-
-    var body: some View {
-        // Pages, not photographs: a page can hold several.
-        let count = model.plannedPages(for: post).count
-        let page = max(0, min(selectedMediaIndex, count - 1))
-        VStack(spacing: 0) {
-            // The wordmark and global controls are pinned by `FeedView`;
-            // only per-post chrome belongs inside a page.
-            if count > 1 {
-                CarouselSegments(selectedIndex: page, count: count)
-                    .padding(.horizontal, ReplayStyle.margin)
-                    .padding(.top, ReplayStyle.positionBar)
-                    .allowsHitTesting(false)
-            }
-
-            Spacer(minLength: 24)
-
-            HStack(alignment: .bottom, spacing: 14) {
-                // Display-only copy must not claim touches: a swipe that
-                // starts on the caption belongs to the carousel beneath,
-                // not to the vertical pager behind everything.
-                PostCopyView(post: post)
-                    .allowsHitTesting(false)
-                    // Already in the sentence VoiceOver reads for the post.
-                    .accessibilityHidden(true)
-
-                FeedActionRail(post: post, page: page)
-            }
-            .padding(.horizontal, ReplayStyle.margin)
-            .padding(.bottom, ReplayStyle.captionFloor)
-        }
-        .foregroundStyle(.white)
-    }
-}
-
-private struct PostCopyView: View {
-    let post: PostSpec
-
-    var body: some View {
-        // The stored words were written in one calendar; these are the same
-        // facts in the reader's.
-        let caption = post.caption()
-        FeedPostCopy(place: caption.place, date: caption.date)
-    }
-}
-
-/// Story-style position segments: instantly readable, no counter arithmetic.
-/// Wide carousels collapse to a dot row so segments never become slivers.
-struct CarouselSegments: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    let selectedIndex: Int
-    let count: Int
-
-    var body: some View {
-        Group {
-            if count <= 12 {
-                HStack(spacing: 4) {
-                    ForEach(0..<count, id: \.self) { index in
-                        mark(isSelected: index == selectedIndex)
-                            .frame(height: CGFloat(PageMetrics.positionBarHeight))
-                    }
-                }
-            } else {
-                HStack(spacing: 5) {
-                    ForEach(0..<count, id: \.self) { index in
-                        let side: CGFloat = index == selectedIndex ? 6 : 4.5
-                        mark(isSelected: index == selectedIndex)
-                            .frame(width: side, height: side)
-                    }
-                    Spacer(minLength: 0)
-                }
-            }
-        }
-        .animation(reduceMotion ? nil : .snappy(duration: 0.22), value: selectedIndex)
-        // The post says which page it is on; see `PostSpeech`.
-        .accessibilityHidden(true)
-    }
-
-    /// On its own dark edge, not under a shadow: a shadow is as faint as what
-    /// casts it, and over a white photograph the bar could not be seen at all.
-    private func mark(isSelected: Bool) -> some View {
-        Capsule()
-            .fill(.white.opacity(isSelected ? 1 : 0.4))
-            .background {
-                Capsule().fill(.black.opacity(0.8)).padding(-1).blur(radius: 1.5)
-            }
     }
 }

@@ -32,6 +32,13 @@ extension AppModel {
         return clip == nil ? .photo : .clip
     }
 
+    /// "5 photos and videos": everything on these pages.
+    func shareWords(for pages: [PlannedPage]) -> String {
+        let media = mediaCounts(of: pages.flatMap(\.assetIDs))
+        return "\(media.photos + media.videos) "
+            + mediaNoun(photos: media.photos, videos: media.videos)
+    }
+
     func shareItems(
         for post: PostSpec, page index: Int, scope: ShareScope,
         pageSize: CGSize

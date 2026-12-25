@@ -1445,9 +1445,9 @@ final class AppModel {
 
     /// The reader knows how the feed moves, so the hint is retired.
     private func noteAPageWasTurned() {
-        guard !UserDefaults.standard.bool(forKey: SwipeUpHint.hasTurnedAPageKey)
+        guard !UserDefaults.standard.bool(forKey: FeedLesson.hasTurnedAPageKey)
         else { return }
-        UserDefaults.standard.set(true, forKey: SwipeUpHint.hasTurnedAPageKey)
+        UserDefaults.standard.set(true, forKey: FeedLesson.hasTurnedAPageKey)
     }
 
     /// Why a post became the visible one. The lock follows the reader, so a turn
@@ -1530,8 +1530,8 @@ final class AppModel {
 
     /// The carousel page of each recently seen post. A recycled pager cell drops its
     /// SwiftUI state, so the position is kept here. Bounded at fifty, oldest first.
-    /// Ignored by observation because it is only read when a page appears.
-    @ObservationIgnored var carouselPages: [String: Int] = [:]
+    /// Observed by the share button at the foot, which stands above every page.
+    var carouselPages: [String: Int] = [:]
     @ObservationIgnored var carouselPageOrder: [String] = []
     static let carouselPageMemory = 50
 

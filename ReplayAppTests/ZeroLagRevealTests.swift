@@ -249,7 +249,7 @@ final class ZeroLagRevealTests: XCTestCase {
     /// putting a post on screen by itself is not turning one.
     @MainActor
     func testOnlyATurnedPageEndsTheHint() {
-        let key = SwipeUpHint.hasTurnedAPageKey
+        let key = FeedLesson.hasTurnedAPageKey
         let before = UserDefaults.standard.bool(forKey: key)
         defer { UserDefaults.standard.set(before, forKey: key) }
         UserDefaults.standard.set(false, forKey: key)

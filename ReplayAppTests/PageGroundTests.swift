@@ -92,48 +92,68 @@ final class PageGroundTests: XCTestCase {
         }
     }
 
+    /// The words and the capsule beside them have one middle, whether a post has
+    /// a place or only a date.
     @MainActor
-    func testTheDateStandsOnOneLineWithAPlaceOrWithout() async throws {
+    func testTheWordsStandOnTheFootLine() async throws {
         for screen in Self.screens {
-            // No letter of this date hangs under the line.
-            let date = "March 1 to 3 2024"
-            let alone = try await caption(place: nil, date: date, screen: screen)
-            let under = try await caption(
-                place: "Somewhere", date: date, screen: screen
-            )
-            let foot = screen.height - ReplayStyle.captionFloor
-            for page in [alone, under] {
+            // No letter of these hangs under its line or stands above it.
+            let both = try await caption(place: "Tours", date: "2024", screen: screen)
+            let alone = try await caption(place: nil, date: "2024", screen: screen)
+            let line = screen.height - ReplayStyle.wordmarkCentre
+            for page in [both, alone] {
                 let rows = try XCTUnwrap(page.rows(brighterThan: 0.6))
-                XCTAssertEqual(rows.upperBound, foot, accuracy: 0.7)
+                XCTAssertEqual((rows.lowerBound + rows.upperBound) / 2, line, accuracy: 1.5)
             }
-            XCTAssertEqual(
-                Double(ReplayStyle.captionFloor),
-                PageMetrics.height - PageMetrics.copyBaseline
-            )
         }
     }
 
-    /// A tall photograph reaches under the position bar, and may be white there.
+    /// However large the type, the words leave the marks and the capsule alone.
     @MainActor
-    func testThePositionBarShowsOverAPureWhitePhotograph() async throws {
+    func testLargeWordsGrowUpwards() async throws {
+        let long = "A place whose name is far too long for one line of anything"
+        for screen in Self.screens {
+            for size in [DynamicTypeSize.large, .xxxLarge, .accessibility1, .accessibility5] {
+                let page = try await caption(
+                    place: long, date: "22 to 29 December 2023", screen: screen, textSize: size
+                )
+                let rows = try XCTUnwrap(page.rows(brighterThan: 0.6))
+                let clear = size.isAccessibilitySize
+                    ? ReplayStyle.footCentre + ReplayStyle.button / 2 + 8
+                    : ReplayStyle.marksCentre + PageMarks.height / 2 + 4
+                XCTAssertLessThanOrEqual(rows.upperBound, screen.height - clear, "\(size)")
+                XCTAssertGreaterThan(rows.lowerBound, screen.height * 0.55, "\(size)")
+            }
+        }
+    }
+
+    /// The marks under the words have to show on a photograph that is white
+    /// there, each as itself.
+    @MainActor
+    func testThePageMarksShowOverAPureWhitePhotograph() async throws {
         let screen = Self.screens[0]
         let page = try await PageSnapshot.of(
-            ZStack(alignment: .top) {
+            ZStack {
                 Color.white
                 PageShades()
-                CarouselSegments(selectedIndex: 0, count: 2)
-                    .padding(.horizontal, ReplayStyle.margin)
-                    .padding(.top, 102)
+                PageMarks(content: .pages(count: 3, current: 0)).underTheFootLine()
             },
             size: screen
         )
-        let middle: CGFloat = 103.5
-        let here = Self.light(page.colour(x: 100, y: middle))
-        let edge = Self.light(page.colour(x: 100, y: 101.7))
-        let other = Self.light(page.colour(x: 340, y: middle))
+        let y = screen.height - ReplayStyle.marksCentre
+        let here = Self.light(page.colour(x: ReplayStyle.margin + 6, y: y))
+        let other = Self.light(page.colour(x: ReplayStyle.margin + 22, y: y))
+        let ground = Self.light(page.colour(x: ReplayStyle.margin + 80, y: y))
         XCTAssertGreaterThan(here, 0.95)
-        XCTAssertGreaterThanOrEqual((here + 0.05) / (edge + 0.05), 3)
-        XCTAssertGreaterThanOrEqual((here + 0.05) / (other + 0.05), 2.5)
+        XCTAssertGreaterThanOrEqual((here + 0.05) / (ground + 0.05), 4.5)
+        XCTAssertGreaterThanOrEqual((here + 0.05) / (other + 0.05), 1.8)
+    }
+
+    func testAVeryLongPostShowsOnlyTheNearestMarks() {
+        XCTAssertEqual(PageMarks.shown(count: 24, current: 20), 0..<24)
+        XCTAssertEqual(PageMarks.shown(count: 40, current: 0), 0..<15)
+        XCTAssertEqual(PageMarks.shown(count: 40, current: 20), 13..<28)
+        XCTAssertEqual(PageMarks.shown(count: 40, current: 39), 25..<40)
     }
 
     /// The pages are planned around the header the phone draws, and it stands on
@@ -193,15 +213,7 @@ final class PageGroundTests: XCTestCase {
         try await PageSnapshot.of(
             ZStack {
                 Color.black
-                VStack {
-                    Spacer()
-                    HStack(alignment: .bottom, spacing: 14) {
-                        FeedPostCopy(place: place, date: date)
-                        Color.clear.frame(width: ReplayStyle.button, height: 98)
-                    }
-                    .padding(.horizontal, ReplayStyle.margin)
-                    .padding(.bottom, ReplayStyle.captionFloor)
-                }
+                FeedPostCopy(place: place, date: date).standsAsCaption()
             }
             .dynamicTypeSize(textSize),
             size: screen

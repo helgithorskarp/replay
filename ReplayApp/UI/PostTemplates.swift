@@ -33,7 +33,7 @@ struct PostTemplate: View {
                     ScrollView(.horizontal) {
                         LazyHStack(spacing: 0) {
                             ForEach(pages, id: \.scrollID) { page in
-                                PageView(page: page, label: label(of: page))
+                                PageView(page: page)
                                     .frame(
                                         width: geometry.size.width,
                                         height: geometry.size.height
@@ -63,7 +63,7 @@ struct PostTemplate: View {
                 // belongs to this carousel or to the feed. Adding a DragGesture, even
                 // a simultaneous one, breaks it after its first recognition.
             } else if let page = pages.first {
-                PageView(page: page, label: label(of: page))
+                PageView(page: page)
             }
         }
         .onAppear {
@@ -134,10 +134,6 @@ struct PostTemplate: View {
         model.keepReady(postID: post.id, page: selectedIndex)
     }
 
-    private func label(of page: PlannedPage) -> String? {
-        guard post.archetype == .thenAndNow, page.assetIDs.count == 1 else { return nil }
-        return page.firstFrameIndex == 0 ? "Then" : "Now"
-    }
 }
 
 private extension PlannedPage {
@@ -150,7 +146,6 @@ private extension PlannedPage {
 struct PageView: View {
     @Environment(AppModel.self) private var model
     let page: PlannedPage
-    var label: String?
     private let growth = CaptionGrowth()
 
     var body: some View {
@@ -171,18 +166,6 @@ struct PageView: View {
                             pictures, captionGrowth: growth.points, pageHeight: size.height
                         )
                     )
-                }
-                if let label {
-                    Text(label)
-                        .font(ReplayStyle.smallStrong)
-                        .foregroundStyle(ReplayStyle.ink)
-                        .padding(.horizontal, 13)
-                        .padding(.vertical, 8)
-                        .background(.black.opacity(0.6), in: Capsule())
-                        .padding(.horizontal, ReplayStyle.margin)
-                        .padding(.top, ReplayStyle.positionBar + 21)
-                        .accessibilityHidden(true)
-                        .clearsForLooking()
                 }
             }
             .frame(width: size.width, height: size.height, alignment: .topLeading)

@@ -11,9 +11,8 @@ enum ReplayStyle {
 
     /// Left and right margin of everything that is not a photograph.
     static let margin: CGFloat = 18
-    /// Every round glass button, everywhere.
+    /// The height of every glass control, and the least room a finger gets.
     static let button = CGFloat(PageMetrics.button)
-    static let buttonSpacing: CGFloat = 10
     /// The wordmark's centre, measured down from the top of the glass.
     ///
     /// Never from the safe area: that is 59 or 62 on one phone and zero to a
@@ -32,23 +31,9 @@ enum ReplayStyle {
     /// The top and the foot of the header's buttons, from the top of the glass.
     @MainActor static var headerTop: CGFloat { wordmarkCentre - button / 2 }
     @MainActor static var headerFloor: CGFloat { wordmarkCentre + button / 2 }
-    /// The top of the position bar.
-    @MainActor static var positionBar: CGFloat {
-        headerFloor + CGFloat(PageMetrics.positionBarGap)
-    }
     /// The caption's last baseline and the foot of the buttons beside it,
     /// measured up from the bottom of the screen.
     static let captionFloor: CGFloat = 60
-
-    /// The corner the heart and share stand in, with a little room around them.
-    static func actionColumn(in page: CGRect) -> CGRect {
-        let width = button + margin * 2
-        let height = captionFloor + button * 2 + buttonSpacing + margin
-        return CGRect(
-            x: page.maxX - width, y: page.maxY - height,
-            width: width, height: height
-        )
-    }
 
     // MARK: The foot
 
@@ -79,8 +64,6 @@ enum ReplayStyle {
     static let small = Font.footnote
     static let smallStrong = Font.footnote.weight(.semibold)
     static let label = Font.caption2
-    static let headerGlyph = Font.system(size: 15, weight: .semibold)
-    static let actionGlyph = Font.system(size: 18, weight: .semibold)
     /// Every sign in a capsule at the top and at the foot.
     static let capsuleGlyph = Font.system(size: 17, weight: .semibold)
 
@@ -106,7 +89,10 @@ enum ReplayStyle {
     /// The same move where UIKit makes it.
     static let arrivalSeconds = 0.7
     static let reducedArrivalSeconds = 0.25
+    /// Everything over a photograph, leaving for a hold.
     static let chrome = Animation.easeOut(duration: 0.15)
+    /// The top, the capsules and the words, coming and going by themselves.
+    static let appearing = Animation.easeOut(duration: 0.25)
     /// A cropped picture easing to its whole shape under a hold, and back.
     static let open = Animation.smooth(duration: 0.4)
     static let reducedMotion = Animation.easeInOut(duration: reducedArrivalSeconds)

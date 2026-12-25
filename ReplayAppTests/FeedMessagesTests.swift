@@ -1,0 +1,119 @@
+#if DEBUG
+import ReplayCore
+import SwiftUI
+import XCTest
+@testable import Replay
+
+/// What the feed says, whose turn it is, and when the top stands.
+@MainActor
+final class FeedMessagesTests: XCTestCase {
+    func testOnlyTheMostImportantMessageSpeaks() {
+        let messages = FeedMessages()
+        messages.say(.swipe)
+        XCTAssertEqual(messages.current, .swipe)
+        messages.say(.hidden)
+        messages.say(.sound)
+        XCTAssertEqual(messages.current, .hidden, "the way back comes before everything")
+        messages.withdraw(.hidden)
+        XCTAssertEqual(messages.current, .sound)
+        messages.withdraw(.swipe)
+        XCTAssertEqual(messages.current, .sound, "one that waits can leave unheard")
+        messages.withdraw(.sound)
+        XCTAssertNil(messages.current)
+    }
+
+    func testAMessageGivesThePlaceBackByItself() async throws {
+        let messages = FeedMessages()
+        messages.say(.hold)
+        messages.say(.sound)
+        XCTAssertEqual(messages.current, .sound)
+        try await Task.sleep(for: .seconds(2.3))
+        XCTAssertEqual(messages.current, .hold, "and the one behind it has its whole time")
+        messages.withdraw(.hold)
+        messages.say(.hidden)
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertEqual(messages.current, .hidden, "Undo stands as long as there is one")
+    }
+
+    /// Only what can be pressed takes a finger away from the photograph.
+    func testAHintHasNoButton() {
+        for message in [FeedMessage.sound, .hold, .swipe] { XCTAssertNil(message.action) }
+        for message in [FeedMessage.hidden, .almostFull, .kept] {
+            XCTAssertNotNil(message.action)
+        }
+    }
+
+    /// Every message stands beside the capsule on the narrowest phone, at every
+    /// size that is not an accessibility one, on one line.
+    func testEveryMessageFitsBesideTheCapsule() {
+        let room = 375 - 2 * ReplayStyle.margin - ReplayStyle.capsule.width - 12
+        for message in [FeedMessage.hidden, .almostFull, .kept, .sound, .hold, .swipe] {
+            let host = UIHostingController(
+                rootView: FeedMessageCapsule(message: message)
+                    .dynamicTypeSize(.large)
+            )
+            let size = host.sizeThatFits(in: CGSize(width: room, height: 400))
+            XCTAssertLessThanOrEqual(size.width, room, message.words)
+            XCTAssertEqual(size.height, ReplayStyle.button, accuracy: 0.5, message.words)
+        }
+    }
+
+    func testTheTopLeavesAndComesBack() async throws {
+        let look = FeedLook()
+        XCTAssertTrue(look.showsTop, "on the first post after opening")
+        look.leaveTop()
+        XCTAssertFalse(look.showsTop)
+        look.toggleTop()
+        XCTAssertTrue(look.showsTop)
+        look.toggleTop()
+        XCTAssertFalse(look.showsTop)
+        look.isOnTail = true
+        XCTAssertTrue(look.showsTop, "where there is no photograph")
+        look.isOnTail = false
+        XCTAssertFalse(look.showsTop)
+        look.topStands = true
+        XCTAssertTrue(look.showsTop, "always for whoever would have to look for it")
+    }
+
+    func testATapOnAClipShowsTheTopForAMoment() async throws {
+        let look = FeedLook()
+        look.leaveTop()
+        look.glanceAtTop(for: .milliseconds(200))
+        XCTAssertTrue(look.showsTop)
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertFalse(look.showsTop)
+
+        look.glanceAtTop(for: .milliseconds(200))
+        look.keepTop()
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertTrue(look.showsTop, "a finger on the menu means to stay")
+
+        look.glanceAtTop(for: .milliseconds(200))
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertTrue(look.showsTop, "it was there before the tap and stays")
+    }
+
+    /// Out to the edge, a moment there, and all the way home.
+    func testANudgeEndsWhereItBegan() {
+        XCTAssertEqual(PageNudge.progress(at: 0), 0, accuracy: 0.001)
+        XCTAssertEqual(PageNudge.progress(at: 0.64), 1, accuracy: 0.01)
+        XCTAssertEqual(PageNudge.progress(at: 1.5), 0, accuracy: 0.01)
+        for time in stride(from: 0.0, through: 1.5, by: 0.05) {
+            XCTAssertTrue((-0.001...1.001).contains(PageNudge.progress(at: time)), "\(time)")
+        }
+    }
+
+    func testOnlyAPictureThatIsCutIsWorthHolding() {
+        func picture(_ id: String, _ crop: NormalizedRect) -> PagePicture {
+            PagePicture(assetID: id, x: 0, y: 0, width: 440, height: 956, crop: crop)
+        }
+        let cut = NormalizedRect(x: 0.1, y: 0, width: 0.6, height: 1)
+        XCTAssertFalse(FeedLesson.hidesPartOfItself([picture("a", .full)]))
+        XCTAssertTrue(FeedLesson.hidesPartOfItself([picture("a", cut)]))
+        XCTAssertFalse(
+            FeedLesson.hidesPartOfItself([picture("a", cut), picture("b", cut)]),
+            "a hold opens a picture only when it is alone on its page"
+        )
+    }
+}
+#endif

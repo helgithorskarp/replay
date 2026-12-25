@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The wordmark and the two controls that belong to the whole feed. Pinned above
-/// the pager, so a swipe moves the photograph and nothing else.
+/// The app itself, at the top of the feed: its name, its sound and its menu.
+/// Pinned above the pager, and gone while somebody reads; see `FeedLook`.
 struct FeedHeader: View {
     let isMuted: Bool
     let toggleMuted: () -> Void
@@ -12,24 +12,27 @@ struct FeedHeader: View {
     var showsMenu = true
     var showLoved: () -> Void = {}
     var showSettings: () -> Void = {}
-    /// Nil on the card at the end, where there is no story to put away.
+    /// Nil on the card at the end, where there is no post to put away.
     var story: StoryActions?
 
     struct StoryActions {
+        /// The full name of the photographs, for VoiceOver.
         let neverShowTitle: String
         let hide: () -> Void
         let neverShow: () -> Void
     }
 
     var body: some View {
-        HStack(spacing: ReplayStyle.buttonSpacing) {
-            HeaderTitle(text: "Replay", backToTop: backToTop)
-            Spacer()
-            GlassEffectContainer(spacing: ReplayStyle.buttonSpacing) {
-                HStack(spacing: ReplayStyle.buttonSpacing) {
-                    HeaderSpeaker(isMuted: isMuted, toggle: toggleMuted)
-                    if showsMenu { menu }
+        TopLine(title: "Replay", backToTop: backToTop) {
+            if showsMenu {
+                ControlCapsule {
+                    SpeakerButton(isMuted: isMuted, toggle: toggleMuted)
+                    menu
                 }
+            } else {
+                SpeakerButton(isMuted: isMuted, toggle: toggleMuted)
+                    .buttonStyle(.plain)
+                    .controlGlass(in: .circle)
             }
         }
     }
@@ -41,19 +44,14 @@ struct FeedHeader: View {
             if let story {
                 Divider()
                 Button("Hide this post", systemImage: "eye.slash", action: story.hide)
-                Button(
-                    story.neverShowTitle,
-                    systemImage: "hand.raised",
-                    role: .destructive,
-                    action: story.neverShow
-                )
+                // Nothing is lost, and it asks first, so it is not red.
+                Button("Never show again", systemImage: "nosign", action: story.neverShow)
+                    .accessibilityLabel(story.neverShowTitle)
             }
         } label: {
-            HeaderGlyph(systemImage: "ellipsis")
+            ControlSign(systemImage: "ellipsis")
         }
         .menuOrder(.fixed)
-        .buttonStyle(.plain)
-        .controlGlass(in: .circle)
         .accessibilityLabel("Menu")
         .accessibilityShowsLargeContentViewer {
             Label("Menu", systemImage: "ellipsis")
@@ -61,7 +59,7 @@ struct FeedHeader: View {
     }
 }
 
-/// The same header over the loved posts: their name, and the way out.
+/// The same line over the loved posts: their name, and the way out.
 struct LovedHeader: View {
     let isMuted: Bool
     let toggleMuted: () -> Void
@@ -69,20 +67,14 @@ struct LovedHeader: View {
     let close: () -> Void
 
     var body: some View {
-        HStack(spacing: ReplayStyle.buttonSpacing) {
-            HeaderTitle(text: "Loved", backToTop: backToTop)
-            Spacer()
-            GlassEffectContainer(spacing: ReplayStyle.buttonSpacing) {
-                HStack(spacing: ReplayStyle.buttonSpacing) {
-                    HeaderSpeaker(isMuted: isMuted, toggle: toggleMuted)
-                    Button(action: close) { HeaderGlyph(systemImage: "xmark") }
-                        .buttonStyle(.plain)
-                        .controlGlass(in: .circle)
-                        .accessibilityLabel("Close")
-                        .accessibilityShowsLargeContentViewer {
-                            Label("Close", systemImage: "xmark")
-                        }
-                }
+        TopLine(title: "Loved", backToTop: backToTop) {
+            ControlCapsule {
+                SpeakerButton(isMuted: isMuted, toggle: toggleMuted)
+                Button(action: close) { ControlSign(systemImage: "xmark") }
+                    .accessibilityLabel("Close")
+                    .accessibilityShowsLargeContentViewer {
+                        Label("Close", systemImage: "xmark")
+                    }
             }
         }
     }
@@ -98,63 +90,76 @@ extension View {
     }
 }
 
-private struct HeaderTitle: View {
-    let text: String
+/// A name on the left and glass on the right. The name fades and the glass
+/// materialises, both by the same clock.
+private struct TopLine<Controls: View>: View {
+    @Environment(FeedLook.self) private var look: FeedLook?
+    let title: String
     let backToTop: (() -> Void)?
+    @ViewBuilder let controls: Controls
 
     var body: some View {
+        let isShown = look?.showsTop ?? true
+        HStack(spacing: 0) {
+            name
+                .opacity(isShown ? 1 : 0)
+            Spacer()
+            GlassEffectContainer {
+                if isShown { controls }
+            }
+        }
+        .frame(height: ReplayStyle.button)
+        .animation(look?.pace ?? ReplayStyle.appearing, value: isShown)
+        .allowsHitTesting(isShown)
+        .accessibilityHidden(!isShown)
+        // A finger up here means to stay a moment, and a menu that is open
+        // must not lose the button it grew out of.
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 0).onChanged { _ in look?.keepTop() }
+        )
+    }
+
+    @ViewBuilder
+    private var name: some View {
         if let backToTop {
             Button(action: backToTop) { mark }
                 .buttonStyle(.plain)
-                .accessibilityLabel("\(text), back to the top")
+                .accessibilityLabel("\(title), back to the top")
                 .accessibilityAddTraits(.isHeader)
         } else {
             mark.accessibilityAddTraits(.isHeader)
         }
     }
 
-    /// Two shadows: a tight one that survives a white photograph, and a soft
-    /// one for depth. Either alone disappears.
     private var mark: some View {
-        Text(text)
+        Text(title)
             .font(ReplayStyle.wordmark)
             .tracking(ReplayStyle.wordmarkTracking)
             .foregroundStyle(ReplayStyle.ink)
-            .shadow(color: .black.opacity(0.85), radius: 2)
-            .shadow(color: .black.opacity(0.7), radius: 7, y: 2)
+            .shadow(color: .black.opacity(0.35), radius: 6, y: 1)
             .frame(height: ReplayStyle.button)
             // Wider than the word, without moving it off the margin.
             .padding(.trailing, ReplayStyle.margin)
             .contentShape(.rect)
-            .accessibilityShowsLargeContentViewer { Text(text) }
+            .accessibilityShowsLargeContentViewer { Text(title) }
     }
 }
 
-private struct HeaderSpeaker: View {
+private struct SpeakerButton: View {
     let isMuted: Bool
     let toggle: () -> Void
 
     var body: some View {
         let label = isMuted ? "Unmute Replay" : "Mute Replay"
         let symbol = isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill"
-        Button(action: toggle) { HeaderGlyph(systemImage: symbol) }
-            .buttonStyle(.plain)
-            .controlGlass(in: .circle)
-            .accessibilityLabel(label)
-            .accessibilityShowsLargeContentViewer {
-                Label(label, systemImage: symbol)
-            }
-    }
-}
-
-private struct HeaderGlyph: View {
-    let systemImage: String
-
-    var body: some View {
-        Image(systemName: systemImage)
-            .font(ReplayStyle.headerGlyph)
-            .foregroundStyle(ReplayStyle.ink)
-            .frame(width: ReplayStyle.button, height: ReplayStyle.button)
-            .contentShape(.circle)
+        Button(action: toggle) {
+            ControlSign(systemImage: symbol)
+                .contentTransition(.symbolEffect(.replace))
+                .animation(.snappy(duration: 0.2), value: isMuted)
+        }
+        .accessibilityLabel(label)
+        .accessibilityShowsLargeContentViewer {
+            Label(label, systemImage: symbol)
+        }
     }
 }

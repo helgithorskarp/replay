@@ -259,23 +259,29 @@ extension AppModel {
     }
 }
 
+/// "photo", "videos", "photos and videos": the true noun for so many of each.
+func mediaNoun(photos: Int, videos: Int) -> String {
+    switch (photos, videos) {
+    case (1, 0): "photo"
+    case (0, 1): "video"
+    case (0, _): "videos"
+    case (_, 0): "photos"
+    default: "photos and videos"
+    }
+}
+
 /// What "Never show" says, with the true number and the true noun.
 struct NeverShowWording: Equatable {
+    /// The menu itself has room for "Never show again"; this is what it means.
     let menuTitle: String
     let question: String
     let explanation: String
 
     init(photos: Int, videos: Int) {
         let count = photos + videos
-        let noun = switch (photos, videos) {
-        case (1, 0): "photo"
-        case (0, 1): "video"
-        case (0, _): "videos"
-        case (_, 0): "photos"
-        default: "photos and videos"
-        }
+        let noun = mediaNoun(photos: photos, videos: videos)
         let these = count == 1 ? "this" : "these"
-        menuTitle = "Never show \(these) \(noun)"
+        menuTitle = "Never show \(these) \(noun) again"
         question = count == 1
             ? "Never show this \(noun)?"
             : "Never show these \(count) \(noun)?"
@@ -292,9 +298,11 @@ extension AppModel {
     }
 
     func mediaCounts(in post: PostSpec) -> (photos: Int, videos: Int) {
-        let videos = post.orderedAssetIDs.count {
-            assetRecord(for: $0)?.mediaType == .video
-        }
-        return (post.orderedAssetIDs.count - videos, videos)
+        mediaCounts(of: post.orderedAssetIDs)
+    }
+
+    func mediaCounts(of ids: [String]) -> (photos: Int, videos: Int) {
+        let videos = ids.count { assetRecord(for: $0)?.mediaType == .video }
+        return (ids.count - videos, videos)
     }
 }

@@ -33,15 +33,17 @@ struct IntroPicture {
 }
 
 /// One feed page at real size, made of the feed's own parts. A day of several
-/// pictures pages sideways under `CarouselSegments`, as it does in the feed. The
+/// pictures pages sideways over the feed's own marks. The
 /// header is not drawn here because the intro pins one above the pager.
 struct IntroFeedPage: View {
     let frames: [IntroFrame]
     let date: String
     let place: String
     let size: CGSize
-    /// From the bottom of the screen up to the caption's last baseline.
+    /// From the bottom of the screen up to the foot of the page's words.
     let bottomInset: CGFloat
+    /// A silent clip says so in the caption's place, as it does in the feed.
+    var saysTapForSound = false
     /// Owned by the page above so it can tell which frame is showing — a clip
     /// buried at frame two must not be heard while frame one is on screen.
     @Binding var selected: Int
@@ -49,7 +51,7 @@ struct IntroFeedPage: View {
     /// There is no feed yet to keep it in, but a tap is answered.
     @State private var isLiked = false
 
-    private var captionLift: CGFloat { bottomInset - ReplayStyle.captionFloor }
+    private var captionLift: CGFloat { bottomInset - ReplayStyle.marksCentre }
 
     var body: some View {
         ZStack {
@@ -81,34 +83,33 @@ struct IntroFeedPage: View {
                 }
             }
 
-            VStack(spacing: 0) {
-                if frames.count > 1 {
-                    CarouselSegments(selectedIndex: selected, count: frames.count)
-                        .padding(.horizontal, ReplayStyle.margin)
-                        .padding(.top, ReplayStyle.positionBar)
+            ZStack {
+                FeedPostCopy(place: place, date: date)
+                    .opacity(saysTapForSound ? 0 : 1)
+                    .standsAsCaption()
+                    .allowsHitTesting(false)
+
+                if saysTapForSound {
+                    FeedMessageCapsule(message: .sound)
+                        .onTheFootLine()
                         .allowsHitTesting(false)
                 }
 
-                Spacer(minLength: 24)
-
-                HStack(alignment: .bottom, spacing: 14) {
-                    FeedPostCopy(place: place, date: date)
+                if frames.count > 1 {
+                    PageMarks(content: .pages(count: frames.count, current: selected))
+                        .underTheFootLine()
                         .allowsHitTesting(false)
+                }
 
-                    FeedActionButton(
-                        label: "Love",
-                        systemImage: isLiked ? "heart.fill" : "heart",
-                        tint: isLiked ? ReplayStyle.liked : ReplayStyle.ink
-                    ) {
-                        isLiked.toggle()
-                    }
+                HeartButton(isGiven: isLiked) { isLiked.toggle() }
+                    .buttonStyle(.plain)
+                    .controlGlass(in: .circle)
                     // It saves nothing, so it is not offered as if it did.
                     .accessibilityHidden(true)
-                }
-                .padding(.horizontal, ReplayStyle.margin)
-                .padding(.bottom, bottomInset)
+                    .onTheFootLine(.trailing)
             }
-            .foregroundStyle(.white)
+            .animation(ReplayStyle.appearing, value: saysTapForSound)
+            .padding(.bottom, captionLift)
         }
         .frame(width: size.width, height: size.height)
         .clipped()
@@ -175,27 +176,25 @@ struct IntroVideoPage: View {
     @State private var player: AVPlayer?
     @State private var clipTaps = 0
     @State private var frameIndex = 0
+    @State private var saysTapForSound = false
 
     var body: some View {
-        ZStack {
-            IntroFeedPage(
-                frames: [.init(id: 0, poster: poster, player: player, subject: 0.5)],
-                date: date,
-                place: place,
-                size: size,
-                bottomInset: bottomInset,
-                selected: $frameIndex
-            )
-
-            ClipSoundBadge(
-                clipID: isActive ? asset : nil,
-                hasSound: player != nil,
-                isHeard: model.playback.areSamplesHeard,
-                isWaiting: model.playback.isClipWaiting,
-                taps: clipTaps,
-                hintInset: bottomInset + 86
-            )
-        }
+        IntroFeedPage(
+            frames: [.init(id: 0, poster: poster, player: player, subject: 0.5)],
+            date: date,
+            place: place,
+            size: size,
+            bottomInset: bottomInset,
+            saysTapForSound: saysTapForSound,
+            selected: $frameIndex
+        )
+        .modifier(SoundHint(
+            clipID: isActive ? asset : nil,
+            hasSound: player != nil,
+            isHeard: model.playback.areSamplesHeard,
+            isWaiting: model.playback.isClipWaiting,
+            taps: clipTaps
+        ) { saysTapForSound = $0 })
         // Behind the chrome, not over it: the buttons and the header consume
         // their own presses, so only a tap on the photograph itself reaches
         // this gesture.
@@ -212,7 +211,7 @@ struct IntroVideoPage: View {
 }
 
 /// The Kyoto day: a kayak clip and the lake, paged sideways under the
-/// feed's segment indicator, as a post of several frames.
+/// feed's page marks, as a post of several frames.
 struct IntroLakePage: View {
     let size: CGSize
     let bottomInset: CGFloat
@@ -221,6 +220,7 @@ struct IntroLakePage: View {
     @State private var player: AVPlayer?
     @State private var clipTaps = 0
     @State private var frameIndex = 0
+    @State private var saysTapForSound = false
 
     /// The clip is frame two. It runs only while that frame and this page are on
     /// screen, so its sound never plays over the still photograph.
@@ -237,6 +237,7 @@ struct IntroLakePage: View {
             place: "Kyoto",
             size: size,
             bottomInset: bottomInset,
+            saysTapForSound: saysTapForSound,
             selected: $frameIndex
         )
         .contentShape(Rectangle())
@@ -245,16 +246,13 @@ struct IntroLakePage: View {
             model.toggleSampleSound()
             clipTaps += 1
         }
-        .overlay {
-            ClipSoundBadge(
-                clipID: clipShouldPlay ? "IntroLake" : nil,
-                hasSound: player != nil,
-                isHeard: model.playback.areSamplesHeard,
-                isWaiting: model.playback.isClipWaiting,
-                taps: clipTaps,
-                hintInset: bottomInset + 86
-            )
-        }
+        .modifier(SoundHint(
+            clipID: clipShouldPlay ? "IntroLake" : nil,
+            hasSound: player != nil,
+            isHeard: model.playback.areSamplesHeard,
+            isWaiting: model.playback.isClipWaiting,
+            taps: clipTaps
+        ) { saysTapForSound = $0 })
         .introClip("IntroLake", player: $player, isShowing: clipShouldPlay)
     }
 }

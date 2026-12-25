@@ -101,9 +101,7 @@ struct PageShades: View {
     }
 }
 
-/// Where and when, in one quiet voice: the place, and the date beneath it. The
-/// date is always the last line, so it stands on the same baseline on every
-/// post, with a place or without one.
+/// Where and when, in one quiet voice: the place, and the date beneath it.
 struct FeedPostCopy: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     /// `nil` for a post that has none, which prints the date alone.
@@ -111,54 +109,25 @@ struct FeedPostCopy: View {
     let date: String?
 
     var body: some View {
-        StandingOnItsBaseline {
-            VStack(alignment: .leading, spacing: PageMetrics.copyGap) {
-                if let place, !place.isEmpty {
-                    line(place, font: ReplayStyle.smallStrong)
-                }
-                if let date, !date.isEmpty {
-                    line(date, font: ReplayStyle.small)
-                }
+        VStack(alignment: .leading, spacing: PageMetrics.copyGap) {
+            if let place, !place.isEmpty {
+                // A long name gets a little smaller, and then a second line.
+                line(place, font: ReplayStyle.smallStrong, lines: 2)
+            }
+            if let date, !date.isEmpty {
+                line(date, font: ReplayStyle.small, lines: typeSize.isAccessibilitySize ? 2 : 1)
             }
         }
         .foregroundStyle(ReplayStyle.ink)
-        .shadow(color: .black.opacity(0.7), radius: 6, y: 2)
+        .shadow(color: .black.opacity(0.35), radius: 6, y: 1)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
     }
 
-    private func line(_ text: String, font: Font) -> some View {
+    private func line(_ text: String, font: Font, lines: Int) -> some View {
         Text(text)
             .font(font)
-            .lineLimit(CaptionGrowth.linesPerFact(typeSize))
-            // Smaller before shorter: half a place name is worse than a small
-            // one.
-            .minimumScaleFactor(0.7)
-    }
-}
-
-/// Reports its text as ending on the last baseline rather than under the
-/// descenders, so whatever stands beside it can stand on the same line.
-private struct StandingOnItsBaseline: Layout {
-    func sizeThatFits(
-        proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
-    ) -> CGSize {
-        guard let text = subviews.first else { return .zero }
-        let box = text.dimensions(in: Self.anyHeight(proposal))
-        return CGSize(width: box.width, height: box[.lastTextBaseline])
-    }
-
-    func placeSubviews(
-        in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews,
-        cache: inout ()
-    ) {
-        subviews.first?.place(at: bounds.origin, proposal: Self.anyHeight(proposal))
-    }
-
-    /// The width limits the text and the height never does. Offered only the
-    /// height it reports, the text would shrink to make room for its own
-    /// descenders.
-    private static func anyHeight(_ proposal: ProposedViewSize) -> ProposedViewSize {
-        ProposedViewSize(width: proposal.width, height: nil)
+            .lineLimit(lines)
+            .minimumScaleFactor(0.85)
     }
 }
