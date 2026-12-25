@@ -5314,7 +5314,8 @@ public enum FeedRanker {
 
         var builtDesk: EditorDesk?
         /// What a page of loose ends about several things is split into: the parts that
-        /// may stand alone and the frames that may not. Nil for any other post, which
+        /// may stand alone and the frames that may not. What a month merge gathered had
+        /// posts of its own before, and has them again. Nil for any other post, which
         /// goes on to the relation below.
         func mixedLooseEnds(
             _ index: Int, ids: [String]
@@ -5337,7 +5338,7 @@ public enum FeedRanker {
             for thing in things.dropFirst() {
                 let best = thing.map { desk.appeal(ids[$0]) }.max() ?? 0
                 let loneClip = thing.count == 1 && desk.isClip(ids[thing[0]])
-                if best >= loneLeftoverBar, !loneClip {
+                if !loneClip, best >= loneLeftoverBar || cluster.contains(":merged") {
                     parts.append(thing)
                 } else {
                     gone.formUnion(thing)

@@ -328,6 +328,46 @@ struct FeedEditorTests {
         #expect(pair("adult", apart: 14) == [["early"], ["late"]])
     }
 
+    @Test("An older child on two days is one post when both pictures are of the child")
+    func looseEndsOfAnOlderChild() {
+        let day = 86_400.0
+        let across = NormalizedRect(x: 0.4, y: 0.4, width: 0.1, height: 0.1)
+        func pair(_ label: String, _ late: NormalizedRect, apart: Double = 3) -> [[String]] {
+            things([
+                Frame(id: "dressed-up", second: 0, worth: 0.80, axis: 0,
+                      faces: [Self.face], label: label),
+                Frame(id: "in-the-garden", second: apart * day, worth: 0.60, axis: 2,
+                      faces: [late], label: label),
+                Frame(id: "friends", second: 90 * day, worth: 0.50, axis: 4,
+                      faces: [Self.face, Self.face]),
+            ])
+        }
+        let together = [["dressed-up", "in-the-garden"], ["friends"]]
+        let apart = [["dressed-up"], ["in-the-garden"], ["friends"]]
+        #expect(pair("child", Self.face) == together)
+        #expect(pair("child", across) == apart)
+        // The same day needs no such proof, and a baby is always what it is about.
+        #expect(pair("child", across, apart: 0.3) == together)
+        #expect(pair("baby", across) == together)
+    }
+
+    @Test("A baby and an older child are two children, however alike the pictures look")
+    func looseEndsOfTwoChildren() {
+        let day = 86_400.0
+        func pair(_ other: String, apart: Double) -> [[String]] {
+            things([
+                Frame(id: "baby", second: 0, worth: 0.80, axis: 0,
+                      faces: [Self.face], label: "baby"),
+                Frame(id: "other", second: apart * day, worth: 0.60, axis: 0, tilt: 0.7,
+                      faces: [Self.face], label: other),
+            ])
+        }
+        #expect(pair("child", apart: 10) == [["baby"], ["other"]])
+        #expect(pair("baby", apart: 10) == [["baby", "other"]])
+        // On one day the two of them are the day.
+        #expect(pair("child", apart: 0.2) == [["baby", "other"]])
+    }
+
     @Test("Two gardens are one thing in one town, not in two cities")
     func looseEndsFarApart() {
         let day = 86_400.0

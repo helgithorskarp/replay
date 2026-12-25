@@ -255,7 +255,7 @@ extension FeedRanker {
     /// free to put a concert beside a dog's nose. Two frames are about one
     /// thing when they were taken within an hour and a half of each other,
     /// when somebody is in both of them on one day out, when both show the
-    /// same recurring subject, or a child inside one month, or when they look
+    /// same recurring subject, or one child inside one month, or when they look
     /// alike by this library's own bar. A dog across a whole quarter is a post;
     /// a painting on a wall and two friends on a roof are not. Neither are two
     /// gardens in two cities: only a pet, a look or a day with the same people
@@ -264,7 +264,11 @@ extension FeedRanker {
     /// Nothing the app stores says who somebody is, so a face in each of two
     /// pictures is one story only while it is one day's: half a day apart at
     /// most, whatever the calendar calls it. Children are the exception: the
-    /// ones a library keeps coming back to are its own.
+    /// ones a library keeps coming back to are its own. A baby is the subject of
+    /// any picture it is in. An older child is somewhere else every day, so two
+    /// days are one post only when both pictures are of the child and not of
+    /// what it was doing: a face as large as faces are here. A baby and an older
+    /// child are two children, however alike the pictures look.
     static func looseEndThings(
         _ ids: [String], desk: EditorDesk, assetSubjectKeys: [String: String],
         lookBar: Double
@@ -282,12 +286,26 @@ extension FeedRanker {
             return distance <= lookBar
         }
         let peopled = ids.map { desk.presence($0) > 0 }
-        let children = ids.map { id in
+        func shows(_ id: String, _ names: Set<String>) -> Bool {
             desk.signals[id]?.sceneLabels.contains {
-                ($0.label == "baby" || $0.label == "child") && $0.confidence >= 0.3
+                names.contains($0.label) && $0.confidence >= 0.3
+            } == true
+        }
+        let children = ids.map { shows($0, ["baby", "child"]) }
+        let babies = ids.map { shows($0, ["baby"]) }
+        let portraits = ids.indices.map { index in
+            children[index] && desk.signals[ids[index]]?.faceRects.contains {
+                $0.width * $0.height >= desk.medianFace
             } == true
         }
         let dayOut = 12.0 * 3_600
+        func areTwoChildren(_ left: Int, _ right: Int) -> Bool {
+            children[left] && children[right] && babies[left] != babies[right]
+        }
+        func areOneChild(_ left: Int, _ right: Int) -> Bool {
+            (babies[left] && babies[right])
+                || (portraits[left] && portraits[right] && !areTwoChildren(left, right))
+        }
         /// Known to have stood in two places no single name covers.
         func areFarApart(_ a: AssetRecord, _ b: AssetRecord) -> Bool {
             guard let here = a.coordinate, let there = b.coordinate,
@@ -305,10 +323,12 @@ extension FeedRanker {
                 let isPet = subject.flatMap(RecurringSubjectBudget.pet) != nil
                 guard (apart <= 90 * 60 && !areFarApart(a, b))
                         || (peopled[left] && peopled[right] && apart <= dayOut)
-                        || (children[left] && children[right] && apart <= 31 * 86_400)
+                        || (children[left] && children[right] && apart <= dayOut)
+                        || (areOneChild(left, right) && apart <= 31 * 86_400)
                         || (subject != nil && subject == assetSubjectKeys[ids[right]]
                             && (isPet || !areFarApart(a, b)))
-                        || looksAlike(ids[left], ids[right])
+                        || (looksAlike(ids[left], ids[right])
+                            && !areTwoChildren(left, right))
                 else { continue }
                 parent[root(right)] = root(left)
             }

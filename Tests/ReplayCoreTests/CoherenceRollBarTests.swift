@@ -265,7 +265,7 @@ struct CoherenceRollBarRankingTests {
     @Test
     func aThinPostThatSharesOnlyTheMonthIsNotBagged() throws {
         func run(
-            thirdIsElsewhere: Bool, worth: [Double] = [], ofAChild: Set<Int> = []
+            thirdIsElsewhere: Bool, worth: [Double] = [], ofABaby: Set<Int> = []
         ) throws -> [PostSpec] {
             var worthByID: [String: Double] = [:]
             var assets: [AssetRecord] = []
@@ -294,7 +294,7 @@ struct CoherenceRollBarRankingTests {
                         assetID: asset.stableID,
                         aestheticScore: 0.8,
                         sceneLabels: [SceneLabel("outdoor", confidence: 0.85)]
-                            + (ofAChild.contains(post) ? [SceneLabel("child", confidence: 0.8)] : []),
+                            + (ofABaby.contains(post) ? [SceneLabel("baby", confidence: 0.8)] : []),
                         // Orthogonal, so look never binds these.
                         featureVector: rbBasis(post * 4 + frame, dimension: 32)
                     )
@@ -363,10 +363,15 @@ struct CoherenceRollBarRankingTests {
         #expect(itself.first?.provenance.eventIDs == ["event1"])
         #expect(parted.filter { $0.provenance.eventIDs?.contains("event1") == true }.count == 1)
 
-        // Two of the days are about one child. What stays is more than any post the bag
+        // Each of them had a post before the month was gathered, so each has one again,
+        // though neither is a picture that would be lifted out of any other page.
+        let plain = try run(thirdIsElsewhere: false, worth: [0.5, 0.8, 0.5])
+        #expect(plain.map(\.orderedAssetIDs.count) == [2, 2, 2])
+
+        // Two of the days are about one baby. What stays is more than any post the bag
         // was built on, so it stays a telling of the month.
         let together = try run(
-            thirdIsElsewhere: false, worth: [0.8, 0.8, 0.7], ofAChild: [0, 1]
+            thirdIsElsewhere: false, worth: [0.8, 0.8, 0.7], ofABaby: [0, 1]
         )
         #expect(together.contains {
             $0.provenance.clusterID.hasSuffix(":merged") && $0.orderedAssetIDs.count == 4
