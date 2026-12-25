@@ -61,6 +61,7 @@ struct WelcomeView: View {
                 .buttonStyle(WhiteButton())
                 .accessibilityHint("Asks for access to your photos")
             smallPrint
+                .padding(.vertical, 6)
                 .frame(maxWidth: .infinity, minHeight: ReplayStyle.button, alignment: .leading)
                 .allowsHitTesting(false)
         }

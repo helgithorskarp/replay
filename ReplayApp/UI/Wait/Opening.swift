@@ -240,8 +240,10 @@ final class Opening {
     /// drawn while nothing moves. No flight begins before that is done.
     private func prepare(_ model: AppModel) {
         if let next {
-            guard now - preparedAt > 4, !model.isDrawn(next.assetID) else { return }
-            // Its pixels are somewhere else.
+            let mayBeTold = model.formingPosts.contains { $0.id == next.id }
+            let isComing = model.isDrawn(next.assetID) || now - preparedAt < 4
+            guard !mayBeTold || !isComing else { return }
+            // The feed opens with it now, or its pixels are somewhere else.
             shown.removeAll { $0.id == next.id }
             self.next = nil
         }
