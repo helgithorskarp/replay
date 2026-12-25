@@ -144,15 +144,4 @@ public enum ReplayLocalCalendar {
     ) -> Int {
         components([.hour], for: asset, fallbackTimeZone: fallbackTimeZone).hour ?? 0
     }
-
-    public static func localDay(
-        for asset: AssetRecord,
-        fallbackTimeZone: TimeZone
-    ) -> DateComponents {
-        components(
-            [.era, .year, .month, .day],
-            for: asset,
-            fallbackTimeZone: fallbackTimeZone
-        )
-    }
 }

@@ -361,16 +361,6 @@ public enum EvaluationHarnessError: Error, LocalizedError {
     }
 }
 
-public struct MusicManifestDocument: Codable, Hashable, Sendable {
-    public var schemaVersion: Int
-    public var tracks: [MusicTrack]
-
-    public init(schemaVersion: Int = 1, tracks: [MusicTrack]) {
-        self.schemaVersion = schemaVersion
-        self.tracks = tracks
-    }
-}
-
 public enum EvaluationDataLoader {
     public static func decodeMusicManifest(_ data: Data) throws -> [MusicTrack] {
         let manifest = try MusicManifest.decode(data)
@@ -593,24 +583,6 @@ public struct EvaluationHarness: Sendable {
             ),
             allSignals: signals
         )
-    }
-
-    public func evaluateAll(
-        seed: UInt64 = SyntheticLibraryGenerator.defaultSeed,
-        stressAssetCount: Int = SyntheticLibraryGenerator.defaultStressAssetCount
-    ) throws -> EvaluationSuiteReport {
-        var reports: [EvaluationReport] = []
-        reports.reserveCapacity(SyntheticScenario.allCases.count)
-        for scenario in SyntheticScenario.allCases {
-            reports.append(
-                try evaluate(
-                    scenario,
-                    seed: seed,
-                    stressAssetCount: stressAssetCount
-                )
-            )
-        }
-        return EvaluationSuiteReport(reports: reports)
     }
 
     public func evaluate(

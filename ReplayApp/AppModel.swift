@@ -112,8 +112,6 @@ final class AppModel {
     }
     var photoAuthorization: PHAuthorizationStatus = .notDetermined
     private(set) var isIndexing = false
-    /// What the scan is doing, in words a reader may be shown.
-    var indexingStatus: String { waitLine.text }
     /// How much of the first chapter has been looked at, for the wait screen;
     /// nil whenever nobody is waiting.
     var indexingProgress: Double?
@@ -913,34 +911,6 @@ final class AppModel {
         pendingSaveTask?.cancel()
         pendingSaveTask = nil
         await savePersisted()
-    }
-
-    func addExcludedRange(start: Date, end: Date) {
-        let calendar = Calendar.current
-        let lower = calendar.startOfDay(for: min(start, end))
-        let upperStart = calendar.startOfDay(for: max(start, end))
-        let upper = calendar.date(byAdding: DateComponents(day: 1, nanosecond: -1), to: upperStart)
-            ?? max(start, end)
-        persisted.feedState.excludedDateRanges.append(DateRange(start: lower, end: upper))
-        enforceHardExclusions()
-        publishPersistedState()
-        saveSoon()
-    }
-
-    func removeExcludedRange(at index: Int) {
-        guard persisted.feedState.excludedDateRanges.indices.contains(index) else { return }
-        let range = persisted.feedState.excludedDateRanges.remove(at: index)
-        // Allowed back in, they are as good as new.
-        persisted.checkpoint.unrankedAssetIDs = Set(
-            persisted.assets.lazy
-                .filter { range.contains($0.creationDate) }
-                .map(\.stableID)
-        ).union(persisted.checkpoint.unrankedAssetIDs ?? [])
-        publishPersistedState()
-        saveSoon()
-        if persisted.preferences.onboardingComplete {
-            launchIndex(reason: .exclusionsChanged)
-        }
     }
 
     func indexLibrary(reason: IndexReason) async {
@@ -2123,10 +2093,6 @@ final class AppModel {
         musicLibrary?.personalTracks.count ?? 0
     }
 
-    var bundledMusicCount: Int {
-        musicLibrary?.tracks.count ?? 0
-    }
-
     func refreshTimings() async {
         stageTimings = await StageProfiler.shared.snapshot()
         stageTotals = await StageProfiler.shared.totalsSnapshot()
@@ -3277,7 +3243,6 @@ final class AppModel {
         }
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
-
 
     static func topViewController(
         from root: UIViewController? = UIApplication.shared.connectedScenes

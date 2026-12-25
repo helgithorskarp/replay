@@ -1294,7 +1294,6 @@ public enum FeedRanker {
             return fresher ?? winner
         }
 
-
         var lookalikeSpent: Set<String> = []
         var lookalikeIneligible: Set<String> = []
         var lookalikeSeen: [String: Int] = [:]
@@ -4441,9 +4440,6 @@ public enum FeedRanker {
         /// Folds refused because a frame inside them would have crossed a kind
         /// boundary — see `KindPartitionLedger`.
         var cancelledForKindBoundary = 0
-        /// Folds re-aimed at an honest target instead of the detector's first
-        /// pick.
-        var retargeted = 0
     }
 
     /// ONE budget law, TWO detectors: the feed owes a narrative key slots in
@@ -10304,7 +10300,6 @@ enum RankingPolicy {
     static var drawnRunBand: Int {
         max(2, PagePacker.rollPageTail / max(1, PagePacker.rollFramesPerPage))
     }
-
 
     /// THE ONE PARSER, delegated to. Every question the tree asks about a
     /// cluster id — is this a chapter, whose occasion is it, which partition

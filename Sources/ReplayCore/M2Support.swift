@@ -26,13 +26,6 @@ struct ReplaySeededGenerator: Sendable {
         guard upperBound > 1 else { return 0 }
         return Int(next() % UInt64(upperBound))
     }
-
-    mutating func shuffle<T>(_ values: inout [T]) {
-        guard values.count > 1 else { return }
-        for index in stride(from: values.count - 1, through: 1, by: -1) {
-            values.swapAt(index, self.index(upperBound: index + 1))
-        }
-    }
 }
 
 enum ReplayMath {
@@ -135,11 +128,6 @@ enum ReplayMath {
         return asset.timeZoneIdentifier
     }
 
-    static func captionTimeZone(for asset: AssetRecord, fallback: TimeZone) -> TimeZone {
-        captionTimeZoneIdentifier(for: asset)
-            .flatMap(TimeZone.init(identifier:)) ?? fallback
-    }
-
     /// NOAA's low-precision solar altitude, degrees above the horizon at a
     /// UTC instant. Needs no timezone at all — which is exactly the point:
     /// the frames whose time-of-day captions are most suspect are the ones
@@ -236,34 +224,7 @@ enum ReplayMath {
         }
     }
 
-    static func wordCount(_ value: String) -> Int {
-        value.split(whereSeparator: \.isWhitespace).count
-    }
-
     static func stableSum(_ values: [String: Double]) -> Double {
         values.keys.sorted().reduce(0) { $0 + (values[$1] ?? 0) }
-    }
-
-    static func normalizedToken(_ value: String) -> String {
-        value
-            .folding(
-                options: [.diacriticInsensitive, .caseInsensitive],
-                locale: Locale(identifier: "en_US_POSIX")
-            )
-            .lowercased()
-            .filter { $0.isLetter || $0.isNumber }
-    }
-}
-
-extension Array {
-    func replaySorted<Value: Comparable>(
-        by value: (Element) -> Value,
-        tieBreak: (Element) -> String
-    ) -> [Element] {
-        sorted {
-            let lhs = value($0)
-            let rhs = value($1)
-            return lhs == rhs ? tieBreak($0) < tieBreak($1) : lhs < rhs
-        }
     }
 }

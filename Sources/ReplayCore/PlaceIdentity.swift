@@ -496,23 +496,6 @@ public extension CaptionInputs {
         placeEverReturned = false
         placeHomecomingAfterDays = nil
     }
-
-    /// Whether a place claim is available at all. `placeVisitCount` is the
-    /// field every branch reads first, so it is the one that answers.
-    var hasPlaceRelation: Bool { placeVisitCount != nil }
-
-    /// The whole relation as one comparable value, so a merge can ask whether
-    /// its contributors were all saying the same thing in one line.
-    var placeRelationKey: String {
-        guard let placeVisitCount else { return "" }
-        return [
-            String(placeVisitDays ?? -1),
-            String(placeVisitCount),
-            String(placeVisitOrdinal ?? -1),
-            placeIsHome ? "home" : "away",
-            String(placeHomecomingAfterDays ?? -1)
-        ].joined(separator: "/")
-    }
 }
 
 /// The place relation a single post is entitled to speak about.

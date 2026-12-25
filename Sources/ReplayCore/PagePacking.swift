@@ -350,8 +350,6 @@ public struct PageCell: Hashable, Sendable {
         self.height = height
     }
 
-    public var areaFraction: Double { width * height }
-
     /// The cell's own aspect on a page of the given aspect.
     public func aspect(pageAspect: Double) -> Double {
         (width / max(.leastNonzeroMagnitude, height)) * pageAspect

@@ -962,14 +962,6 @@ public enum PostLayout: String, Codable, CaseIterable, Sendable {
         return [.carousel, .mosaic]
     }
 
-    /// Frames on one page, nominal — for indexing into the post's frame list.
-    public var framesPerPage: Int {
-        switch self {
-        case .single, .carousel: return 1
-        case .mosaic: return PostLayout.mosaicTileTarget
-        }
-    }
-
     /// The frames grouped into the pages a reader swipes. Every frame appears
     /// on exactly one page: a layout may re-group a post, never hide part of it.
     public func pages<T>(_ frames: [T]) -> [[T]] {

@@ -428,8 +428,6 @@ public struct PostGenerationContext: Sendable {
         return signals[assetID]?.aestheticScore ?? 0.5
     }
 
-    public var hasWorthinessHead: Bool { !worthinessByID.isEmpty }
-
     /// What `PostAnchor` needs to know about this roll: how many days it
     /// covers, how many of them each scene label appears on, and where this
     /// roll's own top aesthetic quantile sits. Every one of those is already

@@ -954,8 +954,6 @@ public enum PlateStyle: String, Codable, Hashable, Sendable, CaseIterable {
     /// Plate above and below: two prints on a mount.
     case card
 
-    var hasHead: Bool { self == .head || self == .card }
-    var hasFoot: Bool { self == .foot || self == .card }
 }
 
 public enum RowAlignment: String, Codable, Hashable, Sendable {
@@ -1118,8 +1116,6 @@ public struct SlotCorners: Codable, Hashable, Sendable {
     public static let square = SlotCorners(
         topLeading: 0, topTrailing: 0, bottomLeading: 0, bottomTrailing: 0
     )
-
-    public var isSquare: Bool { self == .square }
 
     /// The corners one slot wears on a page of `width` x `height` points.
     ///
