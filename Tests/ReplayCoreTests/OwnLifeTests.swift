@@ -165,6 +165,28 @@ struct OwnLifeTests {
         )])])[0] == nil)
     }
 
+    @Test("A shape that came in with clutter goes with it, whatever its header claims")
+    func cameInWithClutter() {
+        func runs(
+            _ size: (Int, Int) = (500, 348), junk: Double = 0.9, hours: Double = 1,
+            pictures: Int = 2
+        ) -> Bool {
+            let night = (0..<pictures).map {
+                Frame(id: "world-\($0)", worth: 0.9, axis: $0, size: size)
+            }
+            return kept([("day:a", night)], beside: [Frame(
+                id: "chart", day: hours / 24, size: (500, 348), header: false,
+                place: true, junk: junk
+            )])[0] != nil
+        }
+        #expect(!runs())
+        #expect(runs(junk: 0.4), "nothing gave itself away")
+        #expect(runs(hours: 9))
+        #expect(runs(pictures: 1), "one photograph cropped to the shape of a joke")
+        #expect(runs((3000, 2088)), "their own, cropped alike")
+        #expect(runs((3024, 4032)), "their own camera's shape, on the same evening")
+    }
+
     @Test("One witnessed photograph vouches for the post it is in")
     func companyVouches() {
         let own = Frame(id: "mine", worth: 0.6)

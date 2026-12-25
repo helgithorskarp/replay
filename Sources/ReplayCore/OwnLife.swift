@@ -45,6 +45,14 @@ struct CaptureShapes: Sendable {
         self.withoutCamera = withoutCamera.sorted()
     }
 
+    /// Of one shape and one size, give or take a line of pixels.
+    static func isSameFormat(_ one: AssetRecord, _ other: AssetRecord) -> Bool {
+        guard let a = shape(of: one), let b = shape(of: other) else { return false }
+        let long = Double(max(one.pixelWidth, one.pixelHeight))
+        return abs(a - b) <= tolerance
+            && abs(long - Double(max(other.pixelWidth, other.pixelHeight))) <= tolerance * long
+    }
+
     static func shape(of asset: AssetRecord) -> Double? {
         let long = max(asset.pixelWidth, asset.pixelHeight)
         let short = min(asset.pixelWidth, asset.pixelHeight)
@@ -99,6 +107,9 @@ extension ProvenanceVerdict {
 /// at, so its worth is no answer.
 extension FeedRanker {
 
+    /// Two pictures this close in time belong to the same hours.
+    private static let sameHours: TimeInterval = 3 * 3_600
+
     struct OwnLifeOutcome {
         var screenFrames = 0
         var unwitnessedPosts = 0
@@ -136,8 +147,11 @@ extension FeedRanker {
             else { continue }
             let alone = ids.count == 1
             if !RuleSwitches.isDisabled("rank.ownLifePosts"),
-               alone || worth(ids) < middle,
-               ids.allSatisfy({ isUnwitnessed($0, shapes: shapes, desk: desk) }) {
+               ((alone || worth(ids) < middle)
+                && ids.allSatisfy { isUnwitnessed($0, shapes: shapes, desk: desk) })
+                || !alone && ids.allSatisfy({
+                    cameInWithClutter($0, shapes: shapes, desk: desk, context: context)
+                }) {
                 outcome.unwitnessedPosts += 1
                 gone.insert(index)
                 continue
@@ -190,6 +204,32 @@ extension FeedRanker {
             && shapes.isForeign(asset)
             && CoreDedupePolicy.companyFaceCount(signal) < 3
             && !signal.sceneLabels.contains { $0.label == "baby" && $0.confidence >= 0.3 }
+    }
+
+    /// A still in a shape the reader's cameras do not make, from the same hours as
+    /// clutter of the same shape and size. A game or a website hands out one
+    /// format, and some of its pictures look like a beach at night and claim a
+    /// camera; the one that gave itself away speaks for the rest. Several have to
+    /// agree: one cropped photograph may well share its shape with a joke.
+    private static func cameInWithClutter(
+        _ id: String, shapes: CaptureShapes, desk: EditorDesk, context: RankingContext
+    ) -> Bool {
+        guard let asset = desk.assetsByID[id], asset.mediaType == .photo,
+              shapes.isForeign(asset), let probe = desk.configuration.junkProbe
+        else { return false }
+        return context.assets.contains { other in
+            guard other.stableID != id, other.mediaType == .photo,
+                  abs(other.creationDate.timeIntervalSince(asset.creationDate)) <= sameHours,
+                  other.provenance.headerProvenAbsent,
+                  CaptureShapes.isSameFormat(asset, other),
+                  let signal = desk.signals[other.stableID],
+                  let junk = probe.probability(
+                    embedding: signal.featureVector,
+                    scalars: JunkProbe.assetScalars(asset: other, signal: signal)
+                  )
+            else { return false }
+            return junk >= desk.configuration.junkProbeNoCameraJunkThreshold
+        }
     }
 
     /// A still that was put together on a screen: a chat, a forwarded story
