@@ -48,6 +48,28 @@ struct RandomLibraryFindingsTests {
         #expect(Set(trips.map(\.id)).count == trips.count)
     }
 
+    /// One broken tag in one photograph ended the app in the first minute, and
+    /// one broken measurement kept the whole index from ever being saved.
+    @Test func whatIsNotANumberStaysOutOfTheIndex() throws {
+        let hole = NormalizedRect(x: .nan, y: 0, width: 1, height: 1)
+        let assets = (0..<4).map {
+            AssetRecord(
+                stableID: "\($0)", creationDate: Date(timeIntervalSince1970: 1_700_000_000 + Double($0)),
+                coordinate: Coordinate(latitude: .nan, longitude: .nan), duration: .infinity
+            )
+        }
+        #expect(OpeningScanPlan.order(assets: assets, limit: 10).count == 4)
+        let signals = VisionSignals(
+            assetID: "0", aestheticScore: 0.5, faceRects: [hole],
+            sceneLabels: [SceneLabel("sky", confidence: .nan)],
+            featureVector: [.nan, 1],
+            framing: PhotoFraming(faces: [hole], people: [hole], animals: [hole], words: [hole])
+        )
+        #expect(signals.faceRects.isEmpty && signals.framing?.faces.isEmpty == true)
+        _ = try JSONEncoder().encode(assets)
+        _ = try JSONEncoder().encode(signals)
+    }
+
     /// The long print of a picture lives in a file of its own. Where it is
     /// missing the short one stands in, and posts that open alike with a long
     /// one first and a short one later ended the app.

@@ -48,10 +48,10 @@ public struct PhotoFraming: Codable, Hashable, Sendable {
         objectRows: [UInt8] = [],
         light: [UInt8] = []
     ) {
-        self.faces = faces
-        self.people = people
-        self.animals = animals
-        self.words = words
+        self.faces = faces.filter(\.isFinite)
+        self.people = people.filter(\.isFinite)
+        self.animals = animals.filter(\.isFinite)
+        self.words = words.filter(\.isFinite)
         self.attentionColumns = attentionColumns
         self.attentionRows = attentionRows
         self.objectColumns = objectColumns

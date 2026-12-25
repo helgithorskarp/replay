@@ -133,10 +133,15 @@ public struct AssetRecord: Codable, Hashable, Identifiable, Sendable {
     ) {
         self.stableID = stableID
         self.creationDate = creationDate
-        self.coordinate = coordinate
+        // What is not a number ends the app where it is counted with, and the whole
+        // index can no longer be saved: JSON has no word for it. A broken position
+        // tag is a photograph without one, a broken length a clip that cannot play.
+        self.coordinate = coordinate.flatMap {
+            $0.latitude.isFinite && $0.longitude.isFinite ? $0 : nil
+        }
         self.timeZoneIdentifier = timeZoneIdentifier
         self.mediaType = mediaType
-        self.duration = duration
+        self.duration = duration.isFinite ? duration : 0
         self.pixelWidth = pixelWidth
         self.pixelHeight = pixelHeight
         self.isFavorite = isFavorite
@@ -167,6 +172,15 @@ public struct NormalizedRect: Codable, Hashable, Sendable {
     }
 
     public static let full = NormalizedRect(x: 0, y: 0, width: 1, height: 1)
+
+    var isFinite: Bool {
+        x.isFinite && y.isFinite && width.isFinite && height.isFinite
+    }
+}
+
+private extension Array where Element == Double {
+    /// A print with a hole in it is no print.
+    var ifFinite: [Double] { allSatisfy(\.isFinite) ? self : [] }
 }
 
 public struct SceneLabel: Codable, Hashable, Sendable {
@@ -175,7 +189,7 @@ public struct SceneLabel: Codable, Hashable, Sendable {
 
     public init(_ label: String, confidence: Double) {
         self.label = label.lowercased()
-        self.confidence = confidence
+        self.confidence = confidence.isFinite ? confidence : 0
     }
 }
 
@@ -232,12 +246,12 @@ public struct VideoFrameSignal: Codable, Hashable, Sendable {
         textRegionCount: Int? = nil,
         textRegionCoverage: Double? = nil
     ) {
-        self.time = time
-        self.aestheticScore = aestheticScore
+        self.time = time.isFinite ? time : 0
+        self.aestheticScore = aestheticScore.isFinite ? aestheticScore : 0
         self.isUtility = isUtility
-        self.faceRects = faceRects
+        self.faceRects = faceRects.filter(\.isFinite)
         self.sceneLabels = sceneLabels
-        self.featureVector = featureVector
+        self.featureVector = featureVector.ifFinite
         self.textRegionCount = textRegionCount.map { max(0, $0) }
         self.textRegionCoverage = textRegionCoverage.map {
             min(1, max(0, $0))
@@ -385,9 +399,9 @@ public struct VisionSignals: Codable, Hashable, Sendable {
         self.assetID = assetID
         self.aestheticScore = min(1, max(0, aestheticScore))
         self.isUtility = isUtility
-        self.faceRects = faceRects
+        self.faceRects = faceRects.filter(\.isFinite)
         self.sceneLabels = Array(sceneLabels.sorted { $0.confidence > $1.confidence }.prefix(10))
-        self.featureVector = featureVector
+        self.featureVector = featureVector.ifFinite
         self.videoFrames = videoFrames
         self.textRegionCount = textRegionCount.map { max(0, $0) }
         self.textRegionCoverage = textRegionCoverage.map {

@@ -49,9 +49,7 @@ public struct TemplateFrame: Hashable, Sendable {
             + (isVideo ? (signals?.videoFrames ?? []).flatMap(\.faceRects) : [])
         self.init(
             aspect: Double(max(1, record.pixelWidth)) / Double(max(1, record.pixelHeight)),
-            faces: found.filter {
-                $0.x.isFinite && $0.y.isFinite && $0.width.isFinite && $0.height.isFinite
-            }.map(TemplateFrame.upright),
+            faces: found.filter(\.isFinite).map(TemplateFrame.upright),
             meanLinearRGB: signals?.meanLinearRGB,
             framing: signals?.framing,
             isVideo: isVideo,
