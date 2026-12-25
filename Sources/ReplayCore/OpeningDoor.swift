@@ -85,3 +85,63 @@ public struct OpeningDoor: Sendable {
         return min(DeviceFeedDefaults.chapterFrames, max(enough, firstArrangement))
     }
 }
+
+/// The days a feed is about to open with are looked at to the end before it does.
+///
+/// A chapter takes a dozen photographs of each day, and the one that made the day
+/// may not be among them. The rest of the opening's days goes to the head of the
+/// line with every arrangement, but a day that comes in with the last one has not
+/// had its turn. That took the first photograph of a feed from a dim picture to a
+/// bright one of the same minute. It is waited for once, so no wait goes round and
+/// round.
+public struct OpeningDays: Sendable {
+    /// The days of this many posts go to the head of the line. The posts right
+    /// behind the opening are the ones that get into it next.
+    public static let postsAhead = DeviceFeedDefaults.openingPosts * 3 / 2
+
+    private var awaited: Set<String>?
+    private var wereAwaited = false
+
+    public init() {}
+
+    /// What an arrangement did not know of the days it opens with, and what to look
+    /// at first, those included.
+    public static func rest(
+        of posts: [PostSpec], assets: [AssetRecord], known: Set<String>
+    ) -> (missing: [String], first: [String]) {
+        let shown = posts.prefix(postsAhead).map(\.orderedAssetIDs)
+        let missing = OpeningScanPlan.rest(
+            ofDaysWith: shown.prefix(DeviceFeedDefaults.openingPosts).flatMap { $0 },
+            assets: assets, looked: known
+        )
+        return (missing, missing + OpeningScanPlan.rest(
+            ofDaysWith: shown.flatMap { $0 }, assets: assets,
+            looked: known.union(missing)
+        ))
+    }
+
+    /// An arrangement stands, and is only waiting for the rest of its days.
+    public var isWaiting: Bool { awaited != nil }
+
+    /// Whether an arrangement that stands may open the feed.
+    ///
+    /// - Parameter missing: what it did not know of the days it opens with.
+    public mutating func mayOpen(missing: Set<String>) -> Bool {
+        if wereAwaited || missing.isEmpty || RuleSwitches.isDisabled("opening.wholeDays") {
+            return true
+        }
+        if awaited == nil { awaited = missing }
+        return false
+    }
+
+    /// Whether the next arrangement will know those days.
+    public func areLookedAt(_ looked: Set<String>) -> Bool {
+        awaited?.isSubset(of: looked) ?? false
+    }
+
+    /// The next arrangement is being made.
+    public mutating func arrangeAgain() {
+        if awaited != nil { wereAwaited = true }
+        awaited = nil
+    }
+}

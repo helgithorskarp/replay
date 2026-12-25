@@ -73,6 +73,8 @@ public enum RuleSwitches {
         // feed (1): the order of a new visit. It moves no post in or out, so no
         // score depends on it.
         "feed.visitOrder",
+        // opening (1): when a first feed opens. It touches no feed that is up.
+        "opening.wholeDays",
         // gen (34): `kindPartitionDrawFloor` and `kindWholePartitionPacing` are seams
         // on the kind-split redesign, exempt from the budget. They retire with it.
         "gen.bagsAreYourOwnFilm",

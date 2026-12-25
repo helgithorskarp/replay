@@ -6,6 +6,7 @@
 final class LookLine {
     private var ids: [String]
     private var position = 0
+    private var given: Set<String> = []
     /// Nothing more will be looked at, here at least.
     private(set) var isClosed = false
 
@@ -25,10 +26,13 @@ final class LookLine {
         isEmpty ? [] : ids[position..<min(ids.count, position + count)]
     }
 
+    /// Those already given out are being looked at, and are not given out again.
     func putFirst(_ urgent: [String]) {
         guard !urgent.isEmpty, !isClosed else { return }
-        let first = Set(urgent)
-        ids = urgent + ids[position...].filter { !first.contains($0) }
+        given.formUnion(ids[..<position])
+        let first = urgent.filter { !given.contains($0) }
+        let moved = Set(first)
+        ids = first + ids[position...].filter { !moved.contains($0) }
         position = 0
     }
 

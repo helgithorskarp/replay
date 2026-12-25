@@ -82,6 +82,10 @@ extension AppModel {
         /// posts it had.
         var arranged = 0
         var posts = 0
+        /// The days it opens with, and what it did not know of them. That is nil
+        /// until it has been worked out.
+        var days = OpeningDays()
+        var missing: Set<String>?
         var waited: TimeInterval {
             let took = began.duration(to: .now).components
             return Double(took.seconds) + Double(took.attoseconds) / 1e18
@@ -135,6 +139,10 @@ extension AppModel {
         // Enough has been looked at since the last arrangement, or there is no more
         // to come and what it came to may do.
         func anotherIsDue() -> Bool {
+            if door.days.isWaiting {
+                return scan.hasEnded
+                    || door.days.areLookedAt(persisted.checkpoint.scoredAssetIDs)
+            }
             let known = persisted.signals.count
             return known >= rules.nextArrangement(
                 after: door.arranged, posts: door.posts
@@ -149,6 +157,10 @@ extension AppModel {
             let looked = persisted.signals.count
             let nothingIsLeft = scan.hasEnded && plan.isWholeLibrary && !line.isClosed
             if !anotherIsDue(), !nothingIsLeft { return .needsMore }
+            let before = persisted.checkpoint.scoredAssetIDs
+            var search: Task<Void, Never>?
+            door.days.arrangeAgain()
+            door.missing = nil
 
             // From here on only words are missing, so every lane reads. If too much
             // of it is turned away, the next chapter takes up what was left.
@@ -157,9 +169,14 @@ extension AppModel {
                     posts: door.posts, looked: door.arranged, waited: door.waited,
                     nothingIsLeft: nothingIsLeft
                 ) else { return }
+                if !nothingIsLeft {
+                    guard let missing = door.missing, door.days.mayOpen(missing: missing)
+                    else { return }
+                }
                 waitIsFinishing = true
                 line.close()
                 updateWaitLine()
+                Task { await FirstOpenTrace.shared.mark("wait.finishing") }
             }
 
             applyCameraMetadataUpdates(&stagedCameraHeaders)
@@ -177,8 +194,14 @@ extension AppModel {
                         queue, told: self.photographsOnTheGlobe
                     )
                     self.keepOffTheGlobe(theOpeningOf: placed)
-                    let opening = placed.prefix(DeviceFeedDefaults.openingPosts)
-                    Task { await self.lookFirst(atDaysOf: opening, in: line) }
+                    if search == nil {
+                        search = Task {
+                            let missing = await self.lookFirst(
+                                atDaysOf: placed, besides: before, in: line
+                            )
+                            if door.arranged == looked { door.missing = missing }
+                        }
+                    }
                     return placed
                 },
                 // A better one can be made: its opening is read, and not this one's.
@@ -190,13 +213,15 @@ extension AppModel {
                 if Task.isCancelled || passGen != passGeneration { return .stopped }
                 continue
             }
+            await search?.value
+            finishIfItStands()
             let queue = output.state.queue
             await FirstOpenTrace.shared.mark("chapter.arranged", [
                 "looked": Double(looked), "posts": Double(queue.count),
                 "cleared": Double(clearedDepth(of: queue)), "waited": door.waited,
             ])
             let promised = min(DeviceFeedDefaults.openingPosts, queue.count)
-            guard rules.stands(
+            guard waitIsFinishing, rules.stands(
                 posts: queue.count, looked: looked, waited: door.waited,
                 nothingIsLeft: nothingIsLeft
             ), clearedDepth(of: queue) >= promised || nothingIsLeft else { continue }
@@ -220,15 +245,21 @@ extension AppModel {
 
     /// A better take of a moment the feed is about to open with may be among what
     /// was left out of its day.
+    ///
+    /// - Parameter known: what the arrangement was made of.
+    /// - Returns: what is missing of the days it opens with.
     private func lookFirst(
-        atDaysOf posts: ArraySlice<PostSpec>, in line: LookLine
-    ) async {
-        let shown = posts.flatMap(\.orderedAssetIDs)
-        let looked = persisted.checkpoint.scoredAssetIDs
+        atDaysOf posts: [PostSpec], besides known: Set<String>,
+        in line: LookLine
+    ) async -> Set<String> {
         let readable = readableAssets()
-        line.putFirst(await Task.detached(priority: .userInitiated) {
-            OpeningScanPlan.rest(ofDaysWith: shown, assets: readable(), looked: looked)
-        }.value.filter { !persisted.checkpoint.scoredAssetIDs.contains($0) })
+        let rest = await Task.detached(priority: .userInitiated) {
+            OpeningDays.rest(of: posts, assets: readable(), known: known)
+        }.value
+        line.putFirst(rest.first.filter {
+            !persisted.checkpoint.scoredAssetIDs.contains($0)
+        })
+        return Set(rest.missing)
     }
 
     /// Lets the reader in and promises them the posts they open with.

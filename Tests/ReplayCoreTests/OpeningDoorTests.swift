@@ -87,4 +87,37 @@ struct OpeningDoorTests {
             posts: 1, arranged: 200, looked: 210, inThisRun: 210, waited: 60
         ) == chapter)
     }
+
+    @Test("A better take of what the feed opens with is waited for, once")
+    func daysAreLookedAtToTheEnd() {
+        var days = OpeningDays()
+        // Nothing was left out of its days: it opens at once.
+        let atOnce = days.mayOpen(missing: [])
+        #expect(atOnce)
+        #expect(!days.isWaiting)
+
+        // Two were. The next arrangement is due when both have been looked at.
+        let withTwoMissing = days.mayOpen(missing: ["a", "b"])
+        #expect(!withTwoMissing)
+        #expect(days.isWaiting)
+        #expect(!days.areLookedAt(["a", "x"]))
+        #expect(days.areLookedAt(["a", "b", "x"]))
+        // The arrangement that lacked them still does.
+        let askedAgain = days.mayOpen(missing: ["a", "b"])
+        #expect(!askedAgain)
+
+        // The next may open with other days. It is not held up for them.
+        days.arrangeAgain()
+        #expect(!days.isWaiting)
+        let theNext = days.mayOpen(missing: ["c"])
+        #expect(theNext)
+    }
+
+    @Test("Arrangements that nothing was awaited for do not use up the wait")
+    func daysAreStillWaitedForLater() {
+        var days = OpeningDays()
+        days.arrangeAgain()
+        let opens = days.mayOpen(missing: ["a"])
+        #expect(!opens)
+    }
 }

@@ -20,6 +20,16 @@ final class LookLineTests: XCTestCase {
         XCTAssertTrue(line.upcoming(3).isEmpty)
     }
 
+    func testNobodyIsLookedAtTwice() {
+        let line = LookLine(["a", "b", "c"])
+        XCTAssertEqual(line.next(), "a")
+        XCTAssertEqual(line.next(), "b")
+        line.putFirst(["b", "c", "x"])
+        XCTAssertEqual(line.next(), "c")
+        line.putFirst(["a", "c", "y"])
+        XCTAssertEqual(all(line), ["y", "x"])
+    }
+
     func testAnEmptyLineCanBeFilledAgain() {
         let line = LookLine([])
         XCTAssertNil(line.next())

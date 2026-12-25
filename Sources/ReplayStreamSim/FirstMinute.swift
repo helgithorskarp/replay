@@ -56,6 +56,9 @@ struct FirstMinute {
         var isRead = false
         /// Arranged once more when reading its opening taught something.
         var isNamed = false
+        /// What it was made of, and what is missing of the days it opens with.
+        var known: Set<String>
+        var missing = Set<String>()
     }
 
     func play(posts wanted: Int = 40) -> Outcome {
@@ -92,6 +95,7 @@ struct FirstMinute {
         var isOpen = false
         // Only the words of the opening are missing.
         var isFinishing = false
+        var days = OpeningDays()
         var resumesAt = 0.0
         var reveal = StreamingRevealState()
         var reader = 0
@@ -110,10 +114,12 @@ struct FirstMinute {
         }
         func arrange(around promised: [PostSpec]) {
             outcome.arrangements += 1
+            days.arrangeAgain()
             let took = arrangingSeconds(looked: known.count) * (isOpen ? 1.5 : 1)
             making = Making(
                 ready: now + took, looked: known.count,
-                posts: self.arrange(known, promised).state.queue, startedAt: now
+                posts: self.arrange(known, promised).state.queue, startedAt: now,
+                known: Set(known.keys)
             )
             arrangedPosts = making?.posts.count ?? 0
             arrangedAt = known.count
@@ -153,17 +159,20 @@ struct FirstMinute {
                         making?.isRead = true
                         making?.isNamed = cleared(made.posts) >= opening.count
                         read(opening)
-                        let more = OpeningScanPlan.rest(
-                            ofDaysWith: opening.flatMap(\.orderedAssetIDs),
-                            assets: readable, looked: asked
+                        let more = OpeningDays.rest(
+                            of: made.posts, assets: readable, known: made.known
                         )
-                        let first = Set(more)
-                        line = more + line.filter { !first.contains($0) }
+                        making?.missing = Set(more.missing)
+                        let first = Set(more.first)
+                        line = more.first.filter { !asked.contains($0) }
+                            + line.filter { !first.contains($0) }
                     }
-                    if !isFinishing, door.stands(
+                    let stands = door.stands(
                         posts: made.posts.count, looked: made.looked, waited: now,
                         nothingIsLeft: nothingIsLeft
-                    ) {
+                    )
+                    if !isFinishing, stands,
+                       nothingIsLeft || days.mayOpen(missing: making?.missing ?? []) {
                         isFinishing = true
                         outcome.finishing = now
                         line = []
@@ -176,7 +185,7 @@ struct FirstMinute {
                         if door.stands(
                             posts: made.posts.count, looked: made.looked, waited: now,
                             nothingIsLeft: nothingIsLeft && made.looked == known.count
-                        ) {
+                        ), isFinishing {
                             isOpen = true
                             queue = made.posts
                             reveal = StreamingRevealPolicy.open(
@@ -245,19 +254,17 @@ struct FirstMinute {
             }
 
             // A better one is due: what is still unread of this one can wait.
-            if !isOpen, !isFinishing, let made = making, made.isRead,
-               known.count > arrangedAt,
-               known.count >= door.nextArrangement(after: arrangedAt, posts: arrangedPosts) || nothingIsLeft {
+            let isDue = known.count > arrangedAt && (nothingIsLeft || (days.isWaiting
+                ? days.areLookedAt(Set(known.keys))
+                : known.count >= door.nextArrangement(after: arrangedAt, posts: arrangedPosts)))
+            if !isOpen, !isFinishing, let made = making, made.isRead, isDue {
                 wordsAsked.subtract(toRead)
                 toRead = []
                 making = nil
             }
             if making == nil {
                 if !isOpen {
-                    if known.count > arrangedAt,
-                       known.count >= door.nextArrangement(after: arrangedAt, posts: arrangedPosts) || nothingIsLeft {
-                        arrange(around: [])
-                    }
+                    if isDue { arrange(around: []) }
                 } else if now >= resumesAt, known.count > arrangedAt || !line.isEmpty {
                     let since = known.count - lookedBefore
                     let isShort = queue.count - reader <= PassRerunSchedule.postsInHand
