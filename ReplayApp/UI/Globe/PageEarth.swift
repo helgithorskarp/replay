@@ -9,6 +9,8 @@ struct PageEarth: View {
         case dark
         /// The places of the posts there are, more of them as more arrive.
         case feed
+        /// The one of the opening stands behind the page already.
+        case standing
     }
 
     let light: Light
@@ -16,10 +18,14 @@ struct PageEarth: View {
 
     var body: some View {
         ZStack {
-            Color.black
             switch light {
-            case .dark: DarkEarth()
-            case .feed: FeedEarthView()
+            case .dark:
+                Color.black
+                DarkEarth()
+            case .feed:
+                Color.black
+                if standing == nil { FeedEarthView() } else { DarkEarth() }
+            case .standing: EmptyView()
             }
         }
         .accessibilityHidden(true)

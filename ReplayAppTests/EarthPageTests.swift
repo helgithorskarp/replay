@@ -40,7 +40,7 @@ struct EarthPageTests {
         let records = records([Self.kyoto, Self.paris, nil, Self.lisbon])
         let survey = await LibrarySurvey.of([post(["3", "2"]), post(["1"])], in: records)
         #expect(survey.lights == [Self.paris, Self.lisbon].map {
-            GlobeModel.unit(latitude: $0.latitude, longitude: $0.longitude)
+            GlobePainter.place(latitude: $0.latitude, longitude: $0.longitude)
         })
     }
 

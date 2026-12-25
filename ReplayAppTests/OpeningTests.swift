@@ -178,7 +178,7 @@ struct OpeningTests {
         globe.clock = { clock }
         globe.fly(toLatitude: 38.72, longitude: -9.14, duration: 1)
         _ = film(globe, seconds: 1.1, clock: &clock)
-        let place = GlobeModel.unit(latitude: 38.72, longitude: -9.14)
+        let place = GlobePainter.place(latitude: 38.72, longitude: -9.14)
         let seen = globe.projectionMatrix(aspect: 0.64) * globe.modelView
             * SIMD4<Float>(place.x, place.y, place.z, 1)
         #expect(abs(seen.x / seen.w) < 0.001 && abs(seen.y / seen.w) < 0.001)

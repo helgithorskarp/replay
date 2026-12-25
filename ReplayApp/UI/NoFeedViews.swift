@@ -1,12 +1,12 @@
 import SwiftUI
 
+/// Stands on the earth of the opening, like the question before it.
 struct PermissionDeniedView: View {
     @Environment(\.openURL) private var openURL
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        MessageScreen(words)
-            .overlay(alignment: .topLeading) { Wordmark() }
+        MessageScreen(words, earth: .standing)
             .ignoresSafeArea()
     }
 
@@ -39,9 +39,9 @@ struct FailureView: View {
             title: "Replay couldn’t open your feed",
             detail: "\(message) Your photos are not affected.",
             // Leaves this screen at once, so a second tap finds nothing.
-            action: .init("Try again") { Task { await model.retryAfterFailure() } }
+            action: .init("Try again") { Task { await model.retryAfterFailure() } },
+            earth: .standing
         )
-        .overlay(alignment: .topLeading) { Wordmark() }
         .ignoresSafeArea()
     }
 }

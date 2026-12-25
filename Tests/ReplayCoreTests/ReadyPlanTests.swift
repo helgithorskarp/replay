@@ -39,12 +39,15 @@ struct ReadyPlanTests {
         #expect(places(0, 0, [1, 2], left: [1: 5]).last == Place(post: 1, page: 1))
     }
 
+    private let screen = PageSize(width: 400, height: 900)
+
     private func page(_ ids: String...) -> PlannedPage {
-        PlannedPage(
-            shape: ids.count == 1 ? .full : .stack, assetIDs: ids, firstFrameIndex: 0,
-            composition: PageComposition(
-                name: "", rects: ids.map { _ in .full }, crops: ids.map { _ in .full }
-            )
+        let shape = ids.count == 1 ? PageShape.full : .band
+        return PlannedPage(
+            shape: shape, assetIDs: ids, firstFrameIndex: 0,
+            composition: PageComposer.compose(
+                ids.map { _ in TemplateFrame(aspect: 4.0 / 3) }, shape: shape, on: screen
+            ) ?? .unknown
         )
     }
 
@@ -55,7 +58,7 @@ struct ReadyPlanTests {
             pages: { pages[$0] },
             opening: { _ in 0 },
             isVideo: { $0.hasPrefix("clip") },
-            pageWidth: 400, pageHeight: 900
+            on: screen
         )
     }
 
@@ -78,8 +81,7 @@ struct ReadyPlanTests {
     func aPictureIsFetchedAtTheSizeItsPageWants() throws {
         let one = page("a")
         let photo = try #require(plan(0, 0, [[one]]).photos.first)
-        let picture = try #require(one.pictures(pageWidth: 400, pageHeight: 900).first)
-        let size = picture.fetchedSize(pageWidth: 400, pageHeight: 900)
+        let size = try #require(one.pictures(on: screen).first).fetchedSize(on: screen)
         #expect(photo.width == size.width && photo.height == size.height)
     }
 
@@ -94,11 +96,11 @@ struct ReadyPlanTests {
             )
         }
         let small = picture(200, 300, keeping: 0.8)
-            .fetchedSize(pageWidth: 440, pageHeight: 956)
+            .fetchedSize(on: .reference)
         #expect(small.width == 250 && small.height == 300)
         for share in [0.9, 0.6, 0.35] {
             let filling = picture(440, 956, keeping: share)
-            let size = filling.fetchedSize(pageWidth: 440, pageHeight: 956)
+            let size = filling.fetchedSize(on: .reference)
             #expect(size.width * size.height <= 440 * 956 * 1.0001)
             let shape = filling.drawnWidth / filling.drawnHeight
             #expect(abs(size.width / size.height - shape) < 1e-9)

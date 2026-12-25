@@ -10,8 +10,6 @@ struct FeedHeader: View {
     /// Nil where there is nothing to go back up to, and then "Replay" is only a
     /// name.
     var backToTop: (() -> Void)?
-    /// The intro has nothing to put in the menu.
-    var showsMenu = true
     var showLoved: () -> Void = {}
     var showSettings: () -> Void = {}
     /// Nil on the card at the end, where there is no post to put away.
@@ -27,15 +25,10 @@ struct FeedHeader: View {
 
     var body: some View {
         TopLine(title: "Replay", backToTop: backToTop) {
-            if showsMenu {
-                ControlCapsule {
-                    SpeakerButton(isMuted: isMuted, toggle: toggleMuted)
-                    menu
-                }
-            } else {
-                SpeakerButton(isMuted: isMuted, toggle: toggleMuted)
-                    .buttonStyle(.plain)
-                    .controlGlass(in: .circle)
+            ControlCapsule {
+                SongName(song: song)
+                SpeakerButton(isMuted: isMuted, song: song, toggle: toggleMuted)
+                menu
             }
         }
     }

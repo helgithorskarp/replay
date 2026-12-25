@@ -1,4 +1,3 @@
-import Foundation
 import QuartzCore
 import ReplayCore
 import simd
@@ -11,11 +10,11 @@ import simd
 /// view draws there and moves the camera once a frame.
 @MainActor
 final class GlobeModel {
+    /// Somewhere the reader has photographs from, about the size of a city.
     struct Cluster: Sendable {
         let latitude: Double
         let longitude: Double
         let weight: Double      // 0..1, days here against days at home
-        var isHome = false
     }
 
     /// The clock the screen is drawn by. A test brings its own.
@@ -23,7 +22,6 @@ final class GlobeModel {
 
     // MARK: What is on it
 
-    private(set) var landDots: [SIMD3<Float>] = []
     /// Where photographs were taken, the oldest first.
     private(set) var starPositions: [SIMD3<Float>] = []
     private(set) var clusters: [Cluster] = []
@@ -32,53 +30,7 @@ final class GlobeModel {
     /// Goes up when any of it changed; the renderer compares.
     private(set) var generation = 0
 
-    // MARK: The camera
-
-    /// The camera is always in exactly one of three states, and the state alone
-    /// decides what may move. The idle spin must stop for the whole time the camera
-    /// holds a place, or the place slides out from under its flare.
-    enum Phase {
-        /// Overview. The earth turns; nothing is selected.
-        case touring
-        /// En route, in or out. The tween owns the camera; no spin.
-        case flying
-        /// Held still on a place: nothing moves the camera until it departs.
-        case onStation
-    }
-    private(set) var phase: Phase = .touring
-
-    /// Where the camera is looking, in degrees, and how far out it sits
-    /// in globe radii.
-    var viewLatitude: Double = 24
-    var spinLongitude: Double = -30
-    var distance: Double = 6.6
-    /// A full turn takes a minute and a half.
-    var idleSpinDegreesPerSecond: Double = 4
-    var still = false
-
-    /// The place the camera is holding while on station.
-    private(set) var stationLatitude: Double = 0
-    private(set) var stationLongitude: Double = 0
-
-    /// Flights: eased tweens the renderer advances each frame.
-    private struct Flight {
-        let fromLat, fromLon, fromDist: Double
-        let toLat, toLon, toDist: Double
-        let start: TimeInterval
-        let duration: TimeInterval
-        let landsOnStation: Bool
-    }
-    private var flight: Flight?
-    var flying: Bool { phase == .flying }
-
-    /// The flare on the place a story was just found at. Advanced by dt in
-    /// `advance`, never by wall clock — a paused view must freeze it, not
-    /// bank it up to release as a snap when the photograph clears.
-    private(set) var flareIndex: Int = -1
-    private(set) var flareAmount: Double = 0
-    private var flareDirectionUp = true
-
-    /// Whole-globe fade for the cold open.
+    /// The whole earth's own fade.
     var globeAlpha: Double = 0
     /// How far the two halves of the earth stand apart: 0 is whole, 1 is the
     /// icon, the left half a sixth of the width too low and the right one a
@@ -87,76 +39,116 @@ final class GlobeModel {
     /// Reduce Motion: nothing moves by itself.
     var still = false
 
-    func loadLandDots() {
-        guard landDots.isEmpty,
-              let url = Bundle.main.url(forResource: "GlobeDots", withExtension: "bin"),
-              let data = try? Data(contentsOf: url),
-              data.count % 8 == 0
-        else { return }
-        var dots: [SIMD3<Float>] = []
-        dots.reserveCapacity(data.count / 8)
-        data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
-            for offset in stride(from: 0, to: raw.count, by: 8) {
-                let latitude = raw.loadUnaligned(fromByteOffset: offset, as: Float32.self)
-                let longitude = raw.loadUnaligned(fromByteOffset: offset + 4, as: Float32.self)
-                dots.append(Self.unit(
-                    latitude: Double(latitude), longitude: Double(longitude)
-                ))
-            }
-        }
-        landDots = dots
-        generation += 1
-    }
-
     func show(_ survey: LibrarySurvey) {
         starPositions = survey.lights
         clusters = survey.places
         generation += 1
     }
 
-    func show(_ survey: LibrarySurvey) {
-        starPositions = survey.lights
-        starIDs = []
-        starLit = []
-        clusters = survey.places
-        generation += 1
-    }
+    // MARK: The camera
 
-    /// The reader's own part of the world: the phone knows its time zone.
-    func faceTheReader(zone: TimeZone = .current, now: Date = .now) {
-        let summer = zone.isDaylightSavingTime(for: now) ? zone.daylightSavingTimeOffset(for: now) : 0
-        viewLatitude = 24
-        spinLongitude = (Double(zone.secondsFromGMT(for: now)) - summer) / 240
-        side = nil
+    enum Phase {
+        /// The whole earth, turning slowly or swinging over its lit side.
+        case touring
+        /// On the way to a place, or back out.
+        case flying
+        /// Held still over a place, whose light is in the middle.
+        case onStation
     }
+    private(set) var phase: Phase = .touring
 
-    /// Where the lights are: the camera swings over that side.
+    /// What the camera looks at, in degrees, from how far away, in radii of the
+    /// earth, and by how many degrees it leans back from straight above. Leaning
+    /// puts the curve of the earth into the picture behind the place.
+    private struct Camera {
+        static let latitude = 0, longitude = 1, distance = 2, lean = 3
+        var at: SIMD4<Double>
+        /// The same per second.
+        var speed = SIMD4<Double>.zero
+    }
+    private var camera = Camera(at: SIMD4(20, 0, overviewDistance, 0))
+
+    static let overviewDistance = 6.6
+    static let flightDistance = 3.1
+    static let flightLean = 24.0
+
+    var viewLatitude: Double {
+        get { camera.at[Camera.latitude] }
+        set { camera.at[Camera.latitude] = newValue }
+    }
+    var spinLongitude: Double {
+        get { camera.at[Camera.longitude] }
+        set { camera.at[Camera.longitude] = newValue }
+    }
+    var distance: Double {
+        get { camera.at[Camera.distance] }
+        set { camera.at[Camera.distance] = newValue }
+    }
+    var lean: Double { camera.at[Camera.lean] }
+
+    /// A full turn takes a minute and a half.
+    var idleSpinDegreesPerSecond: Double = 4
+    /// Where the lights are, once that is known: the camera then swings over
+    /// that side and never shows the other.
     private(set) var side: (latitude: Double, longitude: Double)?
     private var swung = 0.0
+    private static let swing = 30.0
+    /// Seconds for there and back.
+    private static let swingSeconds = 18.0
 
-    func faceTheLights(atOnce: Bool = false) {
-        let sum = clusters.reduce(SIMD3<Float>.zero) {
-            $0 + Self.unit(latitude: $1.latitude, longitude: $1.longitude) * Float($1.weight)
-        }
-        guard simd_length(sum) > 1e-4 else { return }
-        let middle = simd_normalize(sum)
-        side = (
-            min(42, max(-38, Double(asin(middle.y)) * 180 / .pi * 0.6)),
-            Double(atan2(middle.x, middle.z)) * 180 / .pi
-        )
-        if atOnce, let side { (viewLatitude, spinLongitude) = side }
+    private struct Flight {
+        let from: Camera
+        let to: SIMD4<Double>
+        let start: TimeInterval
+        let duration: TimeInterval
+        /// How far it backs off on the way, in radii. Only for the longest.
+        let lift: Double
+        let landsOnStation: Bool
+    }
+    private var flight: Flight?
+    /// Whether every frame of the screen is worth drawing.
+    var flying: Bool { phase == .flying || isTurned }
+
+    /// The reader's own part of the world, which needs no permission: the phone
+    /// knows its time zone, and summer time says which half of the year it is.
+    func faceTheReader(zone: TimeZone = .current, now: Date = .now) {
+        let isSummerTime = zone.isDaylightSavingTime(for: now)
+        let standard = Double(zone.secondsFromGMT(for: now))
+            - (isSummerTime ? zone.daylightSavingTimeOffset(for: now) : 0)
+        let january = DateComponents(
+            calendar: Calendar(identifier: .gregorian), timeZone: zone,
+            year: 2025, month: 1, day: 15
+        ).date ?? now
+        let isSouthern = zone.isDaylightSavingTime(for: january)
+        camera = Camera(at: SIMD4(
+            isSouthern ? -20 : 20, standard / 240, Self.overviewDistance, 0
+        ))
+        side = nil
+        phase = .touring
+        flight = nil
     }
 
-    /// As on the sky, a star is bright only after Vision has looked at its
-    /// photograph.
-    func updateLit(signals: [String: VisionSignals]) {
-        var changed = false
-        for index in starIDs.indices {
-            let lit = signals[starIDs[index]] != nil
-            if starLit[index] != lit {
-                starLit[index] = lit
-                changed = true
-            }
+    /// Swings over the side of the earth the photographs are on.
+    func faceTheLights(atOnce: Bool = false) {
+        guard let middle = Self.litSide(of: clusters) else { return }
+        side = middle
+        swung = 0
+        spinLongitude = Self.near(spinLongitude, to: middle.longitude)
+        if atOnce {
+            camera = Camera(at: SIMD4(
+                middle.latitude, middle.longitude, Self.overviewDistance, 0
+            ))
+            phase = .touring
+            flight = nil
+        }
+    }
+
+    /// The middle of the places on the half of the earth where most of the days
+    /// were spent. Somebody with two lives on two sides sees one of them, and
+    /// never the sea between.
+    static func litSide(of places: [Cluster]) -> (latitude: Double, longitude: Double)? {
+        let lights = places.prefix(200).map {
+            (at: GlobePainter.place(latitude: $0.latitude, longitude: $0.longitude), weight: Float($0.weight))
         }
         func seen(from middle: SIMD3<Float>) -> Float {
             lights.reduce(0) { $0 + $1.weight * max(0, simd_dot(middle, $1.at)) }
@@ -324,41 +316,9 @@ final class GlobeModel {
             if !flareGrows, flareAmount <= 0 { flareIndex = -1 }
         }
         switch phase {
-        case .flying:
-            if let f = flight {
-                let t = min((now - f.start) / f.duration, 1)
-                // easeInOutCubic — the flight leans out of the spin and
-                // brakes into the place.
-                let e = t < 0.5 ? 4 * t * t * t : 1 - pow(-2 * t + 2, 3) / 2
-                viewLatitude = f.fromLat + (f.toLat - f.fromLat) * e
-                spinLongitude = f.fromLon + (f.toLon - f.fromLon) * e
-                distance = f.fromDist + (f.toDist - f.fromDist) * e
-                if t >= 1 {
-                    flight = nil
-                    if f.landsOnStation {
-                        // Land exactly on the place and hold, or the flare would sit
-                        // over the wrong ground.
-                        viewLatitude = f.toLat
-                        spinLongitude = f.toLon
-                        distance = f.toDist
-                        phase = .onStation
-                    } else {
-                        phase = .touring
-                    }
-                }
-            } else {
-                phase = .touring
-            }
-        case .touring:
-            if !still, let side {
-                swung += dt
-                spinLongitude = side.longitude + 30 * sin(swung * 2 * .pi / 18)
-            } else if !still {
-                spinLongitude += idleSpinDegreesPerSecond * dt
-            }
-        case .onStation:
-            // Locked. The earth waits with the camera.
-            break
+        case .flying: advanceFlight(to: now)
+        case .touring: tour(dt: dt)
+        case .onStation: break
         }
     }
 
@@ -419,16 +379,6 @@ final class GlobeModel {
     }
 
     // MARK: Geometry
-
-    nonisolated static func unit(latitude: Double, longitude: Double) -> SIMD3<Float> {
-        let la = latitude * .pi / 180
-        let lo = longitude * .pi / 180
-        return SIMD3<Float>(
-            Float(cos(la) * sin(lo)),
-            Float(sin(la)),
-            Float(cos(la) * cos(lo))
-        )
-    }
 
     private static let fieldOfView = 32.0 * .pi / 180
 

@@ -47,8 +47,8 @@ struct ReplayRootView: View {
                     .transition(.asymmetric(insertion: .identity, removal: .opacity))
             }
         }
-        .animation(ReplayStyle.reducedMotion, value: model.phase == .needsPermission)
-        .animation(ReplayStyle.reducedMotion, value: model.phase == .permissionDenied)
+        .animation(ReplayStyle.reducedMotion, value: page)
+        .animation(ReplayStyle.reducedMotion, value: isOpening)
         .sensoryFeedback(.success, trigger: model.isArriving) { was, now in was && !now }
         // The earth opening is all that says it otherwise. VoiceOver says these
         // words and then goes to the new screen.
@@ -80,8 +80,24 @@ struct ReplayRootView: View {
 
     private var isOpening: Bool {
         switch model.phase {
-        case .needsPermission, .permissionDenied, .indexing: true
+        case .needsPermission, .permissionDenied, .indexing, .failed: true
         default: model.isArriving || opening.isLanding
+        }
+    }
+
+    /// The page that says there is nothing to show goes on with the earth of the
+    /// wait before it.
+    private var standingEarth: GlobeModel? {
+        model.phase == .emptyLibrary && opening.isEarthShown ? opening.globe : nil
+    }
+
+    /// What is said in front of the earth, if anything.
+    private var page: Int {
+        switch model.phase {
+        case .needsPermission: 1
+        case .permissionDenied: 2
+        case .failed: 3
+        default: 0
         }
     }
 
@@ -89,7 +105,6 @@ struct ReplayRootView: View {
     private var screen: some View {
         switch model.phase {
         case .ready, .emptyLibrary: FeedView()
-        case let .failed(message): FailureView(message: message)
         default: EmptyView()
         }
     }
@@ -99,6 +114,7 @@ struct ReplayRootView: View {
         switch model.phase {
         case .needsPermission: WelcomeView(opening: opening, isEarthCovered: $isEarthCovered)
         case .permissionDenied: PermissionDeniedView()
+        case let .failed(message): FailureView(message: message)
         default: EmptyView()
         }
     }

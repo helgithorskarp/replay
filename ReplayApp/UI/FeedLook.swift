@@ -90,7 +90,6 @@ final class FeedLook {
 
 private struct ClearsForLooking: ViewModifier {
     @Environment(FeedLook.self) private var look: FeedLook?
-    @Environment(AppModel.self) private var model
 
     func body(content: Content) -> some View {
         let isClear = look?.isClear == true

@@ -32,7 +32,7 @@ struct WelcomeView: View {
                     pitch("Your life, as a feed", below: "Replay turns your camera roll into posts.")
                         .frame(width: glass.size.width, height: glass.size.height)
                 } else {
-                    DarkEarth()
+                    samples(on: glass.size)
                 }
                 ask
                 if !posts.isEmpty { speaker }
@@ -58,7 +58,7 @@ struct WelcomeView: View {
     private var ask: some View {
         VStack(spacing: 0) {
             Button("Make my feed", action: askForPhotos)
-                .buttonStyle(WhiteButton())
+                .buttonStyle(PageButton())
                 .accessibilityHint("Asks for access to your photos")
             smallPrint
                 .padding(.vertical, 6)
@@ -105,28 +105,11 @@ struct WelcomeView: View {
     /// The words over the button. Too many for the glass at the largest sizes, and
     /// then they scroll.
     private func pitch(_ title: String, below: String) -> some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 8) {
-                headline(title)
-                Text(below)
-                    .font(ReplayStyle.body)
-                    .foregroundStyle(ReplayStyle.secondInk)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .standsOnTheEarth(floor: ReplayStyle.pageWordsGap)
+        PageWords(title: title, detail: below) {
+            Color.black.frame(height: askHeight).padding(.horizontal, -ReplayStyle.margin)
         }
-        .defaultScrollAnchor(.bottom)
-        .scrollBounceBehavior(.basedOnSize)
-        .scrollIndicators(.hidden)
         // Without this the earth behind could not be turned.
-        .scrollDisabled(!typeSize.isAccessibilitySize)
         .allowsHitTesting(typeSize.isAccessibilitySize)
-        .padding(.top, ReplayStyle.headerFloor + 14)
-        .padding(.bottom, askHeight)
-        .background(alignment: .bottom) {
-            Color.black.frame(height: askHeight)
-                .allowsHitTesting(false)
-        }
     }
 
     private func headline(_ title: String) -> some View {
@@ -143,38 +126,18 @@ struct WelcomeView: View {
     private func samples(on size: CGSize) -> some View {
         ScrollView(.vertical) {
             VStack(spacing: 0) {
-                IntroVideoPage(
-                    asset: "IntroLoop",
-                    poster: "IntroConcertPoster",
-                    date: IntroDesign.day(2025, 5, 3),
-                    place: "Lisbon",
-                    size: size,
-                    bottomInset: onAsk + openingHeight,
-                    isActive: page == 0
-                )
-
-                // A real multi-frame day: the clip and the lake, paged
-                // sideways under the feed's own segment indicator.
-                IntroLakePage(size: size, bottomInset: onAsk, isActive: page == 1)
-
-                // Three frames of one evening.
-                IntroPhotoPage(
-                    frames: [
-                        .init(id: 0, poster: "IntroEvening"),
-                        .init(id: 1, poster: "IntroEveningShot"),
-                        .init(id: 2, poster: "IntroEveningAll"),
-                    ],
-                    date: IntroDesign.day(2025, 9, 20),
-                    place: "Paris",
-                    size: size,
-                    bottomInset: onAsk
-                )
-
-                MessageScreen(
-                    title: "Now do yours.",
-                    detail: "Replay goes through your camera roll and turns it into posts like these."
-                )
-                .frame(width: size.width, height: size.height)
+                ForEach(posts) { post in
+                    SamplePage(
+                        post: post, size: size, floor: askHeight,
+                        isFirst: post.id == 0, isActive: page == post.id
+                    )
+                    .overlay(alignment: .bottomLeading) {
+                        if post.id == 0 { opener }
+                    }
+                }
+                // Nothing in it but words: what is seen through it is the earth.
+                pitch("Now do yours", below: "Replay turns your camera roll into posts like these.")
+                    .frame(width: size.width, height: size.height)
             }
             .scrollTargetLayout()
         }
@@ -251,23 +214,5 @@ struct WelcomeView: View {
         .padding(.top, ReplayStyle.headerTop)
         .padding(.trailing, ReplayStyle.margin)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-    }
-}
-
-/// The one white button of a page, which only stands where Replay needs something
-/// from the reader. It gives a little under the finger.
-private struct WhiteButton: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(ReplayStyle.buttonLabel)
-            .foregroundStyle(.black)
-            .multilineTextAlignment(.center)
-            .padding(.vertical, 8)
-            .padding(.horizontal, ReplayStyle.margin)
-            .frame(maxWidth: .infinity, minHeight: ReplayStyle.pageButton)
-            .background(.white.opacity(configuration.isPressed ? 0.88 : 1), in: Capsule())
-            .contentShape(Capsule())
-            .scaleEffect(configuration.isPressed ? 0.97 : 1)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }

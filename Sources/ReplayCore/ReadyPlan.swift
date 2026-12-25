@@ -66,8 +66,7 @@ public struct ReadyPlan: Equatable, Sendable {
         pages: (Int) -> [PlannedPage],
         opening: (Int) -> Int,
         isVideo: (String) -> Bool,
-        pageWidth: Double,
-        pageHeight: Double
+        on size: PageSize
     ) -> ReadyPlan {
         var plan = ReadyPlan()
         guard here.post >= 0, here.post < postCount else { return plan }
@@ -84,10 +83,10 @@ public struct ReadyPlan: Equatable, Sendable {
             pageCount: { pagesOf($0).count }, opening: opening
         ) {
             let page = pagesOf(place.post)[place.page]
-            for picture in page.pictures(pageWidth: pageWidth, pageHeight: pageHeight) {
-                let size = picture.fetchedSize(pageWidth: pageWidth, pageHeight: pageHeight)
+            for picture in page.pictures(on: size) {
+                let wanted = picture.fetchedSize(on: size)
                 let photo = Photo(
-                    assetID: picture.assetID, width: size.width, height: size.height
+                    assetID: picture.assetID, width: wanted.width, height: wanted.height
                 )
                 if seen.insert(photo).inserted { plan.photos.append(photo) }
             }

@@ -56,7 +56,7 @@ struct PostPage: View {
                     isActive: isActive && !look.isArriving, pager: pager
                 ))
 
-            PageWords(post: post, page: selectedPage, pager: pager)
+            PostWords(post: post, page: selectedPage, pager: pager)
         }
         .environment(\.captionPlace, post.caption().place)
         .background(.black)
@@ -88,7 +88,7 @@ struct PostPage: View {
 /// The two short lines over a photograph, and the marks of its pages under them.
 /// They travel with the page and give their place to whatever the feed has to
 /// say.
-private struct PageWords: View {
+private struct PostWords: View {
     @Environment(AppModel.self) private var model
     @Environment(FeedLook.self) private var look
     let post: PostSpec

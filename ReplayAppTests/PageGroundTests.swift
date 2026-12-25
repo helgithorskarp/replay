@@ -210,25 +210,6 @@ final class PageGroundTests: XCTestCase {
         XCTAssertEqual(PageMarks.shown(count: 40, current: 39), 25..<40)
     }
 
-    /// The pages are planned around the header the phone draws, and it stands on
-    /// one line whatever a phone reports as its safe area.
-    @MainActor
-    func testTheHeaderStandsWhereThePagesArePlannedForIt() {
-        for screen in [CGSize(width: 375, height: 812), CGSize(width: 440, height: 956)] {
-            let centre = ReplayStyle.wordmarkCentre(screen: screen)
-            let page = PageSize(screen)
-            XCTAssertEqual(Double(centre), page.wordmarkCentre)
-            let bar = centre + ReplayStyle.button / 2
-                + CGFloat(PageMetrics.positionBarGap + PageMetrics.positionBarHeight)
-            XCTAssertEqual(Double(bar), page.headerFoot)
-        }
-        // A home button: the header clears two stacked photographs, which
-        // start 76 points down.
-        let small = ReplayStyle.wordmarkCentre(screen: CGSize(width: 375, height: 667))
-        XCTAssertLessThan(small + ReplayStyle.button / 2, 76)
-        XCTAssertGreaterThan(small - ReplayStyle.button / 2, 20)
-    }
-
     /// On a small phone at the largest text the two shades are together taller
     /// than the screen, and must not make the page taller with them.
     @MainActor

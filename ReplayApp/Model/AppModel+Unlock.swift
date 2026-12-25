@@ -46,7 +46,7 @@ extension AppModel {
         return posts.filter { !allowed.contains($0.id) }
     }
 
-    /// Fixes which ten stay readable, once they have been on offer.
+    /// Fixes which posts stay readable, once they have been on offer.
     func rememberFreePosts() {
         guard purchases != nil else { return }
         UserDefaults.standard.set(

@@ -4,13 +4,18 @@ import SwiftUI
 
 /// A bundled memory the welcome shows before Replay may see anybody's own.
 struct SamplePost: Identifiable {
+    struct Picture {
+        let name: String
+        /// What stays in when the picture has to be cut.
+        var subject = UnitPoint.center
+    }
+
+    /// One picture that fills the glass, or several from edge to edge, one above
+    /// the other.
     struct Frame {
-        /// The photograph, or the picture under the clip.
-        let picture: String
+        let pictures: [Picture]
+        /// Lies over its picture and moves.
         var clip: String?
-        /// Where the subject stands from left to right, in a picture that fills
-        /// the glass. Nil for one that would lose somebody, and stands whole.
-        var subject: Double?
     }
 
     let id: Int
@@ -25,17 +30,21 @@ struct SamplePost: Identifiable {
         guard UIImage(named: "IntroConcertPoster") != nil else { return [] }
         return [
             SamplePost(id: 0, place: "Lisbon", date: day(2025, 5, 3), frames: [
-                Frame(picture: "IntroConcertPoster", clip: "IntroLoop", subject: 0.5),
+                Frame(pictures: [Picture(name: "IntroConcertPoster")], clip: "IntroLoop"),
             ]),
             SamplePost(id: 1, place: "Kyoto", date: day(2025, 6, 14), frames: [
-                Frame(picture: "IntroLakeKayak", subject: 0.5),
-                Frame(picture: "IntroLakePoster", clip: "IntroLake", subject: 0.55),
-                Frame(picture: "IntroLakeLake", subject: 0.4),
+                Frame(pictures: [Picture(name: "IntroLakeKayak")]),
+                Frame(
+                    pictures: [Picture(name: "IntroLakePoster", subject: UnitPoint(x: 0.55, y: 0.5))],
+                    clip: "IntroLake"
+                ),
+                Frame(pictures: [Picture(name: "IntroLakeLake", subject: UnitPoint(x: 0.4, y: 0.5))]),
             ]),
             SamplePost(id: 2, place: "Paris", date: day(2025, 9, 20), frames: [
-                Frame(picture: "IntroEvening"),
-                Frame(picture: "IntroEveningShot"),
-                Frame(picture: "IntroEveningAll"),
+                Frame(pictures: [
+                    Picture(name: "IntroEvening", subject: UnitPoint(x: 0.5, y: 0.4)),
+                    Picture(name: "IntroEveningAll", subject: UnitPoint(x: 0.5, y: 0.7)),
+                ]),
             ]),
         ]
     }()
@@ -76,9 +85,9 @@ struct SamplePage: View {
             LazyHStack(spacing: 0) {
                 ForEach(post.frames.indices, id: \.self) { index in
                     let frame = post.frames[index]
-                    SamplePicture(
+                    SampleFrame(
                         frame: frame, player: frame.clip == nil ? nil : player,
-                        size: size, captionLift: lift + ReplayStyle.footCentre - ReplayStyle.captionFloor
+                        size: size, captionLift: lift
                     )
                     .id(index)
                 }
@@ -94,7 +103,7 @@ struct SamplePage: View {
             if !isFirst {
                 ZStack {
                     FeedPostCopy(place: post.place, date: post.date)
-                        .onTheFootLine()
+                        .standsAsCaption()
                     if post.frames.count > 1 {
                         PageMarks(content: .pages(count: post.frames.count, current: frame ?? 0))
                             .underTheFootLine()
@@ -118,7 +127,7 @@ struct SamplePage: View {
     }
 }
 
-private struct SamplePicture: View {
+private struct SampleFrame: View {
     @Environment(\.displayScale) private var displayScale
     let frame: SamplePost.Frame
     let player: AVPlayer?
@@ -126,49 +135,78 @@ private struct SamplePicture: View {
     let captionLift: CGFloat
 
     var body: some View {
-        if let image = UIImage(named: frame.picture) {
-            ZStack(alignment: .topLeading) {
-                PageGround(color: Self.ground(of: image, named: frame.picture))
-                // The picture is under the clip, so it never opens on a hole.
-                PlacedPicture(place: place(of: image), page: size, captionLift: captionLift) {
-                    Image(uiImage: image).resizable()
+        let images = frame.pictures.compactMap { picture in
+            UIImage(named: picture.name).map { (picture: picture, image: $0) }
+        }
+        let boxes = boxes(for: images.map(\.image.size))
+        ZStack(alignment: .topLeading) {
+            PageGround(color: Self.ground(under: images))
+            // The picture is under the clip, so it never opens on a hole.
+            ForEach(Array(zip(images, boxes)), id: \.0.picture.name) { shown, box in
+                PlacedPicture(
+                    place: place(shown.picture, of: shown.image.size, in: box),
+                    page: size, captionLift: captionLift
+                ) {
+                    Image(uiImage: shown.image).resizable()
                     if let player { ClipView(player: player) }
                 }
             }
-            .frame(width: size.width, height: size.height)
-            .clipped()
+        }
+        .frame(width: size.width, height: size.height)
+        .clipped()
+    }
+
+    /// Several stand in the middle of the glass, or as much higher as the words
+    /// need, and are whole where there is room.
+    private func boxes(for pictures: [CGSize]) -> [CGRect] {
+        guard pictures.count > 1 else { return [CGRect(origin: .zero, size: size)] }
+        let line: CGFloat = 2, lines = line * CGFloat(pictures.count - 1)
+        let words = PageSize(size).captionTop - Double(captionLift)
+        let room = words - PageMetrics.clearance
+        let whole = pictures.map { size.width * $0.height / max(1, $0.width) }
+        let all = whole.reduce(0, +)
+        let share = min(1, (room - lines) / max(1, all))
+        let height = share * all + lines
+        var y = max(0, min((size.height - height) / 2, room - height))
+        return whole.map { whole in
+            defer { y += share * whole + line }
+            return CGRect(x: 0, y: y, width: size.width, height: share * whole)
         }
     }
 
-    /// Only the colours are kept. The pictures are the system's to drop once the
-    /// welcome is over.
-    private static var grounds: [String: PlateColor] = [:]
-
-    private static func ground(of image: UIImage, named name: String) -> PlateColor {
-        if let known = grounds[name] { return known }
-        let mean = image.cgImage.flatMap(VisionAdapter.meanLinearRGB(of:))
-        let ground = PlateColor.derived(from: [mean].compactMap { $0 })
-        grounds[name] = ground
-        return ground
-    }
-
-    private func place(of image: UIImage) -> PicturePlace {
-        let aspect = image.size.width / max(1, image.size.height)
-        let share = size.width / max(1, size.height) / aspect
-        guard let subject = frame.subject, share < 1 else {
-            return PicturePlace(whole: image.size, page: size, scale: displayScale)
-        }
+    /// As much of a picture as fills its box, with the subject in the middle as
+    /// far as its edges allow.
+    private func place(
+        _ picture: SamplePost.Picture, of whole: CGSize, in box: CGRect
+    ) -> PicturePlace {
+        let drawn = max(box.width / max(1, whole.width), box.height / max(1, whole.height))
+        let across = min(1, box.width / (whole.width * drawn))
+        let down = min(1, box.height / (whole.height * drawn))
         return PicturePlace(
             picture: PagePicture(
-                assetID: frame.picture, x: 0, y: 0,
-                width: size.width, height: size.height,
+                assetID: picture.name, x: box.minX, y: box.minY,
+                width: box.width, height: box.height,
                 crop: NormalizedRect(
-                    x: min(max(0, subject - share / 2), 1 - share), y: 0,
-                    width: share, height: 1
+                    x: min(max(0, picture.subject.x - across / 2), 1 - across),
+                    y: min(max(0, picture.subject.y - down / 2), 1 - down),
+                    width: across, height: down
                 )
             ),
             page: size, scale: displayScale
         )
+    }
+
+    /// Only the colours are kept. The pictures are the system's to drop once the
+    /// welcome is over.
+    private static var light: [String: [Double]] = [:]
+
+    private static func ground(
+        under images: [(picture: SamplePost.Picture, image: UIImage)]
+    ) -> PlateColor {
+        for (picture, image) in images where light[picture.name] == nil {
+            light[picture.name] = image.cgImage.flatMap(VisionAdapter.meanLinearRGB(of:))
+        }
+        return .derived(from: images.compactMap { light[$0.picture.name] })
     }
 }
 

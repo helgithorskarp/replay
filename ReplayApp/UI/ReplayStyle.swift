@@ -32,9 +32,6 @@ enum ReplayStyle {
     @MainActor static var wordmarkCentre: CGFloat { glass.wordmarkCentre }
     @MainActor static var headerTop: CGFloat { wordmarkCentre - button / 2 }
     @MainActor static var headerFloor: CGFloat { wordmarkCentre + button / 2 }
-    /// The caption's last baseline and the foot of the buttons beside it,
-    /// measured up from the bottom of the screen.
-    static let captionFloor: CGFloat = 60
 
     /// The clock of a phone with a home button stays when the top leaves. The
     /// others have it beside the camera, and there it goes too.

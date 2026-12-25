@@ -33,7 +33,7 @@ struct LibrarySurvey: Sendable {
         for position in stride(from: 0.0, to: Double(located.count), by: step) {
             let index = located[Int(position)]
             guard let place = records[index].coordinate else { continue }
-            lights.append(GlobeModel.unit(
+            lights.append(GlobePainter.place(
                 latitude: place.latitude, longitude: place.longitude
             ))
             taken.append(index + 1)
@@ -85,7 +85,7 @@ struct LibrarySurvey: Sendable {
         var latest = 0
         for record in records {
             guard let here = record.coordinate, ReplayGeography.isValid(here) else { continue }
-            let at = SIMD3<Double>(GlobeModel.unit(
+            let at = SIMD3<Double>(GlobePainter.place(
                 latitude: here.latitude, longitude: here.longitude
             ))
             // Most photographs were taken where the one before was.

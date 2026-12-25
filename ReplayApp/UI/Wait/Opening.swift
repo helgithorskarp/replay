@@ -68,11 +68,13 @@ final class Opening {
     // MARK: Before the wait
 
     /// Puts the earth on the stage, the reader's own part of the world in front.
-    func appear() {
-        guard !isEarthShown else { return }
-        globe.loadLandDots()
-        globe.faceTheReader()
-        globe.globeAlpha = 1
+    /// Nothing that stands on it or turns it begins before it can be drawn.
+    func appear() async {
+        if globe.globeAlpha == 0 {
+            globe.faceTheReader()
+            globe.globeAlpha = 1
+        }
+        _ = await Task.detached(priority: .userInitiated) { GlobePainter.shared }.value
         isEarthShown = true
     }
 

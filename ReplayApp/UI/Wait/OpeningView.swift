@@ -51,7 +51,7 @@ struct OpeningView: View {
                         .environment(model)
                 }
                 FeedPostCopy(place: picture.caption.place, date: picture.caption.date)
-                    .onTheFootLine()
+                    .standsAsCaption()
                     .opacity(picture.isOpen ? 1 : 0)
                     .animation(
                         ReplayStyle.reducedMotion.delay(picture.isOpen ? 0.2 : 0),
@@ -85,9 +85,7 @@ struct OpeningView: View {
                 resting: isCovered || opening.isEarthHidden || opening.isLanded,
                 still: reduceMotion
             )
-            .frame(width: size.width, height: size.height * GlobeStage.band)
-            .frame(maxHeight: .infinity, alignment: .top)
-            .offset(y: size.height * GlobeStage.drop)
+            .standsAsTheEarth(on: size)
         }
         .frame(width: size.width, height: size.height)
     }
