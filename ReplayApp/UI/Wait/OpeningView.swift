@@ -57,6 +57,14 @@ struct OpeningView: View {
             }
             .allowsHitTesting(false)
 
+            if !reduceMotion {
+                IrisLight(
+                    isOpen: opening.isLanded || opening.shown.contains(where: \.isOpen),
+                    centre: centre
+                )
+                .allowsHitTesting(false)
+            }
+
             if model.isWaiting || opening.isLanding { foot(isNarrow: size.width < 380) }
         }
     }
