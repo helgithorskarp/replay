@@ -1126,32 +1126,32 @@ struct FeedEditorTests {
         return Set(selected.filter { $0 >= others }.map { $0 - others })
     }
 
-    @Test("A pet gets about one post in eight, and the best of them")
+    @Test("A pet gets about one post in ten, and the best of them")
     func thePetIsNotTheFeed() {
-        #expect(petsLeft(others: 60, pets: 20) == Set(13..<20))
+        #expect(petsLeft(others: 70, pets: 20) == Set(13..<20))
         // Somebody whose library is mostly their cat came to see the cat.
         #expect(petsLeft(others: 12, pets: 20) == Set(0..<20))
         // A favourite stays, and so does the picture with somebody in it.
-        #expect(petsLeft(others: 60, pets: 20, loved: [0]) == Set([0] + Array(14..<20)))
-        #expect(petsLeft(others: 60, pets: 20, peopled: [1]).contains(1))
+        #expect(petsLeft(others: 70, pets: 20, loved: [0]) == Set([0] + Array(14..<20)))
+        #expect(petsLeft(others: 70, pets: 20, peopled: [1]).contains(1))
         // Pictures of the two of you leave less room for the pet alone.
-        #expect(petsLeft(others: 60, pets: 20, peopled: Set(0..<6)) == Set(Array(0..<6) + Array(16..<20)))
+        #expect(petsLeft(others: 70, pets: 20, peopled: Set(0..<6)) == Set(Array(0..<6) + Array(16..<20)))
     }
 
     @Test("Half a head at the edge of the picture is still a picture of the pet")
     func halfAHeadIsNobody() {
-        #expect(petsLeft(others: 60, pets: 20, peeking: Set(0..<6)) == Set(13..<20))
+        #expect(petsLeft(others: 70, pets: 20, peeking: Set(0..<6)) == Set(13..<20))
         // Somebody whole beside the pet, and the post counts for half.
-        #expect(petsLeft(others: 60, pets: 20, peopled: Set(0..<6)).isSuperset(of: 0..<6))
+        #expect(petsLeft(others: 70, pets: 20, peopled: Set(0..<6)).isSuperset(of: 0..<6))
     }
 
     @Test("An evening from the months a collection tells goes before any other")
     func theCollectionToldThoseMonths() {
         // The four best evenings lie between the first and the last picture of it.
-        #expect(petsLeft(others: 60, pets: 22, collection: [16, 21])
+        #expect(petsLeft(others: 70, pets: 22, collection: [16, 21])
             == Set(Array(10..<16) + [16]))
         // Next to its months they are the best evenings there are.
-        #expect(petsLeft(others: 60, pets: 22, collection: [16, 17])
+        #expect(petsLeft(others: 70, pets: 22, collection: [16, 17])
             == Set([15, 16] + Array(18..<22) + [14]))
     }
 
@@ -1159,10 +1159,10 @@ struct FeedEditorTests {
     func theCollectionShowsItAlready() {
         // The four plainest do not run at all. Five and seven look like the first
         // picture of the collection, and only five is from the months it tells.
-        #expect(petsLeft(others: 60, pets: 8, sofa: [4, 5, 7], collection: [4, 6]) == [4, 7])
+        #expect(petsLeft(others: 70, pets: 8, sofa: [4, 5, 7], collection: [4, 6]) == [4, 7])
         // Another picture from those months stays, and so does everything where
         // there is little else.
-        #expect(petsLeft(others: 60, pets: 8, sofa: [4, 7], collection: [4, 6]) == [4, 5, 7])
+        #expect(petsLeft(others: 70, pets: 8, sofa: [4, 7], collection: [4, 6]) == [4, 5, 7])
         #expect(petsLeft(others: 12, pets: 8, sofa: [4, 5, 7], collection: [4, 6])
             == [0, 1, 2, 3, 4, 5, 7])
     }
@@ -1170,7 +1170,7 @@ struct FeedEditorTests {
     @Test("Of many evenings on one sofa the feed keeps one")
     func theSofa() {
         // The five best are nearly one picture, and the best of them speaks for it.
-        #expect(petsLeft(others: 60, pets: 20, sofa: Set(15..<20))
+        #expect(petsLeft(others: 70, pets: 20, sofa: Set(15..<20))
             == Set(Array(9..<15) + [19]))
         // Where there is room for all of them, they all stay.
         #expect(petsLeft(others: 12, pets: 20, sofa: Set(15..<20)) == Set(0..<20))
@@ -1178,8 +1178,8 @@ struct FeedEditorTests {
 
     @Test("The best of a pet stay when plainer posts left the feed first")
     func thePetKeepsItsOwnWorth() {
-        #expect(petsLeft(others: 70, pets: 20, dull: 10) == Set(13..<20))
-        #expect(petsLeft(others: 70, pets: 20, dull: 10, backwards: true) == Set(13..<20))
+        #expect(petsLeft(others: 80, pets: 20, dull: 10) == Set(13..<20))
+        #expect(petsLeft(others: 80, pets: 20, dull: 10, backwards: true) == Set(13..<20))
     }
 
     /// Where the one post with somebody in it ends up, handed over just past the

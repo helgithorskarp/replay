@@ -891,7 +891,7 @@ extension FeedRanker {
         return gone
     }
 
-    /// A pet gets about one post in eight. People photograph a pet every week,
+    /// A pet gets about one post in ten. People photograph a pet every week,
     /// each picture good, and one post a month still lets it fill a large part of
     /// the feed. What goes first is the plainest and most like the rest: every
     /// sofa evening is a good picture, and all of them are one picture. An evening
@@ -966,7 +966,7 @@ extension FeedRanker {
             let already = shown[key] ?? 0
             let company = shared[key] ?? 0
             let others = total - mine.count - already - company
-            let allowed = max(40 - others - company, others / 8 - company / 2)
+            let allowed = max(40 - others - company, others / 10 - company / 2)
                 - already
             var open = mine.filter { index in
                 let spec = prepared[index].spec
