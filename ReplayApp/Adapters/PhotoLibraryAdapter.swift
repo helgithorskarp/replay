@@ -967,3 +967,191 @@ private extension Collection {
         indices.contains(index) ? self[index] : nil
     }
 }
+
+// MARK: - Sharing
+
+/// One PhotoKit request that can be waited for, and stopped.
+private final class PhotoRequest<Value: Sendable>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Value, any Error>?
+    private var requestID: PHImageRequestID?
+    private var isOver = false
+
+    func begin(
+        _ continuation: CheckedContinuation<Value, any Error>,
+        manager: PHImageManager,
+        request: () -> PHImageRequestID
+    ) {
+        lock.lock()
+        if isOver {
+            lock.unlock()
+            continuation.resume(throwing: CancellationError())
+            return
+        }
+        self.continuation = continuation
+        lock.unlock()
+        // Outside the lock: PhotoKit may answer before this returns.
+        let id = request()
+        lock.lock()
+        requestID = id
+        let cancelledMeanwhile = isOver
+        lock.unlock()
+        if cancelledMeanwhile { manager.cancelImageRequest(id) }
+    }
+
+    func finish(_ result: Result<Value, any Error>) {
+        lock.lock()
+        isOver = true
+        let waiting = continuation
+        continuation = nil
+        lock.unlock()
+        waiting?.resume(with: result)
+    }
+
+    func cancel(manager: PHImageManager) {
+        lock.lock()
+        let id = requestID
+        lock.unlock()
+        finish(.failure(CancellationError()))
+        if let id { manager.cancelImageRequest(id) }
+    }
+}
+
+/// The only full size requests in the app, and the only ones besides the photo
+/// on screen that may always use the network: somebody asked for this file.
+extension PhotoLibraryAdapter: ShareSource {
+    nonisolated func sharedPhoto(
+        assetID: String, progress: @escaping ShareSource.Progress
+    ) async throws -> Data {
+        let options = shareOptions(progress: progress)
+        return try await wait(for: assetID) { manager, asset, request in
+            manager.requestImageDataAndOrientation(
+                for: asset, options: options
+            ) { @Sendable data, _, _, info in
+                request.finish(Self.outcome(data, info: info))
+            }
+        }
+    }
+
+    nonisolated func sharedClip(
+        assetID: String, progress: @escaping ShareSource.Progress
+    ) async throws -> SharedClip {
+        let options = PHVideoRequestOptions()
+        options.isNetworkAccessAllowed = true
+        options.deliveryMode = .highQualityFormat
+        options.version = .current
+        options.progressHandler = { @Sendable value, _, _, _ in progress(value) }
+        return try await wait(for: assetID) { manager, asset, request in
+            manager.requestAVAsset(
+                forVideo: asset, options: options
+            ) { @Sendable video, mix, info in
+                request.finish(Self.outcome(
+                    video.map { SharedClip(asset: $0, audioMix: mix) },
+                    info: info
+                ))
+            }
+        }
+    }
+
+    nonisolated func sharedPicture(
+        assetID: String, longestSide: Double,
+        progress: @escaping ShareSource.Progress
+    ) async throws -> CGImage {
+        let options = shareOptions(progress: progress)
+        options.resizeMode = .exact
+        let side = CGFloat(longestSide.rounded(.up))
+        return try await wait(for: assetID) { manager, asset, request in
+            manager.requestImage(
+                for: asset, targetSize: CGSize(width: side, height: side),
+                contentMode: .aspectFit, options: options
+            ) { @Sendable image, info in
+                let result = Self.outcome(image?.uprightCGImage, info: info)
+                // Offline, PhotoKit can answer with the small copy it has.
+                // That is not this photograph. A clip's poster has no other
+                // size, so it is taken as it comes.
+                if case let .success(picture) = result, asset.mediaType == .image {
+                    let whole = max(asset.pixelWidth, asset.pixelHeight)
+                    let wanted = min(side, CGFloat(whole))
+                    guard CGFloat(max(picture.width, picture.height))
+                        > wanted * 0.9
+                    else { return request.finish(.failure(ShareError.inCloud)) }
+                }
+                request.finish(result)
+            }
+        }
+    }
+
+    nonisolated private func shareOptions(
+        progress: @escaping ShareSource.Progress
+    ) -> PHImageRequestOptions {
+        let options = PHImageRequestOptions()
+        options.isNetworkAccessAllowed = true
+        options.deliveryMode = .highQualityFormat
+        options.version = .current
+        options.progressHandler = { @Sendable value, _, _, _ in progress(value) }
+        return options
+    }
+
+    nonisolated private func wait<Value: Sendable>(
+        for assetID: String,
+        start: @escaping (PHImageManager, PHAsset, PhotoRequest<Value>)
+            -> PHImageRequestID
+    ) async throws -> Value {
+        guard let asset = PHAsset.fetchAssets(
+            withLocalIdentifiers: [assetID], options: nil
+        ).firstObject else { throw ShareError.failed }
+        let manager = PHImageManager.default()
+        let request = PhotoRequest<Value>()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                request.begin(continuation, manager: manager) {
+                    start(manager, asset, request)
+                }
+            }
+        } onCancel: {
+            request.cancel(manager: manager)
+        }
+    }
+
+    nonisolated private static func outcome<Value: Sendable>(
+        _ value: Value?, info: [AnyHashable: Any]?
+    ) -> Result<Value, any Error> {
+        if (info?[PHImageCancelledKey] as? Bool) == true {
+            return .failure(CancellationError())
+        }
+        let isDegraded = (info?[PHImageResultIsDegradedKey] as? Bool) ?? false
+        if let value, !isDegraded { return .success(value) }
+        let error = info?[PHImageErrorKey] as? NSError
+        let isRemote = (info?[PHImageResultIsInCloudKey] as? Bool) ?? false
+        return .failure(
+            isRemote || error.map(Self.isAboutTheNetwork) == true
+                ? ShareError.inCloud : ShareError.failed
+        )
+    }
+
+    nonisolated private static func isAboutTheNetwork(_ error: NSError) -> Bool {
+        if error.domain == PHPhotosErrorDomain {
+            return [
+                PHPhotosError.networkAccessRequired.rawValue,
+                PHPhotosError.networkError.rawValue,
+            ].contains(error.code)
+        }
+        if error.domain == NSURLErrorDomain || error.domain.contains("Cloud")
+            || error.domain.hasPrefix("CK") { return true }
+        return (error.userInfo[NSUnderlyingErrorKey] as? NSError)
+            .map(isAboutTheNetwork) ?? false
+    }
+}
+
+private extension UIImage {
+    /// PhotoKit usually bakes the rotation in, but does not promise to.
+    var uprightCGImage: CGImage? {
+        guard imageOrientation != .up else { return cgImage }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = scale
+        format.preferredRange = .extended
+        return UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            draw(at: .zero)
+        }.cgImage
+    }
+}

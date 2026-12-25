@@ -25,11 +25,6 @@ enum IndexReason: String, Sendable {
     case exclusionsChanged
 }
 
-struct ShareItem: Identifiable, Sendable {
-    let id = UUID()
-    let url: URL
-}
-
 /// Collapses a STORM of PhotoKit change notifications into one relaunch.
 ///
 /// PhotoKit does not tell us what changed, only that something did — and a
@@ -128,9 +123,9 @@ final class AppModel {
     /// repair (`ReplayRootView.phaseWord`). Zero on a first pass, always:
     /// there is nothing to upgrade.
     private(set) var libraryUpgradeAssetCount = 0
-    private(set) var exportingPostID: String?
+    /// The share being prepared, if any. See `AppModel+Share`.
+    var sharing: ActiveShare?
     var presentedError: String?
-    var shareItem: ShareItem?
     var inspectorPresented = false
     var requestedVisiblePostID: String?
     /// WHOSE PAGE TURN `requestedVisiblePostID` IS.
@@ -148,7 +143,6 @@ final class AppModel {
         set { setMuted(newValue) }
     }
     var hashtagsEnabled = false
-    var exportWatermarkEnabled = true
 
     /// What he is called, as he types it — comma-separated for a name spelled
     /// more than one way.
@@ -203,6 +197,7 @@ final class AppModel {
     @ObservationIgnored var indexingAllowsNetworkFetch = false
     @ObservationIgnored let vision = VisionAdapter()
     @ObservationIgnored let exporter = ExportService()
+    @ObservationIgnored var shareTask: Task<Void, Never>?
     @ObservationIgnored let persistence = AppPersistence.shared
     @ObservationIgnored var musicLibrary: MusicLibrary?
     /// THE INVALIDATION FOR `posts`, in one line and in the only place that
@@ -837,7 +832,7 @@ final class AppModel {
     func start() async {
         guard !started else { return }
         started = true
-        await exporter.cleanupStaleArtifacts()
+        ShareFolder.removeAll()
         // Watch the interface and the battery from launch, so the first pass
         // that wants the network is not refused merely because nothing had
         // asked the system about the path yet.
@@ -856,7 +851,6 @@ final class AppModel {
             ])
             restoreSound()
             hashtagsEnabled = persisted.preferences.hashtagsEnabled
-            exportWatermarkEnabled = persisted.preferences.exportWatermarkEnabled
             ownerNameEntry = (persisted.preferences.ownerNames ?? [])
                 .joined(separator: ", ")
             if musicLibrary == nil { musicLibrary = try MusicLibrary.load() }
@@ -2734,7 +2728,7 @@ final class AppModel {
         persisted = await persistence.wipeAllState()
         rebuildAssetIndex()
         hashtagsEnabled = false
-        exportWatermarkEnabled = true
+        cancelShare()
         playback.restore(isMuted: false)
         fullEmbeddings.removeAll()
         latestPipelineOutput = nil
@@ -2784,6 +2778,7 @@ final class AppModel {
         previousID: String? = nil,
         activation: PostActivation = .readerTurn
     ) {
+        cancelShare(unlessShowing: id)
         // `posts` IS NOT A STORED ARRAY. Every read of it runs
         // `StreamingRevealPolicy.publishedDepth` and then copies that prefix
         // out of the queue, and this function — which runs on every page turn,
@@ -2918,6 +2913,7 @@ final class AppModel {
     }
 
     func recordCarouselPage(_ index: Int, for postID: String) {
+        cancelShare(unlessShowing: postID, page: index)
         guard index >= 0 else { return }
         // Page 0 is what an unremembered post already returns, so recording it
         // for the first time would spend a slot to say nothing. Recording it
@@ -3145,52 +3141,8 @@ final class AppModel {
     func recordPreferences() {
         persisted.preferences.isMuted = isMuted
         persisted.preferences.hashtagsEnabled = hashtagsEnabled
-        persisted.preferences.exportWatermarkEnabled = exportWatermarkEnabled
         let names = ownerNames
         persisted.preferences.ownerNames = names.isEmpty ? nil : names
-    }
-
-    func exportAndShare(_ post: PostSpec) async {
-        guard exportingPostID == nil else { return }
-        exportingPostID = post.id
-        defer { exportingPostID = nil }
-        do {
-            var images: [String: CGImage] = [:]
-            var videos: [String: VideoExportAsset] = [:]
-            for id in post.orderedAssetIDs {
-                if let local = await photoLibrary.localCGImage(
-                    assetID: id,
-                    longestSide: 1_920
-                ) {
-                    images[id] = local.image
-                }
-                if assetRecord(for: id)?.mediaType == .video,
-                   let asset = await photoLibrary.localAVAsset(assetID: id) {
-                    videos[id] = VideoExportAsset(asset: asset)
-                }
-            }
-            let artifact = try await exporter.export(
-                spec: post,
-                images: images,
-                videoAssets: videos,
-                // THE SAME SUBJECT GEOMETRY THE FEED CROPS BY. Until this
-                // existed the export passed `faceRects: []` into the crop
-                // solver, so the one rule that refuses — a window that would
-                // cut through somebody's head — could never fire on a file
-                // the reader shares.
-                subjects: Dictionary(
-                    uniqueKeysWithValues: post.orderedAssetIDs.compactMap { id in
-                        templateFrame(for: id)?.hint.map { (id, $0) }
-                    }
-                ),
-                trackURL: musicLibrary?.url(for: post.trackID),
-                watermark: exportWatermarkEnabled,
-                copyAtTop: copyShouldMoveToTop(for: post)
-            )
-            shareItem = ShareItem(url: artifact.url)
-        } catch {
-            presentedError = error.localizedDescription
-        }
     }
 
     func versionTapped() {
@@ -3223,8 +3175,8 @@ final class AppModel {
     }
 
     /// Feed playback prefers songs the user dropped into Documents/Music.
-    /// `PostSpec.trackID` and every export keep the licensed bundled track, so
-    /// personal files never enter recipes, persistence, or shared artifacts.
+    /// `PostSpec.trackID` keeps the bundled track, so personal files never enter
+    /// recipes or persistence. No music is ever part of what is shared.
     func playbackMusicURL(for post: PostSpec) -> URL? {
         if let personal = musicLibrary?.personalTrack(
             forTrackID: post.trackID,
@@ -3253,25 +3205,6 @@ final class AppModel {
         musicLibrary?.tracks.count ?? 0
     }
 
-    func copyShouldMoveToTop(for post: PostSpec) -> Bool {
-        let faces = post.orderedAssetIDs.flatMap {
-            persisted.signals[$0]?.faceRects ?? []
-        }
-        let bottomOverlap = faces.reduce(0.0) { partial, face in
-            partial
-                + max(0, min(0.38, face.y + face.height) - max(0, face.y))
-                    * face.width
-        }
-        let topOverlap = faces.reduce(0.0) { partial, face in
-            partial
-                + max(0, min(1, face.y + face.height) - max(0.64, face.y))
-                    * face.width
-        }
-        // When neither zone is perfect, use the one that obscures the least
-        // total face area across the complete recipe.
-        return bottomOverlap > topOverlap
-    }
-
     func refreshTimings() async {
         stageTimings = await StageProfiler.shared.snapshot()
         stageTotals = await StageProfiler.shared.totalsSnapshot()
@@ -3286,7 +3219,7 @@ final class AppModel {
             let url = FileManager.default.temporaryDirectory
                 .appending(path: "Replay-Index-\(Int(Date().timeIntervalSince1970)).json")
             try encoder.encode(snapshot).write(to: url, options: [.atomic, .completeFileProtection])
-            shareItem = ShareItem(url: url)
+            ShareSheet.present([url]) {}
         } catch {
             presentedError = error.localizedDescription
         }

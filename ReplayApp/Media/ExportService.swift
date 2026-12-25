@@ -1,708 +1,321 @@
 @preconcurrency import AVFoundation
 import CoreGraphics
-import CoreMedia
-import CoreText
 import Foundation
 import ImageIO
 import ReplayCore
-import UIKit
 import UniformTypeIdentifiers
 
-enum ExportArtifact: Sendable {
-    case image(URL)
-    case video(URL)
+/// One thing that leaves the app. Each becomes one file.
+enum ShareItem: Sendable, Equatable {
+    /// The photograph's own file, full size.
+    case photo(assetID: String)
+    /// The whole clip, at its own speed, with its own sound.
+    case clip(assetID: String)
+    /// Several photographs as one picture, laid out as on screen.
+    case page(SharedPage)
+}
 
-    var url: URL {
-        switch self {
-        case let .image(url), let .video(url):
-            url
+/// A page of several photographs, in the points the feed drew it in.
+struct SharedPage: Sendable, Equatable {
+    let pictures: [PagePicture]
+    /// What shows between the photographs.
+    let mount: PlateColor
+
+    /// The smallest box that holds every photograph. The page around it, and
+    /// everything written there, stays behind.
+    var bounds: CGRect {
+        pictures.reduce(CGRect.null) {
+            $0.union(CGRect(x: $1.x, y: $1.y, width: $1.width, height: $1.height))
         }
     }
 }
 
-struct VideoExportAsset: @unchecked Sendable {
+struct SharedClip: @unchecked Sendable {
     let asset: AVAsset
+    var audioMix: AVAudioMix?
 }
 
-enum ExportError: LocalizedError {
-    case noMedia
-    case cannotCreateWriter
-    case cannotAppendFrame
-    case audioMuxFailed
-
-    var errorDescription: String? {
-        switch self {
-        case .noMedia:
-            "No local media was available for this export."
-        case .cannotCreateWriter:
-            "Replay could not start the video encoder."
-        case .cannotAppendFrame:
-            "Replay could not encode a video frame."
-        case .audioMuxFailed:
-            "Replay could not add the selected music track."
-        }
-    }
+/// Where the pixels come from: the photo library, or a test.
+/// `progress` runs from 0 to 1 while something comes down from iCloud.
+protocol ShareSource: Sendable {
+    typealias Progress = @Sendable (Double) -> Void
+    func sharedPhoto(assetID: String, progress: @escaping Progress) async throws -> Data
+    func sharedClip(assetID: String, progress: @escaping Progress) async throws -> SharedClip
+    /// Upright, whole, with its longest side near `longestSide` pixels.
+    func sharedPicture(
+        assetID: String, longestSide: Double, progress: @escaping Progress
+    ) async throws -> CGImage
 }
 
-/// Deterministic 1080×1920 rendering. AVAssetWriter creates a conservative
-/// H.264 video first; AVMutableComposition then loops and muxes licensed audio.
+enum ShareError: Error, Equatable {
+    /// The original is in iCloud and could not be fetched.
+    case inCloud
+    /// Deleted, unreadable, or the phone is full.
+    case failed
+}
+
+/// Turns what is on screen into files. All of them, in order, or none.
 actor ExportService {
-    static let outputSize = CGSize(width: 1080, height: 1920)
+    /// Fetched at the same time. Enough to hide the wait on iCloud, few enough
+    /// that a dozen full size photographs are never in memory together.
+    private static let width = 3
+    /// A collage is as sharp as its photographs, up to this many pixels.
+    private static let pageWidth = 3_072.0
+    private static let pagePixels = 24_000_000.0
 
-    /// Export URLs only need to survive the current share-sheet session.
-    /// Remove artifacts left by a prior process before creating new ones.
-    func cleanupStaleArtifacts() {
-        let directory = FileManager.default.temporaryDirectory
-        guard let urls = try? FileManager.default.contentsOfDirectory(
-            at: directory,
-            includingPropertiesForKeys: nil,
-            options: [.skipsHiddenFiles]
-        ) else { return }
-        for url in urls
-        where url.lastPathComponent.hasPrefix("Replay-")
-            && ["png", "mp4"].contains(url.pathExtension.lowercased()) {
-            try? FileManager.default.removeItem(at: url)
-        }
-    }
-
-    /// THE SUBJECT GEOMETRY THE FEED CROPS BY, so the file the reader shares
-    /// is cropped by it too. One hint per asset, in the renderer's own
-    /// top-left space; a caller that passes nothing gets aspect-fit, which is
-    /// what every export did before the hints were drawn at all.
     func export(
-        spec: PostSpec,
-        images: [String: CGImage],
-        videoAssets: [String: VideoExportAsset] = [:],
-        subjects: [String: ReplayCore.TemplateCropHint] = [:],
-        trackURL: URL?,
-        watermark: Bool,
-        copyAtTop: Bool = false
-    ) async throws -> ExportArtifact {
-        let ordered = spec.orderedAssetIDs.compactMap { id in
-            images[id].map { (id, $0) }
-        }
-        guard !ordered.isEmpty else { throw ExportError.noMedia }
-
-        switch spec.archetype {
-        case .heroShot, .photoDump, .thenAndNow:
-            let image = try renderComposite(
-                spec: spec,
-                media: ordered,
-                subjects: subjects,
-                watermark: watermark,
-                copyAtTop: copyAtTop
-            )
-            let url = temporaryURL(extension: "png")
-            guard let destination = CGImageDestinationCreateWithURL(
-                url as CFURL,
-                UTType.png.identifier as CFString,
-                1,
-                nil
-            ) else {
-                throw ExportError.noMedia
+        _ items: [ShareItem],
+        from source: any ShareSource,
+        named name: String = "Replay",
+        into folder: URL,
+        progress: @escaping ShareSource.Progress = { _ in }
+    ) async throws -> [URL] {
+        guard !items.isEmpty else { throw ShareError.failed }
+        let tally = ShareTally(count: items.count, report: progress)
+        return try await withThrowingTaskGroup(of: (Int, URL).self) { group in
+            var files = [URL?](repeating: nil, count: items.count)
+            var next = 0
+            func start() {
+                guard next < items.count else { return }
+                let index = next
+                next += 1
+                let base = items.count == 1
+                    ? name : name + String(format: " %02d", index + 1)
+                group.addTask {
+                    let url = try await self.file(
+                        for: items[index], from: source,
+                        at: folder.appending(path: base)
+                    ) { tally.set($0, at: index) }
+                    tally.set(1, at: index)
+                    return (index, url)
+                }
             }
-            CGImageDestinationAddImage(destination, image, nil)
-            guard CGImageDestinationFinalize(destination) else {
-                throw ExportError.noMedia
+            for _ in 0..<Self.width { start() }
+            while let (index, url) = try await group.next() {
+                files[index] = url
+                start()
             }
-            return .image(url)
-
-        case .tripRecap, .montage, .seasonRecap:
-            let silentURL = try await renderVideo(
-                spec: spec,
-                media: ordered,
-                videoAssets: videoAssets,
-                subjects: subjects,
-                watermark: watermark,
-                copyAtTop: copyAtTop
-            )
-            defer { try? FileManager.default.removeItem(at: silentURL) }
-            guard let trackURL else {
-                // Music is mandatory; never pretend a silent export succeeded.
-                throw ExportError.audioMuxFailed
-            }
-            let finalURL = try await muxAudio(
-                videoURL: silentURL,
-                audioURL: trackURL
-            )
-            return .video(finalURL)
-        }
-    }
-
-    private func renderComposite(
-        spec: PostSpec,
-        media: [(String, CGImage)],
-        subjects: [String: ReplayCore.TemplateCropHint],
-        watermark: Bool,
-        copyAtTop: Bool
-    ) throws -> CGImage {
-        guard let context = makeBitmapContext() else { throw ExportError.noMedia }
-        let canvas = CGRect(origin: .zero, size: Self.outputSize)
-        context.setFillColor(UIColor.black.cgColor)
-        context.fill(canvas)
-
-        if spec.archetype == .photoDump {
-            let columns = media.count > 8 ? 3 : 2
-            let rows = Int(ceil(Double(media.count) / Double(columns)))
-            let gutter: CGFloat = 12
-            let topInset: CGFloat = copyAtTop ? 300 : 180
-            let bottomInset: CGFloat = copyAtTop ? 180 : 300
-            let cellWidth = (
-                canvas.width - gutter * CGFloat(columns + 1)
-            ) / CGFloat(columns)
-            let cellHeight = (canvas.height - topInset - bottomInset - gutter * CGFloat(rows - 1))
-                / CGFloat(max(1, rows))
-            for (index, item) in media.prefix(rows * columns).enumerated() {
-                let column = index % columns
-                let row = index / columns
-                let rect = CGRect(
-                    x: gutter + CGFloat(column) * (cellWidth + gutter),
-                    y: canvas.height - topInset - CGFloat(row + 1) * cellHeight - CGFloat(row) * gutter,
-                    width: cellWidth,
-                    height: cellHeight
-                )
-                draw(
-                    item.1,
-                    subject: subjects[item.0],
-                    in: rect,
-                    context: context,
-                    alpha: 1,
-                    zoom: 1,
-                    // A CELL fills. This is the only branch here that is a
-                    // multi-photograph composition, and it is the one the crop
-                    // hints were computed for.
-                    fillsCell: true
-                )
-            }
-        } else if spec.archetype == .thenAndNow, media.count >= 2 {
-            let gutter: CGFloat = 12
-            let halfHeight = (canvas.height - gutter) / 2
-            let frames = [
-                CGRect(x: 0, y: halfHeight + gutter, width: canvas.width, height: halfHeight),
-                CGRect(x: 0, y: 0, width: canvas.width, height: halfHeight)
-            ]
-            for index in 0..<2 {
-                draw(
-                    media[index].1,
-                    subject: subjects[media[index].0],
-                    in: frames[index],
-                    context: context,
-                    alpha: 1,
-                    zoom: 1
-                )
-            }
-        } else {
-            draw(
-                media[0].1,
-                subject: subjects[media[0].0],
-                in: canvas,
-                context: context,
-                alpha: 1,
-                zoom: 1
-            )
-        }
-
-        drawProtectedGradient(in: context, bounds: canvas, copyAtTop: copyAtTop)
-        drawCopy(spec: spec, in: context, bounds: canvas, copyAtTop: copyAtTop)
-        if watermark { drawWatermark(in: context, bounds: canvas) }
-        guard let image = context.makeImage() else { throw ExportError.noMedia }
-        return image
-    }
-
-    private func renderVideo(
-        spec: PostSpec,
-        media: [(String, CGImage)],
-        videoAssets: [String: VideoExportAsset],
-        subjects: [String: ReplayCore.TemplateCropHint],
-        watermark: Bool,
-        copyAtTop: Bool
-    ) async throws -> URL {
-        let url = temporaryURL(extension: "mp4")
-        let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
-        let compression: [String: Any] = [
-            AVVideoAverageBitRateKey: 10_000_000,
-            AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel
-        ]
-        let input = AVAssetWriterInput(
-            mediaType: .video,
-            outputSettings: [
-                AVVideoCodecKey: AVVideoCodecType.h264,
-                AVVideoWidthKey: Int(Self.outputSize.width),
-                AVVideoHeightKey: Int(Self.outputSize.height),
-                AVVideoCompressionPropertiesKey: compression
-            ]
-        )
-        input.expectsMediaDataInRealTime = false
-        let attributes: [String: Any] = [
-            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
-            kCVPixelBufferWidthKey as String: Int(Self.outputSize.width),
-            kCVPixelBufferHeightKey as String: Int(Self.outputSize.height),
-            kCVPixelBufferIOSurfacePropertiesKey as String: [:]
-        ]
-        let adaptor = AVAssetWriterInputPixelBufferAdaptor(
-            assetWriterInput: input,
-            sourcePixelBufferAttributes: attributes
-        )
-        guard writer.canAdd(input) else { throw ExportError.cannotCreateWriter }
-        writer.add(input)
-        guard writer.startWriting() else {
-            throw writer.error ?? ExportError.cannotCreateWriter
-        }
-        writer.startSession(atSourceTime: .zero)
-
-        let frameRate = 30
-        let totalSeconds = min(30, max(15, Double(media.count) * 2.25))
-        let totalFrames = Int(totalSeconds * Double(frameRate))
-        let sceneDuration = totalSeconds / Double(media.count)
-        let transitionDuration = min(0.4, sceneDuration * 0.2)
-        var generators: [String: AVAssetImageGenerator] = [:]
-        for (id, boxedAsset) in videoAssets where media.contains(where: { $0.0 == id }) {
-            let generator = AVAssetImageGenerator(asset: boxedAsset.asset)
-            generator.appliesPreferredTrackTransform = true
-            generator.maximumSize = Self.outputSize
-            generator.requestedTimeToleranceBefore = CMTime(
-                seconds: 1.0 / 30.0,
-                preferredTimescale: 600
-            )
-            generator.requestedTimeToleranceAfter = CMTime(
-                seconds: 1.0 / 30.0,
-                preferredTimescale: 600
-            )
-            generators[id] = generator
-        }
-        var decodedFrameCache: [String: (tick: Int, image: CGImage)] = [:]
-
-        for frameIndex in 0..<totalFrames {
             try Task.checkCancellation()
-            while !input.isReadyForMoreMediaData {
-                try Task.checkCancellation()
-                await Task.yield()
-            }
-            guard let pool = adaptor.pixelBufferPool else {
-                writer.cancelWriting()
-                throw ExportError.cannotCreateWriter
-            }
-            var optionalBuffer: CVPixelBuffer?
-            guard CVPixelBufferPoolCreatePixelBuffer(nil, pool, &optionalBuffer) == kCVReturnSuccess,
-                  let pixelBuffer = optionalBuffer
-            else {
-                writer.cancelWriting()
-                throw ExportError.cannotAppendFrame
-            }
+            return files.compactMap { $0 }
+        }
+    }
 
-            let time = Double(frameIndex) / Double(frameRate)
-            await renderVideoFrame(
-                time: time,
-                sceneDuration: sceneDuration,
-                transitionDuration: transitionDuration,
-                media: media,
-                generators: generators,
-                decodedFrameCache: &decodedFrameCache,
-                spec: spec,
-                subjects: subjects,
-                watermark: watermark,
-                copyAtTop: copyAtTop,
-                into: pixelBuffer
-            )
-            let presentationTime = CMTime(value: CMTimeValue(frameIndex), timescale: CMTimeScale(frameRate))
-            guard adaptor.append(pixelBuffer, withPresentationTime: presentationTime) else {
-                writer.cancelWriting()
-                throw writer.error ?? ExportError.cannotAppendFrame
+    private func file(
+        for item: ShareItem, from source: any ShareSource, at base: URL,
+        progress: @escaping ShareSource.Progress
+    ) async throws -> URL {
+        try Task.checkCancellation()
+        switch item {
+        case let .photo(id):
+            let data = try await source.sharedPhoto(assetID: id) { progress($0 * 0.95) }
+            try Task.checkCancellation()
+            guard let copy = SharedPhotoFile.make(from: data) else {
+                throw ShareError.failed
+            }
+            let url = base.appendingPathExtension(for: copy.type)
+            try copy.data.write(to: url)
+            return url
+        case let .clip(id):
+            let clip = try await source.sharedClip(assetID: id) { progress($0 * 0.8) }
+            return try await write(clip, at: base) { progress(0.8 + $0 * 0.2) }
+        case let .page(page):
+            let image = try await draw(page, from: source) { progress($0 * 0.95) }
+            return try write(image, at: base)
+        }
+    }
+
+    // MARK: Clip
+
+    private func write(
+        _ clip: SharedClip, at base: URL,
+        progress: @escaping ShareSource.Progress
+    ) async throws -> URL {
+        // A file on disk is copied stream by stream. Slow motion and other
+        // edits arrive as a composition, and those have to be rendered.
+        let original = clip.asset as? AVURLAsset
+        guard let session = AVAssetExportSession(
+            asset: clip.asset,
+            presetName: original != nil
+                ? AVAssetExportPresetPassthrough
+                : AVAssetExportPresetHEVCHighestQuality
+        ) else { throw ShareError.failed }
+        // Takes out the location, on the file and on its timed track.
+        session.metadataItemFilter = .forSharing()
+        if original == nil { session.audioMix = clip.audioMix }
+
+        let isMP4 = ["mp4", "m4v"].contains(
+            original?.url.pathExtension.lowercased() ?? ""
+        )
+        let type: AVFileType = isMP4 ? .mp4 : .mov
+        let url = base.appendingPathExtension(isMP4 ? "mp4" : "mov")
+        let states = session.states(updateInterval: 0.1)
+        let watching = Task {
+            for await state in states {
+                if case let .exporting(part) = state {
+                    progress(part.fractionCompleted)
+                }
             }
         }
-
-        input.markAsFinished()
-        await withCheckedContinuation { continuation in
-            writer.finishWriting {
-                continuation.resume()
-            }
-        }
-        guard writer.status == .completed else {
-            throw writer.error ?? ExportError.cannotAppendFrame
+        defer { watching.cancel() }
+        try await session.export(to: url, as: type)
+        guard try await !Self.namesAPlace(AVURLAsset(url: url)) else {
+            throw ShareError.failed
         }
         return url
     }
 
-    private func renderVideoFrame(
-        time: Double,
-        sceneDuration: Double,
-        transitionDuration: Double,
-        media: [(String, CGImage)],
-        generators: [String: AVAssetImageGenerator],
-        decodedFrameCache: inout [String: (tick: Int, image: CGImage)],
-        spec: PostSpec,
-        subjects: [String: ReplayCore.TemplateCropHint],
-        watermark: Bool,
-        copyAtTop: Bool,
-        into pixelBuffer: CVPixelBuffer
-    ) async {
-        let rawScene = time / sceneDuration
-        let index = min(media.count - 1, Int(rawScene))
-        let sceneProgress = rawScene - Double(index)
-        let current = media[index]
-        let currentImage = await decodedVideoFrame(
-            id: current.0,
-            fallback: current.1,
-            sceneProgress: sceneProgress,
-            sceneDuration: sceneDuration,
-            trim: spec.videoTrims[current.0],
-            generators: generators,
-            cache: &decodedFrameCache
-        )
-
-        let secondsIntoScene = time - Double(index) * sceneDuration
-        let transitionStart = sceneDuration - transitionDuration
-        var nextImage: (item: (String, CGImage), image: CGImage, fraction: CGFloat)?
-        if secondsIntoScene > transitionStart, index + 1 < media.count {
-            let next = media[index + 1]
-            let image = await decodedVideoFrame(
-                id: next.0,
-                fallback: next.1,
-                sceneProgress: 0,
-                sceneDuration: sceneDuration,
-                trim: spec.videoTrims[next.0],
-                generators: generators,
-                cache: &decodedFrameCache
-            )
-            nextImage = (
-                next,
-                image,
-                CGFloat((secondsIntoScene - transitionStart) / transitionDuration)
-            )
+    /// Checked on the finished file, because a promise about privacy should not
+    /// rest on somebody else's filter.
+    static func namesAPlace(_ asset: AVURLAsset) async throws -> Bool {
+        var items = try await asset.load(.metadata)
+        for format in try await asset.load(.availableMetadataFormats) {
+            items += try await asset.loadMetadata(for: format)
         }
-
-        CVPixelBufferLockBaseAddress(pixelBuffer, [])
-        defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, []) }
-        guard let baseAddress = CVPixelBufferGetBaseAddress(pixelBuffer),
-              let context = CGContext(
-                data: baseAddress,
-                width: Int(Self.outputSize.width),
-                height: Int(Self.outputSize.height),
-                bitsPerComponent: 8,
-                bytesPerRow: CVPixelBufferGetBytesPerRow(pixelBuffer),
-                space: CGColorSpaceCreateDeviceRGB(),
-                bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue
-                    | CGBitmapInfo.byteOrder32Little.rawValue
-              )
-        else { return }
-
-        let bounds = CGRect(origin: .zero, size: Self.outputSize)
-        context.setFillColor(UIColor.black.cgColor)
-        context.fill(bounds)
-        let zoom = 1 + CGFloat(sceneProgress) * 0.055
-        draw(
-            currentImage,
-            subject: subjects[current.0],
-            in: bounds,
-            context: context,
-            alpha: 1,
-            zoom: zoom
-        )
-
-        if let nextImage {
-            draw(
-                nextImage.image,
-                subject: subjects[nextImage.item.0],
-                in: bounds,
-                context: context,
-                alpha: min(1, max(0, nextImage.fraction)),
-                zoom: 1
-            )
+        return items.contains { item in
+            let name = item.identifier?.rawValue.lowercased() ?? ""
+            return item.commonKey == .commonKeyLocation
+                || ["location", "xyz", "loci", "gps"].contains(where: name.contains)
         }
-
-        drawProtectedGradient(in: context, bounds: bounds, copyAtTop: copyAtTop)
-        drawCopy(spec: spec, in: context, bounds: bounds, copyAtTop: copyAtTop)
-        if watermark { drawWatermark(in: context, bounds: bounds) }
     }
 
-    /// Decode the Core-selected ≤4s trim window at 15 fps and duplicate frames
-    /// into the 30 fps output. This keeps export bounded while rendering actual
-    /// local video—not a Ken Burns animation of its poster image.
-    private func decodedVideoFrame(
-        id: String,
-        fallback: CGImage,
-        sceneProgress: Double,
-        sceneDuration: Double,
-        trim: VideoTrim?,
-        generators: [String: AVAssetImageGenerator],
-        cache: inout [String: (tick: Int, image: CGImage)]
-    ) async -> CGImage {
-        guard let generator = generators[id] else { return fallback }
-        let start = max(0, trim?.start ?? 0)
-        let selectedDuration = min(4, max(0.1, trim?.duration ?? min(4, sceneDuration)))
-        let sourceSecond = start + min(selectedDuration - 0.001, sceneProgress * selectedDuration)
-        let tick = Int((sourceSecond * 15).rounded(.down))
-        if let cached = cache[id], cached.tick == tick {
-            return cached.image
-        }
-        let requested = CMTime(seconds: Double(tick) / 15, preferredTimescale: 600)
-        guard let (image, _) = try? await generator.image(at: requested) else {
-            return fallback
-        }
-        cache[id] = (tick, image)
-        return image
+    // MARK: Page
+
+    /// Whole pixels, so neighbouring edges stay parallel and nothing blends
+    /// into the mount.
+    static func pixelRect(
+        of picture: PagePicture, in bounds: CGRect, scale: Double
+    ) -> CGRect {
+        let left = ((picture.x - bounds.minX) * scale).rounded()
+        let top = ((picture.y - bounds.minY) * scale).rounded()
+        let right = ((picture.x + picture.width - bounds.minX) * scale).rounded()
+        let bottom = ((picture.y + picture.height - bounds.minY) * scale).rounded()
+        return CGRect(x: left, y: top, width: right - left, height: bottom - top)
     }
 
-    private func muxAudio(videoURL: URL, audioURL: URL) async throws -> URL {
-        let videoAsset = AVURLAsset(url: videoURL)
-        let audioAsset = AVURLAsset(url: audioURL)
-        let videoDuration = try await videoAsset.load(.duration)
-        guard let sourceVideo = try await videoAsset.loadTracks(withMediaType: .video).first,
-              let sourceAudio = try await audioAsset.loadTracks(withMediaType: .audio).first
-        else {
-            throw ExportError.audioMuxFailed
-        }
-        let audioDuration = try await audioAsset.load(.duration)
-        guard audioDuration > .zero else { throw ExportError.audioMuxFailed }
-
-        let composition = AVMutableComposition()
-        guard let videoTrack = composition.addMutableTrack(
-            withMediaType: .video,
-            preferredTrackID: kCMPersistentTrackID_Invalid
-        ), let audioTrack = composition.addMutableTrack(
-            withMediaType: .audio,
-            preferredTrackID: kCMPersistentTrackID_Invalid
-        ) else {
-            throw ExportError.audioMuxFailed
-        }
-        try videoTrack.insertTimeRange(
-            CMTimeRange(start: .zero, duration: videoDuration),
-            of: sourceVideo,
-            at: .zero
+    static func scale(for bounds: CGRect) -> Double {
+        min(
+            pageWidth / bounds.width,
+            (pagePixels / (bounds.width * bounds.height)).squareRoot()
         )
-        videoTrack.preferredTransform = try await sourceVideo.load(.preferredTransform)
-
-        var cursor = CMTime.zero
-        while cursor < videoDuration {
-            let remaining = videoDuration - cursor
-            let segment = min(audioDuration, remaining)
-            try audioTrack.insertTimeRange(
-                CMTimeRange(start: .zero, duration: segment),
-                of: sourceAudio,
-                at: cursor
-            )
-            cursor = cursor + segment
-        }
-
-        let parameters = AVMutableAudioMixInputParameters(track: audioTrack)
-        parameters.setVolume(0.9, at: .zero)
-        let fadeDuration = min(CMTime(seconds: 0.35, preferredTimescale: 600), videoDuration)
-        parameters.setVolumeRamp(
-            fromStartVolume: 0.9,
-            toEndVolume: 0,
-            timeRange: CMTimeRange(start: videoDuration - fadeDuration, duration: fadeDuration)
-        )
-        let audioMix = AVMutableAudioMix()
-        audioMix.inputParameters = [parameters]
-
-        guard let exporter = AVAssetExportSession(
-            asset: composition,
-            presetName: AVAssetExportPresetHighestQuality
-        ) else {
-            throw ExportError.audioMuxFailed
-        }
-        exporter.audioMix = audioMix
-        exporter.shouldOptimizeForNetworkUse = false
-        let output = temporaryURL(extension: "mp4")
-        try await exporter.export(to: output, as: .mp4)
-        return output
     }
 
     private func draw(
-        _ image: CGImage,
-        subject: ReplayCore.TemplateCropHint?,
-        in bounds: CGRect,
-        context: CGContext,
-        alpha: CGFloat,
-        zoom _: CGFloat,
-        fillsCell: Bool = false
-    ) {
-        context.saveGState()
-        defer { context.restoreGState() }
-        context.setAlpha(alpha)
-        // A WHOLE-PAGE frame keeps every pixel. The feed is a memory viewer,
-        // not an automatic crop editor, and no Ken Burns zoom is ever applied.
-        //
-        // A CELL of a multi-photograph layout is different, and this is where
-        // the stored crop hint finally gets drawn. Until today this function
-        // took the parameter as `crop _:` and threw it away, so 512 of the
-        // device feed's 633 frames carried a computed rectangle that nothing
-        // had ever used. The rule it is used under is the template library's
-        // crop contract, not the hint's own rectangle: the SLOT decides how
-        // much is kept, the hint only decides WHERE, and a window that would
-        // keep less than 86% of either axis is refused back to aspect-fit
-        // rather than butchering the photograph to fill a box.
-        //
-        // AND UNTIL TODAY IT PASSED `faceRects: []`. The one thing the crop
-        // solver refuses for — a window that would cut through somebody's head
-        // — could not fire on this path at all, because the export handed it a
-        // frame with no faces on it. The rectangle it did hand over,
-        // `preferredRect`, was the one field of the hint the solver provably
-        // ignores. So every share and every saved recap was cropped by a rule
-        // with its evidence removed: the whole hint travels now, faces and
-        // salient boxes and all, and the feed and the file are cropped by the
-        // same sentence.
-        guard fillsCell, bounds.width > 0, bounds.height > 0,
-              let window = ReplayCore.TemplateCropSolver.window(
-                  frame: ReplayCore.TemplateFrame(
-                      aspect: Double(image.width) / Double(max(1, image.height)),
-                      hint: subject
-                  ),
-                  slotAspect: Double(bounds.width / bounds.height)
-              )
-        else {
-            drawAspectFit(image, in: bounds, context: context)
-            return
-        }
-        drawCropFilled(image, window: window.rect, in: bounds, context: context)
-    }
-
-    /// The photograph drawn so `window` — normalised, origin top-left — exactly
-    /// fills `bounds`, and clipped to it. No letterbox and therefore no plate:
-    /// there is no slack left for one.
-    private func drawCropFilled(
-        _ image: CGImage,
-        window: ReplayCore.NormalizedRect,
-        in bounds: CGRect,
-        context: CGContext
-    ) {
-        context.saveGState()
-        defer { context.restoreGState() }
-        context.clip(to: bounds)
-        let width = bounds.width / CGFloat(max(1e-6, window.width))
-        let height = bounds.height / CGFloat(max(1e-6, window.height))
-        // Core Graphics' origin is bottom-left and the window's is top-left, so
-        // the vertical offset is measured from the window's far edge.
-        context.draw(image, in: CGRect(
-            x: bounds.minX - CGFloat(window.x) * width,
-            y: bounds.minY - CGFloat(1 - window.y - window.height) * height,
-            width: width,
-            height: height
-        ))
-    }
-
-    private func drawAspectFit(_ image: CGImage, in bounds: CGRect, context: CGContext) {
-        // Soft dark fill preserves extreme panoramas instead of stretching or
-        // face-destructive cropping.
-        context.saveGState()
-        context.setAlpha(0.28)
-        let fillScale = max(bounds.width / CGFloat(image.width), bounds.height / CGFloat(image.height))
-        let fillRect = CGRect(
-            x: bounds.midX - CGFloat(image.width) * fillScale / 2,
-            y: bounds.midY - CGFloat(image.height) * fillScale / 2,
-            width: CGFloat(image.width) * fillScale,
-            height: CGFloat(image.height) * fillScale
-        )
-        context.draw(image, in: fillRect)
-        context.restoreGState()
-
-        let scale = min(bounds.width / CGFloat(image.width), bounds.height / CGFloat(image.height))
-        let rect = CGRect(
-            x: bounds.midX - CGFloat(image.width) * scale / 2,
-            y: bounds.midY - CGFloat(image.height) * scale / 2,
-            width: CGFloat(image.width) * scale,
-            height: CGFloat(image.height) * scale
-        )
-        context.draw(image, in: rect)
-    }
-
-    private func drawProtectedGradient(
-        in context: CGContext,
-        bounds: CGRect,
-        copyAtTop: Bool
-    ) {
-        let colors = [
-            UIColor.clear.cgColor,
-            UIColor.black.withAlphaComponent(0.82).cgColor
-        ] as CFArray
-        guard let gradient = CGGradient(
-            colorsSpace: CGColorSpaceCreateDeviceRGB(),
-            colors: colors,
-            locations: [0, 1]
-        ) else { return }
-        let startY = copyAtTop ? bounds.height * 0.48 : bounds.height * 0.52
-        let endY = copyAtTop ? bounds.height : 0
-        context.drawLinearGradient(
-            gradient,
-            start: CGPoint(x: bounds.midX, y: startY),
-            end: CGPoint(x: bounds.midX, y: endY),
-            options: []
-        )
-    }
-
-    private func drawCopy(
-        spec: PostSpec,
-        in context: CGContext,
-        bounds: CGRect,
-        copyAtTop: Bool
-    ) {
-        let headlineY = copyAtTop ? bounds.height - 160 : 220
-        let subheadY = copyAtTop ? bounds.height - 220 : 160
-        drawText(
-            spec.headline,
-            font: CTFontCreateWithName("HelveticaNeue-Bold" as CFString, 60, nil),
-            at: CGPoint(x: 64, y: headlineY),
-            maxWidth: bounds.width - 220,
-            context: context
-        )
-        drawText(
-            spec.subhead,
-            font: CTFontCreateWithName("HelveticaNeue-Medium" as CFString, 31, nil),
-            at: CGPoint(x: 66, y: subheadY),
-            maxWidth: bounds.width - 220,
-            context: context
-        )
-    }
-
-    private func drawWatermark(in context: CGContext, bounds: CGRect) {
-        drawText(
-            "Replay",
-            font: CTFontCreateWithName("HelveticaNeue-Bold" as CFString, 24, nil),
-            at: CGPoint(x: bounds.width - 112, y: 38),
-            maxWidth: 96,
-            context: context,
-            alpha: 0.78
-        )
-    }
-
-    private func drawText(
-        _ text: String,
-        font: CTFont,
-        at point: CGPoint,
-        maxWidth: CGFloat,
-        context: CGContext,
-        alpha: CGFloat = 1
-    ) {
-        let attributes: [NSAttributedString.Key: Any] = [
-            NSAttributedString.Key(kCTFontAttributeName as String): font,
-            NSAttributedString.Key(kCTForegroundColorAttributeName as String):
-                UIColor.white.withAlphaComponent(alpha).cgColor
-        ]
-        let line = CTLineCreateWithAttributedString(
-            NSAttributedString(string: text, attributes: attributes)
-        )
-        context.saveGState()
-        context.textPosition = point
-        context.clip(to: CGRect(x: point.x, y: point.y - 16, width: maxWidth, height: 90))
-        CTLineDraw(line, context)
-        context.restoreGState()
-    }
-
-    private func makeBitmapContext() -> CGContext? {
-        CGContext(
+        _ page: SharedPage, from source: any ShareSource,
+        progress: @escaping ShareSource.Progress
+    ) async throws -> CGImage {
+        let bounds = page.bounds
+        guard !bounds.isEmpty else { throw ShareError.failed }
+        let scale = Self.scale(for: bounds)
+        let height = (bounds.height * scale).rounded()
+        guard let context = CGContext(
             data: nil,
-            width: Int(Self.outputSize.width),
-            height: Int(Self.outputSize.height),
-            bitsPerComponent: 8,
-            bytesPerRow: 0,
-            space: CGColorSpaceCreateDeviceRGB(),
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        )
+            width: Int((bounds.width * scale).rounded()), height: Int(height),
+            bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpace(name: CGColorSpace.displayP3)
+                ?? CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+        ) else { throw ShareError.failed }
+        context.interpolationQuality = .high
+        context.setFillColor(CGColor(
+            srgbRed: page.mount.red, green: page.mount.green,
+            blue: page.mount.blue, alpha: 1
+        ))
+        context.fill(CGRect(x: 0, y: 0, width: context.width, height: context.height))
+
+        let tally = ShareTally(count: page.pictures.count, report: progress)
+        // One at a time: each is drawn and let go before the next is decoded.
+        for (index, picture) in page.pictures.enumerated() {
+            try Task.checkCancellation()
+            let image = try await source.sharedPicture(
+                assetID: picture.assetID,
+                longestSide: max(picture.drawnWidth, picture.drawnHeight) * scale
+            ) { tally.set($0, at: index) }
+            try Task.checkCancellation()
+            let box = Self.pixelRect(of: picture, in: bounds, scale: scale)
+            let width = box.width / max(1e-6, picture.crop.width)
+            let tall = box.height / max(1e-6, picture.crop.height)
+            context.saveGState()
+            // Core Graphics counts from the bottom.
+            context.clip(to: CGRect(
+                x: box.minX, y: height - box.maxY,
+                width: box.width, height: box.height
+            ))
+            context.draw(image, in: CGRect(
+                x: box.minX - picture.crop.x * width,
+                y: height - box.minY + picture.crop.y * tall - tall,
+                width: width, height: tall
+            ))
+            context.restoreGState()
+            tally.set(1, at: index)
+        }
+        guard let image = context.makeImage() else { throw ShareError.failed }
+        return image
     }
 
-    private func temporaryURL(extension pathExtension: String) -> URL {
-        FileManager.default.temporaryDirectory
-            .appending(path: "Replay-\(UUID().uuidString)")
-            .appendingPathExtension(pathExtension)
+    private func write(_ image: CGImage, at base: URL) throws -> URL {
+        let url = base.appendingPathExtension("jpg")
+        guard let destination = CGImageDestinationCreateWithURL(
+            url as CFURL, UTType.jpeg.identifier as CFString, 1, nil
+        ) else { throw ShareError.failed }
+        CGImageDestinationAddImage(destination, image, [
+            kCGImageDestinationLossyCompressionQuality: 0.93,
+        ] as CFDictionary)
+        guard CGImageDestinationFinalize(destination) else {
+            throw ShareError.failed
+        }
+        return url
+    }
+}
+
+/// Adds up how far several files have come.
+private final class ShareTally: @unchecked Sendable {
+    private let lock = NSLock()
+    private var parts: [Double]
+    private let report: ShareSource.Progress
+
+    init(count: Int, report: @escaping ShareSource.Progress) {
+        parts = Array(repeating: 0, count: max(1, count))
+        self.report = report
+    }
+
+    func set(_ value: Double, at index: Int) {
+        lock.lock()
+        // Never backwards, whatever order the callbacks arrive in.
+        parts[index] = max(parts[index], min(1, value))
+        let total = parts.reduce(0, +) / Double(parts.count)
+        lock.unlock()
+        report(total)
+    }
+}
+
+/// The files of one share, in a folder of their own.
+enum ShareFolder {
+    private static var root: URL {
+        FileManager.default.temporaryDirectory.appending(path: "Share")
+    }
+
+    static func make() throws -> URL {
+        let folder = root.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(
+            at: folder, withIntermediateDirectories: true
+        )
+        return folder
+    }
+
+    static func remove(_ folder: URL) {
+        try? FileManager.default.removeItem(at: folder)
+    }
+
+    /// Whatever the last run left behind, including what older versions wrote
+    /// beside this folder.
+    static func removeAll() {
+        remove(root)
+        let manager = FileManager.default
+        let loose = (try? manager.contentsOfDirectory(
+            at: manager.temporaryDirectory, includingPropertiesForKeys: nil
+        )) ?? []
+        for url in loose where url.lastPathComponent.hasPrefix("Replay-") {
+            try? manager.removeItem(at: url)
+        }
     }
 }

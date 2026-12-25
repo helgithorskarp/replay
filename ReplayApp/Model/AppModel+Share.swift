@@ -1,0 +1,154 @@
+import Foundation
+import ReplayCore
+
+/// The one share being prepared.
+struct ActiveShare: Equatable {
+    let id = UUID()
+    let postID: String
+    let page: Int
+    var progress = 0.0
+    /// False for the first moment, so a photograph already on the phone opens
+    /// the sheet without the button flickering through a ring.
+    var showsProgress = false
+}
+
+/// Sending what is on screen.
+extension AppModel {
+    enum ShareScope: Equatable {
+        /// The page the reader is looking at.
+        case page
+        /// Every photograph and clip of the post, one by one, in order.
+        case all
+    }
+
+    /// What the page on screen is, in the reader's words.
+    enum SharePageKind {
+        case photo, clip, page
+    }
+
+    func sharePageKind(of page: PlannedPage) -> SharePageKind {
+        guard page.playsFullPage else { return .page }
+        let isClip = page.assetIDs.first
+            .flatMap { assetRecord(for: $0) }?.mediaType == .video
+        return isClip ? .clip : .photo
+    }
+
+    func shareItems(
+        for post: PostSpec, page index: Int, scope: ShareScope,
+        pageSize: CGSize
+    ) -> [ShareItem] {
+        let pages = plannedPages(for: post)
+        func item(_ id: String) -> ShareItem {
+            assetRecord(for: id)?.mediaType == .video
+                ? .clip(assetID: id) : .photo(assetID: id)
+        }
+        if scope == .all { return pages.flatMap(\.assetIDs).map(item) }
+
+        guard pages.indices.contains(index) else { return [] }
+        let page = pages[index]
+        if sharePageKind(of: page) != .page {
+            return page.assetIDs.prefix(1).map(item)
+        }
+        let frames = page.assetIDs.compactMap { id in
+            assetRecord(for: id).map {
+                FrameGeometry(
+                    width: $0.pixelWidth, height: $0.pixelHeight,
+                    isVideo: $0.mediaType == .video
+                )
+            }
+        }
+        let pictures = page.pictures(
+            frames: frames,
+            pageWidth: pageSize.width, pageHeight: pageSize.height
+        )
+        guard !pictures.isEmpty else { return [] }
+        return [.page(SharedPage(
+            pictures: pictures,
+            mount: page.composition?.plateColor ?? .derived(
+                from: page.assetIDs.compactMap {
+                    persisted.signals[$0]?.meanLinearRGB
+                }
+            )
+        ))]
+    }
+
+    /// Prepares the files and opens the system sheet. Starting a share always
+    /// ends the one before it.
+    func share(_ post: PostSpec, page: Int, scope: ShareScope) {
+        cancelShare()
+        let items = shareItems(
+            for: post, page: page, scope: scope, pageSize: ShareSheet.pageSize
+        )
+        let share = ActiveShare(postID: post.id, page: page)
+        let name = shareName(for: post)
+        sharing = share
+        shareTask = Task { [weak self, exporter, photoLibrary] in
+            let revealing = Task {
+                try await Task.sleep(for: .milliseconds(300))
+                self?.updateShare(share.id) { $0.showsProgress = true }
+            }
+            defer { revealing.cancel() }
+            var folder: URL?
+            do {
+                let made = try ShareFolder.make()
+                folder = made
+                let files = try await exporter.export(
+                    items, from: photoLibrary, named: name, into: made
+                ) { value in
+                    Task { @MainActor in
+                        self?.updateShare(share.id) {
+                            $0.progress = max($0.progress, value)
+                        }
+                    }
+                }
+                // Never while a page is moving: the reader may be leaving.
+                await ShareSheet.untilNothingMoves()
+                guard let self, self.sharing?.id == share.id,
+                      !Task.isCancelled else { throw CancellationError() }
+                self.sharing = nil
+                ShareSheet.present(files) { ShareFolder.remove(made) }
+            } catch {
+                if let folder { ShareFolder.remove(folder) }
+                guard let self, self.sharing?.id == share.id else { return }
+                self.sharing = nil
+                guard !(error is CancellationError) else { return }
+                ShareSheet.explain(error as? ShareError ?? .failed)
+            }
+        }
+    }
+
+    func cancelShare() {
+        shareTask?.cancel()
+        shareTask = nil
+        if sharing != nil { sharing = nil }
+    }
+
+    /// Turning the page is the other way to say no.
+    func cancelShare(unlessShowing postID: String, page: Int? = nil) {
+        guard let sharing else { return }
+        if let page {
+            // Neighbouring posts report their own pages too.
+            guard sharing.postID == postID, sharing.page != page else { return }
+        } else if sharing.postID == postID {
+            return
+        }
+        cancelShare()
+    }
+
+    private func updateShare(_ id: UUID, _ change: (inout ActiveShare) -> Void) {
+        guard sharing?.id == id, sharing != nil else { return }
+        change(&sharing!)
+    }
+
+    /// "Replay 2025-07-04": the day of the first photograph, where it was taken.
+    private func shareName(for post: PostSpec) -> String {
+        guard let id = post.orderedAssetIDs.first,
+              let record = assetRecord(for: id) else { return "Replay" }
+        let zone = record.timeZoneIdentifier
+            .flatMap { TimeZone(identifier: $0) } ?? .current
+        let day = record.creationDate.formatted(
+            Date.ISO8601FormatStyle(timeZone: zone).year().month().day()
+        )
+        return "Replay \(day)"
+    }
+}

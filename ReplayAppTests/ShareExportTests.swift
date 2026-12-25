@@ -1,0 +1,640 @@
+#if DEBUG
+@preconcurrency import AVFoundation
+import CoreImage
+import ImageIO
+import ReplayCore
+import UniformTypeIdentifiers
+import XCTest
+@testable import Replay
+
+/// What leaves the app, checked on files the tests draw themselves.
+final class ShareExportTests: XCTestCase {
+    private var folder: URL!
+
+    override func setUpWithError() throws {
+        folder = try ShareFolder.make()
+    }
+
+    override func tearDown() {
+        ShareFolder.remove(folder)
+    }
+
+    // MARK: Photographs
+
+    func testPhotographKeepsItsPixelsAndLosesEverythingPrivate() async throws {
+        for type in [UTType.heic, .jpeg, .png, .tiff] {
+            let original = try Self.photograph(type: type)
+            let source = TestSource(photos: ["a": original])
+            let files = try await ExportService().export(
+                [.photo(assetID: "a")], from: source, named: type.identifier,
+                into: folder
+            )
+            let file = try XCTUnwrap(files.first)
+            XCTAssertEqual(files.count, 1)
+            let image = try XCTUnwrap(
+                CGImageSourceCreateWithURL(file as CFURL, nil)
+            )
+            let properties = try XCTUnwrap(
+                CGImageSourceCopyPropertiesAtIndex(image, 0, nil) as? [String: Any]
+            )
+            XCTAssertEqual(CGImageSourceGetType(image) as String?, type.identifier)
+            XCTAssertEqual(properties["PixelWidth"] as? Int, 1_200, type.identifier)
+            XCTAssertEqual(properties["PixelHeight"] as? Int, 900, type.identifier)
+            XCTAssertEqual(properties["Orientation"] as? Int, 6, type.identifier)
+            XCTAssertNil(properties["{GPS}"], type.identifier)
+            XCTAssertNil(properties["{MakerApple}"], type.identifier)
+            XCTAssertTrue(SharedPhotoFile.isClean(image), type.identifier)
+            // The day it was taken is not a secret, and Photos sorts by it.
+            let exif = properties["{Exif}"] as? [String: Any]
+            XCTAssertEqual(
+                exif?["DateTimeOriginal"] as? String, "2001:02:03 04:05:06",
+                type.identifier
+            )
+            // Not one private word is left anywhere in the bytes.
+            let bytes = try Data(contentsOf: file)
+            for word in Self.privateWords {
+                XCTAssertNil(bytes.range(of: Data(word.utf8)), "\(type) \(word)")
+            }
+        }
+    }
+
+    func testHeicIsNotCompressedAgain() throws {
+        let original = try Self.photograph(type: .heic)
+        let copy = try XCTUnwrap(SharedPhotoFile.make(from: original))
+        XCTAssertEqual(try Self.pixels(of: original), try Self.pixels(of: copy.data))
+    }
+
+    func testHDRPhotographStaysHDR() throws {
+        for gainMap in GainMap.allCases {
+            for type in [UTType.heic, .jpeg] {
+                let original = try Self.hdrPhotograph(type: type, gainMap: gainMap)
+                let before = Self.headroom(of: original)
+                #if targetEnvironment(simulator)
+                // The simulator cannot write the newer kind, only read it.
+                if gainMap == .standard, before <= 1 { continue }
+                #endif
+                XCTAssertGreaterThan(before, 2, "\(type) \(gainMap)")
+                let copy = try XCTUnwrap(SharedPhotoFile.make(from: original))
+                XCTAssertEqual(
+                    Self.headroom(of: copy.data), before, accuracy: 0.05,
+                    "\(type) \(gainMap)"
+                )
+                for word in Self.privateWords {
+                    XCTAssertNil(copy.data.range(of: Data(word.utf8)), word)
+                }
+            }
+        }
+    }
+
+    // MARK: Clips
+
+    func testClipKeepsItsLengthSizeAndSoundAndLosesItsLocation() async throws {
+        let original = folder.appending(path: "original.mov")
+        try await Self.makeClip(at: original)
+        let wasPlaced = try await ExportService.namesAPlace(AVURLAsset(url: original))
+        XCTAssertTrue(wasPlaced, "the test clip has to start with a location")
+
+        let files = try await ExportService().export(
+            [.clip(assetID: "a")],
+            from: TestSource(clips: ["a": original]), into: folder
+        )
+        let asset = AVURLAsset(url: try XCTUnwrap(files.first))
+        let isPlaced = try await ExportService.namesAPlace(asset)
+        XCTAssertFalse(isPlaced)
+        let duration = try await asset.load(.duration).seconds
+        XCTAssertEqual(duration, 2, accuracy: 0.1)
+        let video = try await asset.loadTracks(withMediaType: .video)
+        let size = try await XCTUnwrap(video.first).load(.naturalSize)
+        XCTAssertEqual(size, CGSize(width: 320, height: 240))
+        let audio = try await asset.loadTracks(withMediaType: .audio)
+        XCTAssertEqual(audio.count, 1)
+        let metadata = try await asset.loadTracks(withMediaType: .metadata)
+        XCTAssertTrue(metadata.isEmpty)
+    }
+
+    // MARK: Pages
+
+    func testPageMatchesThePlanWithinAPixel() async throws {
+        let ids = ["red", "green", "blue"]
+        let plan = PlannedPage(
+            shape: .stack, assetIDs: ids, firstFrameIndex: 0, fill: 1
+        )
+        let frames = [(4, 3), (16, 9), (2, 1)].map {
+            FrameGeometry(width: $0.0 * 500, height: $0.1 * 500, isVideo: false)
+        }
+        let page = SharedPage(
+            pictures: plan.pictures(frames: frames, pageWidth: 440, pageHeight: 956),
+            mount: PlateColor(red: 0, green: 0, blue: 0)
+        )
+        XCTAssertEqual(page.pictures.count, 3)
+        try await assertDrawn(page, colours: [
+            "red": (255, 0, 0), "green": (0, 255, 0), "blue": (0, 0, 255),
+        ])
+    }
+
+    func testCroppedPageShowsTheWindowAndNothingElse() async throws {
+        // Left half red, right half green, and the window is the right half.
+        let page = SharedPage(
+            pictures: [
+                PagePicture(
+                    assetID: "half", x: 20, y: 100, width: 190, height: 190,
+                    crop: NormalizedRect(x: 0.5, y: 0, width: 0.5, height: 1)
+                ),
+                PagePicture(assetID: "blue", x: 230, y: 100, width: 190, height: 190),
+            ],
+            mount: PlateColor(red: 0, green: 0, blue: 0)
+        )
+        try await assertDrawn(page, colours: [
+            "half": (0, 255, 0), "blue": (0, 0, 255),
+        ])
+    }
+
+    /// Finds every photograph's edges in the finished file and compares them
+    /// with the plan.
+    private func assertDrawn(
+        _ page: SharedPage, colours: [String: (Int, Int, Int)]
+    ) async throws {
+        let files = try await ExportService().export(
+            [.page(page)], from: TestSource(), into: folder
+        )
+        let source = try XCTUnwrap(CGImageSourceCreateWithURL(
+            try XCTUnwrap(files.first) as CFURL, nil
+        ))
+        let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        let bounds = page.bounds
+        let scale = Double(image.width) / bounds.width
+        XCTAssertEqual(Double(image.height), bounds.height * scale, accuracy: 1)
+        let bitmap = Bitmap(image)
+        for picture in page.pictures {
+            let colour = try XCTUnwrap(colours[picture.assetID])
+            let left = (picture.x - bounds.minX) * scale
+            let top = (picture.y - bounds.minY) * scale
+            let right = left + picture.width * scale
+            let bottom = top + picture.height * scale
+            let midX = Int((left + right) / 2), midY = Int((top + bottom) / 2)
+            // Colour is checked inside, edges by brightness: a JPEG keeps
+            // brightness for every pixel and colour for every second one.
+            for (x, y) in [
+                (midX, midY), (Int(left) + 6, midY), (Int(right) - 6, midY),
+            ] {
+                XCTAssertTrue(
+                    bitmap.isClose(to: colour, x: x, y: y), picture.assetID
+                )
+            }
+            let half = bitmap.brightness(x: midX, y: midY) / 2
+            func isPicture(_ x: Int, _ y: Int) -> Bool {
+                bitmap.brightness(x: x, y: y) > half
+            }
+            func edge(_ from: Int, _ step: Int, _ end: Int,
+                      _ inside: (Int) -> Bool) -> Int {
+                var at = from
+                while at != end, inside(at) { at += step }
+                return at
+            }
+            let across = { (x: Int) in isPicture(x, midY) }
+            let down = { (y: Int) in isPicture(midX, y) }
+            XCTAssertEqual(Double(edge(midX, -1, -1, across) + 1), left, accuracy: 1)
+            XCTAssertEqual(Double(edge(midX, 1, image.width, across)), right, accuracy: 1)
+            XCTAssertEqual(Double(edge(midY, -1, -1, down) + 1), top, accuracy: 1)
+            XCTAssertEqual(Double(edge(midY, 1, image.height, down)), bottom, accuracy: 1)
+        }
+    }
+
+    // MARK: All
+
+    func testAllKeepsTheOrderOfThePost() async throws {
+        let widths = (1...7).map { $0 * 40 }
+        var photos: [String: Data] = [:]
+        for width in widths {
+            photos["\(width)"] = try Self.photograph(
+                type: .jpeg, size: CGSize(width: width, height: 30)
+            )
+        }
+        // The first ones take longest, so finishing order is not feed order.
+        let source = TestSource(photos: photos) { id in
+            .milliseconds(300 - (Int(id) ?? 0))
+        }
+        let files = try await ExportService().export(
+            widths.map { .photo(assetID: "\($0)") }, from: source,
+            named: "Replay 2001-02-03", into: folder
+        )
+        let sizes = files.compactMap { url -> Int? in
+            CGImageSourceCreateWithURL(url as CFURL, nil).flatMap {
+                CGImageSourceCopyPropertiesAtIndex($0, 0, nil) as? [String: Any]
+            }?["PixelWidth"] as? Int
+        }
+        XCTAssertEqual(sizes, widths)
+        XCTAssertEqual(files.first?.lastPathComponent, "Replay 2001-02-03 01.jpeg")
+        XCTAssertEqual(
+            files.map(\.lastPathComponent), files.map(\.lastPathComponent).sorted()
+        )
+    }
+
+    func testOneMissingPhotographMeansNothingIsSent() async throws {
+        let source = TestSource(photos: ["a": try Self.photograph(type: .jpeg)])
+        do {
+            _ = try await ExportService().export(
+                [.photo(assetID: "a"), .photo(assetID: "gone")],
+                from: source, into: folder
+            )
+            XCTFail("a partial share went out")
+        } catch {
+            XCTAssertEqual(error as? ShareError, .inCloud)
+        }
+    }
+
+    func testProgressOnlyRises() async throws {
+        let photo = try Self.photograph(type: .jpeg)
+        let ids = (0..<5).map(String.init)
+        let source = TestSource(
+            photos: Dictionary(uniqueKeysWithValues: ids.map { ($0, photo) })
+        )
+        let seen = Recorder()
+        _ = try await ExportService().export(
+            ids.map { .photo(assetID: $0) }, from: source, into: folder
+        ) { seen.add($0) }
+        XCTAssertEqual(seen.values.max() ?? 0, 1, accuracy: 1e-9)
+        XCTAssertTrue(seen.values.allSatisfy { (0...1).contains($0) })
+    }
+
+    // MARK: Stopping
+
+    func testCancellingStopsTheWork() async throws {
+        let source = TestSource(photos: [:]) { _ in .seconds(60) }
+        let folder = try XCTUnwrap(folder)
+        let task = Task {
+            try await ExportService().export(
+                (0..<12).map { .photo(assetID: "\($0)") }, from: source,
+                into: folder
+            )
+        }
+        try await Task.sleep(for: .milliseconds(200))
+        let started = Date()
+        task.cancel()
+        let result = await task.result
+        XCTAssertLessThan(Date().timeIntervalSince(started), 1)
+        XCTAssertThrowsError(try result.get()) {
+            XCTAssertTrue($0 is CancellationError, "\($0)")
+        }
+        XCTAssertLessThanOrEqual(source.requested.values.count, 3)
+        XCTAssertEqual(
+            try FileManager.default.contentsOfDirectory(atPath: folder.path), []
+        )
+    }
+
+    @MainActor
+    func testLeavingThePageCancelsAndStayingDoesNot() {
+        let model = AppModel(photoLibrary: PhotoLibraryAdapter())
+        func begin() { model.sharing = ActiveShare(postID: "post", page: 2) }
+
+        begin()
+        model.cancelShare(unlessShowing: "post")
+        model.cancelShare(unlessShowing: "post", page: 2)
+        // A neighbour settling its own carousel is not this reader leaving.
+        model.cancelShare(unlessShowing: "other", page: 0)
+        XCTAssertNotNil(model.sharing)
+
+        model.cancelShare(unlessShowing: "post", page: 3)
+        XCTAssertNil(model.sharing)
+
+        begin()
+        model.cancelShare(unlessShowing: "other")
+        XCTAssertNil(model.sharing)
+    }
+
+    func testLaunchRemovesWhatTheLastRunLeft() throws {
+        let file = folder.appending(path: "left.jpg")
+        try Data([1]).write(to: file)
+        let older = FileManager.default.temporaryDirectory
+            .appending(path: "Replay-\(UUID().uuidString).mp4")
+        try Data([1]).write(to: older)
+        ShareFolder.removeAll()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: older.path))
+    }
+}
+
+// MARK: - A library made of generated pictures
+
+private final class Recorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: [Double] = []
+    var values: [Double] { lock.withLock { stored } }
+    func add(_ value: Double) { lock.withLock { stored.append(value) } }
+}
+
+private struct TestSource: ShareSource {
+    var photos: [String: Data] = [:]
+    var clips: [String: URL] = [:]
+    var delay: @Sendable (String) -> Duration = { _ in .zero }
+    let requested = Recorder()
+
+    func sharedPhoto(assetID: String, progress: @escaping ShareSource.Progress) async throws -> Data {
+        requested.add(0)
+        progress(0.5)
+        try await Task.sleep(for: delay(assetID))
+        guard let photo = photos[assetID] else { throw ShareError.inCloud }
+        return photo
+    }
+
+    func sharedClip(assetID: String, progress: @escaping ShareSource.Progress) async throws -> SharedClip {
+        guard let url = clips[assetID] else { throw ShareError.inCloud }
+        return SharedClip(asset: AVURLAsset(url: url))
+    }
+
+    func sharedPicture(
+        assetID: String, longestSide: Double, progress: @escaping ShareSource.Progress
+    ) async throws -> CGImage {
+        let context = try XCTUnwrap(ShareExportTests.context(width: 400, height: 200))
+        func fill(_ red: CGFloat, _ green: CGFloat, _ blue: CGFloat, x: Int = 0) {
+            context.setFillColor(CGColor(srgbRed: red, green: green, blue: blue, alpha: 1))
+            context.fill(CGRect(x: x, y: 0, width: 400, height: 200))
+        }
+        switch assetID {
+        case "red": fill(1, 0, 0)
+        case "green": fill(0, 1, 0)
+        case "blue": fill(0, 0, 1)
+        case "half":
+            fill(1, 0, 0)
+            fill(0, 1, 0, x: 200)
+        default: throw ShareError.inCloud
+        }
+        return try XCTUnwrap(context.makeImage())
+    }
+}
+
+/// The finished file, back in sRGB, readable by pixel from the top left.
+private struct Bitmap {
+    private let bytes: [UInt8]
+    private let width: Int
+
+    init(_ image: CGImage) {
+        width = image.width
+        var bytes = [UInt8](repeating: 0, count: image.width * image.height * 4)
+        bytes.withUnsafeMutableBytes { buffer in
+            CGContext(
+                data: buffer.baseAddress, width: image.width, height: image.height,
+                bitsPerComponent: 8, bytesPerRow: image.width * 4,
+                space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+            )?.draw(image, in: CGRect(
+                x: 0, y: 0, width: image.width, height: image.height
+            ))
+        }
+        self.bytes = bytes
+    }
+
+    func brightness(x: Int, y: Int) -> Double {
+        let at = (y * width + x) * 4
+        return 0.3 * Double(bytes[at]) + 0.59 * Double(bytes[at + 1])
+            + 0.11 * Double(bytes[at + 2])
+    }
+
+    func isClose(to colour: (Int, Int, Int), x: Int, y: Int) -> Bool {
+        let at = (y * width + x) * 4
+        return abs(Int(bytes[at]) - colour.0) < 110
+            && abs(Int(bytes[at + 1]) - colour.1) < 110
+            && abs(Int(bytes[at + 2]) - colour.2) < 110
+    }
+}
+
+private enum GainMap: CaseIterable {
+    /// The open standard, which newer iPhones write.
+    case standard
+    /// Apple's first version, whose brightness sits in the private notes.
+    case apple
+}
+
+private extension ShareExportTests {
+    static let privateWords = [
+        "PRIVATETOWN", "PRIVATEPERSON", "PRIVATESERIAL", "PRIVATEWORDS",
+        "PRIVATEUUID", "PRIVATEHOST",
+    ]
+
+    static var privateProperties: [String: Any] { [
+        "Orientation": 6,
+        "{GPS}": [
+            "Latitude": 10.5, "LatitudeRef": "N",
+            "Longitude": 20.25, "LongitudeRef": "E",
+        ],
+        "{Exif}": [
+            "DateTimeOriginal": "2001:02:03 04:05:06", "FNumber": 1.8,
+            "SubsecTimeOriginal": "793", "ISOSpeedRatings": [80],
+            "ExposureTime": 0.25, "FocalLenIn35mmFilm": 24,
+            "LensModel": "Lens", "OffsetTimeOriginal": "+00:00",
+            "BodySerialNumber": "PRIVATESERIAL",
+            "CameraOwnerName": "PRIVATEPERSON", "UserComment": "PRIVATEWORDS",
+        ],
+        "{TIFF}": [
+            "Make": "Maker", "Model": "Model", "Orientation": 6,
+            "Artist": "PRIVATEPERSON", "HostComputer": "PRIVATEHOST",
+        ],
+        "{IPTC}": [
+            "City": "PRIVATETOWN", "Keywords": ["PRIVATEWORDS"],
+            "Byline": ["PRIVATEPERSON"],
+        ],
+        "{PNG}": ["Author": "PRIVATEPERSON", "Description": "PRIVATEWORDS"],
+        "{MakerApple}": ["17": "PRIVATEUUID", "33": 1.01, "48": 0.009],
+    ] }
+
+    static func context(width: Int, height: Int) -> CGContext? {
+        CGContext(
+            data: nil, width: width, height: height, bitsPerComponent: 8,
+            bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+        )
+    }
+
+    static func photograph(
+        type: UTType, size: CGSize = CGSize(width: 1_200, height: 900)
+    ) throws -> Data {
+        let context = try XCTUnwrap(
+            context(width: Int(size.width), height: Int(size.height))
+        )
+        for step in 0..<30 {
+            context.setFillColor(CGColor(
+                srgbRed: CGFloat(step) / 30, green: 0.4,
+                blue: 1 - CGFloat(step) / 30, alpha: 1
+            ))
+            context.fill(CGRect(
+                x: size.width * CGFloat(step) / 30, y: 0,
+                width: size.width / 30 + 1, height: size.height
+            ))
+        }
+        let output = NSMutableData()
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(
+            output, type.identifier as CFString, 1, nil
+        ))
+        CGImageDestinationAddImage(
+            destination, try XCTUnwrap(context.makeImage()),
+            privateProperties as CFDictionary
+        )
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        return output as Data
+    }
+
+    static func hdrPhotograph(type: UTType, gainMap: GainMap) throws -> Data {
+        let frame = CGRect(x: 0, y: 0, width: 800, height: 600)
+        let base = CIImage(color: CIColor(red: 0.2, green: 0.5, blue: 0.7))
+            .cropped(to: frame).settingProperties(privateProperties)
+        let options: [CIImageRepresentationOption: Any]
+        switch gainMap {
+        case .standard:
+            let space = try XCTUnwrap(
+                CGColorSpace(name: CGColorSpace.extendedLinearDisplayP3)
+            )
+            let sun = try XCTUnwrap(
+                CIColor(red: 3, green: 2.5, blue: 2, colorSpace: space)
+            )
+            options = [.hdrImage: CIImage(color: sun)
+                .cropped(to: CGRect(x: 200, y: 200, width: 150, height: 150))
+                .composited(over: base)]
+        case .apple:
+            options = [.hdrGainMapImage: CIImage(color: .white)
+                .cropped(to: CGRect(x: 100, y: 100, width: 75, height: 75))
+                .composited(over: CIImage(color: .black).cropped(
+                    to: CGRect(x: 0, y: 0, width: 400, height: 300)
+                ))]
+        }
+        let context = CIContext()
+        let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.displayP3))
+        return try XCTUnwrap(
+            type == .heic
+                ? context.heifRepresentation(
+                    of: base, format: .RGBA8, colorSpace: space, options: options)
+                : context.jpegRepresentation(
+                    of: base, colorSpace: space, options: options)
+        )
+    }
+
+    static func headroom(of data: Data) -> Float {
+        CIImage(data: data, options: [.expandToHDR: true])?.contentHeadroom ?? 0
+    }
+
+    static func pixels(of data: Data) throws -> Data {
+        let source = try XCTUnwrap(CGImageSourceCreateWithData(data as CFData, nil))
+        let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        return try XCTUnwrap(image.dataProvider?.data) as Data
+    }
+
+    /// Two seconds of picture and tone, with a location in the file's own
+    /// metadata, in the older atom, and on a timed track.
+    static func makeClip(at url: URL) async throws {
+        let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
+        func item(_ identifier: AVMetadataIdentifier, type: String) -> AVMetadataItem {
+            let item = AVMutableMetadataItem()
+            item.identifier = identifier
+            item.dataType = type
+            item.value = "+10.5000+020.2500/" as NSString
+            return item
+        }
+        let text = kCMMetadataBaseDataType_UTF8 as String
+        writer.metadata = [
+            item(.quickTimeMetadataLocationISO6709, type: text),
+            item(.quickTimeUserDataLocationISO6709, type: text),
+        ]
+        let video = AVAssetWriterInput(mediaType: .video, outputSettings: [
+            AVVideoCodecKey: AVVideoCodecType.h264,
+            AVVideoWidthKey: 320, AVVideoHeightKey: 240,
+        ])
+        let pixels = AVAssetWriterInputPixelBufferAdaptor(
+            assetWriterInput: video, sourcePixelBufferAttributes: [
+                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+                kCVPixelBufferWidthKey as String: 320,
+                kCVPixelBufferHeightKey as String: 240,
+            ]
+        )
+        let audio = AVAssetWriterInput(mediaType: .audio, outputSettings: [
+            AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 44_100,
+            AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 64_000,
+        ])
+        let place = kCMMetadataDataType_QuickTimeMetadataLocation_ISO6709 as String
+        var placeFormat: CMFormatDescription?
+        CMMetadataFormatDescriptionCreateWithMetadataSpecifications(
+            allocator: nil, metadataType: kCMMetadataFormatType_Boxed,
+            metadataSpecifications: [[
+                kCMMetadataFormatDescriptionMetadataSpecificationKey_Identifier
+                    as String:
+                    AVMetadataIdentifier.quickTimeMetadataLocationISO6709.rawValue,
+                kCMMetadataFormatDescriptionMetadataSpecificationKey_DataType
+                    as String: place,
+            ]] as CFArray, formatDescriptionOut: &placeFormat
+        )
+        let track = AVAssetWriterInput(
+            mediaType: .metadata, outputSettings: nil,
+            sourceFormatHint: placeFormat
+        )
+        let places = AVAssetWriterInputMetadataAdaptor(assetWriterInput: track)
+        for input in [video, audio, track] { writer.add(input) }
+        XCTAssertTrue(writer.startWriting())
+        writer.startSession(atSourceTime: .zero)
+        XCTAssertTrue(places.append(AVTimedMetadataGroup(
+            items: [item(.quickTimeMetadataLocationISO6709, type: place)],
+            timeRange: CMTimeRange(
+                start: .zero, duration: CMTime(value: 2, timescale: 1)
+            )
+        )))
+        track.markAsFinished()
+
+        for frame in 0..<60 {
+            while !video.isReadyForMoreMediaData {
+                try await Task.sleep(for: .milliseconds(2))
+            }
+            var buffer: CVPixelBuffer?
+            CVPixelBufferPoolCreatePixelBuffer(
+                nil, try XCTUnwrap(pixels.pixelBufferPool), &buffer
+            )
+            let made = try XCTUnwrap(buffer)
+            CVPixelBufferLockBaseAddress(made, [])
+            memset(
+                CVPixelBufferGetBaseAddress(made), Int32(frame * 4),
+                CVPixelBufferGetDataSize(made)
+            )
+            CVPixelBufferUnlockBaseAddress(made, [])
+            pixels.append(made, withPresentationTime: CMTime(
+                value: CMTimeValue(frame), timescale: 30
+            ))
+            if frame % 30 == 0 {
+                while !audio.isReadyForMoreMediaData {
+                    try await Task.sleep(for: .milliseconds(2))
+                }
+                audio.append(try tone(second: frame / 30))
+            }
+        }
+        video.markAsFinished()
+        audio.markAsFinished()
+        await writer.finishWriting()
+        XCTAssertEqual(writer.status, .completed, "\(String(describing: writer.error))")
+    }
+
+    static func tone(second: Int) throws -> CMSampleBuffer {
+        let rate = 44_100
+        let format = try XCTUnwrap(AVAudioFormat(
+            commonFormat: .pcmFormatInt16, sampleRate: Double(rate),
+            channels: 1, interleaved: true
+        ))
+        let samples = (0..<rate).map { Int16(sin(Double($0) * 0.0627) * 8_000) }
+        var block: CMBlockBuffer?
+        CMBlockBufferCreateWithMemoryBlock(
+            allocator: nil, memoryBlock: nil, blockLength: rate * 2,
+            blockAllocator: nil, customBlockSource: nil, offsetToData: 0,
+            dataLength: rate * 2, flags: 0, blockBufferOut: &block
+        )
+        let data = try XCTUnwrap(block)
+        _ = samples.withUnsafeBytes {
+            CMBlockBufferReplaceDataBytes(
+                with: $0.baseAddress!, blockBuffer: data, offsetIntoDestination: 0,
+                dataLength: rate * 2
+            )
+        }
+        var sample: CMSampleBuffer?
+        CMAudioSampleBufferCreateReadyWithPacketDescriptions(
+            allocator: nil, dataBuffer: data,
+            formatDescription: format.formatDescription, sampleCount: rate,
+            presentationTimeStamp: CMTime(value: CMTimeValue(second), timescale: 1),
+            packetDescriptions: nil, sampleBufferOut: &sample
+        )
+        return try XCTUnwrap(sample)
+    }
+}
+#endif

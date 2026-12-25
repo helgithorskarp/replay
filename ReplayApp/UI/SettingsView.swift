@@ -62,7 +62,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Playback")
                 } footer: {
-                    Text("Your own songs: Files app → On My iPhone → Replay → Music, and copy in any .m4a, .mp3, .wav or .aiff. Restart Replay and the feed plays them instead of the built-in tracks. Exports always keep the licensed built-in tracks, so nothing you add can end up in a shared video.")
+                    Text("Your own songs: Files app → On My iPhone → Replay → Music, and copy in any .m4a, .mp3, .wav or .aiff. Restart Replay and the feed plays them instead of the built-in tracks. Music plays only inside Replay and is never added to what you share.")
                 }
 
                 // Settings is where the nuance belongs: the intro screen

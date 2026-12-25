@@ -108,7 +108,6 @@ struct UserPreferences: Codable, Hashable, Sendable {
     var onboardingComplete = false
     var isMuted = false
     var hashtagsEnabled = false
-    var exportWatermarkEnabled = true
     var namedPlaces: [String: String] = [:]
     var hiddenPostIDs: Set<String> = []
     /// The owner's own name, as it is printed on things he photographs.
@@ -136,9 +135,6 @@ struct UserPreferences: Codable, Hashable, Sendable {
         hashtagsEnabled = try container.decodeIfPresent(
             Bool.self, forKey: .hashtagsEnabled
         ) ?? false
-        exportWatermarkEnabled = try container.decodeIfPresent(
-            Bool.self, forKey: .exportWatermarkEnabled
-        ) ?? true
         namedPlaces = try container.decodeIfPresent(
             [String: String].self, forKey: .namedPlaces
         ) ?? [:]

@@ -1,0 +1,143 @@
+import ReplayCore
+import SwiftUI
+
+/// The two things to do with a story: keep it, send it. No captions under
+/// them; the words were costing the photograph a strip down its right edge.
+struct FeedActionRail: View {
+    @Environment(AppModel.self) private var model
+    let post: PostSpec
+    /// The page on screen, which is what "Share" means.
+    let page: Int
+
+    var body: some View {
+        GlassEffectContainer(spacing: ReplayStyle.buttonSpacing) {
+            VStack(spacing: ReplayStyle.buttonSpacing) {
+                FeedActionButton(
+                    label: model.isLiked(post) ? "Liked" : "Like",
+                    systemImage: model.isLiked(post) ? "heart.fill" : "heart",
+                    tint: model.isLiked(post)
+                        ? Color(red: 1, green: 0.24, blue: 0.40)
+                        : .white
+                ) {
+                    model.toggleLike(post)
+                }
+
+                ShareButton(post: post, page: page)
+            }
+        }
+    }
+}
+
+struct FeedActionButton: View {
+    let label: String
+    let systemImage: String
+    var tint: Color = .white
+    let action: () -> Void
+    @State private var bounce = 0
+
+    var body: some View {
+        Button {
+            bounce += 1
+            action()
+        } label: {
+            FeedActionGlyph(systemImage: systemImage, tint: tint)
+                .symbolEffect(.bounce, value: bounce)
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .circle)
+        .accessibilityLabel(label)
+    }
+}
+
+private struct FeedActionGlyph: View {
+    let systemImage: String
+    var tint: Color = .white
+
+    var body: some View {
+        Image(systemName: systemImage)
+            .font(ReplayStyle.actionGlyph)
+            .symbolRenderingMode(.monochrome)
+            .foregroundStyle(tint)
+            .frame(width: ReplayStyle.button, height: ReplayStyle.button)
+            .contentShape(Circle())
+    }
+}
+
+/// Sends the page on screen. A story of several pages asks which: this one, or
+/// everything in it. While the files are fetched the button is the way out.
+private struct ShareButton: View {
+    @Environment(AppModel.self) private var model
+    let post: PostSpec
+    let page: Int
+
+    private static let glyph = "square.and.arrow.up"
+
+    var body: some View {
+        let pages = model.plannedPages(for: post)
+        Group {
+            if let share = model.sharing, share.postID == post.id,
+               share.showsProgress {
+                Button { model.cancelShare() } label: {
+                    ShareProgressRing(progress: share.progress)
+                }
+                .accessibilityLabel("Cancel sharing")
+                .accessibilityValue(
+                    share.progress.formatted(.percent.precision(.fractionLength(0)))
+                )
+            } else if pages.count > 1, pages.indices.contains(page) {
+                let count = pages.reduce(0) { $0 + $1.assetIDs.count }
+                Menu {
+                    thisPage(pages[page])
+                    Button("All \(count)", systemImage: "square.stack") {
+                        model.share(post, page: page, scope: .all)
+                    }
+                } label: {
+                    FeedActionGlyph(systemImage: Self.glyph)
+                }
+                .menuOrder(.fixed)
+                .accessibilityLabel("Share")
+            } else {
+                Button { model.share(post, page: page, scope: .page) } label: {
+                    FeedActionGlyph(systemImage: Self.glyph)
+                }
+                .accessibilityLabel("Share")
+            }
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .circle)
+    }
+
+    private func thisPage(_ page: PlannedPage) -> some View {
+        let (title, symbol) = switch model.sharePageKind(of: page) {
+        case .photo: ("This photo", "photo")
+        case .clip: ("This clip", "video")
+        case .page: ("This page", "rectangle.split.1x2")
+        }
+        return Button(title, systemImage: symbol) {
+            model.share(post, page: self.page, scope: .page)
+        }
+    }
+}
+
+private struct ShareProgressRing: View {
+    let progress: Double
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .stroke(.white.opacity(0.25), lineWidth: 2.5)
+            Circle()
+                // Never empty, so it reads as a ring that has begun.
+                .trim(from: 0, to: max(0.06, min(1, progress)))
+                .stroke(.white, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                .animation(.linear(duration: 0.2), value: progress)
+            RoundedRectangle(cornerRadius: 2, style: .continuous)
+                .fill(.white)
+                .frame(width: 9, height: 9)
+        }
+        .frame(width: 24, height: 24)
+        .frame(width: ReplayStyle.button, height: ReplayStyle.button)
+        .contentShape(Circle())
+    }
+}

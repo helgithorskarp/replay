@@ -102,6 +102,9 @@ struct ReplayApplication: App {
                 Task { await FirstOpenTrace.shared.mark(name) }
                 model.setSceneActive(false)
                 if phase == .background {
+                    // Nothing may open over another app's return. The app also
+                    // goes inactive for Control Center, and that cancels nothing.
+                    model.cancelShare()
                     model.playback.leave()
                 } else {
                     model.playback.glance()

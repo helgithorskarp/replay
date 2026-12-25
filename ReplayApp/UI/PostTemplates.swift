@@ -1069,8 +1069,7 @@ private struct AssetImageView: View {
     ///
     /// The hints behind this rect have been computed and persisted for every
     /// asset since long before today and had never once been drawn: every
-    /// display path was `.scaledToFit`, and `ExportService` took the parameter
-    /// and named it `crop _:`.
+    /// display path was `.scaledToFit`.
     var crop: NormalizedRect?
     /// THE LONE CLIP'S WINDOW. When it is set this view keeps its ambience —
     /// the page still fills edge to edge — and draws the picture through

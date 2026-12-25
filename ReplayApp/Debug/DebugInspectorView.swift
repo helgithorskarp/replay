@@ -100,10 +100,6 @@ struct DebugInspectorView: View {
                 }
             }
         }
-        .sheet(item: $model.shareItem) { item in
-            ShareSheet(items: [item.url])
-                .presentationDetents([.medium, .large])
-        }
     }
 }
 

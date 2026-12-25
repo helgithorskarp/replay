@@ -191,9 +191,8 @@ struct FeedView: View {
         .sheet(isPresented: $settingsPresented) {
             SettingsView()
         }
-        .sheet(item: $model.shareItem) { item in
-            ShareSheet(items: [item.url])
-                .presentationDetents([.medium, .large])
+        .onChange(of: settingsPresented) { _, open in
+            if open { model.cancelShare() }
         }
         .sheet(isPresented: $model.inspectorPresented) {
             DebugInspectorView()
@@ -881,6 +880,9 @@ private struct FeedPagerView: UIViewRepresentable {
                 parent?.model.didReachFeedTail()
             }
             if case let .post(id) = pages[index] {
+                // Here and not only in `didShowPost`, which the binding reaches
+                // one update later: long enough for a sheet to open.
+                parent?.model.cancelShare(unlessShowing: id)
                 activeState.activePostID = id
                 lastKnownID = id
                 if parent?.visiblePostID != id {
@@ -897,6 +899,7 @@ private struct FeedPagerView: UIViewRepresentable {
                 // silences the player, because nothing in this app acts on a
                 // post becoming INACTIVE.
                 activeState.activePostID = nil
+                parent?.model.cancelShare()
                 parent?.model.playback.suspendVideoPlayback()
             }
         }
@@ -1331,10 +1334,12 @@ private struct ProtectedOverlay: View {
                     )
                     .allowsHitTesting(false)
 
-                    FeedActionRail(post: post)
+                    FeedActionRail(
+                        post: post,
+                        page: max(0, min(selectedMediaIndex, mediaCount - 1))
+                    )
                 }
-                .padding(.leading, 18)
-                .padding(.trailing, 14)
+                .padding(.horizontal, ReplayStyle.margin)
                 .padding(.bottom, bottomInset)
             }
         }
@@ -1596,65 +1601,6 @@ struct CarouselSegments: View {
         .shadow(color: .black.opacity(0.5), radius: 3, y: 1)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Photo \(selectedIndex + 1) of \(count). Swipe left or right.")
-    }
-}
-
-private struct FeedActionRail: View {
-    @Environment(AppModel.self) private var model
-    let post: PostSpec
-
-    /// Two actions, no captions under them. Remix is gone entirely, and the
-    /// labels went with it: a heart and a share glyph need no explaining, and
-    /// the words were costing the photograph a strip down its whole right edge.
-    var body: some View {
-        GlassEffectContainer(spacing: 14) {
-            VStack(spacing: 14) {
-                FeedActionButton(
-                    label: model.isLiked(post) ? "Liked" : "Like",
-                    systemImage: model.isLiked(post) ? "heart.fill" : "heart",
-                    tint: model.isLiked(post)
-                        ? Color(red: 1, green: 0.24, blue: 0.40)
-                        : .white
-                ) {
-                    model.toggleLike(post)
-                }
-
-                FeedActionButton(
-                    label: "Share",
-                    systemImage: "square.and.arrow.up"
-                ) {
-                    Task { await model.exportAndShare(post) }
-                }
-                .disabled(model.exportingPostID != nil)
-                .opacity(model.exportingPostID != nil ? 0.5 : 1)
-            }
-        }
-    }
-}
-
-struct FeedActionButton: View {
-    let label: String
-    let systemImage: String
-    var tint: Color = .white
-    let action: () -> Void
-    @State private var bounce = 0
-
-    var body: some View {
-        Button {
-            bounce += 1
-            action()
-        } label: {
-            Image(systemName: systemImage)
-                .font(.system(size: 19, weight: .semibold))
-                .symbolRenderingMode(.monochrome)
-                .foregroundStyle(tint)
-                .symbolEffect(.bounce, value: bounce)
-                .frame(width: 46, height: 46)
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: .circle)
-        .accessibilityLabel(label)
     }
 }
 

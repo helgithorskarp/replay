@@ -73,9 +73,8 @@ extension AppModel {
     /// hints the device already computed for it, and the colour it averages to.
     ///
     /// The hints have been persisted for every asset since long before this and
-    /// had never been drawn — `ExportService` took the parameter and discarded
-    /// it, and every display path was aspect-fit. This is the read that puts
-    /// them on screen.
+    /// had never been drawn: every display path was aspect-fit. This is the
+    /// read that puts them on screen.
     func templateFrame(for id: String) -> TemplateFrame? {
         guard let record = assetsByStableID[id] else { return nil }
         return TemplateFrame(

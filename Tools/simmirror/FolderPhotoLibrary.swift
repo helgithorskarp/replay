@@ -161,20 +161,62 @@ final class PhotoLibraryAdapter: NSObject {
     ) async -> CGImage? {
         Self.image(for: assetID, longestSide: longestSide)
     }
+    /// The clip itself, for a library whose clips should move: in `clips/`, or
+    /// in `frames/` beside its poster.
+    nonisolated private static func clip(for assetID: String) -> URL? {
+        let name = assetID.split(separator: "/").first.map(String.init) ?? assetID
+        return ["clips", "frames"]
+            .map { folder.appendingPathComponent("\($0)/\(name).mov") }
+            .first { FileManager.default.fileExists(atPath: $0.path) }
+    }
     nonisolated func localAVAsset(
         assetID: String, allowNetwork: Bool = false
-    ) async -> AVAsset? {
-        // `frames/<asset uuid>.mov` beside the poster, for a library whose
-        // clips should move.
-        let name = assetID.split(separator: "/").first.map(String.init) ?? assetID
-        let clip = Self.folder.appendingPathComponent("frames/\(name).mov")
-        return FileManager.default.fileExists(atPath: clip.path)
-            ? AVURLAsset(url: clip) : nil
-    }
+    ) async -> AVAsset? { Self.clip(for: assetID).map { AVURLAsset(url: $0) } }
     nonisolated func provenanceProbe(
         assetID: String
     ) async -> (hasMake: Bool?, savedFromWeb: Bool?) { (nil, nil) }
     nonisolated func hasCameraMake(assetID: String) async -> Bool? { nil }
     nonisolated func videoHasCameraMake(assetID: String) async -> Bool? { nil }
     nonisolated func invalidateAssetCache() {}
+}
+
+/// `REPLAY_SHARE_SECONDS=4` makes every photograph take that long to arrive, as
+/// if from iCloud. `REPLAY_SHARE_OFFLINE=1` makes them not arrive at all.
+extension PhotoLibraryAdapter: ShareSource {
+    nonisolated private static func arrive(_ progress: ShareSource.Progress) async throws {
+        let environment = ProcessInfo.processInfo.environment
+        if environment["REPLAY_SHARE_OFFLINE"] != nil { throw ShareError.inCloud }
+        guard let seconds = environment["REPLAY_SHARE_SECONDS"]
+            .flatMap(Double.init) else { return }
+        for step in 1...20 {
+            try await Task.sleep(for: .seconds(seconds / 20))
+            progress(Double(step) / 20)
+        }
+    }
+
+    nonisolated func sharedPhoto(
+        assetID: String, progress: @escaping ShareSource.Progress
+    ) async throws -> Data {
+        try await Self.arrive(progress)
+        let name = assetID.split(separator: "/").first.map(String.init) ?? assetID
+        return try Data(
+            contentsOf: Self.folder.appendingPathComponent("frames/\(name).jpg")
+        )
+    }
+    nonisolated func sharedClip(
+        assetID: String, progress: @escaping ShareSource.Progress
+    ) async throws -> SharedClip {
+        try await Self.arrive(progress)
+        guard let url = Self.clip(for: assetID) else { throw ShareError.failed }
+        return SharedClip(asset: AVURLAsset(url: url))
+    }
+    nonisolated func sharedPicture(
+        assetID: String, longestSide: Double,
+        progress: @escaping ShareSource.Progress
+    ) async throws -> CGImage {
+        try await Self.arrive(progress)
+        guard let image = Self.image(for: assetID, longestSide: longestSide)
+        else { throw ShareError.failed }
+        return image
+    }
 }
