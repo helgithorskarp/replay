@@ -86,11 +86,17 @@ struct RandomLibraryFindingsTests {
         #expect(!feed.isEmpty)
         #expect(undated.isDisjoint(with: feed.flatMap(\.orderedAssetIDs)))
 
-        // The zero of the clock photographs count from, and of the one clips do.
-        let zeros = [0, -2_082_844_800].map {
+        // The zero of the clock photographs count from, written as local time in the
+        // east and in the west or some minutes later, and of the one clips count from.
+        let zeros = [0, -36_000, 28_800, 754, -2_082_844_800].map {
             AssetRecord(stableID: "\($0)", creationDate: Date(timeIntervalSince1970: $0))
         }
         #expect(MetadataPrefilter.run(assets: zeros).includedAssets.isEmpty)
+        // Old prints somebody has scanned and dated.
+        let scans = [-14_000_000, 14_000_000, -2_000_000_000].map {
+            AssetRecord(stableID: "\($0)", creationDate: Date(timeIntervalSince1970: $0))
+        }
+        #expect(MetadataPrefilter.run(assets: scans).includedAssets.count == scans.count)
     }
 
     /// The weights of a theme were added up in a set's own order, which is

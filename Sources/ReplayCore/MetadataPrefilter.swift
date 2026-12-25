@@ -119,11 +119,14 @@ public enum MetadataPrefilter {
 
     /// Whether this is what stands where a date is missing: a time before there was
     /// photography, which is what the library reader writes when Photos has none, or
-    /// the zero of the two clocks files count from. A post is a day in somebody's
-    /// life, and these would be told as New Year's Day of the year 1.
-    static func isNoDate(_ date: Date) -> Bool {
+    /// the zero of one of the two clocks files count from. A post is a day in
+    /// somebody's life, and these would be told as New Year's Day of the year 1.
+    ///
+    /// A camera without the time starts at 1970 and counts on, and writes it as local
+    /// time, so those days are meant and not the one second.
+    public static func isNoDate(_ date: Date) -> Bool {
         let seconds = date.timeIntervalSince1970
-        return seconds < -4_544_208_000 || seconds == -2_082_844_800 || seconds == 0
+        return seconds < -4_544_208_000 || seconds == -2_082_844_800 || abs(seconds) <= 172_800
     }
 
     /// Fewest pixels across that still make a pleasant page. A page draws a picture

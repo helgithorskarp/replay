@@ -60,9 +60,7 @@ struct LibrarySurvey: Sendable {
         case (_, true): one ? "video" : "videos"
         default: one ? "photo" : "photos"
         }
-        // A camera that has lost its clock says that it is 1970.
-        let dates = records.lazy.map(\.creationDate)
-            .filter { $0 > .distantPast && abs($0.timeIntervalSince1970) > 172_800 }
+        let dates = records.lazy.map(\.creationDate).filter { !MetadataPrefilter.isNoDate($0) }
         guard let first = dates.min(), let last = dates.max() else { return kind }
         var style = Date.FormatStyle.dateTime.year()
         style.calendar = calendar
