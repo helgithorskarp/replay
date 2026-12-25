@@ -49,8 +49,10 @@ extension AppModel {
     func updateWaitLine() {
         // Nothing more has to be looked at, but thirty photographs still to be read
         // are not a moment yet. Eight are.
-        if waitIsFinishing, unread(among: openingPhotographs).count <= 8 {
+        if waitIsFinishing, !waitSaidFinishing,
+           unread(among: openingPhotographs).count <= 8 {
             waitSaidFinishing = true
+            Task { await FirstOpenTrace.shared.mark("wait.moment") }
         }
         let line = WaitLine.current(
             isFinishing: waitSaidFinishing,
