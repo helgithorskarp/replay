@@ -1735,8 +1735,8 @@ public enum PageTemplateLibrary {
     /// before those.
     ///
     /// THE STANDARD IS NOT IN HERE, and that is the change. The owner judged
-    /// the 0821 feed and named one page he liked out of all of it — "the
-    /// Stanford post: full-width images stacked" — and the rest: "templates
+    /// the 0821 feed and named one page he liked out of all of it — "full-width
+    /// images stacked" — and the rest: "templates
     /// overused and just dont look good most of the time", offset rows with
     /// dead space beside them, cramped 2x3 grids, a towers quad. So the
     /// DEFAULT presentation of a multi-frame page is now the packer's own

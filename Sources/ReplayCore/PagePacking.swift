@@ -74,12 +74,12 @@ import Foundation
 //   * A 16:9 clip alone on a page covers 0.259 of it. The roll's median page
 //     covers 0.614, which is exactly what one 3:4 photograph covers. A solo
 //     wide-clip page is 42% of the ink the roll normally puts on a page.
-//   * Post 9, "the usual spot", is FOURTEEN pages: twelve of them a lone 16:9
+//   * One post is FOURTEEN pages: twelve of them a lone 16:9
 //     clip at 0.259, one photograph, one band, mean fill 0.325 for the whole
 //     post. Fourteen swipes at 26% is not a layout anybody chose; it is the
 //     ban applied twelve times.
-//   * "Stanford, documented" is six pages, every one a lone 16:9 clip: mean
-//     fill 0.259 for the whole post. "Keflavík happened" is five of them.
+//   * Another is six pages, every one a lone 16:9 clip: mean fill 0.259 for
+//     the whole post. A third is five of them.
 //
 // And the roll's own distribution of LANDSCAPE CLIPS PER POST is bimodal with
 // a hole in it: 1, 1, 1, 1, 2, 2, then 5, 6, 12. Nine posts, and nothing
@@ -144,11 +144,11 @@ import Foundation
 // that bill would simply ship more of the defect. `SoloClipPage` below pays
 // it — not by tiling the clip, but by giving it the page.
 
-// THE LONE WIDE CLIP (wave 10). "Stanford, no regrets" is seven landscape
-// clips. Under the reel amendment it drew as two bands and three lone clips;
+// THE LONE WIDE CLIP (wave 10). One post is seven landscape clips. Under the
+// reel amendment it drew as two bands and three lone clips;
 // with the amendment withdrawn it is seven lone clips, and every one of them
-// aspect-fit into a 0.46 page is a 247pt strip floating in 709pt of blurred
-// plate of itself. That is the same defect the amendment was invented to
+// aspect-fit into a 0.46 page is a 247pt strip floating in 709pt of empty
+// mount. That is the same defect the amendment was invented to
 // dodge, and it has to be answered where it lives.
 //
 // THE PAGE IS NOT SHORT OF PICTURE. IT IS SHORT OF CROP. A wide clip on a tall
@@ -361,8 +361,8 @@ public struct PageCell: Hashable, Sendable {
 /// The shape of ONE page. This is the vocabulary the packer chooses from and
 /// the renderer draws; `PostLayout` remains the shape of the POST.
 /// THE SCROLL-FIRST VOCABULARY (0822). Full-width frames stacked is the
-/// STANDARD — the one look the owner praised out of the whole 0821 feed ("the
-/// Stanford post: full-width images stacked") — and a collage is the exception
+/// STANDARD — the one look the owner praised out of the whole 0821 feed
+/// ("full-width images stacked") — and a collage is the exception
 /// that has to earn its page.
 public enum PageShape: String, Codable, CaseIterable, Sendable {
     /// One frame, the whole page's width, at its own aspect. The held look,
@@ -839,7 +839,7 @@ public extension PageShape {
         // of six portraits 130pt apart, because the page's centre is not the
         // reader's centre while a caption sits under it. Hanging from a single
         // top ANCHOR (0821) gave every page one top edge and threw all of the
-        // slack to whichever end was left over — "the Stanford stack pulled
+        // slack to whichever end was left over — a stack "pulled
         // down with a void above", said in this path's own accent.
         let block = rowPhotoHeights.reduce(0, +) + gutter * Double(rowCount - 1)
         var top = PageMetrics.blockTop(
@@ -1180,10 +1180,10 @@ public enum FeedPagePlanner {
                 // span the page: a landscape in one is drawn at exactly the
                 // width it would have alone, so cutting the page in two leaves
                 // every photograph the same size, spends a swipe and doubles
-                // the blurred plate.
+                // the empty mount.
                 //
-                // FIVE OF THE OWNER'S LEVI'S STADIUM GROUP SHOTS WERE DRAWN
-                // THAT WAY, and what dismantled the packed `band` and the
+                // FIVE GROUP SHOTS IN ONE POST WERE DRAWN THAT WAY, and what
+                // dismantled the packed `band` and the
                 // packed `stack` holding them was the FACE LAW ITSELF: a STACK-2
                 // slot keeps 0.860 of a 3:2 frame and those frames carry nine
                 // to eleven faces spread across 0.84…0.997 of the width, so
