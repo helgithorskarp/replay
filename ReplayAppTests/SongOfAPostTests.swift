@@ -1,0 +1,110 @@
+#if DEBUG
+import ReplayCore
+import XCTest
+@testable import Replay
+
+/// Which song plays with a post, and what "Another song" does.
+final class SongOfAPostTests: XCTestCase {
+    /// A feed whose posts play the app's songs in the order of the manifest.
+    @MainActor
+    private func model(posts: Int = 8, songs: [Int]? = nil) throws -> AppModel {
+        let model = AppModel(photoLibrary: PhotoLibraryAdapter())
+        var library = try MusicLibrary.load()
+        library.personalTracks = []
+        model.musicLibrary = library
+        var state = PersistedReplayState()
+        for index in 0..<posts {
+            let id = "asset-\(index)"
+            state.assets.append(AssetRecord(
+                stableID: id, creationDate: .now.addingTimeInterval(-Double(index) * 90_000),
+                mediaType: .photo, pixelWidth: 3_000, pixelHeight: 4_000
+            ))
+            var signals = VisionSignals(assetID: id, aestheticScore: 0.5, featureVector: [1])
+            signals.textReadLongestSide = 1_024
+            state.signals[id] = signals
+            state.feedState.queue.append(PostSpec(
+                id: "post-\(index)", archetype: .heroShot, orderedAssetIDs: [id],
+                cropRects: [:], headline: "Kitchen", subhead: "May 2, 2024",
+                trackID: library.tracks[songs?[index] ?? index].id, seed: UInt64(index),
+                provenance: PostProvenance(
+                    lens: .hero, clusterID: "cluster-\(index)",
+                    candidateID: "candidate-\(index)"
+                ),
+                cohesionScore: 1
+            ))
+        }
+        state.feedState.rulesEpoch = PipelineRules.epoch
+        state.checkpoint.lastCompletedAt = .now
+        model.replacePersistedStateForTesting(state)
+        addTeardownBlock { @MainActor in
+            // These models are not the app's, and must not write its index.
+            model.pendingSaveTask?.cancel()
+        }
+        return model
+    }
+
+    @MainActor
+    func testAPostPlaysTheSongItWasGiven() throws {
+        let model = try model()
+        XCTAssertEqual(model.posts.count, 8)
+        XCTAssertEqual(
+            model.posts.map { model.song(for: $0)?.id }, model.posts.map(\.trackID)
+        )
+        let song = try XCTUnwrap(model.song(for: model.posts[0]))
+        XCTAssertEqual(model.musicLibrary?.song(at: song.url), song)
+        XCTAssertFalse(song.title.isEmpty)
+        XCTAssertEqual(song.line, "\(song.title) · \(try XCTUnwrap(song.artist))")
+    }
+
+    @MainActor
+    func testAnotherSongStaysWithItsPost() throws {
+        let model = try model()
+        let post = model.posts[3]
+        let others = model.posts.filter { $0.id != post.id }
+        let before = others.map { model.song(for: $0)?.id }
+        model.playAnotherSong(for: post)
+
+        let song = try XCTUnwrap(model.song(for: post))
+        XCTAssertNotEqual(song.id, post.trackID)
+        XCTAssertFalse(before.contains(song.id), "a post beside it plays that one")
+        XCTAssertEqual(others.map { model.song(for: $0)?.id }, before)
+        XCTAssertEqual(model.persisted.preferences.otherSongs[post.id], [post.trackID, song.id])
+
+        let data = try JSONEncoder().encode(model.persisted.preferences)
+        let read = try JSONDecoder().decode(UserPreferences.self, from: data)
+        XCTAssertEqual(read.otherSongs, model.persisted.preferences.otherSongs)
+        let older = try JSONDecoder().decode(UserPreferences.self, from: Data("{}".utf8))
+        XCTAssertEqual(older.otherSongs, [:])
+    }
+
+    /// Somebody who goes on asking hears every song before one comes back.
+    @MainActor
+    func testEverySongComesRound() throws {
+        let model = try model(posts: 1)
+        let count = try XCTUnwrap(model.musicLibrary?.tracks.count)
+        var heard = [try XCTUnwrap(model.song(for: model.posts[0])?.id)]
+        for _ in 1..<count {
+            model.playAnotherSong(for: model.posts[0])
+            heard.append(try XCTUnwrap(model.song(for: model.posts[0])?.id))
+        }
+        XCTAssertEqual(Set(heard).count, count)
+        model.playAnotherSong(for: model.posts[0])
+        XCTAssertNotEqual(model.song(for: model.posts[0])?.id, heard.last)
+    }
+
+    /// Once may be the post. Twice is the song.
+    @MainActor
+    func testASongSentAwayTwiceIsNotHeardAgain() throws {
+        let model = try model(posts: 9, songs: [0, 1, 2, 3, 0, 4, 5, 6, 0])
+        let song = model.posts[0].trackID
+        model.playAnotherSong(for: model.posts[0])
+        XCTAssertEqual(model.song(for: model.posts[8])?.id, song)
+        XCTAssertTrue(model.wantedTracks.contains { $0.id == song })
+
+        model.playAnotherSong(for: model.posts[4])
+        XCTAssertNotNil(model.song(for: model.posts[8]))
+        XCTAssertNotEqual(model.song(for: model.posts[8])?.id, song)
+        XCTAssertFalse(model.wantedTracks.contains { $0.id == song })
+    }
+}
+#endif

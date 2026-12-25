@@ -953,10 +953,12 @@ public enum ReplayPipeline {
         // grouping, where the telling law already answers it.
         if !rankingResult.posts.isEmpty {
             do {
+                // A post cut from another one was made while they were ranked.
+                let candidates = prepared.map(\.candidate)
+                    + (rankingResult.mintedCandidates ?? [])
                 let moodsByCandidateID = Dictionary(
-                    uniqueKeysWithValues: prepared.map {
-                        ($0.candidate.id, $0.candidate.musicMood)
-                    }
+                    candidates.map { ($0.id, $0.musicMood) },
+                    uniquingKeysWith: { first, _ in first }
                 )
                 rankingResult.posts = try MusicSequencePlanner.assign(
                     posts: rankingResult.posts,

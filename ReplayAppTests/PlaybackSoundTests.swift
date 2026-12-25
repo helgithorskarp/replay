@@ -246,7 +246,7 @@ final class PlaybackSoundTests: XCTestCase {
     /// The other part they replace: a song off the disk.
     func testARealSongOpensSilentWhereItWasLeft() async throws {
         let songs = try MusicLibrary.load()
-        let url = try XCTUnwrap(songs.tracks.lazy.compactMap { songs.url(for: $0.id) }.first)
+        let url = try XCTUnwrap(songs.tracks.lazy.compactMap { songs.song(id: $0.id)?.url }.first)
         let opened = await SongFile.open(url, at: 20)
         let song = try XCTUnwrap(opened)
         XCTAssertEqual(song.volume, 0)

@@ -148,7 +148,7 @@ final class TrustTests: XCTestCase {
         try files.createDirectory(at: picked, withIntermediateDirectories: true)
         defer { try? files.removeItem(at: picked) }
         let bundled = try MusicLibrary.load()
-        let sounds = try bundled.tracks.prefix(2).map { try XCTUnwrap(bundled.url(for: $0.id)) }
+        let sounds = try bundled.tracks.prefix(2).map { try XCTUnwrap(bundled.song(id: $0.id)?.url) }
         let song = picked.appending(path: "added-song.m4a")
         try files.copyItem(at: sounds[0], to: song)
         let broken = picked.appending(path: "added-broken.m4a")
