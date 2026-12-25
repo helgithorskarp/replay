@@ -572,8 +572,7 @@ struct RenderPage {
 /// what `VisionAdapter.meanLinearRGB` records on the phone, read from the
 /// pixels here because a pulled index may lack it.
 ///
-/// It decides the plate and whether a set is a typology, and so the choice of
-/// template, so it is needed for every page, including those `--only` skips.
+/// It decides the plate behind a page.
 @MainActor
 func meanLinearRGB(_ image: NSImage) -> [Double]? {
     guard let tiff = image.tiffRepresentation,
@@ -1352,8 +1351,7 @@ for (index, post) in posts.enumerated() {
     let pages: [(shape: String, frames: [Frame], composition: PageComposition?,
                  soloWindow: SoloClipWindow?)]
     if index < pagesByPost.count {
-        // The templated plan, chosen for the whole feed in order, so that the
-        // ledger is the feed's and not this post's.
+        // The templated plan, made for the whole feed in order.
         pages = pagesByPost[index].map {
             ($0.shape, $0.ids.compactMap { frameByID[$0] }, $0.composition,
              $0.soloWindow)

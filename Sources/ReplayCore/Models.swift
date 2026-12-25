@@ -297,9 +297,8 @@ public struct VisionSignals: Codable, Hashable, Sendable {
     ///
     /// Used for the plate behind a multi-photograph page (`PlateColor.derived`),
     /// where working in linear light rather than HSV matters at very low
-    /// luminance, and for judging whether a set is a typology
-    /// (`TemplateFrame.chromaticity`). `nil` means an older index or a frame never
-    /// scored from pixels, and the plate falls back to neutral.
+    /// luminance. `nil` means an older index or a frame never scored from pixels,
+    /// and the plate falls back to neutral.
     public var meanLinearRGB: [Double]?
 
     /// The saliency rectangles from

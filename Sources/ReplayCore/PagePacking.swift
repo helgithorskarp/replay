@@ -618,11 +618,8 @@ public struct PlannedPage: Hashable, Sendable {
     /// total, never `pageIndex * framesPerPage`, since pages differ in size.
     public let firstFrameIndex: Int
     public let fill: Double
-    /// The template this page is drawn as. Filled by `FeedPagePlanner`, which
-    /// walks the whole feed in order because anti-repetition crosses post
-    /// boundaries. `nil` from `PagePacker.plan` and for any page no template
-    /// can hold. It is not part of packing: the ranker calls the packer, and
-    /// ranking must not depend on the order it is deciding.
+    /// The template this page is drawn as. Filled by `FeedPagePlanner`; `nil`
+    /// from `PagePacker.plan` and for any page no template can hold.
     public var composition: PageComposition?
     /// The window a lone clip is drawn through. Filled by `FeedPagePlanner`,
     /// which has the crop hints the packer lacks; `nil` elsewhere.
@@ -650,10 +647,8 @@ public struct PlannedPage: Hashable, Sendable {
 
 /// Gives every page of a feed its template, in feed order.
 ///
-/// It takes the whole queue because anti-repetition crosses post boundaries:
-/// scoped to one post, every post would open with the same template. Which
-/// frames a post holds is untouched; this decides how a page is arranged, and
-/// may split a page that nothing composes.
+/// Which frames a post holds is untouched; this decides how a page is
+/// arranged, and may split a page that nothing composes.
 public enum FeedPagePlanner {
     /// One entry per post, in the order they were given.
     public static func plan(
@@ -671,8 +666,8 @@ public enum FeedPagePlanner {
         )
     }
 
-    /// The same, with the ledger handed in, for a caller that plans the feed a
-    /// post at a time and has to keep the ledger between calls.
+    /// The same, with the composer handed in, for a caller that plans the feed a
+    /// post at a time.
     public static func plan(
         posts: [PostSpec],
         assetsByID: [String: AssetRecord],
@@ -877,10 +872,8 @@ public enum FeedPagePlanner {
 /// It packs with moment keys and take keys at the page aspect of the device,
 /// then composes, so the pages it reports are the pages the reader swipes.
 ///
-/// The composition here uses no anti-repetition history. Which template a page
-/// wears depends on what the feed showed before, but whether a page composes
-/// does not, so page membership is the same in and out of feed order
-/// (`pageMembershipIgnoresTheLedger` in `PageTemplateTests`).
+/// Whether a page composes does not depend on what the feed showed before, so
+/// page membership is the same in and out of feed order.
 ///
 /// `templateFrame` may answer `nil` (no crop hints, or a frame that cannot be
 /// measured); the page is then the packed one, and composing only ever splits.

@@ -925,7 +925,7 @@ if let dumpPath = CommandLine.arguments.dropFirst(2).first {
     // The drawn plan beside the packer's. `PagePacker.plan` reports the fill of an
     // aspect-fit page, but a composed slot is filled by its crop, so `pages` is the
     // packer's grouping and `drawn` is what the reader swipes, composed through the
-    // same `FeedPageComposer` ledger the phone runs, in feed order.
+    // same `FeedPageComposer` the phone runs, in feed order.
     //
     // Crop hints come from the candidates: an `IndexSnapshot` carries `faceRects`
     // but no `CropHint`.

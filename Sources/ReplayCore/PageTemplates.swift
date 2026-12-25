@@ -125,9 +125,6 @@ public enum PageMetrics {
     public static let captionGuardX: Double = 150
     public static var captionGuardY: Double { captionTop - 6 }
 
-    /// A rail narrower than this reads as a misalignment rather than a margin.
-    public static let minimumRail: Double = 44
-
     // MARK: The stage, and the one position law
 
     /// The stage is the free region between the chrome's two bands of ink, a
@@ -167,10 +164,6 @@ public enum PageMetrics {
     /// The most light any one channel of a mount may carry, against a grey
     /// mount of the same darkness. Beyond that it reads as a colour of its own.
     public static let plateChannelCap: Double = 2
-
-    /// Mean chromaticity distance below which a set of photographs is a
-    /// typology: alike enough that equality is the composition.
-    public static let typologyThreshold: Double = 0.045
 
     /// How much of a face's own height is kept around it when a crop is
     /// centred on faces.
@@ -420,17 +413,6 @@ public struct TemplateFrame: Hashable, Sendable {
             x: minX, y: minY, width: maxX - minX, height: maxY - minY
         )
     }
-
-    /// The colour a photograph averages to with brightness divided out, by the
-    /// channel sum, so that all frames lie on one simplex for measuring
-    /// distance.
-    var chromaticity: [Double]? {
-        guard let mean = meanLinearRGB, mean.count == 3,
-              mean.allSatisfy({ $0.isFinite }) else { return nil }
-        let total = mean.reduce(0, +)
-        guard total > 1e-6 else { return nil }
-        return mean.map { $0 / total }
-    }
 }
 
 /// A device crop hint in the space the renderer draws in: origin top-left, y
@@ -674,16 +656,9 @@ public enum PlateStyle: String, Codable, Hashable, Sendable, CaseIterable {
 
 }
 
-public enum RowAlignment: String, Codable, Hashable, Sendable {
-    case leading, trailing, center
-}
-
-/// One row of a template: its columns (each a stack of 1..k frame indices), how
-/// wide it runs, and which way it is pushed when it is narrower than the block.
+/// One row of a template: its columns, each a stack of 1..k frame indices.
 public struct TemplateRow: Hashable, Sendable {
     public let columns: [[Int]]
-    public let widthFraction: Double
-    public let alignment: RowAlignment
 }
 
 /// A named composition: its rows. A template describes a shape, and the page
@@ -693,49 +668,27 @@ public struct PageTemplate: Hashable, Sendable {
     public let spec: String
     public let rows: [TemplateRow]
     public let frameCount: Int
-    public let hasRail: Bool
 
-    /// `"1|2 / 1"` → rows. `r78L` on a row makes it 78% of the block width,
-    /// left-aligned, so the plate runs beside it as a rail.
+    /// `"1|2 / 1"` → rows.
     ///
     ///     1 / 1|1        a full-width lead, then two side by side
     ///     1|2 / 2|1      big + two stacked, then two stacked + big
-    ///     1 / 1r78R      full width, then a 78%-wide row pushed right
     public init(_ name: String, _ spec: String) {
         self.name = name
         self.spec = spec
         var rows: [TemplateRow] = []
         var next = 0
         for rawRow in spec.split(separator: "/") {
-            var body = rawRow.trimmingCharacters(in: .whitespaces)
-            var widthFraction = 1.0
-            var alignment = RowAlignment.leading
-            if let marker = body.firstIndex(of: "r") {
-                let tag = String(body[body.index(after: marker)...])
-                body = String(body[body.startIndex..<marker])
-                let percent = Double(tag.dropLast()) ?? 100
-                widthFraction = percent / 100
-                switch tag.last {
-                case "R": alignment = .trailing
-                case "C": alignment = .center
-                default: alignment = .leading
-                }
-            }
             var columns: [[Int]] = []
-            for rawColumn in body.trimmingCharacters(in: .whitespaces).split(separator: "|") {
+            for rawColumn in rawRow.trimmingCharacters(in: .whitespaces).split(separator: "|") {
                 let depth = Int(rawColumn.trimmingCharacters(in: .whitespaces)) ?? 1
                 columns.append(Array(next..<(next + depth)))
                 next += depth
             }
-            rows.append(TemplateRow(
-                columns: columns,
-                widthFraction: widthFraction,
-                alignment: alignment
-            ))
+            rows.append(TemplateRow(columns: columns))
         }
         self.rows = rows
         self.frameCount = next
-        self.hasRail = rows.contains { $0.widthFraction < 0.999 }
     }
 
     /// The plate left and right of the block. Cards side by side stand inside
@@ -764,8 +717,6 @@ public struct TemplateEvaluation: Hashable, Sendable {
     public let foot: Double
     /// Share of the page that is photograph.
     public let fill: Double
-    /// Area-weighted mean alpha of both shipping scrims over the photographs.
-    public let shade: Double
 
     /// What the page looks like from a distance, not what it is called: where
     /// the biggest photograph sits, whether it spans the page, and the plate's
@@ -866,7 +817,7 @@ public enum TemplateSolver {
 
     /// Lay `rows` into a `blockWidth` x `blockHeight` block at equal keep.
     ///
-    /// For a row of available width `Wr`, a column stacking `k` frames whose
+    /// For a block of width `Wr`, a column stacking `k` frames whose
     /// reciprocal-aspect sum is `K`:
     ///     w = (Hr − (k − 1)g) · s / K
     ///     Σ w + (C − 1)g = Wr    →    Hr(s)
@@ -883,12 +834,11 @@ public enum TemplateSolver {
             column.reduce(0) { $0 + 1 / aspects[$1] }
         }
         func rowHeight(_ row: TemplateRow, _ s: Double) -> Double {
-            let available = row.widthFraction * blockWidth
             let count = Double(row.columns.count)
             let stackSlack = row.columns.reduce(0) {
                 $0 + Double($1.count - 1) * seam / columnK($1)
             }
-            let numerator = available - (count - 1) * seam + s * stackSlack
+            let numerator = blockWidth - (count - 1) * seam + s * stackSlack
             let denominator = s * row.columns.reduce(0) { $0 + 1 / columnK($1) }
             return numerator / denominator
         }
@@ -915,13 +865,7 @@ public enum TemplateSolver {
         var y = 0.0
         for row in rows {
             let height = rowHeight(row, scale)
-            let available = row.widthFraction * blockWidth
-            var x: Double
-            switch row.alignment {
-            case .leading: x = 0
-            case .trailing: x = blockWidth - available
-            case .center: x = (blockWidth - available) / 2
-            }
+            var x = 0.0
             for column in row.columns {
                 let width = (height - Double(column.count - 1) * seam)
                     * scale / columnK(column)
@@ -952,11 +896,10 @@ public enum TemplateSolver {
         }
         var total = 0.0
         for row in rows {
-            let available = row.widthFraction * blockWidth
             let count = Double(row.columns.count)
             let denominator = scale * row.columns.reduce(0) { $0 + 1 / columnK($1) }
             guard denominator > 0 else { return nil }
-            let numerator = available - (count - 1) * seam
+            let numerator = blockWidth - (count - 1) * seam
                 + scale * row.columns.reduce(0) {
                     $0 + Double($1.count - 1) * seam / columnK($1)
                 }
@@ -1093,22 +1036,7 @@ public enum TemplateSolver {
             rects: solved.rects, scale: solved.scale, frames: frames,
             head: head, foot: foot, margin: margin
         ) else { return nil }
-        if template.hasRail {
-            // A rail is the plate beside a narrow row, measured on that row.
-            let narrowest = template.rows
-                .filter { $0.widthFraction < 0.999 }
-                .map { (1 - $0.widthFraction) * PageMetrics.width }
-                .min() ?? .infinity
-            if narrowest < PageMetrics.minimumRail - 1e-6 { return nil }
-        }
         let area = checked.rects.reduce(0) { $0 + $1.area }
-        var shadeTotal = 0.0
-        var shadeWeight = 0.0
-        for rect in checked.rects {
-            shadeTotal += PageMetrics.frameShade(y: rect.y, height: rect.height)
-                * rect.area
-            shadeWeight += rect.area
-        }
         return TemplateEvaluation(
             template: template,
             plate: head <= 1e-6
@@ -1119,8 +1047,7 @@ public enum TemplateSolver {
             keep: checked.keep,
             head: head,
             foot: foot,
-            fill: area / page,
-            shade: shadeTotal / max(1e-6, shadeWeight)
+            fill: area / page
         )
     }
 }
@@ -1345,20 +1272,6 @@ public enum PageTemplateLibrary {
         PageTemplate("QUAD-4", "1|1 / 1|1"),
     ]
 
-    /// Proposed shapes, not shipped: the pipeline does not read this array.
-    /// `replay-pagelab --proposals` draws them on real frames. A change to
-    /// `all` changes how the feed looks, so judge the renders first.
-    ///
-    /// PLINTH-1 is a single photograph on a mount, a middle shape between a
-    /// full page and no post; the frame keeps its full width and aspect, so a
-    /// clip in it could still play. LEDGE-2 and PLINTH-2 are two-frame shapes
-    /// with a rail.
-    public static let proposals: [PageTemplate] = [
-        PageTemplate("PLINTH-1", "1"),
-        PageTemplate("LEDGE-2", "1r78R / 1"),
-        PageTemplate("PLINTH-2", "1 / 1r70C"),
-    ]
-
     static let byFrameCount: [Int: [PageTemplate]] = {
         var out: [Int: [PageTemplate]] = [:]
         for template in all { out[template.frameCount, default: []].append(template) }
@@ -1392,87 +1305,17 @@ public enum PageTemplateLibrary {
     static let cellBalance: Double = 1.10
 
     /// Every template of the right arity that these photographs can fill and
-    /// that passes `balanced`, de-duplicated by geometry. A set that does not
-    /// compose is not a candidate at all, so the page splits.
+    /// that passes `balanced`. A set that does not compose is not a candidate
+    /// at all, so the page splits.
     public static func candidates(_ frames: [TemplateFrame]) -> [TemplateEvaluation] {
         var out: [TemplateEvaluation] = []
-        var seen: Set<String> = []
         for template in byFrameCount[frames.count] ?? [] {
             guard let evaluation = TemplateSolver.evaluate(template, frames: frames)
             else { continue }
             guard balanced(evaluation) else { continue }
-            let key = evaluation.rects.map {
-                "\($0.x.rounded(.toNearestOrEven)),\($0.y.rounded(.toNearestOrEven)),"
-                    + "\($0.width.rounded(.toNearestOrEven)),"
-                    + "\($0.height.rounded(.toNearestOrEven))"
-            }.joined(separator: ";")
-            if seen.insert(key).inserted { out.append(evaluation) }
+            out.append(evaluation)
         }
         return out
-    }
-
-    /// Whether these photographs are alike enough that equality is the
-    /// composition, by mean pairwise chromaticity distance. A structural
-    /// luminance measure did not separate alike sets from unlike ones. Unknown
-    /// colour is not a typology.
-    public static func isTypology(_ frames: [TemplateFrame]) -> Bool {
-        let values = frames.compactMap(\.chromaticity)
-        guard values.count == frames.count, values.count > 1 else { return false }
-        var total = 0.0
-        var pairs = 0.0
-        for i in 0..<values.count {
-            for j in (i + 1)..<values.count {
-                var sum = 0.0
-                for channel in 0..<3 {
-                    let delta = values[i][channel] - values[j][channel]
-                    sum += delta * delta
-                }
-                total += sum.squareRoot()
-                pairs += 1
-            }
-        }
-        return total / max(1, pairs) < PageMetrics.typologyThreshold
-    }
-
-    /// How good a page is, before anti-repetition: the share covered (`fill`),
-    /// a bonus for cropping less (`keep`), a penalty for photograph under the
-    /// scrims (`shade`), and a small typology bonus.
-    ///
-    /// With one template per arity there is never more than one candidate to
-    /// order; the score matters once a second exists.
-    public static func score(
-        _ evaluation: TemplateEvaluation, typology: Bool
-    ) -> Double {
-        evaluation.fill
-            + 0.35 * (evaluation.keep - PageMetrics.cropCap)
-            - 1.10 * evaluation.shade
-            + (typology ? 0.06 : 0)
-    }
-
-    /// Picks a template from the frames' aspects, crop hints and colour and the
-    /// template before. Nothing is sampled, so a post always looks the same.
-    ///
-    /// The only anti-repetition is a small penalty for the template that drew
-    /// the page just before, enough to order a near tie. Consistent layouts
-    /// are wanted; the variety comes from the photographs.
-    public static func choose(
-        frames: [TemplateFrame],
-        previousTemplate: String?
-    ) -> TemplateEvaluation? {
-        let candidates = candidates(frames)
-        guard !candidates.isEmpty else { return nil }
-        let typology = isTypology(frames)
-        var scored: [(score: Double, name: String, evaluation: TemplateEvaluation)] = []
-        for evaluation in candidates {
-            var value = score(evaluation, typology: typology)
-            if previousTemplate == evaluation.template.name { value -= 0.05 }
-            scored.append((value, evaluation.template.name, evaluation))
-        }
-        // argmax, ties broken by template name, so a post always looks the same.
-        scored.sort {
-            $0.score != $1.score ? $0.score > $1.score : $0.name < $1.name
-        }
-        return scored[0].evaluation
     }
 
     /// The page sizes to cut into when nothing composes: two or three parts,
@@ -1535,7 +1378,7 @@ public enum PageTemplateLibrary {
     }
 }
 
-// MARK: - The feed's ledger
+// MARK: - What a page is drawn as
 
 /// What one page ends up being drawn as. Attached to `PlannedPage` by the feed
 /// composer; `nil` there means "draw this page the way the app drew it before",
@@ -1690,17 +1533,13 @@ public struct PageComposition: Hashable, Sendable {
 
 /// Walks a feed's pages in order and gives each one a template.
 ///
-/// The ledger crosses post boundaries. It is a value type with explicit state,
-/// so the same posts in the same order always give the same feed on the phone,
-/// in diagnostics and in the off-device renderer.
+/// It keeps nothing between pages: the same photographs get the same page
+/// wherever they are in the feed, on the phone, in diagnostics and in the
+/// off-device renderer.
 public struct FeedPageComposer {
-    /// The whole ledger: the template that drew the last page.
-    private var previousTemplate: String?
-
     public init() {}
 
-    /// Call at the start of every post. Nothing resets, because the reader has
-    /// just seen the previous page whichever post it was in.
+    /// Call at the start of every post.
     public mutating func beginPost() {}
 
     /// One part of a page that had to be cut, or the whole page when it did
@@ -1748,18 +1587,16 @@ public struct FeedPageComposer {
     /// The composition for one page, or `nil` when no template can hold these
     /// photographs and the page keeps the geometry it had.
     ///
-    /// Single-photograph pages are never composed: all of them render exactly
     /// Single-photograph pages are never composed.
     public mutating func compose(
         _ frames: [TemplateFrame], groups: [String?] = []
     ) -> PageComposition? {
         guard frames.count > 1 else { return nil }
-        guard let chosen = PageTemplateLibrary.choose(
-            frames: frames, previousTemplate: previousTemplate
-        ) else { return nil }
-        // The template is chosen from the frames' shapes and the ledger; which
-        // frame gets which slot is a separate question, answered by `place`,
-        // which keeps the template and so leaves membership and ledger alone.
+        guard let chosen = PageTemplateLibrary.candidates(frames).first
+        else { return nil }
+        // The template is chosen from the frames' shapes; which frame gets which
+        // slot is a separate question, answered by `place`, which keeps the
+        // template and so leaves membership alone.
         var evaluation = chosen
         var rects = chosen.rects
         var crops = chosen.crops
@@ -1774,7 +1611,6 @@ public struct FeedPageComposer {
                 crops[placed.order[slot]] = placed.evaluation.crops[slot]
             }
         }
-        previousTemplate = evaluation.template.name
         return PageComposition(
             templateName: evaluation.template.name,
             plateStyle: evaluation.plate,

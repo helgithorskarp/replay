@@ -3,9 +3,8 @@ import ReplayCore
 
 // The instrument for the template library.
 //
-// It walks a feed's pages through `FeedPageComposer`, the same ledger the
-// phone runs, with the same feed-wide anti-repetition, and prints what each
-// page becomes and what it measures:
+// It walks a feed's pages through `FeedPageComposer`, the same code the
+// phone runs, and prints what each page becomes and what it measures:
 //
 // 1. Port fidelity. The library was designed and judged in Python, and diffing
 //    the template names this picks against `roll.py` checks that the Swift
@@ -96,7 +95,7 @@ let arguments = Array(CommandLine.arguments.dropFirst())
 // A device index carries the feed on screen (`feedState.queue`, with asset ids,
 // crop rects and caption facts), whereas other instruments rebuild a feed from
 // a library. This draws the queue itself through `FeedPagePlanner`, with the
-// same composer ledger, and writes the dump `Tools/loop/render-pages.py` draws.
+// same composer, and writes the dump `Tools/loop/render-pages.py` draws.
 //
 // It decodes section by section, because the index has no version field and one
 // section that fails to decode must not take the others with it.
@@ -348,45 +347,6 @@ struct PageResult {
     let todayFill: Double
     let todayDead: Double
     let todayDeadCentred: Double
-}
-
-// Proposals mode: solve `PageTemplateLibrary.proposals`, the shapes drawn for
-// approval and not in the library, over the same frames and dump their
-// geometry. The shipping feed is not touched by this flag.
-if let index = arguments.firstIndex(of: "--proposals"),
-   arguments.count > index + 1 {
-    var out: [[String: Any]] = []
-    for post in input.posts {
-        for page in post.pages {
-            let frames = page.frames.map(\.templateFrame)
-            for template in PageTemplateLibrary.proposals
-            where template.frameCount == frames.count {
-                guard let solved = TemplateSolver.evaluate(
-                    template, frames: frames
-                ) else { continue }
-                out.append([
-                    "post": post.name,
-                    "template": template.name,
-                    "plate": solved.plate.rawValue,
-                    "fill": solved.fill,
-                    "ids": page.frames.map(\.id),
-                    "rects": solved.rects.map {
-                        [$0.normalized.x, $0.normalized.y,
-                         $0.normalized.width, $0.normalized.height]
-                    },
-                    "crops": solved.crops.map {
-                        [$0.x, $0.y, $0.width, $0.height]
-                    }
-                ])
-            }
-        }
-    }
-    let data = try JSONSerialization.data(
-        withJSONObject: out, options: [.prettyPrinted, .sortedKeys]
-    )
-    try data.write(to: URL(fileURLWithPath: arguments[index + 1]))
-    print("wrote \(out.count) proposal pages")
-    exit(0)
 }
 
 var composer = FeedPageComposer()

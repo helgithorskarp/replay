@@ -7,8 +7,8 @@ import Testing
 /// The library was first drawn in Python, and `replay-pagelab` checks the port
 /// against those drawings. These are the invariants a rendered sheet cannot
 /// show: a crop cap that holds by construction, a face that is never cut, a
-/// page that is not dimmed to make room for the wordmark, and a ledger that
-/// gives the same feed the same pages every time.
+/// page that is not dimmed to make room for the wordmark, and the same pages
+/// for the same feed every time.
 @Suite("Page templates")
 struct PageTemplateTests {
 
@@ -318,7 +318,7 @@ struct PageTemplateTests {
     }
 
     @Test("the same feed always gets the same pages")
-    func theLedgerIsDeterministic() {
+    func theComposerIsDeterministic() {
         func walk() -> [String] {
             var composer = FeedPageComposer()
             var out: [String] = []
@@ -337,20 +337,6 @@ struct PageTemplateTests {
         #expect(first == walk())
         // The same photographs get the same page wherever they are in the feed.
         #expect(Set(first) == ["QUAD-4"])
-        // The penalty for repeating the previous template only orders
-        // candidates; it must never leave a page without one.
-        for count in 2...12 {
-            for frames in [portraits(count), landscapes(count)] {
-                let free = PageTemplateLibrary.choose(
-                    frames: frames, previousTemplate: nil
-                )
-                guard let free else { continue }
-                let charged = PageTemplateLibrary.choose(
-                    frames: frames, previousTemplate: free.template.name
-                )
-                #expect(charged != nil)
-            }
-        }
     }
 
     @Test("a solo page is never composed and never changes")
@@ -578,35 +564,6 @@ struct PageTemplateTests {
             toPageAspect: PageShape.referencePageAspect, frames: portraits(4)
         )
         #expect(fitted == reference)
-    }
-
-    @Test("page membership is the same in feed order and out of it")
-    func pageMembershipIgnoresTheLedger() {
-        // `PageLaw` rests on this: which template a page wears depends on the
-        // feed before it, but whether it composes does not, because the ledger
-        // only re-scores candidates that exist.
-        let sets: [[TemplateFrame]] = [
-            portraits(2), portraits(4),
-            [TemplateFrame(aspect: 3.0 / 4.0), TemplateFrame(aspect: 4.0 / 3.0),
-             TemplateFrame(aspect: 9.0 / 16.0)],
-            [TemplateFrame(aspect: 1), TemplateFrame(aspect: 3.0 / 4.0),
-             TemplateFrame(aspect: 16.0 / 9.0), TemplateFrame(aspect: 3.0 / 4.0)],
-            portraits(5), portraits(7), landscapes(6)
-        ]
-        // A ledger with plenty of history behind it, against a fresh one.
-        var warmed = FeedPageComposer()
-        for frames in sets + sets {
-            warmed.beginPost()
-            _ = warmed.plan(frames)
-        }
-        for frames in sets {
-            var fresh = FeedPageComposer()
-            fresh.beginPost()
-            warmed.beginPost()
-            let a = fresh.plan(frames).map(\.count)
-            let b = warmed.plan(frames).map(\.count)
-            #expect(a == b, "a \(frames.count)-frame page cut differently by history")
-        }
     }
 
     // MARK: - Which photograph gets which slot
