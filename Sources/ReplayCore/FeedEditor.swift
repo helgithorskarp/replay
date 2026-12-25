@@ -844,7 +844,8 @@ extension FeedRanker {
         guard !RuleSwitches.isDisabled("rank.storefront"),
               !context.worthByID.isEmpty else { return 0 }
         let front = Int(EditorOverrides.double("FRONT", 24))
-        let target = min(front, max(0, selected.count - 4))
+        // A handful of posts opens as well as a hundred do.
+        let target = min(front, max(min(3, selected.count), selected.count - 4))
         guard target >= 3 else { return 0 }
         let desk = EditorDesk(context: context, assetsByID: assetsByID)
         let lookBar = max(0, context.configuration.openerSameLookDistance)

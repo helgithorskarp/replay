@@ -438,6 +438,39 @@ struct SameShotTests {
         #expect(roll.repeats(in: first.posts + later.posts).isEmpty)
     }
 
+    @Test("The one picture of the next half hour joins the post that tells it")
+    func oneWalkOnePost() throws {
+        var roll = Roll()
+        for at in 0..<3 {
+            roll.add("walk \(at)", at: 1_400 + Double(at) * 300, print: 10 + at, faces: 1)
+        }
+        roll.add("on his shoulders", at: 0, print: 20, faces: 2)
+        roll.add("at the bakery", at: 7_200, print: 30, faces: 2)
+        roll.add("a gate", at: 900, print: 40)
+        let walk = (0..<3).map { "walk \($0)" }
+        let posts = try roll.join([["on his shoulders"], walk, ["at the bakery"], ["a gate"]])
+        #expect(posts.count == 3)
+        #expect(posts.contains { Set($0) == Set(walk + ["on his shoulders"]) })
+        // Hours later is another post, and so is what shares neither people nor look.
+        #expect(posts.contains(["at the bakery"]))
+        #expect(posts.contains(["a gate"]))
+    }
+
+    @Test("Two lone pictures of one moment are a post of two, or the better one")
+    func twoAloneInOneSitting() throws {
+        var roll = Roll()
+        roll.add("the sky", at: 0, print: 1, aesthetic: 0.9)
+        roll.add("the sky and the road", at: 130, print: 1, off: 0.54, aesthetic: 0.6)
+        roll.add("the ride", at: 40_000, print: 7, faces: 1)
+        roll.add("the spray", at: 40_090, print: 8, faces: 1)
+        roll.add("the harbour", at: 200_000, print: 5)
+        roll.add("a ship elsewhere", at: 201_000, print: 6)
+        let posts = try roll.join(roll.assets.map { [$0.stableID] })
+        #expect(posts.map { Set($0) } == [
+            ["the sky"], ["the ride", "the spray"], ["the harbour"], ["a ship elsewhere"],
+        ])
+    }
+
     @Test("When only the copy has a post, the source and its day take its place")
     func theSourceTakesItsPlace() throws {
         var roll = Roll()
@@ -827,10 +860,7 @@ struct Roll {
     ) throws -> RankingResult {
         let prepared = try PostMaterializer.prepare(
             candidates: tellings.map { candidate($0.id, $0.frames) },
-            tracks: [MusicTrack(
-                id: "t", filename: "t.m4a", moodTags: ["warm"], bpm: 100,
-                energy: 0.5, valence: 0.5, loopable: true, license: "generated"
-            )]
+            tracks: [Self.track]
         )
         var configuration = TuningConfiguration.default
         configuration.openingCount = 0
@@ -846,6 +876,45 @@ struct Roll {
         ))
     }
 
+    /// What is left of these posts when each thing has one.
+    func join(
+        _ tellings: [[String]], events: [String]? = nil,
+        worth: (String) -> Double = { _ in 0.7 }
+    ) throws -> [[String]] {
+        var prepared = try PostMaterializer.prepare(
+            candidates: tellings.map { candidate($0[0], $0, events: events) },
+            tracks: [Self.track]
+        )
+        let context = RankingContext(
+            assets: assets, signals: signals, clusters: [], faceAreaBar: 0.005,
+            worthByID: Dictionary(uniqueKeysWithValues: assets.map {
+                ($0.stableID, worth($0.stableID))
+            }),
+            sameShot: context
+        )
+        let byID = Dictionary(uniqueKeysWithValues: assets.map { ($0.stableID, $0) })
+        var selected = Array(prepared.indices)
+        var descriptors = prepared.map {
+            FeedRanker.storyDescriptor(
+                assetIDs: $0.spec.orderedAssetIDs, lens: .outing,
+                assetsByID: byID, signals: signals
+            )
+        }
+        var sets = prepared.map { Set($0.spec.orderedAssetIDs) }
+        var recipes = prepared.map(\.candidate.id)
+        _ = FeedRanker.joinLoneMoments(
+            selected: &selected, prepared: &prepared, descriptors: &descriptors,
+            candidateAssetSets: &sets, candidateRecipes: &recipes,
+            assetsByID: byID, looseBar: 0.7, context: context
+        )
+        return selected.map { prepared[$0].spec.orderedAssetIDs }
+    }
+
+    private static let track = MusicTrack(
+        id: "t", filename: "t.m4a", moodTags: ["warm"], bpm: 100,
+        energy: 0.5, valence: 0.5, loopable: true, license: "generated"
+    )
+
     /// Chapters name their own trip; anything else is an outing by itself.
     private static func home(_ id: String) -> String {
         id.contains(":") ? id : "outing:event-\(id)"
@@ -858,7 +927,9 @@ struct Roll {
         )
     }
 
-    private func candidate(_ id: String, _ frames: [String]) -> PostCandidate {
+    private func candidate(
+        _ id: String, _ frames: [String], events: [String]? = nil
+    ) -> PostCandidate {
         let dates = assets.filter { frames.contains($0.stableID) }.map(\.creationDate)
         return PostCandidate(
             id: id, clusterID: Self.home(id), lens: .outing,
@@ -872,7 +943,8 @@ struct Roll {
                 labels: ["harbour"], assetCount: frames.count
             ),
             musicMood: MusicMoodVector(energy: 0.5, valence: 0.5, warmth: 0.5, night: 0),
-            cohesionScore: 0.9, noveltySeed: ReplayMath.stableSeed(id)
+            cohesionScore: 0.9, noveltySeed: ReplayMath.stableSeed(id),
+            eventIDs: events
         )
     }
 

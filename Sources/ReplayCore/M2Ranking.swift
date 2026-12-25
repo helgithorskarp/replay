@@ -1343,6 +1343,20 @@ public enum FeedRanker {
         let refusedLater = refusedStepAside(
             selected: &selected, prepared: prepared, context: context
         )
+        let joined = joinLoneMoments(
+            selected: &selected,
+            prepared: &prepared,
+            descriptors: &descriptors,
+            candidateAssetSets: &candidateAssetSets,
+            candidateRecipes: &candidateRecipes,
+            assetsByID: assetsByID,
+            looseBar: attachBar,
+            context: context
+        )
+        for index in joined.gone {
+            rejectionReasons[prepared[index].candidate.id, default: []]
+                .insert("already-in-another-post")
+        }
         let storefront = arrangeStorefront(
             selected: &selected,
             prepared: prepared,
@@ -1568,6 +1582,8 @@ public enum FeedRanker {
             for (position, index) in selected.enumerated() {
                 switch ruling.verdicts[position] {
                 case .publish:
+                    kept.append(index)
+                case .decline(check: "singleMomentPost") where joined.pairs.contains(index):
                     kept.append(index)
                 case .decline(let check):
                     rejectionReasons[prepared[index].candidate.id, default: []]

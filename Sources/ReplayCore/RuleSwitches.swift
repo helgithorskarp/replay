@@ -126,7 +126,7 @@ public enum RuleSwitches {
         "rank.foldKeepsTheEra",
         "rank.formPricedInSelection", "rank.globalSequence",
         "rank.hiddenStoryBarsSiblings",
-        "rank.looseEndsAreOneThing",
+        "rank.looseEndsAreOneThing", "rank.oneThingOnePost",
         "rank.kindsShipWholeOrNotAtAll", "rank.lockIsTheSeenPrefix",
         "rank.mintedFollowsVerdict", "rank.monthBagBindsBeyondCalendar",
         "rank.monthBagHonesty",

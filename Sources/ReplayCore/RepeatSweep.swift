@@ -135,7 +135,7 @@ extension FeedRanker {
     }
 
     /// The post now holds these frames, and says so everywhere it says anything.
-    private static func show(
+    static func show(
         _ frames: [String],
         in post: inout PreparedPost,
         assetsByID: [String: AssetRecord],
