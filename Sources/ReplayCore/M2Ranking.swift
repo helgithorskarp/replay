@@ -765,6 +765,8 @@ public enum FeedRanker {
         // True only while a short feed makes its last request: every story is spent and
         // the choice is a third single picture in a row or the end of the feed.
         var loneRunsAllowed = false
+        // Lone pictures that only the cap on lone pictures kept out; see `seatTheNext`.
+        var turnedAway: Set<Int> = []
         func evaluateCandidate(
             _ value: RankedValue,
             allowingMinimumFeedHeroRelaxation: Bool
@@ -792,6 +794,7 @@ public enum FeedRanker {
                 )
                 if !allowingMinimumFeedHeroRelaxation, let first = reasons.first,
                    permanent.contains(first) { settled.insert(value.index) }
+                if reasons.first == "hero-feed-cap" { turnedAway.insert(value.index) }
                 if !reasons.isEmpty {
                     // Reaching a viable feed may overrule the hero fraction. Adjacency yields only
                     // when the library offers nothing but heroes; wherever a story exists it
@@ -1307,6 +1310,7 @@ public enum FeedRanker {
             )
         }
 
+        let unedited = selected
         let edit = editPosts(
             selected: &selected,
             prepared: &prepared,
@@ -1321,6 +1325,14 @@ public enum FeedRanker {
         for index in edit.withdrawn {
             rejectionReasons[prepared[index].candidate.id, default: []]
                 .insert("editor-nothing-to-stop-for")
+        }
+        let seated = seatTheNext(
+            selected: &selected, unedited: unedited, withdrawn: edit.withdrawn,
+            turnedAway: turnedAway, prepared: prepared, assetsByID: assetsByID,
+            assetSubjectKeys: assetSubjectKeys, context: context
+        )
+        for index in seated {
+            rejectionReasons[prepared[index].candidate.id] = nil
         }
         let approved = Dictionary(uniqueKeysWithValues: selected.map {
             ($0, prepared[$0].spec.orderedAssetIDs)

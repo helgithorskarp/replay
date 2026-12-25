@@ -835,6 +835,49 @@ struct FeedEditorTests {
         #expect(petsLeft(others: 70, pets: 20, dull: 10, backwards: true) == Set(13..<20))
     }
 
+    /// Four lone pictures were chosen, the second and third do not run, and three
+    /// more were turned away by the cap.
+    private func seated(
+        worth: [Double], told: Int? = nil, pet: Int? = nil, withdrawn: [Int] = [1, 2]
+    ) -> [Int] {
+        var roll = library(others: 7, pets: 0)
+        for (k, name) in roll.names.enumerated() where k >= 4 {
+            roll.context.worthByID[name] = worth[k - 4]
+        }
+        if let told {
+            for index in [0, told] {
+                roll.prepared[index].candidate.eventIDs = ["one-day"]
+                roll.prepared[index].candidate.frameEventIDs = ["one-day"]
+            }
+        }
+        var selected = [0, 1, 2, 3].filter { !withdrawn.contains($0) }
+        _ = FeedRanker.seatTheNext(
+            selected: &selected, unedited: [0, 1, 2, 3], withdrawn: withdrawn,
+            turnedAway: [4, 5, 6], prepared: roll.prepared,
+            assetsByID: Dictionary(
+                uniqueKeysWithValues: roll.context.assets.map { ($0.stableID, $0) }
+            ),
+            assetSubjectKeys: pet.map { [roll.names[$0]: "dog"] } ?? [:],
+            context: roll.context
+        )
+        return selected
+    }
+
+    @Test("The seat of a plain lone picture goes to the best one that was turned away")
+    func theNextInLine() {
+        #expect(seated(worth: [0.70, 0.90, 0.80]) == [0, 5, 6, 3])
+        // One seat, one picture; and no seat, none.
+        #expect(seated(worth: [0.70, 0.90, 0.80], withdrawn: [2]) == [0, 1, 5, 3])
+        #expect(seated(worth: [0.70, 0.90, 0.80], withdrawn: []) == [0, 1, 2, 3])
+    }
+
+    @Test("A seat stays empty before it goes to a plain picture, a told day or a pet")
+    func nobodyInLine() {
+        #expect(seated(worth: [0.30, 0.50, 0.40]) == [0, 3])
+        #expect(seated(worth: [0.30, 0.90, 0.40], told: 5) == [0, 3])
+        #expect(seated(worth: [0.30, 0.90, 0.40], pet: 5) == [0, 3])
+    }
+
     @Test("Two posts of one pet are never neighbours")
     func petsKeepTheirDistance() {
         let roll = library(others: 34, pets: 6)

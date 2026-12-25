@@ -542,6 +542,65 @@ extension FeedRanker {
         return outcome
     }
 
+    /// The seat of a lone picture that does not run goes to the best one the cap on
+    /// lone pictures turned away.
+    ///
+    /// The cap is spent in ranking order, before anybody asks whether a picture is
+    /// worth stopping for. In a library of single pictures it was full of plain ones
+    /// that this editor then took out, while better ones had been refused. Only a
+    /// picture that can stand alone, of an occasion the feed tells nowhere, takes a
+    /// seat, and never a pet, which has a share of its own.
+    static func seatTheNext(
+        selected: inout [Int], unedited: [Int], withdrawn: [Int],
+        turnedAway: Set<Int>, prepared: [PreparedPost],
+        assetsByID: [String: AssetRecord], assetSubjectKeys: [String: String],
+        context: RankingContext
+    ) -> [Int] {
+        func isLone(_ index: Int) -> Bool {
+            prepared[index].spec.orderedAssetIDs.count == 1
+        }
+        let gone = Set(withdrawn)
+        var seats = unedited.filter { gone.contains($0) && isLone($0) }
+        guard !turnedAway.isEmpty, !seats.isEmpty else { return [] }
+        let retained = context.feedState.queue
+        var shown = selected.flatMap { prepared[$0].spec.orderedAssetIDs }
+            + retained.flatMap(\.orderedAssetIDs)
+        var told = Set(selected.flatMap { prepared[$0].candidate.deliveredEventIDs })
+            .union(retained.flatMap { $0.provenance.eventIDs ?? [] })
+        func worth(_ index: Int) -> Double {
+            prepared[index].spec.orderedAssetIDs.first
+                .flatMap { context.worthByID[$0] } ?? 0
+        }
+        let taken = Set(selected)
+        var seated: [Int: Int] = [:]
+        for index in turnedAway.sorted(by: {
+            worth($0) == worth($1) ? $0 < $1 : worth($0) > worth($1)
+        }) where isLone(index) && !taken.contains(index) && !gone.contains(index) {
+            guard let seat = seats.first,
+                  let id = prepared[index].spec.orderedAssetIDs.first,
+                  let asset = assetsByID[id],
+                  standsAlone(asset, worth: context.worthByID[id]),
+                  assetSubjectKeys[id].flatMap(RecurringSubjectBudget.pet) == nil
+            else { continue }
+            let events = prepared[index].candidate.deliveredEventIDs
+            guard told.isDisjoint(with: events), !shown.contains(where: { other in
+                other == id || assetsByID[other].map {
+                    SameShot.isSame(asset, $0, in: context.sameShot)
+                } == true
+            }) else { continue }
+            seated[seat] = index
+            seats.removeFirst()
+            shown.append(id)
+            told.formUnion(events)
+        }
+        guard !seated.isEmpty else { return [] }
+        let staying = Set(selected)
+        let order = unedited.compactMap { seated[$0] ?? (staying.contains($0) ? $0 : nil) }
+        let kept = Set(order)
+        selected = order + selected.filter { !kept.contains($0) }
+        return seated.values.sorted()
+    }
+
     /// What the best picture of this post has to be worth for it to run.
     static func bar(
         for spec: PostSpec, postBar: Double, desk: EditorDesk
