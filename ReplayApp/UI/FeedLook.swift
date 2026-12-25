@@ -7,6 +7,9 @@ import UIKit
 @Observable @MainActor
 final class FeedLook {
     fileprivate(set) var isLooking = false
+    /// Looking with one finger held down, which shows a cropped picture whole.
+    /// Under two fingers it stays as it is, and grows with them.
+    fileprivate(set) var isHolding = false
     /// On the card after the last post, where there is no story to act on.
     var isOnTail = false
 }
@@ -183,12 +186,21 @@ final class FeedLookGestures: NSObject, UIGestureRecognizerDelegate {
     }
 
     private func update() {
-        let isActive = [hold, pinch].contains {
-            $0.state == .began || $0.state == .changed
+        func isActive(_ gesture: UIGestureRecognizer) -> Bool {
+            gesture.state == .began || gesture.state == .changed
         }
-        guard look.isLooking != isActive else { return }
-        look.isLooking = isActive
-        if !isActive { didLetGo() }
+        let isHolding = isActive(hold), isLooking = isHolding || isActive(pinch)
+        if look.isHolding != isHolding {
+            let change = { self.look.isHolding = isHolding }
+            if UIAccessibility.isReduceMotionEnabled {
+                pager?.crossfade(change)
+            } else {
+                change()
+            }
+        }
+        guard look.isLooking != isLooking else { return }
+        look.isLooking = isLooking
+        if !isLooking { didLetGo() }
     }
 
     // MARK: Arbitration

@@ -2493,20 +2493,13 @@ final class AppModel {
     func publishPersistedState(pageGeometryChanged: Bool = true) {
         persistedStateRevision &+= 1
         // The page plan is a projection of the queue, so it is dropped here.
-        if pageGeometryChanged { feedPagePlan = nil }
+        if pageGeometryChanged { pagePlans = [:] }
     }
 
     // MARK: - The page plan
 
-    /// Every page of the feed, keyed by post, with its template. Planned for the
-    /// whole feed at once because the templates' anti-repetition rules cross post
-    /// boundaries.
-    @ObservationIgnored var feedPagePlan: [String: [PlannedPage]]? {
-        didSet { if feedPagePlan == nil { strayPagePlans = [:] } }
-    }
-    /// Pages of posts that are not in the feed: the loved ones it has moved on
-    /// from. Planned once each, not on every read.
-    @ObservationIgnored var strayPagePlans: [PostSpec: [PlannedPage]] = [:]
+    /// The pages of every post somebody has looked at; see `plannedPages`.
+    @ObservationIgnored var pagePlans: [PostSpec: [PlannedPage]] = [:]
 
     /// The page as this phone draws it, in points, and how many pixels a point
     /// is. What is fetched ahead of the reader is fetched at this size.
@@ -2521,12 +2514,11 @@ final class AppModel {
     @ObservationIgnored var restingOn: (postID: String, page: Int)?
 
     /// The width-over-height of the page on this phone; the reference page until the
-    /// feed measures itself. See `PageComposition.fitted(toPageAspect:frames:)`.
-    /// Setting it drops the plan.
+    /// feed measures itself. Setting it drops the plan.
     var devicePageAspect: Double = PageShape.referencePageAspect {
         didSet {
             guard abs(devicePageAspect - oldValue) > 1e-9 else { return }
-            feedPagePlan = nil
+            pagePlans = [:]
         }
     }
 

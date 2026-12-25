@@ -1,21 +1,19 @@
 import Foundation
 
-/// One photograph of a page: the box it is drawn in, in points from the page's
-/// top left corner, and the window of itself that is seen there.
+/// One picture of a page: the box it stands in, in points from the page's top
+/// left corner, and the window of itself that is seen there.
 public struct PagePicture: Hashable, Sendable {
     public let assetID: String
     public let x: Double
     public let y: Double
     public let width: Double
     public let height: Double
-    /// Normalised, origin top left. `.full` for a photograph drawn whole.
+    /// Normalised, origin top left. `.full` for a picture drawn whole.
     public let crop: NormalizedRect
-    /// How round it is, in points.
-    public let corners: SlotCorners
 
     public init(
         assetID: String, x: Double, y: Double, width: Double, height: Double,
-        crop: NormalizedRect = .full, corners: SlotCorners = .square
+        crop: NormalizedRect = .full
     ) {
         self.assetID = assetID
         self.x = x
@@ -23,61 +21,49 @@ public struct PagePicture: Hashable, Sendable {
         self.width = width
         self.height = height
         self.crop = crop
-        self.corners = corners
     }
 
-    /// The size of the whole photograph when its window fills the box.
+    /// The size of the whole picture when its window fills the box.
     public var drawnWidth: Double { width / max(1e-6, crop.width) }
     public var drawnHeight: Double { height / max(1e-6, crop.height) }
+
+    /// The size its pixels are fetched at, in points: as large as it is drawn,
+    /// but never more of them than the page itself has. Most of a cropped
+    /// picture lies outside its box, and what it gives up by this is finer than
+    /// the eye can see from where a phone is held.
+    public func fetchedSize(
+        pageWidth: Double, pageHeight: Double
+    ) -> (width: Double, height: Double) {
+        let share = pageWidth * pageHeight / max(1e-6, drawnWidth * drawnHeight)
+        let scale = min(1, share.squareRoot())
+        return (drawnWidth * scale, drawnHeight * scale)
+    }
 }
 
 public extension PlannedPage {
-    /// Every photograph of this page, exactly where the feed draws it.
+    /// Every picture of this page. The feed draws these, a shared page is made
+    /// of them and the pixels are fetched for them, so none of the three can
+    /// have an opinion of its own.
     ///
-    /// Read off the same composition and the same `photoPlacements` the feed
-    /// reads, so a shared page cannot be laid out by a second opinion. Empty
-    /// when a photograph cannot be measured.
-    func pictures(
-        frames: [FrameGeometry], pageWidth: Double, pageHeight: Double
-    ) -> [PagePicture] {
-        guard pageWidth > 0, pageHeight > 0, !assetIDs.isEmpty,
-              frames.count == assetIDs.count else { return [] }
-        if let composition, composition.rects.count == assetIDs.count {
-            return assetIDs.indices.map { index in
-                let rect = composition.rects[index]
-                return PagePicture(
-                    assetID: assetIDs[index],
-                    x: rect.x * pageWidth, y: rect.y * pageHeight,
-                    width: rect.width * pageWidth,
-                    height: rect.height * pageHeight,
-                    crop: composition.crops.indices.contains(index)
-                        ? composition.crops[index] : .full,
-                    corners: composition.corners(at: index).scaled(by: pageWidth)
-                )
-            }
-        }
-        return shape.photoPlacements(
-            frames, pageWidth: pageWidth, pageHeight: pageHeight
-        ).map { placement in
-            PagePicture(
-                assetID: assetIDs[placement.index],
-                x: placement.cellX
-                    + (placement.cellWidth - placement.drawnWidth) / 2,
-                y: placement.cellY
-                    + (placement.cellHeight - placement.drawnHeight) / 2
-                    + placement.photoOffsetY,
-                width: placement.drawnWidth, height: placement.drawnHeight
+    /// A page that nothing could compose gives its picture the whole page.
+    func pictures(pageWidth: Double, pageHeight: Double) -> [PagePicture] {
+        assetIDs.enumerated().map { index, assetID in
+            let rect = composition.flatMap {
+                $0.rects.indices.contains(index) ? $0.rects[index] : nil
+            } ?? .full
+            let crop = composition.flatMap {
+                $0.crops.indices.contains(index) ? $0.crops[index] : nil
+            } ?? .full
+            return PagePicture(
+                assetID: assetID,
+                x: rect.x * pageWidth, y: rect.y * pageHeight,
+                width: rect.width * pageWidth, height: rect.height * pageHeight,
+                crop: crop
             )
         }
     }
-}
 
-private extension SlotCorners {
-    func scaled(by factor: Double) -> SlotCorners {
-        SlotCorners(
-            topLeading: topLeading * factor, topTrailing: topTrailing * factor,
-            bottomLeading: bottomLeading * factor,
-            bottomTrailing: bottomTrailing * factor
-        )
-    }
+    /// The clip that moves on this page. A page never holds two, because one
+    /// thing moves at a time and only one is heard.
+    func clip(isVideo: (String) -> Bool) -> String? { assetIDs.first(where: isVideo) }
 }

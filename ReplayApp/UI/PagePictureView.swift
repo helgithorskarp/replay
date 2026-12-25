@@ -1,0 +1,364 @@
+import AVKit
+import Photos
+import ReplayCore
+import SwiftUI
+
+/// Draws a picture in its place: the whole of it at the size its window asks
+/// for, slid so that the window lies in its box, and cut off at the box. The
+/// feed, the intro and the loading screen draw every picture with this.
+struct PlacedPicture<Pixels: View>: View {
+    let place: PicturePlace
+    /// The size of the page it stands on.
+    let page: CGSize
+    /// The shades behind the words lie on the picture and not on the ground,
+    /// which is dark enough by itself and stays one flat colour.
+    var shade = PageShade.full
+    var captionLift: CGFloat = 0
+    /// The photograph, and over it the clip if it is one. Both fill the same
+    /// rectangle, so nothing moves when a clip starts.
+    @ViewBuilder let pixels: Pixels
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            ZStack { pixels }
+                .frame(width: place.whole.width, height: place.whole.height)
+                .offset(
+                    x: place.whole.minX - place.window.minX,
+                    y: place.whole.minY - place.window.minY
+                )
+            PageShades(shade: shade, captionLift: captionLift)
+                .frame(width: page.width, height: page.height)
+                .offset(x: -place.window.minX, y: -place.window.minY)
+                .clearsForLooking()
+        }
+        .frame(
+            width: place.window.width, height: place.window.height, alignment: .topLeading
+        )
+        .clipped()
+        .offset(x: place.window.minX, y: place.window.minY)
+        .accessibilityHidden(true)
+    }
+}
+
+/// One picture of a page in the feed, photograph or clip.
+struct PagePictureView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(FeedLook.self) private var look: FeedLook?
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let picture: PagePicture
+    /// The size of the page it stands on.
+    let page: CGSize
+    /// Whether this is the clip that moves on this page.
+    var plays = false
+    /// Whether a hold shows it whole: only a picture with the page to itself.
+    var opens = false
+    var shade = PageShade.full
+
+    @State private var image: UIImage?
+    @State private var loadedAssetID: String?
+    /// The pixels came from another picture of the same moment, because this
+    /// one's could not be produced.
+    @State private var isSibling = false
+    @State private var isUnavailable = false
+    @State private var requestToken: UUID?
+    @State private var generation = UUID()
+
+    var body: some View {
+        // Pixels of another picture are never drawn, even when a view that is
+        // used again arrives still holding them.
+        let image = loadedAssetID == picture.assetID ? image : nil
+        let isWhole = opens && look?.isHolding == true
+        let place = PicturePlace(
+            picture: picture, page: page, pixels: image?.size, isSibling: isSibling,
+            isWhole: isWhole, scale: displayScale
+        )
+        ZStack(alignment: .topLeading) {
+            // Always there, so that there is something to appear.
+            Color.clear
+            if let image {
+                PlacedPicture(place: place, page: page, shade: shade) {
+                    Image(uiImage: image).resizable()
+                    if plays {
+                        // Clear until the clip has a player and a frame to
+                        // show, then it dissolves in over its own poster.
+                        FeedClipView(assetID: picture.assetID, playback: model.playback)
+                            .allowsHitTesting(false)
+                    }
+                }
+            } else if isUnavailable {
+                unavailable
+                    .frame(width: place.window.width, height: place.window.height)
+                    .offset(x: place.window.minX, y: place.window.minY)
+            }
+        }
+        .frame(width: page.width, height: page.height, alignment: .topLeading)
+        // With Reduce Motion the pager crossfades instead; see `FeedLookGestures`.
+        .animation(reduceMotion ? nil : ReplayStyle.open, value: isWhole)
+        .onAppear(perform: request)
+        .onChange(of: wanted) { request() }
+        .onDisappear {
+            // Keep the pixels, so that swiping back to a page finds them. The
+            // request is cancelled and the generation rolled so that a late
+            // callback cannot land. `DisplayImageCache` bounds everything
+            // beyond the live cells.
+            model.photoLibrary.cancelImageRequest(requestToken)
+            requestToken = nil
+            generation = UUID()
+        }
+    }
+
+    /// A picture whose pixels cannot be produced says so. One that is only on
+    /// its way shows the ground.
+    private var unavailable: some View {
+        VStack(spacing: 8) {
+            Image(systemName: "icloud.slash")
+                .font(.system(size: 26, weight: .light))
+            Text("Not downloaded")
+                .font(.footnote)
+        }
+        .foregroundStyle(ReplayStyle.quietInk)
+        .accessibilityHidden(true)
+    }
+
+    /// What is asked of the photo library: the picture, and how many pixels of
+    /// it. `ReadyPlan` asks for the same, so what was fetched ahead is found.
+    private struct Wanted: Equatable {
+        let assetID: String
+        let pixels: CGSize
+    }
+
+    private var wanted: Wanted {
+        let size = picture.fetchedSize(
+            pageWidth: Double(page.width), pageHeight: Double(page.height)
+        )
+        return Wanted(
+            assetID: picture.assetID,
+            pixels: CGSize(
+                width: size.width * displayScale, height: size.height * displayScale
+            )
+        )
+    }
+
+    private func request() {
+        let wanted = wanted
+        guard wanted.pixels.width > 1, wanted.pixels.height > 1 else { return }
+        model.photoLibrary.cancelImageRequest(requestToken)
+        // The pixels stay while the same picture is asked for again, so a page
+        // that is made anew never blinks.
+        if loadedAssetID != wanted.assetID {
+            image = nil
+            isSibling = false
+        }
+        isUnavailable = false
+        let requestGeneration = UUID()
+        generation = requestGeneration
+        requestToken = model.photoLibrary.requestDisplayImage(
+            assetID: wanted.assetID, targetSize: wanted.pixels, contentMode: .aspectFit
+        ) { delivery in
+            // Both checks protect against a late callback that fills a page
+            // used again with the wrong picture.
+            guard generation == requestGeneration,
+                  delivery.requestedAssetID == wanted.assetID
+            else { return }
+            image = delivery.image
+            loadedAssetID = wanted.assetID
+            isSibling = delivery.usedSiblingFallback
+                || delivery.deliveredAssetID != wanted.assetID
+            if !delivery.isDegraded { model.photographWasDrawn(wanted.assetID) }
+        } unavailable: {
+            guard generation == requestGeneration else { return }
+            isUnavailable = true
+            model.photographWasDrawn(wanted.assetID)
+            model.localMediaBecameUnavailable(assetID: wanted.assetID)
+        }
+    }
+}
+
+/// Where one picture is on the page: the part that is seen, and the whole of it.
+struct PicturePlace: Equatable {
+    /// What is seen, in points on the page.
+    let window: CGRect
+    /// The whole picture, in points on the page. Never smaller than the window.
+    let whole: CGRect
+
+    /// - Parameter pixels: the size of the picture as it was delivered.
+    /// - Parameter isSibling: it is another picture of the same moment.
+    /// - Parameter isWhole: the reader is holding the page to see all of it.
+    init(
+        picture: PagePicture, page: CGSize, pixels: CGSize? = nil,
+        isSibling: Bool = false, isWhole: Bool = false, scale: CGFloat
+    ) {
+        // Whole pixels, or the line between two pictures is a blur.
+        func snapped(_ value: CGFloat) -> CGFloat { (value * scale).rounded() / scale }
+        let left = snapped(picture.x), top = snapped(picture.y)
+        let box = CGRect(
+            x: left, y: top,
+            width: snapped(picture.x + picture.width) - left,
+            height: snapped(picture.y + picture.height) - top
+        )
+        let crop = picture.crop
+        let drawn = CGSize(
+            width: box.width / max(1e-6, crop.width),
+            height: box.height / max(1e-6, crop.height)
+        )
+        // The window was solved for a picture of these proportions. One of
+        // others, or another picture altogether, is drawn whole in the box.
+        let aspect = pixels.map { $0.width / max(1, $0.height) } ?? drawn.width / drawn.height
+        let isKnown = !isSibling && abs(aspect * drawn.height / drawn.width - 1) < 0.02
+        guard isKnown, !isWhole || crop == .full else {
+            whole = Self.fit(aspect, in: isWhole ? CGRect(origin: .zero, size: page) : box, around: box)
+            window = whole
+            return
+        }
+        window = box
+        whole = CGRect(
+            x: box.minX - crop.x * drawn.width, y: box.minY - crop.y * drawn.height,
+            width: drawn.width, height: drawn.height
+        )
+    }
+
+    /// The whole of a picture nobody has measured, in the middle of the page.
+    init(whole pixels: CGSize, page: CGSize, scale: CGFloat) {
+        self.init(
+            picture: PagePicture(
+                assetID: "", x: 0, y: 0, width: page.width, height: page.height
+            ),
+            page: page, pixels: pixels, isSibling: true, scale: scale
+        )
+    }
+
+    /// The largest rectangle of this shape in `room`, as near to the middle of
+    /// `box` as the room allows.
+    private static func fit(_ aspect: CGFloat, in room: CGRect, around box: CGRect) -> CGRect {
+        let width = min(room.width, room.height * aspect)
+        let size = CGSize(width: width, height: width / max(1e-6, aspect))
+        func start(_ middle: CGFloat, _ length: CGFloat, _ low: CGFloat, _ high: CGFloat) -> CGFloat {
+            min(max(low, middle - length / 2), high - length)
+        }
+        return CGRect(
+            origin: CGPoint(
+                x: start(box.midX, size.width, room.minX, room.maxX),
+                y: start(box.midY, size.height, room.minY, room.maxY)
+            ),
+            size: size
+        )
+    }
+}
+
+/// A clip with a player of its own: the intro's.
+struct ClipView: UIViewRepresentable {
+    let player: AVPlayer
+
+    func makeUIView(context: Context) -> PlayerLayerView {
+        let view = PlayerLayerView()
+        view.player = player
+        return view
+    }
+
+    func updateUIView(_ view: PlayerLayerView, context: Context) {
+        view.player = player
+    }
+}
+
+/// A clip in the feed. Its player comes and goes with the pages, so the layer
+/// follows `PlaybackController` instead of being given one.
+private struct FeedClipView: UIViewRepresentable {
+    let assetID: String
+    let playback: PlaybackController
+
+    func makeUIView(context: Context) -> PlayerLayerView { PlayerLayerView() }
+
+    func updateUIView(_ view: PlayerLayerView, context: Context) {
+        playback.show(assetID, on: view)
+    }
+}
+
+/// A clip, as large as the view.
+///
+/// Its layer is a sublayer, never this view's backing layer; see
+/// `ClipLayoutTests`. It fades in by itself and is placed without an animation of
+/// its own, and neither may touch the geometry SwiftUI gives the view.
+final class PlayerLayerView: UIView, ClipScreen {
+    var clipID: String?
+    private let playerLayer = AVPlayerLayer()
+
+    private var readiness: NSKeyValueObservation?
+
+    var player: AVPlayer? {
+        get { playerLayer.player }
+        set {
+            guard playerLayer.player !== newValue else { return }
+            conceal()
+            playerLayer.player = newValue
+        }
+    }
+
+    /// The clip dissolves in from its poster only when there is a frame to show;
+    /// until then the layer is transparent over the photograph. Opacity only, on the
+    /// sublayer, so it cannot ask for a layout pass.
+    private(set) var isRevealed = false
+
+    private func conceal() {
+        isRevealed = false
+        playerLayer.removeAnimation(forKey: "reveal")
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        playerLayer.opacity = 0
+        CATransaction.commit()
+    }
+
+    private func reveal() {
+        guard !isRevealed, playerLayer.player != nil else { return }
+        isRevealed = true
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        playerLayer.opacity = 1
+        CATransaction.commit()
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 0
+        fade.toValue = 1
+        fade.duration = 0.3
+        fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        playerLayer.add(fade, forKey: "reveal")
+    }
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isUserInteractionEnabled = false
+        backgroundColor = .clear
+        clipsToBounds = true
+        playerLayer.backgroundColor = UIColor.clear.cgColor
+        playerLayer.videoGravity = .resizeAspectFill
+        playerLayer.opacity = 0
+        layer.addSublayer(playerLayer)
+        readiness = playerLayer.observe(\.isReadyForDisplay) { [weak self] _, _ in
+            Task { @MainActor in
+                guard let self, self.playerLayer.isReadyForDisplay else { return }
+                self.reveal()
+            }
+        }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        // A layer with no view behind it animates its geometry by default, and
+        // placing the clip must not animate.
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        playerLayer.frame = bounds
+        CATransaction.commit()
+    }
+
+    /// Where the picture landed, for tests: layout must move this and never the
+    /// view.
+    var clipLayerFrameForTesting: CGRect { playerLayer.frame }
+
+    /// For tests: the layer whose frame layout writes is not the view's own.
+    var clipLayerIsNotTheBackingLayerForTesting: Bool { playerLayer !== layer }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is unavailable")
+    }
+}

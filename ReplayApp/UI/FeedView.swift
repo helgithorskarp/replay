@@ -152,14 +152,6 @@ struct FeedView: View {
                     .onChange(of: posts.map(\.id)) { oldIDs, newIDs in
                         model.rememberFreePosts()
                         reconcileVisiblePost(from: oldIDs, to: newIDs)
-                        // A post that has left the queue cannot withdraw its
-                        // own "these clips are drawn as posters" declaration —
-                        // its view is already gone. This is the only place that
-                        // knows the feed changed, so it is the place that
-                        // retires them.
-                        model.playback.prunePosterOnlyDeclarations(
-                            keepingPosts: Set(newIDs)
-                        )
                     }
                     .accessibilityHidden(lovedPresented)
                     // A new visit is a new pager, placed at its first page
@@ -1206,16 +1198,13 @@ private struct PostPage: View {
     /// about sound stays clear of it.
     @ScaledMetric(relativeTo: .body) private var captionHeight: CGFloat = 74
 
-    /// The clip this page is playing, not merely one it shows.
-    /// `selectedMediaIndex` is a page index, and a page can hold several frames,
-    /// and a clip in a band or a stack is drawn as a still poster. The drawn page
-    /// plan answers both.
+    /// The clip that plays on the page in front of the reader.
     private var visibleVideoAssetID: String? {
-        let pages = PostLayout.pages(post, model: model)
+        let pages = model.plannedPages(for: post)
         guard pages.indices.contains(selectedMediaIndex) else { return nil }
-        let page = pages[selectedMediaIndex]
-        guard page.playsFullPage, let id = page.assetIDs.first else { return nil }
-        return model.assetRecord(for: id)?.mediaType == .video ? id : nil
+        return pages[selectedMediaIndex].clip {
+            model.assetRecord(for: $0)?.mediaType == .video
+        }
     }
 
     var body: some View {
@@ -1304,49 +1293,35 @@ private struct ProtectedOverlay: View {
     let post: PostSpec
     let selectedMediaIndex: Int
 
-    /// Segments count pages, not frames: a tiled page holds several frames. The
-    /// count comes from the packer, which needs the frames' dimensions from the
-    /// asset store.
-    private var mediaCount: Int {
-        PostLayout.pageCount(post, model: model)
-    }
-
     var body: some View {
-        ZStack {
-            FeedScrims()
-
-            VStack(spacing: 0) {
-                // The wordmark and global controls are pinned by `FeedView`;
-                // only per-post chrome belongs inside a page.
-                if mediaCount > 1 {
-                    CarouselSegments(
-                        selectedIndex: min(selectedMediaIndex, mediaCount - 1),
-                        count: mediaCount
-                    )
+        // Pages, not photographs: a page can hold several.
+        let count = model.plannedPages(for: post).count
+        let page = max(0, min(selectedMediaIndex, count - 1))
+        VStack(spacing: 0) {
+            // The wordmark and global controls are pinned by `FeedView`;
+            // only per-post chrome belongs inside a page.
+            if count > 1 {
+                CarouselSegments(selectedIndex: page, count: count)
                     .padding(.horizontal, ReplayStyle.margin)
                     .padding(.top, ReplayStyle.positionBar)
                     .allowsHitTesting(false)
-                }
+            }
 
-                Spacer(minLength: 24)
+            Spacer(minLength: 24)
 
-                HStack(alignment: .bottom, spacing: 14) {
-                    // Display-only copy must not claim touches: a swipe that
-                    // starts on the caption belongs to the carousel beneath,
-                    // not to the vertical pager behind everything.
-                    PostCopyView(post: post)
+            HStack(alignment: .bottom, spacing: 14) {
+                // Display-only copy must not claim touches: a swipe that
+                // starts on the caption belongs to the carousel beneath,
+                // not to the vertical pager behind everything.
+                PostCopyView(post: post)
                     .allowsHitTesting(false)
                     // Already in the sentence VoiceOver reads for the post.
                     .accessibilityHidden(true)
 
-                    FeedActionRail(
-                        post: post,
-                        page: max(0, min(selectedMediaIndex, mediaCount - 1))
-                    )
-                }
-                .padding(.horizontal, ReplayStyle.margin)
-                .padding(.bottom, ReplayStyle.captionFloor)
+                FeedActionRail(post: post, page: page)
             }
+            .padding(.horizontal, ReplayStyle.margin)
+            .padding(.bottom, ReplayStyle.captionFloor)
         }
         .foregroundStyle(.white)
     }

@@ -1,12 +1,12 @@
 import ReplayCore
 import SwiftUI
 
-/// What stands behind and over the photographs: the mount, the two scrims and
-/// the caption. The feed, the intro and the loading screen all draw these.
+/// What stands behind and over the pictures: the night, the two shades and the
+/// caption. The feed, the intro and the loading screen all draw these.
 
 /// How much taller than two 13pt lines the reader's own text size makes the
-/// caption. The dark part of the bottom scrim reaches as far up as the words
-/// do, and the mount has to know how far that is.
+/// caption. The dark part of the bottom shade reaches as far up as the words
+/// do.
 struct CaptionGrowth: DynamicProperty {
     @ScaledMetric(relativeTo: .footnote) private var line: CGFloat = 16
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -22,123 +22,82 @@ struct CaptionGrowth: DynamicProperty {
     }
 }
 
-/// One flat colour behind every page, in the photographs' own hue.
-///
-/// The scrims are drawn over it, and a scrim over a flat colour is a gradient.
-/// So the mount is painted lighter exactly where they are darker, and what the
-/// eye gets is one colour from edge to edge. While the reader holds the page the
-/// scrims fade away, and the paint follows them.
-struct MountView: View {
-    @Environment(FeedLook.self) private var look: FeedLook?
+/// One flat colour behind every page, nearly black, in the pictures' own hue.
+/// Nothing is ever drawn over it but pictures and words.
+struct PageGround: View {
     let color: PlateColor
+
+    var body: some View {
+        Color(red: color.red, green: color.green, blue: color.blue)
+            .accessibilityHidden(true)
+    }
+}
+
+extension PageShade {
+    /// The light under the words was measured for two ordinary lines and a
+    /// little above them. Words that have grown past that and stand on a
+    /// picture get the whole shade.
+    func under(
+        _ pictures: [PagePicture], captionGrowth: CGFloat, pageHeight: CGFloat
+    ) -> PageShade {
+        guard captionGrowth > 18 else { return self }
+        let top = Double(pageHeight - captionGrowth)
+            - (PageMetrics.height - PageMetrics.captionTop)
+        let isOnAPicture = pictures.contains { $0.y + $0.height > top }
+        return isOnAPicture ? PageShade(top: self.top, bottom: 1) : self
+    }
+}
+
+/// The two shades that keep white type readable over a photograph, the size of
+/// the page and as strong as the page asks for. `PageMetrics` holds the numbers
+/// of the full ones.
+struct PageShades: View {
+    var shade = PageShade.full
     /// How far above its place in the feed the caption stands. The intro lifts
     /// it clear of its button.
-    let captionLift: CGFloat
+    var captionLift: CGFloat = 0
     private let growth = CaptionGrowth()
-
-    init(color: PlateColor, captionLift: CGFloat = 0) {
-        self.color = color
-        self.captionLift = captionLift
-    }
-
-    var body: some View {
-        let isLooking = look?.isLooking == true
-        MountFill(
-            color: color, captionGrowth: growth.points + captionLift,
-            scrimStrength: isLooking ? 0 : 1
-        )
-        .equatable()
-        .animation(ReplayStyle.chrome, value: isLooking)
-        .accessibilityHidden(true)
-    }
-}
-
-private struct MountFill: View, Animatable, Equatable {
-    let color: PlateColor
-    let captionGrowth: CGFloat
-    var scrimStrength: Double
-
-    nonisolated var animatableData: Double {
-        get { scrimStrength }
-        set { scrimStrength = newValue }
-    }
-
-    /// Close enough together that the straight lines between the stops stay
-    /// within one step of what a display can show.
-    private static let step: CGFloat = 6
-
-    var body: some View {
-        GeometryReader { proxy in
-            LinearGradient(
-                stops: stops(height: proxy.size.height),
-                startPoint: .top, endPoint: .bottom
-            )
-        }
-    }
-
-    private func stops(height: CGFloat) -> [Gradient.Stop] {
-        guard height > 0 else { return [] }
-        let count = max(1, Int((height / Self.step).rounded(.up)))
-        return (0...count).map { index in
-            let location = CGFloat(index) / CGFloat(count)
-            let painted = color.painted(
-                at: Double(location * height), pageHeight: Double(height),
-                captionGrowth: Double(captionGrowth), scrimStrength: scrimStrength
-            )
-            return Gradient.Stop(
-                color: Color(
-                    red: painted.red, green: painted.green, blue: painted.blue
-                ),
-                location: location
-            )
-        }
-    }
-}
-
-/// The two scrims that keep white type readable over any photograph. The
-/// numbers live in `PageMetrics`, which the mount and the Mac renderer read too.
-struct FeedScrims: View {
-    /// See `MountView.captionLift`.
-    let captionLift: CGFloat
-    private let growth = CaptionGrowth()
-
-    init(captionLift: CGFloat = 0) {
-        self.captionLift = captionLift
-    }
 
     var body: some View {
         // Each hangs from its own edge and neither takes any room: on a small
         // phone at the largest text the two together are taller than the page.
         Color.clear
             .overlay(alignment: .top) {
-                gradient(PageMetrics.topScrim, from: .top, to: .bottom)
+                gradient(
+                    PageMetrics.topScrim, strength: shade.top, from: .top, to: .bottom
+                )
             }
             .overlay(alignment: .bottom) {
                 gradient(
                     PageMetrics.bottomScrim(
                         captionGrowth: Double(growth.points + captionLift)
                     ),
-                    from: .bottom, to: .top
+                    strength: shade.bottom, from: .bottom, to: .top
                 )
             }
             .clipped()
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 
+    @ViewBuilder
     private func gradient(
-        _ stops: [PageMetrics.ScrimStop], from: UnitPoint, to: UnitPoint
+        _ stops: [PageMetrics.ScrimStop], strength: Double,
+        from: UnitPoint, to: UnitPoint
     ) -> some View {
         let reach = stops.last?.distance ?? 1
-        return LinearGradient(
-            stops: stops.map {
-                Gradient.Stop(
-                    color: .black.opacity($0.alpha), location: $0.distance / reach
-                )
-            },
-            startPoint: from, endPoint: to
-        )
-        .frame(height: reach)
+        if strength > 0 {
+            LinearGradient(
+                stops: stops.map {
+                    Gradient.Stop(
+                        color: .black.opacity($0.alpha * strength),
+                        location: $0.distance / reach
+                    )
+                },
+                startPoint: from, endPoint: to
+            )
+            .frame(height: reach)
+        }
     }
 }
 

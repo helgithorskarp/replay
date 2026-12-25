@@ -84,5 +84,7 @@ enum ReplayStyle {
     static let arrivalSeconds = 0.7
     static let reducedArrivalSeconds = 0.25
     static let chrome = Animation.easeOut(duration: 0.15)
+    /// A cropped picture easing to its whole shape under a hold, and back.
+    static let open = Animation.smooth(duration: 0.4)
     static let reducedMotion = Animation.easeInOut(duration: reducedArrivalSeconds)
 }

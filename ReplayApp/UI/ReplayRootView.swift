@@ -101,9 +101,8 @@ struct Wordmark: View {
     }
 }
 
-/// A photograph as the app always presents one: whole and uncropped, the page's
-/// full width on its own mount. A fixed card would make most aspect ratios look
-/// wrong.
+/// A photograph of the library while the reader waits. Nobody has measured yet
+/// what a crop of it would lose, so it stands whole on its own ground.
 private struct ShowcaseImage: View {
     @Environment(AppModel.self) private var model
     @Environment(\.displayScale) private var displayScale
@@ -124,12 +123,16 @@ private struct ShowcaseImage: View {
             ZStack {
                 Color.black
                 if let image {
-                    ZStack {
-                        MountView(color: mount, captionLift: captionLift)
-                        Image(uiImage: image)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(width: proxy.size.width, height: proxy.size.height)
+                    ZStack(alignment: .topLeading) {
+                        PageGround(color: ground)
+                        PlacedPicture(
+                            place: PicturePlace(
+                                whole: image.size, page: proxy.size, scale: displayScale
+                            ),
+                            page: proxy.size, captionLift: captionLift
+                        ) {
+                            Image(uiImage: image).resizable()
+                        }
                     }
                     .id(shownAssetID)
                     .transition(.opacity)
@@ -153,7 +156,7 @@ private struct ShowcaseImage: View {
         .accessibilityHidden(true)
     }
 
-    private var mount: PlateColor {
+    private var ground: PlateColor {
         .derived(
             from: [shownAssetID.flatMap { model.visionSignals[$0]?.meanLinearRGB }]
                 .compactMap { $0 }
@@ -272,8 +275,8 @@ private struct PhotoPermissionView: View {
                 IntroVideoPage(
                     asset: "IntroLoop",
                     poster: "IntroConcertPoster",
-                    date: IntroDesign.day(2025, 7, 9),
-                    place: "Levi’s Stadium",
+                    date: IntroDesign.day(2025, 5, 3),
+                    place: "Lisbon",
                     size: size,
                     bottomInset: onAsk + openingHeight,
                     isActive: page == 0
@@ -281,17 +284,17 @@ private struct PhotoPermissionView: View {
 
                 // A real multi-frame day: the clip and the lake, paged
                 // sideways under the feed's own segment indicator.
-                IntroTahoePage(size: size, bottomInset: onAsk, isActive: page == 1)
+                IntroLakePage(size: size, bottomInset: onAsk, isActive: page == 1)
 
                 // Three frames of one evening.
                 IntroPhotoPage(
                     frames: [
-                        .init(id: 0, poster: "IntroStanford", player: nil),
-                        .init(id: 1, poster: "IntroStanfordShot", player: nil),
-                        .init(id: 2, poster: "IntroStanfordAll", player: nil),
+                        .init(id: 0, poster: "IntroEvening"),
+                        .init(id: 1, poster: "IntroEveningShot"),
+                        .init(id: 2, poster: "IntroEveningAll"),
                     ],
-                    date: IntroDesign.day(2025, 8, 13),
-                    place: "Stanford",
+                    date: IntroDesign.day(2025, 9, 20),
+                    place: "Paris",
                     size: size,
                     bottomInset: onAsk
                 )
@@ -453,25 +456,28 @@ private struct PhotoPermissionView: View {
 private struct IntroFrame: Identifiable {
     let id: Int
     let poster: String
-    let player: AVPlayer?
+    var player: AVPlayer?
+    /// Where the subject stands from left to right, in a picture that fills the
+    /// phone. Nil for one that would lose somebody, and stands whole.
+    var subject: Double?
 }
 
-/// A bundled picture and the colour of the mount it stands on.
+/// A bundled picture and the colour of the ground it stands on.
 private struct IntroPicture {
     let image: UIImage
-    let mount: PlateColor
+    let ground: PlateColor
 
     /// Only the colours are kept. The pictures are the system's to drop once
     /// the intro is over.
-    @MainActor private static var mounts: [String: PlateColor] = [:]
+    @MainActor private static var grounds: [String: PlateColor] = [:]
 
     @MainActor static func named(_ name: String) -> IntroPicture? {
         guard let image = UIImage(named: name) else { return nil }
-        if let mount = mounts[name] { return IntroPicture(image: image, mount: mount) }
+        if let ground = grounds[name] { return IntroPicture(image: image, ground: ground) }
         let mean = image.cgImage.flatMap(VisionAdapter.meanLinearRGB(of:))
-        let mount = PlateColor.derived(from: [mean].compactMap { $0 })
-        mounts[name] = mount
-        return IntroPicture(image: image, mount: mount)
+        let ground = PlateColor.derived(from: [mean].compactMap { $0 })
+        grounds[name] = ground
+        return IntroPicture(image: image, ground: ground)
     }
 }
 
@@ -524,8 +530,6 @@ private struct IntroFeedPage: View {
                 }
             }
 
-            FeedScrims(captionLift: captionLift)
-
             VStack(spacing: 0) {
                 if frames.count > 1 {
                     CarouselSegments(selectedIndex: selected, count: frames.count)
@@ -564,40 +568,44 @@ private struct IntroFrameView: View {
     let frame: IntroFrame
     let size: CGSize
     let captionLift: CGFloat
+    @Environment(\.displayScale) private var displayScale
 
     var body: some View {
         let picture = IntroPicture.named(frame.poster)
-        ZStack {
-            MountView(color: picture?.mount ?? .neutral, captionLift: captionLift)
+        ZStack(alignment: .topLeading) {
+            PageGround(color: picture?.ground ?? .neutral)
 
-            // Drawn where the feed would draw it. The poster sits under the
-            // player, so a clip never opens on a hole.
-            if let picture, let place = placement(of: picture.image) {
-                ZStack {
-                    Image(uiImage: picture.image)
-                        .resizable()
-                    if let player = frame.player {
-                        AspectFitVideoView(player: player)
-                    }
+            // The poster is under the player, so a clip never opens on a hole.
+            if let picture {
+                PlacedPicture(
+                    place: place(of: picture.image), page: size, captionLift: captionLift
+                ) {
+                    Image(uiImage: picture.image).resizable()
+                    if let player = frame.player { ClipView(player: player) }
                 }
-                .frame(width: place.drawnWidth, height: place.drawnHeight)
-                .offset(y: place.photoOffsetY)
-                .accessibilityHidden(true)
             }
         }
         .frame(width: size.width, height: size.height)
         .clipped()
     }
 
-    private func placement(of image: UIImage) -> PagePhotoPlacement? {
-        PageShape.full.photoPlacements(
-            [FrameGeometry(
-                width: Int(image.size.width * image.scale),
-                height: Int(image.size.height * image.scale),
-                isVideo: false
-            )],
-            pageWidth: Double(size.width), pageHeight: Double(size.height)
-        ).first
+    private func place(of image: UIImage) -> PicturePlace {
+        let aspect = image.size.width / max(1, image.size.height)
+        let share = size.width / max(1, size.height) / aspect
+        guard let subject = frame.subject, share < 1 else {
+            return PicturePlace(whole: image.size, page: size, scale: displayScale)
+        }
+        return PicturePlace(
+            picture: PagePicture(
+                assetID: frame.poster, x: 0, y: 0,
+                width: size.width, height: size.height,
+                crop: NormalizedRect(
+                    x: min(max(0, subject - share / 2), 1 - share), y: 0,
+                    width: share, height: 1
+                )
+            ),
+            page: size, scale: displayScale
+        )
     }
 }
 
@@ -620,7 +628,7 @@ private struct IntroVideoPage: View {
     var body: some View {
         ZStack {
             IntroFeedPage(
-                frames: [.init(id: 0, poster: poster, player: player)],
+                frames: [.init(id: 0, poster: poster, player: player, subject: 0.5)],
                 date: date,
                 place: place,
                 size: size,
@@ -652,9 +660,9 @@ private struct IntroVideoPage: View {
     }
 }
 
-/// The Lake Tahoe day: a kayak clip and the lake, paged sideways under the
+/// The Kyoto day: a kayak clip and the lake, paged sideways under the
 /// feed's segment indicator, as a post of several frames.
-private struct IntroTahoePage: View {
+private struct IntroLakePage: View {
     let size: CGSize
     let bottomInset: CGFloat
     let isActive: Bool
@@ -670,12 +678,12 @@ private struct IntroTahoePage: View {
     var body: some View {
         IntroFeedPage(
             frames: [
-                .init(id: 0, poster: "IntroTahoeKayak", player: nil),
-                .init(id: 1, poster: "IntroTahoePoster", player: player),
-                .init(id: 2, poster: "IntroTahoeLake", player: nil),
+                .init(id: 0, poster: "IntroLakeKayak", subject: 0.5),
+                .init(id: 1, poster: "IntroLakePoster", player: player, subject: 0.55),
+                .init(id: 2, poster: "IntroLakeLake", subject: 0.4),
             ],
-            date: IntroDesign.day(2025, 7, 19),
-            place: "Lake Tahoe",
+            date: IntroDesign.day(2025, 6, 14),
+            place: "Kyoto",
             size: size,
             bottomInset: bottomInset,
             selected: $frameIndex
@@ -688,7 +696,7 @@ private struct IntroTahoePage: View {
         }
         .overlay {
             ClipSoundBadge(
-                clipID: clipShouldPlay ? "IntroTahoe" : nil,
+                clipID: clipShouldPlay ? "IntroLake" : nil,
                 hasSound: player != nil,
                 isHeard: model.playback.areSamplesHeard,
                 isWaiting: model.playback.isClipWaiting,
@@ -696,7 +704,7 @@ private struct IntroTahoePage: View {
                 hintInset: bottomInset + 86
             )
         }
-        .introClip("IntroTahoe", player: $player, isShowing: clipShouldPlay)
+        .introClip("IntroLake", player: $player, isShowing: clipShouldPlay)
     }
 }
 
@@ -1162,12 +1170,13 @@ private struct IndexingView: View {
                     .transition(.opacity)
                 }
 
+                // The type stands on the sky as it stands on a photograph.
+                PageShades(captionLift: captionLift)
+
                 ignition(size: size, bandHeight: bandHeight)
 
-                // Full width on its own mount, as the feed presents a photograph, so
-                // every aspect ratio looks deliberate. It is mounted only for its own
-                // turn: between stories nothing full-size stays resident while the pass
-                // is using memory.
+                // It is there only for its own turn: between stories nothing
+                // full-size stays resident while the pass is using memory.
                 if let heroAsset, let story {
                     let showcase = ShowcaseImage(
                         assetID: heroAsset, captionLift: captionLift
@@ -1207,9 +1216,6 @@ private struct IndexingView: View {
                 }
 
                 fallingLight(size: size, bandHeight: bandHeight, baseline: baseline)
-
-                // The app's own scrims, so the type survives a bright frame.
-                FeedScrims(captionLift: captionLift)
 
                 horizon(size: size, baseline: baseline)
 

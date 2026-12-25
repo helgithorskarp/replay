@@ -19,14 +19,7 @@ extension AppModel {
             postCount: posts.count,
             pages: { plannedPages(for: posts[$0]) },
             opening: { carouselPage(for: posts[$0].id) },
-            geometry: { id in
-                assetRecord(for: id).map {
-                    FrameGeometry(
-                        width: $0.pixelWidth, height: $0.pixelHeight,
-                        isVideo: $0.mediaType == .video
-                    )
-                }
-            },
+            isVideo: { assetRecord(for: $0)?.mediaType == .video },
             pageWidth: Double(size.width),
             pageHeight: Double(size.height)
         )

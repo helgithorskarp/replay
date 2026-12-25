@@ -14,8 +14,8 @@ public struct ReadyPlan: Equatable, Sendable {
         }
     }
 
-    /// A photograph at the size its page draws it, in points. The size is part
-    /// of it: pixels fetched at another one are fetched again.
+    /// A picture at the size its page wants it, in points. The size is part of
+    /// it: pixels fetched at another one are fetched again.
     public struct Photo: Hashable, Sendable {
         public let assetID: String
         public let width: Double
@@ -24,7 +24,7 @@ public struct ReadyPlan: Equatable, Sendable {
 
     /// The most urgent first.
     public var photos: [Photo] = []
-    /// The clip on this page, if this page is a clip.
+    /// The clip on this page.
     public var playing: String?
     /// The clip to have loaded behind it.
     public var next: String?
@@ -65,7 +65,7 @@ public struct ReadyPlan: Equatable, Sendable {
         postCount: Int,
         pages: (Int) -> [PlannedPage],
         opening: (Int) -> Int,
-        geometry: (String) -> FrameGeometry?,
+        isVideo: (String) -> Bool,
         pageWidth: Double,
         pageHeight: Double
     ) -> ReadyPlan {
@@ -84,17 +84,14 @@ public struct ReadyPlan: Equatable, Sendable {
             pageCount: { pagesOf($0).count }, opening: opening
         ) {
             let page = pagesOf(place.post)[place.page]
-            let sizes = page.drawnSizes(
-                geometry: geometry, pageWidth: pageWidth, pageHeight: pageHeight
-            )
-            for (assetID, size) in zip(page.assetIDs, sizes) {
-                let photo = Photo(assetID: assetID, width: size.width, height: size.height)
+            for picture in page.pictures(pageWidth: pageWidth, pageHeight: pageHeight) {
+                let size = picture.fetchedSize(pageWidth: pageWidth, pageHeight: pageHeight)
+                let photo = Photo(
+                    assetID: picture.assetID, width: size.width, height: size.height
+                )
                 if seen.insert(photo).inserted { plan.photos.append(photo) }
             }
-            // A clip among other photographs is drawn as a still.
-            guard page.playsFullPage, let only = page.assetIDs.first,
-                  geometry(only)?.isVideo == true
-            else { continue }
+            guard let only = page.clip(isVideo: isVideo) else { continue }
             if place == here {
                 plan.playing = only
             } else if plan.next == nil, only != plan.playing {
@@ -102,61 +99,5 @@ public struct ReadyPlan: Equatable, Sendable {
             }
         }
         return plan
-    }
-}
-
-extension PlannedPage {
-    /// Whether this page may show a moving picture, answered only here. A page
-    /// that is one frame filling the screen plays its clip; every other page is
-    /// cells, which show the poster frame with a play badge.
-    /// `PlaybackController` keeps two players and plays one.
-    public var playsFullPage: Bool { shape == .full || assetIDs.count <= 1 }
-
-    /// The box each photograph is drawn in, in points and before any crop is
-    /// taken: a cropped photograph is drawn whole and larger than its window.
-    /// The view asks for pixels with this and so does whoever fetches ahead of
-    /// it, so the two cannot ask for different ones.
-    public func drawnSizes(
-        geometry: (String) -> FrameGeometry?,
-        pageWidth: Double,
-        pageHeight: Double
-    ) -> [(width: Double, height: Double)] {
-        let whole = (width: pageWidth, height: pageHeight)
-        if playsFullPage, let window = soloWindow {
-            return [Self.uncropped(
-                window.rect, window.crop, pageWidth: pageWidth, pageHeight: pageHeight
-            )]
-        }
-        if !playsFullPage, let composition, composition.rects.count == assetIDs.count {
-            return composition.rects.indices.map { index in
-                Self.uncropped(
-                    composition.rects[index],
-                    composition.crops.indices.contains(index)
-                        ? composition.crops[index] : .full,
-                    pageWidth: pageWidth, pageHeight: pageHeight
-                )
-            }
-        }
-        let frames = assetIDs.compactMap(geometry)
-        guard frames.count == assetIDs.count else {
-            return assetIDs.map { _ in whole }
-        }
-        let placements = (playsFullPage ? PageShape.full : shape).photoPlacements(
-            frames, pageWidth: pageWidth, pageHeight: pageHeight
-        )
-        return assetIDs.indices.map { index in
-            placements.first { $0.index == index }
-                .map { ($0.drawnWidth, $0.drawnHeight) } ?? whole
-        }
-    }
-
-    private static func uncropped(
-        _ rect: NormalizedRect, _ crop: NormalizedRect,
-        pageWidth: Double, pageHeight: Double
-    ) -> (width: Double, height: Double) {
-        (
-            rect.width * pageWidth / max(1e-6, crop.width),
-            rect.height * pageHeight / max(1e-6, crop.height)
-        )
     }
 }

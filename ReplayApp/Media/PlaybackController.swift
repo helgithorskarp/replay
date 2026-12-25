@@ -379,66 +379,6 @@ final class PlaybackController {
 
     // MARK: - The feed's clips
 
-    /// Videos the drawn page plan put in one cell of a page with several, keyed by
-    /// post. Such a cell draws a poster and a play badge and has no player layer,
-    /// so the clip must not be promoted: it would decode unseen, silence the music
-    /// and take taps meant for the page.
-    ///
-    /// The view knows which cell a frame landed in, so it declares it. A promotion
-    /// after the declaration is filtered in `prepareVideos`; a declaration after
-    /// the promotion demotes what is playing.
-    private var posterOnlyVideosByPost: [String: Set<String>] = [:]
-    /// The union of the above, kept as one set so the gate is a lookup.
-    private var posterOnlyVideoIDs: Set<String> = []
-
-    func setPosterOnlyVideos(_ ids: Set<String>, forPost postID: String) {
-        guard (posterOnlyVideosByPost[postID] ?? []) != ids else { return }
-        if ids.isEmpty {
-            posterOnlyVideosByPost.removeValue(forKey: postID)
-        } else {
-            posterOnlyVideosByPost[postID] = ids
-        }
-        rebuildPosterOnlyUnion()
-        demotePosterOnlyVideos()
-    }
-
-    /// A post that has left the feed takes its declaration with it. Nothing else
-    /// removes an entry, and since the gate is the union over posts, a stale one
-    /// would refuse that clip a player for the rest of the session. A post no
-    /// longer in the queue has no view to promote it, so this is safe.
-    func prunePosterOnlyDeclarations(keepingPosts liveIDs: Set<String>) {
-        let doomed = posterOnlyVideosByPost.keys.filter { !liveIDs.contains($0) }
-        guard !doomed.isEmpty else { return }
-        for postID in doomed {
-            posterOnlyVideosByPost.removeValue(forKey: postID)
-        }
-        // Pruning only lifts the gate; the next `prepareVideos` decides what plays.
-        rebuildPosterOnlyUnion()
-    }
-
-    private func rebuildPosterOnlyUnion() {
-        posterOnlyVideoIDs = posterOnlyVideosByPost.values
-            .reduce(into: Set<String>()) { $0.formUnion($1) }
-    }
-
-    /// Whether this clip is drawn as a frozen poster in a cell, and so must
-    /// never be prepared, promoted or played.
-    func isPosterOnly(_ assetID: String) -> Bool {
-        posterOnlyVideoIDs.contains(assetID)
-    }
-
-    /// A clip that has just been declared cell-bound stops at once, and its player
-    /// goes with it: nothing will ever draw it, so the decoder is pure cost.
-    private func demotePosterOnlyVideos() {
-        for id in clips.keys.filter(posterOnlyVideoIDs.contains) {
-            removeClip(id)
-        }
-        guard let active = activeVideoAssetID,
-              posterOnlyVideoIDs.contains(active)
-        else { return }
-        showClip(nil)
-    }
-
     /// Something that is not a post is in front: a card at the end, or Loved.
     ///
     /// Only the clip stops. The music plays the feed out like credits, and the
@@ -456,11 +396,7 @@ final class PlaybackController {
         nextAssetID: String?
     ) {
         videoPreparationTask?.cancel()
-        // A clip drawn in a cell is neither promoted nor prepared: no player is made
-        // for a layer that will not exist.
-        let promoted = currentAssetID.flatMap { isPosterOnly($0) ? nil : $0 }
-        let prefetched = nextAssetID.flatMap { isPosterOnly($0) ? nil : $0 }
-        let desired = Set([promoted, prefetched].compactMap(\.self))
+        let desired = Set([currentAssetID, nextAssetID].compactMap(\.self))
         keptClipIDs = desired
         // A clip that is still audible is given its short fade first; the
         // mixer lets it go when the fade is done.
@@ -471,17 +407,13 @@ final class PlaybackController {
             removeClip(id)
         }
 
-        showClip(promoted)
+        showClip(currentAssetID)
         guard !desired.isEmpty else { return }
         videoPreparationTask = Task { [weak self] in
             guard let self else { return }
             await session.prepareForSilentPlayback()
-            for id in [promoted, prefetched].compactMap(\.self) {
+            for id in [currentAssetID, nextAssetID].compactMap(\.self) {
                 if Task.isCancelled { return }
-                // Re-checked inside the loop: a declaration can land while this
-                // task is awaiting PhotoKit, and the demotion above cannot
-                // remove a player that does not exist yet.
-                if isPosterOnly(id) { continue }
                 guard clips[id] == nil else { continue }
                 guard let asset = await photoLibrary.localAVAsset(assetID: id) else {
                     // Only its poster is on this phone, and a poster is silent.
@@ -510,13 +442,10 @@ final class PlaybackController {
                     toleranceBefore: .zero,
                     toleranceAfter: .zero
                 )
-                // A page may also have declared the clip cell-bound while this was suspended;
-                // the demotion could not remove a player that did not exist yet.
-                if Task.isCancelled || isPosterOnly(id) {
+                if Task.isCancelled {
                     // Never installed, so nothing else can stop it.
                     player.pause()
-                    if Task.isCancelled { return }
-                    continue
+                    return
                 }
                 // A player already at this id is torn down, not overwritten: the observer
                 // token is held separately and would be orphaned, looping a discarded player.

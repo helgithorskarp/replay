@@ -27,10 +27,9 @@ extension AppModel {
     }
 
     func sharePageKind(of page: PlannedPage) -> SharePageKind {
-        guard page.playsFullPage else { return .page }
-        let isClip = page.assetIDs.first
-            .flatMap { assetRecord(for: $0) }?.mediaType == .video
-        return isClip ? .clip : .photo
+        guard page.assetIDs.count == 1 else { return .page }
+        let clip = page.clip { assetRecord(for: $0)?.mediaType == .video }
+        return clip == nil ? .photo : .clip
     }
 
     func shareItems(
@@ -49,19 +48,9 @@ extension AppModel {
         if sharePageKind(of: page) != .page {
             return page.assetIDs.prefix(1).map(item)
         }
-        let frames = page.assetIDs.compactMap { id in
-            assetRecord(for: id).map {
-                FrameGeometry(
-                    width: $0.pixelWidth, height: $0.pixelHeight,
-                    isVideo: $0.mediaType == .video
-                )
-            }
-        }
         let pictures = page.pictures(
-            frames: frames,
             pageWidth: pageSize.width, pageHeight: pageSize.height
         )
-        guard !pictures.isEmpty else { return [] }
         return [.page(SharedPage(pictures: pictures, mount: page.mount))]
     }
 
