@@ -1872,6 +1872,15 @@ final class AppModel {
                 visionDuration: visionStart.duration(to: .now)
             )
         } catch {
+            // No answer is not an answer: written down, it would say that this
+            // photograph cannot be looked at. The pass stops here, and goes on when
+            // the app is opened.
+            if !(error is VisionAdapterError), await vision.isRefusedInBackground() {
+                return outcome(
+                    wasCancelled: true,
+                    visionDuration: visionStart.duration(to: .now)
+                )
+            }
             // Its pixels were there, so it does not wait for Wi-Fi.
             return outcome(
                 failureReason: failedLookReason,
