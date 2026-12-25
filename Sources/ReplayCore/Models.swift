@@ -51,8 +51,8 @@ public struct AssetRecord: Codable, Hashable, Identifiable, Sendable {
     public var hasCameraMetadata: Bool?
     /// P(the original names a camera), estimated from what the Photos database can
     /// answer without the original (see `CameraHeaderPrior`). Filled once per pass
-    /// for unread headers and read by one consumer, the junk probe's camera-header
-    /// feature.
+    /// for unread headers, and for the missing ones a library loses from its own
+    /// pictures (see `LostHeaders`), which it turns back into a question.
     ///
     /// Not persisted (absent from `CodingKeys`): it is a derivation from this
     /// pass's inputs. It is never promoted into `hasCameraMetadata`, so every rule

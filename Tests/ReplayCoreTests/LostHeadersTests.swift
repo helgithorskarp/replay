@@ -1,0 +1,201 @@
+import Foundation
+import Testing
+
+@testable import ReplayCore
+
+/// A missing camera header is evidence only where the reader's own pictures keep
+/// theirs.
+@Suite("Lost headers")
+struct LostHeadersTests {
+
+    private static let camera = (4032, 3024)
+    private static let start = Date(timeIntervalSince1970: 1_700_000_000)
+
+    private func pictures(
+        _ name: String, _ count: Int, size: (Int, Int) = camera, header: Bool? = true,
+        place: Bool = false, media: MediaType = .photo, hints: Set<SourceHint> = []
+    ) -> [AssetRecord] {
+        (0..<count).map {
+            AssetRecord(
+                stableID: "\(name)-\($0)",
+                creationDate: Self.start.addingTimeInterval(Double($0) * 86_400),
+                coordinate: place ? Coordinate(latitude: 10, longitude: 10) : nil,
+                mediaType: media, pixelWidth: size.0, pixelHeight: size.1,
+                sourceHints: hints, hasCameraMetadata: header
+            )
+        }
+    }
+
+    /// The names of the groups whose missing header the pipeline still holds
+    /// against them.
+    private func accused(
+        _ groups: [AssetRecord]..., asFound: Bool = false
+    ) -> Set<String> {
+        let assets = ReplayPipelineInput(
+            assets: groups.flatMap { $0 }, signals: [:], musicTracks: []
+        ).normalized().assets
+        return Set(assets.filter {
+            (asFound ? $0.asFound : $0).provenance.headerProvenAbsent
+        }.map { String($0.stableID.prefix { $0 != "-" }) })
+    }
+
+    // MARK: - A library that loses headers from its own pictures
+
+    @Test("An unsigned picture as large as the signed ones is one of them")
+    func theirOwnSize() {
+        let signed = pictures("signed", 80)
+        let lost = pictures("lost", 12, header: false)
+        let saved = pictures("saved", 8, size: (1080, 1350), header: false)
+        #expect(accused(signed, lost, saved) == ["saved"])
+        #expect(
+            accused(signed, lost, saved, asFound: true) == ["lost", "saved"],
+            "the walls can still ask what was found"
+        )
+    }
+
+    @Test("So is one that still names a place, unless it is as tall as a screen")
+    func aPlaceIsTheirOwn() {
+        let signed = pictures("signed", 80)
+        let lost = pictures("lost", 12, size: (1600, 1200), header: false, place: true)
+        let story = pictures("story", 8, size: (1242, 2208), header: false, place: true)
+        #expect(accused(signed, lost, story) == ["story"])
+    }
+
+    @Test("Where headers are kept, the few without one stay accused")
+    func headersAreKept() {
+        let signed = pictures("signed", 80)
+        let lost = pictures("lost", 2, header: false)
+        let saved = pictures("saved", 30, size: (1080, 1350), header: false)
+        #expect(accused(signed, lost, saved) == ["lost", "saved"])
+    }
+
+    @Test("A messenger that saves every picture loses nobody's headers")
+    func aFullMessenger() {
+        let signed = pictures("signed", 60)
+        let saved = pictures("saved", 200, size: (1200, 1600), header: false)
+        #expect(accused(signed, saved) == ["saved"])
+    }
+
+    @Test("Two signed pictures of one size are not what the cameras make")
+    func aRareSizeProvesNothing() {
+        let signed = pictures("signed", 80)
+        let odd = pictures("odd", 2, size: (1080, 1350))
+        let saved = pictures("saved", 20, size: (1080, 1350), header: false)
+        #expect(accused(signed, odd, saved) == ["saved"])
+    }
+
+    @Test("What says itself that it was saved is never one of theirs")
+    func statedStaysStated() {
+        let saved = pictures("saved", 20, header: false, hints: [.savedFromWeb])
+        let stamped = ReplayPipelineInput(
+            assets: pictures("signed", 80) + pictures("lost", 12, header: false) + saved,
+            signals: [:], musicTracks: []
+        ).normalized().assets.filter { $0.stableID.hasPrefix("saved") }
+        #expect(stamped.allSatisfy { $0 == $0.asFound && $0.provenance.statesAcquisition })
+    }
+
+    // MARK: - A library without a camera
+
+    @Test("Where next to nothing is signed, nobody asks for a signature")
+    func nothingIsSigned() {
+        let scans = pictures("scan", 100, size: (1800, 1200), header: false)
+        let screens = pictures("screen", 5, size: (1170, 2532), header: false)
+        #expect(accused(scans, screens) == ["screen"])
+        #expect(accused(scans, screens, asFound: true) == ["screen"])
+    }
+
+    @Test("One signed picture in five is a camera")
+    func someAreSigned() {
+        let signed = pictures("signed", 25)
+        let others = pictures("other", 100, size: (1800, 1200), header: false)
+        #expect(accused(signed, others) == ["other"])
+    }
+
+    @Test("A handful of pictures is no library")
+    func tooFewToSay() {
+        let saved = pictures("saved", 10, size: (1800, 1200), header: false)
+        #expect(accused(saved) == ["saved"])
+    }
+
+    // MARK: - What it changes
+
+    /// A probe that reads nothing but the header, on both sides of the lone bar.
+    private func headerProbe() -> TuningConfiguration {
+        var configuration = TuningConfiguration.default
+        var weights = [Double](repeating: 0, count: 128 + 11)
+        weights[weights.count - 1] = -3
+        configuration.junkProbe = JunkProbe(weights: weights, bias: 0.3)
+        return configuration
+    }
+
+    private func signals(
+        _ assets: [AssetRecord], labels: [SceneLabel]
+    ) -> [String: VisionSignals] {
+        Dictionary(uniqueKeysWithValues: assets.enumerated().map { place, asset in
+            var vector = [Double](repeating: 0, count: 128)
+            vector[place] = 1
+            return (asset.stableID, VisionSignals(
+                assetID: asset.stableID, aestheticScore: 0.7 + 0.002 * Double(place),
+                sceneLabels: labels, featureVector: vector
+            ))
+        })
+    }
+
+    @Test("It can stand alone, and a saved picture beside it cannot")
+    func theLoneCard() {
+        let input = ReplayPipelineInput(
+            assets: pictures("signed", 80) + pictures("lost", 12, header: false)
+                + pictures("saved", 8, size: (3000, 2400), header: false),
+            signals: [:], musicTracks: []
+        ).normalized()
+        let context = PostGenerationContext(
+            assets: input.assets,
+            signals: signals(input.assets, labels: [SceneLabel("outdoor", confidence: 0.9)]),
+            configuration: headerProbe()
+        )
+        let alone = PostCandidateGenerator.filteredForLonePost(
+            input.assets, context: context
+        ).map(\.stableID)
+        #expect(alone.contains("lost-0"))
+        #expect(!alone.contains("saved-0"))
+    }
+
+    /// Six cats make a collection here, five do not.
+    @Test("It takes no place in a collection of a pet, and a signed one does")
+    func thePetCollection() {
+        func isCollected(sixth header: Bool) -> Bool {
+            let assets = ReplayPipelineInput(
+                assets: pictures("signed", 80) + pictures("lost", 12, header: false)
+                    + pictures("cat", 5) + pictures("another", 1, header: header),
+                signals: [:], musicTracks: []
+            ).normalized().assets
+            let cats = assets.filter {
+                $0.stableID.hasPrefix("cat") || $0.stableID.hasPrefix("another")
+            }
+            var configuration = TuningConfiguration.default
+            configuration.recurringSubjectMinimumFrames = 6
+            let context = PostGenerationContext(
+                assets: cats,
+                signals: signals(cats, labels: [SceneLabel("cat", confidence: 0.9)]),
+                configuration: configuration
+            )
+            let alone = cats.map { cat in
+                PostCandidate(
+                    id: cat.stableID, clusterID: "hero:\(cat.stableID)", lens: .day,
+                    archetype: .heroShot, orderedAssetIDs: [cat.stableID], cropHints: [:],
+                    captionInputs: CaptionInputs(
+                        startDate: cat.creationDate, endDate: cat.creationDate,
+                        season: .autumn, assetCount: 1
+                    ),
+                    musicMood: MusicMoodVector(energy: 0.5, valence: 0.5, warmth: 0.5, night: 0),
+                    cohesionScore: 0.8, noveltySeed: 1
+                )
+            }
+            return PostCandidateGenerator.collectRecurringSubjects(
+                alone, context: context
+            ).contains { $0.clusterID.hasPrefix("subject:") }
+        }
+        #expect(isCollected(sixth: true))
+        #expect(!isCollected(sixth: false))
+    }
+}

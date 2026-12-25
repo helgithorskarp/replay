@@ -217,7 +217,8 @@ extension FeedRanker {
         guard let asset = desk.assetsByID[id], asset.mediaType == .photo,
               shapes.isForeign(asset), let probe = desk.configuration.junkProbe
         else { return false }
-        return context.assets.contains { other in
+        return context.assets.contains {
+            let other = $0.asFound
             guard other.stableID != id, other.mediaType == .photo,
                   abs(other.creationDate.timeIntervalSince(asset.creationDate)) <= sameHours,
                   other.provenance.headerProvenAbsent,

@@ -137,23 +137,32 @@ public struct ReplayPipelineInput: Sendable {
     }
 
     /// This input with every stage-independent substitution made: the sidecar
-    /// embeddings folded into the signals, and the camera-header gap resolved by
-    /// `CameraHeaderPrior`. Every entry point must call this, or one path judges
-    /// posts by different rules from another. On a fully attested library the
-    /// prior returns `nil` and this equals `resolvedSignals()`.
+    /// embeddings folded into the signals, the camera-header gap resolved by
+    /// `CameraHeaderPrior`, and the missing headers that say nothing withheld by
+    /// `LostHeaders`. Every entry point must call this, or one path judges posts by
+    /// different rules from another. On a fully attested library this equals
+    /// `resolvedSignals()`.
     func normalized() -> ReplayPipelineInput {
         var input = self
         input.signals = resolvedSignals()
         input.assets = CameraClocks.corrected(input.assets, signals: input.signals)
-        guard let prior = CameraHeaderPrior(
+        // Both read the headers as they are, before either says anything about one.
+        let prior = CameraHeaderPrior(
             assets: input.assets, configuration: input.configuration
-        ) else { return input }
-        input.assets = prior.applied(to: input.assets)
+        )
+        let lost = RuleSwitches.isDisabled("provenance.lostHeaders")
+            ? nil : LostHeaders(assets: input.assets)
+        guard prior != nil || lost != nil else { return input }
+        func stamped(_ assets: [AssetRecord]) -> [AssetRecord] {
+            let estimated = prior?.applied(to: assets) ?? assets
+            return lost?.applied(to: estimated) ?? estimated
+        }
+        input.assets = stamped(input.assets)
         // The pinned calibration holds the same records; stamp it too, so the
         // percentile population sees the library the pipeline sees.
         input.calibration = input.calibration.map { population in
             CalibrationPopulation(
-                assets: prior.applied(to: population.assets),
+                assets: stamped(population.assets),
                 signals: population.signals
             )
         }
@@ -422,7 +431,7 @@ public enum ReplayPipeline {
         // them clustered and planned.
         let dedupeStart = ProcessInfo.processInfo.systemUptime
         let dedupe = CoreDedupePolicy.run(
-            assets: prefilter.includedAssets,
+            assets: prefilter.includedAssets.map(\.asFound),
             sessions: sessions,
             signals: input.signals,
             configuration: input.configuration,

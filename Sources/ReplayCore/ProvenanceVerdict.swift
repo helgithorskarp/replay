@@ -117,9 +117,14 @@ public struct ProvenanceVerdict: Hashable, Sendable {
         case .some(true):
             evidence.insert(.cameraHeader)
             confidence = 1
-        case .some(false):
+        case .some(false) where asset.cameraHeaderLikelihood == nil:
             evidence.insert(.headerReadAndAbsent)
             confidence = 0
+        case .some(false):
+            // Missing where the library's own pictures lose theirs (`LostHeaders`):
+            // the question is open again, and no estimate answers it for a camera.
+            evidence.insert(.headerUnread)
+            confidence = JunkProbe.headerWithheldValue
         case .none:
             evidence.insert(.headerUnread)
             if let estimated = asset.cameraHeaderLikelihood {
@@ -213,4 +218,21 @@ extension AssetRecord {
     /// it is made of. The estimate it reads is stamped once, in
     /// `ReplayPipelineInput.normalized()`.
     public var provenance: ProvenanceVerdict { ProvenanceVerdict(self) }
+
+    /// This record with the header as it was found, for a rule that keeps the doubt
+    /// `LostHeaders` takes from a picture that stands by itself.
+    var asFound: AssetRecord {
+        guard hasCameraMetadata != nil, cameraHeaderLikelihood != nil else { return self }
+        var copy = self
+        copy.cameraHeaderLikelihood = nil
+        return copy
+    }
+
+    /// This record as if nobody had looked for a header.
+    var withHeaderUnread: AssetRecord {
+        var copy = self
+        copy.hasCameraMetadata = nil
+        copy.cameraHeaderLikelihood = JunkProbe.headerWithheldValue
+        return copy
+    }
 }

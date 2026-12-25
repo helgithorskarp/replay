@@ -1,0 +1,102 @@
+import Foundation
+
+/// The missing camera headers that accuse nobody.
+///
+/// A picture without a header was usually sent or saved, because a camera signs
+/// what it takes. That is evidence only where the reader's own pictures keep their
+/// headers, and some libraries lose them: they came out of an app, off an old
+/// phone or from a scanner. Two things show it.
+///
+/// * The unsigned pictures look like the library's own. One is exactly as large as
+///   the pictures its cameras sign, so that something on the way dropped the
+///   camera's name and nothing else, or it still names a place, which nothing taken
+///   off a page does. Where a good part of them are like that, each of those is
+///   judged on its own as if nobody had read its header. The junk walls, the pages
+///   of loose ends and the collections of a pet, where nobody looks at one picture
+///   by itself, keep the doubt (`AssetRecord.asFound`). Where hardly any are like
+///   that, a missing header means what it always means, for the few as well.
+/// * Next to nothing in the library is signed. There is no camera to compare with,
+///   and nobody keeps a doubt.
+///
+/// A phone's own screen speaks against a place and against the second case: a story
+/// saved out of an app is as tall as the screen and can keep where it was saved.
+///
+/// Many missing headers alone are no answer. Somebody whose messenger saves every
+/// picture has more of those than of their own, and their own are signed.
+struct LostHeaders: Sendable {
+    /// The part of the unsigned pictures that has to look like the library's own.
+    /// Where headers are kept it is a few in a hundred, where they are lost most.
+    static let goodPart = 0.25
+    /// So much of a library has to be unsigned before there is no camera in it.
+    static let hardlyAnySigned = 0.9
+    /// Fewer signed pictures of one size are a coincidence.
+    static let minimumOfOneSize = 3
+    /// Twice as tall as wide is a screen, four to three a photograph.
+    static let tallestPhotograph = 1.6
+
+    private struct Size: Hashable {
+        let long, short: Int
+        init(_ asset: AssetRecord) {
+            long = max(asset.pixelWidth, asset.pixelHeight)
+            short = min(asset.pixelWidth, asset.pixelHeight)
+        }
+    }
+
+    private let signedSizes: Set<Size>
+    private var ownGoUnsigned = false
+    private var nothingIsSigned = false
+
+    init(assets: [AssetRecord]) {
+        var sizes: [Size: Int] = [:]
+        var signed = 0
+        for asset in assets where asset.mediaType != .video
+            && !asset.provenance.statesAcquisition
+            && asset.provenance.attestsCapture {
+            signed += 1
+            sizes[Size(asset), default: 0] += 1
+        }
+        let bar = max(
+            Double(Self.minimumOfOneSize), CaptureShapes.rareShare * Double(signed)
+        )
+        signedSizes = Set(sizes.filter { Double($0.value) >= bar }.keys)
+
+        let unsigned = assets.filter(Self.isUnsigned)
+        ownGoUnsigned = !unsigned.isEmpty
+            && Double(unsigned.filter(looksLikeTheirOwn).count)
+                >= Self.goodPart * Double(unsigned.count)
+        nothingIsSigned = ForeignWitness.trueRateLowerBound(
+            attested: unsigned.count, probed: signed + unsigned.count
+        ) > Self.hardlyAnySigned
+    }
+
+    private static func isUnsigned(_ asset: AssetRecord) -> Bool {
+        asset.mediaType == .photo && asset.provenance.headerProvenAbsent
+            && !asset.provenance.statesAcquisition
+    }
+
+    private static func isShapedLikeAPhotograph(_ asset: AssetRecord) -> Bool {
+        let size = Size(asset)
+        return Double(size.long) < tallestPhotograph * Double(size.short)
+    }
+
+    private func looksLikeTheirOwn(_ asset: AssetRecord) -> Bool {
+        signedSizes.contains(Size(asset))
+            || asset.provenance.hasCaptureCoordinate
+            && Self.isShapedLikeAPhotograph(asset)
+    }
+
+    /// The records with the headers that say nothing put in question.
+    func applied(to assets: [AssetRecord]) -> [AssetRecord] {
+        guard ownGoUnsigned || nothingIsSigned else { return assets }
+        return assets.map { asset in
+            guard Self.isUnsigned(asset) else { return asset }
+            if nothingIsSigned, Self.isShapedLikeAPhotograph(asset) {
+                return asset.withHeaderUnread
+            }
+            guard ownGoUnsigned, looksLikeTheirOwn(asset) else { return asset }
+            var copy = asset
+            copy.cameraHeaderLikelihood = JunkProbe.headerWithheldValue
+            return copy
+        }
+    }
+}

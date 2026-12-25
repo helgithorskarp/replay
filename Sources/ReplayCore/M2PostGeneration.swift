@@ -587,7 +587,7 @@ public enum PostCandidateGenerator {
             : ordered.filter { asset in
                 asset.isFavorite
                     || asset.provenance.attestsCapture
-                    || !asset.provenance.headerProvenAbsent
+                    || !asset.asFound.provenance.headerProvenAbsent
             }
         let kept = ordered.filter { !isUtilityJunk($0, context: context) }
         guard !kept.isEmpty else {
@@ -1188,7 +1188,9 @@ public enum PostCandidateGenerator {
             guard let asset = assetsByID[id], let subject = subject(id) else { continue }
             // A grid tile shows a clip's poster and does not play it, so catalogues are
             // stills only.
-            guard asset.mediaType != .video else { continue }
+            // A picture let off its missing header stands by itself or in its own
+            // day (`LostHeaders`): here it would push out one the camera signed.
+            guard asset.mediaType != .video, asset.asFound == asset else { continue }
             subjectFrames[subject, default: 0] += 1
             if let signal = context.signals[id],
                signal.faceRects.contains(where: { $0.width * $0.height >= 0.01 }) {

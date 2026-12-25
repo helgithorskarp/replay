@@ -105,8 +105,8 @@ public enum RuleSwitches {
         "pack.wideClipSolo",
         // plan (2)
         "plan.finishStartedMoments", "plan.momentComplete",
-        // provenance (1)
-        "provenance.cameraHeaderPrior",
+        // provenance (2)
+        "provenance.cameraHeaderPrior", "provenance.lostHeaders",
         // own life (2): which posts and pictures are not the reader's own.
         "rank.ownLifeFrames", "rank.ownLifePosts",
         // rank (63): `foldFindsRoom` answers one question, "has the target room for

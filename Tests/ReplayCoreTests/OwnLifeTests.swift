@@ -15,6 +15,8 @@ struct OwnLifeTests {
         var axis = 0
         var size = (3024, 4032)
         var header: Bool? = true
+        /// Whether `LostHeaders` let it off the missing header.
+        var excused = false
         var place = false
         var loved = false
         var junk = 0.0
@@ -36,12 +38,14 @@ struct OwnLifeTests {
         var signals: [String: VisionSignals] = [:]
         var worth: [String: Double] = [:]
         func add(_ f: Frame) {
-            assets.append(AssetRecord(
+            var asset = AssetRecord(
                 stableID: f.id, creationDate: start.addingTimeInterval(f.day * 86_400),
                 coordinate: f.place ? Coordinate(latitude: 10, longitude: 10) : nil,
                 mediaType: f.clip ? .video : .photo, pixelWidth: f.size.0, pixelHeight: f.size.1,
                 isFavorite: f.loved, hasCameraMetadata: f.header
-            ))
+            )
+            if f.excused { asset.cameraHeaderLikelihood = JunkProbe.headerWithheldValue }
+            assets.append(asset)
             var vector = [Double](repeating: 0, count: 64)
             vector[f.axis % 32] = 1
             // The last number is all the probe below reads.
@@ -169,17 +173,19 @@ struct OwnLifeTests {
     func cameInWithClutter() {
         func runs(
             _ size: (Int, Int) = (500, 348), junk: Double = 0.9, hours: Double = 1,
-            pictures: Int = 2
+            pictures: Int = 2, header: Bool? = false, excused: Bool = false
         ) -> Bool {
             let night = (0..<pictures).map {
                 Frame(id: "world-\($0)", worth: 0.9, axis: $0, size: size)
             }
             return kept([("day:a", night)], beside: [Frame(
-                id: "chart", day: hours / 24, size: (500, 348), header: false,
-                place: true, junk: junk
+                id: "chart", day: hours / 24, size: (500, 348), header: header,
+                excused: excused, place: true, junk: junk
             )])[0] != nil
         }
         #expect(!runs())
+        #expect(!runs(excused: true), "clutter speaks for its format with the header found")
+        #expect(runs(header: nil, excused: true), "nobody looked for a header")
         #expect(runs(junk: 0.4), "nothing gave itself away")
         #expect(runs(hours: 9))
         #expect(runs(pictures: 1), "one photograph cropped to the shape of a joke")
