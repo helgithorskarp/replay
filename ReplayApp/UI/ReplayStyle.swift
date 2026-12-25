@@ -54,4 +54,5 @@ enum ReplayStyle {
     static let arrival = Animation.smooth(duration: 0.7)
     static let chrome = Animation.easeOut(duration: 0.15)
     static let reducedMotion = Animation.easeInOut(duration: 0.25)
+    static let crossfadeDuration = 0.25
 }

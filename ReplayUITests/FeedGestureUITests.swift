@@ -2,8 +2,8 @@ import XCTest
 
 /// The PITFALLS #20 gesture matrix, automated: after every gesture the feed
 /// must sit exactly on the page these tests predict. Pages carry positional
-/// `feed-page-<index>` accessibility identifiers; carousels expose
-/// "Photo i of n" through their accessibility value.
+/// `feed-page-<index>` accessibility identifiers; carousels say "Page i of n"
+/// as their accessibility value.
 final class FeedGestureUITests: XCTestCase {
     private var app: XCUIApplication!
 
@@ -77,9 +77,8 @@ final class FeedGestureUITests: XCTestCase {
     /// one.
     private func visibleCarousel() -> XCUIElement? {
         let appFrame = app.frame
-        let carousels = app.otherElements.matching(
-            NSPredicate(format: "label CONTAINS 'carousel'")
-        )
+        let carousels = app.descendants(matching: .any)
+            .matching(identifier: "post-carousel")
         for element in carousels.allElementsBoundByIndex {
             let frame = element.frame
             if frame.height > appFrame.height * 0.5,
@@ -92,9 +91,9 @@ final class FeedGestureUITests: XCTestCase {
 
     private func carouselPosition(_ carousel: XCUIElement) -> Int? {
         guard let value = carousel.value as? String else { return nil }
-        // "Photo 3 of 7. <description>"
+        // "Page 3 of 7"
         let scanner = Scanner(string: value)
-        _ = scanner.scanString("Photo")
+        _ = scanner.scanString("Page")
         return scanner.scanInt()
     }
 
@@ -111,10 +110,35 @@ final class FeedGestureUITests: XCTestCase {
             usleep(200_000)
         } while Date() < deadline
         XCTFail(
-            "expected carousel photo \(expected), on \(String(describing: current))",
+            "expected carousel page \(expected), on \(String(describing: current))",
             file: file,
             line: line
         )
+    }
+
+    /// Pages to the first post with more than one page.
+    private func goToACarousel() throws -> Int {
+        var pageIndex = 0
+        while visibleCarousel() == nil, pageIndex < 8 {
+            app.swipeUp()
+            pageIndex += 1
+            assertSettledPage(pageIndex)
+        }
+        guard visibleCarousel() != nil else {
+            throw XCTSkip("no post with several pages within the first 9 posts")
+        }
+        return pageIndex
+    }
+
+    private var middle: XCUICoordinate {
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
+    }
+
+    private func choose(_ item: String) {
+        app.buttons["Menu"].tap()
+        let button = app.buttons[item]
+        XCTAssertTrue(button.waitForExistence(timeout: 3), "no \(item) in the menu")
+        button.tap()
     }
 
     // MARK: Tests
@@ -157,15 +181,7 @@ final class FeedGestureUITests: XCTestCase {
     /// horizontal swipes must never page the feed, and a vertical swipe
     /// immediately after a carousel fling (mid-deceleration) must page.
     func testCarouselAndFeedArbitration() throws {
-        var pageIndex = 0
-        while visibleCarousel() == nil, pageIndex < 8 {
-            app.swipeUp()
-            pageIndex += 1
-            assertSettledPage(pageIndex)
-        }
-        guard let carousel = visibleCarousel() else {
-            throw XCTSkip("no multi-photo post within the first 9 posts")
-        }
+        let pageIndex = try goToACarousel()
 
         waitForCarouselPosition(1)
         app.swipeLeft()
@@ -193,5 +209,128 @@ final class FeedGestureUITests: XCTestCase {
         assertSettledPage(pageIndex + 1, "feed wedged after carousel interleaving")
         app.swipeDown()
         assertSettledPage(pageIndex)
+    }
+
+    /// Press and hold is a second recogniser on the paging view, which is
+    /// exactly what wedged this feed once. The swipes come straight after it,
+    /// in both directions, and more than once.
+    func testSwipesWorkRightAfterAHold() throws {
+        let page = try goToACarousel()
+        waitForCarouselPosition(1)
+
+        middle.press(forDuration: 0.9)
+        app.swipeLeft()
+        waitForCarouselPosition(2)
+        assertSettledPage(page, "a sideways swipe after a hold stays on the post")
+
+        middle.press(forDuration: 0.9)
+        app.swipeUp()
+        assertSettledPage(page + 1, "a swipe right after a hold must page")
+
+        middle.press(forDuration: 0.9)
+        app.swipeDown()
+        assertSettledPage(page, "and back")
+
+        app.swipeUp(velocity: .fast)
+        assertSettledPage(page + 1, "feed wedged after a hold")
+        XCTAssertTrue(app.buttons["Menu"].isHittable, "the controls came back")
+    }
+
+    /// A finger that rests and then drags is looking, not swiping: nothing may
+    /// move under it.
+    func testDraggingDuringAHoldMovesNothing() throws {
+        let page = try goToACarousel()
+        waitForCarouselPosition(1)
+        middle.press(
+            forDuration: 0.9,
+            thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1))
+        )
+        assertSettledPage(page)
+        middle.press(
+            forDuration: 0.9,
+            thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.45))
+        )
+        waitForCarouselPosition(1)
+        app.swipeUp()
+        assertSettledPage(page + 1)
+    }
+
+    func testSwipesWorkRightAfterAPinch() throws {
+        let page = try goToACarousel()
+        waitForCarouselPosition(1)
+
+        app.pinch(withScale: 2.5, velocity: 3)
+        assertSettledPage(page, "a pinch pages nothing")
+        app.swipeLeft()
+        waitForCarouselPosition(2)
+        assertSettledPage(page)
+
+        app.pinch(withScale: 2.5, velocity: 3)
+        app.swipeUp()
+        assertSettledPage(page + 1, "a swipe right after a pinch must page")
+
+        app.pinch(withScale: 0.5, velocity: -2)
+        app.swipeDown()
+        assertSettledPage(page, "and back, after pinching inwards")
+        XCTAssertTrue(app.buttons["Menu"].isHittable, "the controls came back")
+    }
+
+    func testReplayGoesBackToTheTopFromNearAndFar() {
+        for steps in [1, 5] {
+            for step in 1...steps {
+                app.swipeUp(velocity: .fast)
+                assertSettledPage(step)
+            }
+            app.buttons["Replay, back to the top"].tap()
+            assertSettledPage(0, "from \(steps) away")
+        }
+        app.swipeUp()
+        assertSettledPage(1, "and the feed still pages")
+    }
+
+    func testHideAndUndo() {
+        app.swipeUp()
+        assertSettledPage(1)
+        let story = app.otherElements["feed-page-1"]
+            .descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH 'post-'")).firstMatch
+        let hidden = story.label
+        choose("Hide this story")
+        let undo = app.buttons["Undo"]
+        XCTAssertTrue(undo.waitForExistence(timeout: 2))
+        XCTAssertNotEqual(story.label, hidden, "the story went at once")
+        undo.tap()
+        assertSettledPage(1)
+        XCTAssertEqual(story.label, hidden, "and came back to its place")
+        XCTAssertFalse(undo.exists)
+    }
+
+    func testNeverShowAsksFirst() {
+        app.buttons["Menu"].tap()
+        let item = app.buttons.matching(
+            NSPredicate(format: "label BEGINSWITH 'Never show th'")
+        ).firstMatch
+        XCTAssertTrue(item.waitForExistence(timeout: 3))
+        item.tap()
+        let alert = app.alerts.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 3))
+        XCTAssertTrue(alert.label.hasPrefix("Never show th"), alert.label)
+        alert.buttons["Cancel"].tap()
+        assertSettledPage(0, "asking changed nothing")
+    }
+
+    func testALovedStoryOpensInItsOwnFeed() {
+        let story = app.otherElements["feed-page-0"]
+        if app.buttons["Like"].firstMatch.isHittable { middle.doubleTap() }
+        XCTAssertTrue(app.buttons["Liked"].firstMatch.waitForExistence(timeout: 3))
+        middle.doubleTap()
+        XCTAssertTrue(app.buttons["Liked"].firstMatch.exists, "never un-hearts")
+        choose("Loved")
+        XCTAssertTrue(app.otherElements["loved-page-0"].waitForExistence(timeout: 5))
+        app.buttons["Close"].tap()
+        assertSettledPage(0)
+        XCTAssertTrue(story.exists)
+        app.swipeUp()
+        assertSettledPage(1, "the feed still pages after Loved")
     }
 }

@@ -1,0 +1,287 @@
+import SwiftUI
+import UIKit
+
+/// Whether the reader is looking at the photograph alone. One value for the
+/// whole feed, because what it clears lives in two places: the pinned header
+/// and the page.
+@Observable @MainActor
+final class FeedLook {
+    fileprivate(set) var isLooking = false
+    /// On the card after the last post, where there is no story to act on.
+    var isOnTail = false
+}
+
+private struct ClearsForLooking: ViewModifier {
+    @Environment(FeedLook.self) private var look: FeedLook?
+
+    func body(content: Content) -> some View {
+        let isLooking = look?.isLooking == true
+        content
+            .opacity(isLooking ? 0 : 1)
+            .animation(ReplayStyle.chrome, value: isLooking)
+    }
+}
+
+extension View {
+    /// For everything drawn over a photograph: gone while the reader holds or
+    /// pinches, back when they let go.
+    func clearsForLooking() -> some View { modifier(ClearsForLooking()) }
+}
+
+/// A photograph under two fingers. `sublayerTransform` works from the middle of
+/// the page, so every point here is measured from there.
+struct PinchZoom {
+    static let limit: CGFloat = 4
+
+    let pageSize: CGSize
+    /// Where the fingers first met the photograph.
+    let start: CGPoint
+
+    /// The page drawn `scale` times larger with the point that was under the
+    /// fingers still under them, and never slid so far that its edge shows.
+    func transform(scale: CGFloat, fingers: CGPoint) -> CATransform3D {
+        let scale = min(Self.limit, max(1, scale))
+        func shift(_ now: CGFloat, _ then: CGFloat, _ length: CGFloat) -> CGFloat {
+            let slack = (scale - 1) * length / 2
+            return min(slack, max(-slack, now - scale * then))
+        }
+        return CATransform3DConcat(
+            CATransform3DMakeScale(scale, scale, 1),
+            CATransform3DMakeTranslation(
+                shift(fingers.x, start.x, pageSize.width),
+                shift(fingers.y, start.y, pageSize.height), 0
+            )
+        )
+    }
+}
+
+/// PRESS AND HOLD TO SEE ONLY THE PHOTOGRAPH, PINCH TO LOOK CLOSER.
+///
+/// Two UIKit recognisers on the paging view itself. For the hold, UIKit's own
+/// rule that one recogniser wins is all there is: a drag that has begun cannot
+/// become a hold, and nothing scrolls under a finger that is holding.
+///
+/// A pinch needs one thing more. Two fingers never move by exactly the same
+/// amount, so the scroll views see a drag as well, usually first. The pinch
+/// may therefore begin beside a drag, and ends it the moment it does. It only
+/// counts fingers that landed on a feed at rest, so a second thumb arriving in
+/// the middle of a swipe is still a swipe. No scrolling is ever left switched
+/// off (PITFALLS 20).
+///
+/// The zoom is a transform on the page's layers. No view is laid out again, so
+/// it follows the fingers at the screen's own rate and cannot disturb a page.
+@MainActor
+final class FeedLookGestures: NSObject, UIGestureRecognizerDelegate {
+    private weak var pager: UICollectionView?
+    private let look: FeedLook
+    /// Pauses the clip on screen while the reader holds.
+    private let holdClip: (Bool) -> Void
+    /// A post, and not the card at the end.
+    private let isOnPost: () -> Bool
+    /// Runs when the page is back as it was.
+    private let didLetGo: () -> Void
+
+    private let hold = UILongPressGestureRecognizer()
+    private let pinch = UIPinchGestureRecognizer()
+    private var zoom: PinchZoom?
+    private weak var zoomedCell: UICollectionViewCell?
+
+    init(
+        pager: UICollectionView,
+        look: FeedLook,
+        isOnPost: @escaping () -> Bool,
+        holdClip: @escaping (Bool) -> Void,
+        didLetGo: @escaping () -> Void
+    ) {
+        self.pager = pager
+        self.look = look
+        self.isOnPost = isOnPost
+        self.holdClip = holdClip
+        self.didLetGo = didLetGo
+        super.init()
+        hold.minimumPressDuration = 0.35
+        hold.allowableMovement = 10
+        hold.addTarget(self, action: #selector(holdChanged))
+        pinch.addTarget(self, action: #selector(pinchChanged))
+        for gesture in [hold, pinch] {
+            gesture.delegate = self
+            pager.addGestureRecognizer(gesture)
+        }
+    }
+
+    // MARK: Hold
+
+    @objc private func holdChanged() {
+        switch hold.state {
+        case .began:
+            Haptics.hold()
+            holdClip(true)
+            update()
+        case .ended, .cancelled, .failed:
+            holdClip(false)
+            update()
+        default:
+            break
+        }
+    }
+
+    // MARK: Pinch
+
+    @objc private func pinchChanged() {
+        guard let pager else { return }
+        switch pinch.state {
+        case .began:
+            for scrollView in scrollViews { scrollView.endDrag() }
+            zoomedCell = pager.indexPathForItem(at: CGPoint(
+                x: pager.bounds.midX, y: pager.bounds.midY
+            )).flatMap(pager.cellForItem)
+            zoom = zoomedCell.map {
+                PinchZoom(pageSize: $0.bounds.size, start: fingers(in: $0))
+            }
+            update()
+        case .changed:
+            // One finger lifted: what is left is not a pinch, and following it
+            // would make the photograph jump.
+            guard pinch.numberOfTouches > 1 else {
+                pinch.isEnabled = false
+                pinch.isEnabled = true
+                return
+            }
+            guard let zoom, let zoomedCell else { return }
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            zoomedCell.layer.sublayerTransform = zoom.transform(
+                scale: pinch.scale, fingers: fingers(in: zoomedCell)
+            )
+            CATransaction.commit()
+        case .ended, .cancelled, .failed:
+            springBack()
+            update()
+        default:
+            break
+        }
+    }
+
+    private func fingers(in cell: UICollectionViewCell) -> CGPoint {
+        let point = pinch.location(in: cell)
+        return CGPoint(x: point.x - cell.bounds.midX, y: point.y - cell.bounds.midY)
+    }
+
+    private func springBack() {
+        defer { zoom = nil; zoomedCell = nil }
+        guard let layer = zoomedCell?.layer,
+              !CATransform3DIsIdentity(layer.sublayerTransform) else { return }
+        let reset = {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            layer.sublayerTransform = CATransform3DIdentity
+            CATransaction.commit()
+        }
+        if UIAccessibility.isReduceMotionEnabled {
+            pager?.crossfade(reset)
+            return
+        }
+        let spring = CASpringAnimation(perceptualDuration: 0.35, bounce: 0.12)
+        spring.keyPath = "sublayerTransform"
+        spring.fromValue = layer.sublayerTransform
+        spring.toValue = CATransform3DIdentity
+        spring.duration = spring.settlingDuration
+        reset()
+        layer.add(spring, forKey: "springBack")
+    }
+
+    private func update() {
+        let isActive = [hold, pinch].contains {
+            $0.state == .began || $0.state == .changed
+        }
+        guard look.isLooking != isActive else { return }
+        look.isLooking = isActive
+        if !isActive { didLetGo() }
+    }
+
+    // MARK: Arbitration
+
+    func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+        isOnPost() && (gesture === pinch || !isScrolling)
+    }
+
+    func gestureRecognizer(
+        _ gesture: UIGestureRecognizer, shouldReceive touch: UITouch
+    ) -> Bool {
+        guard let pager else { return false }
+        // A thumb at the very edge is holding the phone.
+        let point = touch.location(in: pager)
+        guard !isScrolling,
+              pager.bounds.insetBy(dx: ReplayStyle.margin, dy: 0).contains(point)
+        else { return false }
+        // A finger resting on the heart or on share is pressing a button.
+        return gesture === pinch
+            || !ReplayStyle.actionColumn(in: pager.bounds).contains(point)
+    }
+
+    /// The second finger of a pinch often lands after the first has been held
+    /// long enough to clear the screen, and a drag often begins before it.
+    func gestureRecognizer(
+        _ gesture: UIGestureRecognizer,
+        shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
+    ) -> Bool {
+        if gesture === hold { return other === pinch }
+        return other === hold || other is UIPanGestureRecognizer
+    }
+
+    private var isScrolling: Bool {
+        scrollViews.contains { $0.isDragging || $0.isDecelerating }
+    }
+
+    /// The feed, and the carousel on the page in front if it has one.
+    private var scrollViews: [UIScrollView] {
+        guard let pager else { return [] }
+        let middle = CGPoint(x: pager.bounds.midX, y: pager.bounds.midY)
+        let cell = pager.visibleCells.first { $0.frame.contains(middle) }
+        return [pager] + (cell?.firstScrollView.map { [$0] } ?? [])
+    }
+}
+
+private extension UIView {
+    var firstScrollView: UIScrollView? {
+        for view in subviews {
+            if let found = view as? UIScrollView ?? view.firstScrollView {
+                return found
+            }
+        }
+        return nil
+    }
+}
+
+private extension UIScrollView {
+    /// Drops the drag in progress. The view settles on its nearest page and
+    /// takes the next touch as usual.
+    func endDrag() {
+        panGestureRecognizer.isEnabled = false
+        panGestureRecognizer.isEnabled = true
+    }
+}
+
+extension UICollectionView {
+    /// Changes what is on screen under a still of what was there, and lets the
+    /// still go. How the feed gets somewhere far away without flying past
+    /// everything in between, and how it moves at all with Reduce Motion on.
+    func crossfade(_ change: () -> Void) {
+        guard let still = snapshotView(afterScreenUpdates: false) else {
+            return change()
+        }
+        change()
+        still.frame = bounds
+        still.isUserInteractionEnabled = false
+        still.layer.zPosition = 1_000
+        addSubview(still)
+        UIView.animate(
+            withDuration: ReplayStyle.crossfadeDuration, delay: 0,
+            options: [.curveEaseInOut, .allowUserInteraction]
+        ) {
+            still.alpha = 0
+        } completion: { _ in
+            still.removeFromSuperview()
+        }
+    }
+}

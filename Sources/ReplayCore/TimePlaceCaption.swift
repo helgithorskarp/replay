@@ -406,8 +406,8 @@ extension PostSpec {
 /// THE ONE PLACE A DAY IS WRITTEN OUT.
 ///
 /// The words are English everywhere, because the app is. The order is the
-/// region's: "January 4, 2024" in New York, "4 January 2024" in London and
-/// Reykjavík. The system knows which regions do which, so it is asked for the
+/// region's: "January 4, 2024" in the United States, "4 January 2024" in most of the
+/// world. The system knows which regions do which, so it is asked for the
 /// order and nothing else; its own full format would bring other calendars'
 /// years and a full stop after the day in some regions.
 public enum SpokenDate {

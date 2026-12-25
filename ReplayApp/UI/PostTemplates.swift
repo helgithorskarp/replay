@@ -150,14 +150,6 @@ struct PostTemplate: View {
                                     width: geometry.size.width,
                                     height: geometry.size.height
                                 )
-                                // Same transform-only settle as the vertical
-                                // feed, so paging sideways feels like one motion
-                                // language rather than a different app.
-                                .scrollTransition(.interactive, axis: .horizontal) { content, phase in
-                                    content
-                                        .scaleEffect(phase.isIdentity ? 1 : 0.96)
-                                        .opacity(phase.isIdentity ? 1 : 0.78)
-                                }
                             }
                         }
                         .scrollTargetLayout()
@@ -185,11 +177,6 @@ struct PostTemplate: View {
                 // feed. A DragGesture (even simultaneous) must never be added —
                 // it poisons that arbitration after its first recognition
                 // (PITFALLS #20).
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(post.archetype.accessibilityName) carousel")
-                .accessibilityValue(carouselAccessibilityValue)
-                .accessibilityHint("Swipe up or down to browse every moment")
-                .accessibilityAdjustableAction(adjustCarouselSelection)
             } else if let page = pages.first {
                 PostPageContent(
                     page: page,
@@ -284,33 +271,6 @@ struct PostTemplate: View {
     private func prepareVisibleMedia() {
         guard isActive, pages.indices.contains(selectedIndex) else { return }
         model.keepReady(postID: post.id, page: selectedIndex)
-    }
-
-    private var carouselAccessibilityValue: String {
-        let pages = pages
-        guard pages.indices.contains(selectedIndex) else {
-            return "\(visibleAssetIDs.count) photos"
-        }
-        let page = pages[selectedIndex]
-        let description = page.assetIDs
-            .map { model.accessibilityLabel(forAssetID: $0) }
-            .joined(separator: ". ")
-        if page.assetIDs.count > 1 {
-            return "Page \(selectedIndex + 1) of \(pages.count),"
-                + " \(page.assetIDs.count) photos. \(description)"
-        }
-        return "Photo \(page.firstFrameIndex + 1) of \(visibleAssetIDs.count). \(description)"
-    }
-
-    private func adjustCarouselSelection(_ direction: AccessibilityAdjustmentDirection) {
-        switch direction {
-        case .increment:
-            selectedIndex = min(pages.count - 1, selectedIndex + 1)
-        case .decrement:
-            selectedIndex = max(0, selectedIndex - 1)
-        @unknown default:
-            break
-        }
     }
 
     private func frameLabel(at index: Int) -> String? {

@@ -1,0 +1,226 @@
+#if DEBUG
+import ReplayCore
+import UIKit
+import XCTest
+@testable import Replay
+
+/// Loved, hidden and brought back: the choices only the reader can make, and
+/// the ones a new feed must not undo.
+@MainActor
+final class KeptAndHiddenTests: XCTestCase {
+    private func post(_ id: String, _ assetIDs: [String]) -> PostSpec {
+        PostSpec(
+            id: id, archetype: .photoDump, orderedAssetIDs: assetIDs,
+            cropRects: [:], headline: "A place", subhead: "A day",
+            trackID: "track", seed: 1,
+            provenance: PostProvenance(
+                lens: .hero, clusterID: "cluster-\(id)", candidateID: id
+            ),
+            cohesionScore: 1
+        )
+    }
+
+    private func model(
+        _ posts: [PostSpec], videos: Set<String> = [],
+        edit: (inout PersistedReplayState) -> Void = { _ in }
+    ) -> AppModel {
+        let model = AppModel(photoLibrary: PhotoLibraryAdapter())
+        var state = PersistedReplayState()
+        state.checkpoint.lastCompletedAt = .now
+        state.feedState.queue = posts
+        state.assets = Set(posts.flatMap(\.orderedAssetIDs)).sorted().map {
+            AssetRecord(
+                stableID: $0, creationDate: Date(timeIntervalSince1970: 1_700_000_000),
+                mediaType: videos.contains($0) ? .video : .photo
+            )
+        }
+        edit(&state)
+        model.replacePersistedStateForTesting(state)
+        // These models live beside the app under test and must not write its
+        // file.
+        addTeardownBlock { @MainActor in
+            model.pendingSaveTask?.cancel()
+            model.refillTask?.cancel()
+        }
+        return model
+    }
+
+    // MARK: Loved
+
+    func testAHeartOutlivesTheFeedItWasGivenIn() {
+        let first = post("a", ["1", "2"])
+        let second = post("b", ["3"])
+        let model = model([first, second])
+        model.toggleLike(first)
+        model.toggleLike(second)
+        XCTAssertEqual(model.lovedPosts.map(\.id), ["b", "a"], "newest heart first")
+
+        // The same photographs, told again under a new id, in a new order.
+        model.persisted.feedState.queue = [post("z", ["2", "1"])]
+        model.publishPersistedState()
+        XCTAssertTrue(model.isLiked(post("z", ["2", "1"])))
+        XCTAssertEqual(model.lovedPosts.map(\.id), ["b", "a"])
+
+        model.toggleLike(post("z", ["2", "1"]))
+        XCTAssertFalse(model.isLiked(first))
+        XCTAssertFalse(model.persisted.feedState.likedPostIDs.contains("a"))
+    }
+
+    func testPhotosThatLeftTheLibraryDropOutOfLoved() {
+        let kept = post("a", ["1", "2"]), gone = post("b", ["3"])
+        let model = model([kept, gone])
+        model.toggleLike(gone)
+        model.toggleLike(kept)
+        model.persisted.assets.removeAll { $0.stableID != "1" }
+        model.rebuildAssetIndex()
+        model.publishPersistedState()
+        XCTAssertEqual(model.lovedPosts.map(\.orderedAssetIDs), [["1"]])
+    }
+
+    func testHeartsFromBeforeThePostWasKeptAreAdopted() {
+        let model = model([post("a", ["1"]), post("b", ["2"])]) {
+            $0.feedState.likedPostIDs = ["b"]
+        }
+        model.adoptEarlierHearts()
+        XCTAssertEqual(model.lovedPosts.map(\.id), ["b"])
+    }
+
+    // MARK: Hide and Undo
+
+    func testUndoPutsTheStoryBackWhereItWas() {
+        let posts = ["a", "b", "c"].map { post($0, [$0]) }
+        let model = model(posts)
+        model.hide(post: posts[1])
+        XCTAssertEqual(model.posts.map(\.id), ["a", "c"])
+        XCTAssertEqual(model.justHidden?.postID, "b")
+        XCTAssertEqual(model.hiddenItems.map(\.isStory), [true])
+
+        model.undoHide()
+        XCTAssertEqual(model.posts.map(\.id), ["a", "b", "c"])
+        XCTAssertEqual(model.requestedVisiblePostID, "b")
+        XCTAssertNil(model.justHidden)
+        XCTAssertTrue(model.hiddenItems.isEmpty)
+        XCTAssertTrue(model.persisted.preferences.hiddenPostIDs.isEmpty)
+    }
+
+    func testAPassDuringTheFiveSecondsStillSeesTheStory() {
+        let posts = ["a", "b", "c"].map { post($0, [$0]) }
+        let model = model(posts)
+        model.hide(post: posts[1])
+        XCTAssertEqual(model.feedStateForRanking.queue.map(\.id), ["a", "b", "c"])
+        XCTAssertEqual(model.feedStateForRanking.hiddenPostIDs, [])
+        // And what that pass brings back does not put it on screen.
+        model.persisted.feedState.queue = posts
+        model.applyCropHintsAndHardFilters()
+        XCTAssertEqual(model.persisted.feedState.queue.map(\.id), ["a", "c"])
+    }
+
+    func testSeveralChoicesShareOneRefillAfterTheLastCanBeUndone() async throws {
+        let posts = ["a", "b", "c", "d"].map { post($0, [$0]) }
+        // Without a library the refill is counted and has nothing to rank or
+        // to save.
+        let model = model(posts) { $0.assets = [] }
+        model.hide(post: posts[0], undoLifetime: .milliseconds(1_500))
+        try await Task.sleep(for: .milliseconds(700))
+        model.neverShowMedia(in: posts[1])
+        model.hide(post: posts[2], undoLifetime: .milliseconds(1_500))
+        try await Task.sleep(for: .milliseconds(1_100))
+        XCTAssertNotNil(model.justHidden, "the second one can still be undone")
+        XCTAssertEqual(model.refillCount, 0, "nothing refills under a capsule")
+        try await Task.sleep(for: .milliseconds(900))
+        XCTAssertNil(model.justHidden)
+        XCTAssertEqual(model.refillCount, 1)
+    }
+
+    func testAnUndoneHideAsksForNoRefill() async throws {
+        let posts = ["a", "b"].map { post($0, [$0]) }
+        let model = model(posts) { $0.assets = [] }
+        model.hide(post: posts[0], undoLifetime: .milliseconds(300))
+        model.undoHide()
+        try await Task.sleep(for: .milliseconds(1_400))
+        XCTAssertEqual(model.refillCount, 0)
+    }
+
+    // MARK: Settings
+
+    func testShowAgainBringsAStoryBackIntoTheFeed() throws {
+        let posts = ["a", "b", "c"].map { post($0, [$0]) }
+        let model = model(posts)
+        model.hide(post: posts[2])
+        let item = try XCTUnwrap(model.hiddenItems.first)
+        XCTAssertEqual(item.title, "A place")
+        model.showAgain(item)
+        XCTAssertTrue(model.hiddenItems.isEmpty)
+        XCTAssertEqual(Set(model.posts.map(\.id)), ["a", "b", "c"])
+        XCTAssertNil(model.justHidden)
+    }
+
+    func testShowAgainKeepsAPhotoThatAnotherChoiceHides() throws {
+        let one = post("a", ["1", "2"]), two = post("b", ["2", "3"])
+        let model = model([one, two])
+        model.neverShowMedia(in: one)
+        XCTAssertTrue(model.posts.isEmpty, "every story with one of the photos goes")
+        model.neverShowMedia(in: two)
+        XCTAssertEqual(model.hiddenItems.map(\.isStory), [false, false])
+        model.showAgain(try XCTUnwrap(model.hiddenItems.last))
+        XCTAssertEqual(model.persisted.feedState.hiddenAssetIDs, ["2", "3"])
+        model.showAllHiddenAgain()
+        XCTAssertTrue(model.persisted.feedState.hiddenAssetIDs.isEmpty)
+        XCTAssertTrue(model.hiddenItems.isEmpty)
+    }
+
+    func testPhotosHiddenByAnEarlierVersionAreListed() throws {
+        let model = model([post("a", ["1", "2"])]) {
+            $0.feedState.hiddenAssetIDs = ["1", "2"]
+        }
+        let item = try XCTUnwrap(model.hiddenItems.first)
+        XCTAssertEqual(item.assetIDs.count, 2)
+        model.showAgain(item)
+        XCTAssertTrue(model.hiddenItems.isEmpty)
+        XCTAssertTrue(model.persisted.feedState.hiddenAssetIDs.isEmpty)
+    }
+
+    // MARK: Words
+
+    func testNeverShowSaysTheTrueNumberAndNoun() {
+        XCTAssertEqual(
+            NeverShowWording(photos: 12, videos: 0).question,
+            "Never show these 12 photos?"
+        )
+        XCTAssertEqual(
+            NeverShowWording(photos: 1, videos: 0).question, "Never show this photo?"
+        )
+        XCTAssertEqual(
+            NeverShowWording(photos: 0, videos: 1).question, "Never show this video?"
+        )
+        XCTAssertEqual(
+            NeverShowWording(photos: 3, videos: 2).question,
+            "Never show these 5 photos and videos?"
+        )
+        let mixed = post("a", ["1", "2"])
+        XCTAssertEqual(
+            model([mixed], videos: ["2"]).neverShowWording(for: mixed).question,
+            "Never show these 2 photos and videos?"
+        )
+    }
+
+    // MARK: Pinch
+
+    func testAPinchKeepsThePointUnderTheFingersAndNeverShowsAnEdge() {
+        let zoom = PinchZoom(
+            pageSize: CGSize(width: 400, height: 800), start: CGPoint(x: 50, y: -100)
+        )
+        let doubled = zoom.transform(scale: 2, fingers: CGPoint(x: 50, y: -100))
+        XCTAssertEqual(doubled.m11, 2)
+        XCTAssertEqual(2 * 50 + doubled.m41, 50)
+        XCTAssertEqual(2 * -100 + doubled.m42, -100)
+
+        let dragged = zoom.transform(scale: 2, fingers: CGPoint(x: 900, y: 0))
+        XCTAssertEqual(dragged.m41, 200, "stops at the photograph's own edge")
+        XCTAssertEqual(zoom.transform(scale: 9, fingers: .zero).m11, PinchZoom.limit)
+        XCTAssertTrue(CATransform3DIsIdentity(
+            zoom.transform(scale: 0.5, fingers: CGPoint(x: 200, y: 0))
+        ))
+    }
+}
+#endif

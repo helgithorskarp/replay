@@ -23,13 +23,16 @@ extension AppModel {
             rebuildFeedPagePlan()
             if let cached = feedPagePlan?[post.id] { return cached }
         }
-        // A post the reader can see that is not in the published queue — a
-        // preview, a test harness — still has to draw. It gets the same
+        if let planned = strayPagePlans[post] { return planned }
+        // A post the reader can see that is not in the published queue — one
+        // they loved in an earlier feed — still has to draw. It gets the same
         // packing and a fresh ledger, which is exactly one post's worth of
         // anti-repetition and honest about it.
         var composer = FeedPageComposer()
         composer.beginPost()
-        return pagePlan(for: post, composer: &composer)
+        let planned = pagePlan(for: post, composer: &composer)
+        strayPagePlans[post] = planned
+        return planned
     }
 
     func rebuildFeedPagePlan() {

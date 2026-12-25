@@ -265,6 +265,13 @@ final class AppModel {
     /// may remove them, but provisional wholesale rebuilds stop.
     @ObservationIgnored var hasStableFirstFeed = false
     @ObservationIgnored var pendingSaveTask: Task<Void, Never>?
+    /// The one refill owed to everything the reader hid. See `AppModel+Hidden`.
+    @ObservationIgnored var refillTask: Task<Void, Never>?
+    @ObservationIgnored var refillIsOwed = false
+    /// How many refills have run. Read by the tests.
+    @ObservationIgnored var refillCount = 0
+    /// The post on screen, as last reported by the pager.
+    @ObservationIgnored var readerPostID: String?
     /// The running indexing pass, retained so Start Over can cancel it and
     /// WAIT for it to unwind before wiping state — a fire-and-forget pass
     /// kept mutating (and re-saving) the freshly wiped state.
@@ -621,6 +628,7 @@ final class AppModel {
         plates = await persistence.loadPlates(wanted: wanted)
         rebuildAssetIndex()
         restampCaptionsAsTimeAndPlace()
+        adoptEarlierHearts()
         stateLoaded = true
     }
 
@@ -1899,6 +1907,7 @@ final class AppModel {
         let posts = self.posts
         guard let index = posts.firstIndex(where: { $0.id == id })
         else { return }
+        readerPostID = id
         // Within a handful of posts of the tail, the reader is about to
         // starve — that is rerun pressure NOW, not at the next scheduled
         // backoff point.
@@ -2012,50 +2021,13 @@ final class AppModel {
         requestedVisiblePostID = posts[destination].id
     }
 
-    /// "Back to the top", from the closing card. A tap, but not a READ: it is
-    /// the reader leaving the end of the feed, not arriving at post 0, and
-    /// banking the opening occasion for it would spend a telling nobody asked
-    /// to be told.
-    func requestBackToTop() {
-        requestedVisibleActivation = .automatic
-        requestedVisiblePostID = posts.first?.id
+    func requestVisiblePost(_ id: String?) {
+        requestedVisiblePostID = id
     }
 
-    /// Consumed by the pager once it has moved. The activation is cleared with
-    /// the request so a later automatic move cannot inherit a reader's turn.
+    /// Consumed by the pager once it has moved.
     func clearVisiblePostRequest() {
         requestedVisiblePostID = nil
-        requestedVisibleActivation = .automatic
-    }
-
-    func toggleLike(_ post: PostSpec) {
-        if persisted.feedState.likedPostIDs.contains(post.id) {
-            persisted.feedState.likedPostIDs.remove(post.id)
-        } else {
-            persisted.feedState.likedPostIDs.insert(post.id)
-        }
-        // A HEART IS NOT A PAGE. `FeedPagePlanner.plan` reads orderedAssetIDs,
-        // layout, archetype, frame geometry and mediaType — a like is none of
-        // them — so rebuilding the whole-feed plan here recomputed something
-        // byte-identical, on the main actor, in response to a double tap. The
-        // rerank below still publishes properly if it moves the queue.
-        publishPersistedState(pageGeometryChanged: false)
-        saveSoon()
-        Task { await rerankCurrentIndex() }
-    }
-
-    func isLiked(_ post: PostSpec) -> Bool {
-        _ = persistedStateRevision
-        return persisted.feedState.likedPostIDs.contains(post.id)
-    }
-
-    func hide(post: PostSpec) {
-        persisted.preferences.hiddenPostIDs.insert(post.id)
-        persisted.feedState.queue.removeAll { $0.id == post.id }
-        pruneRevealAfterRemoval()
-        publishPersistedState()
-        saveSoon()
-        Task { await rerankCurrentIndex() }
     }
 
     /// A revealed post the user explicitly removed must leave the reveal
@@ -2066,17 +2038,6 @@ final class AppModel {
         reveal.revealedPostIDs.removeAll { !liveIDs.contains($0) }
         persisted.feedState.streamingReveal = reveal
         revealedSpecsByID = revealedSpecsByID.filter { liveIDs.contains($0.key) }
-    }
-
-    func neverShowMedia(in post: PostSpec) {
-        persisted.feedState.hiddenAssetIDs.formUnion(post.orderedAssetIDs)
-        persisted.feedState.queue.removeAll {
-            !$0.orderedAssetIDs.allSatisfy { !persisted.feedState.hiddenAssetIDs.contains($0) }
-        }
-        pruneRevealAfterRemoval()
-        publishPersistedState()
-        saveSoon()
-        Task { await rerankCurrentIndex() }
     }
 
     func localMediaBecameUnavailable(assetID: String) {
@@ -2193,12 +2154,8 @@ final class AppModel {
     func accessibilityLabel(forAssetID id: String) -> String {
         guard let asset = assetRecord(for: id) else { return "Photo" }
         let media = asset.mediaType == .video ? "Video" : "Photo"
-        return "\(media) from \(asset.creationDate.formatted(date: .long, time: .omitted))"
-    }
-
-    func musicLabel(forTrackID id: String) -> String {
-        musicLibrary?.tracks.first { $0.id == id }?.attribution
-            ?? id.replacingOccurrences(of: "-", with: " ").capitalized
+        let zone = asset.timeZoneIdentifier.flatMap(TimeZone.init(identifier:))
+        return "\(media), \(SpokenDate.day(asset.creationDate, timeZone: zone ?? .current))"
     }
 
     /// Feed playback prefers songs the user dropped into Documents/Music.
@@ -2212,16 +2169,6 @@ final class AppModel {
             return personal.url
         }
         return musicLibrary?.url(for: post.trackID)
-    }
-
-    func playbackMusicLabel(for post: PostSpec) -> String {
-        if let personal = musicLibrary?.personalTrack(
-            forTrackID: post.trackID,
-            seed: post.seed
-        ) {
-            return personal.displayName
-        }
-        return musicLabel(forTrackID: post.trackID)
     }
 
     var personalMusicCount: Int {
@@ -2720,13 +2667,14 @@ final class AppModel {
         // `lastCompletedAt != nil` at every site that sets it, so dropping it
         // here changes nothing while the library is complete.
         let streamingFirstPass = isIndexing && feedIsProvisional
+        let feedState = feedStateForRanking
         let rankingBase: FeedState
         if streamingFirstPass,
-           let reveal = persisted.feedState.streamingReveal,
+           let reveal = feedState.streamingReveal,
            !reveal.revealedPostIDs.isEmpty {
-            var base = persisted.feedState
+            var base = feedState
             var byID: [String: PostSpec] = [:]
-            for post in persisted.feedState.queue { byID[post.id] = post }
+            for post in feedState.queue { byID[post.id] = post }
             base.queue = reveal.revealedPostIDs.compactMap {
                 byID[$0] ?? revealedSpecsByID[$0]
             }
@@ -2739,16 +2687,15 @@ final class AppModel {
             rankingBase = base
         } else {
             rankingBase = StreamingRankingPolicy.rankingBase(
-                from: persisted.feedState,
+                from: feedState,
                 isProvisionalIndex: streamingFirstPass
             )
         }
         // Core cannot see the two App-only exclusions, and it has to see them
         // BEFORE it ranks or "hide this post" stops meaning "show me a
         // different one" and starts meaning "leave a gap". Handing them over
-        // is what makes `apply()` able to ship Core's queue verbatim.
-        var pipelineFeedState = rankingBase
-        pipelineFeedState.hiddenPostIDs = persisted.preferences.hiddenPostIDs
+        // is what makes `apply()` able to ship Core's queue verbatim. The hidden
+        // ones travel in `feedStateForRanking`.
         return ReplayPipelineInput(
             assets: persisted.assets,
             signals: persisted.signals,
@@ -2762,7 +2709,7 @@ final class AppModel {
             // could never fire on device before this line existed.
             ownerNames: ownerNames,
             musicTracks: musicLibrary?.tracks ?? [],
-            feedState: pipelineFeedState,
+            feedState: rankingBase,
             configuration: Self.pipelineConfiguration,
             // Was `0x52_45_50_4C_41_59` here and `42` in replay-diag: the loop
             // and the phone drew different feeds from the same pipeline. See
@@ -3260,7 +3207,12 @@ final class AppModel {
     /// multi-photograph pages anywhere in the feed share a silhouette" is a
     /// claim about the feed, not about a post — so a view that asked for one
     /// post's pages in isolation could not answer it.
-    @ObservationIgnored var feedPagePlan: [String: [PlannedPage]]?
+    @ObservationIgnored var feedPagePlan: [String: [PlannedPage]]? {
+        didSet { if feedPagePlan == nil { strayPagePlans = [:] } }
+    }
+    /// Pages of posts that are not in the feed: the loved ones it has moved on
+    /// from. Planned once each, not on every read.
+    @ObservationIgnored var strayPagePlans: [PostSpec: [PlannedPage]] = [:]
 
     /// The page as this phone draws it, in points, and how many pixels a point
     /// is. What is fetched ahead of the reader is fetched at this size.
