@@ -1939,11 +1939,12 @@ final class AppModel {
     /// library, which to a first chapter it is. `libraryIsRead` is false while
     /// a catch-up still has photographs to read, so a moment is not told from
     /// half of its pictures. `around` ranks against these posts instead of the
-    /// feed that is up.
+    /// feed that is up. `near` leaves the rest of the library out (`Surroundings`).
     func runPipeline(
         asWholeFeed: Bool = false,
         libraryIsRead: Bool = true,
-        around base: [PostSpec]? = nil
+        around base: [PostSpec]? = nil,
+        near part: Set<String>? = nil
     ) async -> ReplayPipelineOutput {
         rebuildsRunning += 1
         defer { rebuildsRunning -= 1 }
@@ -1953,6 +1954,10 @@ final class AppModel {
         if asWholeFeed { given.visionScoringComplete = true }
         if !libraryIsRead { given.visionScoringComplete = false }
         if let base { given.feedState.queue = base }
+        if let part {
+            given.assets = given.assets.filter { part.contains($0.stableID) }
+            given.signals = given.signals.filter { part.contains($0.key) }
+        }
         let input = given
         // The pipeline empties the retained queue when the rules epoch changes, so
         // that is traced. Read from the input, because the streaming path substitutes a

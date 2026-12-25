@@ -202,14 +202,18 @@ extension AppModel {
         publishPersistedState()
 
         let asked = reason == .manual || reason == .exclusionsChanged
-        if !pending.isEmpty || isOwed || asked {
+        // On a charger nobody waits for it, and nothing gets warm in a hand.
+        let inFull = asked || reason == .background
+        let owesTheWhole = inFull
+            && persisted.checkpoint.arrangedInPartAssetIDs?.isEmpty == false
+        if !pending.isEmpty || isOwed || asked || owesTheWhole {
             if posts.isEmpty, pending.count >= Self.worthAWaitScreen {
                 phase = .indexing
             } else {
                 isLookingAtPhotos = !pending.isEmpty
             }
             guard await read(
-                pending, startingIDs: startingIDs, passGen: passGen
+                pending, startingIDs: startingIDs, inFull: inFull, passGen: passGen
             ) else { return }
             if deferredAssetCount < waitingInCloud, deferredDraftIsLive {
                 await redraftUnread(passGen: passGen)
@@ -267,11 +271,12 @@ extension AppModel {
     /// Reads them two at a time and ranks what they make. False when the pass
     /// was abandoned; what it read is kept and the next one carries on.
     private func read(
-        _ pending: [AssetRecord], startingIDs: Set<String>, passGen: Int
+        _ pending: [AssetRecord], startingIDs: Set<String>, inFull: Bool, passGen: Int
     ) async -> Bool {
         var nextRound = Self.firstRound
         let newAssetIDs = Set(pending.map(\.stableID))
             .union(persisted.checkpoint.unrankedAssetIDs ?? [])
+            .union(inFull ? persisted.checkpoint.arrangedInPartAssetIDs ?? [] : [])
         persisted.checkpoint.unrankedAssetIDs = newAssetIDs
         waitEstimate = WaitEstimate()
         waitIsFinishing = false
@@ -285,7 +290,7 @@ extension AppModel {
             applyCameraMetadataUpdates(&stagedCameraHeaders)
             return await putIn(
                 newAssetIDs, startingIDs: startingIDs,
-                libraryIsRead: false, passGen: passGen
+                libraryIsRead: false, inFull: inFull, passGen: passGen
             ) ? nil : .atBoundary
         }
         // Before any way out: a photograph with its labels and without its
@@ -302,31 +307,48 @@ extension AppModel {
         updateWaitLine()
         return await putIn(
             newAssetIDs, startingIDs: startingIDs,
-            libraryIsRead: true, passGen: passGen
+            libraryIsRead: true, inFull: inFull, passGen: passGen
         )
     }
 
     // MARK: Putting their posts in
 
     /// Ranks what is known now and slips the new posts in, each of them read
-    /// first (`ReadBeforeShow`). False when the pass was abandoned.
+    /// first (`ReadBeforeShow`). Of a very large library only what lies around the
+    /// new photographs is ranked, unless `inFull`. False when the pass was abandoned.
     private func putIn(
         _ newAssetIDs: Set<String>, startingIDs: Set<String>,
-        libraryIsRead: Bool, passGen: Int
+        libraryIsRead: Bool, inFull: Bool, passGen: Int
     ) async -> Bool {
         let place = slippingIn(startingIDs: startingIDs, newAssetIDs: newAssetIDs)
+        let part = inFull ? nil : await surroundings(of: newAssetIDs)
         guard let output = await rebuiltFeed(
-            readingThrough: .max, libraryIsRead: libraryIsRead,
+            readingThrough: .max, libraryIsRead: libraryIsRead, near: part,
             settled: Set(persisted.feedState.queue.map(\.id)), passGen: passGen,
             // Placed before they are read, so only posts that get in are.
             placing: { place($0, self.persisted.feedState.queue) }
         ) else { return false }
         // And once more: the reader has turned pages meanwhile.
         apply(output, placing: place)
+        if part == nil {
+            persisted.checkpoint.arrangedInPartAssetIDs = nil
+        } else {
+            persisted.checkpoint.arrangedInPartAssetIDs = newAssetIDs
+                .union(persisted.checkpoint.arrangedInPartAssetIDs ?? [])
+        }
         // The last one is saved with the stamp that finishes the pass, a moment
         // from now. The index is written whole every time.
         if !libraryIsRead { await savePersisted() }
         return true
+    }
+
+    /// The part of the library to arrange for these photographs, or nil for all.
+    private func surroundings(of new: Set<String>) async -> Set<String>? {
+        let assets = persisted.assets
+        let shown = Set(persisted.feedState.queue.flatMap(\.orderedAssetIDs))
+        return await Task.detached(priority: .utility) {
+            Surroundings.of(new, shown: shown, in: assets)
+        }.value
     }
 
     /// The post the reader is at: the one on screen, the last one when they

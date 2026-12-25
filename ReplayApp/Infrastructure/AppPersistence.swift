@@ -37,6 +37,10 @@ struct IndexCheckpoint: Codable, Hashable, Sendable {
     /// catch-up cut short leaves them here, so the next one still knows whose
     /// posts it is there to bring.
     var unrankedAssetIDs: Set<String>?
+    /// Photographs whose posts came in while only the part of a very large library
+    /// around them was arranged (`Surroundings`). The next run on a charger
+    /// arranges all of it, and then they have been part of a whole feed.
+    var arrangedInPartAssetIDs: Set<String>?
     /// One-shot stamp for `AppModel.restampCaptionsAsTimeAndPlace`, which words a
     /// stored queue again at load, from each post's own fact sheet. Nil reads as
     /// never run.
@@ -79,6 +83,9 @@ struct IndexCheckpoint: Codable, Hashable, Sendable {
         )
         unrankedAssetIDs = try container.decodeIfPresent(
             Set<String>.self, forKey: .unrankedAssetIDs
+        )
+        arrangedInPartAssetIDs = try container.decodeIfPresent(
+            Set<String>.self, forKey: .arrangedInPartAssetIDs
         )
         timePlaceRestampVersion = try container.decodeIfPresent(
             Int.self, forKey: .timePlaceRestampVersion

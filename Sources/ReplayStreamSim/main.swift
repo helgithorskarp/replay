@@ -212,6 +212,18 @@ let simGazetteer = ShippedInputs.placeNames(environment: environment)
 let simPlaceNames = simGazetteer.value
 print(simGazetteer.banner)
 
+if environment["REPLAY_SIM_NEW"] != nil {
+    NewPhotographs(
+        assets: snap.assets, signals: snap.signals, embeddings: fullEmbeddings,
+        plates: plates, configuration: configuration,
+        deviceTimeZone: deviceTimeZone, placeNames: simPlaceNames,
+        moments: Int(environment["REPLAY_SIM_MOMENTS"] ?? "") ?? 8,
+        atLeast: Int(environment["REPLAY_SIM_NEW"] ?? "") ?? 12,
+        reach: Int(environment["REPLAY_SIM_REACH"] ?? "") ?? Surroundings.reach
+    ).play()
+    exit(0)
+}
+
 // 1. Fresh install: metadata-only run fixes the scoring order.
 //
 // The size and the seed of the pinned sample are the app's

@@ -110,6 +110,18 @@ final class ComingBackTests: XCTestCase {
         XCTAssertEqual(model.persisted.signals.count, 24, "nothing is looked at again")
     }
 
+    /// What is still owed to a very large library outlives the app.
+    func testAFeedArrangedInPartIsRemembered() throws {
+        var checkpoint = IndexCheckpoint()
+        checkpoint.arrangedInPartAssetIDs = ["new"]
+        let read = try JSONDecoder().decode(
+            IndexCheckpoint.self, from: JSONEncoder().encode(checkpoint)
+        )
+        XCTAssertEqual(read, checkpoint)
+        let older = try JSONDecoder().decode(IndexCheckpoint.self, from: Data("{}".utf8))
+        XCTAssertNil(older.arrangedInPartAssetIDs)
+    }
+
     // MARK: The order of a visit
 
     @MainActor

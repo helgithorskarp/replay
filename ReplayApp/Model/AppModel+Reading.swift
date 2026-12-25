@@ -44,7 +44,7 @@ extension AppModel {
     /// does, and they are read too. A post still unread after that is left out
     /// rather than waited for.
     ///
-    /// - Parameter libraryIsRead, base: see `runPipeline`.
+    /// - Parameter libraryIsRead, base, part: see `runPipeline`.
     /// - Parameter settled: posts the reader already has. They are not read
     ///   again and not judged again.
     /// - Parameter placing: puts the posts in the order they will be shown in,
@@ -55,13 +55,15 @@ extension AppModel {
         asWholeFeed: Bool = false,
         libraryIsRead: Bool = true,
         around base: [PostSpec]? = nil,
+        near part: Set<String>? = nil,
         settled: Set<String> = [],
         passGen: Int,
         placing: (([PostSpec]) -> [PostSpec])? = nil
     ) async -> ReplayPipelineOutput? {
         @MainActor func arranged() async -> ReplayPipelineOutput {
             var output = await runPipeline(
-                asWholeFeed: asWholeFeed, libraryIsRead: libraryIsRead, around: base
+                asWholeFeed: asWholeFeed, libraryIsRead: libraryIsRead, around: base,
+                near: part
             )
             if let placing { output.state.queue = placing(output.state.queue) }
             return output
