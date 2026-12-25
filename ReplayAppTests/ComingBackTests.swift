@@ -231,6 +231,62 @@ final class ComingBackTests: XCTestCase {
         XCTAssertEqual(ids(model).count, 6)
     }
 
+    /// Its vector was lost and it is asked again while it is in iCloud. What
+    /// was seen in it the first time is still true.
+    @MainActor
+    func testAskingAgainInVainForgetsNothing() async {
+        let model = finishedModel()
+        model.persisted.checkpoint.scoredAssetIDs = []
+        await model.keep(AppModel.ScoredAsset(
+            sequence: 0, assetID: "asset-2-0", signals: nil, cropHint: nil,
+            fullFeatureVector: [], plate: nil,
+            failureReason: AppModel.deferredFetchReason, wasCancelled: false,
+            hasCameraMake: nil, origin: nil, visionDuration: .zero
+        ), cameraMetadataUpdates: [:])
+        model.enforceHardExclusions()
+        XCTAssertNotNil(model.persisted.signals["asset-2-0"])
+        XCTAssertEqual(ids(model).count, 6)
+    }
+
+    /// An update that changes the rules finds a first feed half made. The old
+    /// one's length is nothing the new one has to reach before it is shown.
+    @MainActor
+    func testAHalfMadeFeedBeginsAgainUnderNewRules() {
+        let model = finishedModel()
+        var state = model.persisted
+        state.checkpoint.lastCompletedAt = nil
+        var reveal = StreamingRevealState()
+        reveal.isOpen = true
+        state.feedState.streamingReveal = reveal
+        model.replacePersistedStateForTesting(state)
+        model.beginAgainUnderNewRules()
+        XCTAssertEqual(ids(model).count, 6, "the rules are the same")
+
+        state.feedState.rulesEpoch = PipelineRules.epoch - 1
+        model.replacePersistedStateForTesting(state)
+        model.beginAgainUnderNewRules()
+        XCTAssertTrue(ids(model).isEmpty)
+        XCTAssertTrue(model.isMakingFirstChapter)
+        XCTAssertEqual(model.persisted.signals.count, 24)
+    }
+
+    /// No stories under the old rules is not an answer to the new ones, so
+    /// nobody is told that there is nothing while the new feed is made.
+    @MainActor
+    func testAnEmptyFeedOfOldRulesIsMadeAgainBeforeItIsCalledEmpty() async {
+        let model = finishedModel(posts: 0)
+        var state = model.persisted
+        state.assets = [AssetRecord(stableID: "a", creationDate: .now)]
+        model.replacePersistedStateForTesting(state)
+        await model.openLibrary()
+        XCTAssertEqual(model.phase, .emptyLibrary)
+
+        state.feedState.rulesEpoch = PipelineRules.epoch - 1
+        model.replacePersistedStateForTesting(state)
+        await model.openLibrary()
+        XCTAssertEqual(model.phase, .indexing)
+    }
+
     /// After an update most of the feed is still being read when it opens. A
     /// post nobody has read is not shown, and does not hide the next one.
     @MainActor

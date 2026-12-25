@@ -30,6 +30,18 @@ extension AppModel {
             && PipelineRules.retiresQueue(persisted.feedState)
     }
 
+    /// A first feed that was still being made when an update changed the rules
+    /// begins again with its first chapter, from everything already looked at.
+    /// Going on with it would keep the reader on the wait screen until the new
+    /// feed is as long as the old one was.
+    func beginAgainUnderNewRules() {
+        guard persisted.checkpoint.lastCompletedAt == nil,
+              PipelineRules.retiresQueue(persisted.feedState)
+        else { return }
+        persisted.feedState.queue = []
+        persisted.feedState.streamingReveal = nil
+    }
+
     /// Everything that happens once access to the library is known.
     func openLibrary() async {
         if !persisted.preferences.onboardingComplete {

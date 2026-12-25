@@ -656,6 +656,7 @@ final class AppModel {
         restampCaptionsAsTimeAndPlace()
         adoptEarlierHearts()
         adoptEarlierHiddenStories()
+        beginAgainUnderNewRules()
         stateLoaded = true
     }
 
