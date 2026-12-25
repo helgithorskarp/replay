@@ -313,6 +313,10 @@ public struct VisionSignals: Codable, Hashable, Sendable {
     /// rescore for this.
     public var salientRects: [NormalizedRect]?
 
+    /// What a crop may not lose, measured only for photographs a finished feed
+    /// shows. `nil` means not measured, and the photograph is then drawn whole.
+    public var framing: PhotoFraming?
+
     /// A field added here must never cost a user their library's signals.
     ///
     /// Recomputing them means running Vision over every asset again. A non-optional
@@ -358,6 +362,9 @@ public struct VisionSignals: Codable, Hashable, Sendable {
         salientRects = try container.decodeIfPresent(
             [NormalizedRect].self, forKey: .salientRects
         )
+        framing = try container.decodeIfPresent(
+            PhotoFraming.self, forKey: .framing
+        )
     }
 
     public init(
@@ -373,7 +380,8 @@ public struct VisionSignals: Codable, Hashable, Sendable {
         recognizedText: [RecognizedTextLine]? = nil,
         textReadLongestSide: Double? = nil,
         meanLinearRGB: [Double]? = nil,
-        salientRects: [NormalizedRect]? = nil
+        salientRects: [NormalizedRect]? = nil,
+        framing: PhotoFraming? = nil
     ) {
         self.assetID = assetID
         self.aestheticScore = min(1, max(0, aestheticScore))
@@ -392,6 +400,7 @@ public struct VisionSignals: Codable, Hashable, Sendable {
             $0.count == 3 && $0.allSatisfy(\.isFinite)
                 ? $0.map { min(1, max(0, $0)) } : nil
         }
+        self.framing = framing
         // A non-finite rectangle is a bad measurement and is dropped here. An empty
         // list still means "asked, nothing salient", which differs from `nil`, "never
         // asked".

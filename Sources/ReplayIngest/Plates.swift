@@ -84,7 +84,7 @@ enum Plates {
 
     /// Only the ids, because snapshots come with two spellings of a date and
     /// this has no use for either.
-    private static func assetIDs(in snapshot: URL) -> [String]? {
+    static func assetIDs(in snapshot: URL) -> [String]? {
         struct Ids: Decodable {
             struct Asset: Decodable { var stableID: String }
             var assets: [Asset]
@@ -94,7 +94,7 @@ enum Plates {
             .assets.map(\.stableID)
     }
 
-    private static func isEvicted(_ url: URL) -> Bool {
+    static func isEvicted(_ url: URL) -> Bool {
         var info = stat()
         guard lstat(url.path, &info) == 0 else { return true }
         return info.st_flags & UInt32(SF_DATALESS) != 0

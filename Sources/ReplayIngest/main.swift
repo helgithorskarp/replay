@@ -447,6 +447,8 @@ enum Ingest {
 let arguments = Array(CommandLine.arguments.dropFirst())
 if arguments.contains("--emit-days") {
     LibraryIngest.emitDays(arguments)
+} else if arguments.contains("--framings") {
+    Framings.run(arguments)
 } else if arguments.contains("--plates") {
     Plates.run(arguments)
 } else if arguments.contains("--thumbs") {
