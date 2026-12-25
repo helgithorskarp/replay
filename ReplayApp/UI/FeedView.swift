@@ -319,6 +319,10 @@ struct FeedView: View {
 
         let oldIndex = oldIDs.firstIndex(of: visiblePostID) ?? 0
         let replacementID = newIDs[min(oldIndex, newIDs.count - 1)]
+        // They are still where they were, and the story there is this one now.
+        // The old place no longer exists, and the next launch would take that
+        // for having none.
+        if resumePostID == visiblePostID { resumePostID = replacementID }
         programmaticVisiblePostID = replacementID
         self.visiblePostID = replacementID
         // Updating the binding normally triggers the scroll-position observer.
