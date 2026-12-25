@@ -34,6 +34,14 @@ struct ReplayRootView: View {
             value: model.isWaiting
         )
         .sensoryFeedback(.success, trigger: model.isArriving) { was, now in was && !now }
+        // The globe dissolving is all that says it otherwise. VoiceOver says
+        // these words and then goes to the new screen.
+        .onChange(of: model.isArriving) { was, now in
+            guard was, !now else { return }
+            UIAccessibility.post(
+                notification: .screenChanged, argument: "Your feed is ready."
+            )
+        }
         .preferredColorScheme(.dark)
         .alert(
             "Replay couldn’t finish that",
