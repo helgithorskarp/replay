@@ -997,19 +997,6 @@ public enum PagePacker {
     /// Frames per page of a typical multi-frame post (the measured median).
     static let rollFramesPerPage = 2
 
-    /// The most frames one page may hold of a post, so that a post is not one
-    /// contact sheet followed by single frames: half the post, which is the
-    /// median share of the biggest page on a measured feed.
-    ///
-    ///  * A page holding the whole post is always legal.
-    ///  * The cap never falls below the biggest page the shapes offer, so the
-    ///    rule cannot ban a shape outright.
-    static func splitCap(frames: Int) -> Int {
-        let largest = PageShape.allCases
-            .compactMap { $0.capacity.max() }.max() ?? 4
-        return max(largest, max(1, frames) / 2)
-    }
-
     /// Which packing rules are live. The defaults read the ablation switches;
     /// the fields exist because `RuleSwitches` is parsed once per process and a
     /// test cannot re-parse it.
@@ -1017,8 +1004,6 @@ public enum PagePacker {
         /// A page never shows one picture twice. Defaulted so that tests of
         /// other rules run the shipped packer.
         var oneTakePerPage: Bool = true
-        /// A page short of the whole post holds no more than `splitCap` frames.
-        var splitEarns: Bool = true
         /// A post with more pages behind it opens on a full-width page, so the
         /// best frame is not shown at a quarter of its size. A one-page post
         /// may still be a collage.
@@ -1027,7 +1012,6 @@ public enum PagePacker {
         static var live: PackRules {
             PackRules(
                 oneTakePerPage: !RuleSwitches.isDisabled("pack.oneTakePerPage"),
-                splitEarns: !RuleSwitches.isDisabled("pack.splitEarns"),
                 opensOnAPicture: !RuleSwitches.isDisabled("pack.opensOnAPicture")
             )
         }
@@ -1170,7 +1154,6 @@ public enum PagePacker {
             }
             return false
         }
-        let splitCap = PagePacker.splitCap(frames: n)
         /// The dynamic program over the frame order.
         func packed() -> [PlannedPage] {
             // best[i] = (cost of packing frames i..<n, the shape that starts it)
@@ -1193,11 +1176,6 @@ public enum PagePacker {
                         // A page never shows one picture twice.
                         if rules.oneTakePerPage, size > 1,
                            repeatsWithin(i..<(i + size)) { continue }
-                        // No page holds more than `splitCap`, unless it holds
-                        // the whole post.
-                        if rules.splitEarns, size > 1, size < n, size > splitCap {
-                            continue
-                        }
                         // The first page of a longer post is full width.
                         if rules.opensOnAPicture, i == 0, size < n,
                            !shape.isFullWidth {

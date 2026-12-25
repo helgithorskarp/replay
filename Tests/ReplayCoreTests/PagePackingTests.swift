@@ -508,9 +508,7 @@ func threeFramesOfOneTakeNeverShareAPage() {
     // and not clips, is exercised on three wide frames sharing a take key.
     let frames = Array(repeating: wide, count: 3)
     let live = PagePacker.PackRules()
-    let ablated = PagePacker.PackRules(
-        oneTakePerPage: false, splitEarns: false
-    )
+    let ablated = PagePacker.PackRules(oneTakePerPage: false)
     let takes = [0: "t0", 1: "t0", 2: "t0"]
     // Ablated, the three of them share one stacked page.
     let before = repeatPlan(frames, video: [], takes: takes, rules: ablated)
@@ -615,22 +613,18 @@ func nearIdentityIsMeasuredInBothTheClockAndThePixelsAndOnlyForClips() {
 }
 
 // ---------------------------------------------------------------------------
-// A split earns its place (`pack.splitEarns`).
+// How big a page may be.
 
 @Test
-func theBiggestPageOfAPostHoldsAtMostHalfOfIt() {
-    // The cap never falls below four, which is also the biggest page.
-    let nine = Array(repeating: 0.75, count: 9)
+func noPageHoldsMoreThanFour() {
+    let largest = PageShape.allCases.compactMap { $0.capacity.max() }.max()
+    #expect(largest == 4)
     let live = PagePacker.PackRules()
-    let after = plan(nine, video: [], rules: live)
-    #expect(after.allSatisfy { $0.assetIDs.count <= PagePacker.splitCap(frames: 9) })
-    #expect(after.flatMap(\.assetIDs) == ids(9))
-    // Five portraits: the cap for five is four, so a quad stays legal.
-    let five = Array(repeating: 0.75, count: 5)
-    let ablated = PagePacker.PackRules(oneTakePerPage: false, splitEarns: false)
-    #expect(plan(five, video: [], rules: ablated).contains { $0.assetIDs.count == 4 })
-    #expect(plan(five, video: [], rules: live)
-        .allSatisfy { $0.assetIDs.count <= PagePacker.splitCap(frames: 5) })
+    for count in [5, 9, 12] {
+        let pages = plan(Array(repeating: 0.75, count: count), video: [], rules: live)
+        #expect(pages.allSatisfy { $0.assetIDs.count <= 4 })
+        #expect(pages.flatMap(\.assetIDs) == ids(count))
+    }
 }
 
 @Test
@@ -660,21 +654,6 @@ func aStoryWithMorePagesOpensOnItsPicture() {
 func aPageThatIsTheWholePostIsAlwaysAllowed() {
     // A page holding the whole post has no second page to be lopsided
     // against, and cutting it in two only adds a swipe.
-    let four = Array(repeating: 0.75, count: 4)
-    let packed = plan(four, video: [], rules: PagePacker.PackRules())
-    #expect(packed.count == 1)
-    #expect(packed[0].assetIDs.count == 4)
-}
-
-@Test
-func theCapNeverFallsBelowTheBiggestPageTheMenuOffers() {
-    // The cap never falls below the biggest page, or a quad would be
-    // unreachable for posts of five to eight frames.
-    let largest = PageShape.allCases.compactMap { $0.capacity.max() }.max()
-    #expect(largest == 4)
-    #expect(PagePacker.splitCap(frames: 4) == largest)
-    #expect(PagePacker.splitCap(frames: 5) == largest)
-    #expect(PagePacker.splitCap(frames: 12) == 6)
     let four = Array(repeating: 0.75, count: 4)
     let packed = plan(four, video: [], rules: PagePacker.PackRules())
     #expect(packed.count == 1)

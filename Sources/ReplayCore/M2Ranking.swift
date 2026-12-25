@@ -4685,8 +4685,7 @@ public enum FeedRanker {
         guard !RuleSwitches.isDisabled("rank.monthMerge") else { return outcome }
         let runLength = context.configuration.leftoverRunLength
         guard runLength > 0 else { return outcome }
-        // The smallest tiled page the live menu offers, which is also the floor of
-        // the packer's split rule (`splitCap`).
+        // The smallest tiled page the live menu offers.
         let pageFloor = PageShape.tiles.capacity.min() ?? 3
         // A telling may not outgrow the dump ceiling, so a large month is chunked into
         // several tellings. Never truncated: that would lose frames.

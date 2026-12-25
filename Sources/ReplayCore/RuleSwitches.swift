@@ -99,8 +99,8 @@ public enum RuleSwitches {
         "generation.eventClaimHonesty",
         // layout (3)
         "layout.momentPacking", "layout.packedOpener", "layout.pagePacking",
-        // pack (4): video-alone is law, so no switch permits a clip in a shared cell.
-        "pack.oneTakePerPage", "pack.opensOnAPicture", "pack.splitEarns",
+        // pack (3): video-alone is law, so no switch permits a clip in a shared cell.
+        "pack.oneTakePerPage", "pack.opensOnAPicture",
         "pack.wideClipSolo",
         // plan (2)
         "plan.finishStartedMoments", "plan.momentComplete",
