@@ -1903,7 +1903,7 @@ public enum PostCandidateGenerator {
         // one sitting are not a pair of scraps, and without this the pool could only
         // ever be offered one-frame heroes.
         let poolIsShoot = isPhotoshoot(assets, context: context)
-        let storyFloor = poolIsShoot
+        let storyFloor = poolIsShoot || isGoodPair(assets, context: context)
             ? 2
             : max(
                 smallestStory,
@@ -2371,6 +2371,7 @@ public enum PostCandidateGenerator {
         // sitting whose two frames are two set-ups (a photoshoot) may be told in two, so
         // the shoot is allowed for in both places.
         let effectiveStoryFloor = isPhotoshoot(assets, context: context)
+            || isGoodPair(assets, context: context)
             ? 2
             : max(
                 drawFloor(
@@ -3435,6 +3436,37 @@ public enum PostCandidateGenerator {
               isOneSitting(pool, placeKilometres: placeKilometres)
         else { return false }
         return shootShots(pool, signals: signals).count >= 2
+    }
+
+    /// Two good pictures of people, of one small moment, are one post of two pages.
+    ///
+    /// The three-frame floor keeps scraps from passing for a story. Two pictures of
+    /// which each could have a page to itself are no scraps, and without this only one
+    /// of them is ever shown. They have to differ: other people, or another scene by
+    /// the distance that tells scenes apart, since the same smile ten minutes later is
+    /// the same picture. Two frames of one sitting stay with `isPhotoshoot`, where the
+    /// clock decides. Ablate with `gen.twoGoodPictures`.
+    static func isGoodPair(
+        _ pool: [AssetRecord],
+        context: PostGenerationContext
+    ) -> Bool {
+        guard !RuleSwitches.isDisabled("gen.twoGoodPictures"), pool.count == 2,
+              let one = context.signals[pool[0].stableID],
+              let other = context.signals[pool[1].stableID],
+              pool.allSatisfy({ asset in
+                  FeedRanker.standsAlone(
+                      asset, worth: context.worthinessByID[asset.stableID]
+                  ) && carriesLife([asset], context: context)
+              }) else { return false }
+        let apart = abs(pool[0].creationDate.timeIntervalSince(pool[1].creationDate))
+        guard apart > sittingChainGap,
+              apart <= context.configuration.vignetteMaximumSpan,
+              !SameShot.isSame(pool[0], pool[1], in: context.sameShot),
+              let distance = ReplayMath.vectorDistance(
+                  one.featureVector, other.featureVector
+              ) else { return false }
+        return castChanged(pool[0], pool[1], context: context)
+            || distance > context.configuration.sceneGroupDistance
     }
 
     /// The combined face-rect spread of a video-dominated pool in which every frame
