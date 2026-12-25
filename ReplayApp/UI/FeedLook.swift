@@ -55,21 +55,15 @@ struct PinchZoom {
     }
 }
 
-/// PRESS AND HOLD TO SEE ONLY THE PHOTOGRAPH, PINCH TO LOOK CLOSER.
+/// Press and hold to see only the photograph, pinch to look closer.
 ///
-/// Two UIKit recognisers on the paging view itself. For the hold, UIKit's own
-/// rule that one recogniser wins is all there is: a drag that has begun cannot
-/// become a hold, and nothing scrolls under a finger that is holding.
+/// Two UIKit recognisers on the paging view. For the hold, UIKit's rule that one
+/// recogniser wins is enough. A pinch also moves the two fingers unevenly, so the
+/// scroll views usually see a drag first: the pinch may begin beside a drag and
+/// ends it. It counts only fingers that landed on a feed at rest, and no
+/// scrolling is left switched off.
 ///
-/// A pinch needs one thing more. Two fingers never move by exactly the same
-/// amount, so the scroll views see a drag as well, usually first. The pinch
-/// may therefore begin beside a drag, and ends it the moment it does. It only
-/// counts fingers that landed on a feed at rest, so a second thumb arriving in
-/// the middle of a swipe is still a swipe. No scrolling is ever left switched
-/// off (PITFALLS 20).
-///
-/// The zoom is a transform on the page's layers. No view is laid out again, so
-/// it follows the fingers at the screen's own rate and cannot disturb a page.
+/// The zoom is a transform on the page's layers, so no view is laid out again.
 @MainActor
 final class FeedLookGestures: NSObject, UIGestureRecognizerDelegate {
     private weak var pager: UICollectionView?

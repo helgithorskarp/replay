@@ -1,8 +1,8 @@
 import Foundation
 
-/// Where readers can reach the people behind Replay. Both are empty until the
-/// owner has a public address for each, and a row that would lead nowhere is
-/// not drawn. This repository is public: never put a personal address here.
+/// Where readers can reach the people behind Replay. Both are empty until there
+/// is a public address for each, and a row that would lead nowhere is not
+/// drawn. This repository is public: never put a personal address here.
 enum AppLinks {
     /// An email address, such as the one on the App Store page.
     static let supportAddress = ""

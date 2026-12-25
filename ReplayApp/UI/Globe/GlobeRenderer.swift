@@ -3,18 +3,14 @@ import MetalKit
 import simd
 import ReplayCore
 
-// =====================================================================
-// THE GLOBE — model and renderer.
-//
-// The model is the single source of truth for what the earth is showing:
-// the land lattice (bundled, generated offline from public-domain Natural
-// Earth polygons), his photographs as stars at their true coordinates,
-// his places as glows sized by the days of his life spent there, and one
-// camera. The renderer draws exactly that, on the main thread, at a frame
-// rate the loading screen is allowed to spend: 30 idle, 60 only while a
-// flight is on, 0 while a photograph has the stage or Reduce Motion asks
-// for stillness.
-// =====================================================================
+// // The globe's model and renderer.
+// //
+// // The model holds what the earth shows: the land lattice (bundled, generated
+// // offline from public-domain Natural Earth polygons), the photographs as stars
+// // at their coordinates, places as glows weighted by the days spent there, and
+// // one camera. The renderer draws that on the main thread: 30 frames a second
+// // idle, 60 during a flight, none while a photograph has the stage or Reduce
+// // Motion asks for stillness.
 
 /// Everything the earth shows. Plain class, main-thread only — the
 /// MTKView draws on the main run loop, so there is no second thread to
@@ -41,20 +37,15 @@ final class GlobeModel {
 
     // MARK: The camera
 
-    /// The camera is always in exactly one of three states, and the state
-    /// — not a collection of inferred flags — decides what may move. This
-    /// exists because its absence shipped: the spin used to be a global
-    /// clock that only paused during the flight tween, so the moment a
-    /// flight landed the place began sliding out from under its own flare,
-    /// the "hold still" before the pull-out was never still, and a chained
-    /// turn flared over whichever land had rotated underneath.
+    /// The camera is always in exactly one of three states, and the state alone
+    /// decides what may move. The idle spin must stop for the whole time the camera
+    /// holds a place, or the place slides out from under its flare.
     enum Phase {
         /// Overview. The earth turns; nothing is selected.
         case touring
         /// En route, in or out. The tween owns the camera; no spin.
         case flying
-        /// Locked dead-still on a place. NOTHING moves the camera until
-        /// it departs — the dot stays exactly where the flare says it is.
+        /// Held still on a place: nothing moves the camera until it departs.
         case onStation
     }
     private(set) var phase: Phase = .touring
@@ -64,8 +55,7 @@ final class GlobeModel {
     var viewLatitude: Double = 24
     var spinLongitude: Double = -30
     var distance: Double = 6.6
-    /// A full turn every ~26 seconds — his call after living with the slow
-    /// one: the earth should feel like it is going somewhere.
+    /// A full turn every 26 seconds or so.
     var idleSpinDegreesPerSecond: Double = 14
     var still = false
 
@@ -122,8 +112,8 @@ final class GlobeModel {
         generation += 1
     }
 
-    /// His photographs and his places, from the records alone. Capped the
-    /// same way the sky caps its stars: an even sample keeps the shape.
+    /// The photographs and the places, from the records alone. Capped like the sky's
+    /// stars, with an even sample that keeps the shape.
     func updateStars(records: [AssetRecord]) {
         let located = records.filter {
             $0.coordinate.map(ReplayGeography.isValid) == true
@@ -149,14 +139,11 @@ final class GlobeModel {
         if identity.isEmpty {
             clusters = []
         } else {
-            // PlaceIdentity's 1.5 km cells are caption-grade; at overview one
-            // screen point covers ~50 km, so a city's worth of cells would
-            // stack additively into a clipped white disc exactly where a
-            // life actually happens. Merge to screen scale first, THEN
-            // weight — the earth shows places, the captions keep cells.
-            // The merged place ANCHORS on its heaviest member — the spot he
-            // is actually at most — never on an averaged midpoint, which
-            // for a coastal metro is a glow in the sea.
+            // `PlaceIdentity`'s 1.5 km cells are too fine for the globe: at
+            // overview one screen point covers about 50 km, so a city's cells
+            // would add up to a clipped white disc. Merge to screen scale first,
+            // then weight. The merged place sits on its heaviest member, never an
+            // averaged midpoint, which can fall in the sea.
             var merged: [(lat: Double, lon: Double, days: Int,
                           anchorDays: Int, home: Bool)] = []
             for (offset, place) in identity.places.enumerated() {
@@ -185,9 +172,8 @@ final class GlobeModel {
                                    place.dayCount, place.dayCount, home))
                 }
             }
-            // EVERY place stays in the list — a story from a one-off visit
-            // deserves its flight as much as home does. Only the number of
-            // DRAWN glows is capped, in the renderer, to the heaviest few.
+            // Every place stays in the list, so a story from a one-off visit still
+            // gets its flight. Only the drawn glows are capped, in the renderer.
             merged.sort { $0.days > $1.days }
             let maxDays = merged.map(\.days).max() ?? 1
             clusters = merged.map { place in
@@ -202,8 +188,8 @@ final class GlobeModel {
         generation += 1
     }
 
-    /// The same honesty as the sky: a star is bright only after Vision
-    /// has actually looked at its photograph.
+    /// As on the sky, a star is bright only after Vision has looked at its
+    /// photograph.
     func updateLit(signals: [String: VisionSignals]) {
         var changed = false
         for index in starIDs.indices {
@@ -218,7 +204,7 @@ final class GlobeModel {
 
     // MARK: Flights
 
-    /// Fly to a PLACE and hold there. On arrival the phase is
+    /// Fly to a place and hold there. On arrival the phase is
     /// `.onStation`: the camera locks to exactly this coordinate and
     /// nothing moves it until `flyToOverview` or a new flight.
     func fly(toLatitude lat: Double, longitude lon: Double, duration: TimeInterval) {
@@ -286,7 +272,7 @@ final class GlobeModel {
         return lon
     }
 
-    /// Light the place nearest a coordinate. Resolved against the LIVE
+    /// Light the place nearest a coordinate. Resolved against the live
     /// glow list at the moment of the flare — an index held across an
     /// `updateStars` would point at whatever now sits in that slot.
     func flare(nearLatitude lat: Double, longitude lon: Double) {
@@ -338,8 +324,8 @@ final class GlobeModel {
                 if t >= 1 {
                     flight = nil
                     if f.landsOnStation {
-                        // Land EXACTLY on the place, then hold. Any drift
-                        // here is a flare over the wrong ground.
+                        // Land exactly on the place and hold, or the flare would sit
+                        // over the wrong ground.
                         viewLatitude = f.toLat
                         spinLongitude = f.toLon
                         distance = f.toDist
@@ -451,8 +437,8 @@ final class GlobeRenderer: NSObject, MTKViewDelegate {
     private var lastDrawTime: TimeInterval = 0
     private let startTime = CACurrentMediaTime()
 
-    // The ember palette. One warm voice for his light against a cool
-    // earth; swapping the direction he picks is these four lines.
+    // The ember palette: one warm colour for the photographs and places against
+    // a cool earth.
     private let landTint = SIMD4<Float>(0.38, 0.42, 0.50, 0.92)
     private let starTint = SIMD4<Float>(1.00, 0.83, 0.62, 0.95)
     private let glowTint = SIMD4<Float>(1.00, 0.70, 0.40, 0.34)
