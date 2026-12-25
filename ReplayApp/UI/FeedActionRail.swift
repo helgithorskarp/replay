@@ -72,7 +72,7 @@ private struct ShareButton: View {
     let post: PostSpec
     let page: Int
 
-    private static let glyph = "square.and.arrow.up"
+    static let glyph = "square.and.arrow.up"
 
     var body: some View {
         let pages = model.plannedPages(for: post)
@@ -87,17 +87,12 @@ private struct ShareButton: View {
                     share.progress.formatted(.percent.precision(.fractionLength(0)))
                 )
             } else if pages.count > 1, pages.indices.contains(page) {
-                let count = pages.reduce(0) { $0 + $1.assetIDs.count }
-                Menu {
-                    thisPage(pages[page])
-                    Button("All \(count)", systemImage: "square.stack") {
-                        model.share(post, page: page, scope: .all)
-                    }
-                } label: {
-                    FeedActionGlyph(systemImage: Self.glyph)
-                }
-                .menuOrder(.fixed)
-                .accessibilityLabel("Share")
+                ShareMenu(
+                    postID: post.id, page: page,
+                    kind: model.sharePageKind(of: pages[page]),
+                    assetIDs: pages.flatMap(\.assetIDs)
+                ) { model.share(post, page: page, scope: $0) }
+                    .equatable()
             } else {
                 Button { model.share(post, page: page, scope: .page) } label: {
                     FeedActionGlyph(systemImage: Self.glyph)
@@ -108,16 +103,36 @@ private struct ShareButton: View {
         .buttonStyle(.plain)
         .controlGlass(in: .circle)
     }
+}
 
-    private func thisPage(_ page: PlannedPage) -> some View {
-        let (title, symbol) = switch model.sharePageKind(of: page) {
+/// Compared by what it says and sends, because the feed redraws whenever the
+/// library behind it moves on, and a menu rebuilt under a finger loses the tap.
+private struct ShareMenu: View, Equatable {
+    let postID: String
+    let page: Int
+    let kind: AppModel.SharePageKind
+    let assetIDs: [String]
+    let share: (AppModel.ShareScope) -> Void
+
+    nonisolated static func == (a: Self, b: Self) -> Bool {
+        a.postID == b.postID && a.page == b.page && a.kind == b.kind
+            && a.assetIDs == b.assetIDs
+    }
+
+    var body: some View {
+        let (title, symbol) = switch kind {
         case .photo: ("This photo", "photo")
         case .clip: ("This clip", "video")
         case .page: ("This page", "rectangle.split.1x2")
         }
-        return Button(title, systemImage: symbol) {
-            model.share(post, page: self.page, scope: .page)
+        Menu {
+            Button(title, systemImage: symbol) { share(.page) }
+            Button("All \(assetIDs.count)", systemImage: "square.stack") { share(.all) }
+        } label: {
+            FeedActionGlyph(systemImage: ShareButton.glyph)
         }
+        .menuOrder(.fixed)
+        .accessibilityLabel("Share")
     }
 }
 

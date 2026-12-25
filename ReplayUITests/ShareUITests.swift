@@ -58,7 +58,8 @@ final class ShareUITests: XCTestCase {
             if asked {
                 app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.2)).tap()
             } else {
-                // Still being fetched, it ends with the swipe below.
+                // What is still being fetched ends here, or its sheet does.
+                if let ring = visible("Cancel sharing") { ring.tap() }
                 closeSheet()
             }
             sleep(1)
