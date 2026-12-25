@@ -307,10 +307,9 @@ public struct VisionSignals: Codable, Hashable, Sendable {
     /// Faces are detected on a small derivative and miss distant people, so these
     /// are often the only subject geometry.
     ///
-    /// Vision's space, origin bottom-left, like `faceRects`; `TemplateCropHint`
-    /// flips both. `nil` means never scored from pixels, not "no subject". Readers
-    /// fall back to the saliency point, and nothing may force a whole-library
-    /// rescore for this.
+    /// Vision's space, origin bottom-left, like `faceRects`. `nil` means never
+    /// scored from pixels, not "no subject", and nothing may force a
+    /// whole-library rescore for this.
     public var salientRects: [NormalizedRect]?
 
     /// What a crop may not lose, measured only for photographs a finished feed
