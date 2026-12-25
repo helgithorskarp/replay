@@ -5,6 +5,26 @@ import Testing
 /// Public source-level persistence gate. The two regression cases that use a
 /// private device index are intentionally absent from this distribution.
 struct DeviceIndexDecodeTests {
+    /// The scan used to ask where a photograph draws the eye, and kept the answer.
+    @Test
+    func whatIsNoLongerAskedIsPassedOver() throws {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .millisecondsSince1970
+        let box = #"{"x":0.1,"y":0.2,"width":0.3,"height":0.4}"#
+        let signals = try decoder.decode(VisionSignals.self, from: Data(#"""
+        {"assetID":"a","aestheticScore":0.5,"isUtility":false,"faceRects":[\#(box)],
+         "sceneLabels":[],"featureVector":[1],"videoFrames":[],"salientRects":[\#(box)]}
+        """#.utf8))
+        #expect(signals.assetID == "a")
+        #expect(signals.faceRects.count == 1)
+
+        let hint = try decoder.decode(CropHint.self, from: Data(#"""
+        {"frame":"fullBleed9x16","preferredRect":\#(box),"faceRects":[],
+         "saliencyPointX":0.5,"saliencyPointY":0.5}
+        """#.utf8))
+        #expect(hint.preferredRect?.width == 0.3)
+    }
+
     @Test
     func appPersistedStateDecodesEveryStoredPropertyTolerantly() throws {
         let source = URL(filePath: #filePath)
