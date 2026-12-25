@@ -90,6 +90,17 @@ extension FeedRanker {
             aestheticSpread = max(0.05, high - middle)
         }
 
+        /// A picture that has something to make up for before it may be a post
+        /// by itself: nobody is in it and it is not among the best-looking the
+        /// library has, or a face is many times the size faces are here, which
+        /// is somebody leaning into the lens. In a library of close portraits
+        /// that is the usual size.
+        func isHardToCarryAlone(_ id: String) -> Bool {
+            let faces = (signals[id]?.faceRects ?? []).map { $0.width * $0.height }
+            guard let largest = faces.max(), largest >= faceBar else { return !isLooker(id) }
+            return largest > EditorOverrides.double("LENSFACE", 16) * medianFace
+        }
+
         /// How much of somebody this frame shows: each face counts up to one
         /// typical face of this roll, so a giant selfie is one person and a
         /// table of friends is five. A face cut by the frame edge is nobody.
@@ -514,7 +525,7 @@ extension FeedRanker {
             : outcome.fillerBar + (longFeedBar - outcome.fillerBar) * length
         outcome.postBar = postBar
         outcome.withdrawn = zip(selected, best).filter { index, value in
-            value < bar(for: prepared[index].spec, postBar: postBar, assetsByID: assetsByID)
+            value < bar(for: prepared[index].spec, postBar: postBar, desk: desk)
         }.map(\.0)
         let gone = Set(outcome.withdrawn)
         let running = Array(zip(selected, best))
@@ -531,20 +542,26 @@ extension FeedRanker {
     }
 
     /// What the best picture of this post has to be worth for it to run.
-    private static func bar(
-        for spec: PostSpec, postBar: Double, assetsByID: [String: AssetRecord]
+    static func bar(
+        for spec: PostSpec, postBar: Double, desk: EditorDesk
     ) -> Double {
         guard spec.orderedAssetIDs.count == 1, let only = spec.orderedAssetIDs.first
         else { return postBar }
         // A clip alone on its page has to hold the reader without a second
         // picture: of the lone clips two people's feeds ever showed, 7 in 10
         // were plain. It needs what a still needs and a little more.
-        if assetsByID[only]?.mediaType == .video {
+        if desk.isClip(only) {
             return min(0.60, postBar + EditorOverrides.double("LONECLIP", 0.12))
         }
         // A leftover standing alone was nobody's story to begin with.
-        return PostCandidateGenerator.isAggregateCluster(spec.provenance.clusterID)
-            ? min(loneLeftoverBar, postBar + 0.10) : postBar
+        if PostCandidateGenerator.isAggregateCluster(spec.provenance.clusterID) {
+            return min(loneLeftoverBar, postBar + 0.10)
+        }
+        // The same again for a picture that is hard to carry alone, but in a
+        // short feed this follows the post bar down, to nothing.
+        return !RuleSwitches.isDisabled("rank.lonePictureCarries")
+            && desk.isHardToCarryAlone(only)
+            ? min(loneLeftoverBar, postBar + 0.8 * max(0, postBar - 0.40)) : postBar
     }
 
     /// What is left alone is asked again. The passes behind the editor take
@@ -558,13 +575,14 @@ extension FeedRanker {
     ) -> [Int] {
         guard postBar > 0, !RuleSwitches.isDisabled("rank.editorLooksAgain")
         else { return [] }
+        let desk = EditorDesk(context: context, assetsByID: assetsByID)
         let gone = selected.filter { index in
             let spec = prepared[index].spec
             guard let before = approved[index], before.count > 1,
                   spec.orderedAssetIDs.count == 1, let only = spec.orderedAssetIDs.first,
                   assetsByID[only]?.isFavorite != true, let worth = context.worthByID[only]
             else { return false }
-            return worth < bar(for: spec, postBar: postBar, assetsByID: assetsByID)
+            return worth < bar(for: spec, postBar: postBar, desk: desk)
         }
         let leaving = Set(gone)
         selected.removeAll { leaving.contains($0) }

@@ -475,7 +475,7 @@ struct FeedEditorTests {
     func leftAlone() {
         let ids = ["plain", "good", "loved", "clip", "early", "half-a", "half-b"]
         let worth = [
-            "plain": 0.45, "good": 0.60, "loved": 0.10, "clip": 0.58,
+            "plain": 0.45, "good": 0.63, "loved": 0.10, "clip": 0.58,
             "early": 0.10, "half-a": 0.10, "half-b": 0.10,
         ]
         let assets = ids.map {
@@ -571,6 +571,36 @@ struct FeedEditorTests {
         #expect(stays(1, loved: true))
         // The probe has to be surer than the interest head, and by a margin.
         #expect(stays(0.58))
+    }
+
+    @Test("A picture with nobody in it needs more to be a post by itself")
+    func lonePicturesCarry() {
+        func runs(
+            _ worth: Double, look: Double = 0.6, faces: [NormalizedRect] = []
+        ) -> Bool {
+            edited(
+                [Frame(id: "only", second: 0, worth: worth, look: look, axis: 0, faces: faces)],
+                neighbours: 164
+            ).ids != nil
+        }
+        #expect(!runs(0.58))
+        #expect(runs(0.64))
+        #expect(runs(0.58, faces: [Self.face]))
+        #expect(runs(0.58, look: 0.9), "one of the best-looking this library has")
+    }
+
+    @Test("A face that fills the frame is hard to carry only where faces are small")
+    func leaningIntoTheLens() {
+        let near = NormalizedRect(x: 0.1, y: 0.1, width: 0.8, height: 0.8)
+        let usual = NormalizedRect(x: 0.3, y: 0.3, width: 0.12, height: 0.12)
+        func isHard(among face: NormalizedRect) -> Bool {
+            desk((0..<9).map {
+                Frame(id: "other-\($0)", second: Double($0), worth: 0.6, axis: $0, faces: [face])
+            } + [Frame(id: "near", second: 60, worth: 0.6, axis: 20, faces: [near])])
+                .isHardToCarryAlone("near")
+        }
+        #expect(isHard(among: usual))
+        #expect(!isHard(among: near))
     }
 
     @Test("A short feed is not made shorter: only a long one can spare its plain posts")
