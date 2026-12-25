@@ -7,11 +7,16 @@ extension AppModel {
     /// counts only what has been read, so the sentence is true at any moment.
     var feedSummary: String {
         let photos = firstPassComplete ? indexedAssets.count : scoredAssetCount
-        return Self.feedSummary(posts: posts.count, photos: photos)
+        // Stops at the first photograph, so a large library costs nothing here.
+        let hasPhotos = persisted.assets.contains { $0.mediaType != .video }
+        return Self.feedSummary(
+            posts: posts.count, photos: photos,
+            onlyClips: !persisted.assets.isEmpty && !hasPhotos
+        )
     }
 
-    static func feedSummary(posts: Int, photos: Int) -> String {
-        "\(counted(posts, "post")) from \(counted(photos, "photo"))"
+    static func feedSummary(posts: Int, photos: Int, onlyClips: Bool = false) -> String {
+        "\(counted(posts, "post")) from \(counted(photos, onlyClips ? "video" : "photo"))"
     }
 
     static func counted(_ count: Int, _ noun: String) -> String {
@@ -47,6 +52,16 @@ extension AppModel {
             return false
         }
         return reading.hasExternalPower || reason == .manual || reason == .fetchWaiting
+    }
+
+    /// Whether the running pass may go on downloading. Wi-Fi can go away in the
+    /// middle of one, and what was left then waits for the next: a permission
+    /// that came back halfway would count the photos skipped meanwhile as broken.
+    func mayStillFetch(
+        _ reading: DeferredFetchGate.Reading = DeferredFetchGate.shared.lastKnownReading
+    ) -> Bool {
+        if !reading.hasUnmeteredNetwork { indexingAllowsNetworkFetch = false }
+        return indexingAllowsNetworkFetch
     }
 
     /// Looks in the Music folder again, so a song that was just added plays

@@ -40,18 +40,6 @@ final class DeferredFetchGate {
     struct Reading: Equatable, Sendable {
         var hasUnmeteredNetwork: Bool
         var hasExternalPower: Bool
-
-        var isSatisfied: Bool { hasUnmeteredNetwork && hasExternalPower }
-
-        /// For the debug inspector and the index log: which half said no.
-        var refusalReason: String? {
-            switch (hasUnmeteredNetwork, hasExternalPower) {
-            case (true, true): nil
-            case (false, true): "waiting for Wi-Fi"
-            case (true, false): "waiting for a charger"
-            case (false, false): "waiting for Wi-Fi and a charger"
-            }
-        }
     }
 
     private let monitor = NWPathMonitor()
@@ -122,7 +110,8 @@ final class DeferredFetchGate {
         )
     }
 
-    /// Non-blocking read, for display. Never used to authorize a fetch.
+    /// Non-blocking read. It can end a download that `reading` allowed, never
+    /// allow one: before the first callback it says there is no Wi-Fi.
     var lastKnownReading: Reading {
         Reading(
             hasUnmeteredNetwork: pathIsUnmetered ?? false,

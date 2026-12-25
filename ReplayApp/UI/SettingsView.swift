@@ -41,7 +41,10 @@ private struct PhotosSection: View {
     @State private var needsWiFi = false
 
     private var waiting: Int { model.deferredAssetCount }
-    private var isFetching: Bool { fetchWasAsked && model.isIndexing }
+    /// Also true for a fetch that was asked for before Settings was last closed.
+    private var isFetching: Bool {
+        model.isIndexing && (fetchWasAsked || model.indexingAllowsNetworkFetch)
+    }
 
     var body: some View {
         Section {
@@ -81,7 +84,7 @@ private struct PhotosSection: View {
     static func waitingSentence(_ count: Int, needsWiFi: Bool) -> String {
         let photos = AppModel.counted(count, "photo")
         return needsWiFi
-            ? "Connect to Wi-Fi and try again. \(photos) \(count == 1 ? "is" : "are") still only in iCloud."
+            ? "Connect to Wi-Fi with Low Data Mode off, then try again. \(photos) \(count == 1 ? "is" : "are") still only in iCloud."
             : "\(photos) \(count == 1 ? "is" : "are") only in iCloud. Replay adds \(count == 1 ? "it" : "them") on Wi-Fi while your iPhone charges, or when you ask."
     }
 }
@@ -337,8 +340,14 @@ private struct StartOverSection: View {
 
     var body: some View {
         Section {
-            Button("Start over", role: .destructive) { isAsking = true }
-                .disabled(isClearing)
+            Group {
+                // Work that is under way has to stop first, which can take a moment.
+                if isClearing {
+                    LabeledContent("Starting over") { ProgressView() }
+                } else {
+                    Button("Start over", role: .destructive) { isAsking = true }
+                }
+            }
                 .confirmationDialog(
                     "Start over?", isPresented: $isAsking, titleVisibility: .visible
                 ) {

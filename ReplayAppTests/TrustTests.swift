@@ -17,6 +17,20 @@ final class TrustTests: XCTestCase {
         XCTAssertFalse(words.contains("payment"), "nothing is for sale")
         XCTAssertFalse(words.contains("##"))
         XCTAssertFalse(words.contains("http"))
+        // `PersistenceTests.testOnlyTheChoicesGoIntoTheBackup` holds the rest.
+        XCTAssertTrue(words.contains("notes about your photos are left out"))
+    }
+
+    func testTheRecordOfItsOwnWorkStaysOutOfTheBackup() async throws {
+        await FirstOpenTrace.shared.erase()
+        await FirstOpenTrace.shared.mark("test")
+        let trace = try XCTUnwrap(FileManager.default.urls(
+            for: .applicationSupportDirectory, in: .userDomainMask
+        ).first).appending(path: "Replay/first-open-v1.ndjson")
+        XCTAssertEqual(
+            try trace.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup,
+            true
+        )
     }
 
     func testThePurchaseIsDescribedOnlyWhenThereIsOne() {
@@ -83,6 +97,8 @@ final class TrustTests: XCTestCase {
         XCTAssertEqual(AppModel.feedSummary(posts: 214, photos: 2_614),
                        "214 posts from \(2_614.formatted()) photos")
         XCTAssertEqual(AppModel.feedSummary(posts: 1, photos: 1), "1 post from 1 photo")
+        XCTAssertEqual(AppModel.feedSummary(posts: 3, photos: 40, onlyClips: true),
+                       "3 posts from 40 videos")
     }
 
     // MARK: Downloads
@@ -107,6 +123,18 @@ final class TrustTests: XCTestCase {
         XCTAssertTrue(may(.fetchWaiting, power: false), "a tap stands in for the charger")
         XCTAssertFalse(may(.background, power: false))
         XCTAssertFalse(may(.libraryChange, power: false))
+    }
+
+    @MainActor
+    func testADownloadStopsWhenWiFiGoesAway() {
+        let model = AppModel(photoLibrary: PhotoLibraryAdapter())
+        let wifi = DeferredFetchGate.Reading(hasUnmeteredNetwork: true, hasExternalPower: true)
+        let mobile = DeferredFetchGate.Reading(hasUnmeteredNetwork: false, hasExternalPower: true)
+        XCTAssertFalse(model.mayStillFetch(wifi), "nobody allowed it")
+        model.indexingAllowsNetworkFetch = true
+        XCTAssertTrue(model.mayStillFetch(wifi))
+        XCTAssertFalse(model.mayStillFetch(mobile))
+        XCTAssertFalse(model.mayStillFetch(wifi), "the rest waits for the next pass")
     }
 
     // MARK: Start over

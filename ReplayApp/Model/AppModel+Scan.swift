@@ -45,13 +45,13 @@ extension AppModel {
         passGen: Int,
         afterEach: (Int) async -> PassInterruption?
     ) async -> PassInterruption? {
-        let network = indexingAllowsNetworkFetch
         let library = photoLibrary
         let scorer = vision
         var prefetched: [String: Task<(String, CGImage)?, Never>] = [:]
         @MainActor func prefetch(from index: Int) {
             for id in pendingIDs[index..<min(index + scoringWidth + 8, pendingIDs.count)]
             where prefetched[id] == nil && assetsByStableID[id]?.mediaType != .video {
+                let network = mayStillFetch()
                 prefetched[id] = Task.detached(priority: .utility) {
                     await library.localCGImage(assetID: id, allowNetwork: network)
                 }
@@ -85,6 +85,7 @@ extension AppModel {
                         ? nil : prefetched.removeValue(forKey: id)
                     let probes = Self.headerIsUnread(record)
                         && stagedCameraHeaders[id] == nil
+                    let network = mayStillFetch()
                     group.addTask {
                         await AppModel.scoreAsset(
                             sequence: sequence, record: record, prefetched: pixels,
