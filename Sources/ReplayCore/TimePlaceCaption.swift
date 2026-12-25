@@ -154,8 +154,9 @@ public enum TimePlaceCaption {
     ///
     /// Legacy payloads carry an empty `memberLocalYearMonths`; those fall back
     /// to the endpoint span, which is the reading they were written under.
-    static func dateRung(inputs: CaptionInputs) -> Rung {
+    static func dateRung(inputs: CaptionInputs, locale: Locale? = nil) -> Rung {
         let (start, end) = localEnds(inputs)
+        let dayFirst = locale.map(SpokenDate.isDayFirst) ?? false
         let startYear = start.year ?? 1970
         let startMonth = start.month ?? 1
         let endYear = end.year ?? startYear
@@ -183,18 +184,23 @@ public enum TimePlaceCaption {
            ]) {
             let first = start.day ?? 1
             let last = end.day ?? 1
+            let range: ((Int) -> String) -> String = {
+                dayFirst
+                    ? "\(first) \($0(startMonth)) to \(last) \($0(endMonth)) \(endYear)"
+                    : "\($0(startMonth)) \(first) to \($0(endMonth)) \(last), \(endYear)"
+            }
             let text: String
             if startYear != endYear {
                 // The year once, after the last day. Said twice the line is
                 // 308 points wide with its frame count, and it has 301.
-                text = "\(shortMonthName(startMonth)) \(first) to "
-                    + "\(shortMonthName(endMonth)) \(last), \(endYear)"
+                text = range(shortMonthName)
             } else if startMonth == endMonth {
-                text = "\(monthName(startMonth)) \(first) to \(last), \(endYear)"
+                let month = monthName(startMonth)
+                text = dayFirst
+                    ? "\(first) to \(last) \(month) \(endYear)"
+                    : "\(month) \(first) to \(last), \(endYear)"
             } else {
-                text = fitted {
-                    "\($0(startMonth)) \(first) to \($0(endMonth)) \(last), \(endYear)"
-                }
+                text = fitted(range)
             }
             return Rung(text: text, family: "date-days")
         }
@@ -213,7 +219,7 @@ public enum TimePlaceCaption {
                 if let holiday = inputs.holiday?
                     .trimmingCharacters(in: .whitespacesAndNewlines),
                    !holiday.isEmpty,
-                   CaptionOccasionFacts.isKnown(holiday, in: locale) {
+                   CaptionOccasionFacts.isKnown(holiday, of: inputs, in: locale) {
                     return Rung(
                         text: spanned(holiday, yearSpan, " "),
                         family: "date-holiday"
@@ -222,7 +228,7 @@ public enum TimePlaceCaption {
                 return Rung(
                     text: SpokenDate.day(
                         start.day ?? 1, month: only % 100, year: only / 100,
-                        dayFirst: locale.map(SpokenDate.isDayFirst) ?? false
+                        dayFirst: dayFirst
                     ),
                     family: "date-day"
                 )
@@ -276,6 +282,24 @@ public enum TimePlaceCaption {
     private static func fitted(_ line: ((Int) -> String) -> String) -> String {
         let full = line(monthName)
         return full.count <= twoMonthLineLongest ? full : line(shortMonthName)
+    }
+
+    // MARK: - as this reader writes dates
+
+    /// THE CAPTION AS IT IS SHOWN AND SPOKEN, in the reader's own date order.
+    ///
+    /// `write` is the stored caption. Ranking compares it, so it is the same on
+    /// every phone in the world; this is what goes on the screen and into
+    /// VoiceOver. Same facts, same ladder, two differences: the day stands
+    /// where the reader's region puts it, and a holiday that belongs to one
+    /// country is named only there.
+    public static func display(
+        inputs: CaptionInputs, locale: Locale = .current
+    ) -> DisplayCaption {
+        let rung = dateRung(inputs: inputs, locale: locale)
+        return DisplayCaption(
+            place: placeName(inputs: inputs), date: capitalizeFirst(rung.text)
+        )
     }
 
     // MARK: - the moved vocabulary
@@ -514,6 +538,20 @@ enum CaptionOccasionFacts {
                 ? "Fourth of July" : nil
         default: nil
         }
+    }
+
+    /// Whether this reader would call the day by this name. The fourth of July
+    /// is an ordinary Friday in most of the world, so it takes a photograph
+    /// taken in the United States and a reader who lives there. The others in
+    /// the table are kept in more places than not. No locale means the stored
+    /// caption, which is the same everywhere.
+    ///
+    /// The photograph is asked again here because a loved post keeps the facts
+    /// it was given by an earlier version, which named the day on any clock.
+    static func isKnown(_ holiday: String, of inputs: CaptionInputs, in locale: Locale?) -> Bool {
+        guard let locale, holiday.hasSuffix("Fourth of July") else { return true }
+        return locale.region?.identifier == "US"
+            && isUnitedStates(inputs.startTimeZoneIdentifier)
     }
 
     static func holiday(

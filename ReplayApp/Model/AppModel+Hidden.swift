@@ -1,21 +1,271 @@
 import Foundation
+import SwiftUI
+import ReplayCore
 
-/// One thing the reader took out of the feed, as Settings lists it.
+/// One line of "Hidden photos and stories" in Settings.
 struct HiddenItem: Identifiable, Hashable, Sendable {
     let id: String
+    /// The place, or empty when none is known.
     let title: String
     let date: Date
     /// The date in the words the story itself had.
     let dateText: String
     let assetIDs: [String]
-    /// A hidden story, as opposed to photos that are never to be shown.
+    /// A hidden story, as opposed to photographs that are never to be shown.
     let isStory: Bool
 }
 
-/// PLACEHOLDER. The list and its two actions belong to the hide and undo work;
-/// its version of this file replaces this one whole.
+/// The story that has just been hidden, for as long as it can be undone.
+struct JustHidden: Equatable {
+    let slot: FeedState.Slot
+    let until: ContinuousClock.Instant
+    var postID: String { slot.post.id }
+}
+
+/// Taking things out of the feed, and putting them back.
 extension AppModel {
-    var hiddenItems: [HiddenItem] { [] }
-    func showAgain(_ item: HiddenItem) {}
-    func showAllHiddenAgain() {}
+    /// Longer for a reader who has to find the button by swiping to it.
+    static var undoLifetime: Duration {
+        UIAccessibility.isVoiceOverRunning || UIAccessibility.isSwitchControlRunning
+            ? .seconds(20) : .seconds(5)
+    }
+
+    // MARK: Hide this story
+
+    func hide(post: PostSpec, undoLifetime: Duration = AppModel.undoLifetime) {
+        guard let slot = persisted.feedState.slot(of: post.id) else { return }
+        // The one before it can no longer be undone, so its slot is now empty.
+        if justHidden != nil { refillIsOwed = true }
+        persisted.preferences.hiddenPostIDs.insert(post.id)
+        persisted.feedState.readerChoices.hide(
+            HiddenChoice(post: slot.post, hiddenAt: .now, isStory: true)
+        )
+        persisted.feedState.queue.removeAll { $0.id == post.id }
+        pruneRevealAfterRemoval()
+        justHidden = JustHidden(slot: slot, until: .now + undoLifetime)
+        AccessibilityNotification.Announcement("Story hidden. Undo is on the screen.")
+            .post()
+        publishPersistedState()
+        saveSoon()
+        refillWhenSettled()
+    }
+
+    func undoHide() {
+        guard let hidden = justHidden else { return }
+        justHidden = nil
+        forgetHiding(postID: hidden.postID)
+        persisted.feedState.restore(hidden.slot)
+        if persisted.feedState.streamingReveal?.revealedPostIDs
+            .contains(hidden.postID) == true {
+            revealedSpecsByID[hidden.postID] = hidden.slot.post
+        }
+        publishPersistedState()
+        saveSoon()
+        requestVisiblePost(hidden.postID)
+        if refillIsOwed { refillWhenSettled() } else { refillTask?.cancel() }
+    }
+
+    private func forgetHiding(postID: String) {
+        persisted.preferences.hiddenPostIDs.remove(postID)
+        persisted.feedState.readerChoices.hidden.removeAll {
+            $0.isStory && $0.id == postID
+        }
+    }
+
+    /// The feed as the pipeline should see it. While a hidden story can still
+    /// be undone it has not left: a run that finishes during those five seconds
+    /// would otherwise fill its slot, and Undo would have no place to put it.
+    var feedStateForRanking: FeedState {
+        var state = persisted.feedState
+        state.hiddenPostIDs = persisted.preferences.hiddenPostIDs
+        guard let justHidden else { return state }
+        state.restore(justHidden.slot)
+        state.hiddenPostIDs?.remove(justHidden.postID)
+        state.readerChoices.hidden.removeAll {
+            $0.isStory && $0.id == justHidden.postID
+        }
+        return state
+    }
+
+    // MARK: Never show these photos
+
+    /// Every story with one of these photographs in it goes, not only this one.
+    func neverShowMedia(in post: PostSpec) {
+        // A local copy: reading `persisted` from inside a change to it is an
+        // overlapping access, and those stop the app.
+        let hidden = persisted.feedState.hiddenAssetIDs.union(post.orderedAssetIDs)
+        persisted.feedState.hiddenAssetIDs = hidden
+        persisted.feedState.readerChoices.hide(
+            HiddenChoice(post: post, hiddenAt: .now, isStory: false)
+        )
+        persisted.feedState.queue.removeAll {
+            !hidden.isDisjoint(with: $0.orderedAssetIDs)
+        }
+        // Undo must not bring back what has just been ruled out.
+        if let slot = justHidden?.slot,
+           !hidden.isDisjoint(with: slot.post.orderedAssetIDs) {
+            justHidden = nil
+        }
+        pruneRevealAfterRemoval()
+        publishPersistedState()
+        saveSoon()
+        refillIsOwed = true
+        refillWhenSettled()
+    }
+
+    // MARK: Settings
+
+    var hiddenItems: [HiddenItem] {
+        _ = persistedStateRevision
+        let choices = persisted.feedState.readerChoices.hidden
+        var items = choices.compactMap { choice -> HiddenItem? in
+            let ids = choice.assetIDs.filter { assetsByStableID[$0] != nil }
+            guard !ids.isEmpty else { return nil }
+            let caption = choice.post.caption()
+            return HiddenItem(
+                id: (choice.isStory ? "story:" : "photos:") + choice.id,
+                title: caption.place ?? "",
+                date: choice.post.captionInputs?.startDate
+                    ?? ids.compactMap { assetsByStableID[$0]?.creationDate }.min()
+                    ?? choice.hiddenAt,
+                dateText: caption.date,
+                assetIDs: ids,
+                isStory: choice.isStory
+            )
+        }
+        // Photographs hidden by a version that wrote down only their ids.
+        let known = Set(choices.filter { !$0.isStory }.flatMap(\.assetIDs))
+        let earlier = persisted.feedState.hiddenAssetIDs.subtracting(known)
+            .compactMap { assetsByStableID[$0] }
+            .sorted { $0.creationDate > $1.creationDate }
+        if let newest = earlier.first {
+            items.append(HiddenItem(
+                id: Self.earlierPhotosID,
+                title: "Hidden earlier",
+                date: newest.creationDate,
+                dateText: SpokenDate.day(newest.creationDate),
+                assetIDs: earlier.map(\.stableID),
+                isStory: false
+            ))
+        }
+        return items
+    }
+
+    func showAgain(_ item: HiddenItem) {
+        let choices = persisted.feedState.readerChoices.hidden
+        let choice = choices.first {
+            $0.isStory == item.isStory
+                && item.id == ($0.isStory ? "story:" : "photos:") + $0.id
+        }
+        if item.isStory {
+            guard let choice else { return }
+            if justHidden?.postID == choice.id { justHidden = nil }
+            forgetHiding(postID: choice.id)
+        } else {
+            persisted.feedState.readerChoices.hidden.removeAll {
+                !$0.isStory && $0.id == choice?.id
+            }
+            // A photograph can have been hidden with two different stories.
+            let stillHidden = Set(
+                persisted.feedState.readerChoices.hidden
+                    .filter { !$0.isStory }.flatMap(\.assetIDs)
+            )
+            persisted.feedState.hiddenAssetIDs.subtract(
+                Set(choice?.assetIDs ?? item.assetIDs).subtracting(stillHidden)
+            )
+        }
+        bringBack([choice?.post].compactMap(\.self))
+    }
+
+    func showAllHiddenAgain() {
+        let posts = persisted.feedState.readerChoices.hidden.map(\.post)
+        justHidden = nil
+        persisted.feedState.readerChoices.hidden = []
+        persisted.feedState.hiddenAssetIDs = []
+        persisted.preferences.hiddenPostIDs = []
+        bringBack(posts)
+    }
+
+    private static let earlierPhotosID = "photos:earlier"
+
+    /// Shown again means the reader will meet it: right after the post they are
+    /// on, where nothing they have already passed has to move.
+    private func bringBack(_ posts: [PostSpec]) {
+        var predecessor = readerPostID
+        for post in posts {
+            let queue = persisted.feedState.queue
+            guard let post = post.keepingOnly({
+                assetsByStableID[$0] != nil
+                    && !persisted.feedState.hiddenAssetIDs.contains($0)
+            }), !queue.contains(where: { $0.tellsTheSameStory(as: post) })
+            else { continue }
+            persisted.feedState.insert(post, after: predecessor)
+            predecessor = post.id
+        }
+        applyCropHintsAndHardFilters()
+        publishPersistedState()
+        saveSoon()
+        refillIsOwed = true
+        refillWhenSettled()
+    }
+
+    // MARK: The refill
+
+    /// Asks the pipeline for new stories once the reader has stopped choosing.
+    /// Never while something can still be undone, and once for all of it.
+    private func refillWhenSettled() {
+        refillTask?.cancel()
+        refillTask = Task { [weak self] in
+            let quiet: Duration = .seconds(1)
+            let wait = self?.justHidden.map {
+                max(quiet, ContinuousClock.now.duration(to: $0.until))
+            }
+            try? await Task.sleep(for: wait ?? quiet)
+            guard !Task.isCancelled, let self else { return }
+            justHidden = nil
+            refillIsOwed = false
+            refillCount += 1
+            await rerankCurrentIndex()
+        }
+    }
+}
+
+/// What "Never show" says, with the true number and the true noun.
+struct NeverShowWording: Equatable {
+    let menuTitle: String
+    let question: String
+    let explanation: String
+
+    init(photos: Int, videos: Int) {
+        let count = photos + videos
+        let noun = switch (photos, videos) {
+        case (1, 0): "photo"
+        case (0, 1): "video"
+        case (0, _): "videos"
+        case (_, 0): "photos"
+        default: "photos and videos"
+        }
+        let these = count == 1 ? "this" : "these"
+        menuTitle = "Never show \(these) \(noun)"
+        question = count == 1
+            ? "Never show this \(noun)?"
+            : "Never show these \(count) \(noun)?"
+        explanation = count == 1
+            ? "It stays in your photo library. Replay just stops using it."
+            : "They stay in your photo library. Replay just stops using them."
+    }
+}
+
+extension AppModel {
+    func neverShowWording(for post: PostSpec) -> NeverShowWording {
+        let media = mediaCounts(in: post)
+        return NeverShowWording(photos: media.photos, videos: media.videos)
+    }
+
+    func mediaCounts(in post: PostSpec) -> (photos: Int, videos: Int) {
+        let videos = post.orderedAssetIDs.count {
+            assetRecord(for: $0)?.mediaType == .video
+        }
+        return (post.orderedAssetIDs.count - videos, videos)
+    }
 }

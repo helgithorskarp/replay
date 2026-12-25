@@ -24,6 +24,16 @@ enum ReplayStyle {
     /// measured up from the bottom of the screen.
     static let captionFloor: CGFloat = 60
 
+    /// The corner the heart and share stand in, with a little room around them.
+    static func actionColumn(in page: CGRect) -> CGRect {
+        let width = button + margin * 2
+        let height = captionFloor + button * 2 + buttonSpacing + margin
+        return CGRect(
+            x: page.maxX - width, y: page.maxY - height,
+            width: width, height: height
+        )
+    }
+
     // MARK: Type
 
     /// "Replay". The one fixed size: it is a mark, not a sentence.
@@ -45,6 +55,8 @@ enum ReplayStyle {
     static let secondInk = Color.white.opacity(0.85)
     /// The quietest text allowed. Anything fainter is unreadable outdoors.
     static let quietInk = Color.white.opacity(0.7)
+    /// Behind a control when the reader has turned transparency down.
+    static let solidControl = Color(white: 0.11)
     /// A heart that has been given.
     static let liked = Color(red: 1, green: 0.24, blue: 0.40)
 

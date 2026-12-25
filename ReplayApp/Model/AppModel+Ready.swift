@@ -8,7 +8,7 @@ extension AppModel {
     /// neither can throw out what the other asked for.
     func keepReady(postID: String, page: Int) {
         restingOn = (postID, page)
-        let posts = posts
+        let posts = lovedShelf ?? posts
         let (size, scale) = devicePage
         guard size.width > 0, size.height > 0,
               let post = posts.firstIndex(where: { $0.id == postID })

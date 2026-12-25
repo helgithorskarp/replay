@@ -8,7 +8,8 @@ import Testing
 struct DisplayCaptionTests {
     private func inputs(
         month: Int = 1, day: Int = 4, months: [Int]? = nil,
-        place: String? = nil, holiday: String? = nil
+        through end: DateComponents? = nil,
+        place: String? = nil, holiday: String? = nil, zone: String = "GMT"
     ) -> CaptionInputs {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .gmt
@@ -16,8 +17,8 @@ struct DisplayCaptionTests {
             year: 2024, month: month, day: day, hour: 15
         ))!
         var value = CaptionInputs(
-            startDate: start, endDate: start, season: .winter,
-            timeZoneIdentifier: "GMT", placeName: place, labels: [],
+            startDate: start, endDate: end.flatMap(calendar.date) ?? start,
+            season: .winter, timeZoneIdentifier: zone, placeName: place, labels: [],
             assetCount: 4, peopleCount: 0, holiday: holiday
         )
         value.memberLocalYearMonths = months ?? [2024 * 100 + month]
@@ -61,11 +62,42 @@ struct DisplayCaptionTests {
         }
     }
 
+    @Test(arguments: [
+        (4, 2, 4, 3, 2024, "2 to 3 April 2024", "April 2 to 3, 2024"),
+        (5, 30, 6, 2, 2024, "30 May to 2 June 2024", "May 30 to June 2, 2024"),
+        (9, 28, 10, 2, 2024, "28 Sep to 2 Oct 2024", "Sep 28 to Oct 2, 2024"),
+        (12, 30, 1, 2, 2025, "30 Dec to 2 Jan 2025", "Dec 30 to Jan 2, 2025"),
+    ])
+    func aFewDaysFollowTheRegionToo(
+        month: Int, day: Int, lastMonth: Int, lastDay: Int, lastYear: Int,
+        dayFirst: String, monthFirst: String
+    ) {
+        let trip = inputs(
+            month: month, day: day,
+            months: [202_400 + month, lastYear * 100 + lastMonth],
+            through: DateComponents(
+                year: lastYear, month: lastMonth, day: lastDay, hour: 15
+            )
+        )
+        #expect(date(trip, "en_GB") == dayFirst)
+        #expect(date(trip, "en_US") == monthFirst)
+        #expect(TimePlaceCaption.write(inputs: trip).copy.headline == monthFirst)
+    }
+
+    /// It takes a photograph taken there and a reader who lives there.
     @Test func theFourthOfJulyIsNamedOnlyInTheUnitedStates() {
-        let fourth = inputs(month: 7, day: 4, holiday: "the Fourth of July")
-        #expect(date(fourth, "en_US") == "The Fourth of July 2024")
-        #expect(date(fourth, "en_GB") == "4 July 2024")
-        #expect(date(fourth, "en_CA") == "July 4, 2024")
+        for name in ["Fourth of July", "the Fourth of July"] {
+            let there = inputs(
+                month: 7, day: 4, holiday: name, zone: "America/Chicago"
+            )
+            #expect(date(there, "en_US").hasSuffix("Fourth of July 2024"))
+            #expect(date(there, "en_GB") == "4 July 2024")
+            #expect(date(there, "en_CA") == "July 4, 2024")
+            let elsewhere = inputs(
+                month: 7, day: 4, holiday: name, zone: "Europe/Paris"
+            )
+            #expect(date(elsewhere, "en_US") == "July 4, 2024")
+        }
     }
 
     @Test func christmasIsChristmasEverywhere() {
@@ -79,9 +111,9 @@ struct DisplayCaptionTests {
     /// them.
     @Test func theStoredCaptionDoesNotDependOnTheRegion() {
         let written = TimePlaceCaption.write(
-            inputs: inputs(month: 7, day: 4, holiday: "the Fourth of July")
+            inputs: inputs(month: 7, day: 4, holiday: "Fourth of July")
         )
-        #expect(written.copy.headline == "the Fourth of July 2024")
+        #expect(written.copy.headline == "Fourth of July 2024")
     }
 
     @Test func thePlaceAndTheDateArriveApart() {

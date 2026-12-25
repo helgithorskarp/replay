@@ -30,6 +30,9 @@ extension AppModel {
     @discardableResult
     func saveReader() async -> Bool {
         guard stateLoaded else { return false }
+        #if DEBUG
+        guard !holdsTestState else { return true }
+        #endif
         return await noting { try await persistence.saveReader(of: persisted) }
     }
 
@@ -64,6 +67,9 @@ extension AppModel {
         // What was never read is not known to be empty. Saving it would put
         // nothing in the place of everything.
         guard stateLoaded else { return false }
+        #if DEBUG
+        guard !holdsTestState else { return true }
+        #endif
         guard indexNeedsSaving else { return await saveReader() }
         // Cleared first: a change made while this is being written needs the
         // next save, not this one.

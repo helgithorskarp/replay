@@ -35,7 +35,6 @@ struct FeedView: View {
     @State private var visiblePostID: String?
     @State private var lastActivatedPostID: String?
     @State private var settingsPresented = false
-    @State private var lovedPresented = false
     /// The post whose photographs the reader is being asked about.
     @State private var neverShowCandidate: PostSpec?
     @State private var look = FeedLook()
@@ -61,6 +60,8 @@ struct FeedView: View {
     /// resuming to it resumed to nothing anyone had done. Read, on the other
     /// hand, exactly once per process: see `AppModel.launchOpening(in:)`.
     @AppStorage("replay.resumePostID") private var resumePostID = ""
+
+    private var lovedPresented: Bool { model.lovedShelf != nil }
 
     /// The post the pinned chrome acts on. The chrome lives above the pager so
     /// it cannot slide away with a page, which means its per-post actions have
@@ -94,6 +95,9 @@ struct FeedView: View {
                         posts: posts,
                         feedComplete: model.firstPassComplete,
                         endsAtUnlock: model.waitingPostCount != nil,
+                        isInFront: !lovedPresented,
+                        recall: recall,
+                        look: look,
                         visiblePostID: $visiblePostID,
                         safeAreaInsets: viewport.safeAreaInsets,
                         model: model
@@ -163,9 +167,6 @@ struct FeedView: View {
                     // the wordmark and controls slid away with each page.
                     FeedHeader(
                         isMuted: model.playback.isSpeakerOff,
-                        musicLabel: currentPost.map {
-                            model.playbackMusicLabel(for: $0)
-                        },
                         toggleMuted: model.toggleMuted,
                         backToTop: model.requestBackToTop,
                         showLoved: { showLoved(true) },
@@ -189,9 +190,9 @@ struct FeedView: View {
                         .transition(.opacity)
                 }
 
-                if lovedPresented {
+                if let shelf = model.lovedShelf {
                     LovedFeedView(
-                        posts: model.lovedPosts,
+                        posts: shelf,
                         look: look,
                         safeAreaInsets: viewport.safeAreaInsets,
                         close: { showLoved(false) }
@@ -210,6 +211,7 @@ struct FeedView: View {
             .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
                 guard size.width > 0, size.height > 0 else { return }
                 model.devicePageAspect = Double(size.width) / Double(size.height)
+                model.devicePage = (size, displayScale)
             }
             // In here and not on the reader: a reader that ignores the safe
             // area is told that there is none, and the header needs it.
@@ -223,16 +225,6 @@ struct FeedView: View {
             recall += 1
             model.clearVisiblePostRequest()
         }
-        // The page every layout is planned for. Read inside `ignoresSafeArea`:
-        // outside it this is the screen without its status bar and home
-        // indicator, which stretched the photographs of every collage and split
-        // pairs that fit.
-        .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
-            guard size.width > 0, size.height > 0 else { return }
-            model.devicePageAspect = Double(size.width) / Double(size.height)
-            model.devicePage = (size, displayScale)
-        }
-        .ignoresSafeArea()
         .sheet(isPresented: $settingsPresented) {
             SettingsView()
         }
@@ -244,6 +236,40 @@ struct FeedView: View {
             DebugInspectorView()
         }
         #endif
+        .alert(
+            neverShowCandidate.map { model.neverShowWording(for: $0).question } ?? "",
+            isPresented: Binding(
+                get: { neverShowCandidate != nil },
+                set: { if !$0 { neverShowCandidate = nil } }
+            ),
+            presenting: neverShowCandidate
+        ) { post in
+            Button("Never show", role: .destructive) { model.neverShowMedia(in: post) }
+            Button("Cancel", role: .cancel) {}
+        } message: { post in
+            Text(model.neverShowWording(for: post).explanation)
+        }
+    }
+
+    private func storyActions(for post: PostSpec) -> FeedHeader.StoryActions {
+        FeedHeader.StoryActions(
+            neverShowTitle: model.neverShowWording(for: post).menuTitle,
+            hide: { model.hide(post: post) },
+            neverShow: { neverShowCandidate = post }
+        )
+    }
+
+    /// The feed stays where it is underneath, silent, and takes the sound back
+    /// when it is uncovered.
+    private func showLoved(_ isShown: Bool) {
+        model.cancelShare()
+        model.playback.suspendVideoPlayback()
+        withAnimation(ReplayStyle.reducedMotion) {
+            model.lovedShelf = isShown ? model.lovedPosts : nil
+        }
+        if !isShown, let currentPost {
+            model.playback.transitionMusic(to: model.playbackMusicURL(for: currentPost))
+        }
     }
 
     private func activatePost(
@@ -311,8 +337,14 @@ struct FeedPagerView: UIViewRepresentable {
     let posts: [PostSpec]
     /// Stored on the representable so appends re-invoke updateUIView when
     /// the pass finishes and the tail card flips from loading to fin.
-    let feedComplete: Bool
-    let endsAtUnlock: Bool
+    var feedComplete = true
+    var endsAtUnlock = false
+    var isInFront = true
+    /// Counts the app's own requests for a page. A new count is a command even
+    /// when it names the page last read: that is where "Back to the top" goes
+    /// from the card after a feed of one story.
+    var recall = 0
+    let look: FeedLook
     @Binding var visiblePostID: String?
     let safeAreaInsets: EdgeInsets
     let model: AppModel
@@ -496,9 +528,14 @@ struct FeedPagerView: UIViewRepresentable {
         //     behaviour above to the snap-back it replaces.
         func update(parent: FeedPagerView) {
             self.parent = parent
-            let tail: FeedPage = parent.endsAtUnlock
-                ? .unlock
-                : parent.feedComplete ? .fin : .loadingMore
+            if activeState.isInFront != parent.isInFront {
+                activeState.isInFront = parent.isInFront
+            }
+            let tail: [FeedPage] = parent.kind == .loved
+                ? []
+                : [parent.endsAtUnlock
+                    ? .unlock
+                    : parent.feedComplete ? .fin : .loadingMore]
             let newIDs = Self.postIDs(of: parent.posts)
             let newPages = newIDs.map { FeedPage.post(id: $0) } + tail
             let structureChanged = newPages != pages
@@ -1008,6 +1045,7 @@ struct FeedPagerView: UIViewRepresentable {
                 parent?.model.didReachFeedTail()
             }
             if case let .post(id) = pages[index] {
+                parent?.look.isOnTail = false
                 // Here and not only in `didShowPost`, which the binding reaches
                 // one update later: long enough for a sheet to open.
                 parent?.model.cancelShare(unlessShowing: id)
@@ -1386,6 +1424,13 @@ private struct PostPage: View {
                 model.toggleClipSound()
                 clipTaps += 1
             }
+            .modifier(PostSpeech(
+                post: post,
+                position: position,
+                canHide: canHide,
+                isOnClip: visibleVideoAssetID != nil,
+                selectedPage: $selectedMediaIndex
+            ))
 
             ClipSoundBadge(
                 clipID: isActive ? visibleVideoAssetID : nil,
@@ -1393,6 +1438,7 @@ private struct PostPage: View {
                 isHeard: model.playback.isClipHeard,
                 taps: clipTaps
             )
+            .clearsForLooking()
 
             if heartBurstVisible {
                 Image(systemName: "heart.fill")
@@ -1482,96 +1528,14 @@ private struct ProtectedOverlay: View {
     }
 }
 
-struct FeedHeader: View {
-    let isMuted: Bool
-    /// The bundled tracks declare CC-BY, so attribution has to stay reachable
-    /// even though the credit line is no longer printed over the photograph.
-    let musicLabel: String?
-    let toggleMuted: () -> Void
-    let hidePost: () -> Void
-    let neverShowMedia: () -> Void
-    let showSettings: () -> Void
-    /// The intro has nothing to put in the menu.
-    var showsMenu = true
-
-    var body: some View {
-        HStack(spacing: 10) {
-            // Set in SF, tight and heavy. The italic serif it replaces is the
-            // single most common face an AI reaches for over a photograph, and
-            // it said nothing about a camera roll.
-            // Two shadows, not one: a tight dark halo that survives a white
-            // screenshot behind it, plus a soft drop for depth. A single soft
-            // shadow disappears the moment the photo underneath is bright.
-            Text("Replay")
-                .font(.system(size: 17, weight: .heavy))
-                .tracking(-0.55)
-                .foregroundStyle(.white)
-                .shadow(color: .black.opacity(0.55), radius: 1.5)
-                .shadow(color: .black.opacity(0.45), radius: 7, y: 2)
-                .accessibilityAddTraits(.isHeader)
-
-            Spacer()
-
-            GlassEffectContainer(spacing: 10) {
-                HStack(spacing: 10) {
-                    Button(action: toggleMuted) {
-                        Image(
-                            systemName: isMuted
-                                ? "speaker.slash.fill"
-                                : "speaker.wave.2.fill"
-                        )
-                        .font(ReplayStyle.headerGlyph)
-                        .frame(width: ReplayStyle.button, height: ReplayStyle.button)
-                        .contentShape(Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .glassEffect(.regular.interactive(), in: .circle)
-                    .accessibilityLabel(isMuted ? "Unmute Replay" : "Mute Replay")
-
-                    if showsMenu {
-                        Menu {
-                            if let musicLabel {
-                                Section("Now playing") {
-                                    Text(musicLabel)
-                                }
-                            }
-                            Button("Hide this story", systemImage: "eye.slash", action: hidePost)
-                            Button(
-                                "Never show these photos",
-                                systemImage: "hand.raised",
-                                role: .destructive,
-                                action: neverShowMedia
-                            )
-                            Divider()
-                            Button("Settings", systemImage: "gearshape", action: showSettings)
-                        } label: {
-                            Image(systemName: "ellipsis")
-                                .font(ReplayStyle.headerGlyph)
-                                .frame(width: ReplayStyle.button, height: ReplayStyle.button)
-                                .contentShape(Circle())
-                        }
-                        .buttonStyle(.plain)
-                        .glassEffect(.regular.interactive(), in: .circle)
-                        .accessibilityLabel("More actions")
-                    }
-                }
-            }
-        }
-    }
-}
-
-/// The caption's two facts, as the pipeline chose them. A post with a place
-/// carries the place in its headline and the date beneath it; one without
-/// carries the date in its headline and nothing beneath.
 private struct PostCopyView: View {
     let post: PostSpec
 
     var body: some View {
-        if post.subhead.isEmpty {
-            FeedPostCopy(place: nil, date: post.headline)
-        } else {
-            FeedPostCopy(place: post.headline, date: post.subhead)
-        }
+        // The stored words were written in one calendar; these are the same
+        // facts in the reader's.
+        let caption = post.caption()
+        FeedPostCopy(place: caption.place, date: caption.date)
     }
 }
 
@@ -1618,40 +1582,5 @@ struct CarouselSegments: View {
         .shadow(color: .black.opacity(0.5), radius: 3, y: 1)
         // The post says which page it is on; see `PostSpeech`.
         .accessibilityHidden(true)
-    }
-}
-
-private extension PostArchetype {
-    var accessibilityName: String {
-        switch self {
-        case .tripRecap: "trip recap"
-        case .montage: "montage"
-        case .photoDump: "photo dump"
-        case .heroShot: "hero photo"
-        case .thenAndNow: "then and now"
-        case .seasonRecap: "season recap"
-        }
-    }
-
-    var feedTitle: String {
-        switch self {
-        case .tripRecap: "Trip recap"
-        case .montage: "Highlight reel"
-        case .photoDump: "Photo carousel"
-        case .heroShot: "Standout"
-        case .thenAndNow: "Then & now"
-        case .seasonRecap: "Season recap"
-        }
-    }
-
-    var feedSymbol: String {
-        switch self {
-        case .tripRecap: "map.fill"
-        case .montage: "rectangle.stack.fill"
-        case .photoDump: "square.stack.3d.up.fill"
-        case .heroShot: "sparkles"
-        case .thenAndNow: "arrow.left.arrow.right"
-        case .seasonRecap: "calendar"
-        }
     }
 }

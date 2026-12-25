@@ -138,7 +138,7 @@ private struct HeaderSpeaker: View {
     let toggle: () -> Void
 
     var body: some View {
-        let label = isMuted ? "Turn sound on" : "Turn sound off"
+        let label = isMuted ? "Unmute Replay" : "Mute Replay"
         let symbol = isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill"
         Button(action: toggle) { HeaderGlyph(systemImage: symbol) }
             .buttonStyle(.plain)

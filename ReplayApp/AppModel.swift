@@ -140,15 +140,15 @@ final class AppModel {
     #if DEBUG
     var inspectorPresented = false
     #endif
-    var requestedVisiblePostID: String?
-    /// WHOSE PAGE TURN `requestedVisiblePostID` IS.
-    ///
-    /// The pager cannot tell an assignment from a swipe, and it has to: the
-    /// reveal lock follows the READER. Every request the app makes of itself
-    /// is `.automatic` — except VoiceOver's, which is a thumb by another name
-    /// and was classified with the machinery's own moves for its whole life
-    /// (see `accessibilityPage`).
-    private(set) var requestedVisibleActivation: PostActivation = .automatic
+    /// Where the app wants the pager to go. Never a read: the reader's own
+    /// turns, VoiceOver's among them, happen in the pager.
+    private(set) var requestedVisiblePostID: String?
+    /// The loved posts while they are open, as they were when they were opened.
+    /// A heart taken away in there leaves the post where it is until the reader
+    /// comes back: they are looking at it.
+    var lovedShelf: [PostSpec]?
+    /// The story that can still be brought back with Undo.
+    var justHidden: JustHidden?
 
     /// Owned by `PlaybackController`, which knows what is audible.
     var isMuted: Bool {
@@ -1805,6 +1805,11 @@ final class AppModel {
         cancelPendingLibraryChange()
         pendingSaveTask?.cancel()
         pendingSaveTask = nil
+        refillTask?.cancel()
+        refillIsOwed = false
+        justHidden = nil
+        lovedShelf = nil
+        readerPostID = nil
         pendingReaderSave?.cancel()
         pendingReaderSave = nil
         restingOn = nil
@@ -1952,8 +1957,11 @@ final class AppModel {
         lockRevealThroughSeenPost(at: index, activation: activation)
         // The page it was left on, which for a post not yet visited is its
         // first. The page under the reader is the only one whose clip may play.
-        keepReady(postID: id, page: carouselPage(for: id))
-        playback.transitionMusic(to: playbackMusicURL(for: posts[index]))
+        // With the loved posts open over it, the feed asks for nothing.
+        if lovedShelf == nil {
+            keepReady(postID: id, page: carouselPage(for: id))
+            playback.transitionMusic(to: playbackMusicURL(for: posts[index]))
+        }
         indexNeedsSaving = indexNeededSaving
         saveReaderSoon()
     }
@@ -2003,27 +2011,9 @@ final class AppModel {
         carouselPages.removeValue(forKey: evicted)
     }
 
-    /// A VOICEOVER PAGE TURN IS A PAGE TURN.
-    ///
-    /// It arrives here instead of through the pan recogniser, and for its whole
-    /// life that difference was the whole difference: the request went out
-    /// through the same channel the app's own moves use, the pager classified
-    /// it `.automatic`, and so a reader who navigates the feed entirely by
-    /// rotor never banked a telling, never advanced `seenDepth`, and never
-    /// locked a single post. Their feed was free to be rebuilt underneath them
-    /// forever — the one promise this product makes, withheld from exactly the
-    /// readers who cannot check it by eye.
-    func accessibilityPage(from id: String, edge: Edge) {
-        guard let index = posts.firstIndex(where: { $0.id == id }) else { return }
-        let destination: Int
-        switch edge {
-        case .bottom, .trailing:
-            destination = min(posts.count - 1, index + 1)
-        case .top, .leading:
-            destination = max(0, index - 1)
-        }
-        requestedVisibleActivation = .readerTurn
-        requestedVisiblePostID = posts[destination].id
+    /// "Back to the top", from the wordmark and the closing card.
+    func requestBackToTop() {
+        requestVisiblePost(posts.first?.id)
     }
 
     func requestVisiblePost(_ id: String?) {

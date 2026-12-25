@@ -5,9 +5,7 @@ import SwiftUI
 /// feed.
 struct LovedFeedView: View {
     @Environment(AppModel.self) private var model
-    /// The list as it was when it was opened. A heart taken away in here leaves
-    /// the post where it is until the reader comes back: they are looking at it.
-    @State private var posts: [PostSpec]
+    let posts: [PostSpec]
     @State private var visiblePostID: String?
     let look: FeedLook
     let safeAreaInsets: EdgeInsets
@@ -17,7 +15,7 @@ struct LovedFeedView: View {
         posts: [PostSpec], look: FeedLook, safeAreaInsets: EdgeInsets,
         close: @escaping () -> Void
     ) {
-        _posts = State(initialValue: posts)
+        self.posts = posts
         _visiblePostID = State(initialValue: posts.first?.id)
         self.look = look
         self.safeAreaInsets = safeAreaInsets
@@ -40,7 +38,7 @@ struct LovedFeedView: View {
                 )
             }
             LovedHeader(
-                isMuted: model.isMuted,
+                isMuted: model.playback.isSpeakerOff,
                 toggleMuted: model.toggleMuted,
                 backToTop: posts.count > 1 ? { visiblePostID = posts.first?.id } : nil,
                 close: close

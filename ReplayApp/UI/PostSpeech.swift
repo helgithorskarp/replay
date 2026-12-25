@@ -15,12 +15,13 @@ struct PostSpeech: ViewModifier {
 
     func body(content: Content) -> some View {
         let pages = model.plannedPages(for: post).count
+        let page = max(0, min(selectedPage, pages - 1))
         content
             .accessibilityElement(children: .ignore)
             .accessibilityIdentifier(pages > 1 ? "post-carousel" : "post-photo")
             .accessibilityLabel(sentence)
             .accessibilityValue(
-                pages > 1 ? "Page \(min(selectedPage, pages - 1) + 1) of \(pages)" : ""
+                pages > 1 ? "Page \(page + 1) of \(pages)" : ""
             )
             .accessibilityAddTraits(.isImage)
             .accessibilityActions {
@@ -30,17 +31,22 @@ struct PostSpeech: ViewModifier {
                 if selectedPage > 0 {
                     Button("Previous page") { selectedPage -= 1 }
                 }
-                if isOnClip {
+                if isOnClip, model.playback.clipHasSound {
                     Button(
-                        model.playback.videoAudioEnabled
+                        model.playback.isClipHeard
                             ? "Turn clip sound off" : "Turn clip sound on",
-                        action: model.playback.toggleVideoAudio
+                        action: model.toggleClipSound
                     )
                 }
                 Button(model.isLiked(post) ? "Remove heart" : "Heart") {
                     model.toggleLike(post)
                 }
-                Button("Share") { Task { await model.exportAndShare(post) } }
+                Button(pages > 1 ? "Share this page" : "Share") {
+                    model.share(post, page: page, scope: .page)
+                }
+                if pages > 1 {
+                    Button("Share all") { model.share(post, page: page, scope: .all) }
+                }
                 if canHide {
                     Button("Hide this story") { model.hide(post: post) }
                 }

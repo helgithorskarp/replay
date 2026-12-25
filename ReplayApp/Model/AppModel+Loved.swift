@@ -12,6 +12,8 @@ extension AppModel {
     /// from. No refill follows: a heart is not a request for different stories,
     /// and the ranker reads it on the next pass there is.
     func toggleLike(_ post: PostSpec) {
+        // A heart belongs to the reader's small file, not to the index.
+        let indexNeededSaving = indexNeedsSaving
         if isLiked(post) {
             let ids = persisted.feedState.readerChoices.unlove(post)
             persisted.feedState.likedPostIDs.subtract(ids.union([post.id]))
@@ -21,7 +23,8 @@ extension AppModel {
             Haptics.heart()
         }
         publishPersistedState(pageGeometryChanged: false)
-        saveSoon()
+        indexNeedsSaving = indexNeededSaving
+        saveReaderSoon()
     }
 
     /// Newest heart first, without the photographs that are no longer in the

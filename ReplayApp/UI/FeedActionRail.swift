@@ -31,19 +31,23 @@ struct FeedActionButton: View {
     let systemImage: String
     var tint: Color = .white
     let action: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var bounce = 0
 
     var body: some View {
         Button {
-            bounce += 1
+            if !reduceMotion { bounce += 1 }
             action()
         } label: {
             FeedActionGlyph(systemImage: systemImage, tint: tint)
                 .symbolEffect(.bounce, value: bounce)
         }
         .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: .circle)
+        .controlGlass(in: .circle)
         .accessibilityLabel(label)
+        .accessibilityShowsLargeContentViewer {
+            Label(label, systemImage: systemImage)
+        }
     }
 }
 
@@ -102,7 +106,7 @@ private struct ShareButton: View {
             }
         }
         .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: .circle)
+        .controlGlass(in: .circle)
     }
 
     private func thisPage(_ page: PlannedPage) -> some View {

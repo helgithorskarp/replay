@@ -1154,16 +1154,3 @@ private struct AssetImageView: View {
         }
     }
 }
-
-private extension PostArchetype {
-    var accessibilityName: String {
-        switch self {
-        case .tripRecap: "trip recap"
-        case .montage: "montage"
-        case .photoDump: "photo dump"
-        case .heroShot: "hero photo"
-        case .thenAndNow: "then and now"
-        case .seasonRecap: "season recap"
-        }
-    }
-}

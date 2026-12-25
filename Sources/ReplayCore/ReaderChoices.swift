@@ -23,19 +23,8 @@ public struct ReaderChoices: Codable, Hashable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        func entries<T: Decodable>(_ key: CodingKeys) -> [T] {
-            let read = try? container.decodeIfPresent([Readable<T>].self, forKey: key)
-            return (read ?? nil)?.compactMap(\.value) ?? []
-        }
-        loved = entries(.loved)
-        hidden = entries(.hidden)
-    }
-
-    /// Decodes to nil instead of throwing, so one bad entry does not take the
-    /// list with it.
-    private struct Readable<T: Decodable>: Decodable {
-        let value: T?
-        init(from decoder: Decoder) throws { value = try? T(from: decoder) }
+        loved = container.readable(.loved)
+        hidden = container.readable(.hidden)
     }
 
     // MARK: Loved

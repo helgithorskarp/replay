@@ -344,19 +344,10 @@ private struct PhotoPermissionView: View {
         if IntroDesign.hasSamples {
             FeedHeader(
                 isMuted: !model.playback.areSamplesHeard,
-                musicLabel: nil,
                 toggleMuted: model.toggleSampleSound,
-                hidePost: {},
-                neverShowMedia: {},
-                showSettings: {},
                 showsMenu: false
             )
-            .padding(.horizontal, ReplayStyle.margin)
-            .padding(
-                .top, ReplayStyle.headerFloor(safeArea: safeTop) - ReplayStyle.button
-            )
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .foregroundStyle(.white)
+            .pinnedAsHeader(topInset: safeTop)
         } else {
             Wordmark(safeTop: safeTop)
                 .frame(
@@ -1277,9 +1268,7 @@ private struct IndexingView: View {
 
                 horizon(size: size, baseline: baseline)
 
-                // The feed's header stands at one height on every phone: its
-                // reader covers the whole screen and has no inset to report.
-                topChrome(safeTop: 0)
+                topChrome(safeTop: safe.top)
 
                 readout(safeBottom: safeBottom)
             }

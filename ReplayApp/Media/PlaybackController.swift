@@ -471,13 +471,6 @@ final class PlaybackController {
         showClip(nil)
     }
 
-    /// A finger resting on the clip stops it; lifting the finger lets it go on.
-    func holdClip(_ isHeld: Bool) {
-        guard let player = activeVideoAssetID.flatMap({ videoPlayers[$0] })
-        else { return }
-        if isHeld { player.pause() } else { player.play() }
-    }
-
     /// Only current and next are retained. Old AVPlayers are paused and dropped
     /// so fast paging cannot accumulate decoders.
     func prepareVideos(
