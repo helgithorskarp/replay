@@ -471,6 +471,23 @@ struct SameShotTests {
         ])
     }
 
+    @Test("A second telling of one outing brings somebody, or it is the first again")
+    func twoTellingsWithNobodyInThem() throws {
+        func told(_ faces: Int) throws -> [[String]] {
+            var roll = Roll()
+            for at in 0..<3 {
+                roll.add("rides \(at)", at: Double(at) * 400, print: 10 + at)
+                roll.add("stalls \(at)", at: 12_000 + Double(at) * 400, print: 20 + at,
+                         faces: at == 0 ? faces : 0)
+            }
+            return try roll.join([
+                (0..<3).map { "rides \($0)" }, (0..<3).map { "stalls \($0)" },
+            ], events: ["the park"], worth: { $0.hasPrefix("rides") ? 0.8 : 0.6 })
+        }
+        #expect(try told(0) == [["rides 0", "rides 1", "rides 2"]])
+        #expect(try told(2).count == 2)
+    }
+
     @Test("When only the copy has a post, the source and its day take its place")
     func theSourceTakesItsPlace() throws {
         var roll = Roll()

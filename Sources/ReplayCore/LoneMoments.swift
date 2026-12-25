@@ -144,9 +144,47 @@ extension FeedRanker {
             home[lone] = host
             if isOneMoment { pairsOfOneMoment.insert(host) }
         }
-        let gone = selected.filter { home[$0] != nil }
-        selected.removeAll { home[$0] != nil }
+        let again = sameSideAgain(
+            open.filter { home[$0] == nil && !isAlone($0) && !isBag($0) },
+            prepared: prepared, desk: desk
+        )
+        let gone = selected.filter { home[$0] != nil || again.contains($0) }
+        selected.removeAll { home[$0] != nil || again.contains($0) }
         return (gone, pairsOfOneMoment)
+    }
+
+    /// A long day is told by its sides: who came, what they saw. Two tellings
+    /// of one outing with nobody in either are one side, and the plainer one
+    /// is what the better one left over.
+    private static func sameSideAgain(
+        _ tellings: [Int], prepared: [PreparedPost], desk: EditorDesk
+    ) -> Set<Int> {
+        var sights: [String: [Int]] = [:]
+        for index in tellings {
+            let spec = prepared[index].spec
+            guard let events = spec.provenance.eventIDs, events.count == 1,
+                  spec.orderedAssetIDs.allSatisfy({ desk.signals[$0]?.faceCount == 0 })
+            else { continue }
+            sights[events[0] + " " + spec.headline, default: []].append(index)
+        }
+        func appeal(_ index: Int) -> Double {
+            let best = prepared[index].spec.orderedAssetIDs
+                .map { desk.appeal($0) }.sorted(by: >).prefix(3)
+            return best.reduce(0, +) / Double(max(1, best.count))
+        }
+        var plainer: Set<Int> = []
+        for same in sights.values where same.count > 1 {
+            let best = same.max {
+                let a = appeal($0), b = appeal($1)
+                return a == b ? $0 > $1 : a < b
+            }
+            plainer.formUnion(same.filter { index in
+                index != best && !prepared[index].spec.orderedAssetIDs.contains {
+                    desk.assetsByID[$0]?.isFavorite == true
+                }
+            })
+        }
+        return plainer
     }
 
     /// What the host has to know about a frame from another post to draw it,
