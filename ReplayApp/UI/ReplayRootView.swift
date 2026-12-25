@@ -1234,10 +1234,12 @@ private struct IndexingView: View {
                         // already-rendered layer: compositor work.
                         showcase
                             .mask {
+                                // With Reduce Motion it only fades.
+                                let isOpen = heroUp || reduceMotion
                                 Circle()
                                     .frame(
-                                        width: heroUp ? size.height * 2.4 : 22,
-                                        height: heroUp ? size.height * 2.4 : 22
+                                        width: isOpen ? size.height * 2.4 : 22,
+                                        height: isOpen ? size.height * 2.4 : 22
                                     )
                                     .position(
                                         x: story.centre.x * size.width,
@@ -1322,8 +1324,11 @@ private struct IndexingView: View {
                         Circle().fill(.white.opacity(0.15)).frame(width: 13, height: 13)
                         Circle().fill(.white).frame(width: 3.6, height: 3.6)
                     }
+                    // With Reduce Motion the figure fades in and out in place.
                     .position(
-                        converged ? centre : (figureDrawn ? opened[index] : home)
+                        reduceMotion
+                            ? opened[index]
+                            : converged ? centre : (figureDrawn ? opened[index] : home)
                     )
                     .animation(
                         reduceMotion
@@ -1360,14 +1365,14 @@ private struct IndexingView: View {
                         )
                     )
                     .frame(width: 130, height: 130)
-                    .scaleEffect(flareDecay ? 2.9 : (ignited ? 1 : 0.1))
+                    .scaleEffect(reduceMotion ? 1 : flareDecay ? 2.9 : (ignited ? 1 : 0.1))
                     .opacity(ignited && !flareDecay ? 1 : 0)
                     .position(centre)
 
                 Circle()
                     .stroke(.white.opacity(0.5), lineWidth: 1)
                     .frame(width: 130, height: 130)
-                    .scaleEffect(flareDecay ? 1.85 : (ignited ? 0.3 : 0.04))
+                    .scaleEffect(reduceMotion ? 1 : flareDecay ? 1.85 : (ignited ? 0.3 : 0.04))
                     .opacity(ignited && !flareDecay ? 0.9 : 0)
                     .position(centre)
             }
@@ -1380,7 +1385,8 @@ private struct IndexingView: View {
 
     @ViewBuilder
     private func fallingLight(size: CGSize, bandHeight: CGFloat, baseline: CGFloat) -> some View {
-        if let story, ignited {
+        // With Reduce Motion nothing falls: the mark on the horizon appears.
+        if let story, ignited, !reduceMotion {
             let from = CGPoint(
                 x: story.centre.x * size.width,
                 y: story.centre.y * bandHeight
