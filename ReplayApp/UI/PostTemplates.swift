@@ -1091,7 +1091,6 @@ private struct AssetImageView: View {
                 generation = UUID()
             }
         }
-        .accessibilityLabel(model.accessibilityLabel(forAssetID: assetID))
     }
 
     private func request(size: CGSize) {

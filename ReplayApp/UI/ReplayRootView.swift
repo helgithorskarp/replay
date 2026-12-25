@@ -57,6 +57,7 @@ struct ReplayRootView: View {
                 Text(model.presentedError ?? "")
             }
         )
+        #endif
     }
 
     private var screen: some View {

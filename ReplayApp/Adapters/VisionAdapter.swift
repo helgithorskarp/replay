@@ -5,12 +5,8 @@ import Foundation
 import ReplayCore
 import Vision
 
-enum VisionAdapterError: LocalizedError {
+enum VisionAdapterError: Error {
     case noVideoFrames
-
-    var errorDescription: String? {
-        "No local video frame could be decoded for analysis."
-    }
 }
 
 struct VisionAnalysis: Sendable {

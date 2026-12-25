@@ -253,26 +253,14 @@ private struct VisionCheckpointDelta: Codable, Sendable {
     var origin: SourceHint? = nil
 }
 
-enum PersistenceError: LocalizedError {
+enum PersistenceError: Error {
     case invalidContainer
-    /// THE FAILURE THIS APP HAD NO WORD FOR.
-    ///
     /// Refused BEFORE the write rather than reported after it: an atomic write
     /// that runs out of room part-way leaves a half-written temporary beside a
     /// good snapshot, and the failure the caller sees is indistinguishable
     /// from an encoding error. Refusing first makes the state nameable — see
     /// `StorageFloor` — and leaves the last good index exactly where it was.
     case insufficientStorage(needed: Int64, available: Int64)
-
-    var errorDescription: String? {
-        switch self {
-        case .invalidContainer:
-            "Replay can’t reach its own storage on this iPhone."
-        case .insufficientStorage(let needed, let available):
-            "Not enough storage to save your feed: needs about "
-                + "\(needed / 1_000_000) MB, \(available / 1_000_000) MB free."
-        }
-    }
 }
 
 /// A single, versioned Codable snapshot keeps Core storage-agnostic and makes

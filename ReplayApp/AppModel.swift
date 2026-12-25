@@ -140,8 +140,8 @@ final class AppModel {
             UIApplication.shared.isIdleTimerDisabled = needsScreen
         }
     }
-    var presentedError: String?
     #if DEBUG
+    var presentedError: String?
     var inspectorPresented = false
     #endif
     /// Where the app wants the pager to go. Never a read: the reader's own
@@ -1969,13 +1969,6 @@ final class AppModel {
     func assetRecord(for id: String) -> AssetRecord? {
         _ = persistedStateRevision
         return assetsByStableID[id]
-    }
-
-    func accessibilityLabel(forAssetID id: String) -> String {
-        guard let asset = assetRecord(for: id) else { return "Photo" }
-        let media = asset.mediaType == .video ? "Video" : "Photo"
-        let zone = asset.timeZoneIdentifier.flatMap(TimeZone.init(identifier:))
-        return "\(media), \(SpokenDate.day(asset.creationDate, timeZone: zone ?? .current))"
     }
 
     /// Feed playback prefers songs the user dropped into Documents/Music.

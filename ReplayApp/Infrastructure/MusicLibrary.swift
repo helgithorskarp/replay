@@ -6,21 +6,10 @@ private struct BundledMusicManifest: Codable, Sendable {
     var tracks: [ReplayCore.MusicTrack]
 }
 
-enum MusicLibraryError: LocalizedError {
+enum MusicLibraryError: Error {
     case missingManifest
     case invalidLicense(trackID: String)
     case missingAudio(trackID: String)
-
-    var errorDescription: String? {
-        switch self {
-        case .missingManifest:
-            "The bundled music manifest is missing."
-        case let .invalidLicense(trackID):
-            "Track \(trackID) has no redistribution license."
-        case let .missingAudio(trackID):
-            "The audio file for \(trackID) is missing."
-        }
-    }
 }
 
 /// A song the user dropped into Replay's Documents/Music folder (Finder or the
