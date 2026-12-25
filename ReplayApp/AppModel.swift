@@ -146,6 +146,8 @@ final class AppModel {
     @ObservationIgnored let vision = VisionAdapter()
     @ObservationIgnored let exporter = ExportService()
     @ObservationIgnored var shareTask: Task<Void, Never>?
+    /// The earth behind the last pages of the feed.
+    @ObservationIgnored let feedEarth = FeedEarth()
     /// Nil while `UnlockSwitch` is off: nothing asks the App Store anything.
     @ObservationIgnored let purchases = UnlockSwitch.makeStore()
     @ObservationIgnored let persistence = AppPersistence.shared

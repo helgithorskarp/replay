@@ -34,8 +34,7 @@ struct LovedFeedView: View {
                     title: "Nothing loved yet",
                     detail: "Double tap a post to keep it here.",
                     // A double tap is how VoiceOver presses anything at all.
-                    spokenDetail: "Love a post to keep it here.",
-                    safeAreaInsets: safeAreaInsets
+                    spokenDetail: "Love a post to keep it here."
                 )
                 WallHeader(close: close).pinnedAsHeader()
             } else if isWall {

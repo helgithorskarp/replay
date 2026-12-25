@@ -82,10 +82,7 @@ struct FeedView: View {
             ZStack {
                 Color.black
                 if posts.isEmpty || model.phase == .emptyLibrary {
-                    EmptyFeedView(
-                        safeAreaInsets: viewport.safeAreaInsets,
-                        showSettings: { settingsPresented = true }
-                    )
+                    EmptyFeedView(showSettings: { settingsPresented = true })
                 } else {
                     FeedPagerView(
                         posts: posts,
@@ -1163,10 +1160,10 @@ private struct FeedPageCellView: View {
                 Color.black
             }
         case .loadingMore:
-            LoadingMorePageView(safeAreaInsets: safeAreaInsets)
+            LoadingMorePageView()
                 .accessibilityIdentifier("feed-page-loading-more")
         case .fin:
-            FinPageView(safeAreaInsets: safeAreaInsets)
+            FinPageView()
                 .accessibilityIdentifier("feed-page-fin")
         case .unlock:
             if let store = model.purchases {

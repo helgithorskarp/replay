@@ -6,10 +6,12 @@ extension AppModel {
     /// "214 posts from 2,614 photos". While the library is still being read it
     /// counts only what has been read, so the sentence is true at any moment.
     var feedSummary: String {
+        "\(Self.counted(posts.count, "post")) from \(librarySays(photosLookedAt))"
+    }
+
+    var photosLookedAt: Int {
         // Nobody has looked at the ones whose pixels are still in iCloud.
-        let photos = firstPassComplete
-            ? indexedAssets.count - deferredAssetCount : scoredAssetCount
-        return "\(Self.counted(posts.count, "post")) from \(librarySays(photos))"
+        firstPassComplete ? indexedAssets.count - deferredAssetCount : scoredAssetCount
     }
 
     /// "2,614 photos and videos", with the noun this library deserves.

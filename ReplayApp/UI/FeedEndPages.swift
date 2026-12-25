@@ -5,150 +5,121 @@ import SwiftUI
 /// The one arriving takes this page's place where the reader is standing
 /// (see the pager), so there is nothing to tap.
 struct LoadingMorePageView: View {
-    let safeAreaInsets: EdgeInsets
-
     var body: some View {
         MessageScreen(
             title: "More posts on the way",
-            detail: "Replay is still looking through your photos. The next post appears here by itself.",
-            safeAreaInsets: safeAreaInsets
+            detail: "The next one appears here by itself.",
+            earth: .feed
         )
     }
 }
 
-/// The page behind the last post of a finished feed.
+/// The page behind the last post of a finished feed. It answers the first
+/// screen of the app: the same earth, and now every place of this feed is lit.
 struct FinPageView: View {
     @Environment(AppModel.self) private var model
-    let safeAreaInsets: EdgeInsets
 
     var body: some View {
-        let backToTop = MessageScreen.Action("Back to the top") {
-            model.requestBackToTop()
-        }
-        if model.photoAuthorization == .limited, model.isLookingAtPhotos {
-            // They have just picked some, and are standing here to see them.
-            LookingScreen(others: [backToTop], safeAreaInsets: safeAreaInsets)
-        } else if model.photoAuthorization == .limited {
-            MessageScreen(
-                title: "That’s everything you picked",
-                detail: "Add more photos and Replay will build more posts.",
-                action: .init("Add more photos") {
-                    model.presentLimitedLibraryPicker()
-                },
-                others: [backToTop],
-                safeAreaInsets: safeAreaInsets
-            )
-        } else {
-            MessageScreen(
-                title: "You’re all caught up",
-                detail: "New photos appear here on their own.",
-                action: backToTop,
-                safeAreaInsets: safeAreaInsets
+        MessageScreen(words, earth: .feed)
+    }
+
+    private var words: MessageScreen.Words {
+        let backToTop = MessageScreen.Action("Back to the top") { model.requestBackToTop() }
+        guard model.photoAuthorization == .limited else {
+            return .init(
+                title: "Your life, so far",
+                detail: "\(model.feedSummary).\nNew ones join on their own.",
+                other: backToTop,
+                share: { model.shareTheEarth() }
             )
         }
+        // They may have just picked some, and be standing here to see them.
+        guard !model.isLookingAtPhotos else { return .looking(other: backToTop) }
+        return .init(
+            title: "That’s everything you picked",
+            detail: "Add more photos and Replay will build more posts.",
+            action: .init("Add more photos") { model.presentLimitedLibraryPicker() },
+            other: backToTop
+        )
     }
 }
 
-/// A few photographs were just picked, and it is not known yet whether they
-/// make a story.
-private struct LookingScreen: View {
-    var others: [MessageScreen.Action] = []
-    let safeAreaInsets: EdgeInsets
-
-    var body: some View {
-        MessageScreen(
-            title: "Looking through your photos",
-            detail: "This takes a moment.",
-            others: others,
-            safeAreaInsets: safeAreaInsets
-        )
+private extension MessageScreen.Words {
+    /// A few photographs were just picked, and it is not known yet whether they
+    /// make a post.
+    static func looking(other: MessageScreen.Action? = nil) -> Self {
+        .init(title: "Looking through your photos", detail: "This takes a moment.", other: other)
     }
 }
 
 /// Why there is no feed, and what can be done about it.
 struct EmptyFeedView: View {
     @Environment(AppModel.self) private var model
-    let safeAreaInsets: EdgeInsets
     let showSettings: () -> Void
-    /// Nil until the first answer, so neither version of the iCloud screen
+    /// Nil until the first answer, so neither version of the iCloud page
     /// shows for a moment and is taken back.
     @State private var hasWiFi: Bool?
 
     var body: some View {
+        MessageScreen(words)
+            // There is no header here, and the name of the app stays where it is
+            // on every other screen.
+            .overlay(alignment: .topLeading) { Wordmark() }
+            .task(id: model.emptyFeed) { await followWiFi() }
+    }
+
+    private var words: MessageScreen.Words? {
         let settings = MessageScreen.Action("Settings") { showSettings() }
-        let choose = MessageScreen.Action("Pick photos") {
-            model.presentLimitedLibraryPicker()
+        switch model.emptyFeed {
+        case .looking:
+            return .looking()
+        case .nothingChosen:
+            return .init(
+                title: "No photos picked yet",
+                detail: "Pick some, and Replay will make a feed from them.",
+                action: .init("Pick photos") { model.presentLimitedLibraryPicker() },
+                other: settings
+            )
+        case let .tooFewChosen(count):
+            return .init(
+                title: "Not enough for a post yet",
+                detail: "Replay couldn’t make a post from the \(model.librarySays(count)) you picked. Add more photos from the same day or trip.",
+                action: .init("Add more photos") { model.presentLimitedLibraryPicker() },
+                other: settings
+            )
+        case .noPhotos:
+            return .init(
+                title: "Nothing here yet",
+                detail: "Take some photos and come back.",
+                other: settings
+            )
+        case .allHidden:
+            return .init(
+                title: "Every post is hidden",
+                detail: "You can show them again in Settings, under Hidden photos and posts.",
+                action: settings
+            )
+        case let .nothingUsable(count):
+            return .init(
+                title: "Nothing to show yet",
+                detail: "Replay looked through \(model.librarySays(count)) and couldn’t make a post from them. It leaves out screenshots, saved pictures and photos of documents.",
+                other: settings
+            )
+        case let .inICloud(most):
+            guard let hasWiFi else { return nil }
+            let found = most ? "" : "Replay couldn’t make a post from the ones on this iPhone. "
+            let them = most ? "them" : "the rest"
+            return .init(
+                title: most ? "Your photos are in iCloud" : "Some of your photos are in iCloud",
+                detail: found + (hasWiFi
+                    ? "Replay can fetch \(them) over Wi‑Fi to build your feed. This can take a while."
+                    : "Connect to Wi‑Fi and Replay can fetch \(them) to build your feed."),
+                action: hasWiFi
+                    ? .init("Fetch over Wi‑Fi") { Task { await model.fetchWaitingPhotos() } }
+                    : nil,
+                other: settings
+            )
         }
-        Group {
-            switch model.emptyFeed {
-            case .looking:
-                LookingScreen(safeAreaInsets: safeAreaInsets)
-            case .nothingChosen:
-                MessageScreen(
-                    title: "No photos picked yet",
-                    detail: "Pick some, and Replay will make a feed from them.",
-                    action: choose, others: [settings],
-                    safeAreaInsets: safeAreaInsets
-                )
-            case let .tooFewChosen(count):
-                MessageScreen(
-                    title: "Not enough for a post yet",
-                    detail: "Replay couldn’t make a post from the \(model.librarySays(count)) you picked. Add more photos from the same day or trip.",
-                    action: .init("Add more photos") {
-                        model.presentLimitedLibraryPicker()
-                    },
-                    others: [settings],
-                    safeAreaInsets: safeAreaInsets
-                )
-            case .noPhotos:
-                MessageScreen(
-                    title: "Nothing here yet",
-                    detail: "Take some photos and come back.",
-                    others: [settings],
-                    safeAreaInsets: safeAreaInsets
-                )
-            case .allHidden:
-                MessageScreen(
-                    title: "Every post is hidden",
-                    detail: "You can show them again in Settings, under Hidden photos and posts.",
-                    action: settings,
-                    safeAreaInsets: safeAreaInsets
-                )
-            case let .nothingUsable(count):
-                MessageScreen(
-                    title: "Nothing to show yet",
-                    detail: "Replay looked through \(model.librarySays(count)) and couldn’t make a post from them. It leaves out screenshots, saved pictures and photos of documents. Take some photos and come back.",
-                    others: [settings],
-                    safeAreaInsets: safeAreaInsets
-                )
-            case let .inICloud(most):
-                if let hasWiFi {
-                    let found = most
-                        ? "They aren’t on this iPhone."
-                        : "Replay couldn’t make a post from the ones on this iPhone."
-                    let them = most ? "them" : "the rest"
-                    MessageScreen(
-                        title: most
-                            ? "Your photos are in iCloud"
-                            : "Some of your photos are in iCloud",
-                        detail: hasWiFi
-                            ? "\(found) Replay can fetch \(them) over Wi‑Fi to build your feed. This can take a while."
-                            : "\(found) Connect to Wi‑Fi and Replay can fetch \(them) to build your feed.",
-                        action: hasWiFi ? .init("Fetch over Wi‑Fi") {
-                            Task { await model.fetchWaitingPhotos() }
-                        } : nil,
-                        others: [settings],
-                        safeAreaInsets: safeAreaInsets
-                    )
-                } else {
-                    Color.black
-                }
-            }
-        }
-        // There is no header here, and the name of the app stays where it is
-        // on every other screen.
-        .overlay(alignment: .topLeading) { Wordmark() }
-        .task(id: model.emptyFeed) { await followWiFi() }
     }
 
     private func followWiFi() async {

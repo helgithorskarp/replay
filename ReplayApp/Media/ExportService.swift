@@ -155,7 +155,7 @@ actor ExportService {
             return try await write(clip, at: base) { progress(0.8 + $0 * 0.2) }
         case let .page(page):
             let image = try await draw(page, from: source) { progress($0 * 0.95) }
-            return try write(image, at: base)
+            return try Self.write(image, at: base)
         }
     }
 
@@ -315,7 +315,7 @@ actor ExportService {
         return image
     }
 
-    private func write(_ image: CGImage, at base: URL) throws -> URL {
+    static func write(_ image: CGImage, at base: URL) throws -> URL {
         let url = base.appendingPathExtension("jpg")
         guard let destination = CGImageDestinationCreateWithURL(
             url as CFURL, UTType.jpeg.identifier as CFString, 1, nil

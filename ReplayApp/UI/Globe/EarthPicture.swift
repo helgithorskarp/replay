@@ -1,0 +1,88 @@
+import SwiftUI
+
+/// The last page of the feed as a picture to send, in the shape of a story:
+/// the lit earth, whose life it is not said, and how much of it there is.
+struct EarthPicture: View {
+    struct Words: Equatable {
+        /// "52 posts"
+        let posts: String
+        let places: Int
+        /// "1,850 photos and videos since 2019"
+        let photographs: String
+
+        /// One or two places are no number worth saying.
+        var lines: [String] {
+            [places < 3 ? posts : "\(posts) from \(places.formatted()) places", photographs]
+        }
+    }
+
+    /// In points, and three pixels to each.
+    static let size = CGSize(width: 360, height: 640)
+    nonisolated static let scale: CGFloat = 3
+    /// Larger than on the page, and with its middle where a page has it.
+    private static let stage = CGSize(width: 360, height: 584)
+    private static let middle: CGFloat = 256
+
+    let earth: CGImage
+    let words: Words
+
+    var body: some View {
+        ZStack(alignment: .bottomLeading) {
+            Color.black
+            Image(decorative: earth, scale: Self.scale)
+                .position(x: Self.size.width / 2, y: Self.middle)
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Your life, so far")
+                    .font(.system(size: 30, weight: .bold))
+                    .tracking(ReplayStyle.titleTracking)
+                    .foregroundStyle(ReplayStyle.ink)
+                    .padding(.bottom, 8)
+                ForEach(words.lines, id: \.self) { line in
+                    Text(line)
+                        .font(.system(size: 15))
+                        .lineSpacing(3)
+                        .foregroundStyle(ReplayStyle.secondInk)
+                }
+                Text("Replay")
+                    .font(ReplayStyle.wordmark)
+                    .tracking(ReplayStyle.wordmarkTracking)
+                    .foregroundStyle(ReplayStyle.ink)
+                    .padding(.top, 26)
+            }
+            .padding(.leading, 26)
+            .padding(.bottom, 40)
+        }
+        .frame(width: Self.size.width, height: Self.size.height)
+        .environment(\.colorScheme, .dark)
+    }
+
+    /// Exactly 1080 by 1920.
+    @MainActor
+    static func draw(_ survey: LibrarySurvey, words: Words) async -> CGImage? {
+        let globe = GlobeModel()
+        globe.show(survey)
+        if survey.places.isEmpty { globe.faceTheReader() } else {
+            globe.faceTheLights(atOnce: true)
+        }
+        let pixels = CGSize(width: stage.width * scale, height: stage.height * scale)
+        let view = globe.modelView
+        let lens = globe.projectionMatrix(aspect: Float(pixels.width / pixels.height))
+        let distance = Float(globe.distance)
+        let earth = await Task.detached(priority: .userInitiated) { () -> CGImage? in
+            var lights = GlobeLights(survey.lights)
+            lights.showAll()
+            return GlobePainter.shared?.picture(
+                of: GlobeMoment(
+                    modelView: view, projection: lens, distance: distance,
+                    lights: lights.drawn
+                ),
+                size: pixels, scale: scale
+            )
+        }.value
+        guard let earth else { return nil }
+        let renderer = ImageRenderer(content: EarthPicture(earth: earth, words: words))
+        renderer.scale = scale
+        renderer.isOpaque = true
+        return renderer.cgImage
+    }
+}

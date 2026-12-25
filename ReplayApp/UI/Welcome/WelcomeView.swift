@@ -51,7 +51,7 @@ struct PhotoPermissionView: View {
                 if IntroDesign.hasSamples {
                     samples(size: viewport.size, page: page)
                 } else {
-                    GlobeWelcome(size: viewport.size)
+                    DarkEarth()
                 }
 
                 chrome
@@ -98,10 +98,7 @@ struct PhotoPermissionView: View {
 
                 MessageScreen(
                     title: "Now do yours.",
-                    detail: "Replay goes through your camera roll and turns it into posts like these.",
-                    safeAreaInsets: EdgeInsets(
-                        top: 0, leading: 0, bottom: askHeight, trailing: 0
-                    )
+                    detail: "Replay goes through your camera roll and turns it into posts like these."
                 )
                 .frame(width: size.width, height: size.height)
             }

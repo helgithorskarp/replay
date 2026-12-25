@@ -1,354 +1,130 @@
-import Foundation
 import MetalKit
 import simd
-import ReplayCore
 
-// The globe's model and renderer.
-//
-// The model holds what the earth shows: the land lattice (bundled, generated
-// offline from public-domain Natural Earth polygons), the photographs as stars
-// at their coordinates, places as glows weighted by the days spent there, and
-// one camera. The renderer draws that on the main thread: 30 frames a second
-// idle, 60 during a flight, none while a photograph has the stage or Reduce
-// Motion asks for stillness.
-
-/// Main-actor by declaration: MTKView's delegate methods are already
-/// main-actor in the SDK, so this states what is true and lets every
-/// GlobeModel access typecheck without ceremony.
+/// Draws one `GlobeModel` into the view on the stage.
+///
+/// It asks the model for every frame and only spends one when there is
+/// something new to see: sixty a second while the camera flies, a finger turns
+/// the earth or lights come on, thirty while it turns by itself, none while it
+/// stands still.
 @MainActor
 final class GlobeRenderer: NSObject, MTKViewDelegate {
-    /// Field-by-field floats so the Swift layout is byte-identical to the
-    /// shader's `packed_float3`-based structs (SIMD3<Float> would pad to 16).
-    private struct PointIn {
-        var x: Float, y: Float, z: Float
-        var size: Float
-        var weight: Float
-    }
-    private struct GlowIn {
-        var x: Float, y: Float, z: Float
-        var size: Float
-        var phase: Float
-    }
-    private struct Uniforms {
-        var modelView: simd_float4x4
-        var projection: simd_float4x4
-        var lightDirection: SIMD3<Float>
-        var pointScale: Float
-        var time: Float
-        var flareAmount: Float
-        var flareIndex: Int32
-        var globeAlpha: Float
-        var motion: Float
-    }
-
     let model: GlobeModel
 
-    private let device: MTLDevice
-    private let queue: MTLCommandQueue
-    private var bodyPipeline: MTLRenderPipelineState?
-    private var pointPipeline: MTLRenderPipelineState?
-    private var glowPipeline: MTLRenderPipelineState?
+    private var painter: GlobePainter?
+    private var lights = GlobeLights()
+    private var builtGeneration = 0
+    private var lastDraw: TimeInterval = 0
+    private var lastLook: Look?
+    /// How many frames have been drawn, for tests.
+    private(set) var framesDrawn = 0
 
-    private var bodyVertices: MTLBuffer?
-    private var bodyIndices: MTLBuffer?
-    private var bodyIndexCount = 0
-    private var landBuffer: MTLBuffer?
-    private var landCount = 0
-    private var starBuffer: MTLBuffer?
-    private var starCount = 0
-    private var glowBuffer: MTLBuffer?
-    private var glowCount = 0
-    private var builtGeneration = -1
-    private var builtLandCount = -1
+    /// Whatever a frame can differ in, apart from the lights.
+    private struct Look: Equatable {
+        var modelView: simd_float4x4
+        var projection: simd_float4x4
+        var distance: Double
+        var alpha: Double
+        var halves: Double
+        var flare: Double
+        var size: CGSize
+    }
 
-    private var lastDrawTime: TimeInterval = 0
-    private let startTime = CACurrentMediaTime()
-
-    // The ember palette: one warm colour for the photographs and places against
-    // a cool earth.
-    private let landTint = SIMD4<Float>(0.38, 0.42, 0.50, 0.92)
-    private let starTint = SIMD4<Float>(1.00, 0.83, 0.62, 0.95)
-    private let glowTint = SIMD4<Float>(1.00, 0.70, 0.40, 0.34)
-
-    init?(model: GlobeModel) {
-        guard let device = MTLCreateSystemDefaultDevice(),
-              let queue = device.makeCommandQueue()
-        else { return nil }
+    init(model: GlobeModel) {
         self.model = model
-        self.device = device
-        self.queue = queue
-        super.init()
-        buildPipelines()
-        buildBody()
     }
 
     func attach(to view: MTKView) {
-        view.device = device
         view.delegate = self
-        view.colorPixelFormat = .bgra8Unorm
-        view.clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
-        view.isOpaque = false
-        view.backgroundColor = .clear
+        view.colorPixelFormat = GlobePainter.pixelFormat
+        view.clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
+        view.isOpaque = true
+        view.backgroundColor = .black
         view.preferredFramesPerSecond = 30
+        // Otherwise the lights are a different orange from everything SwiftUI
+        // draws beside them.
+        (view.layer as? CAMetalLayer)?.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
+        Task { [weak self, weak view] in
+            let painter = await Task.detached(priority: .userInitiated) {
+                GlobePainter.shared
+            }.value
+            self?.painter = painter
+            view?.device = painter?.device
+        }
     }
 
-    private func buildPipelines() {
-        guard let library = try? device.makeLibrary(
-            source: GlobeShader.source, options: nil
-        ) else { return }
-        func pipeline(vertex: String, fragment: String, additive: Bool)
-            -> MTLRenderPipelineState? {
-            let descriptor = MTLRenderPipelineDescriptor()
-            descriptor.vertexFunction = library.makeFunction(name: vertex)
-            descriptor.fragmentFunction = library.makeFunction(name: fragment)
-            guard descriptor.vertexFunction != nil,
-                  descriptor.fragmentFunction != nil else { return nil }
-            let attachment = descriptor.colorAttachments[0]
-            attachment?.pixelFormat = .bgra8Unorm
-            attachment?.isBlendingEnabled = true
-            attachment?.sourceRGBBlendFactor = .one          // premultiplied
-            attachment?.sourceAlphaBlendFactor = .one
-            attachment?.rgbBlendOperation = .add
-            attachment?.alphaBlendOperation = .add
-            attachment?.destinationRGBBlendFactor =
-                additive ? .one : .oneMinusSourceAlpha
-            attachment?.destinationAlphaBlendFactor =
-                additive ? .one : .oneMinusSourceAlpha
-            return try? device.makeRenderPipelineState(descriptor: descriptor)
+    /// Beside the frames: a large library has thousands of photographs.
+    private func sortLights() {
+        let generation = model.generation
+        builtGeneration = generation
+        Task { [photographs = model.starPositions, before = lights] in
+            let sorted = await Task.detached(priority: .userInitiated) {
+                GlobeLights(photographs, after: before)
+            }.value
+            guard generation == builtGeneration else { return }
+            lights = sorted
+            drawAgain()
         }
-        bodyPipeline = pipeline(
-            vertex: "globe_body_vertex", fragment: "globe_body_fragment",
-            additive: false
-        )
-        pointPipeline = pipeline(
-            vertex: "globe_point_vertex", fragment: "globe_point_fragment",
-            additive: false
-        )
-        glowPipeline = pipeline(
-            vertex: "globe_glow_vertex", fragment: "globe_glow_fragment",
-            additive: true
-        )
     }
 
-    /// A UV sphere, just dense enough that its silhouette is a circle.
-    /// The dots carry the look; the body only has to be a planet.
-    private func buildBody() {
-        var vertices: [SIMD3<Float>] = []
-        var indices: [UInt16] = []
-        let rings = 22, segments = 34
-        for ring in 0...rings {
-            let phi = Double(ring) / Double(rings) * .pi
-            for segment in 0...segments {
-                let theta = Double(segment) / Double(segments) * 2 * .pi
-                vertices.append(SIMD3<Float>(
-                    Float(sin(phi) * sin(theta)),
-                    Float(cos(phi)),
-                    Float(sin(phi) * cos(theta))
-                ) * 0.996)
-            }
-        }
-        let stride = segments + 1
-        for ring in 0..<rings {
-            for segment in 0..<segments {
-                let a = UInt16(ring * stride + segment)
-                let b = UInt16((ring + 1) * stride + segment)
-                indices.append(contentsOf: [a, b, a + 1, a + 1, b, b + 1])
-            }
-        }
-        bodyVertices = device.makeBuffer(
-            bytes: vertices,
-            length: MemoryLayout<SIMD3<Float>>.stride * vertices.count
-        )
-        bodyIndices = device.makeBuffer(
-            bytes: indices, length: MemoryLayout<UInt16>.stride * indices.count
-        )
-        bodyIndexCount = indices.count
-    }
+    /// The next frame is drawn whether or not anything changed: the view is
+    /// new, has a new size or comes back on the screen.
+    func drawAgain() { lastLook = nil }
 
-    private func rebuildDataBuffers() {
-        // The land never changes after load — rebuild it only when its
-        // count moves, not on every lit-bucket tick of the stars.
-        if model.landDots.count != builtLandCount {
-            builtLandCount = model.landDots.count
-            let land = model.landDots.map {
-                PointIn(x: $0.x, y: $0.y, z: $0.z, size: 2.1, weight: 1)
-            }
-            landCount = land.count
-            landBuffer = land.isEmpty ? nil : device.makeBuffer(
-                bytes: land, length: MemoryLayout<PointIn>.stride * land.count
-            )
-        }
-
-        let stars = model.starPositions.enumerated().map { index, position in
-            PointIn(
-                x: position.x * 1.002, y: position.y * 1.002, z: position.z * 1.002,
-                size: 2.9,
-                weight: model.starLit[index] ? 1.0 : 0.22
-            )
-        }
-        starCount = stars.count
-        starBuffer = stars.isEmpty ? nil : device.makeBuffer(
-            bytes: stars, length: MemoryLayout<PointIn>.stride * stars.count
-        )
-
-        // Drawn glows cap at the 24 heaviest places (the list is sorted by
-        // days) — additive light needs a budget, flights don't. A flare
-        // aimed past this prefix simply doesn't light, which is right for
-        // a place that faint.
-        let glows = model.clusters.prefix(24).enumerated().map { index, cluster in
-            let unit = GlobeModel.unit(
-                latitude: cluster.latitude, longitude: cluster.longitude
-            )
-            // Small and crisp: a place is a point of warmth, not a bloom.
-            return GlowIn(
-                x: unit.x * 1.004, y: unit.y * 1.004, z: unit.z * 1.004,
-                size: Float(7 + 26 * cluster.weight),
-                phase: Float(index % 16) / 16
-            )
-        }
-        glowCount = glows.count
-        glowBuffer = glows.isEmpty ? nil : device.makeBuffer(
-            bytes: glows, length: MemoryLayout<GlowIn>.stride * glows.count
-        )
-        builtGeneration = model.generation
-    }
-
-    func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
+    func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) { drawAgain() }
 
     func draw(in view: MTKView) {
+        guard let painter else { return }
         let now = CACurrentMediaTime()
-        let dt = lastDrawTime == 0 ? 1.0 / 30 : min(now - lastDrawTime, 0.25)
-        lastDrawTime = now
+        let dt = lastDraw == 0 ? 1.0 / 30 : min(now - lastDraw, 0.25)
+        lastDraw = now
         model.advance(to: now, dt: dt)
 
-        if model.generation != builtGeneration {
-            rebuildDataBuffers()
-        }
-
-        // 60 fps is only spent while the camera is actually crossing the
-        // earth; the idle spin costs half that. The renderer owns this
-        // switch because it is the first to know a flight ended.
-        if !view.isPaused, !view.enableSetNeedsDisplay {
-            let desired = model.flying ? 60 : 30
-            if view.preferredFramesPerSecond != desired {
-                view.preferredFramesPerSecond = desired
-            }
-        }
-
-        guard let drawable = view.currentDrawable,
-              let descriptor = view.currentRenderPassDescriptor,
-              let buffer = queue.makeCommandBuffer(),
-              let encoder = buffer.makeRenderCommandEncoder(descriptor: descriptor)
-        else { return }
+        if model.generation != builtGeneration { sortLights() }
+        let isLighting = lights.show(model.starsShown, dt: Float(dt))
 
         let size = view.drawableSize
-        let aspect = Float(size.width / max(size.height, 1))
-        var uniforms = Uniforms(
+        let look = Look(
             modelView: model.modelView,
-            projection: model.projectionMatrix(aspect: aspect),
-            lightDirection: simd_normalize(SIMD3<Float>(-0.42, 0.52, 0.74)),
-            // Authored sprite sizes are in screen points at overview
-            // distance; multiplying by scale × distance keeps that true
-            // and lets sprites grow as the camera closes in.
-            pointScale: Float(view.contentScaleFactor)
-                * Float(GlobeModel.overviewDistance),
-            time: Float(now - startTime),
-            flareAmount: Float(model.flareAmount),
-            flareIndex: Int32(model.flareIndex),
-            globeAlpha: Float(model.globeAlpha),
-            motion: model.still ? 0 : 1
+            projection: model.projectionMatrix(
+                aspect: Float(size.width / max(size.height, 1))
+            ),
+            distance: model.distance, alpha: model.globeAlpha,
+            halves: model.halves, flare: model.flareAmount, size: size
         )
+        let isNew = look != lastLook
+        let isQuick = isLighting || model.flying || model.halves != lastLook?.halves
+            || model.flareAmount != lastLook?.flare
+        let rate = isQuick ? 60 : isNew ? 30 : 15
+        if view.preferredFramesPerSecond != rate { view.preferredFramesPerSecond = rate }
+        guard isNew || isLighting else { return }
 
-        if let bodyPipeline, let bodyVertices, let bodyIndices, bodyIndexCount > 0 {
-            // Without this the far hemisphere paints over the near one and
-            // the limb light goes flat — the sphere's volume lives or dies
-            // on this line.
-            encoder.setCullMode(.back)
-            encoder.setRenderPipelineState(bodyPipeline)
-            encoder.setVertexBuffer(bodyVertices, offset: 0, index: 0)
-            encoder.setVertexBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 1)
-            encoder.drawIndexedPrimitives(
-                type: .triangle, indexCount: bodyIndexCount,
-                indexType: .uint16, indexBuffer: bodyIndices, indexBufferOffset: 0
+        guard let drawable = view.currentDrawable,
+              let pass = view.currentRenderPassDescriptor,
+              let buffer = painter.queue.makeCommandBuffer()
+        else { return }
+        lastLook = look
+        framesDrawn += 1
+
+        var shown = lights.drawn
+        if model.clusters.indices.contains(model.flareIndex) {
+            let place = model.clusters[model.flareIndex]
+            GlobeLights.swell(
+                &shown, by: Float(model.flareAmount),
+                at: GlobePainter.place(
+                    latitude: place.latitude, longitude: place.longitude
+                )
             )
         }
-
-        if let pointPipeline {
-            encoder.setRenderPipelineState(pointPipeline)
-            if let landBuffer, landCount > 0 {
-                encoder.setVertexBuffer(landBuffer, offset: 0, index: 0)
-                encoder.setVertexBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 1)
-                var tint = landTint
-                encoder.setVertexBytes(&tint, length: MemoryLayout<SIMD4<Float>>.stride, index: 2)
-                encoder.drawPrimitives(type: .point, vertexStart: 0, vertexCount: landCount)
-            }
-            if let starBuffer, starCount > 0 {
-                encoder.setVertexBuffer(starBuffer, offset: 0, index: 0)
-                encoder.setVertexBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 1)
-                var tint = starTint
-                encoder.setVertexBytes(&tint, length: MemoryLayout<SIMD4<Float>>.stride, index: 2)
-                encoder.drawPrimitives(type: .point, vertexStart: 0, vertexCount: starCount)
-            }
-        }
-
-        if let glowPipeline, let glowBuffer, glowCount > 0 {
-            encoder.setRenderPipelineState(glowPipeline)
-            encoder.setVertexBuffer(glowBuffer, offset: 0, index: 0)
-            encoder.setVertexBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 1)
-            var tint = glowTint
-            encoder.setVertexBytes(&tint, length: MemoryLayout<SIMD4<Float>>.stride, index: 2)
-            encoder.drawPrimitives(type: .point, vertexStart: 0, vertexCount: glowCount)
-        }
-
-        encoder.endEncoding()
+        painter.draw(
+            GlobeMoment(
+                modelView: look.modelView, projection: look.projection,
+                distance: Float(look.distance), alpha: Float(look.alpha),
+                halves: Float(look.halves), lights: shown
+            ),
+            into: buffer, pass: pass, size: size, scale: view.contentScaleFactor
+        )
         buffer.present(drawable)
         buffer.commit()
     }
-}
-
-// MARK: - Small matrix helpers
-
-extension simd_float4x4 {
-    init(rotationY angle: Float) {
-        self.init(
-            SIMD4<Float>(cos(angle), 0, -sin(angle), 0),
-            SIMD4<Float>(0, 1, 0, 0),
-            SIMD4<Float>(sin(angle), 0, cos(angle), 0),
-            SIMD4<Float>(0, 0, 0, 1)
-        )
-    }
-
-    init(rotationX angle: Float) {
-        self.init(
-            SIMD4<Float>(1, 0, 0, 0),
-            SIMD4<Float>(0, cos(angle), sin(angle), 0),
-            SIMD4<Float>(0, -sin(angle), cos(angle), 0),
-            SIMD4<Float>(0, 0, 0, 1)
-        )
-    }
-
-    init(translation t: SIMD3<Float>) {
-        self.init(
-            SIMD4<Float>(1, 0, 0, 0),
-            SIMD4<Float>(0, 1, 0, 0),
-            SIMD4<Float>(0, 0, 1, 0),
-            SIMD4<Float>(t.x, t.y, t.z, 1)
-        )
-    }
-
-    init(perspectiveFovY fovY: Float, aspect: Float, near: Float, far: Float) {
-        let y = 1 / tan(fovY * 0.5)
-        let x = y / aspect
-        let z = far / (near - far)
-        self.init(
-            SIMD4<Float>(x, 0, 0, 0),
-            SIMD4<Float>(0, y, 0, 0),
-            SIMD4<Float>(0, 0, z, -1),
-            SIMD4<Float>(0, 0, z * near, 0)
-        )
-    }
-}
-
-extension SIMD4 {
-    var xyz: SIMD3<Scalar> { SIMD3(x, y, z) }
 }

@@ -1,21 +1,250 @@
+import CoreGraphics
 import Metal
+import MetalKit
+import simd
 import Testing
 @testable import Replay
 
-/// The globe's shaders are compiled on the phone, so nothing else would notice
-/// a typo in them until somebody was looking at an empty loading screen.
-@Suite("Globe shaders")
+/// The earth, drawn into a picture and measured there. The shaders are compiled
+/// on the phone, so nothing else would notice a mistake in them until somebody
+/// was looking at an empty screen.
+@Suite("The earth")
 struct GlobeShaderTests {
-    @Test("The source compiles and holds every function the renderer asks for")
-    func compiles() throws {
-        let device = try #require(MTLCreateSystemDefaultDevice())
-        let library = try device.makeLibrary(source: GlobeShader.source, options: nil)
-        for name in [
-            "globe_body_vertex", "globe_body_fragment",
-            "globe_point_vertex", "globe_point_fragment",
-            "globe_glow_vertex", "globe_glow_fragment"
-        ] {
-            #expect(library.makeFunction(name: name) != nil, "\(name) is missing")
+    /// A stage of a large phone at two pixels a point.
+    private static let size = CGSize(width: 880, height: 1376)
+    private static let scale: CGFloat = 2
+
+    private func moment(
+        distance: Float = 6.6, halves: Float = 0, lights: [GlobeLight] = []
+    ) -> GlobeMoment {
+        GlobeMoment(
+            modelView: simd_float4x4(translation: SIMD3(0, 0, -distance)),
+            projection: simd_float4x4(
+                perspectiveFovY: 32 * .pi / 180,
+                aspect: Float(Self.size.width / Self.size.height), near: 0.05, far: 40
+            ),
+            distance: distance, halves: halves, lights: lights
+        )
+    }
+
+    /// Red, green and blue of every pixel, 0...1.
+    private struct Pixels {
+        let width: Int, height: Int
+        private var bytes: [UInt8]
+
+        init(_ image: CGImage) throws {
+            width = image.width
+            height = image.height
+            bytes = [UInt8](repeating: 0, count: width * height * 4)
+            let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+            let canvas = CGContext(
+                data: &bytes, width: width, height: height, bitsPerComponent: 8,
+                bytesPerRow: width * 4, space: space,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            )
+            let context = try #require(canvas)
+            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
         }
+
+        subscript(x: Int, y: Int) -> SIMD3<Double> {
+            let at = (y * width + x) * 4
+            return SIMD3(Double(bytes[at]), Double(bytes[at + 1]), Double(bytes[at + 2])) / 255
+        }
+
+        func light(_ x: Int, _ y: Int) -> Double { self[x, y].sum() / 3 }
+
+        /// The mean over a small square.
+        func light(around x: Int, _ y: Int, reach: Int = 6) -> Double {
+            var sum = 0.0, count = 0.0
+            for i in x - reach...x + reach { for j in y - reach...y + reach {
+                guard i >= 0, j >= 0, i < width, j < height else { continue }
+                sum += light(i, j); count += 1
+            } }
+            return sum / count
+        }
+    }
+
+    private func draw(_ moment: GlobeMoment) throws -> Pixels {
+        let painter = try #require(GlobePainter.shared)
+        let picture = painter.picture(of: moment, size: Self.size, scale: Self.scale)
+        return try Pixels(#require(picture))
+    }
+
+    /// Where the outline of the whole earth is, in pixels from its middle.
+    private static let radius = Double(size.height) / 2 / tan(16 * .pi / 180)
+        * tan(asin(1 / 6.6))
+
+    @Test("The stage ends in black on all sides that can be seen")
+    func noEdges() throws {
+        for distance: Float in [6.6, 3, 2.2] {
+            let picture = try draw(moment(distance: distance))
+            for x in stride(from: 0, to: picture.width, by: 7) {
+                #expect(picture.light(x, 0) == 0)
+                #expect(picture.light(x, picture.height - 1) == 0)
+            }
+        }
+    }
+
+    @Test("The outline is a circle, brightest on the upper left")
+    func outline() throws {
+        let picture = try draw(moment())
+        let middle = SIMD2(Double(picture.width), Double(picture.height)) / 2
+        func rim(_ degrees: Double, _ from: Double) -> Double {
+            let a = degrees * .pi / 180
+            return picture.light(
+                Int(middle.x + cos(a) * (Self.radius + from)),
+                Int(middle.y - sin(a) * (Self.radius + from))
+            )
+        }
+        // The hairline of light stands on the circle all along that side, to
+        // the pixel. A ball made of flat pieces cuts its corners by eight.
+        for degrees in stride(from: 100.0, through: 165, by: 5) {
+            let on = [-3.0, -2, -1].map { rim(degrees, $0) }.max() ?? 0
+            #expect(on > rim(degrees, 4), "\(degrees)")
+            #expect(on > rim(degrees, -14), "\(degrees)")
+        }
+        #expect(rim(130, -2) > 4 * rim(-50, -2))
+        // The night in the middle is darker than the side the light comes from.
+        #expect(picture.light(around: Int(middle.x), Int(middle.y)) < rim(130, -4))
+    }
+
+    @Test("Apart it is the icon: a sixth of the width down, a sixth up")
+    func halves() throws {
+        let whole = try draw(moment()), apart = try draw(moment(halves: 1))
+        let step = Int((Self.radius / 3).rounded())
+        let middle = (x: whole.width / 2, y: whole.height / 2)
+        for y in stride(from: -200, through: 200, by: 40) {
+            for x in [40, 160] {
+                #expect(abs(
+                    apart.light(around: middle.x - x, middle.y + y + step)
+                        - whole.light(around: middle.x - x, middle.y + y)
+                ) < 0.02)
+                #expect(abs(
+                    apart.light(around: middle.x + x, middle.y + y - step)
+                        - whole.light(around: middle.x + x, middle.y + y)
+                ) < 0.02)
+            }
+        }
+        // Nothing around it while it stands apart.
+        #expect(apart.light(around: middle.x - Int(Self.radius * 0.98), middle.y - 260) == 0)
+    }
+
+    @Test("A light is a warm point of a few points, from far and from close by")
+    func lights() throws {
+        let light = GlobeLight(x: 0, y: 0, z: 1, weight: 1, on: 1, apart: 2)
+        for distance: Float in [6.6, 3] {
+            let dark = try draw(moment(distance: distance))
+            let lit = try draw(moment(distance: distance, lights: [light]))
+            let middle = (x: lit.width / 2, y: lit.height / 2)
+            let core = lit[middle.x, middle.y]
+            #expect(core.x > 0.98 && core.y > 0.88 && core.z > 0.75)
+            func isCore(_ x: Int) -> Bool { lit[middle.x + x, middle.y].z > 0.7 }
+            let across = Double((-40...40).filter(isCore).count) / Self.scale
+            #expect(across >= 2 && across <= 10, "\(across) points at \(distance)")
+            // The glow reaches well past the core, and is over before long.
+            #expect(lit.light(middle.x + 16, middle.y) > dark.light(middle.x + 16, middle.y))
+            #expect(lit.light(middle.x + 90, middle.y) == dark.light(middle.x + 90, middle.y))
+        }
+    }
+}
+
+/// Which lights there are, and how they come on.
+@Suite("The lights of the earth")
+struct GlobeLightsTests {
+    private func place(_ latitude: Double, _ longitude: Double) -> SIMD3<Float> {
+        GlobePainter.place(latitude: latitude, longitude: longitude)
+    }
+
+    @Test("Photographs of one city are one light, and two cities are two")
+    func merging() {
+        // Lisbon and Paris.
+        let lisbon = (0..<200).map { place(38.72 + Double($0 % 10) * 0.004, -9.14) }
+        let paris = (0..<20).map { place(48.85, 2.35 + Double($0) * 0.002) }
+        var lights = GlobeLights(lisbon + paris)
+        #expect(lights.drawn.count == 2)
+        #expect(lights.drawn.allSatisfy { $0.on == 0 })
+        lights.showAll()
+        #expect(lights.drawn.allSatisfy { $0.on == 1 })
+        #expect(lights.drawn[0].weight == 1)
+        // A tenth of the photographs, and still far more than a tenth of the glow.
+        #expect(lights.drawn[1].weight > 0.5 && lights.drawn[1].weight < 0.7)
+    }
+
+    @Test("They come on in the order of the photographs, each over a moment")
+    func order() {
+        var lights = GlobeLights([place(38.72, -9.14), place(48.85, 2.35), place(35, 135.77)])
+        let begins = lights.show(1, dt: 0.1)
+        #expect(begins)
+        #expect(lights.drawn[0].on > 0.3 && lights.drawn[0].on < 0.4)
+        #expect(lights.drawn[1].on == 0)
+        for _ in 0..<20 { _ = lights.show(1, dt: 0.1) }
+        let goesOn = lights.show(1, dt: 0.1)
+        #expect(!goesOn, "nothing changes any more")
+        #expect(lights.drawn.map(\.on) == [1, 0, 0])
+        for _ in 0..<20 { _ = lights.show(3, dt: 0.1) }
+        #expect(lights.drawn.map(\.on) == [1, 1, 1])
+        for _ in 0..<20 { _ = lights.show(0, dt: 0.1) }
+        #expect(lights.drawn.map(\.on) == [0, 0, 0])
+    }
+
+    @Test("The heavier of two neighbours keeps its place")
+    func neighbours() {
+        // Lisbon ten times, and one photograph 80 kilometres up the coast.
+        let lights = GlobeLights(
+            Array(repeating: place(38.72, -9.14), count: 10) + [place(39.45, -9.2)]
+        )
+        #expect(lights.drawn.count == 2)
+        #expect(lights.drawn[0].apart == 2)
+        #expect(lights.drawn[1].apart > 0.011 && lights.drawn[1].apart < 0.015)
+    }
+
+    @Test("When more photographs come, what is lit stays lit")
+    func more() {
+        var lights = GlobeLights([place(38.72, -9.14)])
+        lights.showAll()
+        let more = GlobeLights([place(48.85, 2.35), place(38.72, -9.14)], after: lights)
+        #expect(more.drawn.map(\.on) == [0, 1])
+    }
+
+    @Test("A library as large as the earth can hold is sorted in no time")
+    func large() {
+        let everywhere = (0..<3_600).map {
+            place(-60 + Double($0 % 60) * 2, -180 + Double($0 / 60) * 6)
+        }
+        let clock = ContinuousClock()
+        var lights = GlobeLights()
+        let took = clock.measure { lights = GlobeLights(everywhere) }
+        #expect(lights.drawn.count == 3_600)
+        #expect(took < .seconds(4), "\(took), and this build is not optimised")
+    }
+}
+
+/// What a turning earth costs.
+@Suite("Frames of the earth")
+@MainActor
+struct GlobeFramesTests {
+    private func drawn(still: Bool, for ticks: Int) async throws -> Int {
+        let model = GlobeModel()
+        model.globeAlpha = 1
+        model.still = still
+        let renderer = GlobeRenderer(model: model)
+        let view = MTKView(frame: CGRect(x: 0, y: 0, width: 200, height: 300))
+        view.isPaused = true
+        renderer.attach(to: view)
+        for _ in 0..<200 where view.device == nil {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        try #require(view.device != nil)
+        for _ in 0..<ticks {
+            renderer.draw(in: view)
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        return renderer.framesDrawn
+    }
+
+    @Test("An earth that stands still is drawn once, and one that turns every time")
+    func frames() async throws {
+        #expect(try await drawn(still: true, for: 10) == 1)
+        #expect(try await drawn(still: false, for: 10) >= 8)
     }
 }

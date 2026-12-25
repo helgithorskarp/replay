@@ -1,3 +1,4 @@
+import Foundation
 import QuartzCore
 import simd
 import ReplayCore
@@ -7,11 +8,11 @@ import ReplayCore
 /// defend against.
 @MainActor
 final class GlobeModel {
-    struct Cluster {
+    struct Cluster: Sendable {
         let latitude: Double
         let longitude: Double
         let weight: Double      // 0..1, days here against days at home
-        let isHome: Bool
+        var isHome = false
     }
 
     // MARK: The data on the sphere
@@ -45,8 +46,8 @@ final class GlobeModel {
     var viewLatitude: Double = 24
     var spinLongitude: Double = -30
     var distance: Double = 6.6
-    /// A full turn every 26 seconds or so.
-    var idleSpinDegreesPerSecond: Double = 14
+    /// A full turn takes a minute and a half.
+    var idleSpinDegreesPerSecond: Double = 4
     var still = false
 
     /// The place the camera is holding while on station.
@@ -182,6 +183,39 @@ final class GlobeModel {
             }
         }
         generation += 1
+    }
+
+    func show(_ survey: LibrarySurvey) {
+        starPositions = survey.lights
+        starIDs = []
+        starLit = []
+        clusters = survey.places
+        generation += 1
+    }
+
+    /// The reader's own part of the world: the phone knows its time zone.
+    func faceTheReader(zone: TimeZone = .current, now: Date = .now) {
+        let summer = zone.isDaylightSavingTime(for: now) ? zone.daylightSavingTimeOffset(for: now) : 0
+        viewLatitude = 24
+        spinLongitude = (Double(zone.secondsFromGMT(for: now)) - summer) / 240
+        side = nil
+    }
+
+    /// Where the lights are: the camera swings over that side.
+    private(set) var side: (latitude: Double, longitude: Double)?
+    private var swung = 0.0
+
+    func faceTheLights(atOnce: Bool = false) {
+        let sum = clusters.reduce(SIMD3<Float>.zero) {
+            $0 + Self.unit(latitude: $1.latitude, longitude: $1.longitude) * Float($1.weight)
+        }
+        guard simd_length(sum) > 1e-4 else { return }
+        let middle = simd_normalize(sum)
+        side = (
+            min(42, max(-38, Double(asin(middle.y)) * 180 / .pi * 0.6)),
+            Double(atan2(middle.x, middle.z)) * 180 / .pi
+        )
+        if atOnce, let side { (viewLatitude, spinLongitude) = side }
     }
 
     /// As on the sky, a star is bright only after Vision has looked at its
@@ -334,7 +368,10 @@ final class GlobeModel {
                 phase = .touring
             }
         case .touring:
-            if !still {
+            if !still, let side {
+                swung += dt
+                spinLongitude = side.longitude + 30 * sin(swung * 2 * .pi / 18)
+            } else if !still {
                 spinLongitude += idleSpinDegreesPerSecond * dt
             }
         case .onStation:
@@ -355,7 +392,7 @@ final class GlobeModel {
 
     // MARK: Geometry
 
-    static func unit(latitude: Double, longitude: Double) -> SIMD3<Float> {
+    nonisolated static func unit(latitude: Double, longitude: Double) -> SIMD3<Float> {
         let la = latitude * .pi / 180
         let lo = longitude * .pi / 180
         return SIMD3<Float>(
