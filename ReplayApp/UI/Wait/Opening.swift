@@ -51,6 +51,7 @@ final class Opening {
     /// How many marks the line breaks up into.
     private(set) var pages: Int?
 
+    @ObservationIgnored private var shot: Task<Void, Never>?
     @ObservationIgnored private var isCalm = false
     @ObservationIgnored private var told: Set<String> = []
     @ObservationIgnored private var lately: [Int] = []
@@ -89,12 +90,21 @@ final class Opening {
     // MARK: The wait
 
     /// Runs from the moment there is access until the first post stands.
-    func run(for model: AppModel, calm: Bool) async {
+    func start(for model: AppModel, calm: Bool) {
+        shot?.cancel()
         begin(calm: calm)
-        await count(model)
-        await tour(model)
-        guard model.isArriving, !Task.isCancelled else { return }
-        await land(model)
+        shot = Task {
+            await count(model)
+            await tour(model)
+            guard model.isArriving, !Task.isCancelled else { return }
+            await land(model)
+        }
+    }
+
+    /// There will be no landing: the wait ended without a feed.
+    func stop() {
+        shot?.cancel()
+        shot = nil
     }
 
     private func begin(calm: Bool) {
@@ -186,10 +196,15 @@ final class Opening {
     }
 
     private func tour(_ model: AppModel) async {
+        var finishingSince: TimeInterval?
         while !model.isArriving, !Task.isCancelled {
+            if finishingSince == nil, model.isFinishingWait { finishingSince = now }
             // A finger on the earth is not taken away from it, and a photograph
             // that would be gone again in a moment is not opened.
-            if !globe.isTurned, !model.isFinishingWait,
+            let isNearlyDone = finishingSince.map {
+                2 * model.rebuildSeconds - (now - $0) < 1.2 + IrisMove.opening + stand
+            } ?? false
+            if !globe.isTurned, !isNearlyDone,
                let next = OpeningPicture.next(
                    of: model.openingPictures(on: globe), shown: told, lately: lately
                ) {

@@ -19,10 +19,12 @@ struct OpeningView: View {
         }
         .ignoresSafeArea()
         .sensoryFeedback(.impact(weight: .light, intensity: 0.7), trigger: opening.ticks)
-        .task(id: model.isWaiting) {
-            if model.isWaiting { await opening.run(for: model, calm: reduceMotion) }
-        }
         .onAppear { opening.appear() }
+        // Not a task of this view: landing ends the wait and must not end itself.
+        .onChange(of: model.isWaiting, initial: true) { _, isWaiting in
+            if isWaiting { opening.start(for: model, calm: reduceMotion) }
+        }
+        .onDisappear { opening.stop() }
     }
 
     private func stage(on size: CGSize) -> some View {
