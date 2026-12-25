@@ -24,14 +24,19 @@ enum SharedPhotoFile {
               let type = UTType(identifier as String),
               CGImageSourceGetCount(source) > 0
         else { return nil }
-        // ImageIO leaves the old words of a TIFF behind in its bytes.
-        let canRewrite = type != .tiff
-        if canRewrite, isClean(source) {
-            return Copy(data: withoutText(data, type: type), type: type)
+        // Even a photograph that looks clean is rewritten: ImageIO does not
+        // mention comments or a camera's own blocks, but it leaves them behind.
+        // It also leaves the old words of a TIFF, inside the new file.
+        if type != .tiff, let copy = losslessCopy(of: source, type: type) {
+            let trimmed = withoutExtras(copy, type: type)
+            if headroom(of: trimmed) > headroom(of: data) * 0.98 {
+                return Copy(data: trimmed, type: type)
+            }
         }
-        if canRewrite, let copy = losslessCopy(of: source, type: type),
-           headroom(of: copy) > headroom(of: data) * 0.98 {
-            return Copy(data: withoutText(copy, type: type), type: type)
+        // ImageIO cannot rewrite these, and encoding them again costs colours
+        // or movement.
+        if type == .gif || type == .webP, isClean(source) {
+            return Copy(data: data, type: type)
         }
         // An encoder that cannot write one kind of gain map refuses the whole
         // file. Less bright is better than nothing.
@@ -63,7 +68,9 @@ enum SharedPhotoFile {
         "exifEX:PhotographicSensitivity", "exif:SubsecTimeOriginal",
         "iio:hasXMP", "iio:hasIIM", "photoshop:DateTimeOriginal",
     ]
-    private static let technicalPrefixes = ["hdrgm:", "HDRGainMap:"]
+    private static let technicalPrefixes = [
+        "hdrgm:", "HDRGainMap:", "HDRToneMap:", "apdi:",
+    ]
 
     static func isClean(_ source: CGImageSource) -> Bool {
         (0..<CGImageSourceGetCount(source)).allSatisfy { index in
@@ -121,24 +128,71 @@ enum SharedPhotoFile {
         return properties?[kCGImagePropertyOrientation] as? Int ?? 1
     }
 
-    /// Notes inside a PNG, which ImageIO reports only in part and never
-    /// removes. The date and the orientation live elsewhere in the file.
-    private static func withoutText(_ data: Data, type: UTType) -> Data {
-        guard type == .png else { return data }
-        let bytes = [UInt8](data)
+    /// What ImageIO copies along without a word: notes inside a PNG, and
+    /// whatever is stuck on behind a JPEG.
+    private static func withoutExtras(_ data: Data, type: UTType) -> Data {
+        switch type {
+        case .png: withoutNotes([UInt8](data))
+        case .jpeg: withoutTrailer([UInt8](data))
+        default: data
+        }
+    }
+
+    /// Everything a PNG needs to be drawn, and its EXIF, which is clean by now.
+    private static let pngParts: Set<String> = [
+        "IHDR", "PLTE", "IDAT", "IEND", "acTL", "fcTL", "fdAT", "tRNS", "eXIf",
+        "cHRM", "gAMA", "iCCP", "sBIT", "sRGB", "cICP", "mDCV", "cLLI", "pHYs",
+    ]
+
+    private static func withoutNotes(_ bytes: [UInt8]) -> Data {
         var output = Data(bytes.prefix(8))
         var at = 8
         while at + 12 <= bytes.count {
             let length = bytes[at..<at + 4].reduce(0) { $0 << 8 | Int($1) }
             let end = at + 12 + length
-            guard end <= bytes.count else { return data }
+            guard end <= bytes.count else { break }
             let kind = String(decoding: bytes[at + 4..<at + 8], as: UTF8.self)
-            if !["tEXt", "zTXt", "iTXt"].contains(kind) {
+            if pngParts.contains(kind) {
                 output.append(contentsOf: bytes[at..<end])
             }
+            if kind == "IEND" { break }
             at = end
         }
         return output
+    }
+
+    /// A gain map is a second JPEG right behind the first, and stays when it
+    /// says nothing private. A "motion photo" keeps a whole clip there, with
+    /// its sound, and some cameras a second photograph with its location.
+    private static func withoutTrailer(_ bytes: [UInt8]) -> Data {
+        guard var end = endOfJPEG(bytes, from: 0) else { return Data(bytes) }
+        while let next = bytes[end...].firstIndex(where: { $0 != 0 }),
+              let nextEnd = endOfJPEG(bytes, from: next),
+              let source = CGImageSourceCreateWithData(
+                  Data(bytes[next..<nextEnd]) as CFData, nil
+              ), isClean(source) {
+            end = nextEnd
+        }
+        return Data(bytes[..<end])
+    }
+
+    private static func endOfJPEG(_ bytes: [UInt8], from start: Int) -> Int? {
+        guard start + 3 < bytes.count,
+              bytes[start] == 0xFF, bytes[start + 1] == 0xD8 else { return nil }
+        var at = start + 2
+        while at + 1 < bytes.count {
+            // Between blocks is the picture itself, where FF never stands alone.
+            guard bytes[at] == 0xFF else { at += 1; continue }
+            switch bytes[at + 1] {
+            case 0xD9: return at + 2
+            case 0xFF: at += 1
+            case 0x00, 0x01, 0xD0...0xD7: at += 2
+            default:
+                guard at + 3 < bytes.count else { return nil }
+                at += 2 + Int(bytes[at + 2]) << 8 + Int(bytes[at + 3])
+            }
+        }
+        return nil
     }
 
     // MARK: Two ways to write it

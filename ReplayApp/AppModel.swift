@@ -2376,7 +2376,7 @@ final class AppModel {
             let url = FileManager.default.temporaryDirectory
                 .appending(path: "Replay-Index-\(Int(Date().timeIntervalSince1970)).json")
             try encoder.encode(snapshot).write(to: url, options: [.atomic, .completeFileProtection])
-            ShareSheet.present([url]) {}
+            ShareSheet.present([url]) { ShareFolder.remove(url) }
         } catch {
             presentedError = error.localizedDescription
         }

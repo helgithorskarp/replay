@@ -59,7 +59,7 @@ actor ExportService {
     /// Fetched at the same time. Enough to hide the wait on iCloud, few enough
     /// that a dozen full size photographs are never in memory together.
     private static let width = 3
-    /// A collage is as sharp as its photographs, up to this many pixels.
+    /// How large a collage is drawn: sharper than any phone shows it.
     private static let pageWidth = 3_072.0
     private static let pagePixels = 24_000_000.0
 
@@ -131,23 +131,47 @@ actor ExportService {
         progress: @escaping ShareSource.Progress
     ) async throws -> URL {
         // A file on disk is copied stream by stream. Slow motion and other
-        // edits arrive as a composition, and those have to be rendered.
+        // edits arrive as a composition, and those have to be rendered. So does
+        // a file that carries text, where some cameras write their location,
+        // and one whose streams cannot be copied.
         let original = clip.asset as? AVURLAsset
-        guard let session = AVAssetExportSession(
-            asset: clip.asset,
-            presetName: original != nil
-                ? AVAssetExportPresetPassthrough
-                : AVAssetExportPresetHEVCHighestQuality
-        ) else { throw ShareError.failed }
-        // Takes out the location, on the file and on its timed track.
-        session.metadataItemFilter = .forSharing()
-        if original == nil { session.audioMix = clip.audioMix }
-
+        var presets = [AVAssetExportPresetHEVCHighestQuality]
+        if let original, try await !Self.carriesText(original) {
+            presets.insert(AVAssetExportPresetPassthrough, at: 0)
+        }
         let isMP4 = ["mp4", "m4v"].contains(
             original?.url.pathExtension.lowercased() ?? ""
         )
-        let type: AVFileType = isMP4 ? .mp4 : .mov
         let url = base.appendingPathExtension(isMP4 ? "mp4" : "mov")
+        for preset in presets {
+            do {
+                try await export(
+                    clip, with: preset, to: url, as: isMP4 ? .mp4 : .mov,
+                    progress: progress
+                )
+                let result = AVURLAsset(url: url)
+                if try await !Self.namesAPlace(result),
+                   try await !Self.carriesText(result) { return url }
+            } catch {
+                try Task.checkCancellation()
+            }
+            try? FileManager.default.removeItem(at: url)
+        }
+        throw ShareError.failed
+    }
+
+    private func export(
+        _ clip: SharedClip, with preset: String, to url: URL,
+        as type: AVFileType, progress: @escaping ShareSource.Progress
+    ) async throws {
+        guard let session = AVAssetExportSession(
+            asset: clip.asset, presetName: preset
+        ) else { throw ShareError.failed }
+        // Takes out the location, on the file and on its timed track.
+        session.metadataItemFilter = .forSharing()
+        if preset != AVAssetExportPresetPassthrough {
+            session.audioMix = clip.audioMix
+        }
         let states = session.states(updateInterval: 0.1)
         let watching = Task {
             for await state in states {
@@ -158,10 +182,12 @@ actor ExportService {
         }
         defer { watching.cancel() }
         try await session.export(to: url, as: type)
-        guard try await !Self.namesAPlace(AVURLAsset(url: url)) else {
-            throw ShareError.failed
+    }
+
+    private static func carriesText(_ asset: AVAsset) async throws -> Bool {
+        try await asset.load(.tracks).contains {
+            [.text, .subtitle, .closedCaption].contains($0.mediaType)
         }
-        return url
     }
 
     /// Checked on the finished file, because a promise about privacy should not

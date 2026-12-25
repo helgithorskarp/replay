@@ -165,4 +165,38 @@ final class ShareUITests: XCTestCase {
         alert.buttons.firstMatch.tap()
         XCTAssertFalse(sheet.exists)
     }
+
+    /// The message comes at once, while the menu is still closing.
+    func testAFailureRightAfterTheMenuIsStillSaid() throws {
+        launch(["REPLAY_SHARE_OFFLINE": "1"])
+        for _ in 0..<10 {
+            try XCTUnwrap(waitForVisible("Share")).tap()
+            if menuAll.waitForExistence(timeout: 1.5) { break }
+            app.alerts.buttons.firstMatch.tap()
+            app.swipeUp()
+            sleep(1)
+        }
+        menuAll.tap()
+        let alert = app.alerts["Some of this is still in iCloud."]
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        alert.buttons.firstMatch.tap()
+        XCTAssertNotNil(waitForVisible("Share"), "and it can be tried again")
+    }
+
+    /// The files are ready while the reader has another menu open.
+    func testAnOpenMenuDoesNotSwallowTheSheet() throws {
+        launch(["REPLAY_SHARE_SECONDS": "4"])
+        try findPost(withSeveralPages: true)
+        menuAll.tap()
+        XCTAssertNotNil(waitForVisible("Cancel sharing"))
+        try XCTUnwrap(waitForVisible("More actions")).tap()
+        XCTAssertTrue(app.buttons["Hide this story"].waitForExistence(timeout: 2))
+        sleep(12)
+        snapshot("menu-over-share")
+        if !sheet.exists {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.4)).tap()
+        }
+        XCTAssertTrue(sheet.waitForExistence(timeout: 5))
+        snapshot("sheet-after-menu")
+    }
 }

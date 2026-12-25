@@ -109,9 +109,11 @@ extension AppModel {
                 ShareSheet.present(files) { ShareFolder.remove(made) }
             } catch {
                 if let folder { ShareFolder.remove(folder) }
+                await ShareSheet.untilNothingMoves()
+                // Whoever cancels takes `sharing` away first, so whatever else
+                // ends a share is a failure, and is said out loud.
                 guard let self, self.sharing?.id == share.id else { return }
                 self.sharing = nil
-                guard !(error is CancellationError) else { return }
                 ShareSheet.explain(error as? ShareError ?? .failed)
             }
         }
@@ -136,8 +138,9 @@ extension AppModel {
     }
 
     private func updateShare(_ id: UUID, _ change: (inout ActiveShare) -> Void) {
-        guard sharing?.id == id, sharing != nil else { return }
-        change(&sharing!)
+        guard var share = sharing, share.id == id else { return }
+        change(&share)
+        sharing = share
     }
 
     /// "Replay 2025-07-04": the day of the first photograph, where it was taken.

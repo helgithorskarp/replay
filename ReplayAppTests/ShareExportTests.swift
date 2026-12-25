@@ -64,6 +64,52 @@ final class ShareExportTests: XCTestCase {
         XCTAssertEqual(try Self.pixels(of: original), try Self.pixels(of: copy.data))
     }
 
+    /// Cameras and editors leave things ImageIO never mentions: comments, their
+    /// own blocks, and behind the picture a whole clip or a second photograph.
+    /// Each one is tried on a photograph that is otherwise clean and on one
+    /// that is not, because those take different ways through the code.
+    func testNothingHiddenInAFileTravels() throws {
+        func segment(_ marker: UInt8, _ text: String) -> [UInt8] {
+            let body = Array(text.utf8)
+            let length = body.count + 2
+            return [0xFF, marker, UInt8(length >> 8), UInt8(length & 255)] + body
+        }
+        let word = "HIDDENWORD"
+        let blocks = segment(0xFE, word) + segment(0xE6, "GoPro\0" + word)
+            + segment(0xE1, "http://ns.adobe.com/xmp/extension/\0" + word)
+        let clip = [0, 0, 0, 18] + Array("mpvd".utf8) + Array(word.utf8)
+        let text = [0, 0, 0, 12] + Array("tEXt".utf8) + [65, 0]
+            + Array(word.utf8) + [0, 0, 0, 0]
+
+        for isPrivate in [false, true] {
+            let properties = isPrivate ? Self.privateProperties : [:]
+            let jpeg = try Self.photograph(type: .jpeg, properties: properties)
+            let second = try Self.photograph(type: .jpeg)
+            let png = try Self.photograph(type: .png, properties: properties)
+            let heic = try Self.photograph(type: .heic, properties: properties)
+            // Behind the first block, which has to stay first.
+            let first = 4 + Int(jpeg[4]) << 8 + Int(jpeg[5])
+            let files: [(String, Data)] = [
+                ("blocks", jpeg[..<first] + blocks + jpeg[first...]),
+                ("clip behind a JPEG", jpeg + clip),
+                ("photograph behind a JPEG", jpeg + second),
+                ("text in a PNG", png[..<33] + text + png[33...]),
+                ("clip behind a PNG", png[..<33] + text + png[33...] + clip),
+                ("clip behind a HEIC", heic + clip),
+            ]
+            for (name, file) in files {
+                let name = "\(name), private: \(isPrivate)"
+                let copy = try XCTUnwrap(SharedPhotoFile.make(from: file), name)
+                for word in Self.privateWords + [word] {
+                    XCTAssertNil(copy.data.range(of: Data(word.utf8)), name)
+                }
+                XCTAssertEqual(
+                    try Self.pixels(of: copy.data), try Self.pixels(of: file), name
+                )
+            }
+        }
+    }
+
     func testHDRPhotographStaysHDR() throws {
         for gainMap in GainMap.allCases {
             for type in [UTType.heic, .jpeg] {
@@ -110,6 +156,26 @@ final class ShareExportTests: XCTestCase {
         XCTAssertEqual(audio.count, 1)
         let metadata = try await asset.loadTracks(withMediaType: .metadata)
         XCTAssertTrue(metadata.isEmpty)
+    }
+
+    /// Some cameras write where they are as a line of text under the picture.
+    func testClipLosesItsTextTrackAndKeepsItsSound() async throws {
+        let original = folder.appending(path: "original.mov")
+        try await Self.makeClip(at: original, caption: "HIDDENWORD")
+        XCTAssertNotNil(
+            try Data(contentsOf: original).range(of: Data("HIDDENWORD".utf8))
+        )
+        let files = try await ExportService().export(
+            [.clip(assetID: "a")],
+            from: TestSource(clips: ["a": original]), into: folder
+        )
+        let file = try XCTUnwrap(files.first)
+        XCTAssertNil(try Data(contentsOf: file).range(of: Data("HIDDENWORD".utf8)))
+        let asset = AVURLAsset(url: file)
+        let kinds = try await asset.load(.tracks).map(\.mediaType)
+        XCTAssertEqual(Set(kinds), [.video, .audio])
+        let duration = try await asset.load(.duration).seconds
+        XCTAssertEqual(duration, 2, accuracy: 0.1)
     }
 
     // MARK: Pages
@@ -255,6 +321,60 @@ final class ShareExportTests: XCTestCase {
         ) { seen.add($0) }
         XCTAssertEqual(seen.values.max() ?? 0, 1, accuracy: 1e-9)
         XCTAssertTrue(seen.values.allSatisfy { (0...1).contains($0) })
+    }
+
+    // MARK: What the button promises
+
+    @MainActor
+    func testThisIsThePageOnScreenAndAllIsEverythingInOrder() throws {
+        let model = AppModel(photoLibrary: PhotoLibraryAdapter())
+        let post = PostSpec(
+            id: "post", archetype: .photoDump,
+            orderedAssetIDs: ["a", "b", "clip", "c"], cropRects: [:],
+            headline: "", subhead: "", trackID: "", seed: 1,
+            provenance: PostProvenance(
+                lens: .hero, clusterID: "", candidateID: ""
+            ),
+            cohesionScore: 1
+        )
+        var state = PersistedReplayState()
+        state.assets = post.orderedAssetIDs.map {
+            AssetRecord(
+                stableID: $0, creationDate: .distantPast,
+                mediaType: $0 == "clip" ? .video : .photo,
+                pixelWidth: 4_000, pixelHeight: 3_000
+            )
+        }
+        model.replacePersistedStateForTesting(state)
+        model.rebuildAssetIndex()
+        let pages = [
+            PlannedPage(shape: .band, assetIDs: ["a", "b"], firstFrameIndex: 0, fill: 1),
+            PlannedPage(shape: .full, assetIDs: ["clip"], firstFrameIndex: 2, fill: 1),
+            PlannedPage(shape: .full, assetIDs: ["c"], firstFrameIndex: 3, fill: 1),
+        ]
+        model.feedPagePlan = [post.id: pages]
+
+        XCTAssertEqual(
+            pages.map { model.sharePageKind(of: $0) }, [.page, .clip, .photo]
+        )
+        func items(_ page: Int, _ scope: AppModel.ShareScope) -> [ShareItem] {
+            model.shareItems(
+                for: post, page: page, scope: scope,
+                pageSize: CGSize(width: 375, height: 667)
+            )
+        }
+        guard case let .page(shared)? = items(0, .page).first else {
+            return XCTFail("a page of two photographs is one picture")
+        }
+        XCTAssertEqual(shared.pictures.map(\.assetID), ["a", "b"])
+        XCTAssertEqual(shared.bounds.width, 375, accuracy: 0.01)
+        XCTAssertEqual(items(1, .page), [.clip(assetID: "clip")])
+        XCTAssertEqual(items(2, .page), [.photo(assetID: "c")])
+        XCTAssertEqual(items(3, .page), [], "a page that is not there")
+        XCTAssertEqual(items(1, .all), [
+            .photo(assetID: "a"), .photo(assetID: "b"),
+            .clip(assetID: "clip"), .photo(assetID: "c"),
+        ])
     }
 
     // MARK: Stopping
@@ -446,7 +566,8 @@ private extension ShareExportTests {
     }
 
     static func photograph(
-        type: UTType, size: CGSize = CGSize(width: 1_200, height: 900)
+        type: UTType, size: CGSize = CGSize(width: 1_200, height: 900),
+        properties: [String: Any] = privateProperties
     ) throws -> Data {
         let context = try XCTUnwrap(
             context(width: Int(size.width), height: Int(size.height))
@@ -467,7 +588,7 @@ private extension ShareExportTests {
         ))
         CGImageDestinationAddImage(
             destination, try XCTUnwrap(context.makeImage()),
-            privateProperties as CFDictionary
+            properties as CFDictionary
         )
         XCTAssertTrue(CGImageDestinationFinalize(destination))
         return output as Data
@@ -519,7 +640,7 @@ private extension ShareExportTests {
 
     /// Two seconds of picture and tone, with a location in the file's own
     /// metadata, in the older atom, and on a timed track.
-    static func makeClip(at url: URL) async throws {
+    static func makeClip(at url: URL, caption: String? = nil) async throws {
         let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
         func item(_ identifier: AVMetadataIdentifier, type: String) -> AVMetadataItem {
             let item = AVMutableMetadataItem()
@@ -566,6 +687,14 @@ private extension ShareExportTests {
         )
         let places = AVAssetWriterInputMetadataAdaptor(assetWriterInput: track)
         for input in [video, audio, track] { writer.add(input) }
+        let line = try caption.map { try textLine($0) }
+        let lines = line.map {
+            AVAssetWriterInput(
+                mediaType: .subtitle, outputSettings: nil,
+                sourceFormatHint: $0.formatDescription
+            )
+        }
+        if let lines { writer.add(lines) }
         XCTAssertTrue(writer.startWriting())
         writer.startSession(atSourceTime: .zero)
         XCTAssertTrue(places.append(AVTimedMetadataGroup(
@@ -575,6 +704,10 @@ private extension ShareExportTests {
             )
         )))
         track.markAsFinished()
+        if let line, let lines {
+            XCTAssertTrue(lines.append(line))
+            lines.markAsFinished()
+        }
 
         for frame in 0..<60 {
             while !video.isReadyForMoreMediaData {
@@ -605,6 +738,47 @@ private extension ShareExportTests {
         audio.markAsFinished()
         await writer.finishWriting()
         XCTAssertEqual(writer.status, .completed, "\(String(describing: writer.error))")
+    }
+
+    /// One second of text, in the format cameras and players share.
+    static func textLine(_ text: String) throws -> CMSampleBuffer {
+        let style: [UInt8] = [
+            0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0xFF, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 40, 1, 64, 0, 0, 0, 0, 0, 1, 0, 18,
+            255, 255, 255, 255, 0, 0, 0, 18,
+        ] + Array("ftab".utf8) + [0, 1, 0, 1, 5] + Array("Serif".utf8)
+        let entry = [0, 0, 0, UInt8(style.count + 8)] + Array("tx3g".utf8) + style
+        var format: CMFormatDescription?
+        CMTextFormatDescriptionCreateFromBigEndianTextDescriptionData(
+            allocator: nil, bigEndianTextDescriptionData: entry,
+            size: entry.count, flavor: nil, mediaType: kCMMediaType_Subtitle,
+            formatDescriptionOut: &format
+        )
+        let bytes = [0, UInt8(text.utf8.count)] + Array(text.utf8)
+        var block: CMBlockBuffer?
+        CMBlockBufferCreateWithMemoryBlock(
+            allocator: nil, memoryBlock: nil, blockLength: bytes.count,
+            blockAllocator: nil, customBlockSource: nil, offsetToData: 0,
+            dataLength: bytes.count, flags: 0, blockBufferOut: &block
+        )
+        let data = try XCTUnwrap(block)
+        CMBlockBufferReplaceDataBytes(
+            with: bytes, blockBuffer: data, offsetIntoDestination: 0,
+            dataLength: bytes.count
+        )
+        var timing = CMSampleTimingInfo(
+            duration: CMTime(value: 1, timescale: 1),
+            presentationTimeStamp: .zero, decodeTimeStamp: .invalid
+        )
+        var size = bytes.count
+        var sample: CMSampleBuffer?
+        CMSampleBufferCreateReady(
+            allocator: nil, dataBuffer: data, formatDescription: format,
+            sampleCount: 1, sampleTimingEntryCount: 1, sampleTimingArray: &timing,
+            sampleSizeEntryCount: 1, sampleSizeArray: &size,
+            sampleBufferOut: &sample
+        )
+        return try XCTUnwrap(sample)
     }
 
     static func tone(second: Int) throws -> CMSampleBuffer {

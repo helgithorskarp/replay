@@ -51,12 +51,27 @@ enum ShareSheet {
         topController?.present(alert, animated: true)
     }
 
-    /// Returns once no finger and no page is moving. The main run loop leaves
-    /// its default mode for as long as a scroll view is tracking or settling.
+    /// Returns once no finger, no page and no menu is moving. The main run loop
+    /// leaves its default mode for as long as a scroll view is tracking or
+    /// settling, and UIKit ignores anything presented over a menu or a sheet
+    /// that is on its way in or out.
     static func untilNothingMoves() async {
-        await withCheckedContinuation { continuation in
-            RunLoop.main.perform(inModes: [.default]) { continuation.resume() }
+        repeat {
+            await withCheckedContinuation { continuation in
+                RunLoop.main.perform(inModes: [.default]) { continuation.resume() }
+            }
+            guard isChanging else { return }
+            try? await Task.sleep(for: .milliseconds(50))
+        } while !Task.isCancelled
+    }
+
+    private static var isChanging: Bool {
+        var top = window?.rootViewController
+        while let next = top?.presentedViewController {
+            if next.isBeingPresented || next.isBeingDismissed { return true }
+            top = next
         }
+        return false
     }
 
     /// The full bleed the feed's pages are drawn in.
@@ -71,13 +86,9 @@ enum ShareSheet {
             .first(where: \.isKeyWindow)
     }
 
-    /// The menu the reader just chose from may still be on its way out, and
-    /// nothing can be presented from it.
     private static var topController: UIViewController? {
         var top = window?.rootViewController
-        while let next = top?.presentedViewController, !next.isBeingDismissed {
-            top = next
-        }
+        while let next = top?.presentedViewController { top = next }
         return top
     }
 }
