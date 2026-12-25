@@ -16,8 +16,7 @@ struct SwipeUpHint: View {
     @State private var isShown = false
 
     var body: some View {
-        ZStack(alignment: .bottom) {
-            Color.clear
+        ZStack {
             if isShown, !hasTurnedAPage {
                 HStack(spacing: 6) {
                     Image(systemName: "chevron.up")
@@ -37,6 +36,7 @@ struct SwipeUpHint: View {
                 .transition(.opacity)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         .animation(ReplayStyle.reducedMotion, value: isShown && !hasTurnedAPage)
         .ignoresSafeArea()
         .allowsHitTesting(false)
