@@ -29,6 +29,8 @@ struct LovedFeedView: View {
                 MessageScreen(
                     title: "Nothing loved yet",
                     detail: "Double tap a story to keep it here.",
+                    // A double tap is how VoiceOver presses anything at all.
+                    spokenDetail: "Use the Like button on a story to keep it here.",
                     safeAreaInsets: safeAreaInsets
                 )
             } else {
@@ -54,6 +56,9 @@ struct LovedFeedView: View {
             guard let post = posts.first(where: { $0.id == id }) else { return }
             model.playback.transitionMusic(to: model.playbackMusicURL(for: post))
         }
+        // One container, or every element in it is a modal of its own and
+        // VoiceOver is left with the last: a close button and nothing to close.
+        .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
         .accessibilityAction(.escape, close)
     }

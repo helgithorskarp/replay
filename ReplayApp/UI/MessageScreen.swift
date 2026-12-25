@@ -19,6 +19,8 @@ struct MessageScreen: View {
 
     let title: String
     let detail: String
+    /// For VoiceOver, where the words name a gesture that means something else.
+    var spokenDetail: String?
     var action: Action?
     var others: [Action] = []
     var safeAreaInsets = EdgeInsets()
@@ -34,6 +36,7 @@ struct MessageScreen: View {
                             .foregroundStyle(ReplayStyle.ink)
                             .accessibilityAddTraits(.isHeader)
                         Text(detail)
+                            .accessibilityLabel(spokenDetail ?? detail)
                             .font(ReplayStyle.body)
                             .foregroundStyle(ReplayStyle.secondInk)
                     }

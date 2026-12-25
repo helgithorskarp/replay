@@ -32,6 +32,20 @@ final class FeedAccessibilityUITests: XCTestCase {
         try audit()
     }
 
+    /// The loved posts cover the feed and are a screen of their own: everything
+    /// on it can be reached, and nothing underneath.
+    func testEverythingInLovedCanBeReached() {
+        app.buttons["Like"].firstMatch.tap()
+        app.buttons["Menu"].tap()
+        app.buttons["Loved"].tap()
+        XCTAssertTrue(app.buttons["Close"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.otherElements["loved-page-0"].exists)
+        XCTAssertTrue(app.buttons["Liked"].exists)
+        XCTAssertTrue(app.buttons["Share"].exists)
+        XCTAssertFalse(app.buttons["Menu"].exists)
+        app.buttons["Liked"].firstMatch.tap()
+    }
+
     func testAPostIsOneSentence() {
         let post = app.descendants(matching: .any)
             .matching(NSPredicate(format: "identifier BEGINSWITH 'post-'")).firstMatch
