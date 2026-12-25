@@ -1179,21 +1179,25 @@ if let dumpPath = CommandLine.arguments.dropFirst(2).first {
                     row["crops"] = composition.crops.map {
                         [$0.x, $0.y, $0.width, $0.height]
                     }
+                    // Radii as fractions of the page's width, clockwise from
+                    // the top left.
+                    row["corners"] = composition.rects.indices.map { index in
+                        let corners = composition.corners(at: index)
+                        return [
+                            corners.topLeading, corners.topTrailing,
+                            corners.bottomTrailing, corners.bottomLeading,
+                        ]
+                    }
                     row["plate"] = composition.plateStyle.rawValue
-                    // THE COLOUR THE MOUNT IS, and without it a sheet drew the
-                    // stage as its own background: a staged page is up to half
-                    // plate, so an audit sheet that guesses it is a sheet of a
-                    // page nobody sees. sRGB 0...1, the colour the eye SEES
-                    // after the scrim — `PlateColor.painted(at:)` is how a
-                    // renderer gets from here to what it fills with.
-                    row["plateRGB"] = [
-                        composition.plateColor.red,
-                        composition.plateColor.green,
-                        composition.plateColor.blue,
-                    ]
                     row["silhouette"] = composition.silhouette
                 }
                 if !boxes.isEmpty { row["boxes"] = boxes }
+                // The colour behind the photographs, as the eye sees it after
+                // the scrims. `PlateColor.painted(at:)` is how a renderer gets
+                // from here to what it fills with.
+                row["mountRGB"] = [
+                    page.mount.red, page.mount.green, page.mount.blue,
+                ]
                 if let window = page.soloWindow {
                     row["window"] = [
                         "x": window.rect.x, "y": window.rect.y,

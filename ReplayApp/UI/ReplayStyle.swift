@@ -15,6 +15,14 @@ enum ReplayStyle {
     static let buttonSpacing: CGFloat = 10
     /// The wordmark's centre, measured down from the top safe area.
     static let wordmarkCentre: CGFloat = 28
+    /// The foot of the header's buttons, measured down from the top of the
+    /// screen.
+    static func headerFloor(safeArea: CGFloat) -> CGFloat {
+        max(safeArea, 44) + wordmarkCentre + button / 2
+    }
+    /// The caption's last baseline and the foot of the buttons beside it,
+    /// measured up from the bottom of the screen.
+    static let captionFloor: CGFloat = 60
 
     // MARK: Type
 
@@ -37,6 +45,8 @@ enum ReplayStyle {
     static let secondInk = Color.white.opacity(0.85)
     /// The quietest text allowed. Anything fainter is unreadable outdoors.
     static let quietInk = Color.white.opacity(0.7)
+    /// A heart that has been given.
+    static let liked = Color(red: 1, green: 0.24, blue: 0.40)
 
     // MARK: Movement
 

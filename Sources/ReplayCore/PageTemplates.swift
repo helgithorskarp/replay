@@ -18,8 +18,8 @@ import Foundation
 //
 // SCOPE. This file decides where PHOTOGRAPHS go and what sits behind and
 // between them. It does not move, restyle, hide, recolour or resize one pixel
-// of chrome. The scrims are read here — `scrimAlpha` is transcribed from
-// `FeedScrims` in `ReplayApp/UI/FeedView.swift` — but only as a CONSTRAINT: a
+// of chrome. The scrims are stated here and drawn by `FeedScrims` in
+// `ReplayApp/UI/FeedView.swift`, and this file reads them as a CONSTRAINT: a
 // composition that parks a photograph under the heaviest part of the top scrim
 // is refused or scored down, which moves photographs, never scrims.
 //
@@ -185,49 +185,39 @@ public enum PageMetrics {
 
     // MARK: The chrome the page has to live between
 
-    /// THE COPY BLOCK, bottom up, in reference points — the ONE stack every
-    /// guard below is an offset from, and the reason it is spelled out here
-    /// rather than transcribed into each of them.
+    /// THE CAPTION, in reference points: the place over the date, both 13pt SF,
+    /// four apart. The date is always the last line and its baseline never
+    /// moves, so a post without a place looks the same from the floor up.
     ///
-    /// `FeedPostCopy`'s own arithmetic: the block's bottom is 896
-    /// (`max(safeBottom,20)+26` under a 956pt page), the PLACE line is a 17pt
-    /// New York line (20.4pt), 5pt of spacing, and an 11pt SF eyebrow
-    /// (13.2pt).
-    ///
-    /// THE 30pt SERIF DIED ON 0822, in the owner's own words: "place name too
-    /// big — i dont like it… everything as minimal as the eyebrow". A 37pt
-    /// display line over a photograph is a magazine's opening spread and a
-    /// memory feed is not one; the place is now present and quiet, clearly
-    /// subordinate to the picture, and a date-led post prints NOTHING on this
-    /// line at all because the eyebrow already says the date. The guards keep
-    /// the WORST case — a post that has a place — so a page never composes
-    /// against a caption shorter than the one it may draw.
-    public static let copyBottom: Double = 896
-    public static let placeLine: Double = 20.4
-    public static let copyGap: Double = 5
-    public static let eyebrowLine: Double = 13.2
+    /// Every guard below is an offset from this block and is solved for the
+    /// two-line caption, so a page never composes against a shorter one than it
+    /// may draw.
+    public static let copyBaseline: Double = 896
+    /// What hangs under the baseline of a 13pt line.
+    public static let copyDescent: Double = 3
+    public static let placeLine: Double = 16
+    public static let copyGap: Double = 4
+    public static let dateLine: Double = 16
 
-    /// The top edge of the copy block: 896 − 20.4 − 5 − 13.2 = 857.4, where
-    /// the serif put it at 840.8 and the 18pt system face before that at
-    /// 856.3.
+    public static var copyBottom: Double { copyBaseline + copyDescent }
+
+    /// The top edge of the caption: 863.
     public static var captionTop: Double {
-        copyBottom - placeLine - copyGap - eyebrowLine
+        copyBottom - dateLine - copyGap - placeLine
     }
 
-    /// THE TOP CHROME'S LOWEST INK: the position bar, drawn at y=116 and 3pt
-    /// tall (`CarouselSegments` under `ProtectedOverlay`'s
-    /// `max(safeTop,48)+8+46`). The wordmark and the two glass circles sit
-    /// above it.
-    public static let chromeInk: Double = 119
+    /// The lowest ink of the header: the position bar, 8 under the 44pt
+    /// buttons and 3 tall.
+    public static let chromeInk: Double = 123
 
-    /// NO HORIZONTAL SEAM below here. The bottom scrim is 16% black at y=811,
-    /// 46% at 891 and 72% at the foot, so a seam across the page down there
-    /// asks it to dim the photograph below half again as hard as the one above
-    /// — a visible step right under the copy.
+    /// NO HORIZONTAL SEAM below here. The bottom scrim is heaviest under the
+    /// caption, so a seam across the page down there asks it to dim the
+    /// photograph below half again as hard as the one above — a visible step
+    /// right under the copy.
     ///
     /// AN OFFSET FROM `captionTop`, NEVER A NUMBER OF ITS OWN, so a lockup
     /// change moves it without anybody remembering to. It keeps the 66.3pt
-    /// clearance it was measured with: 857.4 − 66.3 = 791.1.
+    /// clearance it was measured with.
     public static var noHorizontalSeamBelow: Double { captionTop - 66.3 }
 
     /// NO VERTICAL SEAM left of x=150 under the caption. A bottom row of THREE
@@ -237,11 +227,8 @@ public enum PageMetrics {
     /// most, whose 247pt dateline is the widest line his posts contain.
     ///
     /// X DOES NOT MOVE WITH THE LOCKUP and the reason is that the line it was
-    /// measured against is the one every lockup since has left alone: the
-    /// widest thing in the copy block is the 247pt UPPERCASE eyebrow, at 11pt
-    /// SF semibold tracked 1.6. The second line has been 18pt system, 30pt
-    /// serif and now 17pt serif, and none of those is the widest line. Y moves
-    /// because Y is the block's own top edge.
+    /// measured against, a 247pt dateline, is wider than anything the caption
+    /// prints today. Y moves because Y is the block's own top edge.
     public static let captionGuardX: Double = 150
     public static var captionGuardY: Double { captionTop - 6 }
 
@@ -277,10 +264,9 @@ public enum PageMetrics {
     /// already carries exactly one value for how far apart things sit —
     /// `seam` — and the gap between the chrome's ink and the photographs is
     /// the same kind of gap. So the stage runs from the position bar's bottom
-    /// edge plus a seam to the copy block's top edge minus a seam: 137 to
-    /// 839.4 on the reference page, 702.4pt tall, centred at 488.2 — ten
-    /// points below the page's own centre, which is the caption band's weight
-    /// showing up in the arithmetic rather than in a taste call.
+    /// edge plus a seam to the caption's top edge minus a seam: 141 to 845 on
+    /// the reference page, centred at 493, a little below the page's own centre
+    /// because the caption weighs more than the header.
     public static var stageTop: Double { chromeInk + seam }
     public static var stageBottom: Double { captionTop - seam }
     public static var stageHeight: Double { stageBottom - stageTop }
@@ -321,6 +307,12 @@ public enum PageMetrics {
     /// rgb(36,49,13) against a floodlit violet rgb(44,44,56).
     public static let plateChromaPull: Double = 1.25
 
+    /// The most light any one channel of a mount may carry, against a grey mount
+    /// of the same darkness. Two is where a colour stops reading as "dark, and
+    /// a little red" and starts reading as red; about one page in twenty asks
+    /// for more, every one of them a stage or a neon sign.
+    public static let plateChannelCap: Double = 2
+
     /// Mean pairwise chromaticity distance below which a set of photographs is
     /// a TYPOLOGY — alike enough that equality IS the composition and a
     /// manufactured hero would be a lie. Measured: dog 0.033, theatre 0.017
@@ -331,34 +323,63 @@ public enum PageMetrics {
     /// centred on faces.
     public static let facePadding: Double = 0.045
 
-    // The SHIPPING scrims, transcribed from `FeedScrims`. Read, never moved.
-    private static let topScrim: [(y: Double, alpha: Double)] =
-        [(0, 0.52), (89, 0.16), (178, 0)]
-    private static let bottomScrim: [(y: Double, alpha: Double)] =
-        [(706, 0), (811, 0.16), (891, 0.46), (956, 0.72)]
+    /// One stop of a scrim: a distance from its own edge of the screen, in
+    /// points, and how black it is there.
+    public struct ScrimStop: Hashable, Sendable {
+        public let distance: Double
+        public let alpha: Double
+    }
 
-    /// The alpha of the shipping scrims at one point down the page.
-    public static func scrimAlpha(at y: Double) -> Double {
-        if y <= 178 { return interpolate(y, topScrim) }
-        if y >= 706 { return interpolate(y, bottomScrim) }
-        return 0
+    /// The scrims every page draws, and the only copy of their numbers: the
+    /// phone builds its gradients from these.
+    public static let topScrim: [ScrimStop] = [
+        ScrimStop(distance: 0, alpha: 0.52),
+        ScrimStop(distance: 89, alpha: 0.16),
+        ScrimStop(distance: 178, alpha: 0),
+    ]
+
+    /// 54% black from the top of the caption down is what white type needs to
+    /// read at 4.5 to 1 over a white photograph, and the reason this scrim is
+    /// as dark as it is.
+    ///
+    /// `captionGrowth` is how much taller than two 13pt lines the reader's text
+    /// size has made the caption. The dark part reaches as far as the words do.
+    public static func bottomScrim(captionGrowth: Double = 0) -> [ScrimStop] {
+        let growth = max(0, captionGrowth)
+        return [
+            ScrimStop(distance: 0, alpha: 0.74),
+            ScrimStop(distance: 95 + growth, alpha: 0.54),
+            ScrimStop(distance: 150 + growth, alpha: 0.20),
+            ScrimStop(distance: 250 + growth, alpha: 0),
+        ]
+    }
+
+    /// How black the scrims are at one point down a page. They are drawn in
+    /// points from the page's own edges, whatever its height.
+    public static func scrimAlpha(
+        at y: Double, pageHeight: Double = height, captionGrowth: Double = 0
+    ) -> Double {
+        let top = interpolate(y, topScrim)
+        let bottom = interpolate(
+            pageHeight - y, bottomScrim(captionGrowth: captionGrowth)
+        )
+        return 1 - (1 - top) * (1 - bottom)
     }
 
     /// The alpha of the TOP scrim alone, which is the one a short frame at the
     /// top of a page is disproportionately inside.
     public static func topScrimAlpha(at y: Double) -> Double {
-        y <= 178 ? interpolate(y, topScrim) : 0
+        interpolate(y, topScrim)
     }
 
     private static func interpolate(
-        _ y: Double, _ stops: [(y: Double, alpha: Double)]
+        _ distance: Double, _ stops: [ScrimStop]
     ) -> Double {
-        if y <= stops[0].y { return stops[0].alpha }
-        if y >= stops[stops.count - 1].y { return stops[stops.count - 1].alpha }
-        for index in 1..<stops.count where y <= stops[index].y {
-            let a = stops[index - 1], b = stops[index]
-            let t = (y - a.y) / max(.leastNonzeroMagnitude, b.y - a.y)
-            return a.alpha + t * (b.alpha - a.alpha)
+        guard distance > stops[0].distance else { return stops[0].alpha }
+        for (near, far) in zip(stops, stops.dropFirst())
+        where distance <= far.distance {
+            let t = (distance - near.distance) / (far.distance - near.distance)
+            return near.alpha + t * (far.alpha - near.alpha)
         }
         return stops[stops.count - 1].alpha
     }
@@ -435,7 +456,14 @@ public struct PlateColor: Codable, Hashable, Sendable {
             count += 1
         }
         var value = count > 0 ? sum.map { $0 / count } : [1.0, 1.0, 1.0]
-        value = value.map { 1.0 + ($0 - 1.0) * PageMetrics.plateChromaPull }
+        // One hue at one darkness, as strong as the pull allows and never so
+        // strong that a channel leaves the gamut or stands out as a colour of
+        // its own: a stage lit red gave a mount brighter than the photograph.
+        let strongest = (value.max() ?? 1) - 1, weakest = 1 - (value.min() ?? 1)
+        var pull = PageMetrics.plateChromaPull
+        if strongest > 0 { pull = min(pull, (PageMetrics.plateChannelCap - 1) / strongest) }
+        if weakest > 0 { pull = min(pull, 1 / weakest) }
+        value = value.map { 1.0 + ($0 - 1.0) * pull }
         let linear = value.map { max(0, $0) * PageMetrics.plateLevel }
         let srgb = linear.map(PlateColor.linearToSRGB)
         return PlateColor(red: srgb[0], green: srgb[1], blue: srgb[2])
@@ -446,11 +474,17 @@ public struct PlateColor: Codable, Hashable, Sendable {
         return v <= 0.0031308 ? v * 12.92 : 1.055 * pow(v, 1 / 2.4) - 0.055
     }
 
-    /// What the renderer must actually paint at `y` so the composite is this
-    /// colour. The divisor is clamped so nothing blows out where the scrim is
-    /// heaviest.
-    public func painted(at y: Double) -> PlateColor {
-        let gain = 1.0 / min(1.0, max(0.22, 1.0 - PageMetrics.scrimAlpha(at: y)))
+    /// What has to be painted at `y` so that, under the scrims, the eye sees
+    /// this colour. The divisor is clamped so nothing blows out where the scrim
+    /// is heaviest.
+    public func painted(
+        at y: Double, pageHeight: Double = PageMetrics.height,
+        captionGrowth: Double = 0
+    ) -> PlateColor {
+        let alpha = PageMetrics.scrimAlpha(
+            at: y, pageHeight: pageHeight, captionGrowth: captionGrowth
+        )
+        let gain = 1.0 / min(1.0, max(0.22, 1.0 - alpha))
         return PlateColor(
             red: min(1, red * gain),
             green: min(1, green * gain),
@@ -810,21 +844,23 @@ public enum TemplateCropSolver {
         // degenerates into the crop cap: `keep >= cropCap` above is already the
         // statement that the frame's own shape fits the slot. So a frame with
         // no faces and no salient boxes is composed exactly as it was.
-        //
-        // MEASURED, AND IT FIRES ON NOTHING YET. Not one library this project
-        // can run carries a single salient box — lib2run, lib300run,
-        // library-bloom and his own 0820 export are 11,406 signals with 3,485
-        // sets of faces and ZERO sets of salient rects — because
-        // `replay-snapshot-export` never ran a saliency request and the
-        // device's own index predates the field. So ON and ablated return the
-        // identical feed on all four rolls, and this is the face law exactly
-        // until the progressive rescore persists the boxes. THE DEBT THAT
-        // COMES WITH THAT: the Mac exporter has to learn to fill
-        // `salientRects` or this law can never be measured off the phone,
-        // which is the parity hazard, not the rule.
         let faces = frame.hint?.faceRects ?? []
-        let band = subjectBand ? frame.subjectRects : faces
+        var band = subjectBand ? frame.subjectRects : faces
         var subjectBounds: NormalizedRect?
+        // SCENERY THAT FILLS THE FRAME IS NOT SOMETHING THE CROP CAP CAN MISS.
+        // Attention boxes over a landscape span nearly all of it, so no window
+        // could ever hold them and the page was cut into four swipes instead.
+        // Such a box still says where to centre; only a face may refuse. The
+        // lone clip's window is much narrower than the cap, a real subject can
+        // fall outside it, and there the boxes keep their veto.
+        if faces.isEmpty, keep >= PageMetrics.cropCap - 1e-9,
+           !RuleSwitches.isDisabled("template.sceneryMaySpanTheSlot"),
+           let bounds = TemplateFrame.union(band) {
+            let pad = PageMetrics.facePadding
+            let width = min(1, bounds.x + bounds.width + pad) - max(0, bounds.x - pad)
+            let height = min(1, bounds.y + bounds.height + pad) - max(0, bounds.y - pad)
+            if width > keepWidth + 1e-6 || height > keepHeight + 1e-6 { band = [] }
+        }
         if !band.isEmpty {
             let pad = PageMetrics.facePadding
             let x0 = max(0, (band.map(\.x).min() ?? 0) - pad)

@@ -20,10 +20,9 @@ import Testing
 /// crop cap, unchanged — where nothing was ever measured. Behind
 /// `template.subjectsFitTheSlot`.
 ///
-/// IT FIRES ON NOTHING TODAY AND THAT IS THE POINT OF THE SWITCH: no library
-/// this project can run — his own 0820 export included — persists a single
-/// salient box, so the law is the face law exactly until the progressive
-/// rescore arms it, and then somebody has to be able to take it off.
+/// The one exception is scenery. An attention box that spans nearly the whole
+/// frame is a landscape, not a person at its edge, and it may lose what the
+/// crop cap allows. Behind `template.sceneryMaySpanTheSlot`.
 @Suite("Subjects fit the slot")
 struct SubjectsFitTheSlotTests {
 
@@ -105,6 +104,42 @@ struct SubjectsFitTheSlotTests {
         #expect(TemplateCropSolver.window(
             frame: tight, slotAspect: 0.75, minimumKeep: 0, subjectBand: true
         ) != nil)
+    }
+
+    /// 4:3 in a square-ish slot, inside the crop cap, with one box over `rect`.
+    private func windowInsideTheCap(
+        salient: NormalizedRect? = nil, face: NormalizedRect? = nil
+    ) -> TemplateCropSolver.Window? {
+        let frame = TemplateFrame(
+            aspect: 3.0 / 4.0,
+            hint: TemplateCropHint(
+                faceRects: face.map { [$0] } ?? [],
+                salientRects: salient.map { [$0] } ?? []
+            )
+        )
+        return TemplateCropSolver.window(
+            frame: frame, slotAspect: 0.75 / 0.88, subjectBand: true
+        )
+    }
+
+    @Test("scenery that fills the frame may lose what the crop cap allows")
+    func sceneryIsNotRefused() throws {
+        let vista = NormalizedRect(x: 0.02, y: 0.02, width: 0.96, height: 0.93)
+        let window = try #require(windowInsideTheCap(salient: vista))
+        #expect(window.keep >= PageMetrics.cropCap)
+        // It still says where to look: high in the frame here.
+        #expect(window.rect.y < 0.06)
+        // The same box over a face is a face's business, and a face refuses.
+        #expect(windowInsideTheCap(face: vista) == nil)
+    }
+
+    @Test("a subject the window can hold is held whole")
+    func aSubjectInsideTheCapIsNeverCut() throws {
+        // Hard against the foot of the frame, so a centred window would cut it.
+        let low = NormalizedRect(x: 0.2, y: 0.40, width: 0.5, height: 0.60)
+        let window = try #require(windowInsideTheCap(salient: low))
+        #expect(window.rect.y <= low.y)
+        #expect(window.rect.y + window.rect.height >= low.y + low.height - 1e-6)
     }
 
     @Test("where nothing was measured the band is the frame and nothing moves")

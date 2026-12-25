@@ -401,7 +401,6 @@ func aFullPageIsCentredOnTheStageLikeEveryOtherBlock() {
     for aspect in [9.0 / 16, 0.75, 1.0, 1.5, 3.0] {
         let placed = placements(.full, [aspect])
         #expect(placed.count == 1)
-        #expect(placed[0].drawOrder == 0)
         let drawn = placed[0].drawnHeight
         let top = (pagePoints.height - drawn) / 2 + placed[0].photoOffsetY
         #expect(abs(top - PageMetrics.blockTop(
@@ -416,31 +415,6 @@ func aFullPageIsCentredOnTheStageLikeEveryOtherBlock() {
         let below = PageMetrics.stageBottom - (top + drawn)
         if drawn < pagePoints.height - 1e-6 {
             #expect(abs(above - below) < 1e-6)
-        }
-    }
-}
-
-@Test
-func aRowThatReachesIntoAnotherCellIsDrawnAfterIt() {
-    // A photograph that has moved towards the middle of the page can extend
-    // past its own cell's edge — never over another photograph, they are laid
-    // out touching, but over that cell's blurred plate, which would cut the
-    // picture off with a hard edge. `drawOrder` is what stops that, and it has
-    // to be right for every admissible page, not only the symmetric ones.
-    for (shape, aspects) in admissibleCases() {
-        let placed = placements(shape, aspects)
-        for photo in placed {
-            let top = photo.cellY + (photo.cellHeight - photo.drawnHeight) / 2
-                + photo.photoOffsetY
-            for cell in placed where cell.row != photo.row {
-                let overlaps = top < cell.cellY + cell.cellHeight - 1e-6
-                    && top + photo.drawnHeight > cell.cellY + 1e-6
-                if overlaps {
-                    let complaint = "\(shape)/\(aspects.count): row \(photo.row) reaches"
-                        + " into row \(cell.row)'s cell but is drawn before it"
-                    #expect(photo.drawOrder > cell.drawOrder, "\(complaint)")
-                }
-            }
         }
     }
 }

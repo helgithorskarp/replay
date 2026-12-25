@@ -15,9 +15,7 @@ struct FeedActionRail: View {
                 FeedActionButton(
                     label: model.isLiked(post) ? "Liked" : "Like",
                     systemImage: model.isLiked(post) ? "heart.fill" : "heart",
-                    tint: model.isLiked(post)
-                        ? Color(red: 1, green: 0.24, blue: 0.40)
-                        : .white
+                    tint: model.isLiked(post) ? ReplayStyle.liked : ReplayStyle.ink
                 ) {
                     model.toggleLike(post)
                 }

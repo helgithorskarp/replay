@@ -201,7 +201,7 @@ public enum RuleSwitches {
         // switch about whether the LIBRARY would compose one had nothing to
         // compose.
         "template.breathingSeam", "template.roundedSlots",
-        "template.subjectsFitTheSlot",
+        "template.subjectsFitTheSlot", "template.sceneryMaySpanTheSlot",
         // verdict (10) — `pixelTwins` RETIRED 0822 (zero fires on all four
         // rolls, identical feeds ablated); it pays for `gen.photoshootLaw`.
         "verdict", "verdict.acquiredSolo",

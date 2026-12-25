@@ -1,5 +1,4 @@
 import AVKit
-import CoreImage
 import Photos
 import ReplayCore
 import SwiftUI
@@ -110,6 +109,7 @@ struct PostTemplate: View {
                 shape: page.shape,
                 composition: page.composition,
                 soloWindow: page.soloWindow,
+                mount: page.mount,
                 playsFullPage: page.playsFullPage
             )
         }
@@ -365,6 +365,8 @@ struct PostFramePage: Identifiable, Hashable {
     /// have. The clip still PLAYS: this moves and scales the picture, it does
     /// not freeze it.
     let soloWindow: SoloClipWindow?
+    /// The colour behind this page's photographs.
+    let mount: PlateColor
     /// Read straight off `PlannedPage.playsFullPage` rather than re-derived, so
     /// the branch that DRAWS a clip and the gate that lets one PLAY cannot
     /// disagree about which pages those are.
@@ -441,6 +443,16 @@ private struct PostPageContent: View {
     }
 
     var body: some View {
+        // One flat mount under every kind of page. While a photograph loads,
+        // the mount is the page.
+        ZStack {
+            MountView(color: page.mount)
+            photographs
+        }
+    }
+
+    @ViewBuilder
+    private var photographs: some View {
         if page.playsFullPage {
             GeometryReader { proxy in
                 let placement = soloPlacement(pageSize: proxy.size)
@@ -475,23 +487,9 @@ private struct PostPageContent: View {
             // doing is asking `AppModel` for the plan of THIS page — see
             // `AppModel.devicePageAspect`.
             //
-            // A slot is FILLED by its crop, never letterboxed, and that is what
-            // kills the dead band: there is no slack left to accumulate, so
-            // there is no `AmbientImageRenderer` on this path, no blur, no
-            // 1.12x scale and no 30% black wash. Under the photographs is one
-            // flat plate, painted through the shipping scrims so what the eye
-            // sees is a single colour.
+            // A slot is FILLED by its crop, never letterboxed.
             GeometryReader { proxy in
                 ZStack(alignment: .topLeading) {
-                    PlateView(color: composition.plateColor)
-                        // The plate is a PURE FUNCTION of `color` — 256 band
-                        // fills through a `Canvas`, every one of them derived
-                        // from it and nothing else. Without this, any
-                        // unrelated republish that reaches this page repaints
-                        // all 256 bands to produce the same pixels. Equal
-                        // colour, equal plate; see `PlateView: Equatable`.
-                        .equatable()
-                        .frame(width: proxy.size.width, height: proxy.size.height)
                     ForEach(slots(composition)) { slot in
                         AssetImageView(assetID: slot.assetID, crop: slot.crop)
                             .frame(
@@ -532,7 +530,12 @@ private struct PostPageContent: View {
                             )
                     }
                 }
-                .frame(width: proxy.size.width, height: proxy.size.height)
+                // From the page's corner: the slots' offsets are measured from
+                // it, and the stack itself is only as big as one photograph.
+                .frame(
+                    width: proxy.size.width, height: proxy.size.height,
+                    alignment: .topLeading
+                )
                 .clipped()
             }
         } else {
@@ -563,13 +566,6 @@ private struct PostPageContent: View {
                                 }
                             }
                         }
-                        // A photograph that has moved towards the middle of the
-                        // page reaches a little way into the next cell — never
-                        // over another photograph, they are laid out touching,
-                        // but over that cell's blurred plate, which would cut
-                        // the picture off with a hard edge. `photoPlacements`
-                        // says which row that is and it is drawn last.
-                        .zIndex(Double(row.drawOrder))
                     }
                 }
                 .frame(width: proxy.size.width, height: proxy.size.height)
@@ -619,7 +615,6 @@ private struct PostPageContent: View {
     private struct PageCellRow: Identifiable {
         let id: Int
         let cells: [PageCellSlot]
-        let drawOrder: Int
     }
 
     /// The page's cells grouped into rows, read straight off the shape's cells
@@ -653,12 +648,10 @@ private struct PostPageContent: View {
 
         let cells = page.shape.cells(count: page.assetIDs.count)
         var grouped: [[PageCellSlot]] = []
-        var drawOrders: [Int] = []
         var currentY: Double = -1
         for (index, cell) in cells.enumerated() where index < page.assetIDs.count {
             if abs(cell.y - currentY) > 1e-9 {
                 grouped.append([])
-                drawOrders.append(placementByIndex[index]?.drawOrder ?? 0)
                 currentY = cell.y
             }
             let placement = placementByIndex[index]
@@ -671,7 +664,7 @@ private struct PostPageContent: View {
             ))
         }
         return grouped.indices.map {
-            PageCellRow(id: $0, cells: grouped[$0], drawOrder: drawOrders[$0])
+            PageCellRow(id: $0, cells: grouped[$0])
         }
     }
 }
@@ -686,10 +679,9 @@ private struct StoryFrame: View {
     /// `nil` aspect-fits it inside the cell, which is what every page did
     /// before the standard took the page's whole width: fitting a frame into
     /// an equal share of the page's height shrank a 4:3 photograph off both
-    /// edges and left plate down each side of it.
+    /// edges and left mount down each side of it.
     var photoSize: CGSize?
-    /// How far the PHOTOGRAPH moves inside this cell — never the cell, and
-    /// never the ambience, which has to keep filling the page edge to edge.
+    /// How far the PHOTOGRAPH moves inside this cell — never the cell.
     /// It is what centres a block on the STAGE rather than on the page, and
     /// what makes two neighbouring rows' pictures sit shoulder to shoulder.
     var photoOffsetY: CGFloat = 0
@@ -738,8 +730,6 @@ private struct FeedMedia: View {
         let _ = model.playback.videoRevision
         GeometryReader { proxy in
             ZStack(alignment: .topLeading) {
-                // A single PhotoKit delivery supplies both layers: the blurred,
-                // edge-filling ambience and the untouched aspect-fit foreground.
                 AssetImageView(
                     assetID: assetID, photoSize: photoSize,
                     photoOffsetY: photoOffsetY,
@@ -962,94 +952,6 @@ final class PlayerLayerView: UIView {
     }
 }
 
-/// The edge-filling ambience behind each photo is rendered once per delivery
-/// from a tiny downsample instead of live-blurring the full-resolution raster
-/// on the GPU during every scroll frame.
-enum AmbientImageRenderer {
-    // CIContext is thread-safe; rendering happens on detached utility tasks.
-    private static let context = CIContext()
-
-    nonisolated static func render(from image: UIImage) -> UIImage? {
-        guard let cgImage = image.cgImage else { return nil }
-        let source = CIImage(cgImage: cgImage)
-        let longest = max(source.extent.width, source.extent.height)
-        guard longest > 0 else { return nil }
-        let scale = min(1, 96 / longest)
-        let downsampled = source.transformed(
-            by: CGAffineTransform(scaleX: scale, y: scale)
-        )
-        let adjusted = downsampled
-            .clampedToExtent()
-            .applyingGaussianBlur(sigma: 7)
-            .cropped(to: downsampled.extent)
-            .applyingFilter(
-                "CIColorControls",
-                parameters: [kCIInputSaturationKey: 0.88]
-            )
-        guard let output = context.createCGImage(
-            adjusted,
-            from: adjusted.extent
-        ) else { return nil }
-        return UIImage(cgImage: output)
-    }
-}
-
-/// THE PLATE — one flat colour, painted THROUGH the shipping scrims.
-///
-/// This is the fix the previous two rounds of this design were missing, and it
-/// is one function. Derived light was the right idea and both of them had it;
-/// it failed for a mechanical reason nobody checked: the plate lives exactly
-/// where the scrims are heaviest. A foot at y=840..956 sits under 34..72% black
-/// and a head at y=0..132 under 52..3%. Paint rgb(44,44,56) there and what
-/// reaches the eye is rgb(12,12,16), with a gradient in it — which is black.
-///
-/// So `PlateColor` is specified as the colour you SEE, and this paints
-/// `value / (1 - alpha(y))`, which composites to exactly that colour, dead flat
-/// across the whole band. The chrome is untouched: the scrims are still drawn
-/// afterwards, unmodified, at their shipping stops. What changed is what is
-/// UNDER them — and a scrim exists to keep white type legible over a
-/// PHOTOGRAPH; over a flat dark mount it has no work to do, and now it does
-/// none.
-///
-/// Drawn as horizontal bands rather than as a `LinearGradient` deliberately.
-/// `1 / (1 - alpha(y))` is not linear between the scrim's knees, and a gradient
-/// interpolating in whichever colour space SwiftUI picks would put a visible
-/// ramp back into the one surface whose entire purpose is to be flat.
-/// `Equatable` on `color` alone is the WHOLE truth about this view: it stores
-/// nothing else, and every band it paints is `color.painted(at:)`. The band
-/// count stays at 256 — that number is a claim about what a display can show,
-/// not a performance knob.
-private struct PlateView: View, Equatable {
-    let color: PlateColor
-
-    /// Bands down the page. The residual error is the change in the
-    /// compensation across one band; at 256 the steepest part of the bottom
-    /// scrim moves less than one 255th of a channel per band, which is below
-    /// what a display can show.
-    private static let bands = 256
-
-    var body: some View {
-        Canvas(opaque: true, rendersAsynchronously: false) { context, size in
-            let height = size.height / CGFloat(Self.bands)
-            for band in 0..<Self.bands {
-                let top = CGFloat(band) * height
-                let center = (Double(band) + 0.5) / Double(Self.bands)
-                let painted = color.painted(at: center * PageMetrics.height)
-                context.fill(
-                    Path(CGRect(
-                        x: 0, y: top - 0.5,
-                        width: size.width, height: height + 1
-                    )),
-                    with: .color(Color(
-                        red: painted.red, green: painted.green, blue: painted.blue
-                    ))
-                )
-            }
-        }
-        .accessibilityHidden(true)
-    }
-}
-
 private struct AssetImageView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.displayScale) private var displayScale
@@ -1058,9 +960,7 @@ private struct AssetImageView: View {
     /// this photograph is drawn at, which the view multiplies by nothing and
     /// derives nothing from. `nil` aspect-fits it inside the cell.
     var photoSize: CGSize?
-    /// Applied to the PHOTOGRAPH only. The ambient layer below keeps filling
-    /// the whole cell — that is what stops the page showing black at its edges,
-    /// and it is why the slack can be pushed out to the page's edges at all.
+    /// Applied to the photograph only, never to the cell.
     var photoOffsetY: CGFloat = 0
     /// THE WINDOW OF ITSELF THIS PHOTOGRAPH IS DRAWN THROUGH, normalised,
     /// origin top-left. `nil` is the aspect-fit path every page took before the
@@ -1071,13 +971,11 @@ private struct AssetImageView: View {
     /// asset since long before today and had never once been drawn: every
     /// display path was `.scaledToFit`.
     var crop: NormalizedRect?
-    /// THE LONE CLIP'S WINDOW. When it is set this view keeps its ambience —
-    /// the page still fills edge to edge — and draws the picture through
+    /// THE LONE CLIP'S WINDOW. When it is set the picture is drawn through
     /// `soloWindow.crop` inside `soloWindow.rect` instead of aspect-fitting it
     /// across the whole page. `nil` everywhere else, which is every photograph.
     var soloWindow: SoloClipWindow?
     @State private var image: UIImage?
-    @State private var ambient: UIImage?
     @State private var loadedAssetID: String?
     @State private var requestToken: UUID?
     @State private var generation = UUID()
@@ -1092,8 +990,7 @@ private struct AssetImageView: View {
     /// the rectangle its clip is laid out in. Applied to a substitute they cut
     /// a hole in the wrong place — the reader sees a stranger's elbow filling
     /// the page, or a stand-in stretched into a window shaped for something
-    /// else. A substitute is drawn safe-fit, whole, with its ambience, which is
-    /// what every page did before the template library existed.
+    /// else. A substitute is drawn safe-fit and whole.
     @State private var drawsSubstituteFrame = false
 
     /// The window this view may draw through: none at all when the pixels came
@@ -1109,22 +1006,6 @@ private struct AssetImageView: View {
     var body: some View {
         GeometryReader { proxy in
             ZStack {
-                Color.black
-
-                // No ambience on a cropped slot, and none is needed: the crop
-                // FILLS its rectangle, so there is no letterbox slack for a
-                // blurred plate to hide.
-                if let ambient, solvedCrop == nil || solvedSoloWindow != nil {
-                    Image(uiImage: ambient)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: proxy.size.width, height: proxy.size.height)
-                        .scaleEffect(1.12)
-                        .overlay(.black.opacity(0.30))
-                        .clipped()
-                        .accessibilityHidden(true)
-                }
-
                 // The identity check makes carried-over state harmless: pixels
                 // belonging to a different asset are never drawn, even if a
                 // recycled view arrives still holding them.
@@ -1222,24 +1103,23 @@ private struct AssetImageView: View {
                     }
                 } else if isUnavailable {
                     // A frame whose pixels cannot be produced must say so.
-                    // The spinner used to run forever here, and because
-                    // nothing about the asset changes between launches it was
-                    // still spinning after a relaunch — the one failure a user
-                    // cannot tell from a hang.
+                    // One that is only on its way shows the mount.
                     VStack(spacing: 8) {
                         Image(systemName: "icloud.slash")
                             .font(.system(size: 26, weight: .light))
                         Text("Not downloaded")
                             .font(.footnote)
                     }
-                    .foregroundStyle(.white.opacity(0.45))
+                    .foregroundStyle(ReplayStyle.quietInk)
                     .accessibilityHidden(true)
-                } else {
-                    ProgressView()
-                        .tint(.white.opacity(0.55))
-                        .accessibilityHidden(true)
                 }
             }
+            // A photograph may be taller than its cell. Unframed, it stretches
+            // this stack, and a geometry reader pins what it holds to the top
+            // corner, so the picture lands half the overflow too low. Framed,
+            // the overflow is centred, which is what `photoOffsetY` is measured
+            // from.
+            .frame(width: proxy.size.width, height: proxy.size.height)
             .onAppear { request(size: proxy.size) }
             .onChange(of: proxy.size) { _, newSize in request(size: newSize) }
             .onChange(of: assetID) { _, _ in request(size: proxy.size) }
@@ -1275,7 +1155,6 @@ private struct AssetImageView: View {
         // visible spinner flash every time the page was rebuilt.
         if loadedAssetID != assetID {
             image = nil
-            ambient = nil
             drawsSubstituteFrame = false
         }
         isUnavailable = false
@@ -1304,7 +1183,6 @@ private struct AssetImageView: View {
             guard generation == requestGeneration,
                   delivery.requestedAssetID == assetID
             else { return }
-            let needsAmbient = loadedAssetID != assetID || ambient == nil
             image = delivery.image
             loadedAssetID = assetID
             // See `drawsSubstituteFrame`. The old guard checked only that the
@@ -1313,21 +1191,6 @@ private struct AssetImageView: View {
             // solved for the frame it stood in for.
             drawsSubstituteFrame = delivery.usedSiblingFallback
                 || delivery.deliveredAssetID != assetID
-            if needsAmbient {
-                // The blur destroys detail anyway, so the first delivery —
-                // degraded or not — is enough for the ambient layer. The
-                // delivery wrapper is the Sendable handle for its image.
-                Task.detached(priority: .utility) {
-                    let rendered = AmbientImageRenderer.render(
-                        from: delivery.image
-                    )
-                    await MainActor.run {
-                        guard generation == requestGeneration, let rendered
-                        else { return }
-                        ambient = rendered
-                    }
-                }
-            }
         } unavailable: {
             guard generation == requestGeneration else { return }
             isUnavailable = true

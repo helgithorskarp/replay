@@ -616,9 +616,8 @@ public struct PagePhotoPlacement: Hashable, Sendable {
     public let index: Int
     /// Which row of the page the cell sits in, top row 0.
     public let row: Int
-    /// The cell's box in points, origin at the page's TOP-LEFT. This is the box
-    /// the stacks lay out and it is exactly what it was before: the ambience
-    /// fills it, and it is why the page is still covered edge to edge.
+    /// The cell's box in points, origin at the page's TOP-LEFT: an equal share
+    /// of the page, and what `photoOffsetY` is measured in.
     public let cellX: Double
     public let cellY: Double
     public let cellWidth: Double
@@ -630,14 +629,6 @@ public struct PagePhotoPlacement: Hashable, Sendable {
     /// How far DOWN the photograph moves from the middle of its cell, in points.
     /// Negative is up. This is the whole change.
     public let photoOffsetY: Double
-    /// Which order the ROWS must be drawn in, lowest first.
-    ///
-    /// A photograph that has moved can extend past its own cell's edge into the
-    /// neighbouring cell — never over another photograph, they are laid out
-    /// touching, but over that cell's blurred plate, which would cut the
-    /// picture off with a hard edge. So a row that reaches into another row's
-    /// cell is drawn after it. Same value for every cell of a row.
-    public let drawOrder: Int
 
     public init(
         index: Int,
@@ -648,8 +639,7 @@ public struct PagePhotoPlacement: Hashable, Sendable {
         cellHeight: Double,
         drawnWidth: Double,
         drawnHeight: Double,
-        photoOffsetY: Double,
-        drawOrder: Int
+        photoOffsetY: Double
     ) {
         self.index = index
         self.row = row
@@ -660,7 +650,6 @@ public struct PagePhotoPlacement: Hashable, Sendable {
         self.drawnWidth = drawnWidth
         self.drawnHeight = drawnHeight
         self.photoOffsetY = photoOffsetY
-        self.drawOrder = drawOrder
     }
 }
 
@@ -746,7 +735,7 @@ public extension PageShape {
                 index: 0, row: 0,
                 cellX: 0, cellY: 0, cellWidth: pageWidth, cellHeight: pageHeight,
                 drawnWidth: drawn.width, drawnHeight: drawn.height,
-                photoOffsetY: staged - centred, drawOrder: 0
+                photoOffsetY: staged - centred
             )]
         }
 
@@ -862,35 +851,6 @@ public extension PageShape {
             top += height + gutter
         }
 
-        // Which rows reach into which other rows' cells, and therefore which
-        // has to be drawn last. Longest path over a handful of rows: a row is
-        // drawn after every row whose cell its photographs overlap. The
-        // relation cannot cycle — photographs are laid out touching and never
-        // overlap each other, so two rows cannot each reach past the other —
-        // and the loop is bounded by the row count either way.
-        var overlaps = [[Bool]](
-            repeating: [Bool](repeating: false, count: rowCount), count: rowCount
-        )
-        for r in 0..<rowCount {
-            let bandTop = rowTops[r]
-            let bandBottom = bandTop + rowPhotoHeights[r]
-            for s in 0..<rowCount where s != r {
-                let cellTop = Double(s) * (rowHeight + gutter)
-                let cellBottom = cellTop + rowHeight
-                if bandTop < cellBottom - 1e-9, bandBottom > cellTop + 1e-9 {
-                    overlaps[r][s] = true
-                }
-            }
-        }
-        var drawOrder = [Int](repeating: 0, count: rowCount)
-        for _ in 0..<rowCount {
-            for r in 0..<rowCount {
-                for s in 0..<rowCount where overlaps[r][s] {
-                    drawOrder[r] = max(drawOrder[r], drawOrder[s] + 1)
-                }
-            }
-        }
-
         return boxes.map { box in
             let wanted = rowTops[box.row]
                 + (rowPhotoHeights[box.row] - box.drawnHeight) / 2
@@ -900,8 +860,7 @@ public extension PageShape {
                 cellX: box.x, cellY: box.y,
                 cellWidth: box.width, cellHeight: box.height,
                 drawnWidth: box.drawnWidth, drawnHeight: box.drawnHeight,
-                photoOffsetY: wanted - centred,
-                drawOrder: drawOrder[box.row]
+                photoOffsetY: wanted - centred
             )
         }
     }
@@ -1051,6 +1010,9 @@ public struct PlannedPage: Hashable, Sendable {
     /// which the packer does not carry — and `nil` everywhere else, which is
     /// the aspect-fit page this file has always planned.
     public var soloWindow: SoloClipWindow?
+    /// The one flat colour behind this page's photographs. Filled by
+    /// `FeedPagePlanner` from the photographs' own means, for every page alike.
+    public var mount: PlateColor = .neutral
 
     public init(
         shape: PageShape,
@@ -1127,6 +1089,13 @@ public enum FeedPagePlanner {
             var page = page
             page.soloWindow = SoloClipPage.window(
                 frame: frame, isVideo: true, pageAspect: pageAspect
+            )
+            return page
+        }
+        func mounted(_ page: PlannedPage) -> PlannedPage {
+            var page = page
+            page.mount = .derived(
+                from: page.assetIDs.compactMap { templateFrame($0)?.meanLinearRGB }
             )
             return page
         }
@@ -1279,7 +1248,7 @@ public enum FeedPagePlanner {
                     offset += part.count
                 }
             }
-            out.append(composed)
+            out.append(composed.map(mounted))
         }
         return out
     }

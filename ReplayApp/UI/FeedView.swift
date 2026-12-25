@@ -177,17 +177,15 @@ struct FeedView: View {
                 }
             }
         }
-        .ignoresSafeArea()
-        // THE PAGE THE COMPOSITIONS ARE FRACTIONS OF. Every composed layout
-        // is solved on a reference page and re-fitted to the page it is
-        // actually drawn on (`PageComposition.fitted`); this is the one line
-        // that tells the model what that page is, so no phone but the
-        // reference one draws its photographs stretched. Measured after
-        // `ignoresSafeArea` because the pager's pages are the full bleed.
+        // The page every layout is planned for. Read inside `ignoresSafeArea`:
+        // outside it this is the screen without its status bar and home
+        // indicator, which stretched the photographs of every collage and split
+        // pairs that fit.
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
             guard size.width > 0, size.height > 0 else { return }
             model.devicePageAspect = Double(size.width) / Double(size.height)
         }
+        .ignoresSafeArea()
         .sheet(isPresented: $settingsPresented) {
             SettingsView()
         }
@@ -1286,17 +1284,6 @@ private struct ProtectedOverlay: View {
     @Binding var settingsPresented: Bool
     let safeAreaInsets: EdgeInsets
 
-    private var topInset: CGFloat {
-        max(safeAreaInsets.top, 48) + 8
-    }
-
-    /// Two lines of copy sit much lower than the five-element stack they
-    /// replaced, which put them straight through the home indicator. The
-    /// floor has to be explicit now rather than inherited from text height.
-    private var bottomInset: CGFloat {
-        max(safeAreaInsets.bottom, 20) + 26
-    }
-
     /// Segments count PAGES, not frames. A tiled page puts four frames on one
     /// page and a grid six, so a twelve-frame dump shows two or three segments
     /// and not twelve. The count comes from the packer, which needs the
@@ -1317,8 +1304,8 @@ private struct ProtectedOverlay: View {
                         selectedIndex: min(selectedMediaIndex, mediaCount - 1),
                         count: mediaCount
                     )
-                    .padding(.horizontal, 18)
-                    .padding(.top, topInset + 46)
+                    .padding(.horizontal, ReplayStyle.margin)
+                    .padding(.top, ReplayStyle.headerFloor(safeArea: safeAreaInsets.top) + 8)
                     .allowsHitTesting(false)
                 }
 
@@ -1328,10 +1315,7 @@ private struct ProtectedOverlay: View {
                     // Display-only copy must not claim touches: a swipe that
                     // starts on the caption belongs to the carousel beneath,
                     // not to the vertical pager behind everything.
-                    PostCopyView(
-                        post: post,
-                        selectedMediaIndex: selectedMediaIndex
-                    )
+                    PostCopyView(post: post)
                     .allowsHitTesting(false)
 
                     FeedActionRail(
@@ -1340,41 +1324,10 @@ private struct ProtectedOverlay: View {
                     )
                 }
                 .padding(.horizontal, ReplayStyle.margin)
-                .padding(.bottom, bottomInset)
+                .padding(.bottom, ReplayStyle.captionFloor)
             }
         }
         .foregroundStyle(.white)
-    }
-}
-
-/// The exact scrim pair every feed page draws over its media. Shared with the
-/// intro screen, whose miniature pages must be pixel-for-pixel this feed.
-struct FeedScrims: View {
-    var body: some View {
-        VStack(spacing: 0) {
-            LinearGradient(
-                colors: [.black.opacity(0.52), .black.opacity(0.16), .clear],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .frame(height: 178)
-            Spacer()
-            // Shorter and softer than before: there are two lines of copy
-            // down there now, not five, so the scrim can stop eating a
-            // third of the photograph.
-            LinearGradient(
-                stops: [
-                    .init(color: .clear, location: 0),
-                    .init(color: .black.opacity(0.16), location: 0.42),
-                    .init(color: .black.opacity(0.46), location: 0.74),
-                    .init(color: .black.opacity(0.72), location: 1),
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .frame(height: 250)
-        }
-        .allowsHitTesting(false)
     }
 }
 
@@ -1387,6 +1340,8 @@ struct FeedHeader: View {
     let hidePost: () -> Void
     let neverShowMedia: () -> Void
     let showSettings: () -> Void
+    /// The intro has nothing to put in the menu.
+    var showsMenu = true
 
     var body: some View {
         HStack(spacing: 10) {
@@ -1414,148 +1369,58 @@ struct FeedHeader: View {
                                 ? "speaker.slash.fill"
                                 : "speaker.wave.2.fill"
                         )
-                        .font(.footnote.weight(.bold))
-                        .frame(width: 40, height: 40)
+                        .font(ReplayStyle.headerGlyph)
+                        .frame(width: ReplayStyle.button, height: ReplayStyle.button)
                         .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
                     .glassEffect(.regular.interactive(), in: .circle)
                     .accessibilityLabel(isMuted ? "Unmute Replay" : "Mute Replay")
 
-                    Menu {
-                        if let musicLabel {
-                            Section("Now playing") {
-                                Text(musicLabel)
+                    if showsMenu {
+                        Menu {
+                            if let musicLabel {
+                                Section("Now playing") {
+                                    Text(musicLabel)
+                                }
                             }
+                            Button("Hide this story", systemImage: "eye.slash", action: hidePost)
+                            Button(
+                                "Never show these photos",
+                                systemImage: "hand.raised",
+                                role: .destructive,
+                                action: neverShowMedia
+                            )
+                            Divider()
+                            Button("Settings", systemImage: "gearshape", action: showSettings)
+                        } label: {
+                            Image(systemName: "ellipsis")
+                                .font(ReplayStyle.headerGlyph)
+                                .frame(width: ReplayStyle.button, height: ReplayStyle.button)
+                                .contentShape(Circle())
                         }
-                        Button("Hide this story", systemImage: "eye.slash", action: hidePost)
-                        Button(
-                            "Never show these photos",
-                            systemImage: "hand.raised",
-                            role: .destructive,
-                            action: neverShowMedia
-                        )
-                        Divider()
-                        Button("Settings", systemImage: "gearshape", action: showSettings)
-                    } label: {
-                        Image(systemName: "ellipsis")
-                            .font(.footnote.weight(.black))
-                            .frame(width: 40, height: 40)
-                            .contentShape(Circle())
+                        .buttonStyle(.plain)
+                        .glassEffect(.regular.interactive(), in: .circle)
+                        .accessibilityLabel("More actions")
                     }
-                    .buttonStyle(.plain)
-                    .glassEffect(.regular.interactive(), in: .circle)
-                    .accessibilityLabel("More actions")
                 }
             }
         }
     }
 }
 
+/// The caption's two facts, as the pipeline chose them. A post with a place
+/// carries the place in its headline and the date beneath it; one without
+/// carries the date in its headline and nothing beneath.
 private struct PostCopyView: View {
-    @Environment(AppModel.self) private var model
     let post: PostSpec
-    let selectedMediaIndex: Int
-
-    private var count: Int {
-        post.archetype == .heroShot ? min(1, post.orderedAssetIDs.count) : post.orderedAssetIDs.count
-    }
-
-    /// THE DATE RUNG THE PIPELINE ALREADY CHOSE, and not a fourth calendar.
-    ///
-    /// `TimePlaceCaption` writes both halves of a post's copy and its structure
-    /// IS the answer to which line each fact goes on: a post with a place
-    /// headlines the place and subheads the rung, and a post with none
-    /// headlines the rung and leaves the subhead empty. So the place is
-    /// `post.headline` exactly when `post.subhead` is non-empty, and the rung
-    /// is whichever of the two carries it.
-    ///
-    /// This view used to re-derive the date from the assets' own creation
-    /// dates in the capture timezone — a second calendar, in a second face,
-    /// answering a question `dateRung` already answers off `memberLocalYearMonths`
-    /// with the member-honesty ladder behind it. Two derivations of one fact
-    /// is two facts as soon as one of them is wrong, and the ladder is the one
-    /// that was tested.
-    private var rung: String { post.subhead.isEmpty ? post.headline : post.subhead }
-
-    /// The PLACE, or nothing — see `FeedPostCopy`: a date-led post prints one
-    /// line, because the eyebrow has already said the date.
-    private var place: String? { post.subhead.isEmpty ? nil : post.headline }
-
-    private var dateLine: String {
-        let frames = "\(count) \(count == 1 ? "frame" : "frames")"
-        guard !rung.isEmpty else { return frames }
-        return "\(rung)  ·  \(frames)"
-    }
 
     var body: some View {
-        FeedPostCopy(dateLine: dateLine, place: place)
-    }
-}
-
-/// THE TWO-LINE COPY BLOCK OF A FEED PAGE — extracted so the intro screen's
-/// miniature pages draw copy through the identical view, and since 0821 the
-/// only voice in the product that is not a photograph.
-///
-/// The words behind it are a TIME and a PLACE and nothing a model made up.
-///
-/// THE 30pt SERIF LASTED ONE NIGHT. It was drawn to be "a place name in a
-/// quiet serif over a full-bleed photograph — a magazine's opening spread",
-/// and the owner met it on his phone and wrote: "place name too big, i dont
-/// like it… location becomes a minimal line in the same quiet register as JUL
-/// 5, 2025 · 4 FRAMES. Date-led posts too — no giant serif date. Everything as
-/// minimal as the eyebrow." A 37pt display line is a claim about importance,
-/// and the important thing on a memory page is the photograph.
-///
-/// So the lockup is two quiet lines, and the second one is often not there:
-///
-///   EYEBROW  11pt SF semibold, uppercase, tracked 1.6, white at 78%.
-///            Unchanged through three lockups, because this voice was always
-///            right. It carries the DATE — the rung `TimePlaceCaption` chose,
-///            which is member-honest by construction — and the frame count.
-///   PLACE    17pt New York semibold. Present and quiet, clearly subordinate
-///            to the picture: a serif at a caption's size reads as a
-///            photographer's pencil on the back of a print rather than as a
-///            headline. Two lines, scaling down before it truncates, because
-///            a place name cut in half is worse than a small one.
-///
-/// AND NEVER TWO LINES SAYING ONE FACT. A date-led post — one the pipeline
-/// could name no place for — prints NOTHING here: the eyebrow has already said
-/// the date, and printing it again in a second face is the defect the caption
-/// cut left behind (`TimePlaceCaption`'s own closing note, answered here).
-///
-/// The scrim and the shared shadow are untouched: legibility was already paid
-/// for, and a smaller line over the same ground is only ever easier to read.
-struct FeedPostCopy: View {
-    let dateLine: String
-    /// The place, or `nil` for a post that has none — which prints one line.
-    let place: String?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(dateLine)
-                .font(.system(size: 11, weight: .semibold))
-                .tracking(1.6)
-                .textCase(.uppercase)
-                .foregroundStyle(.white.opacity(0.78))
-                .lineLimit(1)
-
-            // A FIXED 17pt AND NOT A TEXT STYLE, for one reason: every guard in
-            // `PageMetrics` that keeps a seam out of the copy is derived from
-            // this line's height, and a line that resizes with the reader's
-            // type setting would move a guard the composer already solved
-            // against. It is the same choice the wordmark and the eyebrow
-            // beside it make; the whole chrome is drawn in page points.
-            if let place, !place.isEmpty {
-                Text(place)
-                    .font(.system(size: 17, weight: .semibold, design: .serif))
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.8)
-            }
+        if post.subhead.isEmpty {
+            FeedPostCopy(place: nil, date: post.headline)
+        } else {
+            FeedPostCopy(place: post.headline, date: post.subhead)
         }
-        .shadow(color: .black.opacity(0.7), radius: 6, y: 2)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
     }
 }
 

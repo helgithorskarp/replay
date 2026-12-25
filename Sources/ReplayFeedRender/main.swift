@@ -1,5 +1,4 @@
 import AppKit
-import CoreImage
 import Foundation
 import Photos
 import ReplayCore
@@ -11,10 +10,9 @@ import ReplayCore
 // Until today this tool drew every post as a horizontal filmstrip of raw-aspect
 // thumbnails. That is not what the phone shows, and every eye-judgement made off
 // these sheets inherited the difference. The phone shows one PAGE per swipe,
-// shaped like the screen, with the photograph aspect-FIT inside it over a
-// blurred, dimmed render of itself (`ReplayApp/UI/PostTemplates.swift`,
-// `AssetImageView` + `AmbientImageRenderer`). A landscape photograph therefore
-// occupies about a third of the page, and the rest is ambience. A filmstrip
+// shaped like the screen, with the photograph whole at the page's full width on
+// one flat mount (`ReplayApp/UI/PostTemplates.swift`). A landscape photograph
+// therefore occupies about a third of the page. A filmstrip
 // hides that completely: it shows landscape and portrait at the same size, so
 // post shape — the thing this project is currently being judged on — is exactly
 // what the old sheets could not show.
@@ -36,8 +34,8 @@ import ReplayCore
 // page geometry. `--parity` re-solves every page from its template name and
 // refuses to finish if any rectangle differs by more than half a point.
 //
-// SOLO pages are unchanged: they are still aspect-fit over their own ambience,
-// exactly as the phone draws them, and the amber hint marker still says which
+// SOLO pages are unchanged: they are still aspect-fit, exactly as the phone
+// draws them, and the amber hint marker still says which
 // of them carry a rectangle nothing uses.
 //
 // USAGE
@@ -133,7 +131,7 @@ let onlyIndices: Set<Int>? = flagValue("--only").map {
 // page `.ignoresSafeArea()`, so the page IS the display: 440x956 points on the
 // iPhone 16 Pro Max this feed came off. The difference is not cosmetic — a 4:3
 // landscape frame fills 42% of a 9:16 page and 35% of this one, and how much
-// ambience surrounds a frame is the whole point of drawing pages at all.
+// mount surrounds a frame is the whole point of drawing pages at all.
 var pageAspect: CGFloat = 440.0 / 956.0
 if let spec = flagValue("--page") {
     let parts = spec.split(separator: ":").compactMap { Double($0) }
@@ -817,39 +815,9 @@ if !legacyStrip, !noTemplates {
 
 // MARK: - The page, drawn the way the phone draws it
 
-let ciContext = CIContext()
-
-/// `AmbientImageRenderer.render` verbatim: a 96px-longest-side downsample,
-/// gaussian sigma 7, saturation 0.88, no brightness change. Doing it at full
-/// resolution with a big radius looks similar and is not the same thing — the
-/// downsample is what makes the ambience a wash of colour rather than a
-/// recognisable soft copy of the photograph.
-func ambientRender(_ image: NSImage) -> NSImage? {
-    guard let tiff = image.tiffRepresentation,
-          let rep = NSBitmapImageRep(data: tiff),
-          let cgImage = rep.cgImage else { return nil }
-    let source = CIImage(cgImage: cgImage)
-    let longest = max(source.extent.width, source.extent.height)
-    guard longest > 0 else { return nil }
-    let scale = min(1, 96 / longest)
-    let downsampled = source.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
-    let adjusted = downsampled
-        .clampedToExtent()
-        .applyingGaussianBlur(sigma: 7)
-        .cropped(to: downsampled.extent)
-        .applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 0.88])
-    guard let output = ciContext.createCGImage(adjusted, from: adjusted.extent)
-    else { return nil }
-    return NSImage(
-        cgImage: output,
-        size: NSSize(width: adjusted.extent.width, height: adjusted.extent.height)
-    )
-}
-
 struct Frame {
     let id: String
     let image: NSImage?
-    let ambient: NSImage?
     let isVideo: Bool
     let hint: HintState?
     /// width / height of the picture this tile draws. Taken from the pixels
@@ -859,40 +827,8 @@ struct Frame {
     let aspect: Double
 }
 
-/// One tile: black base, the ambience filling the tile at 1.12x under a 30%
-/// black wash, then the photograph aspect-fit and whole. `AssetImageView`.
-///
-/// `photoOffsetY` moves the PHOTOGRAPH inside the tile, positive DOWN the page,
-/// exactly as `AssetImageView`'s `.offset(y:)` does on the phone. The black
-/// base and the ambience never move: they are what fills the page to its edges.
-func drawTile(
-    _ frame: Frame, in rect: NSRect, ordinal: Int?, photoOffsetY: CGFloat = 0,
-    /// `false` draws the page's GROUND only — black plus the ambience — for a
-    /// lone clip whose picture is drawn afterwards through its own window.
-    /// Everything below the ambience is unchanged, which is the point: the
-    /// page keeps filling edge to edge exactly as it does today.
-    drawPhotograph: Bool = true
-) {
-    NSColor.black.setFill()
-    rect.fill()
-    if let ambient = frame.ambient {
-        NSGraphicsContext.saveGraphicsState()
-        NSBezierPath(rect: rect).setClip()
-        let scale = max(
-            rect.width / max(1, ambient.size.width),
-            rect.height / max(1, ambient.size.height)
-        ) * 1.12
-        let width = ambient.size.width * scale
-        let height = ambient.size.height * scale
-        ambient.draw(in: NSRect(
-            x: rect.midX - width / 2, y: rect.midY - height / 2,
-            width: width, height: height
-        ))
-        NSColor.black.withAlphaComponent(0.30).setFill()
-        rect.fill()
-        NSGraphicsContext.restoreGraphicsState()
-    }
-    guard drawPhotograph else { return }
+/// One photograph, whole, in the rectangle the packer solved for it.
+func drawPhotograph(_ frame: Frame, in rect: NSRect, ordinal: Int?) {
     guard let image = frame.image else {
         let attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: 11),
@@ -908,10 +844,8 @@ func drawTile(
     )
     let width = image.size.width * scale
     let height = image.size.height * scale
-    // AppKit's origin is bottom-left, so moving the photograph DOWN the page
-    // is a NEGATIVE y here.
     let fitted = NSRect(
-        x: rect.midX - width / 2, y: rect.midY - height / 2 - photoOffsetY,
+        x: rect.midX - width / 2, y: rect.midY - height / 2,
         width: width, height: height
     )
     image.draw(in: fitted)
@@ -961,16 +895,15 @@ func drawTile(
     }
 }
 
-/// THE PLATE.
+/// THE MOUNT.
 ///
 /// On the phone it is painted `value / (1 - alpha(y))` and the shipping scrims
-/// bring it back down, so what the eye sees is one flat colour. THIS TOOL DOES
-/// NOT DRAW CHROME, so by default it paints the flat colour directly — the
-/// composite, which is the thing a sheet exists to show. Pass `--scrims` and it
-/// paints the compensated ramp and draws the scrims over the page instead,
-/// which is the same picture arrived at the phone's way and the only setting in
-/// which a sheet can be diffed against a screenshot.
-func drawPlate(_ color: PlateColor, in rect: NSRect, compensated: Bool) {
+/// bring it back down, so what the eye sees is one flat colour. Without
+/// `--scrims` this paints that flat colour directly; with it, it paints the
+/// ramp and the scrims are drawn over the page, which is the same picture
+/// arrived at the phone's way and the only setting in which a sheet can be
+/// compared with a screenshot.
+func drawMount(_ color: PlateColor, in rect: NSRect, compensated: Bool) {
     guard compensated else {
         NSColor(
             calibratedRed: color.red, green: color.green, blue: color.blue,
@@ -999,39 +932,24 @@ func drawPlate(_ color: PlateColor, in rect: NSRect, compensated: Bool) {
 
 // MARK: - The chrome, drawn and never designed
 //
-// Transcribed from `ReplayApp/UI/FeedView.swift` as it ships. NOTHING here is a
-// surface: no composition in the template library asks one pixel of it to move,
-// and it is drawn only so a sheet shows the page the reader actually meets —
-// the wordmark over the top row, the position bar across whatever is at y=116,
-// the caption over the foot. Three rounds of judges asked for pages with the
-// chrome on and got pages without it.
+// `PageMetrics` and `ReplayStyle` as they ship. NOTHING here is a surface: no
+// composition in the template library asks one pixel of it to move, and it is
+// drawn only so a sheet shows the page the reader actually meets.
 //
-//   FeedScrims        top 178 at .52/.16/clear · bottom 250 at clear/.16@.42/
-//                     .46@.74/.72
-//   FeedHeader        .padding(.top, max(safeTop,44)+6) · "Replay" 17 .heavy
-//                     tracking −0.55 · two 40pt glass circles, trailing 18
-//   CarouselSegments  y = max(safeTop,48)+8+46 = 116 · 3pt · 4pt gaps
-//   PostCopyView      bottom max(safeBottom,20)+26 = 896 · 11/semibold/
-//                     tracking 1.6/78% UPPERCASE over 17/semibold/SERIF
-//                     (New York), 5pt apart, and the second line is drawn only
-//                     for a post that HAS a place — a date-led post prints the
-//                     eyebrow alone. The 0821 lockup's 30pt serif is retired:
-//                     "place name too big, i dont like it". Its 20.4pt line
-//                     height is where `PageMetrics.captionTop` and both guards
-//                     derived from it come from, so the numbers are read off
-//                     `PageMetrics` here rather than transcribed again.
-//   FeedActionRail    two 46pt glass circles, trailing 14, spacing 14
+//   FeedHeader        "Replay" 17 heavy and two 44pt circles, centred 28 below
+//                     the safe area
+//   CarouselSegments  8 below them, 3pt high, 4pt gaps
+//   FeedPostCopy      the place 13 semibold over the date 13 regular, 4 apart,
+//                     the date's baseline 60 above the edge
+//   FeedActionRail    two 44pt circles, 10 apart, standing on that baseline
 enum Chrome {
     static let safeTop: CGFloat = 62
-    static let safeBottom: CGFloat = 34
-    /// The place line's point size, and its line height READ OFF
-    /// `PageMetrics` — which is where every guard derived from it is computed,
-    /// so a sheet and the guard cannot disagree about how tall the copy is.
-    static let placeSize: CGFloat = 17
-    static var placeLine: Double { PageMetrics.placeLine }
-    static var headerTop: CGFloat { max(safeTop, 44) + 6 }
-    static var segmentY: CGFloat { max(safeTop, 48) + 8 + 46 }
-    static var copyBottom: CGFloat { CGFloat(PageMetrics.height) - (max(safeBottom, 20) + 26) }
+    static let margin: CGFloat = 18
+    static let button: CGFloat = 44
+    static let buttonSpacing: CGFloat = 10
+    static var headerCentre: CGFloat { safeTop + 28 }
+    static var segmentY: CGFloat { headerCentre + button / 2 + 8 }
+    static var copyBaseline: CGFloat { CGFloat(PageMetrics.copyBaseline) }
 
     /// A page point in AppKit's bottom-left space, for a page drawn in `rect`.
     static func y(_ down: CGFloat, in rect: NSRect, scale: CGFloat) -> CGFloat {
@@ -1051,21 +969,10 @@ enum Chrome {
         ring.stroke()
     }
 
-    /// NEW YORK AT A WEIGHT, which is what `.system(design: .serif)` resolves
-    /// to on the phone. `NSFont` has no serif-design constructor, so the family
-    /// is named — and the system face is the fallback rather than a crash,
-    /// because a sheet drawn in the wrong face is a smaller lie than no sheet.
-    static func serif(size: CGFloat, weight: NSFont.Weight) -> NSFont {
-        let descriptor = NSFontDescriptor(fontAttributes: [
-            .family: "New York",
-            .traits: [NSFontDescriptor.TraitKey.weight: weight],
-        ])
-        return NSFont(descriptor: descriptor, size: size)
-            ?? NSFont.systemFont(ofSize: size, weight: weight)
-    }
-
+    /// `baseline` is where the letters stand; `NSAttributedString` draws from
+    /// under the descenders.
     static func shadowedText(
-        _ text: String, at origin: NSPoint, font: NSFont,
+        _ text: String, baseline: NSPoint, font: NSFont,
         color: NSColor, tracking: CGFloat
     ) {
         let shadow = NSShadow()
@@ -1077,36 +984,40 @@ enum Chrome {
             .foregroundColor: color,
             .kern: tracking,
             .shadow: shadow,
-        ]).draw(at: origin)
+        ]).draw(at: NSPoint(x: baseline.x, y: baseline.y + font.descender))
     }
 
     /// Everything the reader sees on top of the photographs.
     static func draw(
-        in rect: NSRect, headline: String, dateline: String,
+        in rect: NSRect, place: String, date: String,
         pages: Int, index: Int
     ) {
         let scale = rect.height / CGFloat(PageMetrics.height)
-        let left = rect.minX + 18 * scale
+        let left = rect.minX + margin * scale
 
         shadowedText(
             "Replay",
-            at: NSPoint(x: left, y: y(headerTop + 8 + 17, in: rect, scale: scale)),
+            baseline: NSPoint(
+                x: left, y: y(headerCentre + 6, in: rect, scale: scale)
+            ),
             font: NSFont.systemFont(ofSize: 17 * scale, weight: .heavy),
-            color: .white, tracking: -0.55 * scale
+            color: .white, tracking: -0.6 * scale
         )
-        for centreX in [
-            rect.maxX - (18 + 20) * scale, rect.maxX - (18 + 20 + 50) * scale,
+        let right = rect.maxX - (margin + button / 2) * scale
+        let step = button + buttonSpacing
+        let foot = copyBaseline - button / 2
+        for (x, down) in [
+            (right, headerCentre), (right - step * scale, headerCentre),
+            (right, foot), (right, foot - step),
         ] {
             glassCircle(
-                centre: NSPoint(
-                    x: centreX, y: y(headerTop + 20, in: rect, scale: scale)
-                ),
-                radius: 20 * scale
+                centre: NSPoint(x: x, y: y(down, in: rect, scale: scale)),
+                radius: button / 2 * scale
             )
         }
 
         if pages > 1 {
-            let available = (CGFloat(PageMetrics.width) - 36) * scale
+            let available = (CGFloat(PageMetrics.width) - margin * 2) * scale
             let gap = 4 * scale
             let width = (available - gap * CGFloat(pages - 1)) / CGFloat(pages)
             for page in 0..<pages {
@@ -1120,36 +1031,16 @@ enum Chrome {
             }
         }
 
-        // The place line is drawn only when there IS a place; a date-led post
-        // prints the eyebrow alone and the eyebrow sits where the place would
-        // have started, which is the phone's own stack collapsing by one line.
-        let placeTop = copyBottom - CGFloat(Chrome.placeLine)
-        if !headline.isEmpty {
+        let lineStep = CGFloat(PageMetrics.placeLine + PageMetrics.copyGap)
+        for (text, weight, down) in [
+            (date, NSFont.Weight.regular, copyBaseline),
+            (place, .semibold, copyBaseline - lineStep),
+        ] where !text.isEmpty {
             shadowedText(
-                headline,
-                at: NSPoint(x: left, y: y(copyBottom, in: rect, scale: scale)),
-                font: serif(size: Chrome.placeSize * scale, weight: .semibold),
+                text,
+                baseline: NSPoint(x: left, y: y(down, in: rect, scale: scale)),
+                font: NSFont.systemFont(ofSize: 13 * scale, weight: weight),
                 color: .white, tracking: 0
-            )
-        }
-        shadowedText(
-            dateline.uppercased(),
-            at: NSPoint(
-                x: left,
-                y: y(headline.isEmpty ? copyBottom
-                        : placeTop - CGFloat(PageMetrics.copyGap),
-                     in: rect, scale: scale)
-            ),
-            font: NSFont.systemFont(ofSize: 11 * scale, weight: .semibold),
-            color: NSColor.white.withAlphaComponent(0.78),
-            tracking: 1.6 * scale
-        )
-
-        let railX = rect.maxX - (14 + 23) * scale
-        for down in [copyBottom - 23, copyBottom - 23 - 60] {
-            glassCircle(
-                centre: NSPoint(x: railX, y: y(down, in: rect, scale: scale)),
-                radius: 23 * scale
             )
         }
     }
@@ -1222,7 +1113,7 @@ func slotPath(_ slot: NSRect, corners: SlotCorners, pageWidth: CGFloat) -> NSBez
 }
 
 /// One photograph of a templated page: the source window drawn so it exactly
-/// fills its slot, clipped to it. No letterbox, so no ambience and no dead band.
+/// fills its slot, clipped to it.
 func drawComposedFrame(
     _ frame: Frame, window: NormalizedRect, in slot: NSRect,
     corners: SlotCorners, pageWidth: CGFloat, ordinal: Int?
@@ -1264,91 +1155,73 @@ func drawComposedFrame(
 /// bleeding to the edges; a composed page is its template's rectangles on the
 /// page's plate; anything else divides the page into cells and aspect-fits one
 /// photograph into each.
+@MainActor
 func drawPage(
     _ frames: [Frame], shape: String, composition: PageComposition?,
     in rect: NSRect, firstOrdinal: Int, soloWindow: SoloClipWindow? = nil
 ) {
-    NSColor.black.setFill()
-    rect.fill()
-    guard frames.count > 1 else {
-        if let only = frames.first {
-            // THE LONE CLIP'S PAGE. The ambience still fills the page edge to
-            // edge — nothing about the page changes except the size of the
-            // moving picture on it — and the picture is drawn through its
-            // window by the same arithmetic every composed slot uses.
-            if let soloWindow {
-                drawTile(only, in: rect, ordinal: nil, drawPhotograph: false)
-                let box = soloWindow.rect
-                let slot = NSRect(
-                    x: rect.minX + CGFloat(box.x) * rect.width,
-                    y: rect.maxY - CGFloat(box.y + box.height) * rect.height,
-                    width: CGFloat(box.width) * rect.width,
-                    height: CGFloat(box.height) * rect.height
-                )
-                drawComposedFrame(
-                    only, window: soloWindow.crop, in: slot,
-                    corners: .square, pageWidth: rect.width,
-                    ordinal: firstOrdinal
-                )
-            } else {
-                drawTile(only, in: rect, ordinal: firstOrdinal)
-            }
-        }
-        if showScrims { drawScrims(in: rect) }
+    drawMount(
+        .derived(from: frames.compactMap {
+            meanColorByID[$0.id] ?? $0.image.flatMap(meanLinearRGB)
+        }),
+        in: rect, compensated: showScrims
+    )
+    defer { if showScrims { drawScrims(in: rect) } }
+    func slot(_ box: NormalizedRect) -> NSRect {
+        NSRect(
+            x: rect.minX + CGFloat(box.x) * rect.width,
+            y: rect.maxY - CGFloat(box.y + box.height) * rect.height,
+            width: CGFloat(box.width) * rect.width,
+            height: CGFloat(box.height) * rect.height
+        )
+    }
+    if let soloWindow, let only = frames.first, frames.count == 1 {
+        drawComposedFrame(
+            only, window: soloWindow.crop, in: slot(soloWindow.rect),
+            corners: .square, pageWidth: rect.width, ordinal: firstOrdinal
+        )
         return
     }
-    if let composition, composition.rects.count == frames.count {
-        drawPlate(composition.plateColor, in: rect, compensated: showScrims)
+    if let composition, frames.count > 1, composition.rects.count == frames.count {
         for (index, frame) in frames.enumerated() {
-            let box = composition.rects[index]
-            let slot = NSRect(
-                x: rect.minX + CGFloat(box.x) * rect.width,
-                y: rect.maxY - CGFloat(box.y + box.height) * rect.height,
-                width: CGFloat(box.width) * rect.width,
-                height: CGFloat(box.height) * rect.height
-            )
             drawComposedFrame(
                 frame,
                 window: composition.crops.indices.contains(index)
                     ? composition.crops[index] : .full,
-                in: slot,
+                in: slot(composition.rects[index]),
                 corners: composition.corners(at: index),
                 pageWidth: rect.width,
                 ordinal: firstOrdinal + index
             )
         }
-        if showScrims { drawScrims(in: rect) }
         return
     }
     // The cells, the aspect-fit sizes and the offsets all come out of
     // `PageShape.photoPlacements`, the same pure function the phone calls, so a
     // sheet cannot put an edge where the phone does not.
-    let placements = (PageShape(rawValue: shape) ?? .full).photoPlacements(
+    let placements = (frames.count > 1 ? PageShape(rawValue: shape) ?? .full : .full).photoPlacements(
         frames.map { FrameGeometry(aspect: $0.aspect, isVideo: $0.isVideo) },
         pageWidth: Double(rect.width),
         pageHeight: Double(rect.height)
     )
-    // Rows in `drawOrder`, which is what `.zIndex` does on the phone: a row
-    // whose photographs reach into a neighbouring cell is drawn after it, so
-    // that cell's blurred plate cannot cut the picture off.
-    let order = placements.sorted {
-        ($0.drawOrder, $0.index) < ($1.drawOrder, $1.index)
-    }
-    for placement in order where placement.index < frames.count {
-        // AppKit's origin is bottom-left; page rows read top-down.
-        let box = NSRect(
-            x: rect.minX + CGFloat(placement.cellX),
-            y: rect.maxY - CGFloat(placement.cellY + placement.cellHeight),
-            width: CGFloat(placement.cellWidth),
-            height: CGFloat(placement.cellHeight)
-        )
-        drawTile(
-            frames[placement.index], in: box,
-            ordinal: firstOrdinal + placement.index,
-            photoOffsetY: CGFloat(placement.photoOffsetY)
+    for placement in placements where placement.index < frames.count {
+        // AppKit's origin is bottom-left; the page reads top-down.
+        let top = placement.cellY
+            + (placement.cellHeight - placement.drawnHeight) / 2
+            + placement.photoOffsetY
+        let x = placement.cellX
+            + (placement.cellWidth - placement.drawnWidth) / 2
+        drawPhotograph(
+            frames[placement.index],
+            in: NSRect(
+                x: rect.minX + CGFloat(x),
+                y: rect.maxY - CGFloat(top + placement.drawnHeight),
+                width: CGFloat(placement.drawnWidth),
+                height: CGFloat(placement.drawnHeight)
+            ),
+            ordinal: firstOrdinal + placement.index
         )
     }
-    if showScrims { drawScrims(in: rect) }
 }
 
 // MARK: - Render
@@ -1427,7 +1300,7 @@ if let cataloguePath = flagValue("--catalogue") {
                 Double(max(1, $0.pixelWidth)) / Double(max(1, $0.pixelHeight))
             } ?? image.map { Double($0.size.width / max(1, $0.size.height)) } ?? 0.75
             frames.append(Frame(
-                id: id, image: image, ambient: nil,
+                id: id, image: image,
                 isVideo: false, hint: hintByID[id], aspect: aspect
             ))
             let colour = image.flatMap(meanLinearRGB)
@@ -1462,8 +1335,8 @@ if let cataloguePath = flagValue("--catalogue") {
         if showChrome {
             Chrome.draw(
                 in: box,
-                headline: entry.headline ?? template.name.lowercased(),
-                dateline: entry.dateline ?? template.spec,
+                place: entry.headline ?? template.name.lowercased(),
+                date: entry.dateline ?? template.spec,
                 pages: 4, index: 1
             )
         }
@@ -1541,7 +1414,6 @@ for (index, post) in posts.enumerated() {
         frames.append(Frame(
             id: id,
             image: image,
-            ambient: image.flatMap(ambientRender),
             isVideo: metaByID[id]?.isVideo ?? false,
             hint: hint,
             aspect: image.map { Double($0.size.width) / Double(max(1, $0.size.height)) }
@@ -1661,7 +1533,7 @@ for (index, post) in posts.enumerated() {
     if legacyStrip {
         // The pre-2026-08-05 geometry, kept so the two can be compared from the
         // same pixels: every frame at its own aspect ratio, all the same height,
-        // no page, no ambience. Nothing on this strip tells you that the
+        // no page. Nothing on this strip tells you that the
         // landscape frame occupies a third of the screen it is shown on.
         let drawn = frames.compactMap { frame -> (NSImage, Frame)? in
             guard let image = frame.image else { return nil }
@@ -1723,19 +1595,13 @@ for (index, post) in posts.enumerated() {
             )
             ordinal += page.frames.count
             if showChrome {
-                // THE LOCKUP'S OWN STRUCTURE, and not a second reading of it:
-                // `TimePlaceCaption` headlines the PLACE and subheads the date
-                // rung, or headlines the rung and leaves the subhead empty. So
-                // a place exists exactly when the subhead does, and the eyebrow
-                // is whichever of the two carries the date.
+                // A post with a place carries the date in its subhead, and one
+                // without carries it in its headline.
                 let hasPlace = !post.subhead.isEmpty
-                let rung = hasPlace ? post.subhead : post.headline
-                let frames = pages.reduce(0) { $0 + $1.frames.count }
-                let count = "\(frames) frame" + (frames == 1 ? "" : "s")
                 Chrome.draw(
                     in: rect,
-                    headline: hasPlace ? post.headline : "",
-                    dateline: rung.isEmpty ? count : "\(rung)  ·  \(count)",
+                    place: hasPlace ? post.headline : "",
+                    date: hasPlace ? post.subhead : post.headline,
                     pages: pages.count, index: offset
                 )
             }
@@ -1769,24 +1635,22 @@ for (index, post) in posts.enumerated() {
 let banner: String = {
     if legacyStrip {
         return "LEGACY STRIP — raw-aspect thumbnails, NOT what the phone shows. "
-            + "No page shape, no letterboxing, no ambience. For comparison only."
+            + "No page shape, no mount. For comparison only."
     }
     var line = "Pages as the phone draws them: \(Int(pageWidth))x\(Int(pageHeight)) "
         + "(\(String(format: "%.3f", pageAspect)) — iPhone 16 Pro Max). "
     if noTemplates {
         line += "TEMPLATES OFF — multi-photo pages drawn the pre-2026-08-07 way: "
-            + "aspect-FIT over their own 96px/σ7/sat0.88 ambience at 1.12x under "
-            + "30% black. "
+            + "whole, in rows. "
     } else {
         line += "Multi-photo pages are TEMPLATED: a slot is filled by its crop "
-            + "(cap 0.86, no faceRect intersected) on one flat plate painted "
-            + "through the shipping scrims. Solo PHOTOGRAPH pages are aspect-FIT "
-            + "over their own ambience, unchanged. A solo CLIP whose fit would "
-            + "fall below the roll's own page (0.614) is drawn through "
-            + "`SoloClipPage`'s window — full width, centred, cropped to 3:4 and "
-            + "no deeper, over the same ambience — unless a faceRect refuses it, "
-            + "and then it is aspect-fit too. "
+            + "(cap 0.86, no faceRect intersected). Solo PHOTOGRAPH pages are "
+            + "whole. A solo CLIP whose fit would fall below the roll's own "
+            + "page (0.614) is drawn through `SoloClipPage`'s window: full "
+            + "width, centred, cropped to 3:4 and no deeper, unless a faceRect "
+            + "refuses it. "
     }
+    line += "Every page stands on one flat mount. "
     line += "NOT drawn: caption + scrims, chrome, motion, video playback. "
     line += "Crop hints: \(framesWithNonFullHint) of \(framesSeen) frames carry a "
         + "non-full one; amber square = such a frame, and on a solo page nothing "

@@ -42,24 +42,31 @@ struct ReplayRootView: View {
 
 // MARK: - Shared
 
-/// One wordmark, one treatment, everywhere. Heavy SF at tight tracking: the
-/// italic serif this replaces is the face an AI reaches for by default, and it
-/// said nothing about a camera roll.
+/// The mark at the point and the size it has in the feed, so launch, the wait
+/// and the first post are one screen on which only the picture changes.
 private struct Wordmark: View {
-    var size: CGFloat = 17
+    /// The top safe area of the screen it stands on.
+    let safeTop: CGFloat
 
     var body: some View {
         Text("Replay")
-            .font(.system(size: size, weight: .heavy))
-            .tracking(size * -0.032)
-            .foregroundStyle(.white)
+            .font(ReplayStyle.wordmark)
+            .tracking(ReplayStyle.wordmarkTracking)
+            .foregroundStyle(ReplayStyle.ink)
+            .shadow(color: .black.opacity(0.55), radius: 1.5)
+            .shadow(color: .black.opacity(0.45), radius: 7, y: 2)
             .accessibilityAddTraits(.isHeader)
+            .frame(height: ReplayStyle.button)
+            .padding(.leading, ReplayStyle.margin)
+            .padding(
+                .top, ReplayStyle.headerFloor(safeArea: safeTop) - ReplayStyle.button
+            )
     }
 }
 
 /// A photograph presented the way this app presents every photograph: whole and
-/// uncropped, filling the screen over an ambient render of itself. A framed
-/// card in the middle of the screen was the mistake — a fixed box makes every
+/// uncropped, the page's full width on its own mount. A framed card in the
+/// middle of the screen was the mistake — a fixed box makes every
 /// aspect ratio look wrong, and the frame belonged to no visual language the
 /// app actually speaks.
 private struct ShowcaseImage: View {
@@ -67,7 +74,6 @@ private struct ShowcaseImage: View {
     @Environment(\.displayScale) private var displayScale
     let assetID: String
     @State private var image: UIImage?
-    @State private var ambient: UIImage?
     /// Which photograph the displayed layers belong to. The view is
     /// persistent across asset changes; the OLD photograph stays on screen
     /// until the next one has actually arrived, and the two cross-dissolve
@@ -85,15 +91,7 @@ private struct ShowcaseImage: View {
                 Color.black
                 if let image {
                     ZStack {
-                        if let ambient {
-                            Image(uiImage: ambient)
-                                .resizable()
-                                .scaledToFill()
-                                .frame(width: proxy.size.width, height: proxy.size.height)
-                                .scaleEffect(1.12)
-                                .overlay(.black.opacity(0.34))
-                                .clipped()
-                        }
+                        MountView(color: mount)
                         Image(uiImage: image)
                             .resizable()
                             .scaledToFit()
@@ -115,11 +113,17 @@ private struct ShowcaseImage: View {
                 token = nil
                 generation = UUID()
                 image = nil
-                ambient = nil
                 shownAssetID = nil
             }
         }
         .accessibilityHidden(true)
+    }
+
+    private var mount: PlateColor {
+        .derived(
+            from: [shownAssetID.flatMap { model.visionSignals[$0]?.meanLinearRGB }]
+                .compactMap { $0 }
+        )
     }
 
     private func request(size: CGSize) {
@@ -146,16 +150,6 @@ private struct ShowcaseImage: View {
                 shownAssetID = requestedID
                 image = delivery.image
             }
-            Task.detached(priority: .utility) {
-                let rendered = AmbientImageRenderer.render(from: delivery.image)
-                await MainActor.run {
-                    guard generation == requestGeneration, let rendered
-                    else { return }
-                    withAnimation(.easeInOut(duration: 0.6)) {
-                        ambient = rendered
-                    }
-                }
-            }
         } unavailable: {}
     }
 }
@@ -164,50 +158,45 @@ private struct ShowcaseImage: View {
 
 private struct LaunchPlaceholder: View {
     var body: some View {
-        ZStack {
-            Color.black.ignoresSafeArea()
-            Wordmark(size: 30)
+        GeometryReader { screen in
+            Wordmark(safeTop: screen.safeAreaInsets.top)
+                .frame(
+                    maxWidth: .infinity, maxHeight: .infinity,
+                    alignment: .topLeading
+                )
         }
+        .background(.black)
+        .ignoresSafeArea()
     }
 }
 
-// MARK: - Permission
-
 // MARK: - Intro sample posts
 
-/// Before access is granted the app cannot read the library, so the intro
-/// ships two real memories: a sixteen-second concert clip (with its sound) and
-/// a group photograph, each with its true capture date. Both are rendered full
-/// bleed by the feed's own components — `AmbientImageRenderer`,
-/// `AspectFitVideoView`, `FeedScrims`, `FeedHeader`, `FeedPostCopy`,
-/// `FeedActionButton` — and paged with the feed's own gesture, so the intro
-/// *is* the feed, not a picture of it.
 private enum IntroDesign {
-    /// Personal intro media is omitted from the public source distribution.
-    static var hasSamples: Bool { UIImage(named: "IntroConcertPoster") != nil }
-
-    /// Chrome insets mirroring `FeedView`'s pinned header (`safeTop + 6`) and
-    /// `ProtectedOverlay`'s bottom floor.
-    static let topInset: CGFloat = 65
-    static let bottomInset: CGFloat = 60
     /// Loud enough to hear the crowd, quiet enough that the first tap in a room
     /// full of people is not an event.
     static let sampleVolume: Float = 0.35
+    /// Between the pinned words and whatever stands on them.
+    static let gap: CGFloat = 18
+    /// The three sample memories are somebody's own photographs and are not part
+    /// of the public source. Without them the intro is its words and its button.
+    static let hasSamples = UIImage(named: "IntroConcertPoster") != nil
 }
 
-/// The intro *is* the feed. The concert clip plays full bleed as page one —
-/// tap for its sound — and a swipe up lands on the group photo, through the
-/// same paging gesture the feed lives on. The only additions are the pinned
-/// call-to-action at the bottom and a chevron that retires after the first
-/// swipe. Nothing here is a picture of the app; it is the app, running on two
-/// bundled memories.
+/// The intro is the feed. Before access is granted the app cannot read the
+/// library, so three bundled memories play through the feed's own components
+/// and under its own gesture. The only additions are the words and the button
+/// pinned at the bottom, and a chevron that goes for good after the first swipe.
 private struct PhotoPermissionView: View {
     @Environment(AppModel.self) private var model
     @State private var appeared = false
     @State private var scrollOffset: CGFloat = 0
-
-    /// Keeps each page's caption clear of the pinned call-to-action block.
-    private static let captionClearance: CGFloat = 196
+    @State private var hasSwiped = false
+    /// How tall the pinned words are, which depends on the phone and on the
+    /// reader's text size. The captions stand on top of them.
+    @State private var askHeight: CGFloat = 150
+    @State private var openingHeight: CGFloat = 80
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Which page the pager has settled on, used to start and stop the clips
     /// the way the feed starts and stops its own.
@@ -219,6 +208,8 @@ private struct PhotoPermissionView: View {
     var body: some View {
         GeometryReader { viewport in
             let page = page(in: viewport.size)
+            let safeTop = viewport.safeAreaInsets.top
+            let onAsk = askHeight + IntroDesign.gap
 
             ZStack(alignment: .bottom) {
                 Color.black
@@ -229,10 +220,11 @@ private struct PhotoPermissionView: View {
                             IntroVideoPage(
                                 asset: "IntroLoop",
                                 poster: "IntroConcertPoster",
-                                dateLine: "Jul 9, 2025  ·  1 frame",
+                                date: "July 9, 2025",
                                 place: "Levi's Stadium",
                                 size: viewport.size,
-                                bottomInset: Self.captionClearance,
+                                safeTop: safeTop,
+                                bottomInset: onAsk + openingHeight,
                                 isActive: page == 0
                             )
 
@@ -240,7 +232,8 @@ private struct PhotoPermissionView: View {
                             // sideways under the feed's own segment indicator.
                             IntroTahoePage(
                                 size: viewport.size,
-                                bottomInset: Self.captionClearance,
+                                safeTop: safeTop,
+                                bottomInset: onAsk,
                                 isActive: page == 1
                             )
 
@@ -252,15 +245,26 @@ private struct PhotoPermissionView: View {
                                     .init(id: 1, poster: "IntroStanfordShot", player: nil),
                                     .init(id: 2, poster: "IntroStanfordAll", player: nil),
                                 ],
-                                dateLine: "Aug 13, 2025  ·  3 frames",
+                                date: "August 13, 2025",
                                 place: "Stanford",
                                 size: viewport.size,
-                                bottomInset: Self.captionClearance
+                                safeTop: safeTop,
+                                bottomInset: onAsk
                             )
-
                         }
 
-                        IntroEndPage(size: viewport.size, bottomInset: Self.captionClearance)
+                        MessageScreen(
+                            title: IntroDesign.hasSamples
+                                ? "Now do yours." : "Your life, as a feed.",
+                            detail: IntroDesign.hasSamples
+                                ? "Replay goes through your camera roll and turns it into posts like these."
+                                : "Replay goes through your camera roll and turns it into posts.",
+                            safeAreaInsets: EdgeInsets(
+                                top: safeTop, leading: 0,
+                                bottom: askHeight, trailing: 0
+                            )
+                        )
+                        .frame(width: viewport.size.width, height: viewport.size.height)
                     }
                     .scrollTargetLayout()
                 }
@@ -270,89 +274,31 @@ private struct PhotoPermissionView: View {
                     $0.contentOffset.y
                 } action: { _, offset in
                     scrollOffset = offset
+                    if offset > 24, !hasSwiped {
+                        withAnimation(ReplayStyle.reducedMotion) { hasSwiped = true }
+                    }
                 }
 
-                // The feed's pinned chrome, pinned the same way: above the
-                // pager, so a swipe moves only the memory. The speaker is live
-                // — it mutes the clips, which is exactly what it does in the
-                // feed — and it consumes its own taps so pressing it can no
-                // longer fall through to the page underneath.
-                if IntroDesign.hasSamples {
-                    FeedHeader(
-                        isMuted: !model.playback.areSamplesHeard,
-                        musicLabel: nil,
-                        toggleMuted: model.toggleSampleSound,
-                        hidePost: {},
-                        neverShowMedia: {},
-                        showSettings: {}
-                    )
-                    .padding(.horizontal, 18)
-                    .padding(.top, max(viewport.safeAreaInsets.top, 44) + 6)
-                    .frame(
-                        maxWidth: .infinity,
-                        maxHeight: .infinity,
-                        alignment: .top
-                    )
-                    .foregroundStyle(.white)
-                } else {
-                    Wordmark(size: 30)
-                        .foregroundStyle(.white)
-                        .padding(.top, max(viewport.safeAreaInsets.top, 44) + 6)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                }
+                chrome(safeTop: safeTop)
 
-                // The pinned ask. One line, one button, one fact — floating
-                // over the feed like the rest of the chrome.
                 VStack(alignment: .leading, spacing: 0) {
-                    if IntroDesign.hasSamples && page < 3 {
-                        Text("Your life, as a feed.")
-                            .font(.system(size: 26, weight: .heavy))
-                            .tracking(-0.9)
-                            .foregroundStyle(.white)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                            .accessibilityAddTraits(.isHeader)
+                    if page == 0, IntroDesign.hasSamples {
+                        opening
+                            .onGeometryChange(for: CGFloat.self) {
+                                $0.size.height
+                            } action: { openingHeight = $0 }
                             .transition(.opacity)
                     }
-
-                    Button {
-                        Task { await model.requestPhotoPermission() }
-                    } label: {
-                        Text("Choose photos")
-                            .font(.system(size: 17, weight: .semibold))
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 15)
-                    }
-                    .buttonStyle(.glassProminent)
-                    .tint(.white)
-                    .foregroundStyle(.black)
-                    .padding(.top, 14)
-                    .accessibilityHint("Opens the system photo access sheet")
-
-                    // Plain statement of fact, not a trust badge. It promises
-                    // a direction — nothing goes out — and not "no network",
-                    // because a photo that is only in the reader's own iCloud
-                    // does come in when they look at it.
-                    Text("Your photos never leave this device. No account, no uploads, no analytics.")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.white.opacity(0.45))
-                        .padding(.top, 12)
-                        .frame(maxWidth: .infinity, alignment: .center)
-                        .multilineTextAlignment(.center)
+                    ask
+                        .padding(.bottom, max(viewport.safeAreaInsets.bottom, 20) + 8)
+                        .onGeometryChange(for: CGFloat.self) {
+                            $0.size.height
+                        } action: { askHeight = $0 }
                 }
-                .padding(.horizontal, 24)
-                .padding(.bottom, max(viewport.safeAreaInsets.bottom, 20) + 8)
-                .background(alignment: .bottom) {
-                    // A touch of extra grounding beneath the ask, on top of
-                    // the page's own scrim, so the button reads over any frame.
-                    LinearGradient(
-                        colors: [.clear, .black.opacity(0.55)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                    .frame(height: 260)
-                    .allowsHitTesting(false)
-                }
+                .padding(.horizontal, ReplayStyle.margin)
+                // Past this size the words would cover the photographs they
+                // are about.
+                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
                 .opacity(appeared ? 1 : 0)
                 .animation(.smooth(duration: 0.3), value: page)
             }
@@ -360,6 +306,84 @@ private struct PhotoPermissionView: View {
         .ignoresSafeArea()
         .task {
             withAnimation(.smooth(duration: 0.6)) { appeared = true }
+        }
+    }
+
+    /// The feed's pinned chrome, pinned the same way: above the pager, so a
+    /// swipe moves only the memory. The speaker is live: it mutes the clips,
+    /// as it does in the feed, and it keeps its own taps so that pressing it
+    /// never falls through to the page underneath.
+    @ViewBuilder
+    private func chrome(safeTop: CGFloat) -> some View {
+        if IntroDesign.hasSamples {
+            FeedHeader(
+                isMuted: !model.playback.areSamplesHeard,
+                musicLabel: nil,
+                toggleMuted: model.toggleSampleSound,
+                hidePost: {},
+                neverShowMedia: {},
+                showSettings: {},
+                showsMenu: false
+            )
+            .padding(.horizontal, ReplayStyle.margin)
+            .padding(
+                .top, ReplayStyle.headerFloor(safeArea: safeTop) - ReplayStyle.button
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .foregroundStyle(.white)
+        } else {
+            Wordmark(safeTop: safeTop)
+                .frame(
+                    maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading
+                )
+        }
+    }
+
+    private var opening: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Image(systemName: "chevron.up")
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(ReplayStyle.ink)
+                .phaseAnimator([CGFloat(3), -3]) { chevron, offset in
+                    chevron.offset(y: reduceMotion ? 0 : offset)
+                } animation: { _ in
+                    reduceMotion ? nil : .easeInOut(duration: 1.1)
+                }
+                .frame(maxWidth: .infinity)
+                .opacity(hasSwiped ? 0 : 1)
+                .accessibilityHidden(true)
+
+            Text("Your life, as a feed.")
+                .font(ReplayStyle.title)
+                .tracking(ReplayStyle.titleTracking)
+                .foregroundStyle(ReplayStyle.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+                .padding(.top, 8)
+                .padding(.bottom, 14)
+        }
+    }
+
+    private var ask: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Button {
+                Task { await model.requestPhotoPermission() }
+            } label: {
+                Text("Make my feed")
+                    .font(ReplayStyle.buttonLabel)
+                    .foregroundStyle(.black)
+                    .padding(.vertical, 15)
+                    .frame(maxWidth: .infinity)
+                    .background(ReplayStyle.ink, in: Capsule())
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Asks for access to your photos")
+
+            Text("Everything happens on this iPhone. No account, no uploads. Full access makes the best feed.")
+                .font(ReplayStyle.small)
+                .foregroundStyle(ReplayStyle.secondInk)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }
@@ -371,47 +395,51 @@ private struct IntroFrame: Identifiable {
     let player: AVPlayer?
 }
 
-/// One feed page at real size: media over its own ambient render, the feed's
-/// scrims, the copy block and the action rail — the real components. A
-/// multi-frame day pages sideways under `CarouselSegments`, exactly as it does
-/// in the feed. The header is not drawn here because the intro pins one above
-/// the pager, as `FeedView` does.
+/// A bundled picture and the colour of the mount it stands on.
+private struct IntroPicture {
+    let image: UIImage
+    let mount: PlateColor
+
+    @MainActor private static var loaded: [String: IntroPicture] = [:]
+
+    @MainActor static func named(_ name: String) -> IntroPicture? {
+        if let picture = loaded[name] { return picture }
+        guard let image = UIImage(named: name) else { return nil }
+        let mean = image.cgImage.flatMap(VisionAdapter.meanLinearRGB(of:))
+        let picture = IntroPicture(
+            image: image, mount: .derived(from: [mean].compactMap { $0 })
+        )
+        loaded[name] = picture
+        return picture
+    }
+}
+
+/// One feed page at real size, made of the feed's own parts. A day of several
+/// pictures pages sideways under `CarouselSegments`, as it does in the feed. The
+/// header is not drawn here because the intro pins one above the pager.
 private struct IntroFeedPage: View {
     let frames: [IntroFrame]
-    let dateLine: String
-    /// The PLACE, in the feed's own register — see `FeedPostCopy`.
+    let date: String
     let place: String
     let size: CGSize
-    var bottomInset: CGFloat = IntroDesign.bottomInset
+    let safeTop: CGFloat
+    /// From the bottom of the screen up to the caption's last baseline.
+    let bottomInset: CGFloat
     /// Owned by the page above so it can tell which frame is showing — a clip
     /// buried at frame two must not be heard while frame one is on screen.
     @Binding var selected: Int
     @State private var scrolledFrameID: Int? = 0
-    @State private var ambient: UIImage?
+    /// There is no feed yet to keep it in, but a tap is answered.
+    @State private var isLiked = false
 
-    private var currentPoster: String {
-        frames[min(selected, frames.count - 1)].poster
-    }
+    private var captionLift: CGFloat { bottomInset - ReplayStyle.captionFloor }
 
     var body: some View {
         ZStack {
             Color.black
 
-            // Ambient follows the visible frame, as it does in the feed.
-            if let ambient {
-                Image(uiImage: ambient)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: size.width, height: size.height)
-                    .scaleEffect(1.12)
-                    .overlay(.black.opacity(0.30))
-                    .clipped()
-                    .id(currentPoster)
-                    .transition(.opacity)
-            }
-
             if frames.count == 1 {
-                IntroFrameView(frame: frames[0], size: size)
+                IntroFrameView(frame: frames[0], size: size, captionLift: captionLift)
             } else {
                 // Driven by `scrollPosition`, the way `PostTemplate` drives the
                 // feed's own carousel. Deriving the index from raw offset
@@ -420,8 +448,10 @@ private struct IntroFeedPage: View {
                 ScrollView(.horizontal) {
                     LazyHStack(spacing: 0) {
                         ForEach(frames) { frame in
-                            IntroFrameView(frame: frame, size: size)
-                                .id(frame.id)
+                            IntroFrameView(
+                                frame: frame, size: size, captionLift: captionLift
+                            )
+                            .id(frame.id)
                         }
                     }
                     .scrollTargetLayout()
@@ -435,76 +465,80 @@ private struct IntroFeedPage: View {
                 }
             }
 
-            FeedScrims()
+            FeedScrims(captionLift: captionLift)
 
             VStack(spacing: 0) {
                 if frames.count > 1 {
                     CarouselSegments(selectedIndex: selected, count: frames.count)
-                        .padding(.horizontal, 18)
-                        .padding(.top, IntroDesign.topInset + 46)
+                        .padding(.horizontal, ReplayStyle.margin)
+                        .padding(.top, ReplayStyle.headerFloor(safeArea: safeTop) + 8)
                         .allowsHitTesting(false)
                 }
 
                 Spacer(minLength: 24)
 
                 HStack(alignment: .bottom, spacing: 14) {
-                    FeedPostCopy(dateLine: dateLine, place: place)
+                    FeedPostCopy(place: place, date: date)
                         .allowsHitTesting(false)
 
-                    // Real buttons, inert actions: they have to consume their
-                    // own taps, or a press lands on the page behind and toggles
-                    // the clip's sound instead.
-                    GlassEffectContainer(spacing: 14) {
-                        VStack(spacing: 14) {
-                            FeedActionButton(
-                                label: "Like",
-                                systemImage: "heart"
-                            ) {}
-                            FeedActionButton(
-                                label: "Share",
-                                systemImage: "square.and.arrow.up"
-                            ) {}
-                        }
+                    FeedActionButton(
+                        label: "Like",
+                        systemImage: isLiked ? "heart.fill" : "heart",
+                        tint: isLiked ? ReplayStyle.liked : ReplayStyle.ink
+                    ) {
+                        isLiked.toggle()
                     }
+                    // It saves nothing, so it is not offered as if it did.
+                    .accessibilityHidden(true)
                 }
-                .padding(.leading, 18)
-                .padding(.trailing, 14)
+                .padding(.horizontal, ReplayStyle.margin)
                 .padding(.bottom, bottomInset)
             }
             .foregroundStyle(.white)
         }
         .frame(width: size.width, height: size.height)
         .clipped()
-        .task(id: currentPoster) {
-            guard let source = UIImage(named: currentPoster) else { return }
-            let rendered = await Task.detached(priority: .utility) {
-                AmbientImageRenderer.render(from: source)
-            }.value
-            ambient = rendered
-        }
     }
 }
 
 private struct IntroFrameView: View {
     let frame: IntroFrame
     let size: CGSize
+    let captionLift: CGFloat
 
     var body: some View {
+        let picture = IntroPicture.named(frame.poster)
         ZStack {
-            // The poster sits under the player so the first paint is never a
-            // black hole; the player draws through the same layer class as
-            // every clip in the feed.
-            Image(frame.poster)
-                .resizable()
-                .scaledToFit()
-                .frame(width: size.width, height: size.height)
+            MountView(color: picture?.mount ?? .neutral, captionLift: captionLift)
 
-            if let player = frame.player {
-                AspectFitVideoView(player: player)
+            // Drawn where the feed would draw it. The poster sits under the
+            // player, so a clip never opens on a hole.
+            if let picture, let place = placement(of: picture.image) {
+                ZStack {
+                    Image(uiImage: picture.image)
+                        .resizable()
+                    if let player = frame.player {
+                        AspectFitVideoView(player: player)
+                    }
+                }
+                .frame(width: place.drawnWidth, height: place.drawnHeight)
+                .offset(y: place.photoOffsetY)
+                .accessibilityHidden(true)
             }
         }
         .frame(width: size.width, height: size.height)
         .clipped()
+    }
+
+    private func placement(of image: UIImage) -> PagePhotoPlacement? {
+        PageShape.full.photoPlacements(
+            [FrameGeometry(
+                width: Int(image.size.width * image.scale),
+                height: Int(image.size.height * image.scale),
+                isVideo: false
+            )],
+            pageWidth: Double(size.width), pageHeight: Double(size.height)
+        ).first
     }
 }
 
@@ -514,10 +548,10 @@ private struct IntroFrameView: View {
 private struct IntroVideoPage: View {
     let asset: String
     let poster: String
-    let dateLine: String
-    /// The PLACE, in the feed's own register — see `FeedPostCopy`.
+    let date: String
     let place: String
     let size: CGSize
+    let safeTop: CGFloat
     let bottomInset: CGFloat
     let isActive: Bool
     @Environment(AppModel.self) private var model
@@ -529,9 +563,10 @@ private struct IntroVideoPage: View {
         ZStack {
             IntroFeedPage(
                 frames: [.init(id: 0, poster: poster, player: player)],
-                dateLine: dateLine,
+                date: date,
                 place: place,
                 size: size,
+                safeTop: safeTop,
                 bottomInset: bottomInset,
                 selected: $frameIndex
             )
@@ -562,6 +597,7 @@ private struct IntroVideoPage: View {
 /// feed's segment indicator — a real multi-frame post, not a single still.
 private struct IntroTahoePage: View {
     let size: CGSize
+    let safeTop: CGFloat
     let bottomInset: CGFloat
     let isActive: Bool
     @Environment(AppModel.self) private var model
@@ -581,9 +617,10 @@ private struct IntroTahoePage: View {
                 .init(id: 1, poster: "IntroTahoePoster", player: player),
                 .init(id: 2, poster: "IntroTahoeLake", player: nil),
             ],
-            dateLine: "Jul 19, 2025  ·  3 frames",
+            date: "July 19, 2025",
             place: "Lake Tahoe",
             size: size,
+            safeTop: safeTop,
             bottomInset: bottomInset,
             selected: $frameIndex
         )
@@ -663,51 +700,23 @@ private extension View {
 /// A photo-only post that owns its carousel position.
 private struct IntroPhotoPage: View {
     let frames: [IntroFrame]
-    let dateLine: String
-    /// The PLACE, in the feed's own register — see `FeedPostCopy`.
+    let date: String
     let place: String
     let size: CGSize
+    let safeTop: CGFloat
     let bottomInset: CGFloat
     @State private var frameIndex = 0
 
     var body: some View {
         IntroFeedPage(
             frames: frames,
-            dateLine: dateLine,
+            date: date,
             place: place,
             size: size,
+            safeTop: safeTop,
             bottomInset: bottomInset,
             selected: $frameIndex
         )
-    }
-}
-
-/// The last page: the feed's own end card, saying the samples have run out and
-/// the real one is a tap away. The button that does it is already pinned below.
-private struct IntroEndPage: View {
-    let size: CGSize
-    let bottomInset: CGFloat
-
-    var body: some View {
-        ZStack {
-            Color.black
-            VStack(spacing: 0) {
-                Spacer()
-                // The last page hands the app over: it stops describing the
-                // samples and turns to the library sitting on this phone. It
-                // also stopped calling them "someone else's camera roll" —
-                // they are the owner's own photographs.
-                FeedEndCard(
-                    title: IntroDesign.hasSamples ? "Now do yours." : "Your days. Rediscovered.",
-                    detail: IntroDesign.hasSamples
-                        ? "That was three days.\nThere are a few thousand more on this phone."
-                        : "Turn the photos and videos already on your iPhone into a feed worth coming back to."
-                )
-                Spacer()
-                Spacer().frame(height: bottomInset)
-            }
-        }
-        .frame(width: size.width, height: size.height)
     }
 }
 
@@ -723,43 +732,26 @@ private struct PermissionDeniedView: View {
     private var isRestricted: Bool { model.photoAuthorization == .restricted }
 
     var body: some View {
-        ZStack {
-            Color.black.ignoresSafeArea()
-            VStack(alignment: .leading, spacing: 0) {
-                Spacer()
-                Text("Replay can't see\nyour photos.")
-                    .font(.system(size: 36, weight: .heavy))
-                    .tracking(-1.2)
-                    .foregroundStyle(.white)
-                    .accessibilityAddTraits(.isHeader)
-
-                Text(isRestricted
-                    ? "Photo access is blocked by Screen Time or a device profile on this iPhone. It has to be allowed there before Replay can ask."
-                    : "Photo access is off. Turn it on in Settings — limited access to a few albums is enough to start.")
-                    .font(.system(size: 16))
-                    .foregroundStyle(.white.opacity(0.6))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 16)
-
-                Spacer()
-
-                Button {
+        GeometryReader { screen in
+            MessageScreen(
+                title: isRestricted
+                    ? "Photo access is blocked on this iPhone."
+                    : "Replay needs your photos.",
+                detail: isRestricted
+                    ? "To change it, open Settings, Screen Time, Content & Privacy Restrictions, then Photos."
+                    : "In Settings, tap Photos, then Full Access. You can also pick only some photos.",
+                action: isRestricted ? nil : .init("Open Settings") {
                     if let url = URL(string: UIApplication.openSettingsURLString) {
                         openURL(url)
                     }
-                } label: {
-                    Text(isRestricted ? "Open Screen Time settings" : "Open Settings")
-                        .font(.system(size: 17, weight: .semibold))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 15)
-                }
-                .buttonStyle(.glassProminent)
-                .tint(.white)
-                .foregroundStyle(.black)
+                },
+                safeAreaInsets: screen.safeAreaInsets
+            )
+            .overlay(alignment: .topLeading) {
+                Wordmark(safeTop: screen.safeAreaInsets.top)
             }
-            .padding(.horizontal, 26)
-            .padding(.bottom, 26)
         }
+        .ignoresSafeArea()
     }
 }
 
@@ -972,7 +964,7 @@ private enum Sky {
 /// report), and the POINTS on it are the stories found, each sitting at its
 /// own date in the library's span — the same time axis as the sky above it.
 private enum Horizon {
-    static let inset: CGFloat = 26
+    static let inset: CGFloat = ReplayStyle.margin
     static let rise: CGFloat = 21
     /// The band the arc is drawn into, so its `Canvas` backing store stays
     /// a sliver instead of a screen.
@@ -1226,8 +1218,8 @@ private struct IndexingView: View {
 
                 ignition(size: size, bandHeight: bandHeight)
 
-                // Full bleed over its own ambient render, exactly as the feed
-                // presents a photograph. No card, no border, no fixed box — so
+                // Full width on its own mount, exactly as the feed presents a
+                // photograph. No card, no border, no fixed box — so
                 // every aspect ratio arrives looking deliberate. It is mounted
                 // only for its own turn: between stories nothing full-size is
                 // resident, which is what keeps this screen inside its memory
@@ -1452,10 +1444,8 @@ private struct IndexingView: View {
 
     @ViewBuilder
     private func topChrome(proxy: GeometryProxy) -> some View {
-        VStack(alignment: .leading, spacing: 11) {
-            Wordmark()
-                .shadow(color: .black.opacity(0.55), radius: 1.5)
-                .shadow(color: .black.opacity(0.45), radius: 7, y: 2)
+        VStack(alignment: .leading, spacing: 0) {
+            Wordmark(safeTop: proxy.safeAreaInsets.top)
 
             HStack(spacing: 7) {
                 Text(phaseWord.uppercased())
@@ -1477,10 +1467,9 @@ private struct IndexingView: View {
             .shadow(color: .black.opacity(0.5), radius: 3)
             .animation(.smooth(duration: 0.45), value: phaseWord)
             .animation(.smooth(duration: 0.4), value: model.formingPosts.count)
+            .padding(.horizontal, ReplayStyle.margin)
         }
         .opacity(wordmarkIn ? 1 : 0)
-        .padding(.horizontal, 26)
-        .padding(.top, max(proxy.safeAreaInsets.top, 44) + 6)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
@@ -1514,7 +1503,7 @@ private struct IndexingView: View {
             .animation(.smooth(duration: 0.4), value: story?.postID)
             .frame(height: 15, alignment: .leading)
         }
-        .padding(.horizontal, 26)
+        .padding(.horizontal, ReplayStyle.margin)
         .padding(.bottom, safeBottom + 34 + Horizon.rise + 34)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
     }

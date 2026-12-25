@@ -209,22 +209,93 @@ struct PageTemplateTests {
         }
     }
 
-    @Test("the plate is the colour the eye sees, not the colour painted")
-    func thePlateCompositesFlat() {
-        // A warm room. The composite under the shipping scrims must be the
-        // same colour at the top of a head band and the bottom of a foot.
-        let plate = PlateColor.derived(from: [[0.20, 0.16, 0.12]])
-        for y in [0.0, 60.0, 131.0, 840.0, 900.0, 950.0] {
-            let painted = plate.painted(at: y)
-            let alpha = PageMetrics.scrimAlpha(at: y)
-            #expect(abs(painted.red * (1 - alpha) - plate.red) < 0.005)
-            #expect(abs(painted.green * (1 - alpha) - plate.green) < 0.005)
-            #expect(abs(painted.blue * (1 - alpha) - plate.blue) < 0.005)
+    @Test(
+        "the mount is one flat colour under the scrims, on every phone",
+        arguments: [(956.0, 0.0), (844.0, 0.0), (667.0, 0.0), (956.0, 120.0)]
+    )
+    func theMountCompositesFlat(pageHeight: Double, captionGrowth: Double) {
+        // A warm room.
+        let mount = PlateColor.derived(from: [[0.20, 0.16, 0.12]])
+        for y in stride(from: 0.0, through: pageHeight, by: 7) {
+            let painted = mount.painted(
+                at: y, pageHeight: pageHeight, captionGrowth: captionGrowth
+            )
+            let clear = 1 - PageMetrics.scrimAlpha(
+                at: y, pageHeight: pageHeight, captionGrowth: captionGrowth
+            )
+            #expect(abs(painted.red * clear - mount.red) < 0.005)
+            #expect(abs(painted.green * clear - mount.green) < 0.005)
+            #expect(abs(painted.blue * clear - mount.blue) < 0.005)
         }
-        // Derived light keeps the room's hue and throws its brightness away.
-        #expect(plate.red > plate.blue)
+        // The room's hue, with its brightness thrown away.
+        #expect(mount.red > mount.blue)
         // And an unknown colour is a neutral mount, never a black one.
         #expect(PlateColor.neutral.red > 0.15)
+    }
+
+    @Test("no photograph gives a loud mount", arguments: [
+        [0.3, 0.0, 0.0], [0.0, 0.0, 0.3], [0.2, 0.0, 0.3], [0.4, 0.15, 0.0],
+        [0.0, 0.3, 0.0], [0.3, 0.3, 0.3],
+    ])
+    func theMountIsAlwaysDark(mean: [Double]) {
+        func linear(_ value: Double) -> Double {
+            value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+        }
+        let mount = PlateColor.derived(from: [mean])
+        let light = [mount.red, mount.green, mount.blue].map(linear)
+        #expect(light.max()! <= PageMetrics.plateLevel * PageMetrics.plateChannelCap + 1e-6)
+        // Every mount is as dark as every other one.
+        let luminance = 0.2126 * light[0] + 0.7152 * light[1] + 0.0722 * light[2]
+        #expect(abs(luminance - PageMetrics.plateLevel) < 1e-6)
+        // And the strongest channel is still the photograph's own.
+        #expect(light[mean.firstIndex(of: mean.max()!)!] == light.max()!)
+    }
+
+    @Test("white type reads at 4.5 to 1 over a white photograph", arguments: [0.0, 90.0])
+    func theCaptionReadsOverWhite(captionGrowth: Double) {
+        for y in stride(
+            from: PageMetrics.captionTop - captionGrowth,
+            through: PageMetrics.copyBottom, by: 1
+        ) {
+            let grey = 1 - PageMetrics.scrimAlpha(at: y, captionGrowth: captionGrowth)
+            let light = grey <= 0.04045
+                ? grey / 12.92 : pow((grey + 0.055) / 1.055, 2.4)
+            #expect(1.05 / (light + 0.05) >= 4.5, "\(y)")
+        }
+    }
+
+    @Test("every planned page has a mount in its own photographs' hue")
+    func everyPageHasAMount() {
+        let ids = ["a", "b", "c"]
+        let assets = Dictionary(uniqueKeysWithValues: ids.enumerated().map {
+            ($1, AssetRecord(
+                stableID: $1,
+                creationDate: Date(timeIntervalSince1970: Double($0) * 60),
+                mediaType: .photo, pixelWidth: 3000, pixelHeight: 4000
+            ))
+        })
+        func post(_ id: String) -> PostSpec {
+            PostSpec(
+                id: id, archetype: .heroShot, orderedAssetIDs: [id],
+                cropRects: [:], videoTrims: [:], headline: "h", subhead: "s",
+                trackID: "t", seed: 1,
+                provenance: PostProvenance(
+                    lens: .outing, clusterID: "c", candidateID: id
+                ),
+                cohesionScore: 1
+            )
+        }
+        let means = ["a": [0.3, 0.1, 0.05], "b": [0.05, 0.1, 0.3]]
+        let pages = FeedPagePlanner.plan(
+            posts: ids.map(post), assetsByID: assets,
+            templateFrame: {
+                TemplateFrame(aspect: 0.75, hint: nil, meanLinearRGB: means[$0])
+            }
+        ).flatMap { $0 }
+        #expect(pages.count == 3)
+        #expect(pages[0].mount.red > pages[0].mount.blue)
+        #expect(pages[1].mount.blue > pages[1].mount.red)
+        #expect(pages[2].mount == .neutral)
     }
 
     @Test("the same feed always gets the same pages")
