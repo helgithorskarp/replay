@@ -53,6 +53,16 @@ struct ReadBeforeShowTests {
         #expect(!ReadBeforeShow.isCleared(ReadBeforeShow.keepingWords(of: nil, in: again)))
     }
 
+    /// Nor is it measured a second time, whether it was read or not.
+    @Test func aPhotographLookedAtAgainKeepsItsMeasurements() {
+        let framing = PhotoFraming(faces: [NormalizedRect(x: 0.4, y: 0.2, width: 0.2, height: 0.2)])
+        var before = VisionSignals(assetID: "a", aestheticScore: 0.5)
+        before.framing = framing
+        let again = VisionSignals(assetID: "a", aestheticScore: 0.6)
+        #expect(ReadBeforeShow.keepingWords(of: before, in: again).framing == framing)
+        #expect(ReadBeforeShow.keepingWords(of: again, in: before).framing == framing)
+    }
+
     @Test("the reader reaches no further than the first unread photograph")
     func depthStopsAtTheFirstUnread() {
         let queue = [

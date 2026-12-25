@@ -241,6 +241,9 @@ final class AppModel {
     /// Photographs known to have been read and to be nobody's papers, so the
     /// question is not asked again on every page turn.
     @ObservationIgnored var clearedAssetIDs: Set<String> = []
+    /// Pictures Vision could not measure since the app was opened. They are
+    /// drawn whole, and nobody asks again before the next time it is opened.
+    @ObservationIgnored var unmeasurableAssetIDs: Set<String> = []
     /// Spec copies of every revealed post, so a late assembly upset can pin
     /// the shown posts in place instead of yanking them.
     @ObservationIgnored var revealedSpecsByID: [String: PostSpec] = [:]

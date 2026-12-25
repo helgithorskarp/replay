@@ -2,12 +2,14 @@ import AVFoundation
 import Foundation
 import ReplayCore
 
-/// Reading the photographs that are about to be shown.
+/// Reading and measuring the photographs that are about to be shown.
 ///
-/// The scan never reads words: that one request costs more than all the others
-/// together, and it is needed for a few hundred photographs, not for the roll.
-/// So a post is read just before it joins the feed, and `posts` stops at the
-/// first photograph nobody has read (`ReadBeforeShow`).
+/// The scan does neither: reading words costs more than all it does together,
+/// and both are needed for a few hundred photographs, not for the roll. So a
+/// post is read just before it joins the feed, and `posts` stops at the first
+/// photograph nobody has read (`ReadBeforeShow`). What a crop may not lose is
+/// measured on the same pixels at the same time (`FramingReader`), so a page is
+/// as large as it will ever be when somebody first sees it.
 extension AppModel {
     /// How much of the queue a reader may reach.
     var clearedDepth: Int { clearedDepth(of: persisted.feedState.queue) }
@@ -71,9 +73,9 @@ extension AppModel {
             output.state.queue.removeAll {
                 !settled.contains($0.id) && wasRefused($0)
             }
-            let unread = ReadBeforeShow.unread(
+            let unread = unread(
                 in: output.state.queue.filter { !settled.contains($0.id) },
-                through: depth, signals: persisted.signals
+                through: depth
             )
             guard !unread.isEmpty else { break }
             let lesson = await read(
@@ -97,6 +99,23 @@ extension AppModel {
         return output
     }
 
+    /// The photographs of the first `depth` posts that still have to be read or
+    /// measured, in the order the reader would meet them.
+    private func unread(in posts: [PostSpec], through depth: Int) -> [String] {
+        var seen: Set<String> = []
+        return posts.prefix(max(0, depth)).flatMap(\.orderedAssetIDs).filter {
+            (needsWords($0) || needsFraming($0)) && seen.insert($0).inserted
+        }
+    }
+
+    private func needsWords(_ id: String) -> Bool {
+        persisted.signals[id]?.textReadLongestSide == nil
+    }
+
+    private func needsFraming(_ id: String) -> Bool {
+        persisted.signals[id]?.framing == nil && !unmeasurableAssetIDs.contains(id)
+    }
+
     /// Reads the posts of a finished feed that nobody has read yet, from the
     /// top, and shows each as it is done. One that turns out to hold somebody's
     /// papers, or a page Replay made, leaves.
@@ -104,13 +123,12 @@ extension AppModel {
         while !Task.isCancelled, passGen == passGeneration {
             let queue = persisted.feedState.queue
             let next = queue.filter {
-                $0.id != heldDeletedPostID && !isCleared($0)
+                $0.id != heldDeletedPostID
+                    && (!isCleared($0) || $0.orderedAssetIDs.contains(where: needsFraming))
             }.prefix(8)
             guard !next.isEmpty else { return }
             _ = await read(
-                ReadBeforeShow.unread(
-                    in: Array(next), through: .max, signals: persisted.signals
-                ),
+                unread(in: Array(next), through: .max),
                 width: scoringWidth,
                 passGen: passGen
             )
@@ -181,9 +199,13 @@ extension AppModel {
                 guard let record = waiting.next() else { return false }
                 let library = photoLibrary
                 let reader = vision
-                let probes = Self.headerIsUnread(record)
+                let asked = ReadPhotograph.Questions(
+                    words: needsWords(record.stableID),
+                    framing: needsFraming(record.stableID),
+                    header: Self.headerIsUnread(record)
+                )
                 group.addTask {
-                    await Self.read(record, probes: probes, library: library, vision: reader)
+                    await Self.read(record, asked, library: library, vision: reader)
                 }
                 return true
             }
@@ -217,7 +239,16 @@ extension AppModel {
             clearedAssetIDs.remove(id)
             lesson = .refused
         }
-        if let words = result.words {
+        if result.asked.framing {
+            if let framing = result.framing {
+                persisted.signals[id]?.framing = framing
+            } else {
+                unmeasurableAssetIDs.insert(id)
+            }
+        }
+        if !result.asked.words {
+            // Read before, and only measured now.
+        } else if let words = result.words {
             persisted.signals[id]?.recognizedText = words.lines.isEmpty ? nil : words.lines
             persisted.signals[id]?.textReadLongestSide = words.longestSide
             if !ReadBeforeShow.isCleared(persisted.signals[id]) {
@@ -248,9 +279,18 @@ extension AppModel {
 
     /// One photograph read off the main actor.
     struct ReadPhotograph: Sendable {
+        /// What nobody knows about it yet.
+        struct Questions: Sendable {
+            let words: Bool
+            let framing: Bool
+            let header: Bool
+        }
+
         let assetID: String
+        let asked: Questions
         /// nil when nobody could read it, which is not the same as no words.
         let words: (lines: [RecognizedTextLine], longestSide: Double)?
+        let framing: PhotoFraming?
         let hasCameraMake: Bool?
         let origin: SourceHint?
     }
@@ -261,35 +301,62 @@ extension AppModel {
 
     nonisolated private static func read(
         _ record: AssetRecord,
-        probes: Bool,
+        _ asked: ReadPhotograph.Questions,
         library: PhotoLibraryAdapter,
         vision: VisionAdapter
     ) async -> ReadPhotograph {
         let id = record.stableID
         let start = ContinuousClock.now
+        let isClip = record.mediaType == .video
+        // The original when it is on the phone, else the copy that was looked
+        // at. A clip is measured on the poster that stands for it.
+        var image: CGImage?
+        if !isClip {
+            image = await library.localHighResolutionCGImage(
+                assetID: id, longestSide: readingLongestSide
+            )
+        }
+        if image == nil, !isClip || asked.framing {
+            image = await library.localCGImage(
+                assetID: id, longestSide: isClip ? readingLongestSide : 512
+            )
+        }
+        async let framing = asked.framing ? measure(image) : nil
         var words: (lines: [RecognizedTextLine], longestSide: Double)?
-        if record.mediaType == .video {
+        if !asked.words {
+            // Only measured.
+        } else if isClip {
             if let clip = await library.localAVAsset(assetID: id, allowNetwork: false) {
                 words = await vision.readWords(in: clip)
             }
-        } else {
-            // The original when it is on the phone, else the copy that was
-            // looked at.
-            var image = await library.localHighResolutionCGImage(
-                assetID: id, longestSide: readingLongestSide
-            )
-            if image == nil { image = await library.localCGImage(assetID: id) }
-            if let image, let lines = await vision.readWords(in: image) {
-                words = (lines, Double(max(image.width, image.height)))
-            }
+        } else if let image, let lines = await vision.readWords(in: image) {
+            words = (lines, Double(max(image.width, image.height)))
         }
-        let probe = probes ? await library.provenanceProbe(assetID: id) : (nil, nil)
+        let probe = asked.header ? await library.provenanceProbe(assetID: id) : (nil, nil)
+        let measured = await framing
         await StageProfiler.shared.record(
             "app.text-read", duration: start.duration(to: .now), itemCount: 1
         )
         return ReadPhotograph(
-            assetID: id, words: words,
+            assetID: id, asked: asked, words: words, framing: measured,
             hasCameraMake: probe.0, origin: probe.1
         )
+    }
+
+    /// Vision works on the thread that asks, so it is asked on one of its own.
+    nonisolated private static func measure(_ image: CGImage?) async -> PhotoFraming? {
+        guard let image else { return nil }
+        let start = ContinuousClock.now
+        // Behind a reader it runs as such, like the task it is part of.
+        let isWaitedFor = Task.currentPriority >= .userInitiated
+        let framing = await withCheckedContinuation { answer in
+            DispatchQueue.global(qos: isWaitedFor ? .userInitiated : .utility).async {
+                answer.resume(returning: autoreleasepool { FramingReader.read(image) })
+            }
+        }
+        await StageProfiler.shared.record(
+            "app.framing", duration: start.duration(to: .now), itemCount: 1
+        )
+        return framing
     }
 }

@@ -1,5 +1,6 @@
 #if DEBUG
 import Photos
+import ReplayCore
 import SwiftUI
 import UIKit
 import XCTest
@@ -111,38 +112,35 @@ struct PageSnapshot {
         return PageSnapshot(width: width, height: height, bytes: bytes)
     }
 
-    /// Puts a plain picture where the feed looks first, at every size a page
-    /// can ask for it, so a test needs no photo library.
+    /// Puts a plain picture where the feed looks first, at the size its box asks
+    /// for, so a test needs no photo library.
     @MainActor
     static func store(
         _ colour: UIColor, as assetID: String, page: CGSize, pixels: CGSize,
-        alsoAt drawn: CGSize? = nil
+        at picture: PagePicture, rightHalf: UIColor? = nil
     ) {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         let image = UIGraphicsImageRenderer(size: pixels, format: format).image {
             colour.setFill()
             $0.fill(CGRect(origin: .zero, size: pixels))
-        }
-        let scale = UITraitCollection.current.displayScale
-        let aspect = pixels.width / pixels.height
-        var sizes = drawn.map { [$0] } ?? []
-        for rows in 1...3 {
-            let cell = (page.height - 18 * CGFloat(rows - 1)) / CGFloat(rows)
-            sizes += [cell, page.width / aspect].map {
-                CGSize(width: page.width, height: $0)
+            rightHalf?.setFill()
+            if rightHalf != nil {
+                $0.fill(CGRect(
+                    x: pixels.width / 2, y: 0, width: pixels.width / 2, height: pixels.height
+                ))
             }
         }
-        for size in sizes {
-            DisplayImageCache.shared.insert(
-                image, assetID: assetID, deliveredAssetID: assetID,
-                usedSiblingFallback: false,
-                targetSize: CGSize(
-                    width: size.width * scale, height: size.height * scale
-                ),
-                contentMode: .aspectFit
-            )
-        }
+        let scale = UITraitCollection.current.displayScale
+        let size = picture.fetchedSize(
+            pageWidth: Double(page.width), pageHeight: Double(page.height)
+        )
+        DisplayImageCache.shared.insert(
+            image, assetID: assetID, deliveredAssetID: assetID,
+            usedSiblingFallback: false,
+            targetSize: CGSize(width: size.width * scale, height: size.height * scale),
+            contentMode: .aspectFit
+        )
     }
 }
 #endif

@@ -5,75 +5,60 @@ import UIKit
 import XCTest
 @testable import Replay
 
-/// What is on the glass, against what `photoPlacements` solved.
-///
-/// A correct solve can still be drawn wrongly: a photograph taller than its
-/// cell stretches the stack it lives in, which is pinned to the cell's top
-/// corner, so the picture lands low. Only pixels can tell, so these tests host
-/// the real page and read them.
+/// What is on the glass, against what was planned. A correct plan can still be
+/// drawn wrongly, and only pixels can tell, so these tests host the real page
+/// and read them.
 final class PagePlacementTests: XCTestCase {
     private static let page = CGSize(width: 440, height: 956)
     private static let portrait = "placement-portrait"
     private static let landscape = "placement-landscape"
-
-    private static let four = (0..<4).map { "placement-four-\($0)" }
+    private static let three = (0..<3).map { "placement-three-\($0)" }
 
     private static let sizes: [String: (width: Int, height: Int)] = [
         portrait: (3024, 4032), landscape: (4032, 3024),
-    ].merging(four.map { ($0, (3024, 4032)) }) { first, _ in first }
+    ].merging(three.map { ($0, (3024, 4032)) }) { first, _ in first }
 
     @MainActor
-    func testAPortraitAboveALandscapeIsDrawnWhereItWasSolved() async throws {
-        try await assertDrawnWhereSolved([Self.portrait, Self.landscape])
+    func testTwoRowsAreDrawnInTheirBoxes() async throws {
+        try await assertDrawnInItsBoxes([Self.portrait, Self.landscape])
+        try await assertDrawnInItsBoxes([Self.landscape, Self.portrait])
     }
 
     @MainActor
-    func testAPortraitUnderALandscapeIsDrawnWhereItWasSolved() async throws {
-        try await assertDrawnWhereSolved([Self.landscape, Self.portrait])
+    func testAPictureAloneIsDrawnInItsBox() async throws {
+        try await assertDrawnInItsBoxes([Self.portrait])
+        try await assertDrawnInItsBoxes([Self.portrait], measured: false)
+        try await assertDrawnInItsBoxes([Self.landscape], measured: false)
     }
 
-    /// Four photographs share the page by offsets from its corner. Drawn from
-    /// anywhere else they slide off the page together.
     @MainActor
-    func testFourPhotographsAreDrawnWhereTheyWereSolved() async throws {
-        let model = makeModel(Self.four)
+    func testEveryPageOfAPostIsDrawnInItsBoxes() async throws {
+        try await assertDrawnInItsBoxes(Self.three + [Self.landscape])
+    }
+
+    /// The window of a picture that fills the phone shows the part it was
+    /// solved for: here the right one, where the face is.
+    @MainActor
+    func testTheRightPartOfAPictureIsSeen() async throws {
+        let id = Self.portrait
+        let model = makeModel([id], face: NormalizedRect(x: 0.7, y: 0.3, width: 0.2, height: 0.2))
         let post = try XCTUnwrap(model.posts.first)
-        let pages = model.plannedPages(for: post)
-        XCTAssertEqual(pages.count, 1)
-        let composition = try XCTUnwrap(pages.first?.composition)
-        let boxes = composition.rects.map { rect in
-            CGRect(
-                x: rect.x * Self.page.width, y: rect.y * Self.page.height,
-                width: rect.width * Self.page.width,
-                height: rect.height * Self.page.height
-            )
-        }
-        for (index, id) in Self.four.enumerated() {
-            let crop = composition.crops[index]
-            PageSnapshot.store(
-                Self.colour(of: id), as: id, page: Self.page,
-                pixels: CGSize(width: 63, height: 84),
-                alsoAt: CGSize(
-                    width: boxes[index].width / crop.width,
-                    height: boxes[index].height / crop.height
-                )
-            )
-        }
-        func rows(_ snapshot: PageSnapshot, _ index: Int) -> ClosedRange<CGFloat>? {
-            snapshot.rows(
-                like: Self.colour(of: Self.four[index]), atX: boxes[index].midX
-            )
-        }
+        let page = try XCTUnwrap(model.plannedPages(for: post).first)
+        let picture = try XCTUnwrap(page.pictures(
+            pageWidth: Double(Self.page.width), pageHeight: Double(Self.page.height)
+        ).first)
+        XCTAssertGreaterThan(picture.crop.x, 0.1)
+        PageSnapshot.store(
+            .red, as: id, page: Self.page, pixels: CGSize(width: 63, height: 84),
+            at: picture, rightHalf: .blue
+        )
         let image = try await PageSnapshot.of(
-            PostTemplate(post: post, selectedIndex: .constant(0), isActive: false)
-                .environment(model),
-            size: Self.page
-        ) { snapshot in Self.four.indices.allSatisfy { rows(snapshot, $0) != nil } }
-        for index in Self.four.indices {
-            let drawn = try XCTUnwrap(rows(image, index), "photograph \(index)")
-            XCTAssertEqual(drawn.lowerBound, boxes[index].minY, accuracy: 1)
-            XCTAssertEqual(drawn.upperBound, boxes[index].maxY, accuracy: 1)
-        }
+            PageView(page: page).environment(model), size: Self.page
+        ) { $0.colour(x: 420, y: 480).blue > 0.8 }
+        let seam = (0.5 - picture.crop.x) / picture.crop.width * picture.width
+        let row: CGFloat = 480
+        XCTAssertGreaterThan(image.colour(x: seam - 12, y: row).red, 0.8)
+        XCTAssertGreaterThan(image.colour(x: seam + 12, y: row).blue, 0.8)
     }
 
     /// The pages are planned for the screen they are drawn on, status bar and
@@ -100,72 +85,64 @@ final class PagePlacementTests: XCTestCase {
     }
 
     @MainActor
-    private func assertDrawnWhereSolved(
-        _ ids: [String], file: StaticString = #filePath, line: UInt = #line
+    private func assertDrawnInItsBoxes(
+        _ ids: [String], measured: Bool = true,
+        file: StaticString = #filePath, line: UInt = #line
     ) async throws {
-        let model = makeModel(ids)
+        let model = makeModel(ids, measured: measured)
         let post = try XCTUnwrap(model.posts.first, file: file, line: line)
         let pages = model.plannedPages(for: post)
-        XCTAssertEqual(pages.map(\.shape), [.band], file: file, line: line)
-
-        let solved = PageShape.band.photoPlacements(
-            ids.map { id in
-                FrameGeometry(
-                    width: Self.sizes[id]!.width, height: Self.sizes[id]!.height,
-                    isVideo: false
+        XCTAssertEqual(pages.flatMap(\.assetIDs), ids, file: file, line: line)
+        for page in pages {
+            let pictures = page.pictures(
+                pageWidth: Double(Self.page.width), pageHeight: Double(Self.page.height)
+            )
+            for picture in pictures {
+                PageSnapshot.store(
+                    Self.colour(of: picture.assetID), as: picture.assetID, page: Self.page,
+                    pixels: CGSize(
+                        width: Self.sizes[picture.assetID]!.width / 48,
+                        height: Self.sizes[picture.assetID]!.height / 48
+                    ),
+                    at: picture
                 )
-            },
-            pageWidth: Double(Self.page.width), pageHeight: Double(Self.page.height)
-        )
-        let expected = solved.map { placement -> CGRect in
-            let top = placement.cellY
-                + (placement.cellHeight - placement.drawnHeight) / 2
-                + placement.photoOffsetY
-            return CGRect(
-                x: 0, y: top,
-                width: placement.drawnWidth, height: placement.drawnHeight
-            )
+            }
+            func rows(_ snapshot: PageSnapshot, _ picture: PagePicture) -> ClosedRange<CGFloat>? {
+                snapshot.rows(
+                    like: Self.colour(of: picture.assetID),
+                    atX: picture.x + picture.width / 2
+                )
+            }
+            let image = try await PageSnapshot.of(
+                PageView(page: page).environment(model), size: Self.page
+            ) { snapshot in pictures.allSatisfy { rows(snapshot, $0) != nil } }
+            for picture in pictures {
+                let drawn = try XCTUnwrap(
+                    rows(image, picture), "\(picture.assetID) is not on the page",
+                    file: file, line: line
+                )
+                XCTAssertEqual(drawn.lowerBound, picture.y, accuracy: 1, file: file, line: line)
+                XCTAssertEqual(
+                    drawn.upperBound, picture.y + picture.height, accuracy: 1,
+                    file: file, line: line
+                )
+            }
         }
-
-        let image = try await PageSnapshot.of(
-            PostTemplate(post: post, selectedIndex: .constant(0), isActive: false)
-                .environment(model),
-            size: Self.page
-        ) { snapshot in
-            ids.allSatisfy { snapshot.rows(like: Self.colour(of: $0)) != nil }
-        }
-        let drawn = try ids.map { id in
-            try XCTUnwrap(
-                image.rows(like: Self.colour(of: id)),
-                "\(id) is not on the page", file: file, line: line
-            )
-        }
-        for (rows, box) in zip(drawn, expected) {
-            XCTAssertEqual(rows.lowerBound, box.minY, accuracy: 1, file: file, line: line)
-            XCTAssertEqual(rows.upperBound, box.maxY, accuracy: 1, file: file, line: line)
-        }
-        XCTAssertEqual(
-            drawn[1].lowerBound - drawn[0].upperBound, PageShape.cellGutter,
-            accuracy: 1, file: file, line: line
-        )
-        XCTAssertGreaterThanOrEqual(drawn[0].lowerBound, 0, file: file, line: line)
-        XCTAssertLessThanOrEqual(
-            drawn[1].upperBound, Self.page.height, file: file, line: line
-        )
     }
 
     private static func colour(of id: String) -> UIColor {
         switch id {
-        case portrait, four[0]: UIColor(red: 1, green: 0, blue: 0, alpha: 1)
-        case four[1]: UIColor(red: 0, green: 0, blue: 1, alpha: 1)
-        case four[2]: UIColor(red: 1, green: 1, blue: 0, alpha: 1)
-        case four[3]: UIColor(red: 0, green: 1, blue: 1, alpha: 1)
+        case portrait, three[0]: UIColor(red: 1, green: 0, blue: 0, alpha: 1)
+        case three[1]: UIColor(red: 0, green: 0, blue: 1, alpha: 1)
+        case three[2]: UIColor(red: 1, green: 1, blue: 0, alpha: 1)
         default: UIColor(red: 0, green: 1, blue: 0, alpha: 1)
         }
     }
 
     @MainActor
-    private func makeModel(_ ids: [String]) -> AppModel {
+    private func makeModel(
+        _ ids: [String], measured: Bool = true, face: NormalizedRect? = nil
+    ) -> AppModel {
         let model = AppModel(photoLibrary: PhotoLibraryAdapter())
         var state = PersistedReplayState()
         state.checkpoint.lastCompletedAt = .now
@@ -180,7 +157,15 @@ final class PagePlacementTests: XCTestCase {
         // Nothing is shown before its words have been read.
         for id in ids {
             state.signals[id] = VisionSignals(
-                assetID: id, aestheticScore: 0.5, textReadLongestSide: 1_024
+                assetID: id, aestheticScore: 0.5, textReadLongestSide: 1_024,
+                framing: measured ? PhotoFraming(
+                    faces: face.map { [$0] } ?? [],
+                    // Black, so that no shade is asked for and every colour is
+                    // read as it is.
+                    light: [UInt8](
+                        repeating: 0, count: PhotoFraming.lightColumns * PhotoFraming.lightRows
+                    )
+                ) : nil
             )
         }
         state.feedState.queue = [PostSpec(
@@ -193,15 +178,6 @@ final class PagePlacementTests: XCTestCase {
             cohesionScore: 1
         )]
         model.replacePersistedStateForTesting(state)
-        for id in ids {
-            PageSnapshot.store(
-                Self.colour(of: id), as: id, page: Self.page,
-                pixels: CGSize(
-                    width: Self.sizes[id]!.width / 48,
-                    height: Self.sizes[id]!.height / 48
-                )
-            )
-        }
         return model
     }
 }

@@ -51,9 +51,7 @@ struct ReadyPlanTests {
             postCount: pages.count,
             pages: { pages[$0] },
             opening: { _ in 0 },
-            geometry: {
-                FrameGeometry(width: 300, height: 400, isVideo: $0.hasPrefix("clip"))
-            },
+            isVideo: { $0.hasPrefix("clip") },
             pageWidth: 400, pageHeight: 900
         )
     }
@@ -66,30 +64,41 @@ struct ReadyPlanTests {
         #expect(plan(0, 0, feed).next == "clip e")
         #expect(plan(0, 1, feed).playing == nil)
         #expect(plan(0, 2, feed).next == "clip d")
-        // A clip in a cell is a still, and gets no player.
-        let grid = plan(0, 0, [[page("clip a", "clip b", "c", "d")]])
-        #expect(grid.playing == nil && grid.next == nil)
-        #expect(grid.photos.map(\.assetID) == ["clip a", "clip b", "c", "d"])
+        // A clip among photographs plays where it stands.
+        let shared = plan(0, 0, [[page("a", "clip b"), page("c", "clip d")]])
+        #expect(shared.playing == "clip b" && shared.next == "clip d")
+        #expect(shared.photos.map(\.assetID) == ["a", "clip b", "c", "clip d"])
     }
 
+    /// What is fetched ahead is what the page will ask for, or it is fetched twice.
     @Test
-    func aPhotographIsAskedForAtTheSizeItIsDrawn() throws {
-        let whole = plan(0, 0, [[page("a")]]).photos[0]
-        #expect(whole.width == 400)
-        #expect(abs(whole.height - 400 * 4 / 3) < 1e-6)
+    func aPictureIsFetchedAtTheSizeItsPageWants() throws {
+        let one = page("a")
+        let photo = try #require(plan(0, 0, [[one]]).photos.first)
+        let picture = try #require(one.pictures(pageWidth: 400, pageHeight: 900).first)
+        let size = picture.fetchedSize(pageWidth: 400, pageHeight: 900)
+        #expect(photo.width == size.width && photo.height == size.height)
+    }
 
-        // Drawn whole and larger than its window, so more pixels than the slot.
-        var composer = FeedPageComposer()
-        composer.beginPost()
-        var cut = page("a", "b", "c", "d")
-        cut.composition = composer.compose(
-            Array(repeating: TemplateFrame(aspect: 0.75), count: 4)
-        )
-        let composition = try #require(cut.composition)
-        for (index, photo) in plan(0, 0, [[cut]]).photos.enumerated() {
-            let rect = composition.rects[index], crop = composition.crops[index]
-            #expect(abs(photo.width * crop.width - rect.width * 400) < 1e-6)
-            #expect(abs(photo.height * crop.height - rect.height * 900) < 1e-6)
+    /// A crop makes a picture larger than its box, and never costs more pixels
+    /// than the page has.
+    @Test
+    func aCroppedPictureNeverCostsMorePixelsThanThePage() {
+        func picture(_ width: Double, _ height: Double, keeping share: Double) -> PagePicture {
+            PagePicture(
+                assetID: "a", x: 0, y: 0, width: width, height: height,
+                crop: NormalizedRect(x: 0, y: 0, width: share, height: 1)
+            )
+        }
+        let small = picture(200, 300, keeping: 0.8)
+            .fetchedSize(pageWidth: 440, pageHeight: 956)
+        #expect(small.width == 250 && small.height == 300)
+        for share in [0.9, 0.6, 0.35] {
+            let filling = picture(440, 956, keeping: share)
+            let size = filling.fetchedSize(pageWidth: 440, pageHeight: 956)
+            #expect(size.width * size.height <= 440 * 956 * 1.0001)
+            let shape = filling.drawnWidth / filling.drawnHeight
+            #expect(abs(size.width / size.height - shape) < 1e-9)
         }
     }
 }

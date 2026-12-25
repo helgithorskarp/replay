@@ -182,17 +182,14 @@ final class ShareExportTests: XCTestCase {
 
     func testPageMatchesThePlanWithinAPixel() async throws {
         let ids = ["red", "green", "blue"]
-        let plan = PlannedPage(
-            shape: .stack, assetIDs: ids, firstFrameIndex: 0, fill: 1
-        )
-        let frames = [(4, 3), (16, 9), (2, 1)].map {
-            FrameGeometry(width: $0.0 * 500, height: $0.1 * 500, isVideo: false)
-        }
+        var top = 100.0
         let page = SharedPage(
-            pictures: plan.pictures(frames: frames, pageWidth: 440, pageHeight: 956),
+            pictures: zip(ids, [330.0, 247.5, 220]).map { id, height in
+                defer { top += height + 2 }
+                return PagePicture(assetID: id, x: 0, y: top, width: 440, height: height)
+            },
             mount: PlateColor(red: 0, green: 0, blue: 0)
         )
-        XCTAssertEqual(page.pictures.count, 3)
         try await assertDrawn(page, colours: [
             "red": (255, 0, 0), "green": (0, 255, 0), "blue": (0, 0, 255),
         ])
@@ -213,45 +210,6 @@ final class ShareExportTests: XCTestCase {
         try await assertDrawn(page, colours: [
             "half": (0, 255, 0), "blue": (0, 0, 255),
         ])
-    }
-
-    /// Round where the feed is round, and square where a round corner would be
-    /// a notch in the picture that is sent.
-    func testCornersAreAsRoundAsOnScreen() async throws {
-        let round = SlotCorners(
-            topLeading: 18, topTrailing: 18, bottomLeading: 18, bottomTrailing: 18
-        )
-        let page = SharedPage(
-            pictures: [("red", 20.0, 100.0), ("green", 230, 100),
-                       ("blue", 20, 310), ("half", 230, 310)].map {
-                PagePicture(
-                    assetID: $0.0, x: $0.1, y: $0.2, width: 190, height: 190,
-                    corners: round
-                )
-            },
-            mount: PlateColor(red: 0, green: 0, blue: 0)
-        )
-        let files = try await ExportService().export(
-            [.page(page)], from: TestSource(), into: folder
-        )
-        let source = try XCTUnwrap(CGImageSourceCreateWithURL(
-            try XCTUnwrap(files.first) as CFURL, nil
-        ))
-        let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
-        let bitmap = Bitmap(image)
-        let scale = Double(image.width) / 400
-        func isDark(_ x: Double, _ y: Double) -> Bool {
-            bitmap.brightness(x: Int(x * scale), y: Int(y * scale)) < 12
-        }
-        // Red is the top left photograph: two points in from each corner.
-        XCTAssertFalse(isDark(2, 2), "the corner of the whole picture")
-        XCTAssertTrue(isDark(188, 2))
-        XCTAssertTrue(isDark(2, 188))
-        XCTAssertTrue(isDark(188, 188))
-        XCTAssertFalse(isDark(180, 180), "and no rounder than that")
-        // The bottom right one, the other way up.
-        XCTAssertTrue(isDark(212, 212))
-        XCTAssertFalse(isDark(398, 398))
     }
 
     /// Finds every photograph's edges in the finished file and compares them
@@ -408,7 +366,7 @@ final class ShareExportTests: XCTestCase {
             PlannedPage(shape: .full, assetIDs: ["c"], firstFrameIndex: 3, fill: 1),
         ]
         pages[0].mount = PlateColor(red: 0.1, green: 0.06, blue: 0.03)
-        model.feedPagePlan = [post.id: pages]
+        model.pagePlans[post] = pages
 
         XCTAssertEqual(
             pages.map { model.sharePageKind(of: $0) }, [.page, .clip, .photo]

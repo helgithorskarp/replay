@@ -4,37 +4,66 @@ import SwiftUI
 import XCTest
 @testable import Replay
 
-/// The mount, the scrims and the caption, read back off the screen.
+/// The ground, the shades and the caption, read back off the screen.
 final class PageGroundTests: XCTestCase {
     /// The largest phone and the smallest one.
     private static let screens = [
         CGSize(width: 440, height: 956), CGSize(width: 375, height: 667),
     ]
 
+    /// The shades lie on the picture and nowhere else, so the ground beside it is
+    /// one colour from edge to edge.
     @MainActor
-    func testTheMountIsOneFlatColourUnderTheScrims() async throws {
-        let mount = PlateColor.derived(from: [[0.20, 0.16, 0.12]])
+    func testTheGroundIsOneFlatColourAroundAPicture() async throws {
+        let ground = PlateColor.derived(from: [[0.20, 0.16, 0.12]])
         for screen in Self.screens {
             for size in [DynamicTypeSize.large, .accessibility5] {
+                let picture = PagePicture(
+                    assetID: "a", x: 0, y: screen.height * 0.3,
+                    width: screen.width, height: screen.height * 0.4
+                )
                 let page = try await PageSnapshot.of(
-                    ZStack {
-                        MountView(color: mount)
-                        FeedScrims()
+                    ZStack(alignment: .topLeading) {
+                        PageGround(color: ground)
+                        PlacedPicture(
+                            place: PicturePlace(
+                                picture: picture, page: screen, scale: PageSnapshot.scale
+                            ),
+                            page: screen
+                        ) { Color.white }
                     }
                     .dynamicTypeSize(size),
                     size: screen
                 )
-                for y in stride(from: CGFloat(1), to: screen.height, by: 3) {
+                for y in stride(from: CGFloat(1), to: screen.height, by: 3)
+                where y < picture.y - 1 || y > picture.y + picture.height + 1 {
                     let seen = page.colour(x: screen.width / 2, y: y)
-                    XCTAssertEqual(seen.red, mount.red, accuracy: 0.012, "\(y)")
-                    XCTAssertEqual(seen.green, mount.green, accuracy: 0.012, "\(y)")
-                    XCTAssertEqual(seen.blue, mount.blue, accuracy: 0.012, "\(y)")
+                    XCTAssertEqual(seen.red, ground.red, accuracy: 0.012, "\(y)")
+                    XCTAssertEqual(seen.green, ground.green, accuracy: 0.012, "\(y)")
+                    XCTAssertEqual(seen.blue, ground.blue, accuracy: 0.012, "\(y)")
                 }
+                let middle = page.colour(x: screen.width / 2, y: screen.height * 0.45)
+                XCTAssertGreaterThan(middle.red, 0.5)
             }
         }
     }
 
-    /// The scrims alone have to carry the words: over a pure white photograph,
+    /// Words that have grown past the two lines the light was measured under get
+    /// the whole shade when they stand on a picture, and only then.
+    func testTheShadeFollowsWordsThatHaveGrown() {
+        let light = PageShade(top: 0.35, bottom: 0.35)
+        func picture(_ foot: Double) -> [PagePicture] {
+            [PagePicture(assetID: "a", x: 0, y: 0, width: 440, height: foot)]
+        }
+        XCTAssertEqual(light.under(picture(956), captionGrowth: 10, pageHeight: 956), light)
+        XCTAssertEqual(
+            light.under(picture(956), captionGrowth: 60, pageHeight: 956),
+            PageShade(top: 0.35, bottom: 1)
+        )
+        XCTAssertEqual(light.under(picture(700), captionGrowth: 60, pageHeight: 956), light)
+    }
+
+    /// The full shade alone has to carry the words: over a pure white photograph,
     /// everywhere a letter can be, white reads at 4.5 to 1. The caption's own
     /// shadow only adds to it.
     @MainActor
@@ -49,7 +78,7 @@ final class PageGroundTests: XCTestCase {
                 let ground = try await PageSnapshot.of(
                     ZStack {
                         Color.white
-                        FeedScrims()
+                        PageShades()
                     }
                     .dynamicTypeSize(size),
                     size: screen
@@ -91,7 +120,7 @@ final class PageGroundTests: XCTestCase {
         let page = try await PageSnapshot.of(
             ZStack(alignment: .top) {
                 Color.white
-                FeedScrims()
+                PageShades()
                 CarouselSegments(selectedIndex: 0, count: 2)
                     .padding(.horizontal, ReplayStyle.margin)
                     .padding(.top, 102)
@@ -125,15 +154,15 @@ final class PageGroundTests: XCTestCase {
         XCTAssertGreaterThan(small - ReplayStyle.button / 2, 20)
     }
 
-    /// On a small phone at the largest text the two scrims are together taller
+    /// On a small phone at the largest text the two shades are together taller
     /// than the screen, and must not make the page taller with them.
     @MainActor
-    func testTheScrimsNeverStretchThePage() async throws {
+    func testTheShadesNeverStretchThePage() async throws {
         let screen = CGSize(width: 375, height: 667)
         let page = try await PageSnapshot.of(
             ZStack(alignment: .bottom) {
                 Color.black
-                FeedScrims(captionLift: 260)
+                PageShades(captionLift: 260)
                 Color.white.frame(height: 40).padding(.bottom, 100)
             }
             .dynamicTypeSize(.accessibility5),

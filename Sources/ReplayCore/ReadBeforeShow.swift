@@ -25,12 +25,13 @@ public enum ReadBeforeShow {
     public static func keepingWords(
         of before: VisionSignals?, in signals: VisionSignals
     ) -> VisionSignals {
-        guard let before, before.textReadLongestSide != nil,
-              signals.textReadLongestSide == nil
-        else { return signals }
+        guard let before else { return signals }
         var signals = signals
-        signals.recognizedText = before.recognizedText
-        signals.textReadLongestSide = before.textReadLongestSide
+        signals.framing = signals.framing ?? before.framing
+        if before.textReadLongestSide != nil, signals.textReadLongestSide == nil {
+            signals.recognizedText = before.recognizedText
+            signals.textReadLongestSide = before.textReadLongestSide
+        }
         return signals
     }
 
