@@ -398,20 +398,11 @@ final class PhotoLibraryAdapter: NSObject {
         return nil
     }
 
-    /// The best rendering of an asset that is already on this phone, for
-    /// reading text off it.
-    ///
-    /// Strictly one request, strictly `highQualityFormat`, strictly no
-    /// network: an evicted original comes back nil rather than as a cached
-    /// thumbnail, and nil is the honest answer — it means "ask again when the
-    /// original is local", not "this photograph has nothing written on it".
-    /// The `fastFormat` fallback `localCGImage` uses is deliberately absent
-    /// here: a 320 px cached thumbnail reads worse than the 512 px derivative
-    /// Vision already scored, so upgrading to it would be a downgrade.
-    ///
-    /// The caller compares the delivered size against what it asked for —
-    /// PhotoKit may hand back a smaller local rendition, and a read is only
-    /// an upgrade if the pixels actually arrived.
+    /// The best rendering of an asset already on this phone, for reading text off
+    /// it. One high-quality request with no network and no thumbnail fallback: nil
+    /// means "ask again when the original is local", not "nothing written here",
+    /// and a cached thumbnail reads worse than what Vision already scored. PhotoKit
+    /// may hand back a smaller rendition, so the caller compares the size.
     nonisolated func localHighResolutionCGImage(
         assetID: String,
         longestSide: CGFloat

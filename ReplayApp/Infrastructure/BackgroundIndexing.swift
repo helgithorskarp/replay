@@ -25,11 +25,9 @@ private final class ExpirationFlag: @unchecked Sendable {
 /// every transition to `.active`, so a request dated afresh each time would
 /// never become eligible for somebody who opens the app every day.
 ///
-/// iOS decides whether a window is granted: background budget, usage history,
-/// Low Power Mode and thermal state all count, and no amount of scheduling
-/// changes that. So every window is traced — `bg.submit`, `bg.window.start`,
-/// `bg.window.end` — and "did this phone get a window last night, and what did
-/// it do with it" is answered by the device instead of guessed at.
+/// iOS decides whether a window is granted, so every window is traced
+/// (`bg.submit`, `bg.window.start`, `bg.window.end`) and the device can say
+/// what it got and what it did with it.
 @MainActor
 final class BackgroundIndexing {
     static let shared = BackgroundIndexing()
