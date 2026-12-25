@@ -87,7 +87,7 @@ private struct HiddenRow: View {
             Text(first)
             Text(item.title.isEmpty ? count : "\(item.dateText), \(count)")
                 .font(ReplayStyle.body)
-                .foregroundStyle(.secondary)
+                .quietOnGlass()
         }
         .accessibilityElement(children: .combine)
     }

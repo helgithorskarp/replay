@@ -99,25 +99,44 @@ extension ShareSheet {
         let head = LPLinkMetadata()
         head.title = title
         if let picture = await picture(of: file) {
-            head.imageProvider = NSItemProvider(object: UIImage(cgImage: picture))
+            head.imageProvider = NSItemProvider(object: picture)
         }
         return head
     }
 
-    /// Made here, because the sheet takes the brightness map of an HDR
-    /// photograph for the photograph.
-    private nonisolated static func picture(of file: URL) async -> CGImage? {
+    /// Drawn as the small square the sheet shows, in plain colours. Left to cut
+    /// a tall photograph itself, the sheet can show it grey with a black edge.
+    private nonisolated static func picture(of file: URL) async -> UIImage? {
         let side = 480
+        let found: CGImage?
         if let source = CGImageSourceCreateWithURL(file as CFURL, nil),
-           let picture = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-               kCGImageSourceCreateThumbnailFromImageAlways: true,
-               kCGImageSourceCreateThumbnailWithTransform: true,
-               kCGImageSourceThumbnailMaxPixelSize: side,
-           ] as CFDictionary) { return picture }
-        let clip = AVAssetImageGenerator(asset: AVURLAsset(url: file))
-        clip.appliesPreferredTrackTransform = true
-        clip.maximumSize = CGSize(width: side, height: side)
-        return try? await clip.image(at: .zero).image
+           CGImageSourceGetCount(source) > 0 {
+            found = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: side,
+            ] as CFDictionary)
+        } else {
+            let clip = AVAssetImageGenerator(asset: AVURLAsset(url: file))
+            clip.appliesPreferredTrackTransform = true
+            clip.maximumSize = CGSize(width: side, height: side)
+            found = try? await clip.image(at: .zero).image
+        }
+        guard let found else { return nil }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.preferredRange = .standard
+        let square = CGSize(width: 240, height: 240)
+        let scale = square.width / CGFloat(min(found.width, found.height))
+        let size = CGSize(
+            width: CGFloat(found.width) * scale, height: CGFloat(found.height) * scale
+        )
+        return UIGraphicsImageRenderer(size: square, format: format).image { _ in
+            UIImage(cgImage: found).draw(in: CGRect(
+                x: (square.width - size.width) / 2, y: (square.height - size.height) / 2,
+                width: size.width, height: size.height
+            ))
+        }
     }
 }
 

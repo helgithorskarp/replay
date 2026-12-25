@@ -61,7 +61,7 @@ struct LegalTextView: View {
                 if let day = text.updated {
                     Text("Last updated \(SpokenDate.day(day))")
                         .font(ReplayStyle.small)
-                        .foregroundStyle(.secondary)
+                        .quietOnGlass()
                 }
             }
             .lineSpacing(2)
@@ -158,7 +158,7 @@ private struct AlbumCredit: View {
                     ForEach(album.titles, id: \.self) { Text($0) }
                     OutwardLabel(album.name)
                         .font(ReplayStyle.body)
-                        .foregroundStyle(ReplayStyle.quietInk)
+                        .quietOnGlass()
                 }
             }
         }

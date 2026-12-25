@@ -52,11 +52,15 @@ extension View {
             .containerBackground(.clear, for: .navigation)
     }
 
-    /// The rows of a list on that glass, and the words under them. The
-    /// system's own grey is too faint where the photograph behind is white.
+    /// The rows of a list on that glass.
     func rowOnGlass() -> some View {
         listRowBackground(Color(.tertiarySystemFill))
-            .foregroundStyle(ReplayStyle.ink, ReplayStyle.quietInk)
+    }
+
+    /// Second words there. The system's own grey is too faint where the
+    /// photograph behind the sheet is white.
+    func quietOnGlass() -> some View {
+        foregroundStyle(ReplayStyle.quietInk)
     }
 }
 
@@ -111,7 +115,7 @@ private struct StorageSection: View {
             }
             .disabled(isTrying)
         } footer: {
-            if hasTried { Text("There still isn’t enough space.") }
+            if hasTried { Text("There still isn’t enough space.").quietOnGlass() }
         }
         .rowOnGlass()
     }
@@ -144,7 +148,7 @@ private struct PhotosSection: View {
                 }
                 if hasWaiting { fetchRow }
             } footer: {
-                if hasWaiting { Text(sentence) }
+                if hasWaiting { Text(sentence).quietOnGlass() }
             }
             .rowOnGlass()
         }
@@ -189,7 +193,7 @@ private struct SoundSection: View {
                 OwnSongsView()
             } label: {
                 LabeledContent("Your own songs") {
-                    if ownSongs > 0 { Text(ownSongs.formatted()) }
+                    if ownSongs > 0 { Text(ownSongs.formatted()).quietOnGlass() }
                 }
             }
         }
@@ -210,7 +214,9 @@ private struct HiddenSection: View {
                 NavigationLink {
                     HiddenListView()
                 } label: {
-                    LabeledContent("Hidden photos and posts", value: count.formatted())
+                    LabeledContent("Hidden photos and posts") {
+                        Text(count.formatted()).quietOnGlass()
+                    }
                 }
             }
             .rowOnGlass()
@@ -233,7 +239,9 @@ private struct PurchaseSection: View {
                     .disabled(store.isBusy)
             }
         } footer: {
-            if !store.isOwned, let note = store.activity.note { Text(note) }
+            if !store.isOwned, let note = store.activity.note {
+                Text(note).quietOnGlass()
+            }
         }
         .rowOnGlass()
     }
@@ -262,13 +270,14 @@ private struct PapersSection: View {
         } footer: {
             // `Tools/audit-offline.sh` holds this to the source.
             Text("Everything happens on this iPhone.\nNo account, no tracking, no uploads.")
+                .quietOnGlass()
         }
         .rowOnGlass()
     }
 
     private var version: some View {
         let number = Self.info("CFBundleShortVersionString")
-        return LabeledContent("Version", value: number)
+        return LabeledContent("Version") { Text(number).quietOnGlass() }
             .contentShape(Rectangle())
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Version")
@@ -291,7 +300,7 @@ struct OutwardLabel: View {
             Text(words).frame(maxWidth: .infinity, alignment: .leading)
             Image(systemName: "arrow.up.right")
                 .font(ReplayStyle.smallStrong)
-                .foregroundStyle(ReplayStyle.quietInk)
+                .quietOnGlass()
                 .accessibilityHidden(true)
         }
         .contentShape(.rect)
@@ -320,6 +329,7 @@ private struct StartOverSection: View {
                     ? "Your photos, your own songs and your purchase stay."
                     : "Your photos and your own songs stay."
             )
+            .quietOnGlass()
         }
         .rowOnGlass()
         .alert("Start over?", isPresented: $isAsking) {

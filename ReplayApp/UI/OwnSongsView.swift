@@ -20,6 +20,7 @@ struct OwnSongsView: View {
                 .disabled(isAdding)
             } footer: {
                 Text("Replay plays these instead of its own. They never go into anything you share.")
+                    .quietOnGlass()
             }
             .rowOnGlass()
             if !songs.isEmpty {
