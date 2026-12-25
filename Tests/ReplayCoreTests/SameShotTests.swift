@@ -244,6 +244,36 @@ struct SameShotTests {
         #expect([post.headline, post.subhead]
             != [copyAlone.headline, copyAlone.subhead])
     }
+
+    @Test("A source is not brought in beside another take of itself")
+    func theSourceIsNotASecondTake() throws {
+        var roll = Roll()
+        for at in 0..<5 { roll.add("told \(at)", at: Double(at) * 400, print: 10 + at) }
+        roll.add("source", at: 803, print: 12, off: 0.40, plate: Scene(1).plate())
+        roll.add("forwarded", at: 15_000_000, print: 12, off: 0.45, size: 1_200,
+                 plate: Scene(1).plate(gain: 0.9, lift: 8))
+        #expect(SameShot.isSame("told 2", "source", in: roll.context))
+        #expect(!SameShot.isSame("told 2", "forwarded", in: roll.context))
+        let ranked = try roll.rank([
+            ("story", (0..<5).map { "told \($0)" }),
+            ("copy", ["forwarded"]),
+        ])
+        #expect(ranked.posts.map(\.orderedAssetIDs) == [(0..<5).map { "told \($0)" }])
+    }
+
+    @Test("Three files of two pictures are a whole post of two")
+    func theFloorCountsPictures() {
+        var roll = Roll()
+        roll.add("view", at: 0, print: 1, aesthetic: 0.9)
+        roll.add("view again", at: 3, print: 1, off: 0.2, aesthetic: 0.8)
+        roll.add("supper", at: 4_000, print: 2, aesthetic: 0.8)
+        let posts = PostCandidateGenerator.generate(
+            cluster: roll.cluster, context: roll.generation
+        )
+        #expect(posts.contains {
+            Set($0.orderedAssetIDs) == ["view", "supper"]
+        })
+    }
 }
 
 // MARK: - Two cameras

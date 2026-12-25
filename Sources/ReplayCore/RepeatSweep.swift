@@ -23,6 +23,11 @@ extension FeedRanker {
     ) -> RepeatSweep {
         var outcome = RepeatSweep()
         guard !RuleSwitches.isDisabled("rank.sameShotSweep") else { return outcome }
+        // Sources first: a source brings its own day along, and on that day the
+        // feed may already show another take of it.
+        outcome.sources = showSources(
+            of: selected, prepared: &prepared, assetsByID: assetsByID, context: context
+        )
         let queue = context.feedState.queue
         let tellings = queue.map {
             SameShot.Telling(frames: $0.orderedAssetIDs, isLocked: true)
@@ -48,9 +53,6 @@ extension FeedRanker {
         }
         let withdrawn = Set(outcome.withdrawn)
         selected.removeAll { withdrawn.contains($0) }
-        outcome.sources = showSources(
-            of: selected, prepared: &prepared, assetsByID: assetsByID, context: context
-        )
         return outcome
     }
 
@@ -68,6 +70,8 @@ extension FeedRanker {
     ) -> Int {
         guard !RuleSwitches.isDisabled("rank.copyGivesWayToSource") else { return 0 }
         let shot = context.sameShot
+        var up = Set(context.feedState.queue.flatMap(\.orderedAssetIDs))
+        for index in selected { up.formUnion(prepared[index].spec.orderedAssetIDs) }
         var swapped = 0
         for index in selected {
             let frames = prepared[index].spec.orderedAssetIDs
@@ -82,7 +86,11 @@ extension FeedRanker {
                     .reduce(nil as AssetRecord?) { best, next in
                         best.map { SameShot.isSource(next, of: $0) ? next : $0 } ?? next
                     }
-                if let better { sources[id] = better.stableID }
+                // Already up in another post: the last look takes this copy out.
+                if let better, !up.contains(better.stableID),
+                   !sources.values.contains(better.stableID) {
+                    sources[id] = better.stableID
+                }
             }
             guard !sources.isEmpty else { continue }
             // The source brings its own day along. A telling of one day may
@@ -99,6 +107,7 @@ extension FeedRanker {
             }
             guard !sources.isEmpty else { continue }
             swapped += sources.count
+            up.formUnion(sources.values)
             for source in sources.values {
                 guard let asset = assetsByID[source] else { continue }
                 let signal = context.signals[source]

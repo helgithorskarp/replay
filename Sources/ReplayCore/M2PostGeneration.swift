@@ -3502,12 +3502,22 @@ public enum PostCandidateGenerator {
             // A kind of a partition tells small for the same reason a vignette
             // does, and for one more the vignette does not have — see
             // `drawFloor`.
-            let floor = drawFloor(
+            var floor = drawFloor(
                 archetype: archetype,
                 occasionIsSmall: occasionIsSmall,
                 clusterID: cluster.id,
                 configuration: context.configuration
             )
+            // Three files of two pictures used to pass this floor as three.
+            // Counted honestly they are two, and two is all there is: a post
+            // showing every different picture its pool holds is a whole one.
+            if selected.count >= 2, selected.count < floor,
+               !RuleSwitches.isDisabled("gen.sameShotDraw"),
+               pool.allSatisfy({ frame in
+                   selected.contains {
+                       SameShot.isSame($0, frame, in: context.sameShot)
+                   }
+               }) { floor = selected.count }
             PostGenerationTrace.log(
                 cluster.id,
                 "\(archetype) v\(variant): after caps selected=\(selected.count)"
@@ -5395,11 +5405,19 @@ public enum PostCandidateGenerator {
                 let takes = pool.filter {
                     SameShot.isSame(best, $0, in: context.sameShot)
                 }
-                // The draw chose the shot. Which file of it to show is a
-                // different question with a different answer.
-                for take in takes where SameShot.outranks(
-                    take.stableID, best.stableID, in: context.sameShot
-                ) { best = take }
+                // The draw chose the shot, by how much it adds to this post.
+                // Which take of it to show is a different question: the best
+                // one, unless one is a favourite, a source or far sharper.
+                for take in takes
+                where !SameShot.outranks(
+                    best.stableID, take.stableID, in: context.sameShot
+                ) {
+                    if SameShot.outranks(
+                        take.stableID, best.stableID, in: context.sameShot
+                    ) || (take.mediaType == best.mediaType
+                        && context.frameWorth(take.stableID)
+                            > context.frameWorth(best.stableID)) { best = take }
+                }
                 let gone = Set(takes.map(\.stableID))
                 pool.removeAll {
                     gone.contains($0.stableID)
