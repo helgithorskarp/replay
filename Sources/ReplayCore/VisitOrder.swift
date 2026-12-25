@@ -188,6 +188,7 @@ public enum VisitOrder {
     ///   - others: how many posts may come in that hold none, to stand in for
     ///     ones that left. The rest were not worth a place when the feed was
     ///     made, and one new photograph does not make them so.
+    ///   - isUnread: asked of the pages of both feeds.
     public static func slippingIn(
         _ result: [PostSpec],
         into current: [PostSpec],
@@ -222,12 +223,15 @@ public enum VisitOrder {
             arrivingIDs.insert(post.id).inserted
                 && heldAssets.isDisjoint(with: post.orderedAssetIDs)
         }
-        let ordered = arriving.filter {
-            !newAssetIDs.isDisjoint(with: $0.orderedAssetIDs)
-        } + arriving.filter {
+        let standIns = arriving.filter {
             newAssetIDs.isDisjoint(with: $0.orderedAssetIDs)
         }.prefix(max(0, others))
-        guard !ordered.isEmpty else { return kept }
+        let ordered = arriving.filter {
+            !newAssetIDs.isDisjoint(with: $0.orderedAssetIDs)
+        } + standIns.filter(isUnread)
+        // What is left of a post somebody read is not news.
+        let readBefore = standIns.filter { !isUnread($0) }
+        guard !ordered.isEmpty else { return kept + readBefore }
 
         let visible = visibleID.flatMap { id in
             kept.firstIndex { $0.id == id }
@@ -244,6 +248,6 @@ public enum VisitOrder {
             feed += ordered[start..<min(start + newPostsInARow, ordered.count)]
         }
         feed += rest
-        return feed
+        return feed + readBefore
     }
 }

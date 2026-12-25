@@ -266,6 +266,22 @@ struct VisitOrderTests {
         #expect(slipped(found, into: feed, visible: "a", new: []) == ["a", "b"])
     }
 
+    /// A post of two that lost one leaves the feed, and its other photograph
+    /// comes back as a post of its own. That one has been read.
+    @Test
+    func whatWasReadStandsInBehindEverything() {
+        let feed = "abc".map { post(String($0)) }
+        let found = [post("again"), post("fresh")]
+        #expect(
+            slipped(found, into: feed, visible: "a", read: ["a", "again"], new: [], others: 2)
+                == ["a", "b", "fresh", "c", "again"]
+        )
+        #expect(
+            slipped(found, into: feed, visible: "a", read: ["a", "again"], new: [], others: 1)
+                == ["a", "b", "c", "again"]
+        )
+    }
+
     /// Hidden while the catch-up ran, and brought back while it ran.
     @Test
     func whatTheReaderDidMeanwhileStands() {
