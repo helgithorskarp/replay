@@ -493,6 +493,10 @@ struct FeedPagerView: UIViewRepresentable {
                     item: page
                 )
             }
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(landBeforeLeaving),
+                name: UIApplication.didEnterBackgroundNotification, object: nil
+            )
             collectionView.onLayoutSizeChange = { [weak self] in
                 self?.boundsChanged()
             }
@@ -1077,6 +1081,20 @@ struct FeedPagerView: UIViewRepresentable {
         func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
             pendingScrollTargetID = nil
             supersededBindingID = nil
+        }
+
+        /// Leaving the app stops a page turn where it is and reports no
+        /// arrival, so it lands here on the page it was nearest to.
+        @objc private func landBeforeLeaving() {
+            guard let collectionView, hasLaidOut else { return }
+            let height = collectionView.bounds.height
+            guard height > 0, !pages.isEmpty else { return }
+            let index = pendingScrollTargetID.flatMap(pageIDs.firstIndex(of:))
+                ?? min(max(0, offsetPage(height: height, in: collectionView)), pages.count - 1)
+            let target = CGFloat(index) * height
+            guard abs(collectionView.contentOffset.y - target) > 0.5 else { return }
+            collectionView.setContentOffset(CGPoint(x: 0, y: target), animated: false)
+            settle(collectionView)
         }
 
         private func settle(_ scrollView: UIScrollView) {

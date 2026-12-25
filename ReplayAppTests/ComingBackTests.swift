@@ -1,6 +1,7 @@
 #if DEBUG
 import Photos
 import ReplayCore
+import SwiftUI
 import XCTest
 @testable import Replay
 
@@ -254,6 +255,41 @@ final class ComingBackTests: XCTestCase {
             FeedPagerRules.arrival(atTheEndOf: ["a", "b"], in: ["a", "c", "b"])
         )
         XCTAssertNil(FeedPagerRules.arrival(atTheEndOf: ["a", "b"], in: ["a"]))
+    }
+
+    /// Somebody turns a page and goes straight to the Home Screen. The system
+    /// stops the page where it is, and it would still be there days later.
+    @MainActor
+    func testLeavingWhileAPageTurnsLandsOnAPage() async throws {
+        let model = finishedModel()
+        model.phase = .ready
+        let scene = try XCTUnwrap(
+            UIApplication.shared.connectedScenes.first as? UIWindowScene
+        )
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(
+            rootView: FeedView().environment(model)
+        )
+        window.isHidden = false
+        defer { window.isHidden = true }
+        func pager(in view: UIView) -> UICollectionView? {
+            if let found = view as? UICollectionView, found.isPagingEnabled { return found }
+            return view.subviews.lazy.compactMap { pager(in: $0) }.first
+        }
+        var feed: UICollectionView?
+        for _ in 0..<60 where (feed?.contentSize.height ?? 0) < 1 {
+            try await Task.sleep(for: .milliseconds(50))
+            feed = pager(in: window)
+        }
+        let turning = try XCTUnwrap(feed)
+        let page = turning.bounds.height
+        turning.contentOffset.y = page * 1.8
+        NotificationCenter.default.post(
+            name: UIApplication.didEnterBackgroundNotification, object: nil
+        )
+        XCTAssertEqual(turning.contentOffset.y, page * 2, accuracy: 0.5)
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(model.onScreenPostID, "post-2")
     }
 
     // MARK: Nothing to show
