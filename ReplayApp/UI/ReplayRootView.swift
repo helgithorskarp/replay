@@ -204,6 +204,11 @@ private enum IntroDesign {
     /// The three sample memories are somebody's own photographs and are not part
     /// of the public source. Without them the intro is its words and its button.
     static let hasSamples = UIImage(named: "IntroConcertPoster") != nil
+    /// In the order the feed will write its own dates on this phone.
+    static func day(_ year: Int, _ month: Int, _ day: Int) -> String {
+        let parts = DateComponents(year: year, month: month, day: day, hour: 12)
+        return SpokenDate.day(Calendar(identifier: .gregorian).date(from: parts) ?? .now)
+    }
 }
 
 /// The intro is the feed. Before access is granted the app cannot read the
@@ -242,7 +247,7 @@ private struct PhotoPermissionView: View {
                             IntroVideoPage(
                                 asset: "IntroLoop",
                                 poster: "IntroConcertPoster",
-                                date: "July 9, 2025",
+                                date: IntroDesign.day(2025, 7, 9),
                                 place: "Levi's Stadium",
                                 size: viewport.size,
                                 bottomInset: onAsk + openingHeight,
@@ -265,7 +270,7 @@ private struct PhotoPermissionView: View {
                                     .init(id: 1, poster: "IntroStanfordShot", player: nil),
                                     .init(id: 2, poster: "IntroStanfordAll", player: nil),
                                 ],
-                                date: "August 13, 2025",
+                                date: IntroDesign.day(2025, 8, 13),
                                 place: "Stanford",
                                 size: viewport.size,
                                 bottomInset: onAsk
@@ -622,7 +627,7 @@ private struct IntroTahoePage: View {
                 .init(id: 1, poster: "IntroTahoePoster", player: player),
                 .init(id: 2, poster: "IntroTahoeLake", player: nil),
             ],
-            date: "July 19, 2025",
+            date: IntroDesign.day(2025, 7, 19),
             place: "Lake Tahoe",
             size: size,
             bottomInset: bottomInset,
