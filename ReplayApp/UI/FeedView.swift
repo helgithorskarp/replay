@@ -194,6 +194,8 @@ struct FeedView: View {
                     .pinnedAsHeader()
                     .clearsForLooking()
                     .accessibilityHidden(lovedPresented)
+
+                    SwipeUpHint().clearsForLooking()
                 }
 
                 // Outside the branch above: the story that was hidden may have

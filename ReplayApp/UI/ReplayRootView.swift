@@ -12,7 +12,6 @@ struct ReplayRootView: View {
             screen
                 .allowsHitTesting(!model.isArriving)
                 .accessibilityHidden(model.isArriving)
-            SwipeUpHint()
             // On top of the first post until its photographs are drawn, and
             // then it dissolves into them.
             if model.isWaiting {
