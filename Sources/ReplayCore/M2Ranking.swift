@@ -1301,11 +1301,7 @@ public enum FeedRanker {
                     + (coherence.mintArms.isEmpty
                         ? ". "
                         : " (mint arms: \(coherence.mintArms.report)). ")
-                    + "Of the lifted parts, \(coherence.rehomable) would still be "
-                    + "one component inside a post the feed already holds and "
-                    + "\(coherence.rehomableByDay) share a capture day with one — "
-                    + "measured, not moved, and the gap between those two numbers "
-                    + "is why. No frame was dropped "
+                    + "No frame was dropped "
                     + "and no frame left the feed: this is a re-shaping, and "
                     + "coverage is conserved by construction."
             )
@@ -2870,9 +2866,6 @@ public enum FeedRanker {
         var refusedLookalike = 0
         var refusedCeiling = 0
         var refusedSameMoment = 0
-        /// Frames refused because the rescue would have carried them across a
-        /// kind boundary — see `KindPartitionLedger`.
-        var refusedKindBoundary = 0
         /// Frames refused because a sibling telling of the same occasion already shows
         /// that stretch of time; see the interleave guard below.
         var refusedInterleave = 0
@@ -3030,7 +3023,6 @@ public enum FeedRanker {
                 if partitions.crossesAKindBoundary(
                     assetID: asset.stableID, host: index, prepared: prepared
                 ) {
-                    outcome.refusedKindBoundary += 1
                     continue
                 }
                 // Chapters do not interleave either. A chapter is a partition of one occasion
@@ -3402,7 +3394,6 @@ public enum FeedRanker {
                 if partitions.crossesAKindBoundary(
                     assetID: stray.stableID, host: index, prepared: prepared
                 ) {
-                    outcome.refusedKindBoundary += 1
                     continue
                 }
                 let ceiling = archetypeFrameCeiling(
@@ -3518,7 +3509,6 @@ public enum FeedRanker {
         var cancelledForCoverage = 0
         var foldedFrames = 0
         var coverageFolds = 0
-        var refusedFold = 0
         var droppedIndices: [Int] = []
         /// Surviving posts that swallowed a foreign cluster's frames and must
         /// be renamed, after stranded absorption and never before.
@@ -3533,9 +3523,6 @@ public enum FeedRanker {
         /// Folds refused because the target shared neither the dropped post's
         /// occasion nor its subject — a burial, whatever the coverage says.
         var cancelledForBurial = 0
-        /// Folds refused because a frame inside them would have crossed a kind
-        /// boundary — see `KindPartitionLedger`.
-        var cancelledForKindBoundary = 0
     }
 
     /// The budget wall: the feed owes a narrative key slots in proportion to its
@@ -3693,20 +3680,18 @@ public enum FeedRanker {
         // And by capture day, for posts that live on one day: the event graph splits
         // an afternoon when the camera goes quiet. Multi-day posts are held out so a
         // compilation does not chain unrelated days.
-        if context.configuration.occasionUnionByCaptureDay {
-            var byDay: [String: [Int]] = [:]
-            for position in selected.indices {
-                guard claimsOccasion(position) else { continue }
-                let own = days(position)
-                guard own.count == 1, let day = own.first else { continue }
-                byDay[day, default: []].append(position)
-            }
-            for (_, positions) in byDay.sorted(by: { $0.key < $1.key }) {
-                guard let first = positions.first else { continue }
-                for other in positions.dropFirst() {
-                    let (a, b) = (find(first), find(other))
-                    if a != b { parent[a] = b }
-                }
+        var byDay: [String: [Int]] = [:]
+        for position in selected.indices {
+            guard claimsOccasion(position) else { continue }
+            let own = days(position)
+            guard own.count == 1, let day = own.first else { continue }
+            byDay[day, default: []].append(position)
+        }
+        for (_, positions) in byDay.sorted(by: { $0.key < $1.key }) {
+            guard let first = positions.first else { continue }
+            for other in positions.dropFirst() {
+                let (a, b) = (find(first), find(other))
+                if a != b { parent[a] = b }
             }
         }
         for (_, positions) in byEvent {
@@ -3921,184 +3906,132 @@ public enum FeedRanker {
         // 0.87 of it is a subject open. No subject is named. The first remedy costs
         // nothing: re-open the post on its most different frame.
         var reopened = 0
-        /// Hand an over-budget subject open to the catalogue nearest in time.
-        /// `foldAndApply` moves the frames and cancels the drop if any has nowhere to
-        /// go.
-        func proposeSubjectDrop(_ position: Int, kept: [Int], catalogues: [Int]) {
-            // Off by default. The catalogue pool is built from `soloOnly` frames, so the
-            // subject's day posts and its catalogues hold disjoint material and there is
-            // mostly nowhere for them to go.
-            guard context.configuration.subjectOpenerFoldOverflow else { return }
-            guard !dropped.contains(position) else { return }
-            // The cover is enough evidence to re-open a post but not to drop it: a
-            // stadium's grass and crowd can sit inside 0.87 of a pet's centroid. A fold
-            // requires that the majority of the post's frames are the subject, the same
-            // bar as the budget stamps.
-            guard subjectByPosition[position] != nil else { return }
-            let when = anchor(position)
-            func nearest(_ pool: [Int]) -> Int? {
-                pool.filter {
-                    $0 != position && !dropped.contains($0)
-                        && foldIsHonest(position, $0)
-                }.min {
-                    abs(anchor($0).timeIntervalSince(when))
-                        < abs(anchor($1).timeIntervalSince(when))
-                }
-            }
-            guard let target = nearest(catalogues) ?? nearest(kept) else { return }
-            dropped.insert(position)
-            foldTarget[position] = target
-            foldReason[position] = "subject-opener"
-            outcome.subjectProposed += 1
+        let captureBar = context.configuration.subjectOpenerCaptureDistance
+        let escapeBar = context.configuration.subjectOpenerEscapeDistance
+        func openerVector(_ position: Int) -> [Double]? {
+            guard let id = prepared[selected[position]].spec.orderedAssetIDs.first
+            else { return nil }
+            let vector = context.signals[id]?.featureVector
+            return (vector?.count ?? 0) >= 16 ? vector : nil
         }
-        if context.configuration.subjectOpenerBudgetEnabled {
-            let captureBar = context.configuration.subjectOpenerCaptureDistance
-            let escapeBar = context.configuration.subjectOpenerEscapeDistance
-            func openerVector(_ position: Int) -> [Double]? {
-                guard let id = prepared[selected[position]].spec.orderedAssetIDs.first
-                else { return nil }
-                let vector = context.signals[id]?.featureVector
-                return (vector?.count ?? 0) >= 16 ? vector : nil
+        let live = selected.indices.filter { !dropped.contains($0) }
+        var openers: [Int: [Double]] = [:]
+        for position in live { openers[position] = openerVector(position) }
+        var link = Array(selected.indices)
+        func linkFind(_ value: Int) -> Int {
+            var value = value
+            while link[value] != value {
+                link[value] = link[link[value]]
+                value = link[value]
             }
-            let live = selected.indices.filter { !dropped.contains($0) }
-            var openers: [Int: [Double]] = [:]
-            for position in live { openers[position] = openerVector(position) }
-            var link = Array(selected.indices)
-            func linkFind(_ value: Int) -> Int {
-                var value = value
-                while link[value] != value {
-                    link[value] = link[link[value]]
-                    value = link[value]
-                }
-                return value
-            }
-            let ordered = live.filter { openers[$0] != nil }
-            for (offset, lhs) in ordered.enumerated() {
-                for rhs in ordered.dropFirst(offset + 1) {
-                    guard let a = openers[lhs], let b = openers[rhs],
-                          (ReplayMath.vectorDistance(a, b) ?? .infinity)
-                              <= context.configuration.subjectOpenerLinkDistance
-                    else { continue }
-                    let (ra, rb) = (linkFind(lhs), linkFind(rhs))
-                    if ra != rb { link[ra] = rb }
-                }
-            }
-            var clusters: [Int: [Int]] = [:]
-            for position in ordered { clusters[linkFind(position), default: []].append(position) }
-            var centroids: [[Double]] = []
-            for (_, members) in clusters.sorted(by: { $0.key < $1.key }) {
-                guard members.count >= context.configuration.subjectOpenerMinimumPosts
+            return value
+        }
+        let ordered = live.filter { openers[$0] != nil }
+        for (offset, lhs) in ordered.enumerated() {
+            for rhs in ordered.dropFirst(offset + 1) {
+                guard let a = openers[lhs], let b = openers[rhs],
+                      (ReplayMath.vectorDistance(a, b) ?? .infinity)
+                          <= context.configuration.subjectOpenerLinkDistance
                 else { continue }
-                var months: Set<String> = []
-                for member in members {
-                    guard let earliest = prepared[selected[member]].spec.orderedAssetIDs
-                        .compactMap({ assetsByID[$0] })
-                        .min(by: { $0.creationDate < $1.creationDate })
-                    else { continue }
-                    months.insert(String(dayKey(earliest).prefix(7)))
-                }
-                guard months.count >= context.configuration.subjectOpenerMinimumMonths
+                let (ra, rb) = (linkFind(lhs), linkFind(rhs))
+                if ra != rb { link[ra] = rb }
+            }
+        }
+        var clusters: [Int: [Int]] = [:]
+        for position in ordered { clusters[linkFind(position), default: []].append(position) }
+        var centroids: [[Double]] = []
+        for (_, members) in clusters.sorted(by: { $0.key < $1.key }) {
+            guard members.count >= context.configuration.subjectOpenerMinimumPosts
+            else { continue }
+            var months: Set<String> = []
+            for member in members {
+                guard let earliest = prepared[selected[member]].spec.orderedAssetIDs
+                    .compactMap({ assetsByID[$0] })
+                    .min(by: { $0.creationDate < $1.creationDate })
                 else { continue }
-                let vectors = members.compactMap { openers[$0] }
-                guard let width = vectors.first?.count, width >= 16 else { continue }
-                var centroid = [Double](repeating: 0, count: width)
-                for vector in vectors {
-                    for index in 0..<width { centroid[index] += vector[index] }
-                }
-                let norm = centroid.reduce(0) { $0 + $1 * $1 }.squareRoot()
-                guard norm > 0 else { continue }
-                centroids.append(centroid.map { $0 / norm })
+                months.insert(String(dayKey(earliest).prefix(7)))
             }
-            func subjectOf(_ position: Int) -> Int? {
-                guard let vector = openers[position] else { return nil }
-                for (index, centroid) in centroids.enumerated()
-                where (ReplayMath.vectorDistance(vector, centroid) ?? .infinity)
-                    <= captureBar {
-                    return index
-                }
-                return nil
+            guard months.count >= context.configuration.subjectOpenerMinimumMonths
+            else { continue }
+            let vectors = members.compactMap { openers[$0] }
+            guard let width = vectors.first?.count, width >= 16 else { continue }
+            var centroid = [Double](repeating: 0, count: width)
+            for vector in vectors {
+                for index in 0..<width { centroid[index] += vector[index] }
             }
-            var byCentroid: [Int: [Int]] = [:]
-            for position in live {
-                if let subject = subjectOf(position) {
-                    byCentroid[subject, default: []].append(position)
-                }
+            let norm = centroid.reduce(0) { $0 + $1 * $1 }.squareRoot()
+            guard norm > 0 else { continue }
+            centroids.append(centroid.map { $0 / norm })
+        }
+        func subjectOf(_ position: Int) -> Int? {
+            guard let vector = openers[position] else { return nil }
+            for (index, centroid) in centroids.enumerated()
+            where (ReplayMath.vectorDistance(vector, centroid) ?? .infinity)
+                <= captureBar {
+                return index
             }
-            for (subject, positions) in byCentroid.sorted(by: { $0.key < $1.key }) {
-                guard positions.count > openBudget else { continue }
-                // Keep one per year, best-ranked: the subject through the years.
-                var kept: [Int] = []
-                var yearsTaken: Set<String> = []
-                for position in positions.sorted() {
-                    guard kept.count < openBudget else { break }
-                    guard let earliest = prepared[selected[position]].spec.orderedAssetIDs
-                        .compactMap({ assetsByID[$0] })
-                        .min(by: { $0.creationDate < $1.creationDate })
-                    else { continue }
-                    guard yearsTaken.insert(String(dayKey(earliest).prefix(4))).inserted
-                    else { continue }
-                    kept.append(position)
+            return nil
+        }
+        var byCentroid: [Int: [Int]] = [:]
+        for position in live {
+            if let subject = subjectOf(position) {
+                byCentroid[subject, default: []].append(position)
+            }
+        }
+        for (subject, positions) in byCentroid.sorted(by: { $0.key < $1.key }) {
+            guard positions.count > openBudget else { continue }
+            // Keep one per year, best-ranked: the subject through the years.
+            var kept: [Int] = []
+            var yearsTaken: Set<String> = []
+            for position in positions.sorted() {
+                guard kept.count < openBudget else { break }
+                guard let earliest = prepared[selected[position]].spec.orderedAssetIDs
+                    .compactMap({ assetsByID[$0] })
+                    .min(by: { $0.creationDate < $1.creationDate })
+                else { continue }
+                guard yearsTaken.insert(String(dayKey(earliest).prefix(4))).inserted
+                else { continue }
+                kept.append(position)
+            }
+            for position in positions.sorted() where kept.count < openBudget {
+                if !kept.contains(position) { kept.append(position) }
+            }
+            let centroid = centroids[subject]
+            for position in positions where !kept.contains(position) {
+                let index = selected[position]
+                let ids = prepared[index].spec.orderedAssetIDs
+                guard ids.count > 1 else {
+                    continue
                 }
-                for position in positions.sorted() where kept.count < openBudget {
-                    if !kept.contains(position) { kept.append(position) }
+                // The whole first page has to leave the subject, not just the cover. The page
+                // is the one the reader swipes (`PageLaw`).
+                let pageSize = max(
+                    1, pageLaw.arrivingPage(of: prepared[index].spec).count
+                )
+                guard ids.count > pageSize else {
+                    continue
                 }
-                let centroid = centroids[subject]
-                // Where an over-budget open goes when it cannot be turned around: the
-                // subject's catalogue nearest in time, else the kept open nearest in time.
-                let catalogues = kept.filter {
-                    prepared[selected[$0]].spec.provenance.clusterID
-                        .hasPrefix("subject:")
-                } + selected.indices.filter {
-                    !dropped.contains($0)
-                        && prepared[selected[$0]].spec.provenance.clusterID
-                            .hasPrefix("subject:")
+                func away(_ id: String) -> Double {
+                    guard let vector = context.signals[id]?.featureVector,
+                          vector.count >= 16,
+                          let value = ReplayMath.vectorDistance(vector, centroid)
+                    else { return -1 }
+                    return value
                 }
-                for position in positions where !kept.contains(position) {
-                    let index = selected[position]
-                    let ids = prepared[index].spec.orderedAssetIDs
-                    guard ids.count > 1 else {
-                        proposeSubjectDrop(
-                            position, kept: kept, catalogues: catalogues
-                        )
-                        continue
-                    }
-                    // The whole first page has to leave the subject, not just the cover. The page
-                    // is the one the reader swipes (`PageLaw`).
-                    let pageSize = max(
-                        1, pageLaw.arrivingPage(of: prepared[index].spec).count
-                    )
-                    guard ids.count > pageSize else {
-                        proposeSubjectDrop(
-                            position, kept: kept, catalogues: catalogues
-                        )
-                        continue
-                    }
-                    func away(_ id: String) -> Double {
-                        guard let vector = context.signals[id]?.featureVector,
-                              vector.count >= 16,
-                              let value = ReplayMath.vectorDistance(vector, centroid)
-                        else { return -1 }
-                        return value
-                    }
-                    let ranked = ids.sorted { lhs, rhs in
-                        let (a, b) = (away(lhs), away(rhs))
-                        return a == b ? lhs < rhs : a > b
-                    }
-                    let front = Array(ranked.prefix(pageSize))
-                    let worst = front.map(away).min() ?? 0
-                    guard worst >= escapeBar else {
-                        // Every frame is the subject, so another cover would misrepresent the post;
-                        // it goes to the catalogue instead.
-                        proposeSubjectDrop(
-                            position, kept: kept, catalogues: catalogues
-                        )
-                        continue
-                    }
-                    let frontSet = Set(front)
-                    prepared[index].spec.orderedAssetIDs =
-                        front + ids.filter { !frontSet.contains($0) }
-                    reopened += 1
+                let ranked = ids.sorted { lhs, rhs in
+                    let (a, b) = (away(lhs), away(rhs))
+                    return a == b ? lhs < rhs : a > b
                 }
+                let front = Array(ranked.prefix(pageSize))
+                let worst = front.map(away).min() ?? 0
+                guard worst >= escapeBar else {
+                    // Every frame is the subject, so another cover would misrepresent the post.
+                    continue
+                }
+                let frontSet = Set(front)
+                prepared[index].spec.orderedAssetIDs =
+                    front + ids.filter { !frontSet.contains($0) }
+                reopened += 1
             }
         }
         outcome.reopened = reopened
@@ -4416,7 +4349,6 @@ public enum FeedRanker {
                           + "-> \(prepared[selected[target]].spec.id)")
                 }
                 dropped.remove(position)
-                outcome.cancelledForKindBoundary += 1
                 continue
             }
             /// One attempt at one target: the sitting allowance measured against its page,
@@ -4424,7 +4356,7 @@ public enum FeedRanker {
             /// go. Nothing is committed here.
             func attempt(
                 _ host: Int
-            ) -> (state: PageState, moved: [AssetRecord], missing: Int) {
+            ) -> (state: PageState, moved: [AssetRecord], placedAll: Bool) {
             var mustMove = uncovered
             var candidateState = state(for: host)
             // A dropped burst post is uncovered in full, since the 0.30 test reads varied
@@ -4478,19 +4410,14 @@ public enum FeedRanker {
             where place(asset, into: &candidateState, forced: true) {
                 placed += 1
             }
-            return (candidateState, mustMove, mustMove.count - placed)
+            return (candidateState, mustMove, placed == mustMove.count)
             }
             // The winner first, then every other honest survivor. The loser keeps its
             // post only when no honest telling of its occasion has room.
             var taken: (state: PageState, moved: [AssetRecord])?
-            var stillHomeless = 0
             for host in [target] + alternates {
                 let tried = attempt(host)
-                guard tried.missing == 0 else {
-                    // Remember what the nearest target could not take, in case no other can.
-                    if stillHomeless == 0 { stillHomeless = tried.missing }
-                    continue
-                }
+                guard tried.placedAll else { continue }
                 taken = (tried.state, tried.moved)
                 target = host
                 foldTarget[position] = host
@@ -4500,7 +4427,6 @@ public enum FeedRanker {
                 // A frame in this post has nowhere to go, so keep the post.
                 dropped.remove(position)
                 outcome.cancelledForCoverage += 1
-                outcome.refusedFold += stillHomeless
                 continue
             }
             var candidateState = taken.state
@@ -5244,14 +5170,6 @@ public enum FeedRanker {
         var mixedPages = 0
         var strangersPosted = 0
         var strangersGone = 0
-        /// Posts the proportion test passed and the day-disjointness test convicted:
-        /// another occasion's frames at too small a share to trip `dominantShare`.
-        var dayDisjointOnly = 0
-        /// Minted parts that would have been welcome in a post the feed already holds,
-        /// by the full attach relation and by its temporal clause alone. See
-        /// `honestHomes`.
-        var rehomable = 0
-        var rehomableByDay = 0
         /// Parts the publication verdict would have declined, judged at the mint and
         /// not lifted.
         var refusedAtMint = 0
@@ -5348,65 +5266,6 @@ public enum FeedRanker {
             frame(asset, occasionAware: false)
         }
 
-        /// Whether a lifted part belongs in some other post. Counted, not acted on.
-        ///
-        /// A part has a home when host and part together are one connected component.
-        /// `isUnionOfStrangers == false` is too loose for this: a large host with a
-        /// small unrelated pair still passes it.
-        ///
-        /// Counted two ways, because they disagree completely:
-        ///
-        ///  * `attach`, the full relation. It was calibrated to hold a small closed set
-        ///    together; run against every post it finds a home for nearly anything.
-        ///  * `day`, the temporal clause alone, which `budgetWall`'s `foldIsHonest`
-        ///    also uses.
-        func honestHomes(_ partIDs: [String], anchor: Int) -> (attach: Bool, day: Bool) {
-            let partAssets = partIDs.compactMap { assetsByID[$0] }
-            guard partAssets.count == partIDs.count else { return (false, false) }
-            let partFrames = partAssets.map(frame)
-            let partDays = Set(partAssets.map(dayKey))
-            var attach = false
-            var day = false
-            for target in selected where target != anchor {
-                // A part never re-homes into another part of the same bag.
-                guard !prepared[target].spec.provenance.clusterID
-                    .contains(":part-") else { continue }
-                let hostIDs = prepared[target].spec.orderedAssetIDs
-                let hostAssets = hostIDs.compactMap { assetsByID[$0] }
-                guard hostAssets.count == hostIDs.count, !hostAssets.isEmpty
-                else { continue }
-                if !day, !Set(hostAssets.map(dayKey)).isDisjoint(with: partDays) {
-                    day = true
-                    if trace {
-                        print(
-                            "COHERENCE home(day) \(partIDs.joined(separator: ",")) -> "
-                                + "\(prepared[target].spec.id) "
-                                + "\"\(prepared[target].spec.headline)\""
-                        )
-                    }
-                }
-                if !attach {
-                    let merged = PostCoherence.attachComponents(
-                        frames: hostAssets.map(frame) + partFrames,
-                        attachHours: attachHours,
-                        attachDistance: attachDistance
-                    )
-                    if merged.count == 1 {
-                        attach = true
-                        if trace {
-                            print(
-                                "COHERENCE home(attach) \(partIDs.joined(separator: ",")) -> "
-                                    + "\(prepared[target].spec.id) "
-                                    + "\"\(prepared[target].spec.headline)\""
-                            )
-                        }
-                    }
-                }
-                if attach && day { break }
-            }
-            return (attach, day)
-        }
-
         var builtDesk: EditorDesk?
         /// What a page of loose ends about several things is split into: the parts that
         /// may stand alone and the frames that may not. Nil for any other post, which
@@ -5447,7 +5306,7 @@ public enum FeedRanker {
             let ids = prepared[index].spec.orderedAssetIDs
             // Two frames can already be a union of strangers (one from each of two
             // countries), so the floor is two, although nothing that small yields a part
-            // of its own; `coherenceLoneStrangerPolicy` is the remedy for it.
+            // of its own; the lone-stranger arm below is the remedy for it.
             guard ids.count >= 2 else {
                 position += 1
                 continue
@@ -5518,20 +5377,17 @@ public enum FeedRanker {
                 continue
             }
             outcome.flagged += 1
-            if !union { outcome.dayDisjointOnly += 1 }
             let strangers = Array(components.dropFirst())
             // The day-disjoint arm lifts only the components it convicted. When both arms
             // fire, the union arm's remedy is a superset.
             parts = union
                 ? strangers.filter { $0.count >= minimumPart }
                 : dayDisjoint
-            // See `TuningConfiguration.coherenceLoneStrangerPolicy`. At 1 a lone frame
-            // leaves only when the post holds nothing else large enough to lift. This is
-            // scoped to the union verdict: a post that passed it is one thing with a
-            // foreign day in it, not a bag.
-            let lonePolicy = context.configuration.coherenceLoneStrangerPolicy
+            // A lone frame leaves only when the post holds nothing else large enough to
+            // lift. This is scoped to the union verdict: a post that passed it is one
+            // thing with a foreign day in it, not a bag.
             var loneStrangersLifted = false
-            if union, lonePolicy >= 2 || (lonePolicy == 1 && parts.isEmpty) {
+            if union, parts.isEmpty {
                 parts = strangers
                 loneStrangersLifted = true
             }
@@ -5620,9 +5476,6 @@ public enum FeedRanker {
             var inserted: [Int] = []
             for part in parts {
                 let partIDs = part.map { ids[$0] }
-                let homes = honestHomes(partIDs, anchor: index)
-                if homes.attach { outcome.rehomable += 1 }
-                if homes.day { outcome.rehomableByDay += 1 }
                 var child = prepared[index]
                 child.candidate.id = claimPartID()
                 child.candidate.orderedAssetIDs = partIDs
@@ -6488,8 +6341,8 @@ public enum FeedRanker {
             }
             return false
         }
-        // The demand curve for looks, like `pendingBySubject`: leader clustering at
-        // the same radius, so `afford` can relax a gap the library cannot pay.
+        // The demand curve for looks: leader clustering at the same radius, so
+        // `afford` can relax a gap the library cannot pay.
         var lookLeaders: [[Double]] = []
         var lookKeys: [Int: Int] = [:]
         if lookBar > 0 {
@@ -6518,15 +6371,11 @@ public enum FeedRanker {
 
         // How many posts still waiting carry each key. A demand curve, and the
         // reason spacing can be a target rather than a wall — see `afford`.
-        var pendingBySubject: [String: Int] = [:]
         var pendingByEvent: [String: Int] = [:]
         var pendingByLook: [Int: Int] = [:]
         var pendingByForm: [String: Int] = [:]
         for index in pending {
             let spec = prepared[index].spec
-            if let key = subject(spec) {
-                pendingBySubject[key, default: 0] += 1
-            }
             if let key = formKeys[index] {
                 pendingByForm[key, default: 0] += 1
             }
@@ -6541,9 +6390,6 @@ public enum FeedRanker {
         }
         func spend(_ index: Int) {
             let spec = prepared[index].spec
-            if let key = subject(spec), let count = pendingBySubject[key] {
-                pendingBySubject[key] = count - 1
-            }
             if let key = lookKeys[index], let count = pendingByLook[key] {
                 pendingByLook[key] = count - 1
             }
@@ -6623,16 +6469,8 @@ public enum FeedRanker {
             }
             if subjectSpacing > 0, let key = subject(spec),
                let last = lastSubjectPosition[key] {
-                // Hard only as far as `afford` says the gap can be paid; relaxing a payable
-                // gap bunches the repeats at the tail.
-                let want = context.configuration.recurringSubjectSpacingIsHard
-                    ? subjectSpacing
-                    : afford(
-                        subjectSpacing,
-                        remainingWithKey: pendingBySubject[key] ?? 0,
-                        slotsLeft: slotsLeft
-                    )
-                if position - last < want { return false }
+                // A hard gap: relaxing it bunches the repeats at the tail.
+                if position - last < subjectSpacing { return false }
             }
             // The form term: a screenful should not be built the same way twice.
             // `afford` stands down for a form that makes up most of the feed, so a
@@ -6759,8 +6597,6 @@ public enum FeedRanker {
         /// posts; `shape` is how many frames a screenful's pages hold.
         var shape = 0.0
         var drift = 0.0
-        var accepted = 0
-        var refusedInvalid = 0
         /// Slots that break a selector invariant, in the finished order and in
         /// the one the delay pass handed over. The pass may never raise it.
         var violations = 0
@@ -7586,7 +7422,6 @@ public enum FeedRanker {
                 + violations(order, from: right)
             order.swapAt(left, right)
             guard legalTrial <= legalBefore else {
-                outcome.refusedInvalid += 1
                 continue
             }
             let before = local(order, left) + local(order, right)
@@ -7625,7 +7460,6 @@ public enum FeedRanker {
             let delta = after - before + quotaDelta
             if delta <= 0 || generator.nextUnit() < exp(-delta / max(1e-6, temperature)) {
                 current += delta
-                outcome.accepted += 1
                 if current < bestEnergy - 1e-9 {
                     bestEnergy = current
                     best = order

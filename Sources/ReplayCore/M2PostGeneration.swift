@@ -68,12 +68,6 @@ public struct PostGenerationContext: Sendable {
     /// trip is not dated in the device's zone. Captions only; clustering and day
     /// bucketing never read this.
     public var captionZoneTimeline: [(date: Date, identifier: String)]
-    /// Median long side of the library's own photographs (non-screenshot stills,
-    /// whatever their header says), as `isSavedMediaWithoutContext` defines it; `0`
-    /// means unknown. Not restricted to frames whose header names a camera, because
-    /// header presence follows the container type (an `.mp4` written by AVFoundation
-    /// has none), which would anchor a size bar on file extension.
-    public var typicalCameraLongSide: Int
     /// The interest floor, computed once per context: the frames allowed to be the
     /// whole page. A full-bleed card claims the picture is worth the whole screen.
     /// Dull frames from the user's own camera must not be judged junk by what they
@@ -208,13 +202,6 @@ public struct PostGenerationContext: Sendable {
         self.clipMomentBar = clipDurations.count >= 20
             ? ReplayMath.percentile(clipDurations, 0.5)
             : nil
-        let cameraLongSides = anchorAssets
-            .filter { $0.mediaType == .photo && !$0.isScreenshot }
-            .map { max($0.pixelWidth, $0.pixelHeight) }
-            .sorted()
-        self.typicalCameraLongSide = cameraLongSides.isEmpty
-            ? 0
-            : cameraLongSides[cameraLongSides.count / 2]
         // One pass for the day view, bucketed in the asset's own zone with the device's
         // as fallback, as day clustering does, so captions count the days the feed
         // groups by.
@@ -2095,18 +2082,14 @@ public enum PostCandidateGenerator {
     /// Frames still allowed to become a post all by themselves. The tests are keyed
     /// on the shape the frame is about to take, not on its fate in the library:
     ///
-    ///  * `lonePostMinimumFaceArea`: has the frame earned a card? A face at frame
-    ///    scale is the signal. A frame that fails is not deleted: with no `heroShot`
-    ///    candidate it falls through to `fillLeftoverFrames` and ships in a grid.
-    ///    The default is 0, which turns this arm off.
     ///  * `lonePostJunkThreshold`: a probe bar far below the library-wide condemn
     ///    bar, because refusing a card is reversible and dropping an asset is not.
     ///  * `lonePostLongSideBar`: can the frame fill a full-bleed card? It reads only
     ///    the file's shape, and pictures that arrive small are ones acquired rather
     ///    than taken. The bar is relative to the library's own large pictures; see
     ///    `PostGenerationContext.lonePostLongSideBar`.
-    ///  * `lonePostMinimumPageFill`: the same question about shape rather than pixel
-    ///    count; see `pageFill(of:)`. The default is 0, off.
+    ///  * `heroMaximumAspect`: is the frame too wide for one? The same question
+    ///    about shape rather than pixel count.
     ///
     /// All return the input unchanged when disabled, and none condemns a frame the
     /// probe cannot score. A frame with no signals at all is dropped, as in every
@@ -2138,15 +2121,13 @@ public enum PostCandidateGenerator {
             return true
         }
         let bar = context.configuration.lonePostJunkThreshold
-        let faceArea = context.configuration.lonePostMinimumFaceArea
         // The absolute bar is a ceiling on a library-relative one, never a floor: in a
         // library shot at 640x480 an absolute bar would refuse every lone card. The bar
         // is computed in the context from the 90th percentile of the library's long
         // edges rather than the median, because dedupe collapses the bursts that are
         // often the camera's full-size frames.
         let longSide = context.lonePostLongSideBar
-        let fill = context.configuration.lonePostMinimumPageFill
-        guard bar < 1 || faceArea > 0 || longSide > 0 || fill > 0 else {
+        guard bar < 1 || longSide > 0 else {
             return assets
         }
         func admitted(aspectArm: Bool) -> [AssetRecord] {
@@ -2163,10 +2144,6 @@ public enum PostCandidateGenerator {
                 return false
             }
             guard let signal = context.signals[asset.stableID] else { return false }
-            if faceArea > 0,
-               !signal.faceRects.contains(where: { $0.width * $0.height >= faceArea }) {
-                return false
-            }
             guard bar < 1, let probe = context.configuration.junkProbe else {
                 return true
             }
@@ -2261,19 +2238,6 @@ public enum PostCandidateGenerator {
         return false
     }
 
-    /// The share of a full-bleed page a frame covers once aspect-fitted into it, on
-    /// the 9:16 page the feed uses. `1` covers the screen; `0.32` means two thirds of
-    /// the page is the blurred backplate. A fact about the file, like the long-side
-    /// test. It is also a hint of provenance: 16:9 and wider is video, screen capture
-    /// or panorama rather than a camera still.
-    static func pageFill(of asset: AssetRecord) -> Double? {
-        let width = Double(asset.pixelWidth), height = Double(asset.pixelHeight)
-        guard width > 0, height > 0 else { return nil }
-        let page = 9.0 / 16.0
-        let aspect = width / height
-        return aspect > page ? page / aspect : aspect / page
-    }
-
     /// Whether a frame fails one of the two geometric arms of the lone-post filter:
     /// too few pixels or the wrong shape to cover a page. Split out because only
     /// these two are demotions that `fillLeftoverFrames` must honour.
@@ -2285,10 +2249,6 @@ public enum PostCandidateGenerator {
         let longSide = context.lonePostLongSideBar
         if longSide > 0, max(asset.pixelWidth, asset.pixelHeight) > 0,
            max(asset.pixelWidth, asset.pixelHeight) < longSide {
-            return true
-        }
-        let minimumFill = context.configuration.lonePostMinimumPageFill
-        if minimumFill > 0, let fill = pageFill(of: asset), fill < minimumFill {
             return true
         }
         // The shape of the file. A very wide picture drawn edge to edge on a portrait

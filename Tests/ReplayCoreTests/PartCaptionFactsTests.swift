@@ -4,7 +4,7 @@ import Testing
 
 /// A lifted part may not wear the bag's occasion.
 ///
-/// `coherenceLoneStrangerPolicy` cuts a stranger out of a mixed post, and the part is a
+/// The coherence split cuts a lone stranger out of a mixed post, and the part is a
 /// strict subset, so the bag's claims may not hold for it. Claims are re-derived, not
 /// blanket cleared, so tests come in pairs: a part off the holiday loses it and a part
 /// on it keeps it.

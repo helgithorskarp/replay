@@ -107,7 +107,7 @@ struct PostCoherenceSplitTests {
     }
 
     /// Two unrelated frames make each component 50%, a union of strangers. With
-    /// `coherenceLoneStrangerPolicy` each becomes its own post despite the three-frame floor
+    /// nothing larger to lift, each becomes its own post despite the three-frame floor
     /// and singleton components. Neither frame may be deleted.
     @Test
     func aTwoFrameUnionOfStrangersBecomesTwoPosts() throws {

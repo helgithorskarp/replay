@@ -138,8 +138,6 @@ if let data = try? Data(contentsOf: probeURL),
 let interestHead = ShippedInputs.interestHead(environment: environment)
 configuration.worthinessProbe = interestHead.value
 print(interestHead.banner)
-doubleKnob("worthinessHeroThreshold") { configuration.worthinessHeroThreshold = $0 }
-doubleKnob("worthinessFloorThreshold") { configuration.worthinessFloorThreshold = $0 }
 doubleKnob("junkProbeJunkThreshold") { configuration.junkProbeJunkThreshold = $0 }
 doubleKnob("junkProbeKeepThreshold") { configuration.junkProbeKeepThreshold = $0 }
 doubleKnob("junkProbeFacelessKeepThreshold") {
@@ -183,7 +181,6 @@ intKnob("minimumChapterAssets") { configuration.minimumChapterAssets = $0 }
 intKnob("heroSuppressionStoryFrames") { configuration.heroSuppressionStoryFrames = $0 }
 intKnob("maximumClusterTellings") { configuration.maximumClusterTellings = $0 }
 intKnob("maximumClusterArchetypeTellings") { configuration.maximumClusterArchetypeTellings = $0 }
-intKnob("minimumSceneGroups") { configuration.minimumSceneGroups = $0 }
 doubleKnob("greedyDupeDistanceCap") { configuration.greedyDupeDistanceCap = $0 }
 intKnob("heroVariantsPerCluster") { configuration.heroVariantsPerCluster = $0 }
 intKnob("maximumHeroTellingsPerCluster") {
@@ -195,17 +192,11 @@ doubleKnob("poolJunkProbeVetoThreshold") {
 doubleKnob("lonePostJunkThreshold") {
     configuration.lonePostJunkThreshold = $0
 }
-doubleKnob("lonePostMinimumFaceArea") {
-    configuration.lonePostMinimumFaceArea = $0
-}
 intKnob("lonePostMinimumLongSide") {
     configuration.lonePostMinimumLongSide = $0
 }
 doubleKnob("lonePostLongSideLibraryFraction") {
     configuration.lonePostLongSideLibraryFraction = $0
-}
-doubleKnob("lonePostMinimumPageFill") {
-    configuration.lonePostMinimumPageFill = $0
 }
 intKnob("hardMinimumLongSide") {
     configuration.hardMinimumLongSide = $0
@@ -235,29 +226,17 @@ doubleKnob("foldCoverageDistance") { configuration.foldCoverageDistance = $0 }
 intKnob("recurringSubjectSpacingPositions") {
     configuration.recurringSubjectSpacingPositions = $0
 }
-intKnob("recurringSubjectSpacingIsHard") {
-    configuration.recurringSubjectSpacingIsHard = $0 != 0
-}
 intKnob("recurringSubjectStandalonePerMonth") {
     configuration.recurringSubjectStandalonePerMonth = $0
 }
 intKnob("subjectCollectionEraMonths") {
     configuration.subjectCollectionEraMonths = $0
 }
-intKnob("subjectOpenerFoldOverflow") {
-    configuration.subjectOpenerFoldOverflow = $0 != 0
-}
-intKnob("subjectOpenerBudgetEnabled") {
-    configuration.subjectOpenerBudgetEnabled = $0 != 0
-}
 doubleKnob("subjectOpenerCaptureDistance") {
     configuration.subjectOpenerCaptureDistance = $0
 }
 doubleKnob("subjectOpenerEscapeDistance") {
     configuration.subjectOpenerEscapeDistance = $0
-}
-intKnob("occasionUnionByCaptureDay") {
-    configuration.occasionUnionByCaptureDay = $0 != 0
 }
 intKnob("occasionClaimSpanDays") { configuration.occasionClaimSpanDays = $0 }
 intKnob("dayMinimumAssets") { configuration.dayMinimumAssets = $0 }
@@ -293,7 +272,6 @@ doubleKnob("coherenceAttachDistance") { configuration.coherenceAttachDistance = 
 doubleKnob("coherenceAttachRarity") { configuration.coherenceAttachRarity = $0 }
 doubleKnob("coherenceDominantShare") { configuration.coherenceDominantShare = $0 }
 intKnob("coherenceMinimumPartFrames") { configuration.coherenceMinimumPartFrames = $0 }
-intKnob("coherenceLoneStrangerPolicy") { configuration.coherenceLoneStrangerPolicy = $0 }
 doubleKnob("heroMaximumAspect") { configuration.heroMaximumAspect = $0 }
 intKnob("visionPromiseChunkSize") { configuration.visionPromiseChunkSize = $0 }
 intKnob("maximumAssetUsesPerFeed") { configuration.maximumAssetUsesPerFeed = $0 }

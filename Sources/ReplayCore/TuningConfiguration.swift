@@ -193,11 +193,6 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
     /// because the aesthetic score barely tells memorable frames apart.
     /// (below chance) at ordering must above nice.
     public var worthinessProbe: JunkProbe?
-    /// A single frame is hero-worthy when the head puts it here or above.
-    public var worthinessHeroThreshold: Double
-    /// Pool-qualification floor when the head is present (replaces the
-    /// library-wide 12th-percentile aesthetic floor).
-    public var worthinessFloorThreshold: Double
     /// At or above this the probe condemns on its own.
     public var junkProbeJunkThreshold: Double
     /// At or below this the probe *rescues*: the semantic walls are skipped.
@@ -300,17 +295,6 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
     /// `replay-eval` and `hybridcheck.sh`, which build from
     /// `TuningConfiguration.default`, exercise it.
     public var lonePostJunkThreshold: Double
-    /// The share of the frame a face must cover for a lone frame to have
-    /// earned a full-bleed card of its own. `0` disables.
-    ///
-    /// The face arm admits lone frames that are far more often memorable than
-    /// the aesthetic arm beside it does (`heroSubjectlessMinimumAesthetic`),
-    /// whose score is close to chance there.
-    ///
-    /// A frame that fails is not deleted: it mints no `heroShot` candidate, so it
-    /// falls through to `fillLeftoverFrames` and ships in a month or quarter grid.
-    /// present.
-    public var lonePostMinimumFaceArea: Double
     /// Fewest pixels along the long edge for a frame to fill a full-bleed
     /// card on its own. `0` disables.
     ///
@@ -340,21 +324,6 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
     /// of full-size camera frames and pulls the median of what survives down.
     /// assumed.
     public var lonePostLongSideLibraryFraction: Double
-    /// Least share of a full-bleed 9:16 page a frame must cover, once
-    /// aspect-fitted, to be allowed that page all to itself. `0` disables.
-    ///
-    /// The long-side bars ask whether a frame has enough pixels for a card; this
-    /// asks whether it is the right shape. Drawn as a `heroShot`, a 16:9 clip
-    /// covers about 32% of the page and a panorama far less. One third admits
-    /// every shape a camera takes and refuses video and wider.
-    ///
-    /// Failing this is a demotion, not a deletion: see `isPresentationDemoted`.
-    ///
-    /// Ships disabled at 0. A grid of one frame is still a full-bleed card
-    /// (`PostTemplates` branches on `visibleAssetIDs.count > 1`), and the only
-    /// grid archetype, `photoDump`, strips video, so a demoted frame on its own
-    /// has nowhere to go and is lost.
-    public var lonePostMinimumPageFill: Double
     /// Long-edge pixels below which a file is a thumbnail of a photograph, not a
     /// photograph, whatever any model says about it. `0` disables. Unlike
     /// `minimumPixelArea`, the junk probe cannot rescue a frame below this.
@@ -471,15 +440,6 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
     /// different years share no month, cluster or event and every other rule
     /// in ranking scores them as unrelated. 0 disables.
     public var recurringSubjectSpacingPositions: Int
-    /// Whether the recurring-subject gap is a hard one.
-    ///
-    /// `spreadRepetition` normally relaxes a spacing target it cannot afford
-    /// (slots left divided by posts still carrying the key), because a feed
-    /// where 23% of slots open on one animal cannot honour twelve slots and
-    /// ends up bunching the residue at the tail. Once the budget wall has cut
-    /// that share to single digits the feed CAN afford the gap, and afford()
-    /// then does nothing but re-admit the bunching it was invented to smooth.
-    public var recurringSubjectSpacingIsHard: Bool
     /// How close two arriving pages may look before the feed treats them as the
     /// same picture: Euclidean distance in the 768-d sidecar embedding. Event ids
     /// and the label vocabulary cannot see two posts that simply look identical;
@@ -563,14 +523,6 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
     /// catalogues is governed by `subjectCatalogueBudget` instead, which drops
     /// with a fold and so cannot cost a memory.
     public var subjectCollectionEraMonths: Int
-    /// Whether the wall runs the opener-embedding subject detector, the
-    /// reader's read of "that is the same picture again", as opposed to the
-    /// label-based `RecurringSubjectBudget`'s "this post is ABOUT the dog".
-    public var subjectOpenerBudgetEnabled: Bool
-    /// Whether an over-budget subject open that cannot be turned around is
-    /// folded into the subject's catalogue. Off: measured a net loss (see the
-    /// note at `proposeSubjectDrop`).
-    public var subjectOpenerFoldOverflow: Bool
     /// Single-link radius that grows an opener cluster.
     public var subjectOpenerLinkDistance: Double
     /// A post whose opener is within this of a subject centroid opens on that
@@ -583,11 +535,6 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
     public var subjectOpenerMinimumPosts: Int
     /// Months an opener cluster must span before it is a recurring subject.
     public var subjectOpenerMinimumMonths: Int
-    /// Whether the occasion detector also unions posts that live on ONE
-    /// capture day. The event graph splits an afternoon at every quiet
-    /// stretch, and two posts on opposite sides of that split are two
-    /// tellings of one day to every reader.
-    public var occasionUnionByCaptureDay: Bool
     /// The widest calendar span a post may cover and still claim the capture
     /// occasions its frames were shot at. The occasion detector is a union-find
     /// over shipped posts, where an aggregate post (subject catalogue, merged
@@ -763,21 +710,8 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
     /// disables the whole pass; 1 would flag every post with two components.
     public var coherenceDominantShare: Double
     /// The fewest frames a component must hold to leave as its own post. A lone
-    /// frame otherwise stays with the anchor as a trailing frame and is never
-    /// dropped: this pass reshapes posts and removes no frame from the feed.
+    /// frame leaves only when the post holds nothing else large enough to lift.
     public var coherenceMinimumPartFrames: Int
-    /// What happens to a stranger that has nobody to leave with. A flagged post
-    /// whose components are all single frames has nothing large enough to lift,
-    /// so it would ship whole under a headline true of none of them.
-    ///
-    ///   * `0`: the stranger stays with the anchor as a trailing frame.
-    ///   * `1`: a stranger leaves as its own post only when the post holds nothing
-    ///     else large enough to lift.
-    ///   * `2`: every stranger leaves, in every flagged post.
-    ///
-    /// Nothing is deleted at any setting: the parts stay a partition of the
-    /// anchor's frames.
-    public var coherenceLoneStrangerPolicy: Int
     /// The widest a single frame may be — long side over short side — and
     /// still be the WHOLE page as a solo `heroShot`.
     ///
@@ -815,9 +749,6 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
     /// pass 0.5 and delete distinct moments as duplicates. Re-take fatigue is
     /// handled by the scene caps after selection.
     public var greedyDupeDistanceCap: Double
-    /// A montage or dump must contain at least this many distinct scenes. Fewer
-    /// is re-takes of one pose, which is a hero and not a story.
-    public var minimumSceneGroups: Int
     /// No scene contributes more than this many frames to one post — the
     /// third near-identical posing shot never adds anything but fatigue.
     public var maximumFramesPerSceneGroup: Int
@@ -854,8 +785,6 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
         utilityAestheticPercentileFloor: Double = 0.08,
         junkProbe: JunkProbe? = nil,
         worthinessProbe: JunkProbe? = nil,
-        worthinessHeroThreshold: Double = 0.55,
-        worthinessFloorThreshold: Double = 0.15,
         junkProbeJunkThreshold: Double = 0.93,
         junkProbeKeepThreshold: Double = 0.30,
         junkProbeFacelessKeepThreshold: Double = 0.10,
@@ -892,10 +821,8 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
         maximumHeroTellingsPerCluster: Int = 2,
         poolJunkProbeVetoThreshold: Double = 0.55,
         lonePostJunkThreshold: Double = 0.30,
-        lonePostMinimumFaceArea: Double = 0,
         lonePostMinimumLongSide: Int = 1_100,
         lonePostLongSideLibraryFraction: Double = 0.5,
-        lonePostMinimumPageFill: Double = 0,
         hardMinimumLongSide: Int = 400,
         dedupePeopledMinimumFaceArea: Double = 0.01,
         postGenerationMaximumPoolSize: Int = 128,
@@ -948,7 +875,6 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
         recurringSubjectDiscoveryMinimumDays: Int = 6,
         occasionSpacingPositions: Int = 12,
         recurringSubjectSpacingPositions: Int = 12,
-        recurringSubjectSpacingIsHard: Bool = true,
         openerSameLookDistance: Double = 0.55,
         sequenceDriftWeight: Double = 3.0,
         sequenceFamilyWeight: Double = 1.2,
@@ -966,14 +892,11 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
         foldMaximumAddedFrames: Int = 8,
         foldForcedHeadroom: Int = 4,
         subjectCollectionEraMonths: Int = 12,
-        subjectOpenerBudgetEnabled: Bool = true,
-        subjectOpenerFoldOverflow: Bool = false,
         subjectOpenerLinkDistance: Double = 0.65,
         subjectOpenerCaptureDistance: Double = 0.87,
         subjectOpenerEscapeDistance: Double = 0.95,
         subjectOpenerMinimumPosts: Int = 5,
         subjectOpenerMinimumMonths: Int = 3,
-        occasionUnionByCaptureDay: Bool = true,
         occasionClaimSpanDays: Int = 8,
         streamingLockIsAPromise: Bool = true,
         streamingRevealMinimumPosts: Int = 12,
@@ -1009,7 +932,6 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
         coherenceAttachRarity: Double = 0.01,
         coherenceDominantShare: Double = 0.70,
         coherenceMinimumPartFrames: Int = 2,
-        coherenceLoneStrangerPolicy: Int = 1,
         heroMaximumAspect: Double = 1.7,
         montageMaximumFrames: Int = 24,
         photoDumpMaximumFrames: Int = 20,
@@ -1019,7 +941,6 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
         recapMaximumSpread: Double = 0.95,
         sceneGroupDistance: Double = 0.48,
         greedyDupeDistanceCap: Double = 0.30,
-        minimumSceneGroups: Int = 4,
         maximumFramesPerSceneGroup: Int = 3
     ) {
         self.minimumPixelArea = minimumPixelArea
@@ -1053,8 +974,6 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
         self.utilityAestheticPercentileFloor = utilityAestheticPercentileFloor
         self.junkProbe = junkProbe
         self.worthinessProbe = worthinessProbe
-        self.worthinessHeroThreshold = worthinessHeroThreshold
-        self.worthinessFloorThreshold = worthinessFloorThreshold
         self.junkProbeJunkThreshold = junkProbeJunkThreshold
         self.junkProbeKeepThreshold = junkProbeKeepThreshold
         self.junkProbeFacelessKeepThreshold = junkProbeFacelessKeepThreshold
@@ -1084,10 +1003,8 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
         self.maximumHeroTellingsPerCluster = maximumHeroTellingsPerCluster
         self.poolJunkProbeVetoThreshold = poolJunkProbeVetoThreshold
         self.lonePostJunkThreshold = lonePostJunkThreshold
-        self.lonePostMinimumFaceArea = lonePostMinimumFaceArea
         self.lonePostMinimumLongSide = lonePostMinimumLongSide
         self.lonePostLongSideLibraryFraction = lonePostLongSideLibraryFraction
-        self.lonePostMinimumPageFill = lonePostMinimumPageFill
         self.hardMinimumLongSide = hardMinimumLongSide
         self.dedupePeopledMinimumFaceArea = dedupePeopledMinimumFaceArea
         self.postGenerationMaximumPoolSize = postGenerationMaximumPoolSize
@@ -1134,7 +1051,6 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
         self.recurringSubjectDiscoveryMinimumDays = recurringSubjectDiscoveryMinimumDays
         self.occasionSpacingPositions = occasionSpacingPositions
         self.recurringSubjectSpacingPositions = recurringSubjectSpacingPositions
-        self.recurringSubjectSpacingIsHard = recurringSubjectSpacingIsHard
         self.openerSameLookDistance = openerSameLookDistance
         self.sequenceDriftWeight = sequenceDriftWeight
         self.sequenceFamilyWeight = sequenceFamilyWeight
@@ -1152,14 +1068,11 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
         self.foldMaximumAddedFrames = foldMaximumAddedFrames
         self.foldForcedHeadroom = foldForcedHeadroom
         self.subjectCollectionEraMonths = subjectCollectionEraMonths
-        self.subjectOpenerBudgetEnabled = subjectOpenerBudgetEnabled
-        self.subjectOpenerFoldOverflow = subjectOpenerFoldOverflow
         self.subjectOpenerLinkDistance = subjectOpenerLinkDistance
         self.subjectOpenerCaptureDistance = subjectOpenerCaptureDistance
         self.subjectOpenerEscapeDistance = subjectOpenerEscapeDistance
         self.subjectOpenerMinimumPosts = subjectOpenerMinimumPosts
         self.subjectOpenerMinimumMonths = subjectOpenerMinimumMonths
-        self.occasionUnionByCaptureDay = occasionUnionByCaptureDay
         self.occasionClaimSpanDays = occasionClaimSpanDays
         self.streamingLockIsAPromise = streamingLockIsAPromise
         self.streamingRevealMinimumPosts = streamingRevealMinimumPosts
@@ -1195,7 +1108,6 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
         self.coherenceAttachRarity = coherenceAttachRarity
         self.coherenceDominantShare = coherenceDominantShare
         self.coherenceMinimumPartFrames = coherenceMinimumPartFrames
-        self.coherenceLoneStrangerPolicy = coherenceLoneStrangerPolicy
         self.heroMaximumAspect = heroMaximumAspect
         self.montageMaximumFrames = montageMaximumFrames
         self.photoDumpMaximumFrames = photoDumpMaximumFrames
@@ -1205,7 +1117,6 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
         self.recapMaximumSpread = recapMaximumSpread
         self.sceneGroupDistance = sceneGroupDistance
         self.greedyDupeDistanceCap = greedyDupeDistanceCap
-        self.minimumSceneGroups = minimumSceneGroups
         self.maximumFramesPerSceneGroup = maximumFramesPerSceneGroup
     }
 
