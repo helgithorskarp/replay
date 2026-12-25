@@ -86,8 +86,9 @@ def main():
         sys.exit('VisionAdapter.scoreImage no longer opens the way it did')
     write(f'{out}/ReplayApp/Adapters/VisionAdapter.swift', vision.replace(
         opening,
-        '        if let known = FolderReadings.analysis(of: assetID) '
-        '{ return known }\n' + opening))
+        '        if let known = FolderReadings.analysis(\n'
+        '            of: assetID, plate: Self.plate(of: image)\n'
+        '        ) { return known }\n' + opening))
 
     print(json.dumps({'mirror': out, 'library': library}))
 

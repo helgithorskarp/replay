@@ -37,13 +37,14 @@ enum FolderReadings {
         return try? decoder.decode(Index.self, from: data)
     }()
 
-    static func analysis(of assetID: String) -> VisionAnalysis? {
+    static func analysis(of assetID: String, plate: GreyPlate?) -> VisionAnalysis? {
         guard let signals = index?.signals?[assetID],
               let hint = index?.cropHints?[assetID]
         else { return nil }
         return VisionAnalysis(
             signals: signals, cropHint: hint,
-            fullFeatureVector: signals.featureVector.map(Float.init)
+            fullFeatureVector: signals.featureVector.map(Float.init),
+            plate: plate
         )
     }
 }
