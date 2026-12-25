@@ -317,6 +317,11 @@ public struct VisionSignals: Codable, Hashable, Sendable {
     /// shows. `nil` means not measured, and the photograph is then drawn whole.
     public var framing: PhotoFraming?
 
+    /// How well the people in this picture came out: `FaceQuality.of` over the
+    /// faces it is of. `nil` means nobody in it, a clip, or an older index, and
+    /// then no take is called the better one on account of its faces.
+    public var faceQuality: Double?
+
     /// A field added here must never cost a user their library's signals.
     ///
     /// Recomputing them means running Vision over every asset again. A non-optional
@@ -365,6 +370,9 @@ public struct VisionSignals: Codable, Hashable, Sendable {
         framing = try container.decodeIfPresent(
             PhotoFraming.self, forKey: .framing
         )
+        faceQuality = try container.decodeIfPresent(
+            Double.self, forKey: .faceQuality
+        )
     }
 
     public init(
@@ -381,7 +389,8 @@ public struct VisionSignals: Codable, Hashable, Sendable {
         textReadLongestSide: Double? = nil,
         meanLinearRGB: [Double]? = nil,
         salientRects: [NormalizedRect]? = nil,
-        framing: PhotoFraming? = nil
+        framing: PhotoFraming? = nil,
+        faceQuality: Double? = nil
     ) {
         self.assetID = assetID
         self.aestheticScore = min(1, max(0, aestheticScore))
@@ -401,6 +410,7 @@ public struct VisionSignals: Codable, Hashable, Sendable {
                 ? $0.map { min(1, max(0, $0)) } : nil
         }
         self.framing = framing
+        self.faceQuality = faceQuality
         // A non-finite rectangle is a bad measurement and is dropped here. An empty
         // list still means "asked, nothing salient", which differs from `nil`, "never
         // asked".

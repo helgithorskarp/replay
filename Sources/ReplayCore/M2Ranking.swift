@@ -131,6 +131,10 @@ public struct RankingContext: Sendable {
     /// where they came from. Empty when the caller offers none, and then a post only
     /// ever shows what it was drawn with.
     public var offered: Set<String>
+    /// Every picture that passed the walls, with the ones that only lost to
+    /// another take of the same shot. A finished post may change to one of
+    /// these and never gains one.
+    public var takes: Set<String>
 
     public init(
         assets: [AssetRecord],
@@ -149,9 +153,11 @@ public struct RankingContext: Sendable {
         eventOfAsset: [String: String] = [:],
         worthByID: [String: Double] = [:],
         sameShot: SameShot.Context? = nil,
-        offered: Set<String> = []
+        offered: Set<String> = [],
+        takes: Set<String> = []
     ) {
         self.offered = offered
+        self.takes = takes
         self.sameShot = sameShot ?? SameShot.Context(
             assets: Dictionary(
                 assets.map { ($0.stableID, $0) }, uniquingKeysWith: { first, _ in first }
@@ -1755,12 +1761,15 @@ public enum FeedRanker {
                 .insert("editor-nothing-left-to-stop-for")
         }
         claimWhatIsShown(selected: selected, prepared: &prepared, context: context)
-        if repeats.frames + repeats.withdrawn.count + repeats.sources > 0 {
+        if repeats.frames + repeats.withdrawn.count + repeats.sources
+            + repeats.betterTakes > 0 {
             warnings.append(
                 "same shot: the last look took \(repeats.frames) repeated "
                     + "frames out of posts and \(repeats.withdrawn.count) posts "
                     + "that showed nothing else; \(repeats.sources) copies gave "
-                    + "their place to the file they were made from."
+                    + "their place to the file they were made from and "
+                    + "\(repeats.betterTakes) pictures to a take in which the "
+                    + "people came out better."
             )
         }
         if partitionContract.groupsInFeed > 0 {

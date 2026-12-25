@@ -240,6 +240,38 @@ public enum ShippedInputs {
         )
     }
 
+    public static let facesSuffix = ".faces.json"
+
+    /// `VisionSignals.faceQuality` for a snapshot taken before the phone
+    /// measured it: `<stem>.faces.json` beside the snapshot, or in the folder
+    /// `REPLAY_FACES` names. `Tools/loop/framings.sh` makes it with the framings.
+    public static func faced(
+        _ signals: [String: VisionSignals],
+        besides snapshot: URL,
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) -> Loaded<[String: VisionSignals]> {
+        let stem = snapshot.deletingPathExtension().lastPathComponent
+        let folder = environment["REPLAY_FACES"].map(expanded)
+            ?? snapshot.deletingLastPathComponent()
+        let file = folder.appendingPathComponent(stem + facesSuffix)
+        let read = (try? Data(contentsOf: file)).flatMap {
+            try? JSONDecoder().decode([String: Double].self, from: $0)
+        } ?? [:]
+        var signals = signals
+        for (id, quality) in read where signals[id]?.faceQuality == nil {
+            signals[id]?.faceQuality = quality
+        }
+        let known = signals.values.count { $0.faceQuality != nil }
+        return Loaded(
+            value: signals,
+            banner: known == 0
+                ? "faces: not measured for \(snapshot.lastPathComponent) — "
+                    + "no take is preferred for the people in it"
+                : "faces: measured in \(known) pictures",
+            isShipped: known > 0
+        )
+    }
+
     public static let framingSuffix = ".framings.json"
 
     /// What a crop of each picture may not lose, which the phone measures when

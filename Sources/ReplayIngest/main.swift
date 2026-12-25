@@ -299,7 +299,7 @@ enum Ingest {
             recognized
         ) = try await handler.perform(
                 CalculateImageAestheticsScoresRequest(),
-                DetectFaceRectanglesRequest(),
+                DetectFaceCaptureQualityRequest(),
                 ClassifyImageRequest(),
                 // PINNED. See `FeaturePrintPin`: the OS's current revision is a
                 // version number Apple owns, and every fitted distance and every
@@ -321,25 +321,29 @@ enum Ingest {
         )
         let values = featurePrintValues(featurePrint)
         let readings = lines(from: recognized)
+        let boxes = faces.map {
+            ReplayCore.NormalizedRect(
+                x: Double($0.boundingBox.origin.x),
+                y: Double($0.boundingBox.origin.y),
+                width: Double($0.boundingBox.width),
+                height: Double($0.boundingBox.height)
+            )
+        }
         let signals = VisionSignals(
             assetID: "",
             aestheticScore: min(1, max(0, (Double(aesthetics.overallScore) + 1) / 2)),
             isUtility: aesthetics.isUtility,
-            faceRects: faces.map {
-                ReplayCore.NormalizedRect(
-                    x: Double($0.boundingBox.origin.x),
-                    y: Double($0.boundingBox.origin.y),
-                    width: Double($0.boundingBox.width),
-                    height: Double($0.boundingBox.height)
-                )
-            },
+            faceRects: boxes,
             sceneLabels: Array(labels),
             featureVector: compact(values),
             textRegionCount: textObservations.count,
             textRegionCoverage: textCoverage,
             recognizedText: readings.isEmpty ? nil : readings,
             // The size the read was asked at, the same baseline the device records.
-            textReadLongestSide: Double(max(image.width, image.height))
+            textReadLongestSide: Double(max(image.width, image.height)),
+            faceQuality: FaceQuality.of(zip(faces, boxes).compactMap { face, box in
+                face.captureQuality.map { (box, Double($0.score)) }
+            })
         )
         return (signals, unitFullVector(values))
     }

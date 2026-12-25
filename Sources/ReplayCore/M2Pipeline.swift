@@ -861,6 +861,11 @@ public enum ReplayPipeline {
         finishStage("captionAndMusic", since: materializationStart)
 
         let rankingStart = ProcessInfo.processInfo.systemUptime
+        let barred = Set(dedupe.unsureAssetIDs)
+            .union(dedupe.downloadSessionAssetIDs)
+            .union(unavailableAssetIDs)
+            .union(workingFeedState.hiddenAssetIDs)
+        let offered = Set(dedupe.availableAssetIDs).subtracting(barred)
         var rankingResult = FeedRanker.rank(
             prepared,
             context: RankingContext(
@@ -898,11 +903,11 @@ public enum ReplayPipeline {
                 },
                 worthByID: generationContext.worthinessByID,
                 sameShot: sameShot,
-                offered: Set(dedupe.availableAssetIDs)
-                    .subtracting(dedupe.unsureAssetIDs)
-                    .subtracting(dedupe.downloadSessionAssetIDs)
-                    .subtracting(unavailableAssetIDs)
-                    .subtracting(workingFeedState.hiddenAssetIDs)
+                offered: offered,
+                takes: offered.union(
+                    dedupe.siblingsByKeptID.values.joined()
+                        .filter { !barred.contains($0) }
+                )
             )
         )
         // Asked again of the finished posts: ranking may trim a candidate, and

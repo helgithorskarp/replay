@@ -56,7 +56,8 @@ actor VisionAdapter {
                 meanLinearRGB: VisionAdapter.meanLinearRGB(of: image),
                 // The boxes, not only the centre that `CropPlanner.hint` makes of
                 // them: a frame without a face has no other subject geometry.
-                salientRects: raw.salientRects
+                salientRects: raw.salientRects,
+                faceQuality: raw.faceQuality
             ),
             cropHint: crop,
             fullFeatureVector: raw.fullFeatureVector,
@@ -244,6 +245,7 @@ actor VisionAdapter {
         let overallScore: Float
         let isUtility: Bool
         let faces: [ReplayCore.NormalizedRect]
+        let faceQuality: Double?
         let labels: [SceneLabel]
         let featureVector: [Double]
         let fullFeatureVector: [Float]
@@ -286,7 +288,9 @@ actor VisionAdapter {
             featurePrint, saliency, textObservations
         ) = try await handler.perform(
             CalculateImageAestheticsScoresRequest(),
-            DetectFaceRectanglesRequest(),
+            // Finds the same faces as `DetectFaceRectanglesRequest` and says how
+            // well each came out, for about two milliseconds more.
+            DetectFaceCaptureQualityRequest(),
             ClassifyImageRequest(),
             // Pinned, see `FeaturePrintPin`: every fitted distance and every
             // `JunkProbe` coefficient belongs to this revision's space, and the
@@ -298,6 +302,9 @@ actor VisionAdapter {
         try Task.checkCancellation()
 
         let faces = faceObservations.map { coreRect($0.boundingBox) }
+        let faceQuality = FaceQuality.of(faceObservations.compactMap { face in
+            face.captureQuality.map { (coreRect(face.boundingBox), Double($0.score)) }
+        })
         let labels = classifications
             .filter { $0.confidence >= 0.08 }
             .prefix(10)
@@ -317,6 +324,7 @@ actor VisionAdapter {
             overallScore: aesthetics.overallScore,
             isUtility: aesthetics.isUtility,
             faces: faces,
+            faceQuality: faceQuality,
             labels: labels,
             featureVector: compactFeatureVector(values),
             fullFeatureVector: normalizedFullVector(values),
@@ -376,6 +384,7 @@ actor VisionAdapter {
             overallScore: overallScore,
             isUtility: false,
             faces: faces,
+            faceQuality: nil,
             labels: [SceneLabel(label, confidence: 0.6)],
             featureVector: vector,
             fullFeatureVector: vector.map(Float.init),

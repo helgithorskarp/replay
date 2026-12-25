@@ -38,13 +38,15 @@ decoder.dateDecodingStrategy = .custom { decoder in
         debugDescription: "Unrecognized date encoding"
     )
 }
-let (snap, framings) = {
+let (snap, measured) = {
     var snap = try! decoder.decode(IndexSnapshot.self, from: Data(contentsOf: url))
     let framed = ShippedInputs.framed(snap.signals, besides: url)
     snap.signals = framed.value ?? snap.signals
-    return (snap, framed.banner)
+    let faced = ShippedInputs.faced(snap.signals, besides: url)
+    snap.signals = faced.value ?? snap.signals
+    return (snap, framed.banner + "\n" + faced.banner)
 }()
-print(framings)
+print(measured)
 
 // A pulled embeddings sidecar beside the snapshot (embeddings-v1.bin, or
 // <snapshot-stem>-embeddings.bin) puts diag in the same embedding space the

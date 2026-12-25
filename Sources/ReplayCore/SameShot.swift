@@ -268,6 +268,44 @@ public enum SameShot {
                 > 2 * max(right.pixelWidth, right.pixelHeight)
     }
 
+    /// Of the other takes of a shot, the one in which the same people clearly
+    /// came out better. Everybody has several pictures of one moment and shows
+    /// the one where nobody looks away.
+    ///
+    /// A picture with an animal in it is left alone: the person behind the dog
+    /// is not what it is of.
+    static func betterTake(
+        of id: String, among others: [String], in context: Context
+    ) -> String? {
+        guard let asset = context.assets[id], asset.mediaType != .video,
+              !asset.isFavorite, let signal = context.signals[id],
+              let quality = signal.faceQuality, !showsAnAnimal(signal)
+        else { return nil }
+        let best = others.compactMap { other -> (id: String, quality: Double)? in
+            guard other != id, let take = context.assets[other],
+                  take.mediaType != .video,
+                  let its = context.signals[other], let better = its.faceQuality,
+                  better >= quality + FaceQuality.clearlyBetter,
+                  !isNewCast(signal, its), mainFaces(signal) == mainFaces(its),
+                  !showsAnAnimal(its),
+                  // The small copy a friend sent back is not the better take.
+                  max(take.pixelWidth, take.pixelHeight) * 2
+                      >= max(asset.pixelWidth, asset.pixelHeight),
+                  isSame(asset, take, in: context)
+            else { return nil }
+            return (other, better)
+        }
+        return best.max {
+            $0.quality == $1.quality ? $0.id > $1.id : $0.quality < $1.quality
+        }?.id
+    }
+
+    private static func showsAnAnimal(_ signal: VisionSignals) -> Bool {
+        signal.sceneLabels.contains {
+            $0.confidence >= 0.2 && SceneWords.companion($0.label) != nil
+        }
+    }
+
     /// Of two files of one picture: the favourite, else the larger file, else
     /// the one that existed first.
     static func isSource(_ a: AssetRecord, of b: AssetRecord) -> Bool {

@@ -806,7 +806,8 @@ struct Roll {
         _ id: String, at seconds: Double, print seed: Int?, off: Double = 0,
         faces: Int = 0, far: Int = 0, aesthetic: Double = 0.8, size: Int = 4_000,
         video: Bool = false, star: Bool = false, located: Bool = false,
-        camera: Bool? = nil, plate: GreyPlate? = nil, shape: (Int, Int)? = nil
+        camera: Bool? = nil, plate: GreyPlate? = nil, shape: (Int, Int)? = nil,
+        label: String = "harbour", quality: Double? = nil
     ) {
         var asset = AssetRecord(
             stableID: id,
@@ -827,8 +828,9 @@ struct Roll {
                     x: 0.1 * Double($0), y: 0.3, width: 0.08 * near, height: 0.1 * near
                 )
             },
-            sceneLabels: [SceneLabel("harbour", confidence: 0.85)],
-            featureVector: seed.map { Self.print($0, off: off) } ?? []
+            sceneLabels: [SceneLabel(label, confidence: 0.85)],
+            featureVector: seed.map { Self.print($0, off: off) } ?? [],
+            faceQuality: quality
         )
         plates[id] = plate
     }
@@ -873,7 +875,8 @@ struct Roll {
 
     func rank(
         _ tellings: [(id: String, frames: [String])],
-        feedState: FeedState = FeedState(), plates: Bool = true
+        feedState: FeedState = FeedState(), plates: Bool = true,
+        takes: Set<String> = []
     ) throws -> RankingResult {
         let prepared = try PostMaterializer.prepare(
             candidates: tellings.map { candidate($0.id, $0.frames) },
@@ -889,7 +892,8 @@ struct Roll {
             feedState: feedState,
             referenceDate: Self.start.addingTimeInterval(60_000_000),
             configuration: configuration,
-            sameShot: context(plates: plates)
+            sameShot: context(plates: plates),
+            takes: takes
         ))
     }
 

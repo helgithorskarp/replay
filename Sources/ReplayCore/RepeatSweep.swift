@@ -13,6 +13,8 @@ extension FeedRanker {
         var withdrawn: [Int] = []
         /// Copies whose place their own source took.
         var sources = 0
+        /// Pictures whose place a better take of the same shot took.
+        var betterTakes = 0
     }
 
     static func takeDownRepeats(
@@ -26,6 +28,9 @@ extension FeedRanker {
         // Sources first: a source brings its own day along, and on that day the
         // feed may already show another take of it.
         outcome.sources = showSources(
+            of: selected, prepared: &prepared, assetsByID: assetsByID, context: context
+        )
+        outcome.betterTakes = showBetterTakes(
             of: selected, prepared: &prepared, assetsByID: assetsByID, context: context
         )
         let queue = context.feedState.queue
@@ -110,28 +115,84 @@ extension FeedRanker {
             guard !sources.isEmpty else { continue }
             swapped += sources.count
             up.formUnion(sources.values)
-            for source in sources.values {
-                guard let asset = assetsByID[source] else { continue }
-                let signal = context.signals[source]
-                prepared[index].spec.cropRects[source] = CropPlanner.resolvedRect(
-                    from: CropPlanner.hint(
-                        for: asset, signal: signal,
-                        frame: PostCandidateGenerator.frameKind(
-                            for: prepared[index].spec.archetype
-                        )
-                    )
-                )
-                if asset.mediaType == .video {
-                    prepared[index].spec.videoTrims[source] =
-                        PostCandidateGenerator.bestVideoTrim(for: asset, signal: signal)
-                }
-            }
-            show(
-                frames.map { sources[$0] ?? $0 },
-                in: &prepared[index], assetsByID: assetsByID, context: context
-            )
+            exchange(sources, in: &prepared[index], assetsByID: assetsByID, context: context)
         }
         return swapped
+    }
+
+    /// Whatever chose a picture knew how it is composed and nothing about the
+    /// faces in it. So the finished feed is asked once more, picture by
+    /// picture: did the same people come out better a few seconds later? That
+    /// take may have lost to this one at the duplicate wall long ago.
+    private static func showBetterTakes(
+        of selected: [Int],
+        prepared: inout [PreparedPost],
+        assetsByID: [String: AssetRecord],
+        context: RankingContext
+    ) -> Int {
+        guard !context.takes.isEmpty else { return 0 }
+        let window = PostCandidateGenerator.sittingChainGap
+        func minute(_ asset: AssetRecord) -> Int {
+            Int((asset.creationDate.timeIntervalSinceReferenceDate / window).rounded(.down))
+        }
+        var up = Set(context.feedState.queue.flatMap(\.orderedAssetIDs))
+        for index in selected { up.formUnion(prepared[index].spec.orderedAssetIDs) }
+        // Only the minutes the feed shows people in are worth looking through.
+        var near: [Int: [String]] = [:]
+        for id in up where context.signals[id]?.faceQuality != nil {
+            guard let at = assetsByID[id].map(minute) else { continue }
+            for neighbour in (at - 1)...(at + 1) { near[neighbour] = [] }
+        }
+        guard !near.isEmpty else { return 0 }
+        for asset in context.assets
+        where context.signals[asset.stableID]?.faceQuality != nil
+            && context.takes.contains(asset.stableID) {
+            near[minute(asset)]?.append(asset.stableID)
+        }
+        var swapped = 0
+        for index in selected {
+            var better: [String: String] = [:]
+            for id in prepared[index].spec.orderedAssetIDs {
+                guard let at = assetsByID[id].map(minute) else { continue }
+                let others = ((at - 1)...(at + 1)).flatMap { near[$0] ?? [] }
+                    .filter { !up.contains($0) }
+                if let take = SameShot.betterTake(of: id, among: others, in: context.sameShot) {
+                    better[id] = take
+                    up.insert(take)
+                }
+            }
+            guard !better.isEmpty else { continue }
+            swapped += better.count
+            exchange(better, in: &prepared[index], assetsByID: assetsByID, context: context)
+        }
+        return swapped
+    }
+
+    /// Puts other pictures in the places of these, with their own crop and trim.
+    private static func exchange(
+        _ places: [String: String],
+        in post: inout PreparedPost,
+        assetsByID: [String: AssetRecord],
+        context: RankingContext
+    ) {
+        for new in places.values {
+            guard let asset = assetsByID[new] else { continue }
+            let signal = context.signals[new]
+            post.spec.cropRects[new] = CropPlanner.resolvedRect(
+                from: CropPlanner.hint(
+                    for: asset, signal: signal,
+                    frame: PostCandidateGenerator.frameKind(for: post.spec.archetype)
+                )
+            )
+            if asset.mediaType == .video {
+                post.spec.videoTrims[new] =
+                    PostCandidateGenerator.bestVideoTrim(for: asset, signal: signal)
+            }
+        }
+        show(
+            post.spec.orderedAssetIDs.map { places[$0] ?? $0 },
+            in: &post, assetsByID: assetsByID, context: context
+        )
     }
 
     /// The post now holds these frames, and says so everywhere it says anything.

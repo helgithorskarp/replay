@@ -3,15 +3,18 @@ import CoreGraphics
 import Foundation
 import ImageIO
 import ReplayCore
+import Vision
 
-/// What a crop of each picture may not lose, for pictures on this disk:
+/// What a crop of each picture may not lose, and how well the people in it came
+/// out, for pictures on this disk:
 ///
 ///     replay-ingest --framings <snapshot.json> <out-folder> <frames-folder>...
 ///
 /// The phone measures a photograph when it is about to be shown; here every
 /// picture that has a frame is measured, by the same code and at the same size,
-/// and lands in `<out-folder>/<stem>.framings.json`, which every harness reads
-/// beside the snapshot or through `REPLAY_FRAMINGS`.
+/// and lands in `<out-folder>/<stem>.framings.json` and `<stem>.faces.json`,
+/// which every harness reads beside the snapshot or through `REPLAY_FRAMINGS`
+/// and `REPLAY_FACES`.
 ///
 /// A file iCloud has evicted is counted and never opened.
 enum Framings {
@@ -33,8 +36,12 @@ enum Framings {
         let known = (try? Data(contentsOf: out)).flatMap {
             try? JSONDecoder().decode([String: PhotoFraming].self, from: $0)
         } ?? [:]
-        let waiting = ids.filter { known[$0] == nil }
-        let found = Found(known)
+        let outFaces = paths[1].appendingPathComponent("\(stem)\(ShippedInputs.facesSuffix)")
+        let knownFaces = (try? Data(contentsOf: outFaces)).flatMap {
+            try? JSONDecoder().decode([String: Double].self, from: $0)
+        }
+        let waiting = ids.filter { known[$0] == nil || knownFaces == nil }
+        let found = Found(known, faces: knownFaces ?? [:])
         let queue = OperationQueue()
         queue.maxConcurrentOperationCount = 4
         for id in waiting {
@@ -45,7 +52,11 @@ enum Framings {
                         .map { $0.appendingPathComponent("\(name).jpg").resolvingSymlinksInPath() }
                         .first { FileManager.default.fileExists(atPath: $0.path) }
                     guard let picture, !Plates.isEvicted(picture),
-                          let image = decoded(picture),
+                          let image = decoded(picture) else { return }
+                    if let quality = faceQuality(of: image) {
+                        found.keep(quality, for: id)
+                    }
+                    guard known[id] == nil,
                           let framing = FramingReader.read(image) else { return }
                     found.keep(framing, for: id)
                 }
@@ -56,11 +67,25 @@ enum Framings {
         encoder.outputFormatting = .sortedKeys
         do {
             try encoder.encode(found.all).write(to: out, options: .atomic)
+            try encoder.encode(found.allFaces).write(to: outFaces, options: .atomic)
         } catch {
             print("could not write \(out.path): \(error.localizedDescription)")
             exit(1)
         }
-        print("\(out.lastPathComponent): \(found.all.count) of \(ids.count) pictures, \(known.count) known before")
+        print("\(out.lastPathComponent): \(found.all.count) of \(ids.count) pictures, \(known.count) known before; people in \(found.allFaces.count)")
+    }
+
+    private static func faceQuality(of image: CGImage) -> Double? {
+        let request = VNDetectFaceCaptureQualityRequest()
+        try? VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+        return FaceQuality.of((request.results ?? []).compactMap { face in
+            let box = face.boundingBox
+            return face.faceCaptureQuality.map {
+                (NormalizedRect(
+                    x: box.minX, y: box.minY, width: box.width, height: box.height
+                ), Double($0))
+            }
+        })
     }
 
     private static func decoded(_ url: URL) -> CGImage? {
@@ -75,11 +100,19 @@ enum Framings {
     private final class Found: @unchecked Sendable {
         private let lock = NSLock()
         private var framings: [String: PhotoFraming]
-        init(_ known: [String: PhotoFraming]) { framings = known }
+        private var faces: [String: Double]
+        init(_ known: [String: PhotoFraming], faces: [String: Double]) {
+            framings = known
+            self.faces = faces
+        }
         func keep(_ framing: PhotoFraming, for id: String) {
             lock.withLock { framings[id] = framing }
         }
+        func keep(_ quality: Double, for id: String) {
+            lock.withLock { faces[id] = quality }
+        }
         var all: [String: PhotoFraming] { lock.withLock { framings } }
+        var allFaces: [String: Double] { lock.withLock { faces } }
     }
 }
 #endif
