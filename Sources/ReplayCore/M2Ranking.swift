@@ -3290,13 +3290,6 @@ public enum FeedRanker {
            ) {
             reasons.append("near-duplicate-media")
         }
-        if !RuleSwitches.isDisabled("rank.sameShotRefused"),
-           showsNothingNew(
-               candidate.spec.orderedAssetIDs,
-               constraintState: constraintState, context: context
-           ) {
-            reasons.append("same-shot-already-shown")
-        }
         if candidate.spec.orderedAssetIDs.contains(where: {
             constraintState.assetUseCounts[$0, default: 0] >= maximumUses
         }) {
@@ -7459,7 +7452,6 @@ public enum FeedRanker {
             /// Who showed it. A retelling of the same cluster, and a chapter
             /// sibling of it, are exempt from the wall.
             var clusterID: String
-            var assetID: String
         }
 
         /// THE RETAINED QUEUE'S FRAMES, SEALED. `ConstraintState` is a value,
@@ -7576,37 +7568,8 @@ public enum FeedRanker {
             return ShownFrames.Entry(
                 time: asset.creationDate.timeIntervalSinceReferenceDate,
                 vector: vector,
-                clusterID: clusterID,
-                assetID: id
+                clusterID: clusterID
             )
-        }
-    }
-
-    /// WHETHER THIS POST WOULD ONLY SHOW PICTURES THAT ARE UP ALREADY: its
-    /// cover is a copy of one, or every frame it has is another take of one.
-    ///
-    /// The last look would take such a post down anyway. Refusing it here
-    /// gives its place to something the reader has not seen.
-    private static func showsNothingNew(
-        _ frames: [String],
-        constraintState: ConstraintState,
-        context: RankingContext
-    ) -> Bool {
-        let shot = context.sameShot
-        func hasCopyUp(_ id: String) -> Bool {
-            (shot.copies[id] ?? []).contains {
-                constraintState.assetUseCounts[$0, default: 0] > 0
-            }
-        }
-        guard let cover = frames.first else { return false }
-        if hasCopyUp(cover) { return true }
-        return frames.allSatisfy { id in
-            if hasCopyUp(id) { return true }
-            guard let asset = shot.assets[id] else { return false }
-            return constraintState.shownFrames.forEachInWindow(
-                around: asset.creationDate.timeIntervalSinceReferenceDate,
-                radius: PostCandidateGenerator.sittingChainGap
-            ) { $0.assetID != id && SameShot.isSame($0.assetID, id, in: shot) }
         }
     }
 

@@ -1006,6 +1006,9 @@ public enum PostCandidateGenerator {
         guard !storyEvents.isEmpty else { return candidates }
         return candidates.filter { candidate in
             guard candidate.archetype == .heroShot else { return true }
+            // A chapter that came down to one picture IS the telling of its
+            // stretch. The story of the next stretch does not hold it.
+            if candidate.provenanceParts.isChapterTelling { return true }
             let events = candidate.deliveredEventIDs
             guard !events.isEmpty else { return true }
             return !events.allSatisfy { storyEvents.contains($0) }
@@ -2641,7 +2644,49 @@ public enum PostCandidateGenerator {
                 }
             }
         }
+        if results.isEmpty, requestedArchetype == nil, archetypes.contains(.montage),
+           let picture = onePictureStory(
+               cluster: cluster, assets: storyAssets, context: context
+           ) {
+            results.append(picture)
+        }
         return results
+    }
+
+    /// Four presses of the shutter at one embrace were a story of four files
+    /// for as long as nobody counted pictures. Counted, there are one or two,
+    /// too few to be a story, and the embrace left the feed. It is a picture:
+    /// it runs alone, as the best of its takes.
+    ///
+    /// Only for a pool that had the files for a story. A pair of loose frames
+    /// is refused for being a pair, and stays refused.
+    static func onePictureStory(
+        cluster: ClusterCandidate,
+        assets: [AssetRecord],
+        context: PostGenerationContext
+    ) -> PostCandidate? {
+        let story = context.configuration.minimumShrunkenStoryAssets
+        guard !RuleSwitches.isDisabled("gen.sameShotDraw"),
+              assets.count >= story else { return nil }
+        var pictures: [AssetRecord] = []
+        for asset in assets where !pictures.contains(where: {
+            SameShot.isSame($0, asset, in: context.sameShot)
+        }) {
+            pictures.append(asset)
+            guard pictures.count < story else { return nil }
+        }
+        guard let best = assets.sorted(by: qualityOrder(context: context)).first,
+              let signal = context.signals[best.stableID],
+              EventWorthiness.countsPeople(signal)
+                || CoreDedupePolicy.isExperienceMoment(signal)
+                || signal.aestheticScore
+                    >= context.configuration.heroSubjectlessMinimumAesthetic
+        else { return nil }
+        return makeCandidate(
+            cluster: cluster, archetype: .heroShot, variant: 0,
+            seed: context.baseSeed ^ ReplayMath.stableSeed(cluster.id, "one-picture"),
+            assets: assets, avoiding: [], context: context
+        )
     }
 
     /// Deterministic 0...1 score of whether a cluster's subject matter belongs
@@ -3290,6 +3335,7 @@ public enum PostCandidateGenerator {
             selected = greedySelect(
                 count: target,
                 from: pool,
+                takes: qualifiedPool,
                 cluster: cluster,
                 archetype: archetype,
                 variant: variant,
@@ -5176,6 +5222,7 @@ public enum PostCandidateGenerator {
     static func greedySelect(
         count: Int,
         from allAssets: [AssetRecord],
+        takes everyTake: [AssetRecord] = [],
         cluster: ClusterCandidate,
         archetype: PostArchetype,
         variant: Int,
@@ -5402,12 +5449,15 @@ public enum PostCandidateGenerator {
             }.first!.0
             pool.removeAll { $0.stableID == best.stableID }
             if oneSeat {
-                let takes = pool.filter {
-                    SameShot.isSame(best, $0, in: context.sameShot)
+                let takes = (everyTake.isEmpty ? pool : everyTake).filter {
+                    $0.stableID != best.stableID && !pinnedIDs.contains($0.stableID)
+                        && SameShot.isSame(best, $0, in: context.sameShot)
                 }
                 // The draw chose the shot, by how much it adds to this post.
                 // Which take of it to show is a different question: the best
-                // one, unless one is a favourite, a source or far sharper.
+                // one, unless one is a favourite, a source or far sharper. An
+                // earlier variant may have used the best one, and a reader who
+                // sees only this variant must not get the second best.
                 for take in takes
                 where !SameShot.outranks(
                     best.stableID, take.stableID, in: context.sameShot
@@ -6473,6 +6523,11 @@ public enum PostCandidateGenerator {
                 context: context
             ) {
                 results.append(candidate)
+            } else if !unit.suffix.contains("-kind"),
+                      let picture = onePictureStory(
+                          cluster: chapterCluster, assets: unit.assets, context: context
+                      ) {
+                results.append(picture)
             }
         }
         results = withdrawHalfPartitions(

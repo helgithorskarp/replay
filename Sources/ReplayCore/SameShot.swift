@@ -48,7 +48,8 @@ public enum SameShot {
         public let signals: [String: VisionSignals]
         public let configuration: TuningConfiguration
         let plates: [String: GreyPlate]
-        /// Files of one picture, however far apart their dates are.
+        /// Files of one picture: saved again later, or with the same date to
+        /// the instant.
         let copies: [String: Set<String>]
 
         /// `plates` should hold survivors of the junk walls only. Two captures
@@ -82,7 +83,14 @@ public enum SameShot {
                 of: plates.values.sorted { $0.key < $1.key }
             )
             var result: [String: Set<String>] = [:]
+            // Two presses seconds apart can line up as well as two files of one
+            // picture. They are takes, and the better take stays, not the
+            // larger file.
             func pair(_ a: String, _ b: String) {
+                guard let left = assets[a], let right = assets[b] else { return }
+                let gap = abs(left.creationDate.timeIntervalSince(right.creationDate))
+                guard gap == 0 || gap > PostCandidateGenerator.sittingChainGap
+                else { return }
                 result[a, default: []].insert(b)
                 result[b, default: []].insert(a)
             }

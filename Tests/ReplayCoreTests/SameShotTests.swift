@@ -88,6 +88,20 @@ struct SameShotTests {
         #expect(!SameShot.outranks("forwarded", "source", in: context))
     }
 
+    @Test("Two presses seconds apart are takes, and the larger file is not a source")
+    func takesAreNotCopies() {
+        var roll = Roll()
+        roll.add("best", at: 0, print: 1, plate: Scene(1).plate())
+        roll.add("larger", at: 8, print: 1, off: 0.2, size: 5_000,
+                 plate: Scene(1).plate())
+        roll.add("same instant", at: 0, print: 1, size: 1_200, plate: Scene(1).plate())
+        let context = roll.context
+        #expect(SameShot.isSame("best", "larger", in: context))
+        #expect(!SameShot.isCopy("best", "larger", in: context))
+        #expect(!SameShot.outranks("larger", "best", in: context))
+        #expect(SameShot.outranks("best", "same instant", in: context))
+    }
+
     @Test("A photo outranks a clip of less than half its edge, and the reverse")
     func theSharperOfAPhotoAndAClip() {
         var roll = Roll()
@@ -165,6 +179,38 @@ struct SameShotTests {
             context: roll.generation
         ).map(\.stableID)
         #expect(Set(drawn) == ["view", "supper"])
+    }
+
+    @Test("A later variant shows the best take too, though an earlier one used it")
+    func laterVariantsKeepTheBestTake() {
+        var roll = Roll()
+        roll.add("group", at: 0, print: 1, faces: 9, aesthetic: 0.9)
+        roll.add("group, half ready", at: 8, print: 1, off: 0.2, faces: 8, aesthetic: 0.6)
+        roll.add("supper", at: 4_000, print: 2, aesthetic: 0.7)
+        let drawn = PostCandidateGenerator.greedySelect(
+            count: 2, from: Array(roll.assets.dropFirst()), takes: roll.assets,
+            cluster: roll.cluster, archetype: .montage, variant: 1, seed: 1,
+            context: roll.generation
+        ).map(\.stableID)
+        #expect(Set(drawn) == ["group", "supper"])
+    }
+
+    @Test("Four presses at one embrace are one picture, and it still has a post")
+    func oneEmbrace() {
+        var roll = Roll()
+        for at in 0..<4 {
+            roll.add("take \(at)", at: Double(at) * 3, print: 1, off: 0.05 * Double(at),
+                     faces: 2, aesthetic: at == 2 ? 0.95 : 0.8)
+        }
+        func told(_ frames: Int) -> [[String]] {
+            var cluster = roll.cluster
+            cluster.assetIDs = Array(cluster.assetIDs.prefix(frames))
+            return PostCandidateGenerator.generate(
+                cluster: cluster, context: roll.generation
+            ).map(\.orderedAssetIDs)
+        }
+        #expect(told(4).contains(["take 2"]))
+        #expect(told(4).allSatisfy { $0.count == 1 })
     }
 
     @Test("The page cap keeps one take, and both ends of a pan")
