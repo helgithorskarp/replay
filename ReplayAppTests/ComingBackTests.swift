@@ -1,0 +1,213 @@
+#if DEBUG
+import Photos
+import ReplayCore
+import XCTest
+@testable import Replay
+
+/// Opening the app when there is already a feed, and what may and may not
+/// happen to it from then on.
+final class ComingBackTests: XCTestCase {
+    private let hour: TimeInterval = 3_600
+
+    @MainActor
+    private func finishedModel(
+        posts: Int = 6, photosEach: Int = 4, addedYesterday: Set<Int> = []
+    ) -> AppModel {
+        let model = AppModel(photoLibrary: PhotoLibraryAdapter())
+        var state = PersistedReplayState()
+        for index in 0..<posts {
+            let ids = (0..<photosEach).map { "asset-\(index)-\($0)" }
+            state.assets += ids.map {
+                AssetRecord(
+                    stableID: $0,
+                    creationDate: .now.addingTimeInterval(
+                        (addedYesterday.contains(index) ? -1 : -500 - Double(index))
+                            * 24 * hour
+                    ),
+                    mediaType: .photo, pixelWidth: 3_000, pixelHeight: 4_000
+                )
+            }
+            state.feedState.queue.append(PostSpec(
+                id: "post-\(index)",
+                archetype: .montage,
+                orderedAssetIDs: ids,
+                cropRects: [:],
+                headline: "Kitchen",
+                subhead: "May 2, 2024",
+                trackID: "track",
+                seed: UInt64(index),
+                provenance: PostProvenance(
+                    lens: .outing,
+                    clusterID: "cluster-\(index)",
+                    candidateID: "candidate-\(index)"
+                ),
+                cohesionScore: 1
+            ))
+        }
+        state.feedState.rulesEpoch = PipelineRules.epoch
+        state.checkpoint.lastCompletedAt = .now
+        model.replacePersistedStateForTesting(state)
+        addTeardownBlock { @MainActor in
+            // These models are not the app's, and must not write its index.
+            model.pendingSaveTask?.cancel()
+        }
+        return model
+    }
+
+    @MainActor
+    private func ids(_ model: AppModel) -> [String] { model.posts.map(\.id) }
+
+    // MARK: The order of a visit
+
+    @MainActor
+    func testWithinSixHoursNothingMoves() {
+        let model = finishedModel()
+        model.didShowPost(id: "post-0")
+        model.beginVisitIfDue(lastVisitAt: .now.addingTimeInterval(-5 * hour))
+        XCTAssertEqual(ids(model), (0..<6).map { "post-\($0)" })
+        XCTAssertEqual(model.visitNumber, 0)
+    }
+
+    @MainActor
+    func testANewVisitBeginsWithWhatIsNewThenUnread() {
+        let model = finishedModel(addedYesterday: [4])
+        model.didShowPost(id: "post-0")
+        model.didShowPost(id: "post-1", previousID: "post-0")
+        model.beginVisitIfDue(lastVisitAt: .now.addingTimeInterval(-72 * hour))
+        XCTAssertEqual(
+            ids(model),
+            ["post-4", "post-2", "post-3", "post-5", "post-0", "post-1"]
+        )
+        XCTAssertEqual(model.visitNumber, 1)
+        XCTAssertEqual(model.launchOpening(in: ids(model)), .top)
+    }
+
+    /// Jumping to a page does not read the ones above it.
+    @MainActor
+    func testOnlyThePageOnScreenIsRead() {
+        let model = finishedModel()
+        model.didShowPost(id: "post-3")
+        model.beginVisitIfDue(lastVisitAt: .now.addingTimeInterval(-7 * hour))
+        XCTAssertEqual(ids(model).last, "post-3")
+        XCTAssertEqual(ids(model).first, "post-0")
+    }
+
+    // MARK: A heart
+
+    @MainActor
+    func testAHeartMovesNothingAndRanksNothing() async {
+        let model = finishedModel()
+        let before = model.persisted.feedState
+        let generation = model.queueGeneration
+        model.toggleLike(model.posts[2])
+        try? await Task.sleep(for: .milliseconds(300))
+        XCTAssertTrue(model.isLiked(model.posts[2]))
+        XCTAssertNil(model.latestPipelineOutput)
+        XCTAssertEqual(model.queueGeneration, generation)
+        var after = model.persisted.feedState
+        after.likedPostIDs = before.likedPostIDs
+        XCTAssertEqual(after, before)
+    }
+
+    // MARK: Deleted photographs
+
+    @MainActor
+    func testDeletedPhotographsLeaveAndThePageOnScreenWaits() {
+        let model = finishedModel()
+        model.didShowPost(id: "post-1")
+        var remaining = model.persisted.assets
+        remaining.removeAll {
+            // Post 0 loses one of four, posts 1 and 2 lose three.
+            $0.stableID == "asset-0-2"
+                || ($0.stableID.hasPrefix("asset-1") && $0.stableID != "asset-1-0")
+                || ($0.stableID.hasPrefix("asset-2") && $0.stableID != "asset-2-0")
+        }
+        model.reconcile(with: remaining)
+        model.publishPersistedState()
+        XCTAssertEqual(
+            ids(model), ["post-0", "post-1", "post-3", "post-4", "post-5"]
+        )
+        XCTAssertEqual(
+            model.posts[0].orderedAssetIDs, ["asset-0-0", "asset-0-1", "asset-0-3"]
+        )
+        XCTAssertEqual(model.posts[1].orderedAssetIDs.count, 4)
+
+        model.didShowPost(id: "post-3", previousID: "post-1")
+        XCTAssertEqual(ids(model), ["post-0", "post-3", "post-4", "post-5"])
+    }
+
+    /// A photograph that would not load just now is not a photograph that is
+    /// gone.
+    @MainActor
+    func testAFailedLoadDoesNotTakeAPostAway() {
+        let model = finishedModel()
+        model.persisted.signals["asset-2-0"] = VisionSignals(
+            assetID: "asset-2-0", aestheticScore: 0.5, featureVector: [1]
+        )
+        model.localMediaBecameUnavailable(assetID: "asset-2-0")
+        model.enforceHardExclusions()
+        XCTAssertEqual(model.persisted.feedState.queue.count, 6)
+    }
+
+    // MARK: Arrivals
+
+    @MainActor
+    func testNewPostsLandBehindTheNextUnreadPage() {
+        let model = finishedModel()
+        model.didShowPost(id: "post-0")
+        model.didShowPost(id: "post-1", previousID: "post-0")
+        let current = model.persisted.feedState.queue
+        var new = current[0]
+        new.id = "new"
+        new.seed = 99
+        new.orderedAssetIDs = ["n-0", "n-1"]
+        let place = model.slippingIn(startingIDs: Set(current.map(\.id)))
+        XCTAssertEqual(
+            place(current + [new], current).map(\.id),
+            ["post-0", "post-1", "post-2", "new", "post-3", "post-4", "post-5"]
+        )
+        model.didReachFeedTail()
+        XCTAssertEqual(place(current + [new], current).last?.id, "new")
+    }
+
+    func testAStoryArrivingUnderAParkedReaderIsTheirPage() {
+        XCTAssertEqual(
+            FeedPagerRules.arrival(atTheEndOf: ["a", "b"], in: ["a", "b", "c", "d"]),
+            2
+        )
+        // A post above them left at the same moment.
+        XCTAssertEqual(
+            FeedPagerRules.arrival(atTheEndOf: ["a", "b"], in: ["b", "c"]), 1
+        )
+        // One slipped in above them, and one left: they stay on the card.
+        XCTAssertNil(
+            FeedPagerRules.arrival(atTheEndOf: ["a", "b"], in: ["a", "c", "b"])
+        )
+        XCTAssertNil(FeedPagerRules.arrival(atTheEndOf: ["a", "b"], in: ["a"]))
+    }
+
+    // MARK: Nothing to show
+
+    @MainActor
+    func testAnEmptyFeedSaysWhy() {
+        let model = finishedModel(posts: 0)
+        XCTAssertEqual(model.emptyFeed, .noPhotos)
+        model.photoAuthorization = .limited
+        XCTAssertEqual(model.emptyFeed, .nothingChosen)
+
+        var state = PersistedReplayState()
+        state.assets = [AssetRecord(stableID: "a", creationDate: .now)]
+        model.replacePersistedStateForTesting(state)
+        XCTAssertEqual(model.emptyFeed, .tooFewChosen(1))
+        // Everything unpicked: the index is kept, and is not what they see.
+        model.libraryLooksEmpty = true
+        XCTAssertEqual(model.emptyFeed, .nothingChosen)
+        model.libraryLooksEmpty = false
+        model.photoAuthorization = .authorized
+        XCTAssertEqual(model.emptyFeed, .nothingUsable(1))
+        state.ioFailureReasons["a"] = AppModel.deferredFetchReason
+        model.replacePersistedStateForTesting(state)
+        XCTAssertEqual(model.emptyFeed, .inICloud)
+    }
+}
+#endif

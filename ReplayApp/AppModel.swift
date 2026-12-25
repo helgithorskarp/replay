@@ -109,7 +109,7 @@ final class AppModel {
             if phase == .ready || phase == .indexing { ensurePassAlive() }
         }
     }
-    private(set) var photoAuthorization: PHAuthorizationStatus = .notDetermined
+    var photoAuthorization: PHAuthorizationStatus = .notDetermined
     private(set) var isIndexing = false
     /// What the scan is doing, in words a reader may be shown.
     var indexingStatus: String { waitLine.text }
@@ -367,10 +367,27 @@ final class AppModel {
     @ObservationIgnored var launchResumePostID: String?
     @ObservationIgnored var launchLastActiveAt: Date?
 
+    // MARK: Coming back — see `AppModel+Visit` and `AppModel+CatchUp`
+
+    /// Goes up when the feed is arranged for a new visit. The pager is made
+    /// again on it, so a new visit always begins at the first page.
+    var visitNumber = 0
+    /// A fetch came back with nothing although the index holds photographs:
+    /// the selection was emptied, or access went away. The index is kept.
+    var libraryLooksEmpty = false
+    /// The post on screen, and whether the reader has gone past the last one
+    /// to the card behind it.
+    @ObservationIgnored var onScreenPostID: String?
+    @ObservationIgnored var readerIsAtTheEnd = false
+    @ObservationIgnored var visitIsOpen = false
+    @ObservationIgnored var libraryCheck: Task<Void, Never>?
+    @ObservationIgnored var embeddingLoad: Task<Void, Never>?
+
     /// Where the feed opens on THIS launch, decided against the clock as it
     /// stood when the process started. See `FeedOpenPolicy`.
     func launchOpening(in postIDs: [String]) -> FeedOpenPolicy.Opening {
-        FeedOpenPolicy.opening(
+        guard visitNumber == 0 else { return .top }
+        return FeedOpenPolicy.opening(
             resumePostID: launchResumePostID,
             resumePostIsInQueue: launchResumePostID
                 .map(postIDs.contains) ?? false,
@@ -468,37 +485,15 @@ final class AppModel {
         persisted.ioFailureReasons.contains { $0.value == Self.deferredFetchReason }
     }
 
-    /// THE LIBRARY IS KNOWN INCOMPLETE, so the assembly past the reader's
-    /// lock is still a draft.
+    /// No pass has ever finished, so everything past the reader's lock is
+    /// still a draft.
     ///
-    /// This is the hinge of the whole local-first change, and it is the part
-    /// the price report did not reach. Its mitigation — lookahead 0 so the
-    /// opening is not frozen at open — is necessary and is NOT sufficient:
-    /// once `lastCompletedAt` is set, `apply(_:)` kept the visible queue
-    /// verbatim and every later pass could only APPEND to it
-    /// (`StreamingRankingPolicy.rankingBase(isProvisionalIndex: false)`
-    /// returns the state untouched). A deferred pass that can only append
-    /// cannot rewrite an opening built from three quarters of the roll, so
-    /// lookahead 0 alone would have bought nothing at all.
-    ///
-    /// So a pass that finished with assets still deferred completes the
-    /// PASS without finalising the FEED: the reader gets a feed now, their
-    /// read prefix is locked as always, and the pass that brings the missing
-    /// quarter home is free to rebuild everything they have not reached.
-    /// Once nothing is deferred this is false and every behaviour below is
-    /// exactly what shipped before.
-    ///
-    /// AND IT HAS A DEADLINE. `deferredAssetCount > 0` alone is not a
-    /// condition that necessarily ends: the queue is released only by a pass
-    /// `DeferredFetchGate` has cleared, so a phone on a metered plan that is
-    /// never plugged in on Wi-Fi holds it open for the life of the install —
-    /// permanent lookahead 0 with no settled margin ahead of the thumb, and a
-    /// wholesale rebuild of everything past the lock on every index pass, i.e.
-    /// a different feed every launch, forever. `deferredDraftIsLive` is what
-    /// stops "waiting" from turning into "never".
+    /// Photographs waiting in iCloud do not make a finished feed a draft
+    /// again. The pass that fetches them slips their posts in like any others
+    /// (`catchUp`), and while nobody is looking it may rank what is unread
+    /// once more (`redraftUnread`).
     var feedIsProvisional: Bool {
         persisted.checkpoint.lastCompletedAt == nil
-            || (deferredAssetCount > 0 && deferredDraftIsLive)
     }
 
     /// The checkpoint's view of the draft, in the shape the policy speaks.
@@ -802,6 +797,11 @@ final class AppModel {
                 // authorization still granted; a library-change event must
                 // not index past it — the user's tap is the trigger.
                 guard self.phase != .needsPermission else { return }
+                // Access given back in Settings while the app was alive.
+                guard self.phase != .permissionDenied else {
+                    Task { await self.openLibrary() }
+                    return
+                }
                 // Authorization is the other late-arriving fact the
                 // pass-starter needs — see the `phase` didSet. Idempotent.
                 self.ensurePassAlive()
@@ -825,65 +825,7 @@ final class AppModel {
         case .denied, .restricted:
             phase = .permissionDenied
         case .authorized, .limited:
-            // Access already granted means onboarding is finished, including
-            // for anyone upgrading from the build where the exclusions screen
-            // was a required step and could fail to record its completion.
-            if !persisted.preferences.onboardingComplete {
-                persisted.preferences.onboardingComplete = true
-                saveSoon()
-            }
-            // A FEED THAT EXISTS IS SHOWN. THE LOADING SCREEN IS FOR NOT
-            // HAVING ONE.
-            //
-            // This used to require `lastCompletedAt != nil` — a pass that
-            // walked every asset in the library — and that field is written in
-            // exactly one place, after the whole loop. On a roll big enough to
-            // be interrupted it is therefore never written, and the fast path
-            // becomes unreachable FOREVER.
-            //
-            // What that meant on his phone, measured from the index pulled off
-            // it on 2026-08-08: a fully assembled 83-post queue, a reveal
-            // persisted OPEN, 34 posts already revealed and his scroll position
-            // recorded — all decoded into memory, all discarded, and the
-            // full-screen loading view put up over the top of it. Every single
-            // launch. The eighteen minutes he reported was not a first-run
-            // cost; it was the cost of opening the app.
-            //
-            // An open reveal is exactly the right predicate, and it is stronger
-            // than the one it replaces: it means the streaming gate already
-            // decided this feed was good enough to show a human, and the lock
-            // invariant has been protecting it ever since (`violationCount: 0`,
-            // `movedPostCount: 0` on his device). A true first launch has no
-            // open reveal, so it still gets the loading screen, correctly.
-            let indexIsComplete = persisted.checkpoint.lastCompletedAt != nil
-            let revealSurvived =
-                persisted.feedState.streamingReveal?.isOpen == true
-            if !posts.isEmpty,
-               indexIsComplete || revealSurvived,
-               !persisted.checkpoint.hasDeferredLibraryChange {
-                hasStableFirstFeed = true
-                phase = .ready
-                Task {
-                    await FirstOpenTrace.shared.mark("open.fromdisk", [
-                        "queue": Double(persisted.feedState.queue.count),
-                        "published": Double(posts.count),
-                        "scored": Double(persisted.checkpoint.scoredAssetIDs.count),
-                        "complete": indexIsComplete ? 1 : 0,
-                    ])
-                }
-                // An unfinished index still has to finish — but BEHIND the
-                // feed, not in front of it. `hasStableFirstFeed` is already
-                // true, so the pass runs on the coarse geometric cadence and
-                // `apply(_:)` appends to a feed the reader is holding rather
-                // than rebuilding one they are waiting for. The tail card
-                // already tells them more is on the way.
-                if !indexIsComplete {
-                    launchIndex(reason: .initial)
-                }
-                return
-            }
-            phase = .indexing
-            launchIndex(reason: .initial)
+            await openLibrary()
         @unknown default:
             phase = .permissionDenied
         }
@@ -1007,13 +949,19 @@ final class AppModel {
         passGeneration &+= 1
         let passGen = passGeneration
         notePassHeartbeat()
+        // Every pass reads the vectors, and one of the arms below would take
+        // a sidecar that is still loading for one that was never written.
+        await embeddingLoad?.value
         visionPassAttemptedAll = false
         // Captured BEFORE the clear on the next line, which is the whole point:
         // reading it afterwards returns the `false` this line just wrote, and
         // the restore in the empty-fetch guard below becomes a no-op that looks
         // correct. It was one, until this moved.
         let priorDeferredLibraryChange = persisted.checkpoint.hasDeferredLibraryChange
-        persisted.checkpoint.hasDeferredLibraryChange = false
+        // What a catch-up owes stays owed until its posts are in.
+        if persisted.checkpoint.lastCompletedAt == nil {
+            persisted.checkpoint.hasDeferredLibraryChange = false
+        }
         // WHETHER THIS PASS MAY TOUCH THE NETWORK — decided once, here, and
         // never again inside the loop.
         //
@@ -1125,16 +1073,6 @@ final class AppModel {
         // refused here is DESTROYING a feed that already exists on the word of
         // a single fetch.
         if assets.isEmpty, !persisted.assets.isEmpty {
-            // PUT BACK WHAT THIS PASS TOOK DOWN ON ITS WAY IN. A `.manual`
-            // rebuild has already cleared `lastCompletedAt`, `hasStableFirstFeed`
-            // and the reveal by this point, and `indexLibrary` has already
-            // cleared `hasDeferredLibraryChange` on the assumption that the pass
-            // about to run would fold that change in. Returning here without
-            // restoring them refuses to destroy the index and then destroys the
-            // reader's route back to it anyway: the next launch finds no
-            // completed pass, no open reveal, and no record that photos are
-            // waiting.
-            persisted.checkpoint.lastCompletedAt = priorCompletedAt
             persisted.checkpoint.hasDeferredLibraryChange = priorDeferredLibraryChange
             persisted.feedState.streamingReveal = priorReveal
             hasStableFirstFeed = priorHasStableFirstFeed
@@ -1143,6 +1081,7 @@ final class AppModel {
             saveSoon()
             return
         }
+        libraryLooksEmpty = false
 
         // THE DEFERRED QUEUE. Assets whose pixels are in iCloud are released
         // back into the plan in one go, and only by a pass that has earned
@@ -1154,11 +1093,8 @@ final class AppModel {
         // out of `scoredAssetIDs` so the plan schedules it again; the
         // `ioFailureReasons` entry STAYS until the asset is actually scored,
         // where the success path already removes it. Clearing the whole map
-        // up front looks tidier and is wrong twice over: `deferredAssetCount`
-        // would hit zero at the first line of the pass, so `feedIsProvisional`
-        // would go false and this pass — the one that exists to rebuild the
-        // opening — would be handed an append-only feed; and a pass cancelled
-        // half way would have forgotten which assets it still owes.
+        // up front looks tidier and is wrong: a pass cancelled half way would
+        // have forgotten which assets it still owes.
         // EVERY ARM BELOW CAN GROW THE PLAN, AND UNTIL 0821 EVERY ONE OF THEM
         // DID IT IN SILENCE.
         //
@@ -1397,17 +1333,6 @@ final class AppModel {
         }
     }
 
-    /// True when new photos arrived while the feed was frozen. Settings offers
-    /// the explicit rebuild; nothing happens without the user asking.
-    var hasPendingLibraryChanges: Bool {
-        _ = persistedStateRevision
-        return persisted.checkpoint.hasDeferredLibraryChange
-    }
-
-    func rebuildFeedNow() {
-        launchIndex(reason: .manual)
-    }
-
     /// A PhotoKit change arrived. See `LibraryChangeCoalescer` for why this
     /// does not simply relaunch: on his 0813 trace eight of these land in
     /// 7.57 seconds and none of them is a photo he took.
@@ -1433,7 +1358,13 @@ final class AppModel {
                   self.photoAuthorization == .authorized
                     || self.photoAuthorization == .limited
             else { return }
-            self.launchIndex(reason: .libraryChange)
+            // Most of these are not photographs: an album edited, a favourite
+            // marked, a download of our own. A finished feed asks what changed.
+            if self.persisted.checkpoint.lastCompletedAt != nil {
+                self.checkLibrary()
+            } else {
+                self.launchIndex(reason: .libraryChange)
+            }
         }
     }
 
@@ -1555,7 +1486,10 @@ final class AppModel {
         // 2 = no photo authorization, 4 = phase not indexing/ready,
         // 8 = an abandoned pass is still unwinding (see the cause-2 branch).
         var declined = 0.0
-        if persisted.checkpoint.lastCompletedAt != nil { declined += 1 }
+        // A catch-up behind a finished feed can hang like any other pass.
+        if persisted.checkpoint.lastCompletedAt != nil, !isIndexing {
+            declined += 1
+        }
         if !(photoAuthorization == .authorized || photoAuthorization == .limited) {
             declined += 2
         }
@@ -1696,7 +1630,9 @@ final class AppModel {
                 // relaunch after the wipe is the one thing it exists to stop.
                 let completed = self.persisted.checkpoint.lastCompletedAt != nil
                 let superseded = self.isIndexing
-                let relaunches = !completed && !superseded && !Task.isCancelled
+                let relaunches = !superseded && !Task.isCancelled
+                    && (!completed
+                        || self.persisted.checkpoint.hasDeferredLibraryChange)
                 let drained = abandonedAt.duration(to: .now)
                 await FirstOpenTrace.shared.mark("pass.handoff", [
                     // How long a cancelled pass actually takes to stop, which
@@ -1751,7 +1687,8 @@ final class AppModel {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(30))
                 guard let self else { return }
-                if self.persisted.checkpoint.lastCompletedAt != nil {
+                if self.persisted.checkpoint.lastCompletedAt != nil,
+                   !self.isIndexing {
                     self.passWatchdogTask = nil
                     return
                 }
@@ -1900,6 +1837,7 @@ final class AppModel {
     /// card is not a post page), which silenced the starvation signal at the
     /// exact moment it mattered. It now demands a rerun and marks the trace.
     func didReachFeedTail() {
+        readerIsAtTheEnd = true
         guard !firstPassComplete else { return }
         readerStarvedAt = Date()
         Task { await FirstOpenTrace.shared.mark("reader.tail", [
@@ -1930,28 +1868,22 @@ final class AppModel {
         for assetID in posts[index].orderedAssetIDs {
             persisted.feedState.lastShownPositions[assetID] = index
         }
-        // OPENING THE APP IS NOT READING IT. While the feed is still a draft
-        // — a local-only pass with a quarter of the roll waiting in iCloud —
-        // the automatic activation of the visible post banks nothing and
-        // locks nothing. It used to do both, on `onAppear`, before a thumb
-        // had moved: `markSeen(throughDepth: 1)` spent the opening occasion
-        // and `recordSeen(depth: 1)` pinned `queue[0]` forever, so a user who
-        // launched the app once and put the phone down had promised position
-        // 0 away to a feed built without the missing quarter. The reader's
-        // first actual page turn starts both.
-        //
-        // A settled library is unaffected: nothing is going to rewrite the
-        // feed under them, so there is nothing to protect them from.
-        let isReaderRead = activation == .readerTurn || !feedIsProvisional
+        let leftID = onScreenPostID
+        onScreenPostID = id
+        readerIsAtTheEnd = false
+        // OPENING THE APP IS NOT READING IT while the feed is still being
+        // built: the page that puts itself on screen banks nothing and locks
+        // nothing until a thumb has moved, or the first position would be
+        // promised to a feed that is not finished. In a finished feed the page
+        // on screen is a page being read — unless nobody can see it, because
+        // a background launch builds the same views.
+        let isReaderRead = (activation == .readerTurn || !feedIsProvisional)
+            && UIApplication.shared.applicationState != .background
         if isReaderRead {
-            // The one place the app can honestly say a telling was told. Runs
-            // on every page turn, not only during the streamed first pass: a
-            // post can still leave the queue afterwards (hard filters,
-            // unavailable media), and an occasion the reader has already been
-            // shown should not come back around as if it were new.
+            // This page and not the ones above it. The next visit begins with
+            // what has not been read, and a page somebody jumped past has not.
             persisted.feedState = RefreshEngine.markSeen(
-                throughDepth: index + 1,
-                in: persisted.feedState
+                postIDs: [id], at: .now, in: persisted.feedState
             )
         }
         lockRevealThroughSeenPost(at: index, activation: activation)
@@ -2138,7 +2070,9 @@ final class AppModel {
 
     func presentLimitedLibraryPicker() {
         guard let controller = Self.topViewController() else { return }
-        photoLibrary.presentLimitedLibraryPicker(from: controller)
+        photoLibrary.presentLimitedLibraryPicker(from: controller) { [weak self] in
+            self?.selectionMayHaveChanged()
+        }
     }
 
     func assetRecord(for id: String) -> AssetRecord? {
@@ -2540,9 +2474,7 @@ final class AppModel {
         persisted.checkpoint.scoredAssetIDs.formIntersection(currentIDs)
         // Never-show choices outlive limited-library visibility. If access is
         // later broadened, a previously hidden identifier must stay hidden.
-        persisted.feedState.queue.removeAll {
-            !$0.orderedAssetIDs.allSatisfy(currentIDs.contains)
-        }
+        trimDeletedPhotographs()
         enforceHardExclusions()
     }
 
@@ -2654,13 +2586,6 @@ final class AppModel {
         // watching. Once posts are locked (revealed), they are the retained
         // queue: every assembly ranks around them instead of rebuilding
         // them. Everything beyond the lock stays provisional to the end.
-        //
-        // `feedIsProvisional` rather than "no complete pass yet": a pass that
-        // finished with a quarter of the roll still in iCloud has not settled
-        // anything, and the pass that brings that quarter home has to be able
-        // to rebuild what nobody has read. `hasStableFirstFeed` is implied by
-        // `lastCompletedAt != nil` at every site that sets it, so dropping it
-        // here changes nothing while the library is complete.
         let streamingFirstPass = isIndexing && feedIsProvisional
         let feedState = feedStateForRanking
         let rankingBase: FeedState
@@ -2732,7 +2657,8 @@ final class AppModel {
             retainedQueueIsLocked: !feedIsProvisional
                 || (streamingFirstPass
                     && persisted.feedState.streamingReveal?.isOpen == true),
-            unavailableAssetIDs: Set(persisted.ioFailureReasons.keys),
+            retainedQueueIsFinished: !feedIsProvisional,
+            unavailableAssetIDs: unavailableAssetIDs,
             placeNames: Self.placeNames,
             pageAspect: devicePageAspect
         )
@@ -3043,16 +2969,19 @@ final class AppModel {
     func applyCropHintsAndHardFilters() {
         let assetsByID = assetsByStableID
         let hiddenAssets = persisted.feedState.hiddenAssetIDs
-        let unavailableAssets = Set(persisted.ioFailureReasons.keys)
+        let unavailableAssets = unavailableAssetIDs
+        let heldPostID = heldDeletedPostID
         let ranges = persisted.feedState.excludedDateRanges
         let hiddenPosts = persisted.preferences.hiddenPostIDs
         persisted.feedState.queue = persisted.feedState.queue.compactMap { source in
             guard !hiddenPosts.contains(source.id),
                   source.orderedAssetIDs.allSatisfy({ id in
                       guard !hiddenAssets.contains(id),
-                            !unavailableAssets.contains(id),
-                            let asset = assetsByID[id]
+                            !unavailableAssets.contains(id)
                       else { return false }
+                      guard let asset = assetsByID[id] else {
+                          return source.id == heldPostID
+                      }
                       return !ranges.contains(where: { $0.contains(asset.creationDate) })
                   })
             else { return nil }
@@ -3080,8 +3009,11 @@ final class AppModel {
 
     func rerankCurrentIndex() async {
         guard !persisted.assets.isEmpty, !isIndexing else { return }
+        // What this may add takes the place of a post somebody put away, so it
+        // arrives the way every new post does.
+        let startingIDs = Set(persisted.feedState.queue.map(\.id))
         let output = await runPipeline()
-        apply(output)
+        apply(output, placing: slippingIn(startingIDs: startingIDs))
         await savePersisted()
     }
 

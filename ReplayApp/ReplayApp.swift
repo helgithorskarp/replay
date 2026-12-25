@@ -58,7 +58,9 @@ struct ReplayApplication: App {
                     UIApplication.shared.isIdleTimerDisabled = waiting
                 }
         }
-        .onChange(of: scenePhase) { _, phase in
+        .onChange(of: scenePhase) { previous, phase in
+            // Decided on the way back in, before anything is drawn.
+            if previous == .background { model.returnToFeed() }
             switch phase {
             case .active:
                 Task { await FirstOpenTrace.shared.mark("app.foreground") }

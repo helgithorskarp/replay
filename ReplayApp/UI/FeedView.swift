@@ -33,6 +33,8 @@ struct FeedView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.displayScale) private var displayScale
     @State private var visiblePostID: String?
+    /// The visit the pager was last placed for.
+    @State private var placedVisit: Int?
     @State private var lastActivatedPostID: String?
     @State private var settingsPresented = false
     /// The post whose photographs the reader is being asked about.
@@ -88,8 +90,11 @@ struct FeedView: View {
         GeometryReader { viewport in
             ZStack {
                 Color.black
-                if posts.isEmpty {
-                    EmptyFeedView(showSettings: { settingsPresented = true })
+                if posts.isEmpty || model.phase == .emptyLibrary {
+                    EmptyFeedView(
+                        safeAreaInsets: viewport.safeAreaInsets,
+                        showSettings: { settingsPresented = true }
+                    )
                 } else {
                     FeedPagerView(
                         posts: posts,
@@ -102,6 +107,9 @@ struct FeedView: View {
                         safeAreaInsets: viewport.safeAreaInsets,
                         model: model
                     )
+                    // A new visit is a new pager, placed at its first page
+                    // rather than scrolled there.
+                    .id(model.visitNumber)
                     .onAppear {
                         model.rememberFreePosts()
                         let postIDs = model.readablePosts.map(\.id)
@@ -551,6 +559,10 @@ struct FeedPagerView: UIViewRepresentable {
             // Read where the reader is BEFORE the apply moves the indices out
             // from under the question.
             let anchor = anchorHolds ? currentAnchor() : nil
+            let cardOnScreen = anchorHolds && structureChanged && isAtTheCard
+            let earlierIDs = pageIDs
+            let curtain = cardOnScreen
+                ? collectionView?.snapshotView(afterScreenUpdates: false) : nil
             let parkedOnTail = anchorHolds
                 ? false
                 : legacyParkedOnTail(structureChanged: structureChanged)
@@ -575,6 +587,59 @@ struct FeedPagerView: UIViewRepresentable {
                 if anchor == nil { landOnArrivedPost() }
             }
             followExternalCommand()
+        }
+
+        /// Whether the reader is parked on the card behind the last post.
+        private var isAtTheCard: Bool {
+            guard hasLaidOut, !scrollIsInMotion, pendingScrollTargetID == nil,
+                  !pageIDs.isEmpty, let collectionView,
+                  collectionView.bounds.height > 0
+            else { return false }
+            return offsetPage(
+                height: collectionView.bounds.height, in: collectionView
+            ) >= pageIDs.count
+        }
+
+        /// The feed changed while the reader waited at its end. A story that
+        /// arrived takes the card's place, fades in over it and starts to
+        /// play; if none did, the card stays where they are looking.
+        private func staySeated(earlierIDs: [String], curtain: UIView?) {
+            guard let collectionView else { return }
+            let arrival = FeedPagerRules.arrival(
+                atTheEndOf: earlierIDs, in: pageIDs
+            )
+            collectionView.layoutIfNeeded()
+            collectionView.contentOffset = CGPoint(
+                x: 0,
+                y: CGFloat(arrival ?? pageIDs.count)
+                    * collectionView.bounds.height
+            )
+            guard let arrival else { return }
+            let id = pageIDs[arrival]
+            if let curtain, let superview = collectionView.superview {
+                curtain.frame = collectionView.frame
+                curtain.isUserInteractionEnabled = false
+                superview.insertSubview(curtain, aboveSubview: collectionView)
+                UIView.animate(
+                    withDuration: UIAccessibility.isReduceMotionEnabled
+                        ? ReplayStyle.reducedArrivalSeconds
+                        : ReplayStyle.arrivalSeconds,
+                    delay: 0,
+                    options: [.curveEaseInOut, .allowUserInteraction]
+                ) {
+                    curtain.alpha = 0
+                } completion: { _ in
+                    curtain.removeFromSuperview()
+                }
+            }
+            activeState.activePostID = id
+            lastKnownID = id
+            supersededBindingID = parent?.visiblePostID
+            // The binding is SwiftUI's, and this runs inside its update.
+            Task { @MainActor [weak self] in
+                self?.parent?.visiblePostID = id
+            }
+            UIAccessibility.post(notification: .screenChanged, argument: nil)
         }
 
         /// The ids that become pages, first occurrence wins.
@@ -1038,12 +1103,9 @@ struct FeedPagerView: UIViewRepresentable {
             )
             // The fin card keeps the last story's MUSIC — it plays the feed out
             // like credits, and `visiblePostID` is written only for posts, so
-            // nothing here stops the track. The LOADING card is different:
-            // settling on it is the reader running out of feed, the one signal
-            // the rerun scheduler must never miss.
-            if case .loadingMore = pages[index] {
-                parent?.model.didReachFeedTail()
-            }
+            // nothing here stops the track. Settling on either card is the
+            // reader running out of feed: a first pass still running must hear
+            // of it, and what arrives next lands right here.
             if case let .post(id) = pages[index] {
                 parent?.look.isOnTail = false
                 // Here and not only in `didShowPost`, which the binding reaches
@@ -1078,6 +1140,15 @@ struct FeedPagerView: UIViewRepresentable {
 /// exercised without hosting a collection view — which is why they live out
 /// here rather than inside the coordinator that asks them.
 enum FeedPagerRules {
+    /// The page a reader waiting behind the last post is given when the feed
+    /// grows: the first one that was not there before and comes after the last
+    /// one that was. Nil when nothing did.
+    static func arrival(atTheEndOf old: [String], in new: [String]) -> Int? {
+        let known = Set(old)
+        let last = new.lastIndex { known.contains($0) } ?? -1
+        return last + 1 < new.count ? last + 1 : nil
+    }
+
     /// True when every page already on screen keeps its index: the feed only
     /// grew past the end of what the reader can see. This is what the whole
     /// first pass is made of (the published prefix deepens), and it is the one
@@ -1185,70 +1256,7 @@ private struct FeedPageCellView: View {
     }
 }
 
-/// The truthful tail while indexing still runs behind the feed: more stories
-/// are genuinely on the way, and saying "all caught up" here was a lie the
-/// first streamed feed actually told.
-private struct LoadingMorePageView: View {
-    @Environment(AppModel.self) private var model
-    let safeAreaInsets: EdgeInsets
-
-    var body: some View {
-        ZStack {
-            Color.black
-            VStack(spacing: 0) {
-                Spacer()
-                ProgressView()
-                    .controlSize(.large)
-                    .tint(.white)
-                    .padding(.bottom, 26)
-                FeedEndCard(
-                    title: "More stories on the way",
-                    detail: "Your library is still being explored.\nNew posts appear below as they're ready."
-                )
-                Spacer()
-            }
-            .padding(.bottom, max(safeAreaInsets.bottom, 20))
-        }
-    }
-}
-
-/// An honest ending beats an unnoticed loop of repeats: the queue is finite by
-/// design, and the closing card owns a full page so paging stays uniform.
-private struct FinPageView: View {
-    @Environment(AppModel.self) private var model
-    let safeAreaInsets: EdgeInsets
-
-    var body: some View {
-        ZStack {
-            Color.black
-            VStack(spacing: 0) {
-                Spacer()
-                FeedEndCard(
-                    title: "You're all caught up",
-                    detail: "\(model.posts.count) stories from your library.\nNew photos join the next rebuild."
-                )
-                Spacer()
-                Button {
-                    model.requestBackToTop()
-                } label: {
-                    Label("Back to the top", systemImage: "arrow.up")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 20)
-                        .padding(.vertical, 13)
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .glassEffect(.regular.interactive(), in: .capsule)
-                .accessibilityHint("Scrolls back to the first story")
-                .padding(.bottom, max(safeAreaInsets.bottom, 20) + 34)
-            }
-        }
-    }
-}
-
-/// The end-of-feed mark. Shared with the intro, whose last page is the same
-/// card — a rule, a statement, a quiet detail. The italic serif "fin." this
+/// The intro's last page: a rule, a statement, a quiet detail. The italic serif "fin." this
 /// replaces was the one piece of the old display face still standing.
 struct FeedEndCard: View {
     let title: String
@@ -1275,89 +1283,6 @@ struct FeedEndCard: View {
         }
         .padding(.horizontal, 34)
         .accessibilityElement(children: .combine)
-    }
-}
-
-/// THE ONE SCREEN IN THE APP YOU COULD NOT LEAVE.
-///
-/// `FeedHeader` is the only thing that can open Settings, Settings is the only
-/// thing that can re-open the limited-library chooser, and `FeedHeader` is
-/// drawn in the `else` branch of `FeedView` — the branch this view is NOT in.
-/// So a reader whose selection produced no posts had no route to any control
-/// in the app: not to the chooser, not to Start Over, not to anything. With
-/// `PHPhotoLibraryPreventAutomaticLimitedAccessAlert = true` in the Info.plist,
-/// iOS does not offer its own way back either, so the only exits were the iOS
-/// Settings app and deleting the app.
-///
-/// "Check again" was not an exit: `.manual` clears `hasStableFirstFeed` and
-/// `lastCompletedAt`, so it re-runs the whole roll and lands back here.
-///
-/// The escape hatch is unconditional, because every branch of this view is a
-/// state the reader may need to leave — and when the library is limited, the
-/// chooser is offered directly, since re-choosing is the actual fix for the
-/// case the copy already names ("in this selection").
-private struct EmptyFeedView: View {
-    @Environment(AppModel.self) private var model
-    let showSettings: () -> Void
-
-    var body: some View {
-        VStack(spacing: 18) {
-            if model.isIndexing {
-                ProgressView()
-                    .controlSize(.large)
-                Text("Finding your first story")
-                    .font(.title3.bold())
-                Text(model.indexingStatus)
-                    .foregroundStyle(.secondary)
-            } else if model.emptyFeedIsAwaitingDownload {
-                // "No stories yet" would be a lie here. This is a phone whose
-                // photographs are all in iCloud — a fresh restore, before the
-                // Photos app has rebuilt its local renditions — and the app
-                // has nothing to read. An empty feed is worse than a slow
-                // one, so the download is offered rather than performed.
-                Image(systemName: "icloud.and.arrow.down")
-                    .font(.system(size: 42))
-                Text("Your photos are in iCloud")
-                    .font(.title2.bold())
-                Text(
-                    "Replay found no photos stored on this iPhone. Connect to Wi‑Fi and it can fetch them from your iCloud."
-                )
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                Button("Fetch over Wi‑Fi") {
-                    Task { await model.indexLibrary(reason: .manual) }
-                }
-                .buttonStyle(.borderedProminent)
-            } else {
-                Image(systemName: "photo.on.rectangle.angled")
-                    .font(.system(size: 42))
-                Text("No stories yet")
-                    .font(.title2.bold())
-                Text("Replay couldn’t find enough available moments in this selection.")
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                Button("Check again") {
-                    Task { await model.indexLibrary(reason: .manual) }
-                }
-                .buttonStyle(.borderedProminent)
-            }
-
-            // The way out. Never inside a branch: whichever of the three
-            // states put the reader here, they need to be able to leave it.
-            VStack(spacing: 10) {
-                if model.photoAuthorization == .limited {
-                    Button("Choose photos") {
-                        model.presentLimitedLibraryPicker()
-                    }
-                    .buttonStyle(.bordered)
-                }
-                Button("Settings", action: showSettings)
-                    .buttonStyle(.borderless)
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.top, 6)
-        }
-        .padding(36)
     }
 }
 

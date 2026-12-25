@@ -6,8 +6,9 @@ struct IndexCheckpoint: Codable, Hashable, Sendable {
     var metadataComplete = false
     var scoredAssetIDs: Set<String> = []
     var lastCompletedAt: Date?
-    /// Set when a photo-library change arrived while the user was in the feed.
-    /// The feed stays frozen; the change is folded in at next launch.
+    /// Photographs have been read, or are being read, that the feed has not
+    /// been ranked with yet. Set while a catch-up works and cleared when its
+    /// posts are in, so one that is cut short is picked up at the next visit.
     var hasDeferredLibraryChange = false
     /// Where the last pass stopped asking originals whether a camera wrote
     /// them, so the next one carries on instead of restarting at the front of
@@ -38,9 +39,9 @@ struct IndexCheckpoint: Codable, Hashable, Sendable {
     /// many it was waiting on then.
     ///
     /// Both Optional for the reason above, and both exist so the draft can
-    /// EXPIRE. `feedIsProvisional` is otherwise true for as long as
-    /// `deferredAssetCount > 0`, and on a phone that is never on Wi-Fi and
-    /// power that is forever — see `TuningConfiguration.deferredDraftLifetime`.
+    /// EXPIRE: a phone that is never on Wi-Fi and power would otherwise have
+    /// its unread posts ranked again for ever — see
+    /// `AppModel.redraftUnread` and `TuningConfiguration.deferredDraftLifetime`.
     /// The count is what distinguishes "the heal is under way" from "the heal
     /// is not happening": when it falls, the clock restarts.
     var deferredDraftStartedAt: Date?

@@ -152,17 +152,16 @@ final class ZeroLagRevealTests: XCTestCase {
         wait(for: [postsChanged, footerChanged], timeout: 1)
     }
 
-    /// Photos still in iCloud do not hold the reader back, and the feed they
-    /// get stays a draft: the lock is open and holds nothing they have not
-    /// read, so the pass that brings those photos home can rebuild the rest.
+    /// Photos still in iCloud do not hold the reader back, and do not leave
+    /// the feed a draft either: their posts slip in when they come.
     @MainActor
-    func testPhotosStillInICloudLeaveTheFeedADraft() {
+    func testPhotosStillInICloudLeaveTheFeedFinished() {
         let model = modelAtTheEndOfAPass(posts: 30, deferred: 5)
         model.completePassForTesting()
         XCTAssertEqual(model.phase, .ready)
         XCTAssertEqual(model.posts.count, 30)
-        XCTAssertEqual(model.streamingRevealState?.isOpen, true)
-        XCTAssertEqual(model.streamingRevealState?.seenDepth, 0)
+        XCTAssertFalse(model.feedIsProvisional)
+        XCTAssertNil(model.streamingRevealState)
     }
 }
 #endif

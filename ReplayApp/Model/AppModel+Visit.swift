@@ -1,0 +1,177 @@
+import Foundation
+import Photos
+import ReplayCore
+
+/// Opening the app when there is already a feed.
+///
+/// The feed that was on disk is on screen at once. Everything else — what was
+/// deleted, what is new, what order today's visit reads in — is either decided
+/// before the first frame or happens behind it.
+extension AppModel {
+    /// When the reader last left the app.
+    var lastActiveAt: Date? {
+        get {
+            let stamp = UserDefaults.standard
+                .double(forKey: Self.lastActiveAtDefaultsKey)
+            return stamp > 0 ? Date(timeIntervalSince1970: stamp) : nil
+        }
+        set {
+            UserDefaults.standard.set(
+                newValue?.timeIntervalSince1970,
+                forKey: Self.lastActiveAtDefaultsKey
+            )
+        }
+    }
+
+    /// Whether the feed on disk was ranked by rules this version no longer
+    /// uses. It is made again before anybody sees it.
+    var savedFeedIsRetired: Bool {
+        !persisted.feedState.queue.isEmpty
+            && PipelineRules.retiresQueue(persisted.feedState)
+    }
+
+    /// Everything that happens once access to the library is known.
+    func openLibrary() async {
+        if !persisted.preferences.onboardingComplete {
+            persisted.preferences.onboardingComplete = true
+            saveSoon()
+        }
+        let isFinished = persisted.checkpoint.lastCompletedAt != nil
+        if isFinished, !savedFeedIsRetired {
+            await forgetPhotographsGoneFromTheFeed()
+            beginVisitIfDue(lastVisitAt: launchLastActiveAt)
+            if PipelineRules.retiresQueue(persisted.feedState) {
+                // No posts under the old rules is not an answer to the new.
+                persisted.checkpoint.hasDeferredLibraryChange = true
+            }
+            hasStableFirstFeed = true
+            phase = posts.isEmpty || libraryLooksEmpty ? .emptyLibrary : .ready
+            markOpenedFromDisk(isFinished: true)
+            checkLibrary()
+            return
+        }
+        // A first pass cut short after its gate opened: that feed is up while
+        // the rest of it is made behind it.
+        if !isFinished, !posts.isEmpty, !savedFeedIsRetired,
+           persisted.feedState.streamingReveal?.isOpen == true {
+            hasStableFirstFeed = true
+            phase = .ready
+            markOpenedFromDisk(isFinished: false)
+        } else {
+            phase = .indexing
+        }
+        launchIndex(reason: .initial)
+    }
+
+    private func markOpenedFromDisk(isFinished: Bool) {
+        let values: [String: Double] = [
+            "queue": Double(persisted.feedState.queue.count),
+            "published": Double(posts.count),
+            "scored": Double(persisted.checkpoint.scoredAssetIDs.count),
+            "complete": isFinished ? 1 : 0,
+            "visit": Double(visitNumber),
+        ]
+        Task { await FirstOpenTrace.shared.mark("open.fromdisk", values) }
+    }
+
+    /// The app is coming back from the background, before it is drawn.
+    func returnToFeed() {
+        guard started, stateLoaded else { return }
+        let status = photoLibrary.authorizationStatus
+        if status != photoAuthorization {
+            photoAuthorization = status
+            switch status {
+            case .authorized, .limited:
+                photoLibrary.registerForChangesIfPermitted()
+                if phase == .permissionDenied {
+                    Task { await openLibrary() }
+                    return
+                }
+            case .denied, .restricted:
+                cancelPendingLibraryChange()
+                phase = .permissionDenied
+                return
+            default:
+                break
+            }
+        }
+        if phase == .ready { beginVisitIfDue(lastVisitAt: lastActiveAt) }
+        checkLibrary()
+    }
+
+    /// Six hours away and this is a new visit; less, and the reader is exactly
+    /// where they were.
+    func beginVisitIfDue(lastVisitAt: Date?, now: Date = .now) {
+        guard persisted.checkpoint.lastCompletedAt != nil,
+              FeedOpenPolicy.isNewVisit(
+                  lastActiveAt: lastVisitAt, now: now,
+                  configuration: Self.pipelineConfiguration
+              )
+        else { return }
+        beginVisit(lastVisitAt: lastVisitAt, now: now)
+    }
+
+    /// Puts a finished feed in the order of a new visit.
+    func beginVisit(lastVisitAt: Date?, now: Date = .now) {
+        guard !persisted.feedState.queue.isEmpty else { return }
+        setQueue(VisitOrder.arrange(
+            queue: persisted.feedState.queue,
+            assets: assetsByStableID,
+            tellingHistory: persisted.feedState.tellingHistory,
+            lastVisitAt: lastVisitAt,
+            now: now,
+            deviceTimeZone: .current
+        ))
+        visitNumber += 1
+        onScreenPostID = nil
+        readerIsAtTheEnd = false
+        // The place kept from last time belongs to the order it was kept in.
+        UserDefaults.standard.set(
+            persisted.feedState.queue.first?.id,
+            forKey: Self.resumePostIDDefaultsKey
+        )
+        publishPersistedState()
+        saveSoon()
+    }
+
+    /// The one way the feed gets a new order.
+    func setQueue(_ queue: [PostSpec]) {
+        persisted.feedState.queue = queue
+        persisted.feedState.lastShownPositions = [:]
+        for (position, post) in queue.enumerated() {
+            for assetID in post.orderedAssetIDs {
+                persisted.feedState.lastShownPositions[assetID] = position
+            }
+        }
+    }
+}
+
+// MARK: - No feed
+
+/// Why a finished look at the library left nothing to show.
+enum EmptyFeed: Equatable {
+    /// Limited access, and no photograph in it.
+    case nothingChosen
+    /// Limited access, and no story in what it holds.
+    case tooFewChosen(Int)
+    case noPhotos
+    case nothingUsable(Int)
+    case inICloud
+}
+
+extension AppModel {
+    var emptyFeed: EmptyFeed {
+        _ = persistedStateRevision
+        let count = libraryLooksEmpty ? 0 : persisted.assets.count
+        let isLimited = photoAuthorization == .limited
+        if count == 0 { return isLimited ? .nothingChosen : .noPhotos }
+        if hasDeferredFetchWork { return .inICloud }
+        return isLimited ? .tooFewChosen(count) : .nothingUsable(count)
+    }
+
+    /// Asked for by hand, so it does not wait for a charger. It still waits
+    /// for Wi-Fi.
+    func fetchFromICloud() {
+        launchIndex(reason: .manual)
+    }
+}

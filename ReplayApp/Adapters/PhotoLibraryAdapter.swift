@@ -155,8 +155,44 @@ final class PhotoLibraryAdapter: NSObject {
         return granted
     }
 
-    func presentLimitedLibraryPicker(from viewController: UIViewController) {
-        PHPhotoLibrary.shared().presentLimitedLibraryPicker(from: viewController)
+    func presentLimitedLibraryPicker(
+        from viewController: UIViewController,
+        whenDone: @escaping @MainActor () -> Void
+    ) {
+        PHPhotoLibrary.shared().presentLimitedLibraryPicker(
+            from: viewController
+        ) { _ in
+            Task { @MainActor in whenDone() }
+        }
+    }
+
+    /// Every photograph and video in reach, by identifier. The same assets
+    /// `fetchMetadata` reports, without reading anything else about them.
+    nonisolated func assetIdentifiers() async -> Set<String> {
+        await Task.detached(priority: .utility) {
+            Self.identifiers(in: PHAsset.fetchAssets(with: PHFetchOptions()))
+        }.value
+    }
+
+    /// Which of these still exist.
+    nonisolated func present(among ids: Set<String>) async -> Set<String> {
+        await Task.detached(priority: .userInitiated) {
+            Self.identifiers(in: PHAsset.fetchAssets(
+                withLocalIdentifiers: Array(ids), options: nil
+            ))
+        }.value
+    }
+
+    nonisolated private static func identifiers(
+        in result: PHFetchResult<PHAsset>
+    ) -> Set<String> {
+        var ids = Set<String>(minimumCapacity: result.count)
+        result.enumerateObjects { asset, _, _ in
+            guard asset.mediaType == .image || asset.mediaType == .video
+            else { return }
+            ids.insert(asset.localIdentifier)
+        }
+        return ids
     }
 
     /// How many assets this app can actually see, without reading a single
