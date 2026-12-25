@@ -67,6 +67,7 @@ struct PostPage: View {
     /// first. It is kept and felt at once; only the button waits for the heart
     /// that flies to it.
     private func love(at point: CGPoint) {
+        guard pager.front?.id == post.id else { return }
         let isNew = !model.isLiked(post)
         pager.giveHeart(point, isNew)
         if isNew { model.toggleLike(post) } else { Haptics.heart() }
@@ -75,6 +76,7 @@ struct PostPage: View {
     /// On a clip a tap is about its sound, and the speaker comes back for a
     /// moment to show what happened. On a photograph it is about the top.
     private func tapped(at _: CGPoint) {
+        guard pager.isStill() else { return }
         guard visibleVideoAssetID != nil else { return look.toggleTop() }
         model.toggleClipSound()
         clipTaps += 1

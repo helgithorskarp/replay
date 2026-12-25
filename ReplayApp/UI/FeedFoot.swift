@@ -12,15 +12,16 @@ struct FeedFoot: View {
 
     var body: some View {
         let post = look.isClear ? nil : pager.front
+        // One that is on its way to the button is given when it gets there.
+        let isGiven = pager.front.map(model.isLiked) == true && !pager.heartIsFlying
         let message = look.isClear ? nil : pager.message(of: look)
         ZStack {
             GlassEffectContainer {
                 if let post {
                     ControlCapsule {
-                        HeartButton(
-                            isGiven: model.isLiked(post) && !pager.heartIsFlying,
-                            arrivals: pager.heartsLanded
-                        ) { model.toggleLike(post) }
+                        HeartButton(isGiven: isGiven, arrivals: pager.heartsLanded) {
+                            model.toggleLike(post)
+                        }
                         ShareButton(post: post, page: model.carouselPage(for: post.id))
                     }
                 }
@@ -39,15 +40,13 @@ struct FeedFoot: View {
                     }
                 }
             }
-            .padding(.trailing, ReplayStyle.capsule.width + 12)
-            .onTheFootLine()
+            .standsAsCaption()
         }
         .animation(look.pace, value: look.isClear)
         .animation(ReplayStyle.appearing, value: post == nil)
         .animation(ReplayStyle.appearing, value: message)
         .coordinateSpace(.named(Self.space))
-        .onChange(of: Heart(postID: pager.front?.id, isGiven: pager.front.map(model.isLiked) ?? false)) {
-            was, now in
+        .onChange(of: Heart(postID: pager.front?.id, isGiven: isGiven)) { was, now in
             guard now.isGiven, !was.isGiven, now.postID == was.postID else { return }
             keptAHeart()
         }
@@ -67,6 +66,7 @@ struct FeedFoot: View {
             look.messages.say(.almostFull)
         } else if !hasLoved {
             hasLoved = true
+            guard model.lovedPosts.count == 1 else { return }
             look.messages.say(.kept)
             AccessibilityNotification.Announcement(FeedMessage.kept.words).post()
         }
@@ -86,13 +86,13 @@ struct HeartButton: View {
         let label = isGiven ? "Remove from Loved" : "Love"
         let symbol = isGiven ? "heart.fill" : "heart"
         Button {
-            if !isGiven, !reduceMotion { presses += 1 }
+            if !isGiven { presses += 1 }
             toggle()
         } label: {
             ControlSign(systemImage: symbol, tint: isGiven ? ReplayStyle.liked : ReplayStyle.ink)
                 .contentTransition(.opacity)
                 .animation(.easeInOut(duration: 0.2), value: isGiven)
-                .symbolEffect(.bounce, value: presses + arrivals)
+                .symbolEffect(.bounce, value: reduceMotion ? 0 : presses + arrivals)
         }
         .accessibilityLabel(label)
         .accessibilityShowsLargeContentViewer { Label(label, systemImage: symbol) }

@@ -46,7 +46,7 @@ final class FeedMessagesTests: XCTestCase {
     /// Every message stands beside the capsule on the narrowest phone, at every
     /// size that is not an accessibility one, on one line.
     func testEveryMessageFitsBesideTheCapsule() {
-        let room = 375 - 2 * ReplayStyle.margin - ReplayStyle.capsule.width - 12
+        let room = 375 - 2 * ReplayStyle.margin - ReplayStyle.capsule.width - 14
         for message in [FeedMessage.hidden, .almostFull, .kept, .sound, .hold, .swipe] {
             let host = UIHostingController(
                 rootView: FeedMessageCapsule(message: message)

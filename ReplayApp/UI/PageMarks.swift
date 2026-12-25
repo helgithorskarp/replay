@@ -64,7 +64,8 @@ extension View {
         standing(side, centre: ReplayStyle.footCentre)
     }
 
-    /// The words of a post: on the line, beside the capsule. Three lines of large
+    /// The words of a post, or what is said in their place: on the line, beside
+    /// the capsule. Three lines of large
     /// type would run into the marks beneath, so they grow upwards from there. At
     /// the accessibility sizes they leave the line and take the whole width above
     /// the capsule, at most twice as large as usual: past that the page is a sign

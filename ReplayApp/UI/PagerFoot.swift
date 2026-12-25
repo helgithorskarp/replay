@@ -134,15 +134,16 @@ private final class FlyingHeart: UIView {
         let redder = CABasicAnimation(keyPath: "opacity")
         redder.fromValue = 0
         redder.toValue = 1
-        for (animation, layer) in [
-            (along, self.layer), (smaller, self.layer), (redder, red.layer),
-        ] as [(CAAnimation, CALayer)] {
+        for (name, animation, layer) in [
+            ("along", along, self.layer), ("smaller", smaller, self.layer),
+            ("redder", redder, red.layer),
+        ] as [(String, CAAnimation, CALayer)] {
             animation.beginTime = CACurrentMediaTime() + Self.birth + Self.rest
             animation.duration = Self.flight
             animation.timingFunction = CAMediaTimingFunction(controlPoints: 0.5, 0, 0.3, 1)
             animation.fillMode = .both
             animation.isRemovedOnCompletion = false
-            layer.add(animation, forKey: "flight")
+            layer.add(animation, forKey: name)
         }
         CATransaction.commit()
     }

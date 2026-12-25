@@ -11,7 +11,11 @@ final class FeedGestureUITests: XCTestCase {
         continueAfterFailure = false
         app = XCUIApplication()
         // At the top, not where the test before this one left the feed.
-        app.launchArguments = ["-replay.resumePostID", ""]
+        // And as somebody who has learned everything, so nothing moves by itself.
+        app.launchArguments = [
+            "-replay.resumePostID", "", "-replay.hasTurnedAPage", "YES",
+            "-replay.hasTurnedSideways", "YES", "-replay.hasHeld", "YES",
+        ]
         app.launch()
         let firstPage = app.otherElements["feed-page-0"]
         XCTAssertTrue(
@@ -137,6 +141,7 @@ final class FeedGestureUITests: XCTestCase {
     }
 
     private func choose(_ item: String) {
+        app.bringTheTop()
         app.buttons["Menu"].tap()
         let button = app.buttons[item]
         XCTAssertTrue(button.waitForExistence(timeout: 3), "no \(item) in the menu")
@@ -234,7 +239,8 @@ final class FeedGestureUITests: XCTestCase {
 
         app.swipeUp(velocity: .fast)
         assertSettledPage(page + 1, "feed wedged after a hold")
-        XCTAssertTrue(app.buttons["Menu"].isHittable, "the controls came back")
+        XCTAssertTrue(app.buttons["Love"].firstMatch.isHittable, "the capsule came back")
+        XCTAssertFalse(app.buttons["Menu"].isHittable, "and the top did not")
     }
 
     /// A finger that rests and then drags is looking, not swiping: nothing may
@@ -275,7 +281,8 @@ final class FeedGestureUITests: XCTestCase {
         app.pinch(withScale: 3, velocity: 5)
         app.swipeDown()
         assertSettledPage(page, "and back")
-        XCTAssertTrue(app.buttons["Menu"].isHittable, "the controls came back")
+        XCTAssertTrue(app.buttons["Love"].firstMatch.isHittable, "the capsule came back")
+        XCTAssertTrue(app.buttons["Menu"].isHittable, "and so did the top, on the way up")
     }
 
     func testReplayGoesBackToTheTopFromNearAndFar() {
@@ -284,11 +291,54 @@ final class FeedGestureUITests: XCTestCase {
                 app.swipeUp(velocity: .fast)
                 assertSettledPage(step)
             }
+            app.bringTheTop()
             app.buttons["Replay, back to the top"].tap()
             assertSettledPage(0, "from \(steps) away")
         }
         app.swipeUp()
         assertSettledPage(1, "and the feed still pages")
+    }
+
+    /// There on the first post, gone with the first swipe on, back with a tap or
+    /// a swipe the other way.
+    func testTheTopComesAndGoes() {
+        let menu = app.buttons["Menu"], heart = app.buttons["Love"].firstMatch
+        XCTAssertTrue(menu.isHittable)
+        app.swipeUp()
+        assertSettledPage(1)
+        XCTAssertFalse(menu.exists && menu.isHittable, "nothing at the top while reading")
+        XCTAssertTrue(heart.isHittable, "the capsule stays")
+        app.bringTheTop()
+        assertSettledPage(1, "a tap turns nothing")
+        app.swipeUp()
+        assertSettledPage(2)
+        XCTAssertFalse(menu.exists && menu.isHittable)
+        app.swipeDown()
+        assertSettledPage(1)
+        XCTAssertTrue(menu.isHittable, "on the way back up")
+        // Longer than it stays after a tap on a clip: an open menu keeps the
+        // button it grew out of.
+        menu.tap()
+        sleep(4)
+        XCTAssertTrue(app.buttons["Settings"].isHittable)
+    }
+
+    /// The capsule stands still inside the pager: a swipe that begins on it turns
+    /// the page and presses nothing.
+    func testASwipeThatBeginsOnTheCapsuleTurnsThePage() {
+        for (page, name) in ["Love", "Share"].enumerated() {
+            let button = app.buttons[name].firstMatch
+            XCTAssertTrue(button.isHittable, name)
+            let place = button.frame
+            let from = button.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            from.press(
+                forDuration: 0.02, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -400)),
+                withVelocity: .fast, thenHoldForDuration: 0
+            )
+            assertSettledPage(page + 1, "from \(name)")
+            XCTAssertEqual(app.buttons[name].firstMatch.frame, place, "it did not travel")
+            XCTAssertTrue(app.buttons["Love"].firstMatch.isHittable, "and gave no heart")
+        }
     }
 
     func testHideAndUndo() {

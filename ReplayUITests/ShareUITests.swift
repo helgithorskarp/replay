@@ -38,7 +38,7 @@ final class ShareUITests: XCTestCase {
     }
 
     private var menuAll: XCUIElement {
-        app.buttons.matching(NSPredicate(format: "label MATCHES 'All [0-9]+'"))
+        app.buttons.matching(NSPredicate(format: "label MATCHES 'All [0-9]+ .+'"))
             .firstMatch
     }
 
@@ -115,7 +115,7 @@ final class ShareUITests: XCTestCase {
         launch()
         try findPost(withSeveralPages: true)
         let this = app.buttons.matching(
-            NSPredicate(format: "label IN {'This photo', 'This clip', 'This page'}")
+            NSPredicate(format: "label IN {'This photo', 'This video', 'This page'}")
         ).firstMatch
         XCTAssertTrue(this.exists)
         snapshot("menu")
@@ -196,7 +196,8 @@ final class ShareUITests: XCTestCase {
         try findPost(withSeveralPages: true)
         menuAll.tap()
         XCTAssertNotNil(waitForVisible("Cancel sharing"))
-        try XCTUnwrap(waitForVisible("Menu")).tap()
+        app.bringTheTop()
+        app.buttons["Menu"].tap()
         XCTAssertTrue(app.buttons["Hide this post"].waitForExistence(timeout: 2))
         sleep(12)
         snapshot("menu-over-share")

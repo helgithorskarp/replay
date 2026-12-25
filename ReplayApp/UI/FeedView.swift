@@ -37,6 +37,8 @@ final class PagerState {
 
     /// Where the last message at the foot stood.
     @ObservationIgnored var messageFrame: CGRect?
+    /// False while a page is on its way.
+    @ObservationIgnored fileprivate(set) var isStill: () -> Bool = { true }
     /// Shows a heart where a finger was; true for a post that had none.
     @ObservationIgnored fileprivate(set) var giveHeart: (CGPoint, Bool) -> Void = { _, _ in }
     /// Shows the edge of the next post, or of the next page of this one.
@@ -200,7 +202,7 @@ struct FeedView: View {
                 // was, and then there is no pager to say so.
                 if posts.isEmpty, model.justHidden != nil {
                     FeedMessageCapsule(message: .hidden, act: model.undoHide)
-                        .onTheFootLine()
+                        .standsAsCaption()
                         .transition(.opacity)
                 }
 
@@ -487,21 +489,26 @@ struct FeedPagerView: UIViewRepresentable {
             }
         }
 
+        /// Nothing moves, or the page has as good as landed.
+        private var isStill: Bool {
+            guard let collectionView, collectionView.bounds.height > 0 else { return false }
+            if !scrollIsInMotion, pendingScrollTargetID == nil { return true }
+            let height = collectionView.bounds.height, offset = collectionView.contentOffset.y
+            return abs(offset - (offset / height).rounded() * height) < 8
+        }
+
         /// The foot's buttons, for a finger that is not turning the page: a
         /// heart given while the photographs move could go to the wrong one.
         private func isAButton(at point: CGPoint) -> Bool {
-            guard let collectionView, let parent, !parent.look.isLooking else { return false }
-            let page = collectionView.bounds.size
-            let offset = collectionView.contentOffset.y
-            guard !scrollIsInMotion && pendingScrollTargetID == nil
-                || abs(offset - (offset / page.height).rounded() * page.height) < 8
+            guard let collectionView, let parent, !parent.look.isClear, isStill
             else { return false }
+            let page = collectionView.bounds.size
             let line = page.height - ReplayStyle.footCentre, size = ReplayStyle.capsule
             let capsule = CGRect(
                 x: page.width - ReplayStyle.margin - size.width,
                 y: line - size.height / 2, width: size.width, height: size.height
             )
-            // A finger that just misses a button meant the button.
+            // A finger that just misses a button did not mean the photograph.
             if activeState.front != nil, capsule.insetBy(dx: -8, dy: -8).contains(point) {
                 return true
             }
@@ -538,6 +545,7 @@ struct FeedPagerView: UIViewRepresentable {
             self.parent = parent
             lastRecall = parent.recall
             activeState = PagerState(kind: parent.kind)
+            activeState.isStill = { [weak self] in self?.isStill ?? true }
             activeState.giveHeart = { [weak self] in self?.giveHeart(at: $0, isNew: $1) }
             activeState.nudge = { [weak self] in await self?.nudge($0) ?? false }
             collectionView.delegate = self

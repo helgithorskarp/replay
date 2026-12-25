@@ -116,6 +116,7 @@ final class SoundUITests: XCTestCase {
         speaker("Unmute Replay").tap()
         XCTAssertTrue(speaker("Mute Replay").waitForExistence(timeout: 5))
         app.swipeUp()
+        app.bringTheTop()
         speaker("Mute Replay").tap()
         XCTAssertTrue(speaker("Unmute Replay").waitForExistence(timeout: 5))
         sleep(2)
@@ -150,6 +151,7 @@ final class SoundUITests: XCTestCase {
         }
         assertItAnswers("at first")
 
+        app.bringTheTop()
         app.buttons["Menu"].firstMatch.tap()
         app.buttons["Loved"].firstMatch.tap()
         app.buttons["Close"].firstMatch.tap()
