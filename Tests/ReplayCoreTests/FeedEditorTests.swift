@@ -73,6 +73,57 @@ struct FeedEditorTests {
         #expect(order(cards, after: [same], slots: 2) == [3, 4])
     }
 
+    @Test("Of the posts of one day the strongest is met first, however long it is")
+    func theBestOfTheDay() {
+        let others = (0..<20).map { card(0.70, day: "o\($0)", look: $0 + 2) }
+        // Two pages too many cost it a place against another day…
+        let long = card(0.80, day: "a", pages: 7, look: 0)
+        let short = card(0.78, day: "a", look: 1)
+        let met = order([long, short] + others, after: [others[19]], slots: 22)
+        #expect(met.first == 0, "\(met)")
+        #expect((met.firstIndex(of: 1) ?? 0) > 12, "\(met)")
+        // …and a post of another day still goes in front of it.
+        let elsewhere = card(0.78, day: "b", look: 1)
+        #expect(order([long, elsewhere] + others, after: [others[19]], slots: 2) == [1, 0])
+    }
+
+    @Test("The first posts fill the page when they can, later ones need not")
+    func fullPagesFirst() {
+        var wide = card(0.80, day: "wide", look: 0)
+        wide.fill = 0.3
+        let others = (0..<8).map {
+            card(0.78 - Double($0) / 100, day: "o\($0)", look: $0 + 1)
+        }
+        #expect(order([wide] + others, slots: 9).firstIndex(of: 0) == 3)
+        // Where every picture is wide none of them waits.
+        let all = ([wide] + others).map { one -> FeedRanker.StorefrontCard in
+            var one = one
+            one.fill = 0.3
+            return one
+        }
+        #expect(order(all, slots: 9).first == 0)
+    }
+
+    @Test("The last post is a good one, and a day the end has told goes in further up")
+    func anEnding() {
+        let cards = (0..<45).map {
+            card(0.90 - Double($0) / 100, day: "\($0)", peopled: $0 != 30, look: $0)
+        }
+        // The strongest of the last third with somebody in it.
+        let met = order(cards, slots: 45)
+        #expect(met.last == 31, "\(met)")
+        #expect(met.sorted() == Array(0..<45))
+        // Only a part of a feed has no ending.
+        #expect(order(cards, slots: 40).last == 39)
+        // Two posts of one day, the plainest there are.
+        let twice = Array(cards.dropLast(2)) + [
+            card(0.10, day: "same", look: 43), card(0.09, day: "same", look: 44),
+        ]
+        let apart = order(twice, slots: 45)
+        let first = apart.firstIndex(of: 43) ?? 0, second = apart.firstIndex(of: 44) ?? 0
+        #expect(apart.count == 45 && abs(first - second) > 12, "\(apart)")
+    }
+
     @Test("Between equals the opening changes place, subject and shape")
     func variety() {
         let first = card(0.90, day: "a", place: "Harbour", subject: "dog", look: 0)

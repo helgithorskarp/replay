@@ -1288,6 +1288,7 @@ extension FeedRanker {
                     + EditorOverrides.double("SHINE", 0.08) * min(1.5, max(-1.5, look)),
                 solo: frames == 1, clip: desk.isClip(opener), peopled: people,
                 pages: pageLaw.pageCount(of: spec),
+                fill: pageLaw.arrivingFill(of: spec),
                 collection: spec.provenance.clusterID.contains("subject:")
                     || spec.provenance.clusterID.hasPrefix("month:")
                     || spec.provenance.clusterID.hasPrefix("quarter:"),
@@ -1341,30 +1342,49 @@ extension FeedRanker {
             for thing in card.things { waiting[thing, default: 0] += 1 }
         }
         let pets = waiting.keys.filter { RecurringSubjectBudget.pet($0) != nil }.sorted()
+        // Of the posts of one day the strongest is met first. Whichever comes
+        // first keeps the others away for a screenful.
+        var weaker: [Int: [Int]] = [:]
+        var owes = [Int](repeating: 0, count: cards.count)
+        var byDay: [String: [Int]] = [:]
+        for index in remaining where !cards[index].collection {
+            for day in cards[index].days {
+                for stronger in byDay[day] ?? [] {
+                    weaker[stronger, default: []].append(index)
+                    owes[index] += 1
+                }
+                byDay[day, default: []].append(index)
+            }
+        }
         var chosen: [Int] = []
         while chosen.count < slots {
             let slot = StorefrontSlot(
                 after: shown, window: window, lookBar: lookBar,
                 waiting: waiting, pets: pets, left: remaining.count
             )
-            var best: (position: Int, value: Double)?
-            for (position, index) in remaining.enumerated() {
-                let card = cards[index]
-                // The very first post is one occasion, with somebody in it,
-                // told in a few swipes.
-                if shown.isEmpty, card.solo || card.clip || !card.peopled
-                    || card.collection || card.pages > 6 { continue }
-                func leads(_ value: Double) -> Bool {
-                    guard let best else { return true }
-                    return value == best.value
-                        ? index < remaining[best.position] : value > best.value
+            func pick(inTurn: Bool) -> (position: Int, value: Double)? {
+                var best: (position: Int, value: Double)?
+                for (position, index) in remaining.enumerated()
+                where !inTurn || owes[index] == 0 {
+                    let card = cards[index]
+                    // The very first post is one occasion, with somebody in it,
+                    // told in a few swipes.
+                    if shown.isEmpty, card.solo || card.clip || !card.peopled
+                        || card.collection || card.pages > 6 { continue }
+                    func leads(_ value: Double) -> Bool {
+                        guard let best else { return true }
+                        return value == best.value
+                            ? index < remaining[best.position] : value > best.value
+                    }
+                    let worth = slot.worth(of: card)
+                    guard leads(worth), let value = slot.value(
+                        of: card, worth: worth, toBeat: best?.value ?? -.infinity
+                    ), leads(value), !slot.repeatsPicture(of: card) else { continue }
+                    best = (position, value)
                 }
-                let worth = slot.worth(of: card)
-                guard leads(worth), let value = slot.value(
-                    of: card, worth: worth, toBeat: best?.value ?? -.infinity
-                ), leads(value), !slot.repeatsPicture(of: card) else { continue }
-                best = (position, value)
+                return best
             }
+            var best = pick(inTurn: true) ?? pick(inTurn: false)
             if best == nil, chosen.isEmpty {
                 // Nobody in the whole library: the strongest post opens.
                 best = remaining.isEmpty
@@ -1375,8 +1395,57 @@ extension FeedRanker {
             chosen.append(taken)
             shown.append(cards[taken])
             for thing in cards[taken].things { waiting[thing, default: 0] -= 1 }
+            for index in weaker[taken] ?? [] { owes[index] -= 1 }
+        }
+        if slots >= cards.count {
+            finish(&chosen, remaining, cards: cards, window: window, lookBar: lookBar)
         }
         return chosen
+    }
+
+    /// The end of a feed that is arranged to the last post.
+    ///
+    /// What found no place, since the last screenful tells the same day, goes in
+    /// above it, as far down as it stands clear of that day. Then the strongest of
+    /// the last third with somebody in it closes the feed: strongest first would
+    /// end it on the plainest picture there is.
+    private static func finish(
+        _ chosen: inout [Int], _ left: [Int], cards: [StorefrontCard],
+        window: Int, lookBar: Double
+    ) {
+        /// Nothing in a screenful tells one day, or shows one picture, twice.
+        func keepsApart(_ order: [Int], around place: Int) -> Bool {
+            let first = max(0, place - window), last = min(order.count - 1, place + window)
+            guard first < last else { return true }
+            return (first..<last).allSatisfy { at in
+                order[(at + 1)...min(last, at + window)].allSatisfy { next in
+                    let a = cards[order[at]], b = cards[next]
+                    return a.days.isDisjoint(with: b.days)
+                        && a.events.isDisjoint(with: b.events)
+                        && (ReplayMath.vectorDistance(a.cover, b.cover) ?? .infinity)
+                            >= lookBar
+                }
+            }
+        }
+        for index in left {
+            for place in stride(from: chosen.count - 1, to: window, by: -1) {
+                var order = chosen
+                order.insert(index, at: place)
+                if keepsApart(order, around: place) { chosen = order; break }
+            }
+        }
+        guard chosen.count > window else { return }
+        let closers = chosen.indices.suffix(max(window, chosen.count / 3))
+            .filter { cards[chosen[$0]].peopled && !cards[chosen[$0]].clip }
+            .sorted { cards[chosen[$0]].appeal > cards[chosen[$1]].appeal }
+        for place in closers {
+            var order = chosen
+            order.append(order.remove(at: place))
+            if keepsApart(order, around: place), keepsApart(order, around: order.count - 1) {
+                chosen = order
+                return
+            }
+        }
     }
 
     /// One place in the feed, and what stands before it.
@@ -1436,6 +1505,8 @@ extension FeedRanker {
             value -= 0.03 * Double(min(6, max(0, card.pages - 5)))
             // A name says more than a date, but only between equals.
             if !card.place.isEmpty { value += 0.03 }
+            // A wide picture alone leaves most of the page empty.
+            if place < postsOpeningLarge { value -= 0.3 * max(0, 0.6 - card.fill) }
             // Lone pictures and stories, and the pet, all through the feed.
             value += (card.solo ? 0.2 : -0.2) * lone
             for pet in pets where card.subjects.contains(pet.key) { value += 0.6 * pet.owed }
@@ -1486,6 +1557,8 @@ extension FeedRanker {
         var clip: Bool
         var peopled: Bool
         var pages = 1
+        /// How much of the first page its pictures cover.
+        var fill = 1.0
         var collection = false
         var days: Set<String>
         var events: Set<String>

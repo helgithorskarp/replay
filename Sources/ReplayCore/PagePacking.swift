@@ -943,6 +943,12 @@ public final class PageLaw: @unchecked Sendable {
         pages(of: spec).first?.assetIDs ?? Array(spec.orderedAssetIDs.prefix(1))
     }
 
+    /// How much of that page its pictures cover, as it is drawn.
+    public func arrivingFill(of spec: PostSpec) -> Double {
+        guard let page = pages(of: spec).first else { return 1 }
+        return page.composition?.fill ?? page.soloWindow?.fill ?? page.fill
+    }
+
     /// How many pages the reader swipes through, splits included.
     public func pageCount(of spec: PostSpec) -> Int {
         max(1, pages(of: spec).count)
