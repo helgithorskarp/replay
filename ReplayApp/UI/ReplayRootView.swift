@@ -1395,14 +1395,22 @@ private struct IndexingView: View {
                 .shadow(color: .black.opacity(0.5), radius: 8, y: 2)
                 .opacity(skyIn ? 1 : 0)
 
-            Text(model.waitLine.text)
-                .font(ReplayStyle.body)
-                .foregroundStyle(ReplayStyle.secondInk)
-                .fixedSize(horizontal: false, vertical: true)
-                .shadow(color: .black.opacity(0.6), radius: 4)
-                .contentTransition(.opacity)
-                .animation(ReplayStyle.reducedMotion, value: model.waitLine)
-                .opacity(wordmarkIn ? 1 : 0)
+            // The old line has gone before the new one comes, so that two
+            // sentences never lie on top of each other.
+            ZStack(alignment: .topLeading) {
+                Text(model.waitLine.text)
+                    .font(ReplayStyle.body)
+                    .foregroundStyle(ReplayStyle.secondInk)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .shadow(color: .black.opacity(0.6), radius: 4)
+                    .id(model.waitLine.text)
+                    .transition(.asymmetric(
+                        insertion: .opacity.animation(ReplayStyle.chrome.delay(0.15)),
+                        removal: .opacity.animation(ReplayStyle.chrome)
+                    ))
+            }
+            .animation(ReplayStyle.chrome, value: model.waitLine)
+            .opacity(wordmarkIn ? 1 : 0)
         }
         .padding(.horizontal, ReplayStyle.margin)
         .padding(.bottom, readoutFloor(safeBottom))
