@@ -61,7 +61,8 @@ struct FeedParityExclusionTests {
         signals: [String: VisionSignals],
         feedState: FeedState = FeedState(),
         unavailable: Set<String> = [],
-        locked: Bool = false
+        locked: Bool = false,
+        finished: Bool = false
     ) -> ReplayPipelineInput {
         ReplayPipelineInput(
             assets: assets,
@@ -74,6 +75,7 @@ struct FeedParityExclusionTests {
             seed: DeviceFeedDefaults.feedSeed,
             visionScoringComplete: true,
             retainedQueueIsLocked: locked,
+            retainedQueueIsFinished: finished,
             unavailableAssetIDs: unavailable
         )
     }
@@ -99,6 +101,34 @@ struct FeedParityExclusionTests {
             input(assets: assets, signals: signals, feedState: first.state, locked: true)
         )
         #expect(Array(second.state.queue.map(\.id).prefix(shown.count)) == shown)
+    }
+
+    /// A finished feed is read in the order the visit gave it, which is not
+    /// the order it was ranked in, and part of it has never been read. New
+    /// photographs may add to it and may take nothing out of it, wherever its
+    /// posts stand.
+    @Test
+    func aFinishedFeedInAnyOrderLosesNothingToNewPhotographs() {
+        let (assets, signals) = library(days: 24)
+        let known = Set(assets.prefix(assets.count - 24).map(\.stableID))
+        let first = ReplayPipeline.run(input(
+            assets: assets.filter { known.contains($0.stableID) },
+            signals: signals.filter { known.contains($0.key) }
+        ))
+        #expect(first.state.queue.count > 5)
+        var state = first.state
+        state.queue = state.queue.sorted { $0.id > $1.id }
+        let shown = state.queue
+
+        let second = ReplayPipeline.run(input(
+            assets: assets, signals: signals, feedState: state,
+            locked: true, finished: true
+        ))
+        #expect(Array(second.state.queue.prefix(shown.count)) == shown)
+        #expect(second.state.queue.count > shown.count)
+        for post in second.state.queue.dropFirst(shown.count) {
+            #expect(!known.isSuperset(of: post.orderedAssetIDs))
+        }
     }
 
     /// THE ONE THE SECOND RANKING PASS USED TO BUY. Hiding a post must cost

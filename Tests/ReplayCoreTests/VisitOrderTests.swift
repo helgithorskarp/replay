@@ -1,0 +1,355 @@
+import Foundation
+import Testing
+@testable import ReplayCore
+
+/// What somebody meets when they come back: something new to them, in a feed
+/// that has lost nothing.
+@Suite
+struct VisitOrderTests {
+    private let zone = TimeZone(identifier: "UTC")!
+    private let now = Date(timeIntervalSince1970: 1_700_000_000)
+    private let day: TimeInterval = 86_400
+
+    private func post(_ id: String, assets: [String]? = nil) -> PostSpec {
+        PostSpec(
+            id: id,
+            archetype: .montage,
+            orderedAssetIDs: assets ?? ["\(id)-a", "\(id)-b"],
+            cropRects: [:],
+            headline: id,
+            subhead: "",
+            trackID: "track",
+            seed: UInt64(abs(id.utf8.reduce(7) { $0 &* 31 &+ Int($1) })),
+            provenance: PostProvenance(
+                lens: .outing, clusterID: "cluster-\(id)", candidateID: id
+            ),
+            cohesionScore: 1
+        )
+    }
+
+    private func records(
+        _ posts: [PostSpec], daysAgo: [String: Double] = [:]
+    ) -> [String: AssetRecord] {
+        var result: [String: AssetRecord] = [:]
+        for post in posts {
+            for assetID in post.orderedAssetIDs {
+                result[assetID] = AssetRecord(
+                    stableID: assetID,
+                    creationDate: now.addingTimeInterval(
+                        -(daysAgo[post.id] ?? 500) * day
+                    ),
+                    mediaType: .photo,
+                    pixelWidth: 3_000,
+                    pixelHeight: 4_000
+                )
+            }
+        }
+        return result
+    }
+
+    private func history(
+        _ read: [(PostSpec, Double?)]
+    ) -> [String: [TellingRecord]] {
+        var state = FeedState(queue: read.map(\.0))
+        for (post, daysAgo) in read {
+            state = RefreshEngine.markSeen(
+                postIDs: [post.id],
+                at: now.addingTimeInterval(-(daysAgo ?? 0) * day),
+                in: state
+            )
+        }
+        return state.tellingHistory
+    }
+
+    private func arranged(
+        _ posts: [PostSpec],
+        daysAgo: [String: Double] = [:],
+        read: [(PostSpec, Double?)] = [],
+        lastVisitDaysAgo: Double? = 1
+    ) -> [PostSpec] {
+        VisitOrder.arrange(
+            queue: posts,
+            assets: records(posts, daysAgo: daysAgo),
+            tellingHistory: history(read),
+            lastVisitAt: lastVisitDaysAgo.map {
+                now.addingTimeInterval(-$0 * day)
+            },
+            now: now,
+            deviceTimeZone: zone
+        )
+    }
+
+    // MARK: A new visit
+
+    @Test
+    func unreadComesFirstAndReadComesBackLongestAgoFirst() {
+        let posts = "abcdef".map { post(String($0)) }
+        let order = arranged(
+            posts, read: [(posts[0], 2), (posts[1], 9), (posts[3], 5)]
+        )
+        #expect(order.map(\.id) == ["c", "e", "f", "b", "d", "a"])
+    }
+
+    @Test
+    func newPhotographsLeadThreeAtATime() {
+        let posts = "abcdefgh".map { post(String($0)) }
+        let fresh = Dictionary(
+            uniqueKeysWithValues: "defgh".map { (String($0), 0.5) }
+        )
+        #expect(
+            arranged(posts, daysAgo: fresh).map(\.id)
+                == ["d", "e", "f", "a", "g", "h", "b", "c"]
+        )
+    }
+
+    @Test
+    func aNewPostAlreadyReadIsNotNew() {
+        let posts = "abc".map { post(String($0)) }
+        #expect(
+            arranged(posts, daysAgo: ["a": 0.5], read: [(posts[0], 0.2)])
+                .map(\.id) == ["b", "c", "a"]
+        )
+    }
+
+    @Test
+    func thisDayInAnEarlierYearOpensTheVisit() {
+        let posts = "abcd".map { post(String($0)) }
+        // Two years back to the same date, with no leap day between.
+        let days = 730.0
+        #expect(
+            arranged(posts, daysAgo: ["c": days, "d": 0.5]).map(\.id)
+                == ["c", "d", "a", "b"]
+        )
+        // Read before today it still opens. Read today it does not.
+        #expect(
+            arranged(posts, daysAgo: ["c": days], read: [(posts[2], 3)])
+                .first?.id == "c"
+        )
+        #expect(
+            arranged(posts, daysAgo: ["c": days], read: [(posts[2], 0)])
+                .map(\.id) == ["a", "b", "d", "c"]
+        )
+    }
+
+    @Test
+    func aPostSpanningDaysIsNotAnAnniversary() {
+        let trip = post("trip")
+        let other = post("other")
+        var assets = records([other, trip], daysAgo: ["trip": 730])
+        assets["trip-b"]?.creationDate = now.addingTimeInterval(-728 * day)
+        let order = VisitOrder.arrange(
+            queue: [other, trip], assets: assets, tellingHistory: [:],
+            lastVisitAt: nil, now: now, deviceTimeZone: zone
+        )
+        #expect(order.map(\.id) == ["other", "trip"])
+    }
+
+    @Test
+    func aRemadePostOfPhotographsAlreadyReadCountsAsRead() {
+        let old = post("old", assets: ["1", "2", "3", "4"])
+        let remade = post("remade", assets: ["2", "3", "4", "5"])
+        let unread = post("unread")
+        #expect(
+            arranged([remade, unread], read: [(old, 4)]).map(\.id)
+                == ["unread", "remade"]
+        )
+    }
+
+    /// Over many shapes of feed: a permutation, the same one every time, and
+    /// one that asking twice does not change.
+    @Test
+    func noPostIsLostOrDoubledAndTheOrderIsStable() {
+        var generator = SplitMix(state: 9)
+        for _ in 0..<200 {
+            let count = Int(generator.next() % 40)
+            let posts = (0..<count).map { post("p\($0)") }
+            var ages: [String: Double] = [:]
+            var read: [(PostSpec, Double?)] = []
+            for post in posts {
+                switch generator.next() % 5 {
+                case 0: ages[post.id] = 0.3
+                case 1: ages[post.id] = 730
+                case 2: read.append((post, Double(generator.next() % 30)))
+                default: break
+                }
+            }
+            let once = arranged(posts, daysAgo: ages, read: read)
+            #expect(once.count == posts.count)
+            #expect(Set(once.map(\.id)) == Set(posts.map(\.id)))
+            #expect(arranged(posts, daysAgo: ages, read: read) == once)
+            #expect(arranged(once, daysAgo: ages, read: read) == once)
+        }
+    }
+
+    // MARK: During a visit
+
+    private func slipped(
+        _ arriving: [PostSpec],
+        into current: [PostSpec],
+        visible: String?,
+        read: Set<String> = [],
+        dropping: Set<String> = []
+    ) -> [String] {
+        VisitOrder.slippingIn(
+            current.filter { !dropping.contains($0.id) } + arriving,
+            into: current,
+            startingIDs: Set(current.map(\.id)),
+            visibleID: visible,
+            newAssetIDs: Set(arriving.flatMap(\.orderedAssetIDs)),
+            isUnread: { !read.contains($0.id) }
+        ).map(\.id)
+    }
+
+    @Test
+    func newPostsWaitBehindTheNextUnreadPage() {
+        let feed = "abcde".map { post(String($0)) }
+        let new = (1...4).map { post("n\($0)") }
+        #expect(
+            slipped(new, into: feed, visible: "b", read: ["a", "b", "c"])
+                == ["a", "b", "c", "d", "n1", "n2", "n3", "e", "n4"]
+        )
+    }
+
+    @Test
+    func nothingBeforeOrUnderTheThumbMoves() {
+        let feed = (0..<30).map { post("p\($0)") }
+        let new = (0..<9).map { post("n\($0)") }
+        for index in feed.indices {
+            let order = slipped(new, into: feed, visible: "p\(index)")
+            #expect(order[index] == "p\(index)")
+            #expect(Array(order.prefix(index + 1)) == feed.prefix(index + 1).map(\.id))
+            #expect(order.filter { $0.hasPrefix("p") } == feed.map(\.id))
+            #expect(Set(order).count == feed.count + new.count)
+            if index + 1 < feed.count {
+                #expect(order[index + 1] == "p\(index + 1)")
+            }
+        }
+    }
+
+    @Test
+    func onTheLastPageTheyFollowIt() {
+        let feed = "ab".map { post(String($0)) }
+        #expect(
+            slipped([post("n")], into: feed, visible: "b", read: ["a", "b"])
+                == ["a", "b", "n"]
+        )
+        #expect(slipped([post("n")], into: [], visible: nil) == ["n"])
+    }
+
+    @Test
+    func thePageOnScreenStaysAndKeepsItsPhotographs() {
+        let feed = "abc".map { post(String($0)) }
+        let retelling = post("n", assets: ["b-a", "x"])
+        #expect(
+            slipped([retelling], into: feed, visible: "b", dropping: ["b", "c"])
+                == ["a", "b"]
+        )
+    }
+
+    /// Hidden while the catch-up ran, and brought back while it ran.
+    @Test
+    func whatTheReaderDidMeanwhileStands() {
+        let feed = "abc".map { post(String($0)) }
+        let merged = VisitOrder.slippingIn(
+            feed,
+            into: [feed[0], feed[2], post("back")],
+            startingIDs: ["a", "b", "c"],
+            visibleID: "a",
+            newAssetIDs: [],
+            isUnread: { _ in true }
+        )
+        #expect(merged.map(\.id) == ["a", "c", "back"])
+    }
+
+    // MARK: Deleted photographs
+
+    @Test
+    func aPostOutlivesADeletedPhotographUntilTooLittleIsLeft() {
+        var trip = post("trip", assets: ["1", "2", "3", "4", "5"])
+        trip.cropRects = ["2": .full, "3": .full]
+        let assets = records([trip])
+        func without(_ gone: Set<String>, _ post: PostSpec) -> [String]? {
+            post.removing(
+                gone, assets: assets, deviceTimeZone: zone,
+                configuration: .default
+            )?.orderedAssetIDs
+        }
+        #expect(without(["9"], trip) == ["1", "2", "3", "4", "5"])
+        #expect(without(["2", "4"], trip) == ["1", "3", "5"])
+        #expect(without(["1", "2", "4"], trip) == nil)
+        #expect(without(["pair-a"], post("pair")) == nil)
+        let trimmed = trip.removing(
+            ["2"], assets: assets, deviceTimeZone: zone, configuration: .default
+        )
+        #expect(trimmed?.id == trip.id)
+        #expect(trimmed?.cropRects == ["3": .full])
+
+        var hero = post("hero", assets: ["1", "2"])
+        hero.archetype = .heroShot
+        #expect(without(["1"], hero) == ["2"])
+        #expect(without(["1", "2"], hero) == nil)
+    }
+
+    @Test
+    func theCaptionIsWrittenAgainFromWhatIsLeft() throws {
+        var trip = post("trip", assets: ["1", "2", "3", "4"])
+        var assets = records([trip])
+        let start = Date(timeIntervalSince1970: 1_687_000_000)
+        for (offset, id) in trip.orderedAssetIDs.enumerated() {
+            assets[id]?.creationDate = start
+                .addingTimeInterval(id == "4" ? 40 * day : Double(offset) * 60)
+        }
+        trip.captionInputs = CaptionInputs(
+            startDate: start, endDate: start.addingTimeInterval(40 * day),
+            season: .summer, assetCount: 4
+        )
+        trip.headline = TimePlaceCaption
+            .write(inputs: try #require(trip.captionInputs)).copy.headline
+        let trimmed = try #require(trip.removing(
+            ["4"], assets: assets, deviceTimeZone: zone, configuration: .default
+        ))
+        #expect(trimmed.headline != trip.headline)
+        #expect(trimmed.captionInputs?.endDate == start.addingTimeInterval(120))
+        #expect(trimmed.captionInputs?.assetCount == 3)
+    }
+
+    // MARK: Marks
+
+    @Test
+    func aPageTurnDuringARunSurvivesTheRun() {
+        let a = post("a"), b = post("b")
+        let before = FeedState(queue: [a, b])
+        let live = RefreshEngine.markSeen(postIDs: ["b"], at: now, in: before)
+        let minted = RefreshEngine.record(a, in: before, wasSeen: false)
+        let carried = live.carryingPipelineResult(minted)
+        #expect(
+            VisitOrder.readDates(
+                queue: carried.queue, tellingHistory: carried.tellingHistory
+            ) == ["b": now]
+        )
+        #expect(carried.tellingHistory.count == 2)
+    }
+
+    @Test
+    func aRecordFromBeforeTheDateExistedReadsAsLongestAgo() throws {
+        let json = """
+        {"seed":1,"openingAssetID":"x","headline":"h","assetIDs":["x"],"wasSeen":true}
+        """
+        let record = try JSONDecoder().decode(
+            TellingRecord.self, from: Data(json.utf8)
+        )
+        #expect(record.wasSeen)
+        #expect(record.seenAt == nil)
+    }
+
+    private struct SplitMix {
+        var state: UInt64
+        mutating func next() -> UInt64 {
+            state &+= 0x9E37_79B9_7F4A_7C15
+            var z = state
+            z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+            z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+            return z ^ (z >> 31)
+        }
+    }
+}

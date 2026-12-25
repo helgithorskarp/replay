@@ -1876,19 +1876,24 @@ public struct TellingRecord: Codable, Hashable, Sendable {
     /// occasion has been spent — together with the queue check in
     /// `RefreshEngine.deliveredHistory(in:)`.
     public var wasSeen: Bool
+    /// When the reader last had it on screen. Nil on a telling they have not
+    /// reached, and on one read before the date was kept.
+    public var seenAt: Date?
 
     public init(
         seed: UInt64,
         openingAssetID: String,
         headline: String,
         assetIDs: Set<String>,
-        wasSeen: Bool = false
+        wasSeen: Bool = false,
+        seenAt: Date? = nil
     ) {
         self.seed = seed
         self.openingAssetID = openingAssetID
         self.headline = headline
         self.assetIDs = assetIDs
         self.wasSeen = wasSeen
+        self.seenAt = seenAt
     }
 
     // Hand-written so a snapshot written before the flag existed still
@@ -1905,6 +1910,7 @@ public struct TellingRecord: Codable, Hashable, Sendable {
         headline = try container.decode(String.self, forKey: .headline)
         assetIDs = try container.decode(Set<String>.self, forKey: .assetIDs)
         wasSeen = try container.decodeIfPresent(Bool.self, forKey: .wasSeen) ?? false
+        seenAt = try container.decodeIfPresent(Date.self, forKey: .seenAt)
     }
 }
 
@@ -2058,9 +2064,30 @@ public struct FeedState: Codable, Hashable, Sendable {
         var carried = self
         carried.queue = minted.queue
         carried.tellingHistory = minted.tellingHistory
+        // The history is banked by the mint and read by the reader, so both
+        // halves of it are live. A page turned while the run was working is
+        // a mark the run never saw.
+        for (key, records) in tellingHistory {
+            for record in records where record.wasSeen {
+                carried.markSeen(record, under: key)
+            }
+        }
         carried.lastShownPositions = minted.lastShownPositions
         carried.rulesEpoch = minted.rulesEpoch
         return carried
+    }
+
+    private mutating func markSeen(_ record: TellingRecord, under key: String) {
+        guard let index = tellingHistory[key]?.firstIndex(where: {
+            $0.seed == record.seed && $0.openingAssetID == record.openingAssetID
+        }) else {
+            tellingHistory[key, default: []].append(record)
+            return
+        }
+        tellingHistory[key]?[index].wasSeen = true
+        if let seenAt = record.seenAt {
+            tellingHistory[key]?[index].seenAt = seenAt
+        }
     }
 }
 

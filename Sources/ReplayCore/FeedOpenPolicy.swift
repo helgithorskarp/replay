@@ -66,15 +66,20 @@ public enum FeedOpenPolicy {
             return .top
         }
         guard opensAtTheTop else { return .resume(postID: resumePostID) }
-        guard let lastActiveAt else { return .top }
+        return isNewVisit(
+            lastActiveAt: lastActiveAt, now: now, configuration: configuration
+        ) ? .top : .resume(postID: resumePostID)
+    }
+
+    /// Whether somebody coming back begins again rather than carrying on.
+    ///
+    /// Nothing recorded, and a stamp in the future (a clock change, a restore
+    /// from backup), both begin again: there is no last place worth trusting.
+    public static func isNewVisit(
+        lastActiveAt: Date?, now: Date, configuration: TuningConfiguration
+    ) -> Bool {
+        guard let lastActiveAt else { return true }
         let away = now.timeIntervalSince(lastActiveAt)
-        // A negative gap means the stamp is in the future — a clock change, a
-        // restore from backup — and an untrustworthy stamp is not evidence of
-        // a live session. The complaint is about NOT opening at the top, so an
-        // unreadable clock resolves that way.
-        guard away >= 0, away <= configuration.feedResumeWindow else {
-            return .top
-        }
-        return .resume(postID: resumePostID)
+        return away < 0 || away > configuration.feedResumeWindow
     }
 }

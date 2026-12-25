@@ -1,0 +1,72 @@
+import Foundation
+
+extension PostSpec {
+    /// This post without photographs that no longer exist, or nil when too
+    /// little is left to be the post it was.
+    ///
+    /// The caption is written again from the photographs that remain, so a
+    /// date range never covers a day the post has stopped showing.
+    public func removing(
+        _ gone: Set<String>,
+        assets: [String: AssetRecord],
+        deviceTimeZone: TimeZone,
+        configuration: TuningConfiguration
+    ) -> PostSpec? {
+        guard !gone.isDisjoint(with: orderedAssetIDs) else { return self }
+        let kept = orderedAssetIDs.filter { !gone.contains($0) }
+        let minimum: Int
+        switch archetype {
+        case .heroShot: minimum = 1
+        case .thenAndNow: minimum = 2
+        default:
+            // A post that was already smaller than this shipped whole, and
+            // stops being itself as soon as one photograph goes.
+            minimum = min(
+                orderedAssetIDs.count,
+                max(2, configuration.minimumShrunkenStoryAssets)
+            )
+        }
+        guard kept.count >= minimum else { return nil }
+
+        var post = self
+        post.orderedAssetIDs = kept
+        for id in gone {
+            post.cropRects.removeValue(forKey: id)
+            post.videoTrims.removeValue(forKey: id)
+        }
+        let members = kept.compactMap { assets[$0] }
+            .sorted { $0.creationDate < $1.creationDate }
+        guard var inputs = captionInputs,
+              let earliest = members.first, let latest = members.last
+        else { return post }
+        let zone = inputs.startTimeZoneIdentifier ?? inputs.endTimeZoneIdentifier
+        let facts = CaptionTimeResolver.resolve(
+            members: members,
+            deviceTimeZone: deviceTimeZone,
+            neighborZoneIdentifier: { _ in zone }
+        )
+        if inputs.startDate != earliest.creationDate {
+            inputs.weekday = nil
+            inputs.holiday = nil
+        }
+        inputs.assetCount = kept.count
+        inputs.startDate = earliest.creationDate
+        inputs.endDate = latest.creationDate
+        inputs.spanSeconds = latest.creationDate
+            .timeIntervalSince(earliest.creationDate)
+        inputs.startTimeZoneIdentifier =
+            facts.startZoneIdentifier ?? inputs.startTimeZoneIdentifier
+        inputs.endTimeZoneIdentifier =
+            facts.endZoneIdentifier ?? inputs.endTimeZoneIdentifier
+        inputs.isAfterDark = facts.isAfterDark
+        inputs.hasFramePastMidnight = facts.hasFramePastMidnight
+        inputs.memberLocalYearMonths = facts.memberLocalYearMonths
+        let caption = TimePlaceCaption.write(inputs: inputs)
+        post.captionInputs = inputs
+        post.headline = caption.copy.headline
+        post.subhead = caption.copy.subhead
+        post.captionFamily = caption.copy.family
+        post.captionNamesNothing = caption.namesNothing
+        return post
+    }
+}

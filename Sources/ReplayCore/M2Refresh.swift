@@ -152,7 +152,8 @@ public enum RefreshEngine {
     public static func record(
         _ post: PostSpec,
         in state: FeedState,
-        wasSeen: Bool
+        wasSeen: Bool,
+        seenAt: Date? = nil
     ) -> FeedState {
         var state = state
         guard let opening = post.orderedAssetIDs.first else { return state }
@@ -164,14 +165,18 @@ public enum RefreshEngine {
             // Re-recording a telling already banked can only add information:
             // the reader reaching a post that ranking banked earlier is
             // precisely the upgrade the flag exists to carry.
-            if wasSeen { records[index].wasSeen = true }
+            if wasSeen {
+                records[index].wasSeen = true
+                records[index].seenAt = seenAt ?? records[index].seenAt
+            }
         } else {
             records.append(TellingRecord(
                 seed: post.seed,
                 openingAssetID: opening,
                 headline: post.headline,
                 assetIDs: Set(post.orderedAssetIDs),
-                wasSeen: wasSeen
+                wasSeen: wasSeen,
+                seenAt: seenAt
             ))
         }
         state.tellingHistory[key] = records
@@ -227,6 +232,18 @@ public enum RefreshEngine {
             state = record(post, in: state, wasSeen: true)
         }
         return state
+    }
+
+    /// Marks exactly these posts as read, at this moment.
+    ///
+    /// Not the prefix above them. The feed is arranged again on every visit,
+    /// and a page somebody jumped past is a page they have not read.
+    public static func markSeen(
+        postIDs: Set<String>, at date: Date, in state: FeedState
+    ) -> FeedState {
+        state.queue.filter { postIDs.contains($0.id) }.reduce(state) {
+            record($1, in: $0, wasSeen: true, seenAt: date)
+        }
     }
 
     /// Regenerates E-G with new deterministic seeds. The candidate must be novel

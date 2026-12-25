@@ -1,0 +1,245 @@
+import Foundation
+
+/// The order the feed is in when somebody comes back to it.
+///
+/// Decided once per visit, before the first frame, and never while anybody is
+/// reading: a post from this day in an earlier year, then the posts holding
+/// photographs taken since they were last here, then everything they have not
+/// read in the order it already had, then what they have read, longest ago
+/// first.
+///
+/// Everything here is a pure function of its arguments. No post is lost and
+/// none is doubled, and the same input always gives the same order.
+public enum VisitOrder {
+    /// How many new posts may stand next to each other.
+    public static let newPostsInARow = 3
+
+    // MARK: Read or not
+
+    /// When each post in `queue` was last on screen, for the ones that were.
+    ///
+    /// A post is read when the telling it holds was, or when at least half of
+    /// its photographs were in one telling that was. The second half matters
+    /// after an update has remade the feed: the posts are new objects with new
+    /// ids, and somebody who read their whole feed yesterday should not be
+    /// told that none of it was.
+    public static func readDates(
+        queue: [PostSpec],
+        tellingHistory: [String: [TellingRecord]]
+    ) -> [String: Date] {
+        var seen: [TellingRecord] = []
+        for records in tellingHistory.values {
+            seen.append(contentsOf: records.filter(\.wasSeen))
+        }
+        guard !seen.isEmpty else { return [:] }
+        var byTelling: [TellingIdentity: Date] = [:]
+        var recordsByAsset: [String: [Int]] = [:]
+        for (index, record) in seen.enumerated() {
+            let identity = TellingIdentity(
+                seed: record.seed, opening: record.openingAssetID
+            )
+            let date = record.seenAt ?? .distantPast
+            byTelling[identity] = max(byTelling[identity] ?? .distantPast, date)
+            for assetID in record.assetIDs {
+                recordsByAsset[assetID, default: []].append(index)
+            }
+        }
+        var result: [String: Date] = [:]
+        for post in queue {
+            guard let opening = post.orderedAssetIDs.first else { continue }
+            var latest = byTelling[
+                TellingIdentity(seed: post.seed, opening: opening)
+            ]
+            let members = Set(post.orderedAssetIDs)
+            var shared: [Int: Int] = [:]
+            for assetID in members {
+                for index in recordsByAsset[assetID] ?? [] {
+                    shared[index, default: 0] += 1
+                }
+            }
+            for (index, count) in shared where count * 2 >= members.count {
+                let date = seen[index].seenAt ?? .distantPast
+                latest = max(latest ?? .distantPast, date)
+            }
+            if let latest { result[post.id] = latest }
+        }
+        return result
+    }
+
+    private struct TellingIdentity: Hashable {
+        let seed: UInt64
+        let opening: String
+    }
+
+    // MARK: A new visit
+
+    /// The whole feed, in the order this visit reads it.
+    ///
+    /// `lastVisitAt` is when the reader last left. Nil means it was never
+    /// recorded, and then no post can claim to be new since.
+    public static func arrange(
+        queue: [PostSpec],
+        assets: [String: AssetRecord],
+        tellingHistory: [String: [TellingRecord]],
+        lastVisitAt: Date?,
+        now: Date,
+        deviceTimeZone: TimeZone
+    ) -> [PostSpec] {
+        guard !RuleSwitches.isDisabled("feed.visitOrder") else { return queue }
+        let readAt = readDates(queue: queue, tellingHistory: tellingHistory)
+        let anniversary = anniversaryPost(
+            in: queue, assets: assets, readAt: readAt,
+            now: now, deviceTimeZone: deviceTimeZone
+        )
+        var recent: [PostSpec] = []
+        var unread: [PostSpec] = []
+        var read: [(offset: Int, date: Date, post: PostSpec)] = []
+        for (offset, post) in queue.enumerated() where post.id != anniversary {
+            if let date = readAt[post.id] {
+                read.append((offset, date, post))
+            } else if let lastVisitAt, post.orderedAssetIDs.contains(where: {
+                (assets[$0]?.creationDate ?? .distantPast) > lastVisitAt
+            }) {
+                recent.append(post)
+            } else {
+                unread.append(post)
+            }
+        }
+        read.sort { ($0.date, $0.offset) < ($1.date, $1.offset) }
+
+        var result = queue.filter { $0.id == anniversary }
+        result.reserveCapacity(queue.count)
+        // New posts in threes with one older unread post between the groups,
+        // so a weekend away does not become thirty pages of the same weekend.
+        var older = unread[...]
+        for start in stride(from: 0, to: recent.count, by: newPostsInARow) {
+            if start > 0, let breather = older.popFirst() {
+                result.append(breather)
+            }
+            result += recent[start..<min(start + newPostsInARow, recent.count)]
+        }
+        result += older
+        result += read.map(\.post)
+        return result
+    }
+
+    /// The post that is about today's date in an earlier year.
+    ///
+    /// One day told in one post, so its caption and the calendar agree. An
+    /// unread one comes first, then the one read longest ago; one already
+    /// read today is not offered twice on the same day.
+    static func anniversaryPost(
+        in queue: [PostSpec],
+        assets: [String: AssetRecord],
+        readAt: [String: Date],
+        now: Date,
+        deviceTimeZone: TimeZone
+    ) -> String? {
+        let device = ReplayMath.calendar(timeZone: deviceTimeZone)
+        let today = device.dateComponents([.year, .month, .day], from: now)
+        var best: (date: Date, id: String)?
+        for post in queue {
+            var isThisDay = !post.orderedAssetIDs.isEmpty
+            var year: Int?
+            for assetID in post.orderedAssetIDs {
+                guard let record = assets[assetID] else {
+                    isThisDay = false
+                    break
+                }
+                let zone = record.timeZoneIdentifier
+                    .flatMap(TimeZone.init(identifier:)) ?? deviceTimeZone
+                let day = ReplayMath.calendar(timeZone: zone)
+                    .dateComponents([.year, .month, .day], from: record.creationDate)
+                guard day.month == today.month, day.day == today.day,
+                      let captured = day.year, captured < (today.year ?? 0),
+                      year == nil || year == captured
+                else {
+                    isThisDay = false
+                    break
+                }
+                year = captured
+            }
+            guard isThisDay else { continue }
+            guard let date = readAt[post.id] else { return post.id }
+            guard date < device.startOfDay(for: now) else { continue }
+            if best.map({ date < $0.date }) ?? true { best = (date, post.id) }
+        }
+        return best?.id
+    }
+
+    // MARK: During a visit
+
+    /// What a finished catch-up may do to a feed that is being read.
+    ///
+    /// Every post already there keeps its place among the others. New posts
+    /// go in after the next page the reader has not reached, three at most
+    /// before a page that was already there, so nothing moves under the thumb
+    /// and nothing is hidden at the far end.
+    ///
+    /// - Parameters:
+    ///   - current: the feed as it is now.
+    ///   - startingIDs: the ids it held when the catch-up began. Whatever has
+    ///     left it since was put away by the reader and stays away; whatever
+    ///     has come back since was brought back by the reader and stays.
+    ///   - result: the feed the catch-up produced.
+    ///   - visibleID: the page on screen. It never leaves under the reader.
+    ///   - newAssetIDs: the photographs this catch-up read. Posts made of
+    ///     them come before posts that merely became possible.
+    public static func slippingIn(
+        _ result: [PostSpec],
+        into current: [PostSpec],
+        startingIDs: Set<String>,
+        visibleID: String?,
+        newAssetIDs: Set<String>,
+        isUnread: (PostSpec) -> Bool
+    ) -> [PostSpec] {
+        var resultByID: [String: PostSpec] = [:]
+        for post in result where resultByID[post.id] == nil {
+            resultByID[post.id] = post
+        }
+        var keptIDs: Set<String> = []
+        var heldAssets: Set<String> = []
+        var kept: [PostSpec] = []
+        for post in current where !keptIDs.contains(post.id) {
+            let isHeld = post.id == visibleID || !startingIDs.contains(post.id)
+            if isHeld {
+                kept.append(post)
+                heldAssets.formUnion(post.orderedAssetIDs)
+            } else if let carried = resultByID[post.id] {
+                kept.append(carried)
+            } else {
+                continue
+            }
+            keptIDs.insert(post.id)
+        }
+
+        var arrivingIDs = keptIDs.union(startingIDs)
+        let arriving = result.filter { post in
+            arrivingIDs.insert(post.id).inserted
+                && heldAssets.isDisjoint(with: post.orderedAssetIDs)
+        }
+        guard !arriving.isEmpty else { return kept }
+        let ordered = arriving.filter {
+            !newAssetIDs.isDisjoint(with: $0.orderedAssetIDs)
+        } + arriving.filter {
+            newAssetIDs.isDisjoint(with: $0.orderedAssetIDs)
+        }
+
+        let visible = visibleID.flatMap { id in
+            kept.firstIndex { $0.id == id }
+        } ?? -1
+        let nextUnread = kept.indices.first { $0 > visible && isUnread(kept[$0]) }
+        // With nothing left unread the page after this one is the buffer, and
+        // on the last page there is no page after this one.
+        let anchor = nextUnread ?? min(visible + 1, kept.count - 1)
+
+        var feed = Array(kept.prefix(anchor + 1))
+        var rest = kept.dropFirst(anchor + 1)
+        for start in stride(from: 0, to: ordered.count, by: newPostsInARow) {
+            if start > 0, let page = rest.popFirst() { feed.append(page) }
+            feed += ordered[start..<min(start + newPostsInARow, ordered.count)]
+        }
+        feed += rest
+        return feed
+    }
+}

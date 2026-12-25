@@ -46,6 +46,12 @@ public struct ReplayPipelineInput: Sendable {
     /// removes them, and the opening-diversity repair — built to prune the
     /// old provisional early-open — stands down.
     public var retainedQueueIsLocked: Bool
+    /// True when the retained queue is a feed that was finished and is in
+    /// somebody's hands, in the order their visit gave it. Its posts leave
+    /// only when their media does: the rules about neighbours were settled
+    /// when it was ranked, and asking them again of a different order would
+    /// throw posts away for standing where the visit put them.
+    public var retainedQueueIsFinished: Bool
     /// Assets whose bytes went away after they were scored — an original that
     /// left the device, a fetch that will not complete. Not user intent and
     /// therefore not persisted state: it is transient, host-supplied, and
@@ -87,6 +93,7 @@ public struct ReplayPipelineInput: Sendable {
         calibration: CalibrationPopulation? = nil,
         calibrationFrontloadAssetIDs: [String] = [],
         retainedQueueIsLocked: Bool = false,
+        retainedQueueIsFinished: Bool = false,
         unavailableAssetIDs: Set<String> = [],
         placeNames: PlaceNameResolver? = nil,
         pageAspect: Double = PageShape.referencePageAspect
@@ -149,6 +156,7 @@ public struct ReplayPipelineInput: Sendable {
         self.calibration = calibration
         self.calibrationFrontloadAssetIDs = calibrationFrontloadAssetIDs
         self.retainedQueueIsLocked = retainedQueueIsLocked
+        self.retainedQueueIsFinished = retainedQueueIsFinished
         self.unavailableAssetIDs = unavailableAssetIDs
     }
 
@@ -552,7 +560,8 @@ public enum ReplayPipeline {
         workingFeedState.queue = repairRetainedQueue(
             workingFeedState.queue,
             configuration: input.configuration,
-            protectedIDs: repairProtectedIDs
+            protectedIDs: repairProtectedIDs,
+            isFinished: input.retainedQueueIsFinished
         )
         workingFeedState.lastShownPositions = [:]
         for (position, post) in workingFeedState.queue.enumerated() {
@@ -702,7 +711,8 @@ public enum ReplayPipeline {
         workingFeedState.queue = repairRetainedQueue(
             workingFeedState.queue,
             configuration: input.configuration,
-            protectedIDs: repairProtectedIDs
+            protectedIDs: repairProtectedIDs,
+            isFinished: input.retainedQueueIsFinished
         )
         workingFeedState.lastShownPositions = [:]
         for (position, post) in workingFeedState.queue.enumerated() {
@@ -854,7 +864,8 @@ public enum ReplayPipeline {
         workingFeedState.queue = repairRetainedQueue(
             workingFeedState.queue,
             configuration: input.configuration,
-            protectedIDs: repairProtectedIDs
+            protectedIDs: repairProtectedIDs,
+            isFinished: input.retainedQueueIsFinished
         )
         if !input.retainedQueueIsLocked {
             workingFeedState.queue = repairOpeningPrefix(
@@ -1893,8 +1904,10 @@ public enum ReplayPipeline {
     private static func repairRetainedQueue(
         _ queue: [PostSpec],
         configuration: TuningConfiguration,
-        protectedIDs: Set<String> = []
+        protectedIDs: Set<String> = [],
+        isFinished: Bool = false
     ) -> [PostSpec] {
+        guard !isFinished else { return queue }
         let cooldown = max(1, configuration.assetCooldownPositions)
         let maximumUses = max(1, configuration.maximumAssetUsesPerFeed)
         let nonHeroCount = queue.filter { $0.archetype != .heroShot }.count

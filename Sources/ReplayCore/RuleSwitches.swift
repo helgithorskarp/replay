@@ -103,6 +103,9 @@ public enum RuleSwitches {
         "caption.townByPull",
         // dedupe (2)
         "dedupe.fileCopies", "dedupe.videoCopies",
+        // feed (1) — the order of a new visit. It moves no post in or out, so
+        // no roll's score depends on it.
+        "feed.visitOrder",
         // gen (30) — `kindPartitionDrawFloor` and `kindWholePartitionPacing`
         // are SEAMS ON THE KIND-SPLIT REDESIGN, the budget's one exemption:
         // they exist to measure the repaired mint against the mint it
