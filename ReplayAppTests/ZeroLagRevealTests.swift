@@ -71,7 +71,7 @@ final class ZeroLagRevealTests: XCTestCase {
         XCTAssertFalse(model.firstPassComplete)
         XCTAssertEqual(
             model.streamingRevealState?.revealedPostIDs,
-            (0..<20).map { "post-\($0)" },
+            (0..<DeviceFeedDefaults.openingPosts).map { "post-\($0)" },
             "the posts it opens with are promised"
         )
     }
