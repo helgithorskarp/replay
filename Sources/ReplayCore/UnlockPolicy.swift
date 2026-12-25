@@ -2,11 +2,14 @@ import Foundation
 
 /// When the one payment is asked for, and what stays readable without it.
 ///
-/// Pure, so every promise on that page has a test: the first ten posts are
-/// never taken back, a feed of ten or fewer is never asked to pay, and being
+/// Pure, so every promise on that page has a test: a post that could be read is
+/// never taken back, nobody is asked to pay for a handful of posts, and being
 /// offline never takes away something that was bought.
 public enum UnlockPolicy {
     public static let freePostCount = 10
+    /// The fewest posts worth asking for. A finished feed with fewer than this
+    /// behind the first ten is simply open.
+    public static let fewestWorthAsking = 10
 
     public enum Gate: Equatable, Sendable {
         /// Every post can be read.
@@ -23,8 +26,11 @@ public enum UnlockPolicy {
     /// has gives its place to another, and is still remembered, so that it can
     /// be read if a later feed brings it back. One the reader hid keeps its
     /// place, or hiding would be a way to page through the rest.
+    ///
+    /// A whole feed with only a few more than those is free, and what was read
+    /// in it stays free when the feed grows.
     public static func freePosts(
-        remembered: [String], feed: [String], hidden: Set<String>
+        remembered: [String], feed: [String], hidden: Set<String>, feedIsWhole: Bool
     ) -> [String] {
         guard !feed.isEmpty else { return remembered }
         let present = Set(feed)
@@ -35,7 +41,8 @@ public enum UnlockPolicy {
             free.append(id)
             held += 1
         }
-        return free
+        let rest = feed.filter { !taken.contains($0) }
+        return feedIsWhole && rest.count < fewestWorthAsking ? free + rest : free
     }
 
     public static func gate(

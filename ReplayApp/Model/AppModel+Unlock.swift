@@ -11,7 +11,8 @@ extension AppModel {
             remembered: UserDefaults.standard
                 .stringArray(forKey: Self.freePostIDsDefaultsKey) ?? [],
             feed: posts.map(\.id),
-            hidden: persisted.preferences.hiddenPostIDs
+            hidden: persisted.preferences.hiddenPostIDs,
+            feedIsWhole: feedIsWhole
         )
     }
 

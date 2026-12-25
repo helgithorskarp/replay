@@ -184,7 +184,7 @@ does not.
 
 With the unlock on, add:
 
-> The page after the tenth post offers one non-consumable purchase, is.replay.app.unlock. It appears only when the feed has more than ten posts. The first ten stay readable without paying. Restore purchase is on that page and in Settings.
+> The page after the tenth post offers one non-consumable purchase, is.replay.app.unlock. It appears only when at least ten more posts are waiting. The first ten stay readable without paying. Restore purchase is on that page and in Settings.
 
 Attach a screen recording of these steps, because the result depends on the
 library of whoever tests it.
