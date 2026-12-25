@@ -10,8 +10,8 @@ extension AppModel {
     private static let readingWorth =
         Double(DeviceFeedDefaults.openingPosts) * 4.5 * 4
 
-    /// Every wait starts from nothing. The last one ended on "Finishing your
-    /// feed", which is no way to begin a new one.
+    /// Every wait starts from nothing, so that none opens on the line the last one
+    /// ended with.
     func beginWait() {
         waitEstimate = WaitEstimate()
         waitIsFinishing = false

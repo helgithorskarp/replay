@@ -44,8 +44,8 @@ extension AppModel {
         }
     }
 
-    /// Hearts given before the post was kept with them. Their posts are still
-    /// in the saved queue on the first launch after the update, and only then.
+    /// Takes over hearts that were saved without their post. Those posts can only be
+    /// found in the saved queue, so this runs before the queue is replaced.
     func adoptEarlierHearts() {
         let liked = persisted.feedState.likedPostIDs
         guard !liked.isEmpty else { return }

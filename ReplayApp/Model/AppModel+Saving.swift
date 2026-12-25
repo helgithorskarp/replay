@@ -62,12 +62,9 @@ extension AppModel {
         }
     }
 
-    /// THE ONE DOOR THE INDEX GOES OUT THROUGH.
-    ///
-    /// A save that fails must not take a scan down with it, so nothing is
-    /// thrown. But a full disk would otherwise be silent: the scan goes on
-    /// against a checkpoint that never lands and the next launch reads it all
-    /// again. So a failure is recorded here, and so is the recovery.
+    /// The one place the index is saved. A failed save throws nothing, so as not to
+    /// take a scan down, but it is recorded, and so is the recovery: otherwise a
+    /// full disk would be silent and the next launch would read everything again.
     @discardableResult
     func savePersisted() async -> Bool {
         // What was never read is not known to be empty. Saving it would put

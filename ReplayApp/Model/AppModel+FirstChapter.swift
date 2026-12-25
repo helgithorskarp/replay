@@ -1,7 +1,7 @@
 import Foundation
 import ReplayCore
 
-/// THE FIRST OPEN.
+/// The first open of a library.
 ///
 /// Nobody waits for a whole library. The best occasions are looked at whole
 /// (`OpeningScanPlan`), arranged by the same final passes as a finished feed,

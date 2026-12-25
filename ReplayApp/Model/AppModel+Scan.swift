@@ -23,20 +23,16 @@ extension AppModel {
 
     /// Looks at the photographs in `pendingIDs`, in that order.
     ///
-    /// THE PASS RUNS WIDE AND COMMITS NARROW. Everything from pixels to
-    /// verdicts is a pure function of one photograph and runs off the main
-    /// actor, `scoringWidth` at once. Everything that touches state runs here,
-    /// strictly in the order it was asked for, out of a reorder buffer: what is
-    /// on disk after a kill is always a prefix of the plan, and the same roll
-    /// always makes the same feed.
-    ///
-    /// Images are fetched a little ahead of the lanes. That window is also the
-    /// memory budget: at most `scoringWidth` + 8 of them exist at once, at one
-    /// to three megabytes each.
+    /// Work from pixels to verdicts is pure per photograph and runs off the main
+    /// actor, `scoringWidth` at once. Everything that touches state runs here, in
+    /// the order asked for, out of a reorder buffer: what is on disk after a kill is
+    /// a prefix of the plan, and the same roll makes the same feed. Images are
+    /// fetched a little ahead; at most `scoringWidth` + 8 of them exist at once, at
+    /// one to three megabytes each.
     ///
     /// - Parameter readsHeaders: whether to open each original for its camera
-    ///   header. Slow, so the wait does without (`rebuiltFeed` asks for
-    ///   the few that matter).
+    ///   header. Slow, so the wait does without (`rebuiltFeed` asks for the few that
+    ///   matter).
     /// - Parameter afterEach: called with the number looked at so far. It may
     ///   rebuild the feed, and may end the scan.
     func look(
@@ -116,8 +112,7 @@ extension AppModel {
                     stagedOrigins[result.assetID] = origin
                 }
                 await keep(result, cameraMetadataUpdates: stagedCameraHeaders)
-                // Every 64: enough to see the rate, and whether it falls as
-                // the phone heats up, which nothing on a Mac can show.
+                // Every 64: enough to see the rate, and whether it falls as the phone heats up.
                 if completed.isMultiple(of: 64) {
                     await FirstOpenTrace.shared.mark("asset.progress", [
                         "completed": Double(completed),
