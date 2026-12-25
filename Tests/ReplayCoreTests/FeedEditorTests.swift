@@ -480,6 +480,137 @@ struct FeedEditorTests {
         #expect((0..<50).allSatisfy { keys["else-\($0)"] == nil })
     }
 
+    /// A library of lone photographs, `pets` of them the same animal: what the
+    /// feed-level rules below are asked about.
+    private func library(
+        others: Int, pets: Int, daysApart: Double = 1,
+        peopled: Set<Int> = [], loved: Set<Int> = []
+    ) -> (names: [String], prepared: [PreparedPost], context: RankingContext,
+          subjects: [String: String]) {
+        let names = (0..<others).map { "other-\($0)" } + (0..<pets).map { "pet-\($0)" }
+        var assets: [AssetRecord] = []
+        var signals: [String: VisionSignals] = [:]
+        var worth: [String: Double] = [:]
+        for (k, name) in names.enumerated() {
+            let pet = k - others
+            let frame = Frame(id: name, second: 0, worth: 0, axis: k % 64,
+                              tilt: Double(k) * 0.01)
+            assets.append(AssetRecord(
+                stableID: name,
+                creationDate: start.addingTimeInterval(Double(k) * 86_400 * daysApart),
+                mediaType: .photo, isFavorite: loved.contains(pet)
+            ))
+            signals[name] = VisionSignals(
+                assetID: name, aestheticScore: 0.6,
+                faceRects: peopled.contains(pet) ? [Self.face] : [],
+                featureVector: frame.vector
+            )
+            // Every one of them good, and each pet a little better than the last.
+            worth[name] = pet < 0 ? 0.80 : 0.60 + Double(pet) / 200
+        }
+        return (
+            names, names.map { post($0, [$0]) },
+            RankingContext(
+                assets: assets, signals: signals, clusters: [],
+                referenceDate: start.addingTimeInterval(86_400 * 4_000),
+                deviceTimeZone: .gmt, worthByID: worth
+            ),
+            Dictionary(uniqueKeysWithValues: names.suffix(pets).map { ($0, "dog") })
+        )
+    }
+
+    private func petsLeft(
+        others: Int, pets: Int, peopled: Set<Int> = [], loved: Set<Int> = []
+    ) -> Set<Int> {
+        let roll = library(others: others, pets: pets, peopled: peopled, loved: loved)
+        let byID = Dictionary(
+            uniqueKeysWithValues: roll.context.assets.map { ($0.stableID, $0) }
+        )
+        var selected = Array(roll.prepared.indices)
+        var prepared = roll.prepared
+        var descriptors = prepared.map {
+            FeedRanker.storyDescriptor(
+                assetIDs: $0.spec.orderedAssetIDs, lens: .day,
+                assetsByID: byID, signals: roll.context.signals
+            )
+        }
+        var sets = prepared.map { Set($0.spec.orderedAssetIDs) }
+        var recipes = roll.names
+        _ = FeedRanker.editPosts(
+            selected: &selected, prepared: &prepared, descriptors: &descriptors,
+            candidateAssetSets: &sets, candidateRecipes: &recipes,
+            assetsByID: byID, assetSubjectKeys: roll.subjects, looseBar: 0.7,
+            context: roll.context
+        )
+        #expect(selected.filter { $0 < others }.count == others)
+        return Set(selected.filter { $0 >= others }.map { $0 - others })
+    }
+
+    @Test("A pet gets about one post in seven, and the best of them")
+    func thePetIsNotTheFeed() {
+        #expect(petsLeft(others: 60, pets: 20) == Set(10..<20))
+        // Somebody whose library is mostly their cat came to see the cat.
+        #expect(petsLeft(others: 12, pets: 20) == Set(0..<20))
+        // A favourite stays, and so does the picture with somebody in it.
+        #expect(petsLeft(others: 60, pets: 20, loved: [0]) == Set([0] + Array(11..<20)))
+        #expect(petsLeft(others: 60, pets: 20, peopled: [1]).contains(1))
+    }
+
+    @Test("Two posts of one pet are never neighbours")
+    func petsKeepTheirDistance() {
+        let roll = library(others: 34, pets: 6)
+        let byID = Dictionary(
+            uniqueKeysWithValues: roll.context.assets.map { ($0.stableID, $0) }
+        )
+        // Handed over side by side, in the middle of the feed.
+        var selected = Array(0..<17) + Array(34..<40) + Array(17..<34)
+        let before = selected
+        _ = FeedRanker.globalSequence(
+            selected: &selected, prepared: roll.prepared,
+            descriptors: roll.prepared.map {
+                FeedRanker.storyDescriptor(
+                    assetIDs: $0.spec.orderedAssetIDs, lens: .day,
+                    assetsByID: byID, signals: roll.context.signals
+                )
+            },
+            assetSubjectKeys: roll.subjects, assetsByID: byID,
+            pageLaw: PageLaw(assetsByID: byID), context: roll.context
+        )
+        #expect(Set(selected) == Set(before))
+        let at = selected.indices.filter { selected[$0] >= 34 }
+        #expect(zip(at, at.dropFirst()).allSatisfy { $1 - $0 > 2 }, "\(at)")
+    }
+
+    @Test("The monthly limit on a pet sees the photographs the labels missed")
+    func theBudgetSeesEveryPet() {
+        // Eighteen lone photographs over nine months, not one of them labelled.
+        let roll = library(others: 0, pets: 18, daysApart: 15)
+        func stamps(_ keys: [String: String]) -> [String: SubjectStamp] {
+            RecurringSubjectBudget.stamps(
+                retained: [], prepared: roll.prepared, assets: roll.context.assets,
+                signals: roll.context.signals, subjectKeys: keys,
+                timeZone: .gmt, configuration: .default
+            )
+        }
+        #expect(stamps([:]).isEmpty)
+        #expect(stamps(roll.subjects).values.filter { $0.key == "dog" }.count > 12)
+    }
+
+    @Test("A photograph no story claims earns its own post on looks, a clip never")
+    func strayPhotographs() {
+        let assets = [
+            AssetRecord(stableID: "good", creationDate: start),
+            AssetRecord(stableID: "plain", creationDate: start),
+            AssetRecord(stableID: "unseen", creationDate: start),
+            AssetRecord(stableID: "clip", creationDate: start, mediaType: .video, duration: 8),
+        ]
+        var context = PostGenerationContext(assets: assets, signals: [:])
+        context.worthinessByID = ["good": 0.7, "plain": 0.5, "clip": 0.9]
+        #expect(assets.filter {
+            PostCandidateGenerator.strayIsAPost($0, context: context)
+        }.map(\.stableID) == ["good"])
+    }
+
     @Test("A library of forty photographs is checked for repeats like any other")
     func aSmallLibraryRepeatsItselfToo() {
         let frames = [

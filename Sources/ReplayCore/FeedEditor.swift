@@ -31,6 +31,7 @@ extension FeedRanker {
         var trimmedPosts = 0
         var reopened = 0
         var withdrawn: [Int] = []
+        var pets = 0
         var fillerBar = 0.0
         var postBar = 0.0
         var strictBar = 0.0
@@ -43,7 +44,8 @@ extension FeedRanker {
             )
             return "editor: \(filler) filler frames and \(repeats) repeats left "
                 + "\(trimmedPosts) posts, \(reopened) posts open on a better frame, "
-                + "\(withdrawn.count) posts with nothing to stop for did not run, "
+                + "\(withdrawn.count - pets) posts with nothing to stop for did "
+                + "not run, nor \(pets) more of the pet, "
                 + "\(storefront) opening slots were arranged \(bars)."
         }
     }
@@ -216,6 +218,7 @@ extension FeedRanker {
         candidateAssetSets: inout [Set<String>],
         candidateRecipes: inout [String],
         assetsByID: [String: AssetRecord],
+        assetSubjectKeys: [String: String] = [:],
         looseBar: Double?,
         context: RankingContext
     ) -> EditOutcome {
@@ -388,7 +391,83 @@ extension FeedRanker {
         }.map(\.0)
         let gone = Set(outcome.withdrawn)
         selected.removeAll { gone.contains($0) }
+        let pets = petPostsOverShare(
+            zip(selected, best.indices.filter { !gone.contains($0) }.map { best[$0] }),
+            prepared: prepared, desk: desk, assetSubjectKeys: assetSubjectKeys,
+            retained: context.feedState.queue
+        )
+        selected.removeAll { pets.contains($0) }
+        outcome.withdrawn += pets.sorted()
+        outcome.pets = pets.count
         return outcome
+    }
+
+    /// A PET GETS ABOUT ONE POST IN SEVEN.
+    ///
+    /// Everybody who has one photographs it every week, each picture is good,
+    /// and the limit of one post a month still lets a two-year-old dog into a
+    /// fifth of the feed: read by eye, thirteen of the thirty-six posts behind
+    /// the opening. One is lovely and the thirteenth is not. So the strongest
+    /// stay, and the rest are what the yearly collections are for.
+    ///
+    /// Not touched: a post with somebody in it, which is about them; a
+    /// favourite; a collection; and any feed that would drop under forty
+    /// posts, because somebody whose library is mostly their cat came to see
+    /// the cat.
+    private static func petPostsOverShare(
+        _ posts: Zip2Sequence<[Int], [Double]>,
+        prepared: [PreparedPost], desk: EditorDesk,
+        assetSubjectKeys: [String: String], retained: [PostSpec]
+    ) -> Set<Int> {
+        guard !RuleSwitches.isDisabled("rank.petShare"),
+              !assetSubjectKeys.isEmpty else { return [] }
+        func pet(_ spec: PostSpec) -> String? {
+            // An animal met on a journey belongs to the journey.
+            guard spec.provenance.lens != .trip else { return nil }
+            let ids = spec.orderedAssetIDs
+            var frames: [String: Int] = [:]
+            for id in ids {
+                if let key = assetSubjectKeys[id].flatMap(RecurringSubjectBudget.pet) {
+                    frames[key, default: 0] += 1
+                }
+            }
+            guard let most = frames.max(by: {
+                $0.value == $1.value ? $0.key > $1.key : $0.value < $1.value
+            }), most.value * 2 > ids.count,
+                ids.allSatisfy({ desk.presence($0) == 0 })
+            else { return nil }
+            return most.key
+        }
+        var shown: [String: Int] = [:]
+        for spec in retained {
+            if let key = pet(spec) { shown[key, default: 0] += 1 }
+        }
+        var byPet: [String: [(index: Int, best: Double)]] = [:]
+        var total = retained.count
+        for (index, best) in posts {
+            total += 1
+            if let key = pet(prepared[index].spec) {
+                byPet[key, default: []].append((index, best))
+            }
+        }
+        var over: Set<Int> = []
+        for (key, mine) in byPet {
+            let already = shown[key] ?? 0
+            let others = total - mine.count - already
+            var allowed = max(40 - others, others / 6) - already
+            for post in mine.sorted(by: {
+                $0.best == $1.best ? $0.index < $1.index : $0.best > $1.best
+            }) {
+                let spec = prepared[post.index].spec
+                let stays = spec.provenance.clusterID.contains("subject:")
+                    || spec.orderedAssetIDs.contains {
+                        desk.assetsByID[$0]?.isFavorite == true
+                    }
+                if allowed <= 0, !stays { over.insert(post.index) }
+                allowed -= 1
+            }
+        }
+        return over
     }
 
     /// The frame a post opens on: somebody, if anybody is in it; a still

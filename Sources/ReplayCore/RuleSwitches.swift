@@ -176,7 +176,7 @@ public enum RuleSwitches {
         "rank.openerSpacingFallback", "rank.openingPrefersPeople",
         "rank.recurringSubjectBudget", "rank.semanticEventCooldown",
         "rank.siblingNearDupe",
-        "rank.budgetByPrint", "rank.refusedStepAside",
+        "rank.budgetByPrint", "rank.petShare", "rank.refusedStepAside",
         "rank.sequenceBySubject",
         "rank.spreadByForm", "rank.spreadRepetition", "rank.staticReelSinks",
         "rank.storefrontNamers",

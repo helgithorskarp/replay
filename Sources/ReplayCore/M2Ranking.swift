@@ -1646,6 +1646,7 @@ public enum FeedRanker {
             candidateAssetSets: &candidateAssetSets,
             candidateRecipes: &candidateRecipes,
             assetsByID: assetsByID,
+            assetSubjectKeys: assetSubjectKeys,
             looseBar: attachBar,
             context: context
         )
@@ -8627,7 +8628,7 @@ public enum FeedRanker {
     /// SEEDED FROM THE DELAY PASS, so the search starts from today's feed and
     /// a run that finds nothing is today's feed exactly. Seeded from
     /// `context.seed` so two runs of one input are byte-identical.
-    private static func globalSequence(
+    static func globalSequence(
         selected: inout [Int],
         prepared: [PreparedPost],
         descriptors: [StoryDescriptor],
@@ -10477,32 +10478,18 @@ enum RecurringSubjectBudget {
     /// pacing them cut 17 real posts nobody was tired of. A budget subject
     /// is something a person points the camera at ON PURPOSE, repeatedly.
     static func normalizedKey(_ label: String) -> String? {
-        let lowered = label.lowercased()
-        switch lowered {
-        case "canine", "dog", "puppy": return "dog"
-        case "cat", "feline", "kitten": return "cat"
-        case "pet": return "pet"
-        case "food", "tableware", "utensil", "cutlery", "dish", "meal",
-             "dessert": return "food"
+        switch label.lowercased() {
+        case "food", "tableware", "utensil", "dessert": return "food"
         case "plant", "decorative_plant": return "plant"
-        default: break
+        default: return SceneWords.companion(label)
         }
-        // Vision frequently answers with a breed instead of "dog" — a
-        // terrier on the sofa must not slip a budget a labrador spends.
-        if lowered.hasSuffix("terrier") || lowered.hasSuffix("hound")
-            || lowered.hasSuffix("retriever") || lowered.hasSuffix("sheepdog")
-            || lowered.hasSuffix("poodle") || lowered.hasSuffix("spaniel")
-            || lowered.hasSuffix("shepherd") || lowered.hasSuffix("bulldog") {
-            return "dog"
-        }
-        return nil
     }
 
     /// The subjects a reader recognises as the same one again. Greenery behind
     /// two different people is `plant` twice and nobody notices; the same dog
     /// twice is the same dog.
     static func pet(_ key: String) -> String? {
-        ["dog", "cat", "pet"].contains(key) ? key : nil
+        SceneWords.companions.contains(key) ? key : nil
     }
 
     /// Asset → the one recurring subject its labels name most confidently, for
