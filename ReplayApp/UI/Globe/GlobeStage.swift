@@ -6,6 +6,12 @@ import MetalKit
 // photograph, the horizon) is the loading screen's own SwiftUI.
 
 struct GlobeStage: View {
+    /// Where the globe stands on a whole screen, in shares of its height: how much
+    /// the stage takes, and how far below the stage's middle the earth sits. The
+    /// welcome and the wait share them, so the one goes on where the other stopped.
+    nonisolated static let band: CGFloat = 0.72
+    nonisolated static let drop: CGFloat = 0.06
+
     let model: GlobeModel
     /// The loading screen's cold-open switch; the globe fades up with it.
     let shown: Bool
@@ -48,6 +54,8 @@ struct GlobeStage: View {
                 startPoint: .top, endPoint: .bottom
             )
         }
+        // The halo is larger than the stage. Uncut it ends in an edge above it.
+        .clipped()
         .allowsHitTesting(false)
     }
 }

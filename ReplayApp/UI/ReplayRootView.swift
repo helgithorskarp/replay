@@ -209,7 +209,8 @@ private enum IntroDesign {
     /// Between the pinned words and whatever stands on them.
     static let gap: CGFloat = 18
     /// The three sample memories are somebody's own photographs and are not part
-    /// of the public source. Without them the intro is its words and its button.
+    /// of the public source. Without them the intro is the globe, its words and its
+    /// button.
     static let hasSamples = UIImage(named: "IntroConcertPoster") != nil
     /// In the order the feed will write its own dates on this phone.
     static func day(_ year: Int, _ month: Int, _ day: Int) -> String {
@@ -243,102 +244,108 @@ private struct PhotoPermissionView: View {
     var body: some View {
         GeometryReader { viewport in
             let page = page(in: viewport.size)
-            let onAsk = askHeight + IntroDesign.gap
 
             ZStack(alignment: .bottom) {
                 Color.black
 
-                ScrollView(.vertical) {
-                    VStack(spacing: 0) {
-                        if IntroDesign.hasSamples {
-                            IntroVideoPage(
-                                asset: "IntroLoop",
-                                poster: "IntroConcertPoster",
-                                date: IntroDesign.day(2025, 7, 9),
-                                place: "Levi’s Stadium",
-                                size: viewport.size,
-                                bottomInset: onAsk + openingHeight,
-                                isActive: page == 0
-                            )
-
-                            // A real multi-frame day: the clip and the lake, paged
-                            // sideways under the feed's own segment indicator.
-                            IntroTahoePage(
-                                size: viewport.size,
-                                bottomInset: onAsk,
-                                isActive: page == 1
-                            )
-
-                            // Three frames of one evening.
-                            IntroPhotoPage(
-                                frames: [
-                                    .init(id: 0, poster: "IntroStanford", player: nil),
-                                    .init(id: 1, poster: "IntroStanfordShot", player: nil),
-                                    .init(id: 2, poster: "IntroStanfordAll", player: nil),
-                                ],
-                                date: IntroDesign.day(2025, 8, 13),
-                                place: "Stanford",
-                                size: viewport.size,
-                                bottomInset: onAsk
-                            )
-                        }
-
-                        MessageScreen(
-                            title: IntroDesign.hasSamples
-                                ? "Now do yours." : "Your life, as a feed.",
-                            detail: IntroDesign.hasSamples
-                                ? "Replay goes through your camera roll and turns it into posts like these."
-                                : "Replay goes through your camera roll and turns it into posts.",
-                            safeAreaInsets: EdgeInsets(
-                                top: 0, leading: 0, bottom: askHeight, trailing: 0
-                            )
-                        )
-                        .frame(width: viewport.size.width, height: viewport.size.height)
-                    }
-                    .scrollTargetLayout()
-                }
-                .scrollTargetBehavior(.paging)
-                .scrollIndicators(.hidden)
-                .onScrollGeometryChange(for: CGFloat.self) {
-                    $0.contentOffset.y
-                } action: { _, offset in
-                    scrollOffset = offset
-                    if offset > 24, !hasSwiped {
-                        withAnimation(ReplayStyle.reducedMotion) { hasSwiped = true }
-                    }
+                if IntroDesign.hasSamples {
+                    samples(size: viewport.size, page: page)
+                } else {
+                    GlobeWelcome(size: viewport.size)
                 }
 
                 chrome
 
-                VStack(alignment: .leading, spacing: 0) {
-                    if page == 0, IntroDesign.hasSamples {
-                        opening
-                            // The thumb rests here, and a swipe that starts on
-                            // words turns the page like any other.
-                            .allowsHitTesting(false)
-                            .onGeometryChange(for: CGFloat.self) {
-                                $0.size.height
-                            } action: { openingHeight = $0 }
-                            .transition(.opacity)
-                    }
-                    ask
-                        .padding(.bottom, max(viewport.safeAreaInsets.bottom, 20) + 8)
-                        .onGeometryChange(for: CGFloat.self) {
-                            $0.size.height
-                        } action: { askHeight = $0 }
-                }
-                .padding(.horizontal, ReplayStyle.margin)
-                // Past this size the words would cover the photographs they
-                // are about.
-                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-                .opacity(appeared ? 1 : 0)
-                .animation(.smooth(duration: 0.3), value: page)
+                words(on: page, safeBottom: viewport.safeAreaInsets.bottom)
             }
         }
         .ignoresSafeArea()
         .task {
             withAnimation(.smooth(duration: 0.6)) { appeared = true }
         }
+    }
+
+    private func samples(size: CGSize, page: Int) -> some View {
+        let onAsk = askHeight + IntroDesign.gap
+        return ScrollView(.vertical) {
+            VStack(spacing: 0) {
+                IntroVideoPage(
+                    asset: "IntroLoop",
+                    poster: "IntroConcertPoster",
+                    date: IntroDesign.day(2025, 7, 9),
+                    place: "Levi’s Stadium",
+                    size: size,
+                    bottomInset: onAsk + openingHeight,
+                    isActive: page == 0
+                )
+
+                // A real multi-frame day: the clip and the lake, paged
+                // sideways under the feed's own segment indicator.
+                IntroTahoePage(size: size, bottomInset: onAsk, isActive: page == 1)
+
+                // Three frames of one evening.
+                IntroPhotoPage(
+                    frames: [
+                        .init(id: 0, poster: "IntroStanford", player: nil),
+                        .init(id: 1, poster: "IntroStanfordShot", player: nil),
+                        .init(id: 2, poster: "IntroStanfordAll", player: nil),
+                    ],
+                    date: IntroDesign.day(2025, 8, 13),
+                    place: "Stanford",
+                    size: size,
+                    bottomInset: onAsk
+                )
+
+                MessageScreen(
+                    title: "Now do yours.",
+                    detail: "Replay goes through your camera roll and turns it into posts like these.",
+                    safeAreaInsets: EdgeInsets(
+                        top: 0, leading: 0, bottom: askHeight, trailing: 0
+                    )
+                )
+                .frame(width: size.width, height: size.height)
+            }
+            .scrollTargetLayout()
+        }
+        .scrollTargetBehavior(.paging)
+        .scrollIndicators(.hidden)
+        .onScrollGeometryChange(for: CGFloat.self) {
+            $0.contentOffset.y
+        } action: { _, offset in
+            scrollOffset = offset
+            if offset > 24, !hasSwiped {
+                withAnimation(ReplayStyle.reducedMotion) { hasSwiped = true }
+            }
+        }
+    }
+
+    /// The words and the button, which stay while the samples go by.
+    private func words(on page: Int, safeBottom: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if !IntroDesign.hasSamples {
+                pitch
+            } else if page == 0 {
+                opening
+                    // The thumb rests here, and a swipe that starts on
+                    // words turns the page like any other.
+                    .allowsHitTesting(false)
+                    .onGeometryChange(for: CGFloat.self) {
+                        $0.size.height
+                    } action: { openingHeight = $0 }
+                    .transition(.opacity)
+            }
+            ask
+                .padding(.bottom, max(safeBottom, 20) + 8)
+                .onGeometryChange(for: CGFloat.self) {
+                    $0.size.height
+                } action: { askHeight = $0 }
+        }
+        .padding(.horizontal, ReplayStyle.margin)
+        // Past this size the words would cover the photographs they
+        // are about.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        .opacity(appeared ? 1 : 0)
+        .animation(.smooth(duration: 0.3), value: page)
     }
 
     /// The feed's pinned chrome, pinned the same way: above the pager, so a
@@ -376,15 +383,45 @@ private struct PhotoPermissionView: View {
                 .opacity(hasSwiped ? 0 : 1)
                 .accessibilityHidden(true)
 
-            Text("Your life, as a feed.")
-                .font(ReplayStyle.title)
-                .tracking(ReplayStyle.titleTracking)
-                .foregroundStyle(ReplayStyle.ink)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.isHeader)
+            headline
                 .padding(.top, 8)
                 .padding(.bottom, 14)
         }
+    }
+
+    private var headline: some View {
+        Text("Your life, as a feed.")
+            .font(ReplayStyle.title)
+            .tracking(ReplayStyle.titleTracking)
+            .foregroundStyle(ReplayStyle.ink)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    /// The words under the globe. On a small phone they reach up over it, and
+    /// the earth goes out into the dark there.
+    private var pitch: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            headline
+            Text("Replay goes through your camera roll and turns it into posts.")
+                .font(ReplayStyle.body)
+                .foregroundStyle(ReplayStyle.secondInk)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.bottom, 22)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            VStack(spacing: 0) {
+                LinearGradient(
+                    colors: [.black.opacity(0), .black], startPoint: .top, endPoint: .bottom
+                )
+                .frame(height: 64)
+                Color.black
+            }
+            .padding(.top, -64)
+            .padding(.horizontal, -ReplayStyle.margin)
+        }
+        .allowsHitTesting(false)
     }
 
     private var ask: some View {
@@ -820,7 +857,7 @@ private enum Sky {
     static let maxPoints = 900
     /// How much of the screen's height the sky occupies. The rest belongs
     /// to the readout and the horizon.
-    static let band: CGFloat = 0.72
+    static let band = GlobeStage.band
 
     /// A stable hash, so that re-rendering never reshuffles the stars.
     static func fraction(_ id: String, salt: UInt64) -> Double {
@@ -993,11 +1030,9 @@ private struct IndexingView: View {
     /// when it can, so a roll with two places does not ping-pong.
     @State private var recentPlaces: [StoryPlace] = []
 
-    /// How far the earth sits below the sky band's own centre, as a
-    /// fraction of screen height. The flight choreography aims the camera
-    /// at the band's centre, so the story anchor shares this constant.
-    private static let globeDrop: CGFloat = 0.06
-    private static var globeCentreY: CGFloat { 0.5 + globeDrop / Sky.band }
+    /// The camera aims at the stage's centre, so that is where a photograph opens
+    /// out of the globe.
+    private static let globeCentreY = 0.5 + GlobeStage.drop / Sky.band
 
     /// One found story, resolved into the geometry that presents it.
     private struct Story {
@@ -1112,7 +1147,7 @@ private struct IndexingView: View {
                     .frame(maxHeight: .infinity, alignment: .top)
                     // Down toward the true middle of the screen — the earth
                     // is the subject, not a header.
-                    .offset(y: size.height * Self.globeDrop)
+                    .offset(y: size.height * GlobeStage.drop)
                     .transition(.opacity)
                 } else {
                     ConstellationSky(
