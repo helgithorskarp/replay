@@ -75,10 +75,7 @@ struct MessageScreen: View {
         }
         .padding(.horizontal, ReplayStyle.margin)
         // Clear of the wordmark and the buttons beside it.
-        .padding(
-            .top,
-            safeAreaInsets.top + ReplayStyle.wordmarkCentre + ReplayStyle.button
-        )
+        .padding(.top, ReplayStyle.headerFloor + 14)
         .padding(.bottom, max(safeAreaInsets.bottom, 20) + 14)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(.black)

@@ -1,3 +1,4 @@
+import ReplayCore
 import SwiftUI
 
 /// One set of measurements for every screen.
@@ -11,7 +12,7 @@ enum ReplayStyle {
     /// Left and right margin of everything that is not a photograph.
     static let margin: CGFloat = 18
     /// Every round glass button, everywhere.
-    static let button: CGFloat = 44
+    static let button = CGFloat(PageMetrics.button)
     static let buttonSpacing: CGFloat = 10
     /// The wordmark's centre, measured down from the top safe area.
     static let wordmarkCentre: CGFloat = 28

@@ -1423,7 +1423,7 @@ private struct ProtectedOverlay: View {
                         count: mediaCount
                     )
                     .padding(.horizontal, ReplayStyle.margin)
-                    .padding(.top, ReplayStyle.headerFloor(safeArea: safeAreaInsets.top) + 8)
+                    .padding(.top, ReplayStyle.positionBar)
                     .allowsHitTesting(false)
                 }
 

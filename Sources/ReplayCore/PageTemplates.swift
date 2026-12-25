@@ -206,9 +206,17 @@ public enum PageMetrics {
         copyBottom - dateLine - copyGap - placeLine
     }
 
-    /// The lowest ink of the header: the position bar, 8 under the 44pt
-    /// buttons and 3 tall.
-    public static let chromeInk: Double = 123
+    /// The wordmark's centre from the top of the glass, and the buttons that
+    /// stand beside it.
+    public static let wordmarkCentre: Double = 72
+    public static let button: Double = 44
+    public static let positionBarGap: Double = 8
+    public static let positionBarHeight: Double = 3
+
+    /// The lowest ink of the header, the foot of the position bar: 105.
+    public static var chromeInk: Double {
+        wordmarkCentre + button / 2 + positionBarGap + positionBarHeight
+    }
 
     /// NO HORIZONTAL SEAM below here. The bottom scrim is heaviest under the
     /// caption, so a seam across the page down there asks it to dim the
@@ -264,8 +272,8 @@ public enum PageMetrics {
     /// already carries exactly one value for how far apart things sit —
     /// `seam` — and the gap between the chrome's ink and the photographs is
     /// the same kind of gap. So the stage runs from the position bar's bottom
-    /// edge plus a seam to the caption's top edge minus a seam: 141 to 845 on
-    /// the reference page, centred at 493, a little below the page's own centre
+    /// edge plus a seam to the caption's top edge minus a seam: 123 to 845 on
+    /// the reference page, centred at 484, a little below the page's own centre
     /// because the caption weighs more than the header.
     public static var stageTop: Double { chromeInk + seam }
     public static var stageBottom: Double { captionTop - seam }

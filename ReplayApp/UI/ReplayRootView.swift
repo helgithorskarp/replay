@@ -72,9 +72,6 @@ struct ReplayRootView: View {
 /// The mark at the point and the size it has in the feed, so launch, the wait
 /// and the first post are one screen on which only the picture changes.
 private struct Wordmark: View {
-    /// The top safe area of the screen it stands on.
-    let safeTop: CGFloat
-
     var body: some View {
         Text("Replay")
             .font(ReplayStyle.wordmark)
@@ -85,9 +82,7 @@ private struct Wordmark: View {
             .accessibilityAddTraits(.isHeader)
             .frame(height: ReplayStyle.button)
             .padding(.leading, ReplayStyle.margin)
-            .padding(
-                .top, ReplayStyle.headerFloor(safeArea: safeTop) - ReplayStyle.button
-            )
+            .padding(.top, ReplayStyle.headerTop)
     }
 }
 
@@ -185,15 +180,12 @@ private struct ShowcaseImage: View {
 
 private struct LaunchPlaceholder: View {
     var body: some View {
-        GeometryReader { screen in
-            Wordmark(safeTop: screen.safeAreaInsets.top)
-                .frame(
-                    maxWidth: .infinity, maxHeight: .infinity,
-                    alignment: .topLeading
-                )
-        }
-        .background(.black)
-        .ignoresSafeArea()
+        Wordmark()
+            .frame(
+                maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading
+            )
+            .background(.black)
+            .ignoresSafeArea()
     }
 }
 
@@ -235,7 +227,6 @@ private struct PhotoPermissionView: View {
     var body: some View {
         GeometryReader { viewport in
             let page = page(in: viewport.size)
-            let safeTop = viewport.safeAreaInsets.top
             let onAsk = askHeight + IntroDesign.gap
 
             ZStack(alignment: .bottom) {
@@ -250,7 +241,6 @@ private struct PhotoPermissionView: View {
                                 date: "July 9, 2025",
                                 place: "Levi's Stadium",
                                 size: viewport.size,
-                                safeTop: safeTop,
                                 bottomInset: onAsk + openingHeight,
                                 isActive: page == 0
                             )
@@ -259,7 +249,6 @@ private struct PhotoPermissionView: View {
                             // sideways under the feed's own segment indicator.
                             IntroTahoePage(
                                 size: viewport.size,
-                                safeTop: safeTop,
                                 bottomInset: onAsk,
                                 isActive: page == 1
                             )
@@ -275,7 +264,6 @@ private struct PhotoPermissionView: View {
                                 date: "August 13, 2025",
                                 place: "Stanford",
                                 size: viewport.size,
-                                safeTop: safeTop,
                                 bottomInset: onAsk
                             )
                         }
@@ -287,8 +275,7 @@ private struct PhotoPermissionView: View {
                                 ? "Replay goes through your camera roll and turns it into posts like these."
                                 : "Replay goes through your camera roll and turns it into posts.",
                             safeAreaInsets: EdgeInsets(
-                                top: safeTop, leading: 0,
-                                bottom: askHeight, trailing: 0
+                                top: 0, leading: 0, bottom: askHeight, trailing: 0
                             )
                         )
                         .frame(width: viewport.size.width, height: viewport.size.height)
@@ -306,7 +293,7 @@ private struct PhotoPermissionView: View {
                     }
                 }
 
-                chrome(safeTop: safeTop)
+                chrome
 
                 VStack(alignment: .leading, spacing: 0) {
                     if page == 0, IntroDesign.hasSamples {
@@ -341,7 +328,7 @@ private struct PhotoPermissionView: View {
     /// as it does in the feed, and it keeps its own taps so that pressing it
     /// never falls through to the page underneath.
     @ViewBuilder
-    private func chrome(safeTop: CGFloat) -> some View {
+    private var chrome: some View {
         if IntroDesign.hasSamples {
             FeedHeader(
                 isMuted: !model.playback.areSamplesHeard,
@@ -350,7 +337,7 @@ private struct PhotoPermissionView: View {
             )
             .pinnedAsHeader(topInset: safeTop)
         } else {
-            Wordmark(safeTop: safeTop)
+            Wordmark()
                 .frame(
                     maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading
                 )
@@ -440,7 +427,6 @@ private struct IntroFeedPage: View {
     let date: String
     let place: String
     let size: CGSize
-    let safeTop: CGFloat
     /// From the bottom of the screen up to the caption's last baseline.
     let bottomInset: CGFloat
     /// Owned by the page above so it can tell which frame is showing — a clip
@@ -489,7 +475,7 @@ private struct IntroFeedPage: View {
                 if frames.count > 1 {
                     CarouselSegments(selectedIndex: selected, count: frames.count)
                         .padding(.horizontal, ReplayStyle.margin)
-                        .padding(.top, ReplayStyle.headerFloor(safeArea: safeTop) + 8)
+                        .padding(.top, ReplayStyle.positionBar)
                         .allowsHitTesting(false)
                 }
 
@@ -569,7 +555,6 @@ private struct IntroVideoPage: View {
     let date: String
     let place: String
     let size: CGSize
-    let safeTop: CGFloat
     let bottomInset: CGFloat
     let isActive: Bool
     @Environment(AppModel.self) private var model
@@ -584,7 +569,6 @@ private struct IntroVideoPage: View {
                 date: date,
                 place: place,
                 size: size,
-                safeTop: safeTop,
                 bottomInset: bottomInset,
                 selected: $frameIndex
             )
@@ -615,7 +599,6 @@ private struct IntroVideoPage: View {
 /// feed's segment indicator — a real multi-frame post, not a single still.
 private struct IntroTahoePage: View {
     let size: CGSize
-    let safeTop: CGFloat
     let bottomInset: CGFloat
     let isActive: Bool
     @Environment(AppModel.self) private var model
@@ -638,7 +621,6 @@ private struct IntroTahoePage: View {
             date: "July 19, 2025",
             place: "Lake Tahoe",
             size: size,
-            safeTop: safeTop,
             bottomInset: bottomInset,
             selected: $frameIndex
         )
@@ -721,7 +703,6 @@ private struct IntroPhotoPage: View {
     let date: String
     let place: String
     let size: CGSize
-    let safeTop: CGFloat
     let bottomInset: CGFloat
     @State private var frameIndex = 0
 
@@ -731,7 +712,6 @@ private struct IntroPhotoPage: View {
             date: date,
             place: place,
             size: size,
-            safeTop: safeTop,
             bottomInset: bottomInset,
             selected: $frameIndex
         )
@@ -766,7 +746,7 @@ private struct PermissionDeniedView: View {
                 safeAreaInsets: screen.safeAreaInsets
             )
             .overlay(alignment: .topLeading) {
-                Wordmark(safeTop: screen.safeAreaInsets.top)
+                Wordmark()
             }
         }
         .ignoresSafeArea()
@@ -1456,8 +1436,8 @@ private struct IndexingView: View {
     // MARK: Chrome
 
     @ViewBuilder
-    private func topChrome(safeTop: CGFloat) -> some View {
-        Wordmark(safeTop: safeTop)
+    private var topChrome: some View {
+        Wordmark()
             .opacity(wordmarkIn ? 1 : 0)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }

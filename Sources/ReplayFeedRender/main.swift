@@ -936,19 +936,20 @@ func drawMount(_ color: PlateColor, in rect: NSRect, compensated: Bool) {
 // composition in the template library asks one pixel of it to move, and it is
 // drawn only so a sheet shows the page the reader actually meets.
 //
-//   FeedHeader        "Replay" 17 heavy and two 44pt circles, centred 28 below
-//                     the safe area
+//   FeedHeader        "Replay" 17 heavy and two 44pt circles, centred 72 below
+//                     the top of the glass
 //   CarouselSegments  8 below them, 3pt high, 4pt gaps
 //   FeedPostCopy      the place 13 semibold over the date 13 regular, 4 apart,
 //                     the date's baseline 60 above the edge
 //   FeedActionRail    two 44pt circles, 10 apart, standing on that baseline
 enum Chrome {
-    static let safeTop: CGFloat = 62
     static let margin: CGFloat = 18
-    static let button: CGFloat = 44
+    static let button = CGFloat(PageMetrics.button)
     static let buttonSpacing: CGFloat = 10
-    static var headerCentre: CGFloat { safeTop + 28 }
-    static var segmentY: CGFloat { headerCentre + button / 2 + 8 }
+    static let headerCentre = CGFloat(PageMetrics.wordmarkCentre)
+    static var segmentY: CGFloat {
+        CGFloat(PageMetrics.chromeInk - PageMetrics.positionBarHeight)
+    }
     static var copyBaseline: CGFloat { CGFloat(PageMetrics.copyBaseline) }
 
     /// A page point in AppKit's bottom-left space, for a page drawn in `rect`.

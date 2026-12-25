@@ -18,7 +18,7 @@ struct UnlockPageView: View {
                 ScrollView { content }
                     .scrollBounceBehavior(.basedOnSize)
             }
-            .padding(.top, max(safeAreaInsets.top, 44) + 64)
+            .padding(.top, ReplayStyle.headerFloor + 14)
             .padding(.bottom, max(safeAreaInsets.bottom, 20) + 12)
         }
         .task { await store.loadOffer() }
