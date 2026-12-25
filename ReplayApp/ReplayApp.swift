@@ -80,7 +80,7 @@ struct ReplayApplication: App {
                 // otherwise never relaunched, and nothing else in a live
                 // process restarts an interrupted first index.
                 model.ensurePassAlive()
-                model.playback.resume()
+                model.playback.enter()
                 BackgroundIndexing.shared.scheduleNextPass()
                 // AND PUT IT BACK. Leaving the app clears the assertion below,
                 // but `onChange(of: model.isIndexing)` only fires when the flag
@@ -101,7 +101,11 @@ struct ReplayApplication: App {
                 let name = phase == .inactive ? "app.inactive" : "app.background"
                 Task { await FirstOpenTrace.shared.mark(name) }
                 model.setSceneActive(false)
-                model.playback.pause()
+                if phase == .background {
+                    model.playback.leave()
+                } else {
+                    model.playback.glance()
+                }
                 // Auto-lock is the system's business again the moment the app
                 // is not on screen.
                 UIApplication.shared.isIdleTimerDisabled = false

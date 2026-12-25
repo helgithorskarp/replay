@@ -154,7 +154,7 @@ struct FeedView: View {
                     // and nothing else. Living inside the cell was the reason
                     // the wordmark and controls slid away with each page.
                     FeedHeader(
-                        isMuted: model.isMuted,
+                        isMuted: model.playback.isSpeakerOff,
                         musicLabel: currentPost.map {
                             model.playbackMusicLabel(for: $0)
                         },
@@ -1185,10 +1185,7 @@ private struct PostPage: View {
     @State private var selectedMediaIndex = 0
     @State private var heartBurstID = 0
     @State private var heartBurstVisible = false
-    @State private var soundBadgeID = 0
-    @State private var soundBadgeVisible = false
-    @State private var soundHintID = 0
-    @State private var soundHintVisible = false
+    @State private var clipTaps = 0
 
     /// The clip this page is PLAYING — never merely a clip the page shows.
     ///
@@ -1228,68 +1225,16 @@ private struct PostPage: View {
             // sound. Only meaningful while a video page is on screen.
             .onTapGesture {
                 guard visibleVideoAssetID != nil else { return }
-                model.playback.toggleVideoAudio()
-                soundHintVisible = false
-                soundBadgeID += 1
-                withAnimation(.spring(duration: 0.3, bounce: 0.4)) {
-                    soundBadgeVisible = true
-                }
-            }
-            .onChange(of: visibleVideoAssetID) { _, newValue in
-                guard isActive, newValue != nil,
-                      !model.playback.videoAudioEnabled else { return }
-                soundHintID += 1
-                withAnimation(.spring(duration: 0.35)) {
-                    soundHintVisible = true
-                }
+                model.toggleClipSound()
+                clipTaps += 1
             }
 
-            if soundBadgeVisible {
-                Image(
-                    systemName: model.playback.videoAudioEnabled
-                        ? "speaker.wave.2.fill"
-                        : "speaker.slash.fill"
-                )
-                .font(.system(size: 30, weight: .semibold))
-                .foregroundStyle(.white)
-                .padding(22)
-                .background(.black.opacity(0.4), in: Circle())
-                .transition(.scale(scale: 0.6).combined(with: .opacity))
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-                .task(id: soundBadgeID) {
-                    try? await Task.sleep(for: .milliseconds(900))
-                    withAnimation(.easeOut(duration: 0.25)) {
-                        soundBadgeVisible = false
-                    }
-                }
-            }
-
-            if soundHintVisible {
-                VStack {
-                    Spacer()
-                    HStack(spacing: 7) {
-                        Image(systemName: "speaker.slash.fill")
-                            .font(.caption.weight(.bold))
-                        Text("Tap for sound")
-                            .font(.caption.weight(.semibold))
-                    }
-                    .foregroundStyle(.white.opacity(0.92))
-                    .padding(.horizontal, 13)
-                    .padding(.vertical, 8)
-                    .background(.black.opacity(0.45), in: Capsule())
-                    .padding(.bottom, 190)
-                }
-                .transition(.opacity.combined(with: .move(edge: .bottom)))
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-                .task(id: soundHintID) {
-                    try? await Task.sleep(for: .milliseconds(1_600))
-                    withAnimation(.easeOut(duration: 0.35)) {
-                        soundHintVisible = false
-                    }
-                }
-            }
+            ClipSoundBadge(
+                clipID: isActive ? visibleVideoAssetID : nil,
+                hasSound: model.playback.clipHasSound,
+                isHeard: model.playback.isClipHeard,
+                taps: clipTaps
+            )
 
             if heartBurstVisible {
                 Image(systemName: "heart.fill")

@@ -1,0 +1,477 @@
+import Foundation
+
+/// WHAT SHOULD BE AUDIBLE NOW, and nothing else.
+///
+/// Every reason Replay has to make a sound or to stop making one arrives here
+/// as a plain call: a page turned, the speaker was tapped, a call came in, the
+/// headphones were pulled out. The desk answers with one level per source and
+/// with the audio session those levels need. It plays nothing and knows no
+/// clock; `PlaybackController` moves it forward with `advance` and copies its
+/// levels onto the players. That is why "mute during a fade" and "five quick
+/// page turns" are ordinary unit tests (`SoundDeskTests`).
+struct SoundDesk {
+    /// The audio session, from quietest neighbour to loudest.
+    enum Session: Equatable, Sendable {
+        /// Nothing held. Whatever else is playing plays on.
+        case none
+        /// The feed's own music: the side switch silences it.
+        case ambient
+        /// The reader asked to hear something: heard even on silent.
+        case playback
+    }
+
+    enum Source: Hashable, Sendable {
+        case song(URL)
+        case clip(String)
+    }
+
+    /// One thing that is audible, or on its way in or out.
+    struct Voice: Equatable {
+        let source: Source
+        /// How far along its fade, 0...1. Loudness is the square of this, so a
+        /// rise starts quietly and a fall gets out of the way at once, and a
+        /// fade that turns round halfway never jumps.
+        var level: Float = 0
+        /// A song has to be opened from disk before it can start rising.
+        var isReady: Bool
+    }
+
+    enum Presence {
+        case here
+        /// Control Centre, a banner, the app switcher.
+        case glancing
+        /// Really in the background.
+        case gone
+    }
+
+    enum SessionStep: Equatable {
+        case take(Session)
+        case release
+    }
+
+    /// Seconds.
+    enum Timing {
+        /// How long a page rests before its music changes.
+        static let pageRest: Float = 0.25
+        static let musicIn: Float = 1.4
+        static let musicOut: Float = 0.5
+        static let clipIn: Float = 0.4
+        static let clipOut: Float = 0.4
+        /// A clip the reader has already swiped past, and everything when the
+        /// app is covered.
+        static let leaving: Float = 0.2
+        /// A choice to be loud outlives a call or a look at a message. It does
+        /// not outlive the evening: the phone may be in a meeting next time.
+        static let loudnessSurvives: Float = 300
+        /// After handing the audio back, long enough for the app we
+        /// interrupted to start again and say so before our music does.
+        static let handover: Float = 1
+    }
+
+    /// What the reader last decided, kept together so that a tap on a clip can
+    /// be taken back whole.
+    private struct Choices {
+        var isMuted = false
+        /// Sound was turned on by hand, so it is heard over the side switch
+        /// and over other apps.
+        var isLoud = false
+        /// Headphones came out. Nothing plays aloud until a tap says so.
+        var waitsForTap = false
+    }
+
+    // MARK: State
+
+    private var choices = Choices()
+    private var beforeClipTap: (clip: String, choices: Choices)?
+    private(set) var wantsClipSound = false
+    /// Tapped before it was known to have sound. The answer comes when it loads.
+    private var tapWaitsForClip = false
+
+    private var presence = Presence.here
+    private var isInterrupted = false
+    private(set) var isAnotherAppPlaying = false
+    /// What the system last granted, as reported by the controller.
+    private(set) var held = Session.none
+    private var handoverLeft: Float = 0
+
+    private(set) var clipID: String?
+    /// Clips that have loaded, and whether they were recorded with sound. One
+    /// without has nothing to turn on and nothing to offer, and one still
+    /// loading leaves the music alone until it can be heard.
+    private var clipSoundtracks: [String: Bool] = [:]
+    /// The clip stands still: a finger is on it, or everything was paused.
+    private var isClipHeldByReader = false
+    private var isClipPaused = false
+
+    private var wantedSong: URL?
+    private var playingSong: URL?
+    private var restLeft: Float?
+    private var unplayableSongs: Set<URL> = []
+
+    private(set) var voices: [Voice] = []
+
+    // MARK: Answers
+
+    var isMuted: Bool { choices.isMuted }
+
+    /// The header's speaker. Off whenever the feed is being kept quiet, by the
+    /// reader or by the world, so that one tap always means "let me hear it".
+    var isSpeakerOff: Bool {
+        isMuted || choices.waitsForTap || isInterrupted
+            || (isAnotherAppPlaying && !choices.isLoud)
+    }
+
+    private var mayPlay: Bool {
+        presence == .here && !isMuted && !choices.waitsForTap && !isInterrupted
+    }
+
+    /// The clip on screen has its sound on and it is reaching the reader.
+    var isClipHeard: Bool {
+        mayPlay && choices.isLoud && wantsClipSound && clipHasSound
+    }
+
+    var clipHasSound: Bool {
+        clipID.flatMap { clipSoundtracks[$0] } ?? false
+    }
+
+    /// The intro has no music, so there its clips' sound is all there is.
+    var areSamplesHeard: Bool { !isSpeakerOff && wantsClipSound }
+
+    private var song: URL? {
+        playingSong.flatMap { unplayableSongs.contains($0) ? nil : $0 }
+    }
+
+    private var isMusicWanted: Bool {
+        mayPlay && !isClipHeard && song != nil
+            && (choices.isLoud || !isAnotherAppPlaying)
+    }
+
+    private var isClipStill: Bool { isClipHeldByReader || isClipPaused }
+
+    /// A clip on its way out keeps moving until its sound has gone.
+    func shouldMove(_ id: String) -> Bool {
+        if id == clipID, isClipStill { return false }
+        return (id == clipID && presence == .here)
+            || voices.contains { $0.source == .clip(id) }
+    }
+
+    /// The session today's sound needs.
+    ///
+    /// While another app is playing the ambient session is still wanted, with
+    /// nothing in it: it disturbs nobody, and without one the system does not
+    /// say when the other app stops.
+    var wantedSession: Session {
+        switch presence {
+        case .gone: return .none
+        case .glancing: return held
+        case .here: break
+        }
+        guard mayPlay, isClipHeard || song != nil else { return .none }
+        return choices.isLoud ? .playback : .ambient
+    }
+
+    /// Going up is done before a sound starts, going down only once everything
+    /// is silent: a session taken away under a playing song is a click.
+    var sessionStep: SessionStep? {
+        let wanted = wantedSession
+        guard wanted != held else { return nil }
+        if held == .ambient, wanted == .playback { return .take(.playback) }
+        if held == .none {
+            return wanted == .ambient && handoverLeft > 0 ? nil : .take(wanted)
+        }
+        return voices.isEmpty ? .release : nil
+    }
+
+    private func target(_ source: Source) -> Float {
+        guard held == wantedSession else { return 0 }
+        switch source {
+        case .song(let url): return isMusicWanted && url == song ? 1 : 0
+        case .clip(let id): return isClipHeard && id == clipID ? 1 : 0
+        }
+    }
+
+    func gain(of source: Source) -> Float {
+        guard let voice = voices.first(where: { $0.source == source }) else { return 0 }
+        return voice.level * voice.level
+    }
+
+    /// Nothing will change until somebody does something.
+    var isSettled: Bool {
+        guard restLeft == nil, sessionStep == nil, missingVoice == nil,
+              held == wantedSession
+        else { return false }
+        return voices.allSatisfy {
+            let goal = target($0.source)
+            return $0.level == goal ? goal > 0 : goal > 0 && !$0.isReady
+        }
+    }
+
+    /// A source that should be heard and has no voice yet.
+    private var missingVoice: Source? {
+        guard held == wantedSession else { return nil }
+        let wanted: Source?
+        if isClipHeard {
+            wanted = isClipStill ? nil : clipID.map(Source.clip)
+        } else {
+            // While the page is still settling, the song it left behind may
+            // play on but does not start.
+            wanted = isMusicWanted && restLeft == nil ? song.map(Source.song) : nil
+        }
+        return wanted.flatMap { source in
+            voices.contains { $0.source == source } ? nil : source
+        }
+    }
+
+    // MARK: Time
+
+    mutating func advance(_ seconds: Float) {
+        if let left = restLeft {
+            restLeft = left > seconds ? left - seconds : nil
+            if restLeft == nil { playingSong = wantedSong }
+        }
+        handoverLeft = max(0, handoverLeft - seconds)
+        if let source = missingVoice {
+            var isReady = true
+            if case .song = source { isReady = false }
+            voices.append(Voice(source: source, isReady: isReady))
+        }
+        for index in voices.indices {
+            let voice = voices[index]
+            let goal = target(voice.source)
+            if goal > voice.level, voice.isReady {
+                voices[index].level = min(1, voice.level + seconds / rise(voice.source))
+            } else if goal < voice.level {
+                voices[index].level = max(0, voice.level - seconds / fall(voice.source))
+            }
+        }
+        voices = voices.filter { $0.level > 0 || target($0.source) > 0 }
+    }
+
+    private func rise(_ source: Source) -> Float {
+        if case .song = source { return Timing.musicIn }
+        return Timing.clipIn
+    }
+
+    private func fall(_ source: Source) -> Float {
+        if presence != .here { return Timing.leaving }
+        switch source {
+        case .song: return Timing.musicOut
+        case .clip(let id): return id == clipID ? Timing.clipOut : Timing.leaving
+        }
+    }
+
+    // MARK: The page
+
+    /// A song that is already playing carries on, however many pages went by
+    /// before the reader came to rest.
+    mutating func showSong(_ url: URL?) {
+        wantedSong = url
+        restLeft = url == playingSong ? nil : Timing.pageRest
+    }
+
+    mutating func showClip(_ id: String?) {
+        guard id != clipID else { return }
+        clipID = id
+        beforeClipTap = nil
+        tapWaitsForClip = false
+        // What stopped the last clip does not freeze this one.
+        isClipPaused = false
+        isClipHeldByReader = false
+    }
+
+    mutating func clipLoaded(_ id: String, hasSound: Bool) {
+        clipSoundtracks[id] = hasSound
+        guard id == clipID, tapWaitsForClip else { return }
+        tapWaitsForClip = false
+        tapClip()
+    }
+
+    mutating func clipUnloaded(_ id: String) {
+        clipSoundtracks.removeValue(forKey: id)
+        voices.removeAll { $0.source == .clip(id) }
+    }
+
+    mutating func songIsReady(_ url: URL) {
+        guard let index = voices.firstIndex(where: { $0.source == .song(url) }) else { return }
+        voices[index].isReady = true
+    }
+
+    mutating func songCannotPlay(_ url: URL) {
+        unplayableSongs.insert(url)
+        voices.removeAll { $0.source == .song(url) }
+    }
+
+    /// The player accepted the file but would not start: the system said no,
+    /// and the song is not to blame. Quiet until a tap, like a refused session.
+    mutating func songWasRefused() {
+        isInterrupted = true
+        voices.removeAll()
+    }
+
+    /// Opening a song wakes the session. One that opened too late to be wanted
+    /// leaves a session behind, and it is let go like any other.
+    mutating func songOpenedTooLate() {
+        guard held == .none, wantedSession == .none, !isInterrupted else { return }
+        held = .ambient
+    }
+
+    /// A clip under a finger stops at once, and eases back in when it lifts.
+    mutating func holdClip(_ isHeld: Bool) {
+        isClipHeldByReader = isHeld
+        guard isHeld, let clipID else { return }
+        voices.removeAll { $0.source == .clip(clipID) }
+    }
+
+    // MARK: The reader
+
+    /// Silence is immediate. There is no fade to lose a race with.
+    mutating func mute() {
+        choices.isMuted = true
+        beforeClipTap = nil
+        tapWaitsForClip = false
+        voices.removeAll()
+    }
+
+    /// The speaker was tapped, or the switch in Settings was turned: play, and
+    /// be heard.
+    mutating func turnOn() {
+        choices = Choices(isMuted: false, isLoud: true, waitsForTap: false)
+        beforeClipTap = nil
+        isInterrupted = false
+        isClipPaused = false
+    }
+
+    /// What the last visit left behind. Not a request to be loud.
+    mutating func restore(isMuted: Bool) {
+        choices = Choices(isMuted: isMuted)
+        beforeClipTap = nil
+        wantsClipSound = false
+        if isMuted { voices.removeAll() }
+    }
+
+    /// A second tap on the same clip puts back whatever the first one found,
+    /// so listening to one clip in a muted feed does not unmute the feed.
+    mutating func tapClip() {
+        guard let clipID, let hasSound = clipSoundtracks[clipID] else {
+            isClipPaused = false
+            if clipID != nil { tapWaitsForClip.toggle() }
+            return
+        }
+        guard hasSound else {
+            isClipPaused = false
+            return
+        }
+        guard isClipHeard else {
+            let found = choices
+            turnOn()
+            wantsClipSound = true
+            beforeClipTap = (clipID, found)
+            return
+        }
+        wantsClipSound = false
+        if let before = beforeClipTap, before.clip == clipID {
+            choices = before.choices
+        }
+        beforeClipTap = nil
+    }
+
+    /// The intro has one switch: its speaker and its clips say the same thing,
+    /// and off means off in the feed too.
+    mutating func toggleSamples() {
+        if areSamplesHeard {
+            wantsClipSound = false
+            mute()
+        } else {
+            turnOn()
+            wantsClipSound = true
+        }
+    }
+
+    // MARK: The world
+
+    mutating func sessionBecame(_ session: Session) {
+        if held == .playback, session == .none { handoverLeft = Timing.handover }
+        held = session
+    }
+
+    /// The system said no, which it does during a call. Asking again on every
+    /// tick would not change its mind.
+    mutating func sessionWasRefused() {
+        held = .none
+        interrupt()
+    }
+
+    mutating func anotherApp(isPlaying: Bool) {
+        isAnotherAppPlaying = isPlaying
+    }
+
+    /// The system has already stopped the sound and taken the session.
+    mutating func interrupt() {
+        isInterrupted = true
+        isClipPaused = true
+        held = .none
+        voices.removeAll()
+    }
+
+    mutating func interruptionEnded(mayResume: Bool) {
+        guard isInterrupted else { return }
+        isInterrupted = false
+        isClipPaused = choices.waitsForTap
+        // Whatever took over is still going, and the reader chose it.
+        if !mayResume { quieten() }
+    }
+
+    /// Also during a call or while away: what would come back through the
+    /// headphones must not come back through the loudspeaker. A muted Replay,
+    /// or one with nothing to play, has nothing to stop.
+    mutating func headphonesRemoved() {
+        guard !isMuted, song != nil || wantedSong != nil || wantsClipSound else { return }
+        choices.waitsForTap = true
+        isClipPaused = true
+        voices.removeAll()
+    }
+
+    mutating func glance() {
+        guard presence == .here else { return }
+        presence = .glancing
+    }
+
+    mutating func leave() {
+        presence = .gone
+        voices.removeAll()
+    }
+
+    /// Back on screen. An interruption is not guaranteed an end, so coming
+    /// back from the background counts as one.
+    mutating func enter(awayFor seconds: Float, anotherAppIsPlaying: Bool) {
+        let wasGone = presence == .gone
+        presence = .here
+        guard wasGone else { return }
+        isAnotherAppPlaying = anotherAppIsPlaying
+        isInterrupted = false
+        if seconds > Timing.loudnessSurvives {
+            choices.waitsForTap = false
+            quieten()
+        } else if anotherAppIsPlaying {
+            quieten()
+        }
+        isClipPaused = choices.waitsForTap
+    }
+
+    private mutating func quieten() {
+        choices.isLoud = false
+        wantsClipSound = false
+        beforeClipTap = nil
+    }
+
+    /// The feed is gone: nothing on screen, nothing to play.
+    mutating func clear() {
+        voices.removeAll()
+        clipID = nil
+        wantedSong = nil
+        playingSong = nil
+        restLeft = nil
+        beforeClipTap = nil
+        tapWaitsForClip = false
+    }
+}

@@ -3,175 +3,364 @@ import Foundation
 import Observation
 import ReplayCore
 
+/// Every player in the app, and the one task that sets how loud they are.
+///
+/// What should be audible is decided by `SoundDesk`, which is pure. This class
+/// tells it what happened, moves it forward while anything is changing, and
+/// copies its answer onto the players and the audio session. Nothing else in
+/// the app writes a volume or touches the session.
 @MainActor
 @Observable
 final class PlaybackController {
-    private(set) var activeVideoAssetID: String?
     private(set) var videoRevision = 0
+    /// The clip on the page in front of the reader.
+    private(set) var activeVideoAssetID: String?
+
+    /// The reader's lasting choice, as stored.
     private(set) var isMuted = false
-    /// Whether the active video's own soundtrack is audible. Videos autoplay
-    /// silent under the music — landing on one changes nothing sonically —
-    /// and a tap eases the clip's audio in (device feedback: the hard switch
-    /// was too much). The choice then survives paging as a session mode.
-    private(set) var videoAudioEnabled = false
+    /// What the header's speaker shows: also off while another app plays,
+    /// during a call, and after headphones were pulled out.
+    private(set) var isSpeakerOff = false
+    /// The clip on screen is audible, not merely asked to be.
+    private(set) var isClipHeard = false
+    private(set) var clipHasSound = false
+    private(set) var areSamplesHeard = false
 
-    private let photoLibrary: PhotoLibraryAdapter
-    private var audioPlayers: [AVAudioPlayer?] = [nil, nil]
-    private var activeAudioDeck = 0
-    private var crossfadeTask: Task<Void, Never>?
-    private var videoPlayers: [String: AVPlayer] = [:]
-    private var videoTrims: [String: VideoTrim] = [:]
-    private var videoEndObserverTokens: [String: NSObjectProtocol] = [:]
-    private var videoPreparationTask: Task<Void, Never>?
-    private var volumeRampTask: Task<Void, Never>?
-    /// When a clip's own audio is on, the music goes fully silent. It first
-    /// shipped ducked to 0.18 on the theory that a bed under the clip kept the
-    /// feed cohesive; in practice any music under someone talking reads as two
-    /// soundtracks fighting (device feedback).
-    private let musicDuckVolume: Float = 0
-    /// Music rising is the jump-scare direction — coming back from a silenced
-    /// clip to a still, the track returning too fast reads as a fright, not a
-    /// transition. Falls can be quick; rises must be gentle.
-    private let musicRiseDuration: Duration = .milliseconds(1_200)
-    private let musicFallDuration: Duration = .milliseconds(400)
-    private let videoRampDuration: Duration = .milliseconds(420)
+    /// Told whenever `isMuted` changes, whatever changed it, so the choice can
+    /// be stored.
+    @ObservationIgnored var muteDidChange: ((Bool) -> Void)?
 
-    init(photoLibrary: PhotoLibraryAdapter) {
+    @ObservationIgnored private var desk = SoundDesk()
+    @ObservationIgnored private var mixer: Task<Void, Never>?
+    @ObservationIgnored private let session: any AudioSessionHolding
+    @ObservationIgnored private let openSong: SongOpener
+    @ObservationIgnored private let observers = ObservationTokens()
+    @ObservationIgnored private var leftAt: ContinuousClock.Instant?
+    @ObservationIgnored private var visit = 0
+
+    @ObservationIgnored private var songs: [URL: any SongPlaying] = [:]
+    @ObservationIgnored private var songsOpening: Set<URL> = []
+    /// Where each song was when it left, so going back picks it up there.
+    @ObservationIgnored private var songPositions: [URL: TimeInterval] = [:]
+
+    @ObservationIgnored private let photoLibrary: PhotoLibraryAdapter
+    @ObservationIgnored private var clips: [String: ClipSoundtrack] = [:]
+    /// The clips the current page asked for. Any other goes once it is silent.
+    @ObservationIgnored private var keptClipIDs: Set<String> = []
+    @ObservationIgnored private var videoEndObserverTokens: [String: NSObjectProtocol] = [:]
+    /// Clips that belong to the intro rather than to the photo library. Its
+    /// view makes the players; what is heard of them is still decided here.
+    @ObservationIgnored private var samples: Set<String> = []
+    @ObservationIgnored private var videoPreparationTask: Task<Void, Never>?
+
+    typealias SongOpener = @MainActor (URL, TimeInterval) async -> (any SongPlaying)?
+
+    init(
+        photoLibrary: PhotoLibraryAdapter,
+        session: any AudioSessionHolding = SystemAudioSession(),
+        openSong: @escaping SongOpener = { await SongFile.open($0, at: $1) }
+    ) {
         self.photoLibrary = photoLibrary
-        configureAudioSession()
+        self.session = session
+        self.openSong = openSong
+        // Away until `enter`: the system can launch the app unseen.
+        desk.leave()
+        listenToTheSystem()
+    }
+
+    // MARK: - The reader
+
+    /// The choice stored by the last visit. Not a tap, so not a reason to be
+    /// heard over the side switch.
+    func restore(isMuted: Bool) {
+        change { $0.restore(isMuted: isMuted) }
     }
 
     func setMuted(_ muted: Bool) {
-        isMuted = muted
-        volumeRampTask?.cancel()
-        if muted {
-            // Muting is a demand for silence and lands instantly; only the
-            // way back up is eased.
-            audioPlayers.compactMap(\.self).forEach { $0.volume = 0 }
-            videoPlayers.values.forEach { $0.volume = 0 }
-        } else {
-            rampVolumes()
-        }
+        change { muted ? $0.mute() : $0.turnOn() }
     }
 
-    func toggleMuted() {
-        setMuted(!isMuted)
+    func toggleSpeaker() {
+        setMuted(!desk.isSpeakerOff)
     }
 
-    /// Tap-on-video control: smoothly fades the clip's own audio in or out and
-    /// counter-fades the music, instead of a hard cut.
-    func toggleVideoAudio() {
-        setVideoAudio(!videoAudioEnabled)
+    /// A tap on the clip itself.
+    func toggleClipSound() {
+        change { $0.tapClip() }
     }
 
-    func setVideoAudio(_ enabled: Bool) {
-        guard videoAudioEnabled != enabled else { return }
-        videoAudioEnabled = enabled
-        guard !isMuted else { return }
-        rampVolumes()
+    /// A finger resting on the clip stops it; lifting the finger lets it go on.
+    func holdClip(_ isHeld: Bool) {
+        change { $0.holdClip(isHeld) }
     }
 
-    /// The volume the active video should sit at once ramps settle.
-    private var videoTargetVolume: Float {
-        (isMuted || !videoAudioEnabled) ? 0 : 1
+    /// The intro's speaker and its clips are one switch.
+    func toggleSampleSound() {
+        change { $0.toggleSamples() }
     }
 
-    /// The volume the music should sit at once ramps settle: full over stills,
-    /// ducked under an audible video, restored when the clip is silenced.
-    private var musicTargetVolume: Float {
-        if isMuted { return 0 }
-        guard activeVideoAssetID != nil else { return 1 }
-        return videoAudioEnabled ? musicDuckVolume : 1
-    }
+    // MARK: - The page
 
-    private func rampVolumes() {
-        volumeRampTask?.cancel()
-        let video = activeVideoAssetID.flatMap { videoPlayers[$0] }
-        let music = audioPlayers[activeAudioDeck]
-        let videoTarget = videoTargetVolume
-        let musicTarget = musicTargetVolume
-        let videoStart = video?.volume ?? 0
-        let musicStart = music?.volume ?? 0
-        // The two streams ramp over different lengths in one task: the clip's
-        // audio answers the tap promptly while the music, when it is coming
-        // back up, takes its time. Each stream tracks its own progress against
-        // the shared clock and holds its target once it arrives.
-        let musicDuration = musicTarget > musicStart
-            ? musicRiseDuration : musicFallDuration
-        let total = max(videoRampDuration, musicDuration)
-        let tick = Duration.milliseconds(20)
-        let steps = max(1, Int(total / tick))
-        volumeRampTask = Task {
-            for step in 1...steps {
-                guard !Task.isCancelled else { return }
-                let elapsed = tick * step
-                func eased(_ duration: Duration) -> Float {
-                    let fraction = min(1, Float(elapsed / duration))
-                    // Ease-out keeps the start of the fade audible instead of
-                    // spending most of the time near silence.
-                    return 1 - (1 - fraction) * (1 - fraction)
-                }
-                video?.volume = videoStart
-                    + (videoTarget - videoStart) * eased(videoRampDuration)
-                music?.volume = musicStart
-                    + (musicTarget - musicStart) * eased(musicDuration)
-                try? await Task.sleep(for: tick)
-            }
-            video?.volume = videoTarget
-            music?.volume = musicTarget
-        }
-    }
-
+    /// The page has turned. Its song starts once the page has rested.
     func transitionMusic(to url: URL?) {
-        crossfadeTask?.cancel()
-        guard let url else {
-            crossfadeTask = Task { [weak self] in await self?.fadeOutAll() }
+        change { $0.showSong(url) }
+    }
+
+    /// Everything stops and nothing is waiting to start.
+    func stop() {
+        videoPreparationTask?.cancel()
+        songPositions.removeAll()
+        activeVideoAssetID = nil
+        keptClipIDs = []
+        change { $0.clear() }
+    }
+
+    // MARK: - The app coming and going
+
+    /// Control Centre, a banner, the app switcher: a short fade, then pause.
+    func glance() {
+        // A return still being worked out is not one after all.
+        visit += 1
+        change { $0.glance() }
+    }
+
+    func leave() {
+        visit += 1
+        if leftAt == nil { leftAt = .now }
+        change { $0.leave() }
+    }
+
+    func enter() {
+        visit += 1
+        guard let leftAt else {
+            change { $0.enter(awayFor: 0, anotherAppIsPlaying: false) }
             return
         }
+        // Asked before anything starts: coming back to Replay must not stop
+        // what the reader put on while they were away.
+        let current = visit
+        Task {
+            let busy = await session.isAnotherAppPlaying()
+            guard current == visit else { return }
+            self.leftAt = nil
+            let away = leftAt.duration(to: .now) / .seconds(1)
+            change { $0.enter(awayFor: Float(away), anotherAppIsPlaying: busy) }
+        }
+    }
 
-        crossfadeTask = Task { [weak self] in
-            guard let self else { return }
-            let nextDeck = 1 - activeAudioDeck
-            do {
-                let next = try AVAudioPlayer(contentsOf: url)
-                next.numberOfLoops = -1
-                next.volume = 0
-                next.prepareToPlay()
-                next.play()
-                audioPlayers[nextDeck]?.stop()
-                audioPlayers[nextDeck] = next
+    private func listenToTheSystem() {
+        observers.add(AVAudioSession.interruptionNotification) { [weak self] note in
+            self?.interruption(note.userInfo)
+        }
+        observers.add(AVAudioSession.routeChangeNotification) { [weak self] note in
+            let reason = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
+            guard reason == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue
+            else { return }
+            self?.change { $0.headphonesRemoved() }
+        }
+        observers.add(AVAudioSession.silenceSecondaryAudioHintNotification) { [weak self] note in
+            let hint = note.userInfo?[AVAudioSessionSilenceSecondaryAudioHintTypeKey] as? UInt
+            let begins = hint
+                == AVAudioSession.SilenceSecondaryAudioHintType.begin.rawValue
+            self?.change { $0.anotherApp(isPlaying: begins) }
+        }
+        observers.add(AVAudioSession.mediaServicesWereResetNotification) { [weak self] _ in
+            self?.startAfresh()
+        }
+    }
 
-                let previous = audioPlayers[activeAudioDeck]
-                // The outgoing track fades from wherever it actually IS. It
-                // used to fade from full — but with a clip's audio on the old
-                // track sits at zero, and `1 - fraction` slammed it to near
-                // full volume on the first step: a literal jump-scare on every
-                // page turn away from an audible video.
-                let previousStart = previous?.volume ?? 0
-                let steps = 35
-                let target = musicTargetVolume
-                for step in 1...steps {
-                    try Task.checkCancellation()
-                    let fraction = Float(step) / Float(steps)
-                    // The new track eases IN slowly (quadratic ease-in: quiet
-                    // start, late arrival) while the old one gets out of the
-                    // way early. A 250ms linear swap read as the music
-                    // "jumping at" the listener.
-                    next.volume = target * fraction * fraction
-                    previous?.volume = isMuted
-                        ? 0
-                        : previousStart * (1 - fraction) * (1 - fraction)
-                    try await Task.sleep(for: .milliseconds(700 / steps))
-                }
-                next.volume = target
-                previous?.stop()
-                audioPlayers[activeAudioDeck] = nil
-                activeAudioDeck = nextDeck
-            } catch {
-                nextAudioDeckCleanup()
+    private func interruption(_ info: [AnyHashable: Any]?) {
+        switch info?[AVAudioSessionInterruptionTypeKey] as? UInt {
+        case AVAudioSession.InterruptionType.began.rawValue:
+            let reason = info?[AVAudioSessionInterruptionReasonKey] as? UInt
+            // Reported as an interruption that never ends.
+            if reason == AVAudioSession.InterruptionReason.routeDisconnected.rawValue {
+                change { $0.headphonesRemoved() }
+            } else {
+                Task { await session.wasTakenAway() }
+                change { $0.interrupt() }
+            }
+        case AVAudioSession.InterruptionType.ended.rawValue:
+            let options = AVAudioSession.InterruptionOptions(
+                rawValue: info?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
+            )
+            change { $0.interruptionEnded(mayResume: options.contains(.shouldResume)) }
+        default:
+            break
+        }
+    }
+
+    /// The system's audio process restarted. Every player made before that is
+    /// dead, and so is the session.
+    private func startAfresh() {
+        let current = activeVideoAssetID
+        let next = keptClipIDs.first { $0 != current }
+        songs.removeAll()
+        change {
+            $0.interrupt()
+            $0.interruptionEnded(mayResume: true)
+        }
+        for id in clips.keys where !samples.contains(id) { removeClip(id) }
+        videoRevision &+= 1
+        if current.map(samples.contains) != true {
+            prepareVideos(currentAssetID: current, nextAssetID: next)
+        }
+    }
+
+    // MARK: - The one mixer
+
+    private func change(_ edit: (inout SoundDesk) -> Void) {
+        edit(&desk)
+        apply()
+        guard mixer == nil, !desk.isSettled else { return }
+        mixer = Task { [weak self] in await self?.mix() }
+    }
+
+    /// Runs while something is changing and ends when nothing is.
+    private func mix() async {
+        var last = ContinuousClock.now
+        while !Task.isCancelled {
+            if let step = desk.sessionStep {
+                await perform(step)
+                apply()
+                last = .now
+                continue
+            }
+            let now = ContinuousClock.now
+            // A stalled main thread must not turn a fade into a step.
+            desk.advance(Float(min(0.1, last.duration(to: now) / .seconds(1))))
+            last = now
+            apply()
+            if desk.isSettled { break }
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        mixer = nil
+    }
+
+    private func perform(_ step: SoundDesk.SessionStep) async {
+        switch step {
+        case .release:
+            await session.release()
+            desk.sessionBecame(.none)
+        case .take(let wanted):
+            if wanted == .ambient {
+                desk.anotherApp(isPlaying: await session.isAnotherAppPlaying())
+                guard desk.sessionStep == step else { return }
+            }
+            if await session.take(wanted) {
+                desk.sessionBecame(wanted)
+            } else {
+                desk.sessionWasRefused()
             }
         }
     }
+
+    /// Copies the desk onto the world. Safe to call at any time.
+    private func apply() {
+        applySongs()
+        applyClips()
+        // Assigned only on a change: these redraw the feed, and this runs
+        // fifty times a second during a fade.
+        if isMuted != desk.isMuted {
+            isMuted = desk.isMuted
+            muteDidChange?(isMuted)
+        }
+        if isSpeakerOff != desk.isSpeakerOff { isSpeakerOff = desk.isSpeakerOff }
+        if isClipHeard != desk.isClipHeard { isClipHeard = desk.isClipHeard }
+        if clipHasSound != desk.clipHasSound { clipHasSound = desk.clipHasSound }
+        if areSamplesHeard != desk.areSamplesHeard { areSamplesHeard = desk.areSamplesHeard }
+    }
+
+    private func hasVoice(_ source: SoundDesk.Source) -> Bool {
+        desk.voices.contains { $0.source == source }
+    }
+
+    private func applySongs() {
+        for (url, song) in songs {
+            if hasVoice(.song(url)) {
+                song.volume = desk.gain(of: .song(url))
+            } else {
+                song.volume = 0
+                songPositions[url] = song.currentTime
+                song.stop()
+                songs.removeValue(forKey: url)
+            }
+        }
+        for voice in desk.voices where !voice.isReady {
+            if case .song(let url) = voice.source { open(url) }
+        }
+    }
+
+    private func open(_ url: URL) {
+        guard songs[url] == nil, songsOpening.insert(url).inserted else { return }
+        Task {
+            let song = await openSong(url, songPositions[url] ?? 0)
+            songsOpening.remove(url)
+            // The page may have turned again, or the reader muted, meanwhile.
+            guard hasVoice(.song(url)) else {
+                change { $0.songOpenedTooLate() }
+                return
+            }
+            guard let song else {
+                change { $0.songCannotPlay(url) }
+                return
+            }
+            guard song.play() else {
+                change { $0.songWasRefused() }
+                return
+            }
+            songs[url] = song
+            change { $0.songIsReady(url) }
+        }
+    }
+
+    private func applyClips() {
+        for (id, clip) in clips {
+            clip.gain = desk.gain(of: .clip(id))
+            if desk.shouldMove(id) {
+                if clip.player.timeControlStatus == .paused { clip.player.play() }
+            } else {
+                if clip.player.timeControlStatus != .paused { clip.player.pause() }
+                if !keptClipIDs.contains(id), !samples.contains(id) {
+                    removeClip(id)
+                    videoRevision &+= 1
+                }
+            }
+        }
+    }
+
+    // MARK: - The intro's clips
+
+    func addSample(_ player: AVPlayer, id: String, ceiling: Float) async {
+        await session.prepareForSilentPlayback()
+        guard !Task.isCancelled else { return }
+        samples.insert(id)
+        clips[id] = ClipSoundtrack(player: player, ceiling: ceiling)
+        change { $0.clipLoaded(id, hasSound: true) }
+    }
+
+    func removeSample(_ id: String) {
+        samples.remove(id)
+        if activeVideoAssetID == id { activeVideoAssetID = nil }
+        removeClip(id)
+        change { if $0.clipID == id { $0.showClip(nil) } }
+    }
+
+    func showSample(_ id: String) {
+        showClip(id)
+    }
+
+    /// The page turned away from this clip, unless another is already showing.
+    func hideSample(_ id: String) {
+        if activeVideoAssetID == id { showClip(nil) }
+    }
+
+    private func showClip(_ id: String?) {
+        activeVideoAssetID = id
+        change { $0.showClip(id) }
+    }
+
+    // MARK: - The feed's clips
 
     /// THE CLIPS THAT MAY NOT PLAY: videos the drawn page plan put in a CELL of
     /// a multi-cell page, keyed by the post that drew them.
@@ -183,8 +372,8 @@ final class PlaybackController {
     /// band or a stack, and such a cell draws the poster frame with a play
     /// badge and mounts no `AVPlayerLayer` at all. Promoting one anyway runs a
     /// decoder for a picture nobody can see, sets `activeVideoAssetID` — which
-    /// silences the music the moment clip audio is on — ramps that invisible
-    /// clip's own soundtrack up on a tap meant for the page in front of the
+    /// silences the music the moment clip audio is on — raises that invisible
+    /// clip's own soundtrack on a tap meant for the page in front of the
     /// reader, and re-seeks and re-plays it forever on the loop observer.
     ///
     /// The view is the only thing that knows which cell a frame landed in, so
@@ -244,9 +433,9 @@ final class PlaybackController {
     /// A clip that has just been declared cell-bound stops NOW, and its player
     /// goes with it: nothing will ever draw it, so the decoder is pure cost.
     private func demotePosterOnlyVideos() {
-        let doomed = videoPlayers.keys.filter(posterOnlyVideoIDs.contains)
+        let doomed = clips.keys.filter(posterOnlyVideoIDs.contains)
         for id in doomed {
-            removeVideoPlayer(for: id)
+            removeClip(id)
         }
         if !doomed.isEmpty {
             // A page already showing one of these has to drop the layer it is
@@ -256,9 +445,7 @@ final class PlaybackController {
         guard let active = activeVideoAssetID,
               posterOnlyVideoIDs.contains(active)
         else { return }
-        activeVideoAssetID = nil
-        // The music was ducked under a clip that turns out never to play.
-        rampVolumes()
+        showClip(nil)
     }
 
     /// THE TAIL CARD IS NOT A POST, AND IT MUST NOT KEEP TALKING.
@@ -279,22 +466,14 @@ final class PlaybackController {
     /// again when they land back on it.
     func suspendVideoPlayback() {
         guard activeVideoAssetID != nil else { return }
-        for player in videoPlayers.values {
-            player.pause()
-            player.volume = 0
-        }
-        activeVideoAssetID = nil
-        // The music was ducked under a clip that is no longer on screen; this
-        // eases it back up over `musicRiseDuration` rather than snapping.
-        rampVolumes()
+        showClip(nil)
     }
 
     /// Only current and next are retained. Old AVPlayers are paused and dropped
     /// so fast paging cannot accumulate decoders.
     func prepareVideos(
         currentAssetID: String?,
-        nextAssetID: String?,
-        trims: [String: VideoTrim] = [:]
+        nextAssetID: String?
     ) {
         videoPreparationTask?.cancel()
         // THE GATE. A clip the drawn page plan put in a cell is a poster and a
@@ -304,11 +483,14 @@ final class PlaybackController {
         let promoted = currentAssetID.flatMap { isPosterOnly($0) ? nil : $0 }
         let prefetched = nextAssetID.flatMap { isPosterOnly($0) ? nil : $0 }
         let desired = Set([promoted, prefetched].compactMap(\.self))
-        let staleIDs = videoPlayers.keys.filter {
-            !desired.contains($0) || videoTrims[$0] != trims[$0]
+        keptClipIDs = desired
+        // A clip that is still audible is given its short fade first; the
+        // mixer lets it go when the fade is done.
+        let staleIDs = clips.keys.filter {
+            !desired.contains($0) && !samples.contains($0) && !hasVoice(.clip($0))
         }
         for id in staleIDs {
-            removeVideoPlayer(for: id)
+            removeClip(id)
         }
         // THE LAYER IS STILL HOLDING THE PLAYER THIS JUST DISCARDED.
         //
@@ -333,18 +515,24 @@ final class PlaybackController {
             videoRevision &+= 1
         }
 
-        activeVideoAssetID = promoted
+        showClip(promoted)
+        guard !desired.isEmpty else { return }
         videoPreparationTask = Task { [weak self] in
             guard let self else { return }
+            await session.prepareForSilentPlayback()
             for id in [promoted, prefetched].compactMap(\.self) {
                 if Task.isCancelled { return }
                 // Re-checked inside the loop: a declaration can land while this
                 // task is awaiting PhotoKit, and the demotion above cannot
                 // remove a player that does not exist yet.
                 if isPosterOnly(id) { continue }
-                guard videoPlayers[id] == nil,
-                      let asset = await photoLibrary.localAVAsset(assetID: id)
-                else { continue }
+                guard clips[id] == nil else { continue }
+                guard let asset = await photoLibrary.localAVAsset(assetID: id) else {
+                    // Only its poster is on this phone, and a poster is silent.
+                    if Task.isCancelled { return }
+                    change { $0.clipLoaded(id, hasSound: false) }
+                    continue
+                }
                 // CANCELLATION IS COOPERATIVE, AND THIS TASK AWAITS TWICE.
                 //
                 // `prepareVideos` cancels the previous preparation on the way
@@ -353,23 +541,23 @@ final class PlaybackController {
                 // over whatever the run that replaced it installed. Two page
                 // turns in quick succession is all it takes, and it is a real
                 // leak rather than a wasted allocation: the overwritten player
-                // keeps decoding and its end-of-item observer keeps firing
-                // `play()` at a clip nothing is drawing, for the life of the
-                // process. Checked after every await, and again before the
+                // keeps decoding and its end-of-item observer keeps rewinding a
+                // clip nothing is drawing, for the life of the process. Checked after every await, and again before the
                 // install below.
+                if Task.isCancelled { return }
+                let soundtracks = try? await asset.loadTracks(withMediaType: .audio)
                 if Task.isCancelled { return }
                 let item = AVPlayerItem(asset: asset)
                 // Feed playback runs the whole clip — the user recorded
                 // it; cutting it to a highlight window made clips feel
                 // shorter than memory. The trim survives only as the
                 // export window, where a tight cut belongs.
-                let trim = trims[id]
                 let startTime = CMTime.zero
                 let player = AVPlayer(playerItem: item)
-                // Every player starts silent; only the promotion below
-                // ramps the active one up. A prepared next-page clip must
-                // never be audible before its page is on screen.
-                player.volume = 0
+                // Silent from the start, and only the mixer changes that. A
+                // prepared next-page clip must never be audible before its
+                // page is on screen.
+                let clip = ClipSoundtrack(player: player)
                 player.actionAtItemEnd = .none
                 await player.seek(
                     to: startTime,
@@ -391,104 +579,41 @@ final class PlaybackController {
                 // holds its notification token, and overwriting the first
                 // orphans the second — an observer with no owner, seeking and
                 // playing a discarded decoder for ever.
-                if videoPlayers[id] != nil {
-                    removeVideoPlayer(for: id)
+                if clips[id] != nil {
+                    removeClip(id)
                 }
-                videoPlayers[id] = player
-                videoTrims[id] = trim
+                clips[id] = clip
                 videoRevision &+= 1
                 let token = NotificationCenter.default.addObserver(
                     forName: .AVPlayerItemDidPlayToEndTime,
                     object: item,
                     queue: .main
                 ) { [weak player] _ in
+                    // Nothing pauses it at the end, so the seek is the loop.
+                    // It does not call `play`: the clip may have been paused
+                    // while the seek was under way.
                     Task { @MainActor in
                         await player?.seek(
                             to: startTime,
                             toleranceBefore: .zero,
                             toleranceAfter: .zero
                         )
-                        player?.play()
                     }
                 }
                 videoEndObserverTokens[id] = token
+                // Plays it if it is the one on screen.
+                change { $0.clipLoaded(id, hasSound: soundtracks?.isEmpty == false) }
             }
-            for (id, player) in videoPlayers where id != promoted {
-                player.pause()
-                player.volume = 0
-            }
-            if let promoted {
-                videoPlayers[promoted]?.play()
-            }
-            // The active clip's sound eases in while the music ducks under
-            // it — and the reverse on returning to stills — as one motion.
-            rampVolumes()
         }
     }
 
     func player(for assetID: String) -> AVPlayer? {
-        videoPlayers[assetID]
+        clips[assetID]?.player
     }
 
-    func pause() {
-        audioPlayers.compactMap(\.self).forEach { $0.pause() }
-        videoPlayers.values.forEach { $0.pause() }
-    }
-
-    func resume() {
-        audioPlayers[activeAudioDeck]?.play()
-        if let activeVideoAssetID {
-            videoPlayers[activeVideoAssetID]?.play()
-        }
-    }
-
-    private func configureAudioSession() {
-        do {
-            let session = AVAudioSession.sharedInstance()
-            // `.playback` intentionally ignores the hardware silent switch;
-            // Replay provides an explicit persistent mute control.
-            try session.setCategory(.playback, mode: .moviePlayback, options: [])
-            try session.setActive(true)
-        } catch {
-            #if DEBUG
-            print("Replay audio session configuration failed: \(error)")
-            #endif
-        }
-    }
-
-    private func fadeOutAll() async {
-        // Scale each deck down from where it currently sits. Setting absolute
-        // `fraction` volumes had the transitionMusic bug in miniature: a deck
-        // resting at zero briefly came back up before dying.
-        let decks = audioPlayers.compactMap(\.self)
-        let starts = decks.map(\.volume)
-        let steps = 20
-        for step in 1...steps {
-            guard !Task.isCancelled else { return }
-            let fraction = 1 - Float(step) / Float(steps)
-            for (deck, start) in zip(decks, starts) {
-                deck.volume = isMuted ? 0 : start * fraction
-            }
-            try? await Task.sleep(for: .milliseconds(500 / steps))
-        }
-        decks.forEach { $0.stop() }
-        audioPlayers = [nil, nil]
-    }
-
-    private func nextAudioDeckCleanup() {
-        let nextDeck = 1 - activeAudioDeck
-        audioPlayers[nextDeck]?.stop()
-        audioPlayers[nextDeck] = nil
-        // Cancellation during a rapid page reversal may have partially faded
-        // the still-active deck. Restore it so repeated flings cannot ratchet
-        // music volume downward.
-        audioPlayers[activeAudioDeck]?.volume = musicTargetVolume
-    }
-
-    private func removeVideoPlayer(for id: String) {
-        videoPlayers[id]?.pause()
-        videoPlayers.removeValue(forKey: id)
-        videoTrims.removeValue(forKey: id)
+    private func removeClip(_ id: String) {
+        clips.removeValue(forKey: id)?.player.pause()
+        desk.clipUnloaded(id)
         if let token = videoEndObserverTokens.removeValue(forKey: id) {
             NotificationCenter.default.removeObserver(token)
         }

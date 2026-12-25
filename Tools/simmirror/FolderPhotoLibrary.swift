@@ -163,7 +163,14 @@ final class PhotoLibraryAdapter: NSObject {
     }
     nonisolated func localAVAsset(
         assetID: String, allowNetwork: Bool = false
-    ) async -> AVAsset? { nil }
+    ) async -> AVAsset? {
+        // `frames/<asset uuid>.mov` beside the poster, for a library whose
+        // clips should move.
+        let name = assetID.split(separator: "/").first.map(String.init) ?? assetID
+        let clip = Self.folder.appendingPathComponent("frames/\(name).mov")
+        return FileManager.default.fileExists(atPath: clip.path)
+            ? AVURLAsset(url: clip) : nil
+    }
     nonisolated func provenanceProbe(
         assetID: String
     ) async -> (hasMake: Bool?, savedFromWeb: Bool?) { (nil, nil) }

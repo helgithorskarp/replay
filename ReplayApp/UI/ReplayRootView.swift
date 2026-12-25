@@ -190,8 +190,8 @@ private enum IntroDesign {
     /// `ProtectedOverlay`'s bottom floor.
     static let topInset: CGFloat = 65
     static let bottomInset: CGFloat = 60
-    /// Loud enough to hear the crowd, quiet enough that launching the app in a
-    /// room full of people is not an event.
+    /// Loud enough to hear the crowd, quiet enough that the first tap in a room
+    /// full of people is not an event.
     static let sampleVolume: Float = 0.35
 }
 
@@ -204,11 +204,6 @@ private enum IntroDesign {
 private struct PhotoPermissionView: View {
     @Environment(AppModel.self) private var model
     @State private var appeared = false
-    /// Sound is on from the first frame — a memory with its own audio muted by
-    /// default is a memory half shown. It plays at `IntroDesign.sampleVolume`
-    /// rather than full, so opening the app is never a shock, and the pinned
-    /// speaker turns it off.
-    @State private var soundOn = true
     @State private var scrollOffset: CGFloat = 0
 
     /// Keeps each page's caption clear of the pinned call-to-action block.
@@ -238,7 +233,6 @@ private struct PhotoPermissionView: View {
                                 place: "Levi's Stadium",
                                 size: viewport.size,
                                 bottomInset: Self.captionClearance,
-                                soundOn: $soundOn,
                                 isActive: page == 0
                             )
 
@@ -247,7 +241,6 @@ private struct PhotoPermissionView: View {
                             IntroTahoePage(
                                 size: viewport.size,
                                 bottomInset: Self.captionClearance,
-                                soundOn: $soundOn,
                                 isActive: page == 1
                             )
 
@@ -286,9 +279,9 @@ private struct PhotoPermissionView: View {
                 // longer fall through to the page underneath.
                 if IntroDesign.hasSamples {
                     FeedHeader(
-                        isMuted: !soundOn,
+                        isMuted: !model.playback.areSamplesHeard,
                         musicLabel: nil,
-                        toggleMuted: { soundOn.toggle() },
+                        toggleMuted: model.toggleSampleSound,
                         hidePost: {},
                         neverShowMedia: {},
                         showSettings: {}
@@ -526,12 +519,10 @@ private struct IntroVideoPage: View {
     let place: String
     let size: CGSize
     let bottomInset: CGFloat
-    @Binding var soundOn: Bool
     let isActive: Bool
-    @State private var player: AVQueuePlayer?
-    @State private var looper: AVPlayerLooper?
-    @State private var badgeID = 0
-    @State private var badgeVisible = false
+    @Environment(AppModel.self) private var model
+    @State private var player: AVPlayer?
+    @State private var clipTaps = 0
     @State private var frameIndex = 0
 
     var body: some View {
@@ -545,78 +536,25 @@ private struct IntroVideoPage: View {
                 selected: $frameIndex
             )
 
-            // The same badge PostPage shows when a tap toggles a clip's audio.
-            if badgeVisible {
-                Image(
-                    systemName: soundOn
-                        ? "speaker.wave.2.fill"
-                        : "speaker.slash.fill"
-                )
-                .font(.system(size: 30, weight: .semibold))
-                .foregroundStyle(.white)
-                .padding(22)
-                .background(.black.opacity(0.4), in: Circle())
-                .transition(.scale(scale: 0.6).combined(with: .opacity))
-                .task(id: badgeID) {
-                    try? await Task.sleep(for: .milliseconds(900))
-                    withAnimation(.easeOut(duration: 0.25)) {
-                        badgeVisible = false
-                    }
-                }
-            }
-
+            ClipSoundBadge(
+                clipID: isActive ? asset : nil,
+                hasSound: player != nil,
+                isHeard: model.playback.areSamplesHeard,
+                taps: clipTaps,
+                hintInset: bottomInset + 86
+            )
         }
         // Behind the chrome, not over it: the buttons and the header consume
         // their own presses, so only a tap on the photograph itself reaches
         // this gesture.
         .contentShape(Rectangle())
-        .onTapGesture { toggleSound() }
-        .onChange(of: isActive) { _, nowActive in
-            // Swiping to the next memory pauses the clip, exactly as the feed
-            // pauses any video that leaves the screen; coming back resumes it.
-            if nowActive {
-                player?.play()
-            } else {
-                player?.pause()
-            }
+        .onTapGesture {
+            model.toggleSampleSound()
+            clipTaps += 1
         }
-        .onChange(of: soundOn) { _, on in
-            // The pinned speaker button and the tap-to-hear gesture drive the
-            // same state, so every clip on the screen agrees with the icon.
-            player?.isMuted = !on
-        }
-        .task {
-            guard player == nil,
-                  let url = Bundle.main.url(
-                      forResource: asset,
-                      withExtension: "m4v"
-                  )
-            else { return }
-            let queue = AVQueuePlayer()
-            queue.isMuted = !soundOn
-            queue.volume = IntroDesign.sampleVolume
-            looper = AVPlayerLooper(
-                player: queue,
-                templateItem: AVPlayerItem(url: url)
-            )
-            player = queue
-            if isActive { queue.play() }
-        }
-        .onDisappear {
-            player?.pause()
-            player = nil
-            looper = nil
-        }
+        .introClip(asset, player: $player, isShowing: isActive)
         .accessibilityLabel("\(place). Video example, tap to toggle its sound.")
         .accessibilityAddTraits(.isButton)
-    }
-
-    private func toggleSound() {
-        soundOn.toggle()
-        badgeID += 1
-        withAnimation(.spring(duration: 0.3, bounce: 0.4)) {
-            badgeVisible = true
-        }
     }
 }
 
@@ -625,10 +563,10 @@ private struct IntroVideoPage: View {
 private struct IntroTahoePage: View {
     let size: CGSize
     let bottomInset: CGFloat
-    @Binding var soundOn: Bool
     let isActive: Bool
-    @State private var player: AVQueuePlayer?
-    @State private var looper: AVPlayerLooper?
+    @Environment(AppModel.self) private var model
+    @State private var player: AVPlayer?
+    @State private var clipTaps = 0
     @State private var frameIndex = 0
 
     /// The clip is frame two. It runs only while that frame is the one on
@@ -650,40 +588,75 @@ private struct IntroTahoePage: View {
             selected: $frameIndex
         )
         .contentShape(Rectangle())
-        .onTapGesture { soundOn.toggle() }
-        .onChange(of: clipShouldPlay) { _, shouldPlay in
-            if shouldPlay {
-                player?.seek(to: .zero)
-                player?.play()
-            } else {
-                player?.pause()
-            }
+        .onTapGesture {
+            guard clipShouldPlay else { return }
+            model.toggleSampleSound()
+            clipTaps += 1
         }
-        .onChange(of: soundOn) { _, on in
-            player?.isMuted = !on
-        }
-        .task {
-            guard player == nil,
-                  let url = Bundle.main.url(
-                      forResource: "IntroTahoe",
-                      withExtension: "m4v"
-                  )
-            else { return }
-            let queue = AVQueuePlayer()
-            queue.isMuted = !soundOn
-            queue.volume = IntroDesign.sampleVolume
-            looper = AVPlayerLooper(
-                player: queue,
-                templateItem: AVPlayerItem(url: url)
+        .overlay {
+            ClipSoundBadge(
+                clipID: clipShouldPlay ? "IntroTahoe" : nil,
+                hasSound: player != nil,
+                isHeard: model.playback.areSamplesHeard,
+                taps: clipTaps,
+                hintInset: bottomInset + 86
             )
-            player = queue
-            if clipShouldPlay { queue.play() }
         }
-        .onDisappear {
-            player?.pause()
-            player = nil
-            looper = nil
-        }
+        .introClip("IntroTahoe", player: $player, isShowing: clipShouldPlay)
+    }
+}
+
+/// One of the intro's bundled clips: made when its page appears, started from
+/// its first frame when the page is in front of the reader, and heard only if
+/// `PlaybackController` says so.
+private struct IntroClip: ViewModifier {
+    @Environment(AppModel.self) private var model
+    let resource: String
+    @Binding var player: AVPlayer?
+    let isShowing: Bool
+    @State private var looper: AVPlayerLooper?
+
+    func body(content: Content) -> some View {
+        content
+            .task {
+                guard player == nil,
+                      let url = Bundle.main.url(
+                          forResource: resource, withExtension: "m4v"
+                      )
+                else { return }
+                // Before the wait below, during which the page may turn.
+                if isShowing { model.playback.showSample(resource) }
+                let queue = AVQueuePlayer()
+                await model.playback.addSample(
+                    queue, id: resource, ceiling: IntroDesign.sampleVolume
+                )
+                guard !Task.isCancelled else { return }
+                looper = AVPlayerLooper(
+                    player: queue, templateItem: AVPlayerItem(url: url)
+                )
+                player = queue
+            }
+            .onChange(of: isShowing) { _, showing in
+                guard showing else {
+                    model.playback.hideSample(resource)
+                    return
+                }
+                player?.seek(to: .zero)
+                model.playback.showSample(resource)
+            }
+            .onDisappear {
+                model.playback.removeSample(resource)
+                player = nil
+                looper = nil
+            }
+    }
+}
+
+private extension View {
+    func introClip(
+        _ resource: String, player: Binding<AVPlayer?>, isShowing: Bool
+    ) -> some View {
+        modifier(IntroClip(resource: resource, player: player, isShowing: isShowing))
     }
 }
 

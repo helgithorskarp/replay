@@ -142,7 +142,11 @@ final class AppModel {
     /// (see `accessibilityPage`).
     private(set) var requestedVisibleActivation: PostActivation = .automatic
 
-    var isMuted = false
+    /// Owned by `PlaybackController`, which knows what is audible.
+    var isMuted: Bool {
+        get { playback.isMuted }
+        set { setMuted(newValue) }
+    }
     var hashtagsEnabled = false
     var exportWatermarkEnabled = true
 
@@ -850,12 +854,11 @@ final class AppModel {
                 "queue": Double(persisted.feedState.queue.count),
                 "open": persisted.feedState.streamingReveal?.isOpen == true ? 1 : 0,
             ])
-            isMuted = persisted.preferences.isMuted
+            restoreSound()
             hashtagsEnabled = persisted.preferences.hashtagsEnabled
             exportWatermarkEnabled = persisted.preferences.exportWatermarkEnabled
             ownerNameEntry = (persisted.preferences.ownerNames ?? [])
                 .joined(separator: ", ")
-            playback.setMuted(isMuted)
             if musicLibrary == nil { musicLibrary = try MusicLibrary.load() }
             publishPersistedState()
             // NOW that the checkpoint is real. The scene-phase handler calls
@@ -2724,16 +2727,15 @@ final class AppModel {
             // loop drains whatever it finds until none remains.
             pendingIndexReason = nil
         }
-        playback.pause()
+        playback.stop()
         photoLibrary.stopAllCaching()
         photoLibrary.setSiblingFallbacks([:])
 
         persisted = await persistence.wipeAllState()
         rebuildAssetIndex()
-        isMuted = false
         hashtagsEnabled = false
         exportWatermarkEnabled = true
-        playback.setMuted(false)
+        playback.restore(isMuted: false)
         fullEmbeddings.removeAll()
         latestPipelineOutput = nil
         hasStableFirstFeed = false
@@ -2876,14 +2878,9 @@ final class AppModel {
         } ?? posts[appSafe: index + 1]?.orderedAssetIDs.first {
             assetRecord(for: $0)?.mediaType == .video
         }
-        var trims = posts[index].videoTrims
-        if let nextPost = posts[appSafe: index + 1] {
-            trims.merge(nextPost.videoTrims) { current, _ in current }
-        }
         playback.prepareVideos(
             currentAssetID: currentVideo,
-            nextAssetID: nextVideo,
-            trims: trims
+            nextAssetID: nextVideo
         )
         playback.transitionMusic(to: playbackMusicURL(for: posts[index]))
         // Page swipes only move scroll-position bookkeeping; a long debounce
@@ -2969,8 +2966,7 @@ final class AppModel {
         }
         playback.prepareVideos(
             currentAssetID: currentVideo,
-            nextAssetID: nextVideo,
-            trims: post.videoTrims
+            nextAssetID: nextVideo
         )
     }
 
@@ -3127,16 +3123,6 @@ final class AppModel {
                 presentedError = error.localizedDescription
             }
         }
-    }
-
-    func toggleMuted() {
-        setMuted(!isMuted)
-    }
-
-    func setMuted(_ value: Bool) {
-        isMuted = value
-        playback.setMuted(value)
-        persistPreferences()
     }
 
     func persistPreferences() {

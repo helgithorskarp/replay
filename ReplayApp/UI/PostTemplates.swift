@@ -733,7 +733,6 @@ private struct FeedMedia: View {
     var photoOffsetY: CGFloat = 0
     /// See `PostFramePage.soloWindow`.
     var soloWindow: SoloClipWindow?
-    @State private var videoRevealed = false
 
     var body: some View {
         let _ = model.playback.videoRevision
@@ -751,9 +750,8 @@ private struct FeedMedia: View {
                 if allowVideo,
                    model.assetRecord(for: assetID)?.mediaType == .video,
                    let player = model.playback.player(for: assetID) {
-                    // The clip dissolves in over its own poster frame instead
-                    // of popping — arriving on a video should feel like the
-                    // photo starting to move, not like a channel change.
+                    // `PlayerLayerView` dissolves the clip in over its own
+                    // poster once it has a frame to show.
                     //
                     // THE PLAYER IS DRAWN THROUGH THE SAME WINDOW AS THE
                     // POSTER, by the same arithmetic, and that is not a detail:
@@ -763,13 +761,6 @@ private struct FeedMedia: View {
                     AspectFitVideoView(player: player, window: soloWindow?.crop)
                         .frame(width: box.width, height: box.height)
                         .offset(x: box.minX, y: box.minY)
-                        .opacity(videoRevealed ? 1 : 0)
-                        .onAppear {
-                            withAnimation(.easeInOut(duration: 0.45)) {
-                                videoRevealed = true
-                            }
-                        }
-                        .onDisappear { videoRevealed = false }
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                 }
@@ -851,9 +842,47 @@ struct AspectFitVideoView: UIViewRepresentable {
 final class PlayerLayerView: UIView {
     private let playerLayer = AVPlayerLayer()
 
+    private var readiness: NSKeyValueObservation?
+
     var player: AVPlayer? {
         get { playerLayer.player }
-        set { playerLayer.player = newValue }
+        set {
+            guard playerLayer.player !== newValue else { return }
+            conceal()
+            playerLayer.player = newValue
+        }
+    }
+
+    /// THE CLIP DISSOLVES FROM ITS POSTER WHEN THERE IS A FRAME TO SHOW, not
+    /// when a view appears: until then this layer is a hole over the
+    /// photograph, and fading in a hole ends in a pop.
+    ///
+    /// Opacity only, on the sublayer. It never touches geometry, so it cannot
+    /// ask for a layout pass (`ClipWindowLayoutTests`).
+    private(set) var isRevealed = false
+
+    private func conceal() {
+        isRevealed = false
+        playerLayer.removeAnimation(forKey: "reveal")
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        playerLayer.opacity = 0
+        CATransaction.commit()
+    }
+
+    private func reveal() {
+        guard !isRevealed, playerLayer.player != nil else { return }
+        isRevealed = true
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        playerLayer.opacity = 1
+        CATransaction.commit()
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 0
+        fade.toValue = 1
+        fade.duration = 0.3
+        fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        playerLayer.add(fade, forKey: "reveal")
     }
 
     /// The source window the clip is drawn through, or `nil` for aspect-fit.
@@ -878,7 +907,14 @@ final class PlayerLayerView: UIView {
         clipsToBounds = true
         playerLayer.backgroundColor = UIColor.clear.cgColor
         playerLayer.videoGravity = .resizeAspect
+        playerLayer.opacity = 0
         layer.addSublayer(playerLayer)
+        readiness = playerLayer.observe(\.isReadyForDisplay) { [weak self] _, _ in
+            Task { @MainActor in
+                guard let self, self.playerLayer.isReadyForDisplay else { return }
+                self.reveal()
+            }
+        }
     }
 
     override func layoutSubviews() {

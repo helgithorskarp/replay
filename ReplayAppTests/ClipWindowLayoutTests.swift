@@ -1,4 +1,5 @@
 #if DEBUG
+import AVFoundation
 import XCTest
 import UIKit
 @testable import Replay
@@ -183,6 +184,44 @@ final class ClipWindowLayoutTests: XCTestCase {
     func testThePlayerLayerIsNotTheViewsBackingLayer() {
         let view = makeView(window: wideClipWindow)
         XCTAssertTrue(view.clipLayerIsNotTheBackingLayerForTesting)
+    }
+
+    /// The clip stays out of the way of its poster until it has a frame to
+    /// show, and showing it moves nothing.
+    @MainActor
+    func testTheClipAppearsWithItsFirstFrameAndMovesNothing() async throws {
+        let url = try XCTUnwrap(
+            Bundle.main.url(forResource: "IntroLoop", withExtension: "m4v")
+        )
+        let scene = try XCTUnwrap(
+            UIApplication.shared.connectedScenes.first as? UIWindowScene
+        )
+        let window = UIWindow(windowScene: scene)
+        let view = makeView(window: wideClipWindow)
+        window.addSubview(view)
+        window.isHidden = false
+        view.layoutIfNeeded()
+        let frames = (view.frame, view.clipLayerFrameForTesting)
+
+        let player = AVPlayer(url: url)
+        view.player = player
+        XCTAssertFalse(view.isRevealed)
+        for _ in 0..<200 where !view.isRevealed {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertTrue(view.isRevealed)
+        XCTAssertEqual(view.frame, frames.0)
+        XCTAssertEqual(view.clipLayerFrameForTesting, frames.1)
+
+        view.player = player
+        XCTAssertTrue(view.isRevealed, "the same clip again is not a new clip")
+        view.player = AVPlayer(url: url)
+        for _ in 0..<200 where !view.isRevealed {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertTrue(view.isRevealed, "a clip that replaces another appears too")
+        view.player = nil
+        XCTAssertFalse(view.isRevealed)
     }
 }
 #endif

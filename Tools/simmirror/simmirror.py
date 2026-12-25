@@ -4,7 +4,8 @@
     python3 Tools/simmirror/simmirror.py <out dir> <library dir>
 
 `<library dir>` holds `index.json` (a persisted Replay index, or anything with
-an `assets` array of AssetRecords) and `frames/<asset uuid>.jpg`.
+an `assets` array of AssetRecords) and `frames/<asset uuid>.jpg`, with
+`<asset uuid>.mov` beside it for a clip that should move.
 
 Why it exists. A simulator has no library worth looking at. This copies the tree
 and swaps `PhotoLibraryAdapter` for `FolderPhotoLibrary.swift`, which has the same
