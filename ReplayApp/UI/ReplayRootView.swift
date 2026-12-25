@@ -10,13 +10,21 @@ import SwiftUI
 /// something. The mark at the top left is there from the first frame on.
 struct ReplayRootView: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.displayScale) private var displayScale
     @State private var opening = Opening()
     @State private var isEarthCovered = false
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            Color.black.ignoresSafeArea()
+            Color.black
+                // The glass every page is planned for, known before there is a
+                // feed. Read inside `ignoresSafeArea`: outside it this is the
+                // screen without its status bar and home indicator.
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
+                    guard size.width > 0, size.height > 0 else { return }
+                    model.pageMeasured(size, pixels: displayScale)
+                }
+                .ignoresSafeArea()
             // The feed measures the safe area itself, so nothing around it may
             // take it away.
             screen

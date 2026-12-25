@@ -58,7 +58,6 @@ final class PagerState {
 
 struct FeedView: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.displayScale) private var displayScale
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
@@ -224,13 +223,6 @@ struct FeedView: View {
             .statusBarHidden(
                 !look.showsTop && !look.isArriving && viewport.safeAreaInsets.top > 24
             )
-            // The page every layout is planned for. Read inside
-            // `ignoresSafeArea`: outside it this is the screen without its
-            // status bar and home indicator.
-            .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
-                guard size.width > 0, size.height > 0 else { return }
-                model.pageMeasured(size, pixels: displayScale)
-            }
             // In here and not on the reader: a reader that ignores the safe
             // area is told that there is none, and the pages of words need it.
             .ignoresSafeArea()

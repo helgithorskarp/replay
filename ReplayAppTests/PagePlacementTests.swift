@@ -86,7 +86,7 @@ final class PagePlacementTests: XCTestCase {
         model.completePassForTesting()
         let screen = try XCTUnwrap(PageSnapshot.scene).screen.bounds.size
         _ = try await PageSnapshot.of(
-            FeedView().environment(model), size: screen, wholeScreen: false
+            ReplayRootView().environment(model), size: screen, wholeScreen: false
         ) { _ in
             model.devicePixels != nil
         }

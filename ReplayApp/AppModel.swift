@@ -2508,13 +2508,13 @@ final class AppModel {
     @ObservationIgnored var restingOn: (postID: String, page: Int)?
 
     /// The page as this phone draws it, in points; the reference page until the
-    /// feed has measured itself.
+    /// first frame of the app has been laid out.
     private(set) var devicePage = PageSize.reference
     /// How many pixels a point is, once the page has been measured. What is
     /// fetched ahead of the reader is fetched at this size.
     @ObservationIgnored private(set) var devicePixels: CGFloat?
 
-    /// The feed stands on the glass for the first time, or on another one.
+    /// The app stands on the glass for the first time, or on another one.
     func pageMeasured(_ size: CGSize, pixels: CGFloat) {
         let page = PageSize(size)
         guard page != devicePage || pixels != devicePixels else { return }
