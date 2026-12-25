@@ -13,20 +13,21 @@ enum IndexFile {
     /// hold several at once.
     private static let pieceBytes = 512 * 1_024
     private static let pieceCount = 256
+    /// Pieces in hand at a time. Leaving the app gives a save seconds, not
+    /// minutes, so it is done on every core.
+    private static let width = max(2, ProcessInfo.processInfo.activeProcessorCount)
 
     // MARK: Writing
 
     /// Writes the whole state to `url`, which is replaced. Returns its length.
-    static func write(
-        _ state: PersistedReplayState, to url: URL, encoder: JSONEncoder
-    ) throws -> Int {
+    static func write(_ state: PersistedReplayState, to url: URL) throws -> Int {
         try Data().write(
             to: url, options: .completeFileProtectionUntilFirstUserAuthentication
         )
         leaveOutOfBackup(url)
         let handle = try FileHandle(forWritingTo: url)
         defer { try? handle.close() }
-        var writer = Writer(handle: handle, encoder: encoder)
+        var writer = Writer(handle: handle)
         try writer.list("assets", state.assets)
         try writer.value("checkpoint", state.checkpoint)
         try writer.table("cropHints", state.cropHints)
@@ -49,54 +50,70 @@ enum IndexFile {
 
     private struct Writer {
         let handle: FileHandle
-        let encoder: JSONEncoder
         var length = 0
         private var waiting = Data()
         private var isFirst = true
 
-        init(handle: FileHandle, encoder: JSONEncoder) {
-            self.handle = handle
-            self.encoder = encoder
-        }
+        init(handle: FileHandle) { self.handle = handle }
 
         mutating func value<T: Encodable>(_ key: String, _ value: T) throws {
             open(key)
-            waiting.append(try encoder.encode(value))
+            waiting.append(try IndexFile.encoder().encode(value))
             try flush(if: IndexFile.pieceBytes)
         }
 
-        mutating func list<T: Encodable>(_ key: String, _ items: [T]) throws {
+        mutating func list<T: Encodable & Sendable>(_ key: String, _ items: [T]) throws {
             open(key)
             waiting.append(UInt8(ascii: "["))
+            var pieces: [[T]] = []
+            var isFirst = true
             for start in stride(from: 0, to: items.count, by: IndexFile.pieceCount) {
                 let end = min(start + IndexFile.pieceCount, items.count)
-                try inner(Array(items[start..<end]), isFirst: start == 0)
+                pieces.append(Array(items[start..<end]))
+                if pieces.count == IndexFile.width || end == items.count {
+                    try inner(&pieces, isFirst: &isFirst)
+                }
             }
             waiting.append(UInt8(ascii: "]"))
         }
 
-        mutating func table<T: Encodable>(_ key: String, _ items: [String: T]) throws {
+        mutating func table<T: Encodable & Sendable>(
+            _ key: String, _ items: [String: T]
+        ) throws {
             open(key)
             waiting.append(UInt8(ascii: "{"))
+            var pieces: [[String: T]] = []
             var piece: [String: T] = [:]
             var isFirst = true
             for (id, item) in items {
                 piece[id] = item
                 guard piece.count == IndexFile.pieceCount else { continue }
-                try inner(piece, isFirst: isFirst)
-                isFirst = false
-                piece.removeAll(keepingCapacity: true)
+                pieces.append(piece)
+                piece = [:]
+                if pieces.count == IndexFile.width { try inner(&pieces, isFirst: &isFirst) }
             }
-            if !piece.isEmpty { try inner(piece, isFirst: isFirst) }
+            if !piece.isEmpty { pieces.append(piece) }
+            try inner(&pieces, isFirst: &isFirst)
             waiting.append(UInt8(ascii: "}"))
         }
 
-        /// A piece without its own brackets, behind the ones before it.
-        private mutating func inner<T: Encodable>(_ piece: T, isFirst: Bool) throws {
-            try autoreleasepool {
-                if !isFirst { waiting.append(UInt8(ascii: ",")) }
-                waiting.append(try encoder.encode(piece).dropFirst().dropLast())
+        /// Some pieces without their own brackets, behind the ones before them.
+        private mutating func inner<Piece: Encodable & Sendable>(
+            _ pieces: inout [Piece], isFirst: inout Bool
+        ) throws {
+            let given = pieces
+            let written = Answers<Data>(count: given.count)
+            DispatchQueue.concurrentPerform(iterations: given.count) { index in
+                autoreleasepool {
+                    written.set(try? IndexFile.encoder().encode(given[index]), at: index)
+                }
             }
+            for text in try written.all() {
+                if !isFirst { waiting.append(UInt8(ascii: ",")) }
+                isFirst = false
+                waiting.append(text.dropFirst().dropLast())
+            }
+            pieces.removeAll(keepingCapacity: true)
             try flush(if: IndexFile.pieceBytes)
         }
 
@@ -152,6 +169,13 @@ enum IndexFile {
         return state
     }
 
+    private static func encoder() -> JSONEncoder {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .millisecondsSince1970
+        encoder.outputFormatting = [.sortedKeys]
+        return encoder
+    }
+
     private static func decoder() -> JSONDecoder {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .millisecondsSince1970
@@ -205,7 +229,7 @@ enum IndexFile {
 
         func all() throws -> [Piece] {
             let found = pieces.compactMap(\.self)
-            guard found.count == pieces.count else { throw CocoaError(.coderReadCorrupt) }
+            guard found.count == pieces.count else { throw CocoaError(.coderInvalidValue) }
             return found
         }
     }

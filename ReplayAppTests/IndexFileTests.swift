@@ -73,7 +73,7 @@ final class IndexFileTests: XCTestCase {
     func testTheSameComesBack() throws {
         for photos in [0, 1, 255, 256, 257, 3_000] {
             let state = state(photos: photos)
-            let length = try IndexFile.write(state, to: url, encoder: encoder)
+            let length = try IndexFile.write(state, to: url)
             let data = try Data(contentsOf: url)
             XCTAssertEqual(length, data.count)
             let back = try XCTUnwrap(IndexFile.read(data), "\(photos)")

@@ -503,7 +503,7 @@ actor AppPersistence {
         try requireStorage(for: earlier ?? 0, at: directory)
         do {
             // Whole beside the old one, then in its place in one step.
-            let length = try IndexFile.write(state, to: nextStateURL, encoder: encoder)
+            let length = try IndexFile.write(state, to: nextStateURL)
             try requireStorage(for: length, at: directory, alreadyWritten: length)
             guard rename(nextStateURL.path, stateURL.path) == 0 else {
                 throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
@@ -521,7 +521,8 @@ actor AppPersistence {
     /// Photos with no plate are judged by clock and print, so a file that did
     /// not open costs one session some repeats and never a rescan.
     func loadPlates(wanted: Set<String> = []) -> [String: GreyPlate] {
-        (plates.load(wanted: wanted) ?? [:]).mapValues(GreyPlate.init(encoded:))
+        try? plates.flush()
+        return (plates.load(wanted: wanted) ?? [:]).mapValues(GreyPlate.init(encoded:))
     }
 
     func appendPlate(assetID: String, plate: GreyPlate) throws {
@@ -545,10 +546,17 @@ actor AppPersistence {
 
     /// Full-fidelity Vision feature prints, stored as float16 outside the JSON
     /// snapshot, one record per photo.
-    func loadEmbeddings(wanted: Set<String> = []) -> EmbeddingSidecar {
-        guard let records = embeddings.load(wanted: wanted) else {
+    ///
+    /// `only` is for somebody who wants a few of them.
+    func loadEmbeddings(
+        wanted: Set<String> = [], only: Set<String>? = nil
+    ) -> EmbeddingSidecar {
+        // Read more than once in a launch, so what is waiting goes in first.
+        try? embeddings.flush()
+        guard var records = embeddings.load(wanted: wanted) else {
             return EmbeddingSidecar(couldNotBeRead: true)
         }
+        if let only { records = records.filter { only.contains($0.key) } }
         return EmbeddingSidecar(vectors: records.mapValues { payload in
             payload.withUnsafeBytes { bytes in
                 (0..<bytes.count / 2).map {

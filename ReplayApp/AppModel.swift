@@ -375,6 +375,8 @@ final class AppModel {
     @ObservationIgnored var feedLength: Int?
     @ObservationIgnored var libraryCheck: Task<Void, Never>?
     @ObservationIgnored var embeddingLoad: Task<Void, Never>?
+    /// Rebuilds that hold on to the prints. See `letGoOfPrints`.
+    @ObservationIgnored var rebuildsRunning = 0
 
     /// Where the feed opens on THIS launch, decided against the clock as it
     /// stood when the process started. See `FeedOpenPolicy`.
@@ -624,19 +626,13 @@ final class AppModel {
         feedLength = persisted.feedState.queue.count
         // Tens of megabytes that only grouping reads. The feed does not wait
         // for them; everything that ranks waits for this task.
-        let wanted = Set(persisted.assets.map(\.stableID))
-        embeddingLoad = Task { [persistence] in
-            let sidecar = await persistence.loadEmbeddings(wanted: wanted)
-            fullEmbeddings = sidecar.vectors
-            embeddingsCouldNotBeRead = sidecar.couldNotBeRead
-            plates = await persistence.loadPlates(wanted: wanted)
-        }
         rebuildAssetIndex()
         restampCaptionsAsTimeAndPlace()
         adoptEarlierHearts()
         adoptEarlierHiddenStories()
         leaveOutWhatWasHidden()
         beginAgainUnderNewRules()
+        loadPrintsForThePages()
         stateLoaded = true
     }
 
@@ -914,7 +910,7 @@ final class AppModel {
         notePassHeartbeat()
         // Every pass reads the vectors, and one of the arms below would take
         // a sidecar that is still loading for one that was never written.
-        await embeddingLoad?.value
+        await loadPrints()
         visionPassAttemptedAll = false
         // Captured BEFORE the clear on the next line, which is the whole point:
         // reading it afterwards returns the `false` this line just wrote, and
@@ -979,6 +975,7 @@ final class AppModel {
                     self.pendingIndexReason = nil
                     launchIndex(reason: pendingIndexReason)
                 }
+                letGoOfPrints()
             }
         }
 
@@ -2388,7 +2385,9 @@ final class AppModel {
         libraryIsRead: Bool = true,
         around base: [PostSpec]? = nil
     ) async -> ReplayPipelineOutput {
-        await embeddingLoad?.value
+        rebuildsRunning += 1
+        defer { rebuildsRunning -= 1 }
+        await loadPrints()
         await prepareForPipeline()
         var given = makePipelineInput()
         if asWholeFeed { given.visionScoringComplete = true }
@@ -2946,6 +2945,8 @@ final class AppModel {
         // arrives the way every new post does.
         let startingIDs = Set(persisted.feedState.queue.map(\.id))
         let wipes = timesWiped
+        // Once the new posts are in, because their pages ask too.
+        defer { letGoOfPrints() }
         let output = await runPipeline()
         // Start over must not be handed back what it has just cleared.
         guard wipes == timesWiped else { return }
