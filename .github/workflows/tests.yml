@@ -9,31 +9,29 @@ on:
 permissions:
   contents: read
 
+# A run that has started is left to finish. Of those still waiting, only the
+# newest is kept.
 concurrency:
   group: tests-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
-  core:
-    name: Feed engine
+  # One job for both, because Mac runners are scarce: two jobs wait for two of
+  # them, and a job that finds none counts as a failure.
+  test:
+    name: Feed engine and app
     runs-on: macos-26
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
       - name: Versions
         run: xcodebuild -version && swift --version
-      - name: Test
+      - name: Test the feed engine
         # Release, because the engine is written to be fast when optimised and
         # a debug build spends its time on bounds checks.
         run: swift test -c release -Xswiftc -enable-testing
-
-  app:
-    name: App builds
-    runs-on: macos-26
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v5
-      - name: Build for the simulator
+      - name: Build the app for the simulator
+        if: ${{ !cancelled() }}
         run: |
           xcodebuild build \
             -project Replay.xcodeproj \
