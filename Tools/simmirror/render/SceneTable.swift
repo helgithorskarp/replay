@@ -42,7 +42,7 @@ func cup(_ scene: inout Scene, at p: V3, turn: Float, tone: V3, latte: Bool, sau
                     v - V3(0.062, 0.004 + 0.05 * pow(max(0, v.x - 0.02), 1.5), 0),
                     V3(0.046, 0.0011, 0.0022 + 0.03 * max(0, v.x - 0.05)), 0.001)
                 return Shape.join(max(bowl * 0.0065, -inner * 0.008), handle_, 0.003)
-            }, place(V3(-0.012, 0.0130, 0.057), turn: 0.35, lean: 0.03, leanTo: 1))
+            }, place(V3(-0.012, 0.0192, 0.055), turn: 0.35, lean: 0.03, leanTo: 1))
         place_ = place(p, turn: turn + 0.5)
         scene.put(q, place_)
     }

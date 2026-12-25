@@ -324,6 +324,7 @@ func lake(_ s: Settings, _ cache: URL) -> Scene {
         o.pane(
             V3(-half(-1), -0.02, -1.95), V3(-half(-1), 0.58, -1.95), V3(half(-1), 0.58, -1.95),
             V3(half(-1), -0.02, -1.95), hull)
+        o.box(V3(-0.018, -0.07, 1.90), V3(0.018, 0.71, 1.97), hull)  // the stem, where the sides meet
         for z in [-1.35, -0.25, 0.85] as [Float] {
             o.box(V3(-half(z / 1.95) * 0.92, 0.27, z - 0.12), V3(half(z / 1.95) * 0.92, 0.30, z + 0.12), inside)
         }
