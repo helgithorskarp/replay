@@ -21,7 +21,6 @@ let package = Package(
             targets: ["ReplayFeedRender"]
         ),
         .executable(name: "replay-stream-sim", targets: ["ReplayStreamSim"]),
-        .executable(name: "replay-pagelab", targets: ["ReplayPageLab"]),
         .executable(name: "replay-ingest", targets: ["ReplayIngest"]),
         .executable(name: "replay-export", targets: ["ReplayExport"])
     ],
@@ -37,14 +36,6 @@ let package = Package(
         .executableTarget(
             name: "ReplayStreamSim",
             dependencies: ["ReplayCore"]
-        ),
-        // The template library's instrument: walks a feed's pages through the
-        // same `FeedPageComposer` the phone runs and measures both columns of
-        // the before/after with the shipping geometry.
-        .executableTarget(
-            name: "ReplayPageLab",
-            dependencies: ["ReplayCore"],
-            path: "Sources/ReplayPageLab"
         ),
         .executableTarget(
             name: "ReplayEval",

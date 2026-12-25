@@ -1,0 +1,149 @@
+import Foundation
+
+/// One page of a post, ready to be drawn.
+public struct PlannedPage: Hashable, Sendable {
+    public let shape: PageShape
+    public let assetIDs: [String]
+    /// Index of this page's first frame in the post's frame list.
+    public let firstFrameIndex: Int
+    /// Where every picture of this page stands and what is seen of it, in the
+    /// order of `assetIDs`.
+    public let composition: PageComposition
+    /// The one flat colour behind this page's pictures.
+    public var mount: PlateColor
+    /// How much of the shades behind the words this page needs.
+    public var shade: PageShade
+
+    public init(
+        shape: PageShape,
+        assetIDs: [String],
+        firstFrameIndex: Int,
+        composition: PageComposition,
+        mount: PlateColor = .neutral,
+        shade: PageShade = .full
+    ) {
+        self.shape = shape
+        self.assetIDs = assetIDs
+        self.firstFrameIndex = firstFrameIndex
+        self.composition = composition
+        self.mount = mount
+        self.shade = shade
+    }
+}
+
+/// Turns the pictures of a post into the pages the reader swipes: which share
+/// one, where each stands, what is seen of it and what lies behind it.
+///
+/// The phone, the ranking and the Mac tools all ask here. The answer depends on
+/// the post alone, never on its place in the feed.
+public enum FeedPagePlanner {
+    /// The pages of one post, in order.
+    public static func pages(
+        of post: PostSpec,
+        on page: PageSize = .reference,
+        assetsByID: [String: AssetRecord],
+        templateFrame: (String) -> TemplateFrame?
+    ) -> [PlannedPage] {
+        let ids = post.orderedAssetIDs
+        let frames = ids.map(templateFrame)
+        func compose(
+            _ range: Range<Int>, _ shape: PageShape, mirrored: Bool = false
+        ) -> PageComposition? {
+            let known = frames[range].compactMap { $0 }
+            guard known.count == range.count else { return nil }
+            return PageComposer.compose(known, shape: shape, on: page, mirrored: mirrored)
+        }
+        let plan = PagePacker.plan(
+            FrameGeometry.of(ids, in: assetsByID),
+            layout: post.drawnLayout, archetype: post.archetype, on: page,
+            fill: { compose($0, $1)?.fill }
+        )
+        var led = false
+        return plan.map { planned in
+            // Two such pages in a row are each other's mirror.
+            let mirrored = planned.shape == .lead && led
+            led = planned.shape == .lead && !led
+            let shown = frames[planned.frames].compactMap { $0 }
+            let composition = compose(planned.frames, planned.shape, mirrored: mirrored)
+            return PlannedPage(
+                shape: planned.shape,
+                assetIDs: Array(ids[planned.frames]),
+                firstFrameIndex: planned.frames.lowerBound,
+                composition: composition ?? .unknown,
+                mount: .derived(from: shown.compactMap(\.meanLinearRGB)),
+                shade: composition.map { .needed(by: $0, frames: shown, on: page) } ?? .full
+            )
+        }
+    }
+}
+
+/// What a post will be drawn as, for the ranking: asked once and kept.
+///
+/// It knows the shapes of the pictures and not what was measured in them. That
+/// is measured only when a photograph is about to be shown, so a post would
+/// change its place in the feed for having been looked at.
+public final class PageLaw: @unchecked Sendable {
+    private let page: PageSize
+    private let assetsByID: [String: AssetRecord]
+    private let signals: [String: VisionSignals]
+
+    /// What a plan is kept under. The order too, because covers are picked
+    /// again, and the layout, because the form pass asks about other ones.
+    private struct Key: Hashable {
+        let order: [String]
+        let layout: PostLayout
+        let archetype: PostArchetype
+    }
+    private var plans: [Key: [PlannedPage]] = [:]
+    private let lock = NSLock()
+
+    public init(
+        assetsByID: [String: AssetRecord],
+        signals: [String: VisionSignals] = [:],
+        page: PageSize = .reference
+    ) {
+        self.assetsByID = assetsByID
+        self.signals = signals
+        self.page = page
+    }
+
+    /// The pages of this post, in order, as the reader swipes them.
+    public func pages(of spec: PostSpec) -> [PlannedPage] {
+        let key = Key(
+            order: spec.orderedAssetIDs, layout: spec.drawnLayout, archetype: spec.archetype
+        )
+        if let known = lock.withLock({ plans[key] }) { return known }
+        let planned = FeedPagePlanner.pages(of: spec, on: page, assetsByID: assetsByID) { id in
+            assetsByID[id].map {
+                TemplateFrame(record: $0, signals: signals[id]).unmeasured
+            }
+        }
+        lock.withLock { plans[key] = planned }
+        return planned
+    }
+
+    /// The frames the reader arrives on: the whole first page, not only the
+    /// first asset.
+    public func arrivingPage(of spec: PostSpec) -> [String] {
+        pages(of: spec).first?.assetIDs ?? Array(spec.orderedAssetIDs.prefix(1))
+    }
+
+    /// How much of that page its pictures cover.
+    public func arrivingFill(of spec: PostSpec) -> Double {
+        pages(of: spec).first?.composition.fill ?? 1
+    }
+
+    /// How many pages the reader swipes through.
+    public func pageCount(of spec: PostSpec) -> Int {
+        max(1, pages(of: spec).count)
+    }
+
+    /// The shape of the first page holding more than one frame, by their
+    /// number, or `solo` when every page holds one.
+    public func shapeKey(of spec: PostSpec) -> String {
+        for page in pages(of: spec) where page.assetIDs.count > 1 {
+            return "t\(page.assetIDs.count)"
+        }
+        return "solo"
+    }
+}

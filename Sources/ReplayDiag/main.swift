@@ -503,6 +503,17 @@ if let openingFrames {
     }
     print("opening: \(chapter.count) frames looked at, \(clips) of them clips")
 }
+// The page the feed is planned for: `--page 375x667` is an SE.
+let page: PageSize = {
+    guard let flag = CommandLine.arguments.firstIndex(of: "--page"),
+          CommandLine.arguments.count > flag + 1 else { return .reference }
+    let sides = CommandLine.arguments[flag + 1].split(separator: "x").compactMap { Double($0) }
+    guard sides.count == 2 else {
+        fatalError("--page takes a width and a height in points, such as 375x667")
+    }
+    print("PAGE     \(sides[0]) by \(sides[1]) points")
+    return PageSize(width: sides[0], height: sides[1])
+}()
 var input = ReplayPipelineInput(
     assets: leveredAssets,
     signals: leveredSignals,
@@ -519,7 +530,8 @@ var input = ReplayPipelineInput(
     // REPLAY_VISION_INCOMPLETE exists to say so.
     visionScoringComplete: !stripSignals && !visionIncomplete,
     calibration: openingFrames == nil ? calibration : nil,
-    placeNames: placeNames
+    placeNames: placeNames,
+    page: page
 )
 var out = ReplayPipeline.run(input)
 if openingFrames != nil,
@@ -832,39 +844,30 @@ let postMix = Dictionary(
 ).mapValues(\.count)
 print("posts by lens/archetype:", postMix.sorted(by: { $0.key < $1.key }))
 
+// The pages the reader swipes, planned as the phone plans them.
+let drawnPlan = out.rankingResult.posts.map { post in
+    FeedPagePlanner.pages(of: post, on: page, assetsByID: byID) { id in
+        byID[id].map { TemplateFrame(record: $0, signals: snap.signals[id]) }
+    }
+}
 // Swipes and fill, so a change that makes the scroll longer or the pages
 // emptier is visible.
 do {
-    let plans = out.rankingResult.posts.map { post in
-        post.pagePlan(
-            geometry: FrameGeometryBuilder.geometry(
-                assetIDs: post.orderedAssetIDs,
-                assetsByID: byID,
-                // The sidecar's 768-d print, so the packer's "a page never
-                // shows one picture twice" reaches this instrument too. An
-                // instrument that re-derives a plan without it reports pages
-                // the phone does not draw, and is believed anyway.
-                vector: { fullEmbeddings[$0].map { $0.map(Double.init) } }
-            )
-        )
-    }
-    let pages = plans.flatMap { $0 }
-    let frames = out.rankingResult.posts.reduce(0) { $0 + $1.orderedAssetIDs.count }
-    let fills = pages.map(\.fill).sorted()
+    let pages = drawnPlan.flatMap { $0 }
+    let frames = pages.reduce(0) { $0 + $1.assetIDs.count }
+    let fills = pages.map(\.composition.fill).sorted()
     let median = fills.isEmpty ? 0 : fills[fills.count / 2]
-    let bands = fills.filter { $0 <= PageShape.referencePageAspect + 1e-6 }.count
-    var shapes: [String: Int] = [:]
-    for page in pages { shapes[page.shape.rawValue, default: 0] += 1 }
     print(String(
         format: "SWIPES   %d pages for %d frames in %d slots (%.2f pages/frame)",
-        pages.count, frames, out.rankingResult.posts.count,
+        pages.count, frames, drawnPlan.count,
         frames == 0 ? 0 : Double(pages.count) / Double(frames)
     ))
     print(String(
-        format: "FILL     median %.0f%% of the page is photograph; %d of %d pages are <=46%% (bands)",
-        median * 100, bands, pages.count
+        format: "FILL     median %.0f%% of the page is picture, mean %.0f%%",
+        median * 100, fills.reduce(0, +) / Double(max(1, fills.count)) * 100
     ))
-    print("SHAPES   " + shapes.sorted { $0.key < $1.key }
+    let names = Dictionary(grouping: pages, by: \.composition.name).mapValues(\.count)
+    print("PAGES    " + names.sorted { $0.key < $1.key }
         .map { "\($0.key) \($0.value)" }.joined(separator: "  "))
 }
 // Why did every candidate touching one day die? The aggregated warnings hide
@@ -906,47 +909,7 @@ for post in out.rankingResult.posts.prefix(14) {
 // so the refinement loop can audit content without re-running the pipeline.
 if let dumpPath = CommandLine.arguments.dropFirst(2).first {
     var rows: [[String: Any]] = []
-    // The drawn plan beside the packer's. `PagePacker.plan` reports the fill of an
-    // aspect-fit page, but a composed slot is filled by its crop, so `pages` is the
-    // packer's grouping and `drawn` is what the reader swipes, composed through the
-    // same `FeedPageComposer` the phone runs, in feed order.
-    //
-    // Crop hints come from the candidates: an `IndexSnapshot` carries `faceRects`
-    // but no `CropHint`.
-    var hintsByID: [String: CropHint] = [:]
-    for prepared in out.preparedPosts {
-        for (id, hint) in prepared.candidate.cropHints { hintsByID[id] = hint }
-    }
-    // The page aspect this dump is planned for. The phone hands
-    // `FeedPagePlanner.plan` its own, and a short screen differs from the default
-    // reference page enough to matter.
-    //
-    //     --page-aspect 0.4603      the reference (default)
-    //     --page-aspect 0.46025     440x956
-    //     --page-aspect 0.5622      an SE, 375x667
-    let pageAspect: Double = {
-        guard let flag = CommandLine.arguments.firstIndex(of: "--page-aspect"),
-              CommandLine.arguments.count > flag + 1,
-              let value = Double(CommandLine.arguments[flag + 1]),
-              value > 0 else { return PageShape.referencePageAspect }
-        return value
-    }()
-    if abs(pageAspect - PageShape.referencePageAspect) > 1e-9 {
-        print("PAGE ASPECT \(pageAspect) (reference \(PageShape.referencePageAspect))")
-    }
-    let drawnPlan = FeedPagePlanner.plan(
-        posts: out.rankingResult.posts,
-        assetsByID: byID,
-        templateFrame: { id in
-            guard let record = byID[id] else { return nil }
-            return TemplateFrame(
-                record: record, signals: snap.signals[id], hint: hintsByID[id]
-            )
-        },
-        pageAspect: pageAspect,
-        vector: { fullEmbeddings[$0].map { $0.map(Double.init) } }
-    )
-    for (postIndex, post) in out.rankingResult.posts.enumerated() {
+    for (post, pages) in zip(out.rankingResult.posts, drawnPlan) {
         var members: [[String: Any]] = []
         for id in post.orderedAssetIDs {
             let asset = byID[id]
@@ -969,22 +932,6 @@ if let dumpPath = CommandLine.arguments.dropFirst(2).first {
                 } ?? []
             ])
         }
-        // The pages the reader swipes, each with its shape and its fill: the
-        // share of the page the photographs cover, aspect-fit and uncropped.
-        // Dumped rather than re-derived for the same reason `layout` is: the
-        // off-device renderer draws what the pipeline decided, and an
-        // instrument that re-implements the packer is an instrument that will
-        // one day disagree with the phone and be believed.
-        let geometry = FrameGeometryBuilder.geometry(
-            assetIDs: post.orderedAssetIDs,
-            assetsByID: byID,
-            // The sidecar's 768-d print, so the packer's "a page never
-            // shows one picture twice" reaches this instrument too. An
-            // instrument that re-derives a plan without it reports pages
-            // the phone does not draw, and is believed anyway.
-            vector: { fullEmbeddings[$0].map { $0.map(Double.init) } }
-        )
-        let plan = post.pagePlan(geometry: geometry)
         rows.append([
             // The post's id, so a sheet can join this row to the caption fact sheet
             // (`REPLAY_CAPTION_FACTS`).
@@ -994,120 +941,23 @@ if let dumpPath = CommandLine.arguments.dropFirst(2).first {
             // draws instead of re-deriving it from the archetype and silently
             // disagreeing with the app.
             "layout": post.drawnLayout.rawValue,
-            "pages": plan.map { page in
-                [
-                    "shape": page.shape.rawValue,
+            // The pages the reader swipes. `rects` are fractions of the page and
+            // `crops` fractions of the picture, both from the top left and in the
+            // order of `ids`; a renderer needs nothing else. `mountRGB` is the
+            // ground as the eye sees it under the shades.
+            "drawn": pages.map { page in
+                func sides(_ rect: NormalizedRect) -> [Double] {
+                    [rect.x, rect.y, rect.width, rect.height]
+                }
+                return [
                     "ids": page.assetIDs,
-                    "first": page.firstFrameIndex,
-                    "fill": (page.fill * 1000).rounded() / 1000,
+                    "template": page.composition.name,
+                    "rects": page.composition.rects.map(sides),
+                    "crops": page.composition.crops.map(sides),
+                    "fill": (page.composition.fill * 1000).rounded() / 1000,
+                    "shade": [page.shade.top, page.shade.bottom],
+                    "mountRGB": [page.mount.red, page.mount.green, page.mount.blue],
                 ] as [String: Any]
-            },
-            // What the reader actually swipes: the same pages after the template ledger
-            // has had them. `fill` here is the drawn share of the page: a composed page's
-            // own, a solo clip's window, and the aspect-fit number where nothing
-            // composed.
-            "drawn": (drawnPlan.indices.contains(postIndex)
-                ? drawnPlan[postIndex] : []).map { page in
-                // Where the picture begins, in points down the page. It is asked of whichever
-                // path draws the page (a composition's rectangles, a lone clip's window, or
-                // the packer's cells through `photoPlacements`) and not re-derived, so an
-                // audit cannot disagree with the phone.
-                let pageHeight = PageMetrics.width / max(1e-9, pageAspect)
-                var blockTop = -1.0
-                var blockHeight = -1.0
-                // Where every photograph on an uncomposed page is drawn, as fractions of the
-                // page, dumped from the function that draws. `rects` covers a composed page
-                // and `window` a lone clip.
-                var boxes: [[Double]] = []
-                if let composition = page.composition {
-                    blockTop = (composition.rects.map(\.y).min() ?? 0) * pageHeight
-                    blockHeight = (composition.rects
-                        .map { $0.y + $0.height }.max() ?? 0) * pageHeight - blockTop
-                } else if let window = page.soloWindow {
-                    blockTop = window.rect.y * pageHeight
-                    blockHeight = window.rect.height * pageHeight
-                } else {
-                    let frames = page.assetIDs.compactMap(geometry)
-                    if frames.count == page.assetIDs.count {
-                        let placements = page.shape.photoPlacements(
-                            frames,
-                            pageWidth: PageMetrics.width, pageHeight: pageHeight
-                        ).sorted { $0.index < $1.index }
-                        let bands = placements.map { placement -> (Double, Double) in
-                            let top = placement.cellY
-                                + (placement.cellHeight - placement.drawnHeight) / 2
-                                + placement.photoOffsetY
-                            return (top, top + placement.drawnHeight)
-                        }
-                        for (placement, band) in zip(placements, bands) {
-                            let x = placement.cellX
-                                + (placement.cellWidth - placement.drawnWidth) / 2
-                            boxes.append([
-                                x / PageMetrics.width,
-                                band.0 / pageHeight,
-                                placement.drawnWidth / PageMetrics.width,
-                                placement.drawnHeight / pageHeight,
-                            ])
-                        }
-                        blockTop = bands.map(\.0).min() ?? -1
-                        blockHeight = (bands.map(\.1).max() ?? 0) - blockTop
-                    }
-                }
-                var row: [String: Any] = [
-                    "shape": page.shape.rawValue,
-                    "ids": page.assetIDs,
-                    "first": page.firstFrameIndex,
-                    "template": page.composition?.templateName ?? "",
-                    "top": (blockTop * 100).rounded() / 100,
-                    // And how tall the block is, so the anchor rule can be checked as a formula:
-                    // top == max(0, min(stageTop, page - block)).
-                    "block": (blockHeight * 100).rounded() / 100,
-                    "fill": ((page.composition?.fill
-                        ?? page.soloWindow?.fill ?? page.fill) * 1000)
-                        .rounded() / 1000,
-                ]
-                // Where each photograph sits and what is kept of it, as the composed page
-                // says, so an off-device instrument need not re-implement the solver.
-                // Fractions of the page, origin top-left, in the page's frame order.
-                if let composition = page.composition {
-                    row["rects"] = composition.rects.map {
-                        [$0.x, $0.y, $0.width, $0.height]
-                    }
-                    row["crops"] = composition.crops.map {
-                        [$0.x, $0.y, $0.width, $0.height]
-                    }
-                    // Radii as fractions of the page's width, clockwise from
-                    // the top left.
-                    row["corners"] = composition.rects.indices.map { index in
-                        let corners = composition.corners(at: index)
-                        return [
-                            corners.topLeading, corners.topTrailing,
-                            corners.bottomTrailing, corners.bottomLeading,
-                        ]
-                    }
-                    row["plate"] = composition.plateStyle.rawValue
-                    row["silhouette"] = composition.silhouette
-                }
-                if !boxes.isEmpty { row["boxes"] = boxes }
-                // The colour behind the photographs, as the eye sees it after
-                // the scrims. `PlateColor.painted(at:)` is how a renderer gets
-                // from here to what it fills with.
-                row["shade"] = [page.shade.top, page.shade.bottom]
-                row["mountRGB"] = [
-                    page.mount.red, page.mount.green, page.mount.blue,
-                ]
-                if let window = page.soloWindow {
-                    row["window"] = [
-                        "x": window.rect.x, "y": window.rect.y,
-                        "w": window.rect.width, "h": window.rect.height,
-                        // The window's origin too: `TemplateCropSolver` slides the crop off centre to
-                        // keep a face whole, so its size alone cannot be drawn. Same fields and space
-                        // as `crops` above.
-                        "cropX": window.crop.x, "cropY": window.crop.y,
-                        "cropW": window.crop.width, "cropH": window.crop.height,
-                    ]
-                }
-                return row
             },
             "lens": post.provenance.lens.rawValue,
             // Where the post came from. A month bag, a subject catalogue and a day telling

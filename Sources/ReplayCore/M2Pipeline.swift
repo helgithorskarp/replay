@@ -61,12 +61,9 @@ public struct ReplayPipelineInput: Sendable {
     /// `ReplayApp/Resources/ReplayGazetteer.bin` on the harness) and lent to
     /// generation. Nil disables place naming and nothing else.
     public var placeNames: PlaceNameResolver?
-    /// The proportions of the page this feed will be drawn on: width over height,
-    /// in points, of the screen the reader swipes. Page shape is an input to
-    /// packing and composition. Hosts that do not say, such as harnesses and
-    /// tests, get the reference page.
-    /// host says otherwise, which is what every harness and test gets.
-    public var pageAspect: Double
+    /// The page of the screen the reader swipes, which packing depends on. Hosts
+    /// that do not say, such as harnesses and tests, get the reference page.
+    public var page: PageSize
 
     public init(
         assets: [AssetRecord],
@@ -89,9 +86,9 @@ public struct ReplayPipelineInput: Sendable {
         retainedQueueIsFinished: Bool = false,
         unavailableAssetIDs: Set<String> = [],
         placeNames: PlaceNameResolver? = nil,
-        pageAspect: Double = PageShape.referencePageAspect
+        page: PageSize = .reference
     ) {
-        self.pageAspect = pageAspect
+        self.page = page
         self.placeNames = placeNames
         self.assets = assets
         self.signals = signals
@@ -891,10 +888,7 @@ public enum ReplayPipeline {
                 faceAreaBar: PostCandidateGenerator.faceAreaBar(
                     context: generationContext
                 ),
-                // The page the reader will swipe. These are what the app hands
-                // `FeedPagePlanner`, so ranking prices the pages the phone draws.
-                fullEmbeddings: input.fullEmbeddings,
-                pageAspect: input.pageAspect,
+                page: input.page,
                 // The same occasions the lenses were built on; see
                 // `RankingContext.eventOfAsset`. A capture day is not an occasion.
                 // instead, and a day is not an occasion.

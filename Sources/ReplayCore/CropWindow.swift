@@ -24,6 +24,23 @@ public enum CropWindow {
     public static func solve(
         _ frame: TemplateFrame, aspect: Double, keeping least: Double
     ) -> Solved? {
+        solve(frame, frame.framing, aspect: aspect, keeping: least)
+    }
+
+    /// The window a wide clip is seen through when nothing else fits. Nobody
+    /// framed a clip the way one frames a photograph, so only a face, at any
+    /// moment the scan looked at, may refuse it.
+    public static func forClip(_ frame: TemplateFrame, aspect: Double) -> Solved? {
+        var framing = frame.framing ?? PhotoFraming()
+        framing.people = []
+        framing.animals = []
+        framing.words = []
+        return solve(frame, framing, aspect: aspect, keeping: 0)
+    }
+
+    private static func solve(
+        _ frame: TemplateFrame, _ framing: PhotoFraming?, aspect: Double, keeping least: Double
+    ) -> Solved? {
         let sideways = aspect < frame.aspect
         let keep = sideways ? aspect / frame.aspect : frame.aspect / aspect
         func window(at start: Double) -> NormalizedRect {
@@ -33,7 +50,7 @@ public enum CropWindow {
         }
         guard keep < 1 - 1e-6 else { return Solved(rect: .full, pull: 1) }
         let isSliver = keep >= 1 - sliver
-        guard let framing = frame.framing else {
+        guard let framing else {
             return isSliver ? Solved(rect: window(at: (1 - keep) / 2), pull: 1) : nil
         }
 
@@ -87,7 +104,7 @@ public enum CropWindow {
         }
         func area(_ box: NormalizedRect) -> Double { box.width * box.height }
 
-        let faces = framing.faces + (frame.hint?.faceRects ?? [])
+        let faces = framing.faces + frame.faces
         let biggest = faces.map(area).max() ?? 0
         // A face in the crowd behind may go; hair and chin may not.
         var held = faces.filter { area($0) >= 0.12 * biggest }.map {

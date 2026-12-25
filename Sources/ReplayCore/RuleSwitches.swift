@@ -98,11 +98,10 @@ public enum RuleSwitches {
         "gen.tripsCorroborate", "gen.twoGoodPictures",
         // generation (1)
         "generation.eventClaimHonesty",
-        // layout (3)
-        "layout.momentPacking", "layout.packedOpener", "layout.pagePacking",
-        // pack (3): video-alone is law, so no switch permits a clip in a shared cell.
-        "pack.oneTakePerPage", "pack.opensOnAPicture",
-        "pack.wideClipSolo",
+        // layout (2)
+        "layout.momentPacking", "layout.pagePacking",
+        // pack (1)
+        "pack.opensOnAPicture",
         // plan (2)
         "plan.finishStartedMoments", "plan.momentComplete",
         // provenance (2)
@@ -155,10 +154,6 @@ public enum RuleSwitches {
         // stream (4)
         "stream.lockIsAPromise", "stream.retirementResetsTheReader",
         "stream.rulesEpoch", "stream.shownOutlivesTwin",
-        // template (5)
-        "template.breathingSeam", "template.cardsKeepTheMargin",
-        "template.roundedSlots",
-        "template.subjectsFitTheSlot", "template.sceneryMaySpanTheSlot",
         // verdict (8): repeats inside one post are handled by the draw, the page cap
         // and the last look.
         "verdict", "verdict.acquiredSolo", "verdict.namelessSolo",

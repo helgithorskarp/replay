@@ -113,15 +113,8 @@ public struct RankingContext: Sendable {
     /// and the ranker falls back to `CoreDedupePolicy.companyFaceMinimumArea`, the
     /// strictest form of the same test.
     public var faceAreaBar: Double
-    /// The device's own 768-d prints. `resolvedSignals()` leaves the 64-d compact
-    /// print where there is no sidecar, which is fine for dimension-agnostic
-    /// distances but not for the packer, whose `sameMomentPageDistance` is fitted in
-    /// the device's space. The app hands `PagePacker` the sidecar or nothing, and so
-    /// does this.
-    public var fullEmbeddings: [String: [Float]]
-    /// The page proportions this feed will be drawn at, which packing depends on.
-    /// The reference page unless a device says otherwise.
-    public var pageAspect: Double
+    /// The page this feed will be drawn on, which packing depends on.
+    public var page: PageSize
     /// Which capture event each frame belongs to. The coherence relation's clock
     /// clauses are calendar clauses, so without this any two frames of one local day
     /// attach, even from unrelated sittings. The event layer also reads place jumps
@@ -152,8 +145,7 @@ public struct RankingContext: Sendable {
         placeIdentity: PlaceIdentity = .empty,
         placeNamer: PlaceNamer? = nil,
         faceAreaBar: Double = 0,
-        fullEmbeddings: [String: [Float]] = [:],
-        pageAspect: Double = PageShape.referencePageAspect,
+        page: PageSize = .reference,
         eventOfAsset: [String: String] = [:],
         worthByID: [String: Double] = [:],
         sameShot: SameShot.Context? = nil,
@@ -169,8 +161,7 @@ public struct RankingContext: Sendable {
         )
         self.worthByID = worthByID
         self.placeNamer = placeNamer
-        self.fullEmbeddings = fullEmbeddings
-        self.pageAspect = pageAspect
+        self.page = page
         self.eventOfAsset = eventOfAsset
         self.faceAreaBar = faceAreaBar > 0
             ? faceAreaBar
@@ -283,7 +274,7 @@ public enum FeedRanker {
         // The page law, built once for the pass. Every rule that asks how a post is
         // drawn asks this (see `PageLaw`).
         let pageLaw = RankingPolicy.pageLaw(
-            prepared: prepared, assetsByID: assetsByID, context: context
+            assetsByID: assetsByID, context: context
         )
         let clustersByID = Dictionary(uniqueKeysWithValues: context.clusters.map { ($0.id, $0) })
         let likedPosts = context.feedState.queue.filter {
@@ -1440,9 +1431,6 @@ public enum FeedRanker {
         if !context.worthByID.isEmpty {
             warnings.append(edit.report(storefront: storefront))
             warnings.append(ownLife.report)
-        }
-        if storefront > 0 {
-            openLarge(selected, behind: context.feedState.queue.count, in: &prepared)
         }
         // What was arranged is a designed order like the opening slots, so both
         // spacing passes hold it in place and only order what it left.
@@ -4748,8 +4736,8 @@ public enum FeedRanker {
         guard !RuleSwitches.isDisabled("rank.monthMerge") else { return outcome }
         let runLength = context.configuration.leftoverRunLength
         guard runLength > 0 else { return outcome }
-        // The smallest tiled page the live menu offers.
-        let pageFloor = PageShape.tiles.capacity.min() ?? 3
+        // The most pictures a page holds.
+        let pageFloor = PageShape.lead.count
         // A telling may not outgrow the dump ceiling, so a large month is chunked into
         // several tellings. Never truncated: that would lose frames.
         let ceiling = max(pageFloor, context.configuration.photoDumpMaximumFrames)
@@ -8166,36 +8154,11 @@ enum RankingPolicy {
         law?.shapeKey(of: spec) ?? "solo"
     }
 
-    /// The page law for one ranking pass. It is given what the app's
-    /// `FeedPagePlanner` is given: the 768-d prints (never the compact fallback,
-    /// see `RankingContext.fullEmbeddings`), the crop hints generation computed,
-    /// the mean colour and the screen's page aspect.
-    ///
-    /// The hints come from the candidates, because `PostSpec` carries only the
-    /// resolved `cropRects`. A retained post that this pass did not prepare
-    /// composes without hints.
+    /// The page law for one ranking pass.
     static func pageLaw(
-        prepared: [PreparedPost],
-        assetsByID: [String: AssetRecord],
-        context: RankingContext
+        assetsByID: [String: AssetRecord], context: RankingContext
     ) -> PageLaw {
-        var hintsByID: [String: CropHint] = [:]
-        for post in prepared {
-            for (id, hint) in post.candidate.cropHints { hintsByID[id] = hint }
-        }
-        let signals = context.signals
-        let embeddings = context.fullEmbeddings
-        return PageLaw(
-            assetsByID: assetsByID,
-            pageAspect: context.pageAspect,
-            vector: { embeddings[$0].map { $0.map(Double.init) } },
-            templateFrame: { id in
-                guard let record = assetsByID[id] else { return nil }
-                return TemplateFrame(
-                    record: record, signals: signals[id], hint: hintsByID[id]
-                )
-            }
-        )
+        PageLaw(assetsByID: assetsByID, signals: context.signals, page: context.page)
     }
 
     /// What a post looks like, regardless of which frames are in it: the

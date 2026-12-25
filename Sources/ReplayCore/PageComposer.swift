@@ -1,5 +1,31 @@
 import Foundation
 
+/// What one page is drawn as: a box for every picture and the part of the
+/// picture that is seen in it, in the order of the page's pictures.
+public struct PageComposition: Hashable, Sendable {
+    /// Which rule made it, for the tools.
+    public let name: String
+    /// Fractions of the page, origin top-left.
+    public let rects: [NormalizedRect]
+    /// Fractions of the picture, origin top-left. The picture is drawn at
+    /// `rect / crop`, slid so that the crop lies on the box.
+    public let crops: [NormalizedRect]
+
+    public init(name: String, rects: [NormalizedRect], crops: [NormalizedRect]) {
+        self.name = name
+        self.rects = rects
+        self.crops = crops
+    }
+
+    /// For a picture nobody can measure: the whole of it, wherever it fits.
+    static let unknown = PageComposition(name: "unknown", rects: [.full], crops: [.full])
+
+    /// The share of the page its pictures cover.
+    public var fill: Double {
+        rects.reduce(0) { $0 + $1.width * $1.height }
+    }
+}
+
 /// Where every picture of a page stands, and which part of it is shown.
 ///
 /// The photograph is the page. A picture alone is drawn as large as its
@@ -29,9 +55,9 @@ public enum PageComposer {
     /// The page these pictures make, or nil when they would have to shrink to
     /// share one. `mirrored` puts the leading picture below the other two.
     public static func compose(
-        _ frames: [TemplateFrame], shape: PageShape, pageAspect: Double, mirrored: Bool = false
+        _ frames: [TemplateFrame], shape: PageShape, on page: PageSize = .reference,
+        mirrored: Bool = false
     ) -> PageComposition? {
-        let page = Page(height: PageMetrics.width / max(1e-9, pageAspect))
         switch (shape, frames.count) {
         case (_, 0): return nil
         case (_, 1): return alone(frames[0], on: page)
@@ -40,56 +66,46 @@ public enum PageComposer {
         }
     }
 
-    struct Page {
-        let width = PageMetrics.width
-        let height: Double
-        var aspect: Double { width / height }
-        /// The room between the header and the caption.
-        var room: Double { PageMetrics.stageHeight * height / PageMetrics.height }
-    }
-
     // MARK: One picture
 
-    private static func alone(_ frame: TemplateFrame, on page: Page) -> PageComposition {
+    static func alone(_ frame: TemplateFrame, on page: PageSize) -> PageComposition {
         if let window = CropWindow.solve(frame, aspect: page.aspect, keeping: keptAlone),
            isSharp(frame, window.rect, width: page.width) {
-            return PageComposition("fills", boxes: [Box(0, 0, page.width, page.height)],
-                                   crops: [window.rect], on: page)
+            return PageComposition("fills", [Box(0, 0, page.width, page.height)],
+                                   [window.rect], on: page)
         }
         if frame.aspect < PageMetrics.panorama {
-            let room = page.width / page.room
-            for shape in [room] + grown where shape < frame.aspect || shape == room {
+            let room = page.width / page.roomHeight
+            for shape in [room] + grown.filter({ $0 > room && $0 < frame.aspect }) {
                 guard let window = CropWindow.solve(frame, aspect: shape, keeping: keptGrown),
                       isSharp(frame, window.rect, width: page.width) else { continue }
                 return PageComposition(
-                    shape == room ? "room" : "grown",
-                    boxes: [centred(height: page.width / shape, on: page)],
-                    crops: [window.rect], on: page
+                    shape == room ? "room" : "grown", [centred(aspect: shape, on: page)],
+                    [window.rect], on: page
                 )
             }
-            // Nobody framed a clip the way one frames a photograph.
-            if frame.isVideo, frame.aspect > 1, let window = TemplateCropSolver.window(
-                frame: frame, slotAspect: grown[0], minimumKeep: 0
-            ) {
+            let shape = max(room, grown[0])
+            if frame.isVideo, frame.aspect > 1,
+               let window = CropWindow.forClip(frame, aspect: shape) {
                 return PageComposition(
-                    "grown", boxes: [centred(height: page.width / grown[0], on: page)],
-                    crops: [window.rect], on: page
+                    "clip", [centred(aspect: shape, on: page)], [window.rect], on: page
                 )
             }
         }
         return PageComposition(
-            "whole", boxes: [centred(aspect: frame.aspect, on: page)], crops: [.full], on: page
+            "whole", [centred(aspect: frame.aspect, on: page)], [.full], on: page
         )
     }
 
     // MARK: Full-width rows
 
-    private static func rows(_ frames: [TemplateFrame], on page: Page) -> PageComposition? {
+    private static func rows(_ frames: [TemplateFrame], on page: PageSize) -> PageComposition? {
         let gaps = hairline * Double(frames.count - 1)
         let heights = frames.map { page.width / $0.aspect }
         let natural = heights.reduce(0, +)
         let filling = (page.height - gaps) / natural
-        let less = (taller + [(page.room - gaps) / natural]).filter { $0 > 1 && $0 < filling }
+        let less = (taller + [(page.roomHeight - gaps) / natural])
+            .filter { $0 > 1 && $0 < filling }
         for factor in [filling] + less.sorted(by: >) where factor < 1.5 {
             var crops: [NormalizedRect] = []
             for (frame, height) in zip(frames, heights) {
@@ -101,14 +117,12 @@ public enum PageComposer {
             guard crops.count == frames.count else { continue }
             return PageComposition(
                 factor == filling ? "rows" : "rows-grown",
-                boxes: stacked(heights.map { $0 * factor }, width: page.width, on: page),
-                crops: crops, on: page
+                stacked(heights.map { $0 * factor }, on: page), crops, on: page
             )
         }
         guard filling >= 1 else { return nil }
         return PageComposition(
-            "rows-whole", boxes: stacked(heights, width: page.width, on: page),
-            crops: frames.map { _ in .full }, on: page
+            "rows-whole", stacked(heights, on: page), frames.map { _ in .full }, on: page
         )
     }
 
@@ -117,7 +131,7 @@ public enum PageComposer {
     /// The strongest picture across the page, the other two side by side below
     /// it, or above it when the page is mirrored.
     private static func lead(
-        _ frames: [TemplateFrame], on page: Page, mirrored: Bool
+        _ frames: [TemplateFrame], on page: PageSize, mirrored: Bool
     ) -> PageComposition? {
         let ranked = frames.indices.sorted {
             let one = frames[$0].leads, other = frames[$1].leads
@@ -126,11 +140,11 @@ public enum PageComposer {
         let pages = ranked.map { leader in
             lead(frames, leader: leader, on: page, mirrored: mirrored)
         }
-        return pages.first { ($0?.fill ?? 0) > 0.999 } ?? pages[0]
+        return pages.first { ($0?.fill ?? 0) > 0.99 } ?? pages[0]
     }
 
     private static func lead(
-        _ frames: [TemplateFrame], leader: Int, on page: Page, mirrored: Bool
+        _ frames: [TemplateFrame], leader: Int, on page: PageSize, mirrored: Bool
     ) -> PageComposition? {
         let others = frames.indices.filter { $0 != leader }
         let half = page.width - hairline
@@ -140,7 +154,7 @@ public enum PageComposer {
         let filling = (page.height - hairline) / (large + small)
         func boxes(_ factor: Double) -> [Box] {
             let heights = mirrored ? [small, large] : [large, small]
-            let rows = stacked(heights.map { $0 * factor }, width: page.width, on: page)
+            let rows = stacked(heights.map { $0 * factor }, on: page)
             let big = rows[mirrored ? 1 : 0], low = rows[mirrored ? 0 : 1]
             var placed = [Box](repeating: big, count: 3)
             placed[others[0]] = Box(0, low.y, first, low.height)
@@ -152,18 +166,18 @@ public enum PageComposer {
             CropWindow.solve(frame, aspect: box.width / box.height, keeping: keptInARow)?.rect
         }
         if crops.count == frames.count {
-            return PageComposition("lead", boxes: placed, crops: crops, on: page)
+            return PageComposition("lead", placed, crops, on: page)
         }
         guard filling >= 1 else { return nil }
         return PageComposition(
-            "lead-whole", boxes: boxes(1), crops: frames.map { _ in .full }, on: page
+            "lead-whole", boxes(1), frames.map { _ in .full }, on: page
         )
     }
 
     // MARK: Boxes
 
     /// A box in points on the page, origin top-left.
-    struct Box {
+    fileprivate struct Box {
         let x: Double, y: Double, width: Double, height: Double
         init(_ x: Double, _ y: Double, _ width: Double, _ height: Double) {
             self.x = x
@@ -173,29 +187,20 @@ public enum PageComposer {
         }
     }
 
-    private static func centred(height: Double, on page: Page) -> Box {
-        let height = min(height, page.height)
-        return Box(
-            0, PageMetrics.blockTop(blockHeight: height, pageHeight: page.height),
-            page.width, height
-        )
+    /// The largest box of this shape the page holds.
+    private static func centred(aspect: Double, on page: PageSize) -> Box {
+        let height = min(page.width / aspect, page.height)
+        let width = min(page.width, height * aspect)
+        return Box((page.width - width) / 2, page.top(ofBlock: height), width, height)
     }
 
-    private static func centred(aspect: Double, on page: Page) -> Box {
-        let drawn = PageShape.fitted(aspect, page.width, page.height)
-        return Box(
-            (page.width - drawn.width) / 2,
-            PageMetrics.blockTop(blockHeight: drawn.height, pageHeight: page.height),
-            drawn.width, drawn.height
+    private static func stacked(_ heights: [Double], on page: PageSize) -> [Box] {
+        var top = page.top(
+            ofBlock: heights.reduce(0, +) + hairline * Double(heights.count - 1)
         )
-    }
-
-    private static func stacked(_ heights: [Double], width: Double, on page: Page) -> [Box] {
-        let block = heights.reduce(0, +) + hairline * Double(heights.count - 1)
-        var top = PageMetrics.blockTop(blockHeight: block, pageHeight: page.height)
         return heights.map { height in
             defer { top += height + hairline }
-            return Box((page.width - width) / 2, top, width, height)
+            return Box(0, top, page.width, height)
         }
     }
 
@@ -207,92 +212,21 @@ public enum PageComposer {
     }
 }
 
-extension PageComposition {
+private extension PageComposition {
     /// Boxes in points, turned into fractions of the page.
-    fileprivate init(
-        _ name: String, boxes: [PageComposer.Box], crops: [NormalizedRect], on page: PageComposer.Page
+    init(
+        _ name: String, _ boxes: [PageComposer.Box], _ crops: [NormalizedRect],
+        on page: PageSize
     ) {
-        let rects = boxes.map {
-            NormalizedRect(
-                x: $0.x / page.width, y: $0.y / page.height,
-                width: $0.width / page.width, height: $0.height / page.height
-            )
-        }
         self.init(
-            templateName: name, plateStyle: .card, plateColor: .neutral,
-            rects: rects, crops: crops,
-            fill: rects.reduce(0) { $0 + $1.width * $1.height },
-            keep: crops.map { $0.width * $0.height }.min() ?? 1, silhouette: name
+            name: name,
+            rects: boxes.map {
+                NormalizedRect(
+                    x: $0.x / page.width, y: $0.y / page.height,
+                    width: $0.width / page.width, height: $0.height / page.height
+                )
+            },
+            crops: crops
         )
-    }
-}
-
-/// How much of the two shades behind the words a page needs: 1 is the shade
-/// that makes white type readable over a white photograph, 0 is none.
-public struct PageShade: Codable, Hashable, Sendable {
-    public var top: Double
-    public var bottom: Double
-
-    public init(top: Double, bottom: Double) {
-        self.top = top
-        self.bottom = bottom
-    }
-
-    public static let full = PageShade(top: 1, bottom: 1)
-
-    /// The quiet least under words that stand on a picture.
-    static let least = 0.35
-
-    /// Read off the light of the pictures where the words stand. A picture
-    /// whose light was never measured is taken for a white one, and so is a
-    /// clip, which moves.
-    static func needed(by composition: PageComposition, frames: [TemplateFrame], pageAspect: Double) -> PageShade {
-        let height = PageMetrics.width / max(1e-9, pageAspect)
-        let foot = PageMetrics.height - PageMetrics.captionTop
-        // The wordmark is large type and needs 3 to 1, the caption 4.5 to 1:
-        // the brightest grey white type may stand on, as a share of white.
-        let top = strength(
-            brightest(in: NormalizedRect(x: 18, y: 50, width: 90, height: 60), composition, frames, height),
-            allowed: 0.584, shade: 0.24
-        )
-        let bottom = strength(
-            brightest(in: NormalizedRect(x: 18, y: height - foot - 24, width: 170, height: foot - 32), composition, frames, height),
-            allowed: 0.466, shade: 0.54
-        )
-        return PageShade(top: top, bottom: bottom)
-    }
-
-    private static func strength(_ light: Double?, allowed: Double, shade: Double) -> Double {
-        guard let light else { return 0 }
-        guard light > allowed else { return least }
-        return min(1, max(least, (1 - allowed / light) / shade))
-    }
-
-    /// The brightest cell of any picture under a box in points, or nil when
-    /// the box stands on the bare page.
-    private static func brightest(
-        in box: NormalizedRect, _ composition: PageComposition, _ frames: [TemplateFrame], _ pageHeight: Double
-    ) -> Double? {
-        var found: Double?
-        for index in composition.rects.indices where frames.indices.contains(index) {
-            let rect = composition.rects[index], crop = composition.crops[index]
-            let x0 = max(box.x / PageMetrics.width, rect.x), x1 = min((box.x + box.width) / PageMetrics.width, rect.x + rect.width)
-            let y0 = max(box.y / pageHeight, rect.y), y1 = min((box.y + box.height) / pageHeight, rect.y + rect.height)
-            guard x1 > x0, y1 > y0 else { continue }
-            let light = frames[index].framing?.light ?? []
-            guard !frames[index].isVideo, light.count == PhotoFraming.lightColumns * PhotoFraming.lightRows
-            else { return 1 }
-            func cell(_ value: Double, _ start: Double, _ size: Double, _ from: Double, _ part: Double, _ count: Int) -> Int {
-                min(count - 1, max(0, Int((from + (value - start) / size * part) * Double(count))))
-            }
-            let columns = cell(x0, rect.x, rect.width, crop.x, crop.width, PhotoFraming.lightColumns)
-                ... cell(x1 - 1e-6, rect.x, rect.width, crop.x, crop.width, PhotoFraming.lightColumns)
-            let rows = cell(y0, rect.y, rect.height, crop.y, crop.height, PhotoFraming.lightRows)
-                ... cell(y1 - 1e-6, rect.y, rect.height, crop.y, crop.height, PhotoFraming.lightRows)
-            for row in rows { for column in columns {
-                found = max(found ?? 0, Double(light[row * PhotoFraming.lightColumns + column]) / 255)
-            } }
-        }
-        return found
     }
 }

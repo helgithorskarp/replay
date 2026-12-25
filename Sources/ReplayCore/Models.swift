@@ -1436,10 +1436,6 @@ public struct PostSpec: Codable, Hashable, Identifiable, Sendable {
     /// See `PostCopy.family`. `nil` on posts stored without it.
     public var captionFamily: String?
 
-    /// True for the posts the feed opens with: they never begin with a page of small
-    /// tiles. `nil` on posts stored without it, which draws them as before.
-    public var opensLarge: Bool?
-
     /// The facts this post's copy was written from, carried so a caption can be
     /// rewritten without re-ranking a feed the reader has already read. Optional:
     /// a non-optional addition would make stored queues undecodable.
