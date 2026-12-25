@@ -205,7 +205,8 @@ final class ShareUITests: XCTestCase {
         snapshot("menu-over-share")
         XCTAssertTrue(app.buttons["Hide this post"].exists, "the menu kept its place")
         XCTAssertFalse(sheet.exists)
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.4)).tap()
+        // Below the menu, which is half as tall as the smallest phone.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.7)).tap()
         XCTAssertTrue(sheet.waitForExistence(timeout: 5))
         snapshot("sheet-after-menu")
     }
