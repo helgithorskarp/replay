@@ -18,7 +18,7 @@ enum ReplayStyle {
     /// The foot of the header's buttons, measured down from the top of the
     /// screen.
     static func headerFloor(safeArea: CGFloat) -> CGFloat {
-        max(safeArea, 44) + wordmarkCentre + button / 2
+        safeArea + wordmarkCentre + button / 2
     }
     /// The caption's last baseline and the foot of the buttons beside it,
     /// measured up from the bottom of the screen.

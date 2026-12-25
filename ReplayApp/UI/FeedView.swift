@@ -22,6 +22,9 @@ private final class PagerActiveState {
     /// False while the loved posts are open over the feed. The page keeps its
     /// place and stops playing.
     var isInFront = true
+    /// Where each post stands now. Taking one out renumbers every page behind
+    /// it, and the pages already built are not built again for that.
+    var indexByID: [String: Int] = [:]
 
     func isActive(_ id: String) -> Bool { isInFront && activePostID == id }
 }
@@ -198,8 +201,20 @@ struct FeedView: View {
             }
             .environment(look)
             .animation(ReplayStyle.reducedMotion, value: model.justHidden != nil)
+            // Without a notch the safe area is the status bar, and hiding the
+            // one would move everything that is measured from the other.
+            .statusBarHidden(look.isLooking && viewport.safeAreaInsets.top > 24)
+            // The page every layout is planned for. Read inside
+            // `ignoresSafeArea`: outside it this is the screen without its
+            // status bar and home indicator.
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
+                guard size.width > 0, size.height > 0 else { return }
+                model.devicePageAspect = Double(size.width) / Double(size.height)
+            }
+            // In here and not on the reader: a reader that ignores the safe
+            // area is told that there is none, and the header needs it.
+            .ignoresSafeArea()
         }
-        .statusBarHidden(look.isLooking)
         .onChange(of: model.requestedVisiblePostID) { _, requested in
             guard let requested else { return }
             // Back to the top and Undo are the app moving, not a read.
@@ -610,6 +625,9 @@ struct FeedPagerView: UIViewRepresentable {
             if structureChanged {
                 pages = newPages
                 pageIDs = newIDs
+                activeState.indexByID = Dictionary(
+                    uniqueKeysWithValues: newIDs.enumerated().map { ($1, $0) }
+                )
                 var snapshot = NSDiffableDataSourceSnapshot<Int, FeedPage>()
                 snapshot.appendSections([0])
                 snapshot.appendItems(newPages)
@@ -939,6 +957,22 @@ struct FeedPagerView: UIViewRepresentable {
             settle(scrollView)
         }
 
+        /// VoiceOver moves the page to follow its cursor and reports no
+        /// landing. Whatever is lined up with the screen has landed.
+        func scrollViewDidScroll(_ scrollView: UIScrollView) {
+            guard UIAccessibility.isVoiceOverRunning, !scrollIsInMotion,
+                  pendingScrollTargetID == nil, hasPlacedInitialPage,
+                  let anchor = currentAnchor(), anchor.id != activeState.activePostID,
+                  abs(scrollView.contentOffset.y
+                      - CGFloat(anchor.index) * scrollView.bounds.height) < 1
+            else { return }
+            Task { [weak self] in
+                guard let self, let collectionView, !readerOwnsScroll,
+                      currentAnchor()?.id == anchor.id else { return }
+                settle(collectionView)
+            }
+        }
+
         /// A hand on the glass ends whatever this coordinator had in flight:
         /// UIKit stops the animation without ever reporting that it arrived.
         func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
@@ -1073,9 +1107,10 @@ private struct FeedPageCellView: View {
     var body: some View {
         switch page {
         case let .post(id):
-            if let index = posts.firstIndex(where: { $0.id == id }) {
+            if let post = posts.first(where: { $0.id == id }) {
+                let index = activeState.indexByID[id] ?? 0
                 PostPage(
-                    post: posts[index],
+                    post: post,
                     position: index + 1,
                     canHide: kind == .feed,
                     isActive: activeState.isActive(id),

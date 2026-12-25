@@ -269,9 +269,11 @@ final class FeedGestureUITests: XCTestCase {
         app.swipeUp()
         assertSettledPage(page + 1, "a swipe right after a pinch must page")
 
-        app.pinch(withScale: 0.5, velocity: -2)
+        // Never inwards: that pinch is made from the corners of the screen,
+        // and the system keeps the finger that lands beside the island.
+        app.pinch(withScale: 3, velocity: 5)
         app.swipeDown()
-        assertSettledPage(page, "and back, after pinching inwards")
+        assertSettledPage(page, "and back")
         XCTAssertTrue(app.buttons["Menu"].isHittable, "the controls came back")
     }
 
@@ -299,6 +301,7 @@ final class FeedGestureUITests: XCTestCase {
         let undo = app.buttons["Undo"]
         XCTAssertTrue(undo.waitForExistence(timeout: 2))
         XCTAssertNotEqual(story.label, hidden, "the story went at once")
+        XCTAssertTrue(story.label.hasPrefix("Post 2,"), story.label)
         undo.tap()
         assertSettledPage(1)
         XCTAssertEqual(story.label, hidden, "and came back to its place")
