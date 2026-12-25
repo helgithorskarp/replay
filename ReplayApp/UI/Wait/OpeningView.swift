@@ -19,7 +19,7 @@ struct OpeningView: View {
         }
         .ignoresSafeArea()
         .sensoryFeedback(.impact(weight: .light, intensity: 0.7), trigger: opening.ticks)
-        .onAppear { opening.appear() }
+        .task { await opening.appear() }
         // Not a task of this view: landing ends the wait and must not end itself.
         .onChange(of: model.isWaiting, initial: true) { _, isWaiting in
             if isWaiting {

@@ -28,10 +28,13 @@ struct ReplayRootView: View {
             // The feed measures the safe area itself, so nothing around it may
             // take it away.
             screen
+                .transition(.identity)
+                .environment(\.standingEarth, standingEarth)
                 .allowsHitTesting(!model.isArriving)
                 .accessibilityHidden(model.isArriving)
             if isOpening {
                 OpeningView(opening: opening, isCovered: isEarthCovered)
+                    .transition(.asymmetric(insertion: .identity, removal: .opacity))
             }
             words
                 .transition(.opacity)

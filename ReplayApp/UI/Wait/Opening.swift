@@ -101,6 +101,7 @@ final class Opening {
         shot?.cancel()
         begin(calm: calm)
         shot = Task {
+            await appear()
             await count(model)
             await tour(model)
             guard model.isArriving, !Task.isCancelled else { return }
@@ -123,7 +124,6 @@ final class Opening {
     }
 
     private func begin(calm: Bool) {
-        appear()
         isCalm = calm
         number = nil
         places = nil
@@ -154,8 +154,6 @@ final class Opening {
         let survey = await Task.detached(priority: .userInitiated) {
             LibrarySurvey(records: records)
         }.value
-        // The number does not run ahead of the lights.
-        _ = await Task.detached(priority: .userInitiated) { GlobePainter.shared }.value
         guard !records.isEmpty, !Task.isCancelled else { return }
         noun = survey.noun
         globe.show(survey)

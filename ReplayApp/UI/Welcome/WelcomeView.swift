@@ -29,7 +29,7 @@ struct WelcomeView: View {
         GeometryReader { glass in
             ZStack(alignment: .bottom) {
                 if posts.isEmpty {
-                    pitch("Your life, as a feed", below: "Replay goes through your camera roll and turns it into posts.")
+                    pitch("Your life, as a feed", below: "Replay turns your camera roll into posts.")
                         .frame(width: glass.size.width, height: glass.size.height)
                 } else {
                     DarkEarth()
@@ -45,7 +45,10 @@ struct WelcomeView: View {
             isEarthCovered = !posts.isEmpty
             opening.waitAsTheIcon(calm: reduceMotion)
             // With nothing in front of it the earth comes first, then the words.
-            if posts.isEmpty { await opening.arriveAsTheIcon() }
+            if posts.isEmpty {
+                await opening.appear()
+                await opening.arriveAsTheIcon()
+            }
             withAnimation(.smooth(duration: 0.4)) { hasAppeared = true }
         }
     }

@@ -12,6 +12,7 @@ struct PageEarth: View {
     }
 
     let light: Light
+    @Environment(\.standingEarth) private var standing
 
     var body: some View {
         ZStack {
@@ -27,22 +28,32 @@ struct PageEarth: View {
 
 /// The reader's own part of the world by night, turning slowly.
 struct DarkEarth: View {
-    @State private var globe = GlobeModel()
+    @Environment(\.standingEarth) private var standing
+    @State private var own = GlobeModel()
     @State private var shown = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         GeometryReader { screen in
-            GlobeStage(model: globe, shown: shown, resting: false, still: reduceMotion)
+            GlobeStage(
+                model: standing ?? own, shown: shown || standing != nil,
+                resting: false, still: reduceMotion
+            )
                 .standsAsTheEarth(on: screen.size)
         }
         .onAppear {
-            guard !shown else { return }
-            globe.faceTheReader()
-            globe.globeAlpha = 1
+            guard !shown, standing == nil else { return }
+            own.faceTheReader()
+            own.globeAlpha = 1
             shown = true
         }
     }
+}
+
+extension EnvironmentValues {
+    /// The earth that stood here a moment ago, which a page of words goes on with
+    /// instead of bringing its own.
+    @Entry var standingEarth: GlobeModel?
 }
 
 private struct FeedEarthView: View {
