@@ -91,10 +91,9 @@ public enum RecognizedTextGate {
 
     // MARK: - Tuning, all of it measured
 
-    /// Direct speech needs a perfect read. 0.5 lines are admitted only as
-    /// CORROBORATION of a 1.0 line, never as the source of one.
+    /// Direct speech needs a perfect read. A line read at 0.5 may confirm one
+    /// that was read at 1.0 and is never spoken itself.
     static let speakingConfidence = 1.0
-    static let corroboratingConfidence = 0.5
     /// Three words, because that is what the caption path can carry: every
     /// place template runs its input through `compact(_:maximumWords: 3)`, so
     /// a four-word phrase would reach the reader with its last word missing.
@@ -524,26 +523,5 @@ public enum RecognizedTextGate {
             })
             .map(String.init)
             .filter { !$0.isEmpty }
-    }
-
-    /// 1 - (edit distance / longer length).
-    static func similarity(_ lhs: String, _ rhs: String) -> Double {
-        if lhs == rhs { return 1 }
-        let a = Array(lhs), b = Array(rhs)
-        if a.isEmpty || b.isEmpty { return 0 }
-        var previous = Array(0...b.count)
-        var current = [Int](repeating: 0, count: b.count + 1)
-        for i in 1...a.count {
-            current[0] = i
-            for j in 1...b.count {
-                current[j] = min(
-                    previous[j] + 1,
-                    current[j - 1] + 1,
-                    previous[j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1)
-                )
-            }
-            swap(&previous, &current)
-        }
-        return 1 - Double(previous[b.count]) / Double(max(a.count, b.count))
     }
 }

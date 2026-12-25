@@ -51,11 +51,7 @@ struct VideoTextCorroborationTests {
         // from one and `mergedLines` can never extend a run through one — the
         // two properties that keep this additive instead of inventive.
         #expect(repeats.allSatisfy { $0.confidence < RecognizedTextGate.speakingConfidence })
-        #expect(
-            repeats.allSatisfy {
-                $0.confidence >= RecognizedTextGate.corroboratingConfidence
-            }
-        )
+        #expect(repeats.allSatisfy { $0.confidence >= 0.5 })
     }
 
     @Test("a line read once is never duplicated into corroboration")
