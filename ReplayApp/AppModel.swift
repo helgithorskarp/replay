@@ -26,50 +26,21 @@ enum IndexReason: String, Sendable {
     case fetchWaiting
 }
 
-/// Collapses a STORM of PhotoKit change notifications into one relaunch.
+/// Collapses a burst of PhotoKit change notifications into one relaunch.
 ///
-/// PhotoKit does not tell us what changed, only that something did — and a
-/// great deal of what changes is our own doing. Every scoring batch fetches
-/// images, the fetches touch iCloud, the library cache mutates, and the
-/// observer fires again. His 0813 trace (`scratchpad/phone/trace-fresh.ndjson`)
-/// has 31 `index.launch reason=libraryChange` marks across five uptimes, and
-/// they are not spread out: eight of them land in 7.57 seconds
-/// (61896.58 -> 61904.15) with the app going inactive, and a nine-mark burst
-/// runs 55.22 seconds straight through a live pass while `asset.progress`
-/// ticks every 64 assets. None of that is a photo he took.
-///
-/// So an arrival does not launch. It arms a single timer, and every later
-/// arrival re-arms it; the burst is serviced ONCE, when the library has been
-/// quiet for `quietWindow` — or at `maxDefer` past the burst's first arrival,
-/// whichever comes first. The ceiling is not decoration: the machine churn
-/// above never goes quiet for the whole length of a pass, so without it a real
-/// photo taken during indexing would wait for the pass to end.
-///
-/// BOTH NUMBERS COME FROM THE TRACE, not from taste. Sorted, all 29
-/// inter-arrival gaps run 0.002 — two arrivals at the same instant, which no
-/// hand produces — then 0.30, 0.30, 0.31 x4, 0.32, 0.48, 0.49, 0.88, 1.22,
-/// 2.91, 4.04, 4.72, 5.28, 7.89, 11.48, 14.51, 14.63, 17.72, 19.95 — one
-/// continuous machine-generated population — and then jump to 31.70, 48.30,
-/// 96.74, 181.29, 954.90, and hours. `quietWindow` = 20 s sits above the whole
-/// population and below every genuine quiet period observed; at 10 s the
-/// 55.22 s burst shatters into four relaunches. `maxDefer` = 90 s clears that
-/// longest burst span with 34.8 s of headroom, so no observed burst is split
-/// by the ceiling (at 50 s it is), while bounding a real change's delay to
-/// well under two minutes — invisible beside a pass measured in tens of
-/// minutes, and cheap against the 15 s replan each spurious relaunch costs
-/// (`index.launch` 61801.37 -> `plan.ready` 61816.74, 13,628 assets).
-///
-/// Time is a plain monotonic `Double` — `ProcessInfo.systemUptime`, the very
-/// clock the trace's `up` field records — so the decision is a pure function
-/// that can be replayed against his own arrivals rather than argued about.
+/// PhotoKit says that something changed, not what, and much of the churn is
+/// the app's own fetching. Each arrival re-arms one timer: the burst is
+/// serviced after `quietWindow` of quiet, or `maxDefer` after its first
+/// arrival, so that constant churn cannot hold back a real new photo.
+/// Time is a monotonic `Double` (`ProcessInfo.systemUptime`), which keeps the
+/// decision a pure function.
 struct LibraryChangeCoalescer {
     let quietWindow: Double
     let maxDefer: Double
     private var burstStart: Double?
 
-    /// Spelled out because `burstStart` is private, which would otherwise make
-    /// the memberwise initializer private too — and this type only earns its
-    /// keep if it can be constructed and replayed outside the app.
+    /// Written out because the private `burstStart` would make the memberwise
+    /// initializer private too.
     init(quietWindow: Double, maxDefer: Double) {
         self.quietWindow = quietWindow
         self.maxDefer = maxDefer
@@ -83,9 +54,8 @@ struct LibraryChangeCoalescer {
         return max(0, min(now + quietWindow, start + maxDefer) - now)
     }
 
-    /// The burst was relaunched; the ceiling clock starts again at the next
-    /// arrival. Without this a long-lived app would service every later
-    /// change instantly, because the first burst's ceiling is long past.
+    /// The burst was relaunched, so the ceiling starts again at the next arrival.
+    /// Without this every later change would be serviced at once.
     mutating func serviced() {
         burstStart = nil
     }
@@ -95,15 +65,10 @@ struct LibraryChangeCoalescer {
 @Observable
 final class AppModel {
     var phase: AppPhase = .restoring {
-        // THE PASS-STARTER FIRES WHEN ITS FACTS ARRIVE, IN ANY ORDER. Cold
-        // launch is a race between the scene going active, authorization
-        // loading, and the 13 MB state decode setting this phase — and
-        // `ensurePassAlive` used to be asked only on the first of those, when
-        // the other two did not exist yet. The 0814 night trace shows the
-        // price (seventy open-phone minutes, zero scored), and 0815's
-        // `ensure.declined cause=6` marks name the exact missing facts.
-        // Asking again whenever phase lands on a workable value closes the
-        // race for every ordering; `ensurePassAlive` is idempotent.
+        // Cold launch is a race between the scene going active, authorization
+        // loading and the state being read. Asking for a pass again whenever `phase`
+        // reaches a workable value covers every order; `ensurePassAlive` is
+        // idempotent.
         didSet {
             if phase == .indexing, oldValue != .indexing { beginWait() }
             if phase == .ready || phase == .indexing { ensurePassAlive() }
@@ -118,7 +83,7 @@ final class AppModel {
     var waitLine: WaitLine = .reading
     @ObservationIgnored var waitEstimate = WaitEstimate()
     @ObservationIgnored var waitIsFinishing = false
-    /// The scan stands still until the phone is no longer dangerously hot.
+    /// The scan waits for a dangerously hot phone to cool.
     @ObservationIgnored var isCoolingDown = false
     @ObservationIgnored var waitResumedUntil: ContinuousClock.Instant?
     /// How long the last rebuild took on this phone.
@@ -162,33 +127,21 @@ final class AppModel {
 
     @ObservationIgnored let photoLibrary: PhotoLibraryAdapter
     @ObservationIgnored let playback: PlaybackController
-    /// Videos longer than this are scored only from bytes already on the
-    /// phone — indexing never downloads them. Ten minutes comfortably covers
-    /// every held recording that has ever shipped (the feed's trims are 4s
-    /// and the duration knee is 45s); past it sit screen-capture-scale
-    /// whales (53- and 52-minute videos on the measured roll).
+    /// Videos longer than this are scored only from bytes already on the phone;
+    /// indexing never downloads them. A longer recording could outweigh all the
+    /// other fetches of a pass.
     nonisolated static let videoNetworkFetchMaximumDuration: TimeInterval = 600
 
-    /// Recorded against an asset the first pass could not read from local
-    /// bytes. It is NOT a failure — it is a receipt: the pixels are in the
-    /// user's iCloud and this app has decided not to spend their battery and
-    /// their data plan on them while they are waiting to see a feed.
-    ///
-    /// Distinct from `local-bytes-unavailable-offline`, which means "we were
-    /// allowed to fetch and the fetch did not work". The two heal
-    /// differently: an offline failure is retried a bounded 24 per pass on
-    /// any later pass, because it is probably transient; a deferred asset is
-    /// retried only by a pass that has actually earned the network
-    /// (`DeferredFetchGate`), because retrying it locally can only fail
-    /// again and a thousand of them would be a thousand pointless requests.
+    /// Recorded against an asset the first pass could not read locally. It is not
+    /// a failure: the pixels are in iCloud and the app has chosen not to fetch
+    /// them yet. `local-bytes-unavailable-offline` means a fetch was allowed and
+    /// failed, and is retried a few at a time on any pass. A deferred asset is
+    /// retried only by a pass that may use the network (`DeferredFetchGate`).
     nonisolated static let deferredFetchReason = "deferred-until-wifi-and-power"
 
-    /// Whether THIS pass is allowed to pull pixels from the user's iCloud.
-    ///
-    /// False for every first pass, always. The first feed is built from what
-    /// is already on the phone; see `DeferredFetchGate` for the price this
-    /// avoids and `Tools/loop/work/run-0806/recon/local-first-price.md` for
-    /// the price it pays.
+    /// Whether this pass may fetch pixels from iCloud. Never on a first pass: the
+    /// first feed is built from what is already on the phone. See
+    /// `DeferredFetchGate`.
     @ObservationIgnored var indexingAllowsNetworkFetch = false
     @ObservationIgnored let vision = VisionAdapter()
     @ObservationIgnored let exporter = ExportService()
@@ -202,14 +155,9 @@ final class AppModel {
     @ObservationIgnored var holdsTestState = false
     #endif
     @ObservationIgnored var musicLibrary: MusicLibrary?
-    /// THE INVALIDATION FOR `posts`, in one line and in the only place that
-    /// cannot be forgotten.
-    ///
-    /// Everything `posts` derives from lives in here, and a whitelist of the
-    /// sites that write to it would be a stale feed one missed edit later. A
-    /// `didSet` that never touches `oldValue` is modified in place (SE-0268),
-    /// so nested writes — `persisted.signals[id] = …` in the scoring loop —
-    /// cost this assignment and no copy. Measured before it was relied on.
+    /// Everything `posts` is derived from lives in here, so this `didSet` is the
+    /// one place that invalidates it. A `didSet` that never reads `oldValue` is
+    /// modified in place (SE-0268), so nested writes cost no copy.
     @ObservationIgnored var persisted = PersistedReplayState() {
         didSet {
             cachedPosts = nil
@@ -228,7 +176,7 @@ final class AppModel {
     /// because a background pass loads state without starting the UI.
     @ObservationIgnored var stateLoaded = false
     @ObservationIgnored var pendingIndexReason: IndexReason?
-    /// A pass whose task EXISTS but has not entered `indexLibrary` yet — the
+    /// A pass whose task exists but has not entered `indexLibrary` yet — the
     /// window `isIndexing` cannot see, and the one two launches in the same
     /// turn both fall into. See `PassLaunchGate`.
     @ObservationIgnored var passLaunchInFlight: IndexReason?
@@ -248,13 +196,11 @@ final class AppModel {
     #if DEBUG
     @ObservationIgnored var inspectorTapCount = 0
     #endif
-    /// O(1) lookups for per-render asset metadata. `assetRecord(for:)` was a
-    /// linear scan over the whole library, called several times per visible
-    /// post per body evaluation.
+    /// O(1) lookups for per-render asset metadata.
     @ObservationIgnored var assetsByStableID: [String: AssetRecord] = [:]
-    /// True once the user has been let into the feed. From that point the
-    /// visible queue is append-only: reruns may add posts and hard exclusions
-    /// may remove them, but provisional wholesale rebuilds stop.
+    /// True once the reader has been let into the feed. From then on the visible
+    /// queue is append-only: reruns may add posts and hard exclusions may remove
+    /// them, but there are no more provisional wholesale rebuilds.
     @ObservationIgnored var hasStableFirstFeed = false
     @ObservationIgnored var pendingSaveTask: Task<Void, Never>?
     /// The one refill owed to everything the reader hid. See `AppModel+Hidden`.
@@ -262,13 +208,13 @@ final class AppModel {
     @ObservationIgnored var refillIsOwed = false
     /// How many refills have run. Read by the tests.
     @ObservationIgnored var refillCount = 0
-    /// The running indexing pass, retained so Start Over can cancel it and
-    /// WAIT for it to unwind before wiping state — a fire-and-forget pass
-    /// kept mutating (and re-saving) the freshly wiped state.
+    /// The running indexing pass, retained so that Start Over can cancel it and
+    /// wait for it to unwind before wiping state; otherwise it would go on writing
+    /// and saving the wiped state.
     @ObservationIgnored var indexTask: Task<Void, Never>?
-    /// P5 sidecar cache: full-fidelity feature prints keyed by assetID. Kept
-    /// out of the observable JSON state; the pipeline substitutes these over
-    /// the compact 64-d vectors wherever they exist.
+    /// Full feature prints keyed by asset ID, kept out of the observable JSON
+    /// state. The pipeline uses them in place of the compact 64-d vectors wherever
+    /// they exist.
     @ObservationIgnored var fullEmbeddings: [String: [Float]] = [:]
     /// The vectors' file was there and did not open this launch, which is not
     /// the same as holding nothing. See `ScanStateGuard.vectorsToReadAgain`.
@@ -303,11 +249,9 @@ final class AppModel {
     /// When the app was last left; nil while somebody is looking at it.
     @ObservationIgnored var leftAt: ContinuousClock.Instant?
 
-    /// The moment the reader last ran out of feed — settled on the loading
-    /// card, or turned to within a few posts of the tail. The one moment the
-    /// system most needs urgency is the one settle() used to throw away: the
-    /// full-roll trace shows him parked on the spinner while the next rerun
-    /// sat 19 minutes out. Read by the scoring loop's rerun scheduler.
+    /// When the reader last ran out of feed: reached the loading card, or turned
+    /// to within a few posts of the tail. The scoring loop's rerun scheduler reads
+    /// it, so that the next rerun comes soon.
     @ObservationIgnored var readerStarvedAt = Date.distantPast
     @ObservationIgnored var lastRerunStartedAt = Date.distantPast
 
@@ -318,25 +262,17 @@ final class AppModel {
     private(set) var stageTimings: [StageTiming] = []
     private(set) var stageTotals: [StageTotal] = []
 
-    /// True when a snapshot could not be written for want of room.
-    ///
-    /// The state this app has never been able to name. A full disk turned
-    /// every `try? await persistence.save(…)` into a silent loss of the entire
-    /// scoring checkpoint — the pass carrying on as though it had landed, the
-    /// next launch re-scanning the library from the last write that worked,
-    /// for ever. Cleared by the first save that succeeds, because room comes
-    /// back. See `savePersisted`.
+    /// True when a snapshot could not be written for lack of room. Without saying
+    /// so, the pass would carry on and the next launch would rescan from the last
+    /// write that worked. Cleared by the first save that succeeds. See
+    /// `savePersisted`.
     var storageIsFull = false
 
     init(photoLibrary: PhotoLibraryAdapter) {
         self.photoLibrary = photoLibrary
         playback = PlaybackController(photoLibrary: photoLibrary)
-        // READ ONCE, AT THE TOP OF THE PROCESS, and never again. Both values
-        // are rewritten while the app runs — the resume target on every
-        // reader-driven settle, the stamp on every trip to the home screen —
-        // so asking for them when the feed happens to appear would answer a
-        // question about this session instead of the one that matters: what
-        // was true at the moment the process started.
+        // Read once, at launch. Both values are rewritten while the app runs, and
+        // what matters is what was true when the process started.
         launchResumePostID = UserDefaults.standard
             .string(forKey: Self.resumePostIDDefaultsKey)
         let stamp = UserDefaults.standard
@@ -378,7 +314,7 @@ final class AppModel {
     /// Rebuilds that hold on to the prints. See `letGoOfPrints`.
     @ObservationIgnored var rebuildsRunning = 0
 
-    /// Where the feed opens on THIS launch, decided against the clock as it
+    /// Where the feed opens on this launch, decided against the clock as it
     /// stood when the process started. See `FeedOpenPolicy`.
     func launchOpening(in postIDs: [String]) -> FeedOpenPolicy.Opening {
         guard visitNumber == 0 else { return .top }
@@ -393,13 +329,7 @@ final class AppModel {
         )
     }
 
-    /// WHERE THE READER ACTUALLY LANDED, in the trace.
-    ///
-    /// The scroll defects were reported against a trace that could not see the
-    /// feed at all: not one offset, anchor, epoch or retirement event exists in
-    /// it, so "it opened somewhere I did not leave it" and "it opened at the
-    /// top and that is correct" are the same silence. One line per open, with
-    /// the page's own id, closes that.
+    /// One trace line per open: the page the reader actually landed on.
     func markFeedOpen(postID: String?, index: Int, resumed: Bool) {
         let depth = posts.count
         Task {
@@ -415,26 +345,13 @@ final class AppModel {
         }
     }
 
-    /// The published prefix, held rather than rebuilt.
-    ///
-    /// `posts` IS NOT A STORED ARRAY and never was: every read asks how far the
-    /// queue has been read and copies that prefix out of it. One
-    /// `FeedView` body pass asks for it several times over (the pager, the
-    /// pinned chrome resolving the visible post, `onAppear`), `didShowPost`
-    /// asks twice more per page turn, and the body runs on every page turn
-    /// whether or not anything was republished. Nothing can mutate the model
-    /// between two reads inside one turn of the main actor, so the second read
-    /// is arithmetic and an allocation for an answer already in hand.
-    ///
-    /// Everything the answer depends on is inside `persisted`, whose `didSet`
-    /// drops this.
+    /// The published prefix of the queue, cached. One `FeedView` body pass asks
+    /// for `posts` several times and each read would copy the prefix. Everything
+    /// it depends on is inside `persisted`, whose `didSet` drops this.
     @ObservationIgnored var cachedPosts: [PostSpec]?
 
-    /// A second consequence, and the one the pager reads: two reads that were
-    /// not separated by a mutation return the SAME array — the same buffer, not
-    /// merely an equal one. `Array.==` is O(1) on identical buffers, which is
-    /// what lets `applySnapshot` ask "did anything change?" without walking the
-    /// whole feed field by field.
+    /// Reads with no mutation between them return the same buffer, which makes
+    /// `applySnapshot`'s "did anything change?" comparison O(1).
     var posts: [PostSpec] {
         _ = persistedStateRevision
         if let cachedPosts { return cachedPosts }
@@ -466,19 +383,17 @@ final class AppModel {
         firstPassComplete && posts.count == persisted.feedState.queue.count
     }
 
-    /// True once a complete pass exists — the feed footer distinguishes
-    /// "more stories on the way" from "you're all caught up" with this.
-    ///
-    /// Deliberately NOT `&& deferredAssetCount == 0`. Deferred assets do mean
-    /// more stories are coming, but they arrive on a charger over Wi-Fi and
-    /// may be days away; the "still building" tail shows a spinner, and a
-    /// spinner that can run for days is a worse lie than the one it fixes.
+    /// True once a complete pass exists; the feed footer uses it to tell "more
+    /// stories on the way" from "all caught up". Deferred assets are left out on
+    /// purpose: they may be days away, and the footer's spinner must not run that
+    /// long.
     var firstPassComplete: Bool {
         _ = persistedStateRevision
         return persisted.checkpoint.lastCompletedAt != nil
     }
 
-    /// Assets whose pixels are in iCloud, waiting for a Wi-Fi + charger pass.
+    /// Assets whose pixels are in iCloud, waiting for a pass that may use the
+    /// network.
     var deferredAssetCount: Int {
         _ = persistedStateRevision
         return persisted.ioFailureReasons.reduce(into: 0) {
@@ -579,9 +494,7 @@ final class AppModel {
         return persisted.checkpoint.scoredAssetIDs.count
     }
 
-    /// The streamed reveal's own state, for the Debug Inspector. The
-    /// invariant it enforces — nothing you have looked at ever moves — was
-    /// only ever readable in a simulator; on the phone it was invisible.
+    /// The state of the streamed reveal, for the debug inspector.
     var streamingRevealState: StreamingRevealState? {
         _ = persistedStateRevision
         return persisted.feedState.streamingReveal
@@ -606,15 +519,12 @@ final class AppModel {
         phase = .restoring
     }
 
-    /// Reads the index off disk. Split out of `start()` because a background
-    /// pass can now genuinely be the first thing that runs in a process — the
-    /// scheduling deadlock that made `BGProcessingTask` unreachable is fixed
-    /// — and `indexLibrary` on an unloaded `persisted` would reconcile the
-    /// whole library against an empty checkpoint and re-score every asset,
-    /// then save that over the real index.
+    /// Reads the index off disk. Separate from `start()` because a background pass
+    /// can be the first thing that runs in a process, and `indexLibrary` on an
+    /// unloaded `persisted` would rescore the whole library and save over the real
+    /// index.
     ///
-    /// Idempotent, and does not touch `phase`, permissions, or the pass
-    /// scheduler; `start()` still owns all of that.
+    /// Idempotent; touches neither `phase`, permissions nor the pass scheduler.
     func loadPersistedStateIfNeeded() async throws {
         guard !stateLoaded else { return }
         let state = try await persistence.load()
@@ -636,19 +546,11 @@ final class AppModel {
         stateLoaded = true
     }
 
-    /// Re-derives every queued post's words from the fact sheet it carries.
+    /// Derives every queued post's words again from the fact sheet it carries, so
+    /// a saved queue gets new wording without a pipeline pass; the feed opens on
+    /// it while the pass runs behind. Stamped, so it runs once per version.
     ///
-    /// A caption is a place name and a date, and both come out of
-    /// `PostSpec.captionInputs`, so a queue already on a phone gets its words
-    /// from one walk rather than a pipeline pass. It matters because the
-    /// reader meets that queue first: the feed opens on the persisted posts
-    /// while the pass runs behind them.
-    ///
-    /// Stamped, so it runs once per version rather than on every launch.
-    ///
-    /// `captionNamesNothing` is rewritten too. It is a ranking input, and a
-    /// stale one beside fresh words would leave the opening guard reasoning
-    /// about a headline nobody has.
+    /// `captionNamesNothing` is rewritten too, because ranking reads it.
     func restampCaptionsAsTimeAndPlace() {
         let restampVersion = 1
         guard persisted.checkpoint.timePlaceRestampVersion != restampVersion
@@ -656,11 +558,7 @@ final class AppModel {
         persisted.checkpoint.timePlaceRestampVersion = restampVersion
         var restamped = 0
         for index in persisted.feedState.queue.indices {
-            // A post minted before `captionInputs` existed has no sheet to
-            // read. It keeps the words it has until the epoch retires it,
-            // which is the honest answer — inventing a date from the spec
-            // alone would be a second derivation of a fact that already has
-            // one home.
+            // A post without `captionInputs` keeps its words until it is replaced.
             guard let inputs = persisted.feedState.queue[index].captionInputs
             else { continue }
             let caption = TimePlaceCaption.write(inputs: inputs)
@@ -685,8 +583,8 @@ final class AppModel {
         }
     }
 
-    /// Prepares the model for a `BGProcessingTask` pass in a process the user
-    /// may never have looked at. Returns false when this window must be
+    /// Prepares the model for a `BGProcessingTask` pass in a process
+    /// nobody may have looked at. Returns false when this window must be
     /// skipped rather than risk indexing against state that was never read.
     func prepareForBackgroundPass() async -> Bool {
         do {
@@ -759,8 +657,8 @@ final class AppModel {
 
         do {
             try await loadPersistedStateIfNeeded()
-            // Prices the 13 MB decode, which on his phone was paid on EVERY
-            // launch before the feed was allowed to open from disk.
+            // Times the state load, which is paid on every launch before the feed can
+            // open from disk.
             await FirstOpenTrace.shared.mark("state.loaded", [
                 "assets": Double(persisted.assets.count),
                 "signals": Double(persisted.signals.count),
@@ -772,23 +670,11 @@ final class AppModel {
             // Without it the feed is silent, which is no reason to have no feed.
             if musicLibrary == nil { musicLibrary = try? MusicLibrary.load() }
             publishPersistedState()
-            // NOW that the checkpoint is real. The scene-phase handler calls
-            // `scheduleNextPass()` on `.active`, which reads `firstPassComplete`
-            // — and at cold launch that read happens while `persisted` is still
-            // the default empty state, because this load is an await on a 13 MB
-            // file. It therefore reported "the first pass is finished" for a
-            // phone that had never finished one, and asked the scheduler to
-            // wait a day. Asking again here costs one pending-request query.
+            // Asked again now that the state is loaded: the `.active` handler can ask
+            // before it is, and would schedule as if no first pass were unfinished.
             BackgroundIndexing.shared.scheduleNextPass()
-            // AND THE PASS ITSELF GETS THE SAME COURTESY. The scene-phase
-            // handler calls `ensurePassAlive()` on `.active` — which at cold
-            // launch runs BEFORE this load finishes, reads a phase that does
-            // not exist yet, and declines. Nothing re-asked afterwards: his
-            // phone sat open for seventy minutes on 0814 night scoring
-            // nothing, and the 0815 morning trace reproduced it — foreground
-            // at t+39.4s, state.loaded at t+40s, no index.launch ever. The
-            // scheduler line above was added for exactly this race; the pass
-            // needed the identical repair.
+            // The same for the pass itself: `ensurePassAlive()` on `.active` can run
+            // before the state is loaded and decline.
             ensurePassAlive()
         } catch {
             phase = .failed(Self.failureReason(error))
@@ -800,9 +686,9 @@ final class AppModel {
             self.photoAuthorization = status
             switch status {
             case .authorized, .limited:
-                // After Start Over the app is parked on the intro with
-                // authorization still granted; a library-change event must
-                // not index past it — the user's tap is the trigger.
+                // After Start Over the app waits on the intro with authorization still
+                // granted; a library change must not index past it. The reader's tap is the
+                // trigger.
                 guard self.phase != .needsPermission else { return }
                 // Access given back in Settings while the app was alive.
                 guard self.phase != .permissionDenied else {
@@ -843,25 +729,13 @@ final class AppModel {
         photoAuthorization = status
         switch status {
         case .authorized, .limited:
-            // Granting access is the whole of onboarding. Hiding date ranges is
-            // a rarely-wanted privacy control that used to block the first run
-            // and reappear whenever this flag failed to persist; it now lives
-            // in Settings, where it can be found when it is actually wanted.
+            // Granting access is the whole of onboarding. Hiding date ranges lives in
+            // Settings.
             persisted.preferences.onboardingComplete = true
-            // BACKING OUT OF THE CHOOSER IS NOT A GRANT OF ANYTHING.
-            //
-            // A cancelled limited-access chooser still resolves to `.limited`,
-            // so this path could not previously tell "chose some photos" from
-            // "pressed Cancel". It started a full indexing pass over an empty
-            // selection: the reader watched a black screen reading
-            // `READING PHOTO METADATA · 0 STORIES`, then landed on an empty
-            // feed, with — until this run — no control on either screen.
-            //
-            // Asking the Photos index for a count costs nothing and skips both
-            // screens, landing straight on the one that offers the chooser
-            // back. Only `.limited` is checked: an EMPTY LIBRARY under full
-            // authorization is a real, different state, and it has its own
-            // copy on the same screen.
+            // A cancelled limited-access chooser still resolves to `.limited`. With no
+            // asset visible, go straight to the screen that offers the chooser again
+            // instead of indexing an empty selection. Only `.limited` is checked: an empty
+            // library under full access is a different state.
             if status == .limited, photoLibrary.visibleAssetCount == 0 {
                 phase = .emptyLibrary
                 await persistNow()
@@ -879,9 +753,8 @@ final class AppModel {
         }
     }
 
-    /// Writes state immediately instead of on the debounce. Used for the few
-    /// facts whose loss is user-visible — losing `onboardingComplete` sent the
-    /// user back to onboarding on the next launch.
+    /// Writes state at once instead of on the debounce, for facts whose loss would
+    /// show: losing `onboardingComplete` sends the reader back to onboarding.
     func persistNow() async {
         pendingSaveTask?.cancel()
         pendingSaveTask = nil
@@ -890,12 +763,9 @@ final class AppModel {
 
     func indexLibrary(reason: IndexReason) async {
         guard photoAuthorization == .authorized || photoAuthorization == .limited else { return }
-        // Authorization is the whole of onboarding, and this runs before every
-        // save below. Setting it here rather than only at the grant closes a
-        // race: the change observer starts indexing the moment access is
-        // granted, and its saves captured a copy of the state made before the
-        // grant handler recorded the flag, so the stale write could land last
-        // and send the user back through onboarding on the next launch.
+        // Set here, before every save below, as well as at the grant: the change
+        // observer starts indexing as soon as access is granted, and a save holding a
+        // copy of the state from before the flag was set could land last.
         persisted.preferences.onboardingComplete = true
         guard !isIndexing else {
             retainPendingIndexReason(reason)
@@ -912,38 +782,18 @@ final class AppModel {
         // a sidecar that is still loading for one that was never written.
         await loadPrints()
         visionPassAttemptedAll = false
-        // Captured BEFORE the clear on the next line, which is the whole point:
-        // reading it afterwards returns the `false` this line just wrote, and
-        // the restore in the empty-fetch guard below becomes a no-op that looks
-        // correct. It was one, until this moved.
+        // Read before the line below clears it: the empty-fetch guard restores it.
         let priorDeferredLibraryChange = persisted.checkpoint.hasDeferredLibraryChange
         // What a catch-up owes stays owed until its posts are in.
         if persisted.checkpoint.lastCompletedAt == nil {
             persisted.checkpoint.hasDeferredLibraryChange = false
         }
-        // WHETHER THIS PASS MAY TOUCH THE NETWORK — decided once, here, and
-        // never again inside the loop.
-        //
-        // Three conditions, all of them required:
-        //   1. a complete pass already exists. A FIRST index is local-only,
-        //      always, on every phone. That is the whole change: the user is
-        //      sitting on a loading screen and nothing they are waiting for
-        //      is worth 48.5 GB of their iCloud (app-weight §9.1).
-        //   2. there is deferred work to do. Otherwise the flag is moot.
-        //   3. the phone is on an unmetered network, AND either it is on
-        //      external power or the user asked for this pass by hand.
-        //
-        // A tap waives the CHARGER, never the Wi-Fi. Asking for a pass is
-        // consent to spend time and battery; it is not consent to spend a
-        // metered data plan, which at 12.93 MB an asset exhausts a 5 GB
-        // month in about 390 photographs with nothing on screen to say so
-        // (app-weight §1.7). That warning is a product decision with a UI
-        // attached, and until it exists the app simply does not do it.
-        //
-        // `reason == .background` arrives from a `BGProcessingTask` that
-        // already required external power; the gate is asked anyway, because
-        // the scheduler's precondition and the state at the moment of the
-        // fetch are not the same thing.
+        // Whether this pass may use the network is decided once, here. It needs all of:
+        // a complete first pass, deferred work to do, and an unmetered network with
+        // either external power or a pass the reader asked for. Asking by hand waives
+        // the charger, never the Wi-Fi: it is consent to spend battery, not a data
+        // plan. A `.background` window is checked too, because conditions can change
+        // after the scheduler admitted it.
         if deferredAssetCount > 0, persisted.checkpoint.lastCompletedAt != nil {
             let reading = await DeferredFetchGate.shared.reading()
             indexingAllowsNetworkFetch = Self.passMayFetch(
@@ -955,18 +805,17 @@ final class AppModel {
         } else {
             indexingAllowsNetworkFetch = false
         }
-        // A FINISHED FEED STAYS UP, whatever asked for this pass. New work is
-        // read behind it and slipped into it (`catchUp`); only a feed that
-        // was never finished goes on being built here.
+        // A finished feed stays up, whatever asked for this pass. New work is read
+        // behind it and slipped in (`catchUp`); only an unfinished feed goes on being
+        // built here.
         let isCatchUp = persisted.checkpoint.lastCompletedAt != nil
         if !isCatchUp, posts.isEmpty || !hasStableFirstFeed {
             phase = .indexing
         }
         defer {
-            // A pass the watchdog abandoned must not unwind the state its
-            // REPLACEMENT now owns: the zombie's thaw would set
-            // `isIndexing = false` under a live pass and re-enter through the
-            // pending reason. Only the generation's current owner cleans up.
+            // A pass the watchdog abandoned must not unwind state its replacement now
+            // owns: it would set `isIndexing = false` under a live pass. Only the current
+            // generation cleans up.
             if passGen == passGeneration {
                 isIndexing = false
                 passRunningReason = nil
@@ -989,29 +838,16 @@ final class AppModel {
         await FirstOpenTrace.shared.mark("metadata.done", [
             "assets": Double(assets.count),
         ])
-        // THE PASS HAS NOW FIXED ITS PICTURE OF THE ROLL. Before this line an
-        // identical launch is the same request; after it, an arriving change
-        // is one this pass will never see. See `PassLaunchGate`.
+        // Up to here an identical launch is the same request; a change that arrives
+        // after this is one the pass will not see. See `PassLaunchGate`.
         passHasReadTheLibrary = true
         notePassHeartbeat()
         if Task.isCancelled || passGen != passGeneration { return }
 
-        // AN EMPTY FETCH IS A LIE MORE OFTEN THAN IT IS A FACT, AND IT USED TO
-        // COST THE WHOLE INDEX.
-        //
-        // The `assets.isEmpty` guard sat AFTER `reconcile(with:)`, so a fetch
-        // that came back with nothing first reconciled the entire persisted
-        // index against an empty library — deleting every asset, every signal
-        // and the whole feed — and only then reported an empty library. The
-        // ways to get an empty fetch are all recoverable and none of them mean
-        // "this person has no photographs": permission revoked in iOS Settings
-        // while the app was alive, a limited selection the user just emptied,
-        // or the Photos database being briefly unavailable after a restore.
-        //
-        // A library that genuinely became empty is still reported as empty —
-        // the guard below at the old site still runs on a first index. What is
-        // refused here is DESTROYING a feed that already exists on the word of
-        // a single fetch.
+        // An empty fetch must not destroy an existing index. Permission revoked while
+        // the app was alive, an emptied limited selection or a Photos database that is
+        // briefly unavailable all return nothing, and reconciling against that would
+        // delete every asset, signal and post.
         if assets.isEmpty, !persisted.assets.isEmpty {
             persisted.checkpoint.hasDeferredLibraryChange = priorDeferredLibraryChange
             // With full access an empty answer is asked twice.
@@ -1031,26 +867,13 @@ final class AppModel {
         }
         libraryLooksEmpty = false
 
-        // THE DEFERRED QUEUE. Assets whose pixels are in iCloud are released
-        // back into the plan in one go, and only by a pass that has earned
-        // the network. Retrying them on a local-only pass cannot succeed —
-        // nothing about the asset changed — so a bounded trickle would be a
-        // thousand pointless PhotoKit requests a pass, forever.
+        // Deferred assets go back into the plan together, and only on a pass that may
+        // use the network; a local-only pass could not read them. They leave
+        // `scoredAssetIDs` but keep their `ioFailureReasons` entry until they are
+        // scored, so a cancelled pass still knows what it owes.
         //
-        // NOTE WHAT IS NOT CLEARED HERE. Releasing an asset means taking it
-        // out of `scoredAssetIDs` so the plan schedules it again; the
-        // `ioFailureReasons` entry STAYS until the asset is actually scored,
-        // where the success path already removes it. Clearing the whole map
-        // up front looks tidier and is wrong: a pass cancelled half way would
-        // have forgotten which assets it still owes.
-        // EVERY ARM BELOW CAN GROW THE PLAN, AND UNTIL 0821 EVERY ONE OF THEM
-        // DID IT IN SILENCE.
-        //
-        // The trace could show a checkpoint loading 2,564 scored assets and a
-        // plan pending 2,564 four seconds later, and nothing whatsoever in
-        // between — so the only way to answer "which subtraction was that?"
-        // was to read this function and guess. `noteMigrationRescore` gives
-        // each arm its name and its count on the way past.
+        // Each arm below that can grow the plan reports its name and count through
+        // `noteMigrationRescore`.
         if indexingAllowsNetworkFetch {
             var released = 0
             for (assetID, failure) in persisted.ioFailureReasons
@@ -1063,8 +886,8 @@ final class AppModel {
             }
             noteMigrationRescore(.deferredRelease, count: released)
         }
-        // Everything that is NOT deferred: genuine I/O failures, which are
-        // probably transient and are retried on the old schedule.
+        // The other failures are genuine I/O failures, probably transient, and are
+        // retried below.
         let retryableFailureIDs = persisted.ioFailureReasons
             .filter { $0.value != Self.deferredFetchReason }
             .keys
@@ -1080,11 +903,9 @@ final class AppModel {
             }
             noteMigrationRescore(.ioRetryManual, count: retried)
         } else if !retryableFailureIDs.isEmpty {
-            // Offline failures heal on their own, a bounded batch per pass:
-            // a favorite concert video whose iCloud download flaked once must
-            // not need a manual rebuild to ever be seen again, while a
-            // library with thousands of evicted originals still cannot stampede
-            // the network every PhotoKit change callback.
+            // Offline failures are retried a bounded batch per pass: a download that
+            // failed once heals without a manual rebuild, and many evicted originals
+            // cannot flood the network on every library change.
             var retried = 0
             for assetID in retryableFailureIDs.sorted().prefix(24) {
                 persisted.ioFailureReasons.removeValue(forKey: assetID)
@@ -1096,11 +917,9 @@ final class AppModel {
             noteMigrationRescore(.ioRetryTrickle, count: retried)
         }
         reconcile(with: assets)
-        // Photos scored before the vector file existed, or whose record was
-        // lost to a write cut short, are read again once so segmentation,
-        // cohesion and dedupe get real feature prints. A failure lands in
-        // ioFailureReasons, so this cannot loop, and a file that would not open
-        // asks for nothing at all.
+        // Scored photos with no stored vector are read again once, so that grouping
+        // and dedupe have real feature prints. A failure lands in `ioFailureReasons`,
+        // so this cannot loop, and a file that would not open asks for nothing.
         let missingVectorIDs = ScanStateGuard.vectorsToReadAgain(
             scored: persisted.signals.keys,
             hasVector: { fullEmbeddings[$0] != nil },
@@ -1139,9 +958,8 @@ final class AppModel {
             return
         }
 
-        // The sample every pinned threshold is measured over, drawn from the
-        // metadata alone. It is looked at first of all, once somebody has a
-        // feed to read meanwhile.
+        // The sample every pinned threshold is measured over, drawn from metadata
+        // alone and scored first once somebody has a feed to read meanwhile.
         await drawCalibrationSample()
 
         if isMakingFirstChapter,
@@ -1172,10 +990,9 @@ final class AppModel {
             return
         }
 
-        // THE TAIL IS A PASS TOO, so it asks between stages whether it has been
-        // abandoned, the way the scoring loop asks at every commit. A cancelled
-        // pass that ran on would stamp `lastCompletedAt` for a feed its
-        // replacement is already rebuilding.
+        // The later stages also ask between steps whether the pass was abandoned: a
+        // cancelled pass that ran on would stamp `lastCompletedAt` for a feed its
+        // replacement is rebuilding.
         if await passShouldLeave(passGen: passGen, at: "cameraHeaders") { return }
         var headers = stagedCameraHeaders
         await backfillCameraHeaders(into: &headers)
@@ -1191,9 +1008,8 @@ final class AppModel {
             return
         }
         apply(output)
-        // The last door before the completion stamp, which is the one write
-        // in this function a zombie must never make: `lastCompletedAt` is how
-        // every other mechanism in the app decides the first pass is over.
+        // The last check before the completion stamp, which tells the rest of the app
+        // that the first pass is over.
         if await passShouldLeave(passGen: passGen, at: "completion") { return }
         completePass()
         await FirstOpenTrace.shared.mark("pass.complete", [
@@ -1264,20 +1080,17 @@ final class AppModel {
             if leftAt == nil { leftAt = .now }
             waitEstimate.interrupted()
         }
-        // THE CLOCK BEHIND A NEW VISIT, stamped on the way out rather than on
-        // the way in: what the next opening needs to know is when this one
-        // ended. Written on `.inactive` as well as `.background`, so a control
-        // centre swipe leaves the same mark a real exit does, and only when
-        // leaving.
+        // A new visit is measured from when the last one ended, so stamp on the way
+        // out. `.inactive` counts too, so a Control Center swipe leaves the same mark
+        // as a real exit.
         if !active, visitIsOpen {
             visitIsOpen = false
             lastActiveAt = .now
         }
     }
 
-    /// A PhotoKit change arrived. See `LibraryChangeCoalescer` for why this
-    /// does not simply relaunch: on his 0813 trace eight of these land in
-    /// 7.57 seconds and none of them is a photo he took.
+    /// A PhotoKit change arrived. These come in bursts, so it does not relaunch at
+    /// once; see `LibraryChangeCoalescer`.
     func noteLibraryChange() {
         guard !RuleSwitches.isDisabled("app.libraryChangeDebounce") else {
             launchIndex(reason: .libraryChange)
@@ -1292,10 +1105,8 @@ final class AppModel {
             guard !Task.isCancelled, let self else { return }
             self.libraryChangeTask = nil
             self.libraryChangeCoalescer.serviced()
-            // Re-checked HERE, not only on arrival: the burst outlives the
-            // notification that started it, and Start Over can land the app
-            // back on the intro inside the window. Indexing past the intro is
-            // the one thing that guard has always been for.
+            // Checked again here because Start Over can return the app to the intro while
+            // the timer runs.
             guard self.phase != .needsPermission,
                   self.photoAuthorization == .authorized
                     || self.photoAuthorization == .limited
@@ -1323,33 +1134,15 @@ final class AppModel {
     /// Spawns an indexing pass and retains its handle, so Start Over can
     /// cancel a live pass instead of racing it.
     func launchIndex(reason: IndexReason) {
-        // The PASS's own priority, not just the pipeline stage inside it.
-        // `await Task.detached(...).value` escalates the detached task to the
-        // awaiting task's priority, so a `.utility` pipeline awaited from a
-        // `.userInitiated` pass runs at `.userInitiated` regardless. The reader
-        // holding a finished feed is the case that has to yield.
+        // The whole pass needs this priority, not only the pipeline inside it:
+        // awaiting a detached task raises it to the awaiting task's priority. A reader
+        // with a finished feed should not be slowed.
         let priority: TaskPriority = phase == .ready ? .utility : .userInitiated
-        // ONE LAUNCH PER TURN. `isIndexing` cannot see a pass that has been
-        // CREATED and has not yet entered `indexLibrary` — the flag is set by
-        // the pass itself, one actor hop later — so two calls in the same
-        // synchronous turn both read `false` and both make a task. That is
-        // not a rare interleaving: the intro's grant sets `phase = .indexing`,
-        // whose `didSet` starts a pass, and then starts one itself (see
-        // `requestPhotoPermission`); a cold launch races `start()` against the
-        // scene going active. Both shapes are in the owner's 0821 trace, 0.03
-        // seconds apart.
-        //
-        // The duplicate is not harmless. The second task to enter meets the
-        // `!isIndexing` guard and returns — but `indexTask` points at THAT
-        // one, so Start Over's drain and the watchdog's handoff both cancel a
-        // task that has already finished and never touch the pass that is
-        // actually running. The two mechanisms this file has for stopping a
-        // pass are defeated by an ordinary double tap.
-        //
-        // `PassLaunchGate` (Core) states it over the window the flag cannot
-        // see; the reason can still be RAISED into the in-flight launch, so a
-        // manual rebuild arriving a hop after an initial one is carried by the
-        // task already made rather than by a second one.
+        // `isIndexing` cannot see a task that was created but has not yet entered
+        // `indexLibrary`, so two launches in the same turn would both make one.
+        // `indexTask` would then point at the duplicate, and Start Over and the
+        // watchdog would cancel the wrong task. `PassLaunchGate` covers that window;
+        // a higher reason can still be raised into the launch in flight.
         let decision = PassLaunchGate.decide(
             passIsRunning: isIndexing,
             runningPriority: passRunningReason.map(indexPriority),
@@ -1385,30 +1178,17 @@ final class AppModel {
             passLaunchInFlight = reason
             return
         case .queueBehindRunningPass:
-            // A LAUNCH INTO A LIVE PASS MUST NOT TAKE THE LIVE PASS'S HANDLE.
-            // `indexTask` exists so Start Over can cancel a live pass instead
-            // of racing it (see its declaration) — but every launch overwrote
-            // it, and a launch arriving while a pass runs is one that
-            // `indexLibrary` turns straight back at a guard. After any burst
-            // the handle pointed at that no-op, so Start Over cancelled
-            // nothing, its drain loop finished immediately, and the pass it
-            // existed to stop went on mutating and re-saving the state being
-            // wiped.
-            //
-            // The call still goes through `indexLibrary` unchanged: which
-            // guard turns it back is not this function's business, and the
-            // choice between "defer and flag" and "retain the reason" belongs
-            // to the conditions there. Only the handle is withheld.
+            // A launch into a running pass must not replace `indexTask`: Start Over needs
+            // that handle to cancel the running pass. The call still goes through
+            // `indexLibrary`, whose guards decide whether to defer it or keep its reason.
             Task(priority: priority) { await indexLibrary(reason: reason) }
         case .start:
             passLaunchInFlight = reason
             indexTask = Task(priority: priority) { [weak self] in
                 guard let self else { return }
-                // Cleared HERE, on the far side of the hop, because the whole
-                // point of the flag is the window between the task existing
-                // and the pass entering. Read rather than assumed: a
-                // higher-priority reason may have been raised into it while
-                // this task waited for its first resumption.
+                // Cleared on the far side of the hop, since the flag covers the time between
+                // the task existing and the pass entering. A higher reason may have been
+                // raised into it meanwhile.
                 let carried = self.passLaunchInFlight ?? reason
                 self.passLaunchInFlight = nil
                 await self.indexLibrary(reason: carried)
@@ -1416,18 +1196,14 @@ final class AppModel {
         }
     }
 
-    /// R7-1's noticer. Called on every `.active` transition and every 30 s
-    /// while the app is frontmost with an unfinished first index: if the pass
-    /// is dead, relaunch it; if its heartbeat is stale past any legitimate
-    /// single await, abandon it (generation bump — the zombie exits at its
-    /// next boundary) and relaunch. Cheap, idempotent, and inert once the
+    /// Called on every `.active` transition and every 30 s while an unfinished
+    /// first index is frontmost. A dead pass is relaunched; one with a stale
+    /// heartbeat is abandoned and replaced. Cheap, idempotent, and inert once the
     /// first pass has completed.
     func ensurePassAlive() {
-        // A refusal here names itself. This guard declined silently through
-        // an entire open-phone night; the trace could show that nothing
-        // happened but not WHY. Cause bits: 1 = pass already complete,
-        // 2 = no photo authorization, 4 = phase not indexing/ready,
-        // 8 = an abandoned pass is still unwinding (see the cause-2 branch).
+        // A refusal is traced with its cause. Bits: 1 = pass already complete,
+        // 2 = no photo authorization, 4 = phase not indexing or ready,
+        // 8 = an abandoned pass is still unwinding.
         var declined = 0.0
         // A catch-up behind a finished feed can hang like any other pass.
         if persisted.checkpoint.lastCompletedAt != nil, !isIndexing {
@@ -1437,24 +1213,10 @@ final class AppModel {
             declined += 2
         }
         if !(phase == .indexing || phase == .ready) { declined += 4 }
-        // THE HANDOFF OWNS THE RELAUNCH — FOR A BOUNDED WHILE.
-        //
-        // Without this bit the fix below would build the race it exists to
-        // remove: the handoff clears `isIndexing` so a replacement CAN start,
-        // and this function runs every thirty seconds, so a drain outliving
-        // one tick would be met by the `!isIndexing` branch launching a pass
-        // beside the one the handoff is about to launch.
-        //
-        // And the ceiling is not decoration. The pass being drained is the one
-        // just declared hung, and `Task.value` on a non-throwing task waits as
-        // long as the task takes — so a pass that genuinely never returns
-        // would hold this bit forever and leave the session with NO pass at
-        // all, which is a worse failure than the race. Past the ceiling the
-        // handoff loses its claim and the ordinary `!isIndexing` relaunch
-        // below takes over: exactly the behaviour that shipped before this
-        // change, arrived at deliberately and only after a real attempt to
-        // hand over cleanly. The handoff notices it was superseded and stands
-        // down.
+        // While an abandoned pass is being drained, the handoff owns the relaunch;
+        // this function must not start one beside it. The claim expires after
+        // `passDrainCeilingSeconds`, because a hung pass may never return. After that
+        // the ordinary relaunch below takes over, and the late handoff stands down.
         if passHandoffTask != nil,
            let startedAt = passHandoffStartedAt,
            ContinuousClock.now - startedAt < .seconds(Self.passDrainCeilingSeconds) {
@@ -1466,28 +1228,10 @@ final class AppModel {
             return
         }
         if !isIndexing {
-            // THIS ARM IS NOT THE WATCHDOG, AND CALLING IT ONE COST A NIGHT.
-            //
-            // It fired under the name `pass.watchdog-relaunch` with cause 1
-            // for its whole life, and cause 1 means only "no pass is running
-            // and one should be" — the ordinary starter, reached from the
-            // scene going active, from `phase`'s `didSet`, from a PhotoKit
-            // callback. The hang detector is the OTHER arm, below, and it has
-            // never been able to fire without a two-minute silence.
-            //
-            // Read as a watchdog it was a hang detector firing 0.1 seconds
-            // into a process, which is impossible, so the 0821 forensics went
-            // looking for a stale heartbeat that does not exist. What had
-            // actually happened was a Start Over: the owner wiped his index,
-            // the intro's grant set `phase = .indexing`, and this line
-            // faithfully started the pass the wipe had asked for. The trace
-            // recorded the starter and not the wipe, so the only visible
-            // event was a "watchdog" re-planning a scored roll.
-            //
-            // So the two arms now have two names, and this one carries the
-            // facts that tell an ordinary start from a suspicious one: how
-            // many passes this process has already run, and whether the state
-            // was wiped under it.
+            // The ordinary starter, not the hang detector (that is the arm below): no pass
+            // is running and one should be. The trace carries how many passes this process
+            // has run and whether Start Over wiped the state, which tells an expected start
+            // from a suspicious one.
             let passes = Double(passesEnteredThisProcess)
             let wiped = timesWiped > 0 ? 1.0 : 0.0
             Task {
@@ -1499,42 +1243,20 @@ final class AppModel {
             launchIndex(reason: .initial)
         } else if let heartbeat = lastPassHeartbeat,
                   ContinuousClock.Instant.now - heartbeat > .seconds(120) {
-            // The slowest legitimate single await (a clip looked at, a
-            // full-format metadata load) is far under a minute, and every
-            // stage that can outlast one now beats through it — the header
-            // backfill per file read, the rebuild per Core stage (see
-            // `notePassHeartbeat`). The measured worst silence on a healthy
-            // 2,614-asset run was 22 seconds. Two minutes is still a hang.
-            //
-            // CANCEL, THEN WAIT. THEN ASK AGAIN.
-            //
-            // The 0819 relaunch did the first of those three and none of the
-            // others, and every part of the damage came from what it skipped.
-            // Cancellation in Swift is a request, not a stop: the abandoned
-            // pass kept running, finished seven seconds later, and spent those
-            // seconds writing shared state that its replacement — already
-            // launched, already rebuilding the same feed — was writing too.
-            //
-            // So the replacement is not launched from here at all. The
-            // generation bump makes the old pass a zombie whose `defer` will
-            // decline to touch anything; its handle is taken so nothing else
-            // can drain it; and the relaunch happens on the far side of
-            // `await`ing it dead. One pass at a time is the whole point of
-            // `indexTask`, and this was the one caller that did not honour it
-            // — `startOverFromScratch` has drained correctly all along.
+            // Every long stage calls `notePassHeartbeat`, so two minutes of silence is a
+            // hang. Cancellation is only a request: the old pass may keep running and
+            // writing shared state. So the generation is bumped to stop it touching
+            // anything, its handle is taken, and the replacement is launched only after
+            // `await`ing it, as `startOverFromScratch` does.
             passGeneration &+= 1
             let abandoned = indexTask
             indexTask = nil
             abandoned?.cancel()
-            // Cleared here, as it always was, so the ceiling in the decline
-            // above has an ordinary relaunch to fall through to if this
-            // handoff never comes back. The bit-8 claim is what keeps that
-            // door shut while the drain is honestly in progress.
+            // Cleared here so that the ordinary relaunch can take over if the handoff
+            // never returns. The cause-8 check above holds it off until then.
             isIndexing = false
-            // The abandoned pass's `defer` declines to clean up (it is a
-            // zombie now), so its claim on "what is being served" is released
-            // here or never — and a stale claim would have the gate drop the
-            // replacement as a duplicate of a pass nobody is running.
+            // The abandoned pass will not clean up after itself, so its claim is released
+            // here; a stale one would have the gate drop the replacement as a duplicate.
             passRunningReason = nil
             passHasReadTheLibrary = false
             let abandonedAt = ContinuousClock.now
@@ -1544,33 +1266,18 @@ final class AppModel {
                     "pass.watchdog-relaunch",
                     ["cause": 2]
                 )
-                // Nil only if a live pass somehow never took the handle. The
-                // generation bump still condemns it, so the wait is skipped
-                // rather than the abandonment.
+                // The generation bump condemns the old pass even without a handle to await.
                 if let abandoned { await abandoned.value }
                 guard let self else { return }
-                // Only if this handoff is still the one on duty. A Start Over
-                // clears the claim out from under a drain it does not want the
-                // result of, and must not have a later handoff's claim cleared
-                // by this one arriving late.
+                // Only the handoff still on duty clears the claim: Start Over or a later
+                // handoff may have taken it over.
                 if self.passHandoffStartedAt == abandonedAt {
                     self.passHandoffTask = nil
                     self.passHandoffStartedAt = nil
                 }
-                // THREE WAYS THE RELAUNCH IS NO LONGER OURS TO MAKE, all of
-                // them things that can only be known now and not two minutes
-                // ago — which is the entire argument for asking again on this
-                // side of the drain instead of launching before it.
-                //
-                // `completed`: the corpse finished on its way out, which is
-                // exactly what happened on 0819 seven seconds after it was
-                // declared hung. Relaunching over a completed first pass
-                // rebuilds a feed the reader is already holding.
-                // `superseded`: something started a pass while we waited —
-                // the decline's ceiling giving up on us, a library change, a
-                // rebuild the reader asked for by hand.
-                // `Task.isCancelled`: Start Over is wiping everything, and a
-                // relaunch after the wipe is the one thing it exists to stop.
+                // Whether to relaunch can only be decided after the drain. Not if the old pass
+                // completed on its way out, if something else started a pass meanwhile, or if
+                // Start Over cancelled this handoff.
                 let completed = self.persisted.checkpoint.lastCompletedAt != nil
                 let superseded = self.isIndexing
                 let relaunches = !superseded && !Task.isCancelled
@@ -1578,9 +1285,8 @@ final class AppModel {
                         || self.persisted.checkpoint.hasDeferredLibraryChange)
                 let drained = abandonedAt.duration(to: .now)
                 await FirstOpenTrace.shared.mark("pass.handoff", [
-                    // How long a cancelled pass actually takes to stop, which
-                    // is the number that says whether the cooperative checks
-                    // in `passShouldLeave` are placed where they need to be.
+                    // How long a cancelled pass takes to stop shows whether the checks in
+                    // `passShouldLeave` are placed well.
                     "drainMs": Double(drained.components.seconds) * 1_000
                         + Double(drained.components.attoseconds) / 1e15,
                     "relaunched": relaunches ? 1 : 0,
@@ -1594,20 +1300,12 @@ final class AppModel {
         startPassWatchdogIfNeeded()
     }
 
-    /// Whether this pass has been abandoned and should stop where it stands.
+    /// Whether this pass has been abandoned: its task was cancelled (Start Over or
+    /// the watchdog), or the generation moved on. For stages outside the scoring
+    /// loop, which asks the same at every commit.
     ///
-    /// The two ways a pass dies, asked as one question: the task was cancelled
-    /// (Start Over, or the watchdog's handoff), or the generation moved on
-    /// underneath it (the watchdog's abandonment, which is what makes a zombie
-    /// safe to leave running). The scoring loop asks both at every commit and
-    /// turns the answer into a `PassInterruption`; this is the same question
-    /// for the stages that have no loop to ask it in.
-    ///
-    /// Whatever was scored is saved on the way out — none of it is wrong, and
-    /// the next pass resumes from it — but only by the generation's current
-    /// owner. A zombie writing its snapshot over its replacement's is the
-    /// failure `.atBoundary` above already guards against, and there is no
-    /// reason for a second exit to learn it the hard way.
+    /// Scored work is saved on the way out, but only by the current generation: an
+    /// abandoned pass must not write over its replacement's snapshot.
     func passShouldLeave(passGen: Int, at stage: String) async -> Bool {
         guard Task.isCancelled || passGen != passGeneration else { return false }
         await FirstOpenTrace.shared.mark(
@@ -1646,20 +1344,8 @@ final class AppModel {
     /// screen exactly as a fresh install would. Two things stay, and Settings
     /// says so: songs the reader added, which are their files, and a purchase.
     func startOverFromScratch() async {
-        // THE LOUDEST THING THIS APP CAN DO, AND IT DID IT IN SILENCE.
-        //
-        // Start Over cancels the running pass, deletes the index and empties
-        // the queue — and until 0821 it wrote nothing to the trace, so every
-        // launch it happened in read as an unexplained catastrophe: a
-        // checkpoint that loaded 2,564 scored, a pass that stopped mid-tail
-        // for no stated reason, and a "watchdog" re-planning the whole roll
-        // seconds later. Three launches of the owner's real trace were read
-        // that way for a night. What it cost was not the rescan — he asked
-        // for that — it was the night spent hunting a hang detector that had
-        // never fired.
-        //
-        // Marked BEFORE the drain, with what is about to be discarded, so the
-        // line lands even if the process dies inside the wipe.
+        // Traced before the drain, with what is about to be discarded, so that the
+        // line is written even if the process dies during the wipe.
         await FirstOpenTrace.shared.mark("state.startover", [
             "assets": Double(persisted.assets.count),
             "scored": Double(persisted.checkpoint.scoredAssetIDs.count),
@@ -1669,19 +1355,15 @@ final class AppModel {
             "indexing": isIndexing ? 1 : 0,
         ])
         timesWiped += 1
-        // Nil FIRST: the indexing pass's defer relaunches a pending reason
+        // Nil first: the indexing pass's defer relaunches a pending reason
         // on unwind, which would resurrect indexing mid-wipe.
         pendingIndexReason = nil
-        // A launch that has been made and has not entered the pass yet is
-        // held in `indexTask` and drained below; the claim it left behind
-        // would otherwise turn the intro's own grant into a dropped duplicate.
+        // A launch not yet entered is drained through `indexTask` below; its claim
+        // left behind would turn the intro's own grant into a dropped duplicate.
         passLaunchInFlight = nil
         passRunningReason = nil
         passHasReadTheLibrary = false
-        // Same reasoning, one step earlier in the chain: a coalesced burst
-        // armed seconds before the tap would fire mid-wipe and relaunch. The
-        // wipe itself moves photos out from under PhotoKit's observer, so
-        // there is always one armed.
+        // A pending library-change burst would fire mid-wipe and relaunch.
         cancelPendingLibraryChange()
         pendingSaveTask?.cancel()
         pendingSaveTask = nil
@@ -1692,19 +1374,10 @@ final class AppModel {
         pendingReaderSave?.cancel()
         pendingReaderSave = nil
         restingOn = nil
-        // A WATCHDOG HANDOFF IS A RELAUNCH THAT HAS NOT HAPPENED YET, and it
-        // holds no handle the drain below can find — `indexTask` is nil for
-        // the whole of a handoff, by construction, so the loop that follows
-        // would sail straight past it and the wipe would be followed by the
-        // pass it was waiting to start.
-        //
-        // Cancelled and released rather than awaited. Awaiting it would mean
-        // Start Over inheriting the drain's wait on a pass already suspected
-        // of never returning, and there is nothing in that wait Start Over
-        // wants: the generation bump has already made the old pass unable to
-        // touch anything, and the handoff's `Task.isCancelled` check is what
-        // stops the relaunch. The claim is cleared here so the next legitimate
-        // pass is not held off by a handoff nobody is waiting for any more.
+        // A watchdog handoff is a relaunch that has not happened yet, and it has no
+        // `indexTask` for the loop below to find. It is cancelled, not awaited: the
+        // pass it waits for may never return, and the generation bump already stops
+        // that pass touching anything.
         passHandoffTask?.cancel()
         passHandoffTask = nil
         passHandoffStartedAt = nil
@@ -1770,28 +1443,25 @@ final class AppModel {
         await FirstOpenTrace.shared.mark("state.wiped")
     }
 
-    /// They know how the feed moves. Nobody has to tell them again.
+    /// The reader knows how the feed moves, so the hint is retired.
     private func noteAPageWasTurned() {
         guard !UserDefaults.standard.bool(forKey: SwipeUpHint.hasTurnedAPageKey)
         else { return }
         UserDefaults.standard.set(true, forKey: SwipeUpHint.hasTurnedAPageKey)
     }
 
-    /// Why a post became the visible one. The lock follows the READER, and
-    /// these two are not the same event.
+    /// Why a post became the visible one. The lock follows the reader, so a turn
+    /// of the page and an automatic appearance are kept apart.
     enum PostActivation {
-        /// A thumb moved. This is a read.
+        /// The reader moved the page. This counts as a read.
         case readerTurn
-        /// The feed put the post on screen by itself: the pager's `onAppear`,
-        /// or a rebuilt queue reconciling the visible post. Nobody has done
-        /// anything yet.
+        /// The feed put the post on screen by itself (the pager's `onAppear`, or a
+        /// rebuilt queue reconciling the visible post).
         case automatic
     }
 
-    /// The reader settled on the loading card itself: the feed has run out
-    /// under his thumb. settle() used to drop this event on the floor (the
-    /// card is not a post page), which silenced the starvation signal at the
-    /// exact moment it mattered. It now demands a rerun and marks the trace.
+    /// The reader reached the loading card: the feed has run out under them. Asks
+    /// for a rerun and marks the trace.
     func didReachFeedTail() {
         noteAPageWasTurned()
         readerIsAtTheEnd = true
@@ -1814,7 +1484,7 @@ final class AppModel {
         guard let index = posts.firstIndex(where: { $0.id == id })
         else { return }
         // Within a handful of posts of the tail, the reader is about to
-        // starve — that is rerun pressure NOW, not at the next scheduled
+        // starve, so a rerun is wanted now, not at the next scheduled
         // backoff point.
         if activation == .readerTurn, index + 6 >= posts.count,
            !firstPassComplete {
@@ -1828,12 +1498,9 @@ final class AppModel {
         let leftID = onScreenPostID
         onScreenPostID = id
         readerIsAtTheEnd = false
-        // OPENING THE APP IS NOT READING IT while the feed is still being
-        // built: the page that puts itself on screen banks nothing and locks
-        // nothing until a thumb has moved, or the first position would be
-        // promised to a feed that is not finished. In a finished feed the page
-        // on screen is a page being read — unless nobody can see it, because
-        // a background launch builds the same views.
+        // While the feed is still being built, a page that put itself on screen locks
+        // nothing until the reader has moved. In a finished feed the page on screen is
+        // being read, unless this is a background launch.
         let isReaderRead = (activation == .readerTurn || !feedIsProvisional)
             && UIApplication.shared.applicationState != .background
         if isReaderRead {
@@ -1861,25 +1528,9 @@ final class AppModel {
 
     // MARK: - Where the reader was inside a post
 
-    /// THE CAROUSEL POSITION THE VIEW CANNOT KEEP.
-    ///
-    /// `PagerPageCell.prepareForReuse` drops the hosting configuration, which
-    /// destroys the entire SwiftUI tree and every `@State` inside it. That is
-    /// deliberate and stays — a recycled cell still drawing the previous post's
-    /// photograph is a worse defect, and it is what the reuse policy was
-    /// written for — but roughly three cells are ever alive, so a reader who
-    /// swipes four posts on and four back finds every carousel wound back to
-    /// its first page. The frame they had chosen inside a nine-photograph
-    /// story is gone, and so is the clip they had paged to.
-    ///
-    /// So the position lives out here, where reuse cannot reach it. Bounded at
-    /// fifty and evicted oldest-first, because this is a convenience for the
-    /// reader's own neighbourhood and not a history of their session: the
-    /// entries that fall off are the posts furthest behind the thumb.
-    ///
-    /// `@ObservationIgnored` on purpose — it is read imperatively when a page
-    /// appears, and a view that redrew because some other post's carousel moved
-    /// would be a new cost for no reason.
+    /// The carousel page of each recently seen post. A recycled pager cell drops its
+    /// SwiftUI state, so the position is kept here. Bounded at fifty, oldest first.
+    /// Ignored by observation because it is only read when a page appears.
     @ObservationIgnored var carouselPages: [String: Int] = [:]
     @ObservationIgnored var carouselPageOrder: [String] = []
     static let carouselPageMemory = 50
@@ -1891,9 +1542,8 @@ final class AppModel {
     func recordCarouselPage(_ index: Int, for postID: String) {
         cancelShare(unlessShowing: postID, page: index)
         guard index >= 0 else { return }
-        // Page 0 is what an unremembered post already returns, so recording it
-        // for the first time would spend a slot to say nothing. Recording it
-        // for a post that HAS a memory is a real move and overwrites.
+        // Page 0 is the default, so it is only recorded for a post that already has a
+        // remembered page.
         guard index != 0 || carouselPages[postID] != nil else { return }
         guard carouselPages.updateValue(index, forKey: postID) == nil else {
             return
@@ -1918,8 +1568,8 @@ final class AppModel {
         requestedVisiblePostID = nil
     }
 
-    /// A revealed post the user explicitly removed must leave the reveal
-    /// bookkeeping too, or the pin-restore path would resurrect it.
+    /// A revealed post the reader removed must leave the reveal bookkeeping too,
+    /// or restoring the pinned posts would bring it back.
     func pruneRevealAfterRemoval() {
         guard var reveal = persisted.feedState.streamingReveal else { return }
         let liveIDs = Set(persisted.feedState.queue.map(\.id))
@@ -1930,13 +1580,9 @@ final class AppModel {
 
     func localMediaBecameUnavailable(assetID: String) {
         guard persisted.ioFailureReasons[assetID] == nil else { return }
-        // Record the failure for the next indexing pass to retry — and do
-        // nothing else. This used to strip the asset's signals and tear its
-        // post out of the live queue, which meant one transient iCloud
-        // hiccup mid-scroll banished a memory from every future feed AND
-        // mutated the feed under the user's thumb. A failed frame shows its
-        // ambient placeholder for the rest of the session; the retry pass
-        // heals it.
+        // Only record the failure for a later pass to retry. Removing the post would
+        // let one iCloud hiccup change the feed under the reader; the frame shows its
+        // placeholder instead.
         persisted.ioFailureReasons[assetID] = "local-bytes-became-unavailable-offline"
         saveSoon()
     }
@@ -1971,9 +1617,9 @@ final class AppModel {
         return assetsByStableID[id]
     }
 
-    /// Feed playback prefers songs the user dropped into Documents/Music.
+    /// Feed playback prefers songs the reader added to Documents/Music.
     /// `PostSpec.trackID` keeps the bundled track, so personal files never enter
-    /// recipes or persistence. No music is ever part of what is shared.
+    /// recipes or persistence. No music is part of what is shared.
     func playbackMusicURL(for post: PostSpec) -> URL? {
         if let personal = musicLibrary?.personalTrack(
             forTrackID: post.trackID,
@@ -2015,27 +1661,11 @@ final class AppModel {
     /// original is in iCloud.
     static let cameraHeaderBackfillBudget = 800
 
-    /// Earn `hasCameraMetadata` for the assets that still have no verdict —
-    /// a slice per pass, ROTATING.
-    ///
-    /// THE ROTATION IS THE FIX. This walked `persisted.assets` from the front
-    /// every pass and stopped after 800 attempts, and an asset whose original
-    /// lives in iCloud fails the read every time — so on a library where most
-    /// originals are evicted, every pass re-attempted the same first 800
-    /// unreadable assets and nothing past them was ever tried. His phone came
-    /// back with a verdict on 1,211 of 5,004 assets (24%) after a COMPLETED
-    /// pass, skewed 821 false / 390 true, because the only assets it could
-    /// answer for were the small local files. Nulling the field costs the feed
-    /// 30 covered clusters and 7 junk frames (measured offline against the
-    /// same library), so this is the largest single input divergence between
-    /// what the harness scores and what he holds.
-    ///
-    /// Rotating means the whole roll is attempted over a handful of passes,
-    /// and — because an original that comes home from iCloud becomes readable
-    /// — it also re-attempts, which is exactly the opportunistic upgrade the
-    /// field needs. Unreadable stays `nil`, never `false`: nil corroborates
-    /// nothing, false condemns, and condemning every evicted photograph is
-    /// how a junk wall eats somebody's memories.
+    /// Reads `hasCameraMetadata` for assets that do not have it yet, a slice per
+    /// pass. The starting point rotates, because an original that is only in iCloud
+    /// fails every time and would otherwise keep the pass on the same first assets.
+    /// An unreadable file stays `nil`, never `false`: `nil` proves nothing, while
+    /// `false` counts against a photograph.
     func backfillCameraHeaders(into updates: inout [String: Bool]) async {
         retireStaleVideoCameraHeaders()
         let unresolved = persisted.assets.filter { record in
@@ -2050,11 +1680,9 @@ final class AppModel {
             }
             return
         }
-        // The cursor indexes this pass's unresolved list, which shrinks as
-        // assets earn a verdict, so resumption is approximate — deliberately.
-        // The property that matters is that consecutive passes start in
-        // different places, and a slice that resolves 800 of several thousand
-        // shifts the list by far less than it advances.
+        // The cursor indexes this pass's unresolved list, which shrinks, so resumption
+        // is approximate. What matters is that consecutive passes start in different
+        // places.
         var index = (persisted.checkpoint.cameraHeaderCursor ?? 0) % unresolved.count
         var attempts = 0
         while attempts < Self.cameraHeaderBackfillBudget,
@@ -2063,11 +1691,8 @@ final class AppModel {
             let record = unresolved[index]
             index = (index + 1) % unresolved.count
             attempts += 1
-            // EIGHT HUNDRED HEADER READS IS NOT ONE AWAIT. Silent, this loop
-            // was a third of the two-minute blind spot the 0819 watchdog
-            // mistook for a hang — see `notePassHeartbeat`. One beat per
-            // header read, which is the unit of progress the budget is
-            // counted in.
+            // One heartbeat per header read, so the watchdog does not take this long loop
+            // for a hang.
             notePassHeartbeat()
             // Everything the file says, not the camera alone: once the header
             // counts as read, nobody opens it again to ask who made it.
@@ -2078,31 +1703,16 @@ final class AppModel {
         persisted.checkpoint.cameraHeaderCursor = index
     }
 
-    /// The version of the camera-header reader whose stored verdicts are
-    /// trusted. Bump it when the reader learns to answer something it used to
-    /// answer WRONGLY — not when it merely gets faster or reads more.
+    /// The version of the camera-header reader whose stored verdicts are trusted.
+    /// Bump it when the reader fixes a wrong answer, not when it only gets faster.
     ///
-    /// 2: `videoHasCameraMake` stopped reading the make off whatever PhotoKit
-    ///    felt like handing back. It used to go through `localAVAsset`, which
-    ///    asks for `.fastFormat` of `.current` — a transcode, or an
-    ///    `AVComposition` assembled from a render — and neither can carry the
-    ///    QuickTime `mdta` make. It then recorded a confident `false`.
+    /// 2: videos are read from the original file; a transcode or render carries no
+    /// camera make.
     static let cameraHeaderReaderVersion = 2
 
-    /// Give the fixed reader one chance at the videos the broken one condemned.
-    ///
-    /// ONLY VIDEOS, ONLY ONCE, AND ONLY BACK TO `nil`. Videos because that is
-    /// where the reader was wrong and the still path was never in question;
-    /// once because the stamp is persisted with the clear, so a launch loop
-    /// cannot keep re-nulling a roll; and back to `nil` rather than to a guess
-    /// because `nil` is the value that convicts nothing — the wall keeps its
-    /// conservative reading and `CameraHeaderPrior` fills the probe feature
-    /// from provenance while the backfill works its way round to re-reading
-    /// the original for real.
-    ///
-    /// The cost of being wrong here is bounded and self-healing: an asset put
-    /// back to `nil` is exactly an asset the app has not looked at yet, which
-    /// is the state 76% of his roll is in already.
+    /// Clears the video verdicts of an older reader back to `nil`, once: the version
+    /// stamp is saved with the clear. `nil` convicts nothing, and the backfill reads
+    /// the originals again.
     func retireStaleVideoCameraHeaders() {
         guard persisted.checkpoint.cameraHeaderReaderVersion
                 != Self.cameraHeaderReaderVersion
@@ -2117,20 +1727,15 @@ final class AppModel {
         persisted.checkpoint.cameraHeaderReaderVersion =
             Self.cameraHeaderReaderVersion
         guard cleared > 0 else { return }
-        // Those records are unresolved again, so start the rotation at the
-        // front rather than resuming into a list that has changed under it.
+        // Start the rotation again, since the unresolved list has changed.
         persisted.checkpoint.cameraHeaderCursor = 0
         rebuildAssetIndex()
     }
 
-    /// One asset's worth of pixels-to-verdicts work, computed off the main
-    /// actor and carried home for the fold to commit.
-    ///
-    /// Nothing in here can be observed by anything else in the app until the
-    /// fold writes it, which is what makes four of them at once safe:
-    /// `VisionAdapter` is an actor with no mutable state at all, PhotoKit's
-    /// image manager is documented thread-safe and already `nonisolated`, and
-    /// the EXIF head-read carries its own lock discipline.
+    /// The result of looking at one asset, computed off the main actor. Nothing
+    /// sees it until the scoring loop commits it, which is what makes running
+    /// several workers safe: `VisionAdapter` is an actor with no mutable state,
+    /// PhotoKit's image manager is thread-safe, and the EXIF read has its own lock.
     struct ScoredAsset: Sendable {
         /// Dispatch order — which is plan order — and the key the fold
         /// commits by.
@@ -2203,28 +1808,11 @@ final class AppModel {
         do {
             let analysis: VisionAnalysis
             if record.mediaType == .video {
-                // A long evicted video is the most expensive object an index
-                // can touch — one 53-minute recording can outweigh every photo
-                // fetch of the pass combined. Past the cap, score it only if
-                // the bytes are already on the phone; otherwise it lands in
-                // ioFailureReasons and heals through the existing bounded
-                // retry path (or a manual rebuild) instead of stalling this
-                // pass on a download. Feed playback is untouched — trims are
-                // 4s regardless.
-                //
-                // The duration cap is the SECOND gate, not the first: a
-                // local-only pass downloads no clip of any length. Video is
-                // 7.9% of this roll's assets and 69% of its fetchable bytes
-                // (44.20 GB of 64.35), and clips are not prefetched. Measured
-                // separately (F2, local-first-price §5), refusing video ALONE
-                // costs 21 must points to save 69% of the bytes, against 10
-                // points to save 100% here — so the video lever does not ship
-                // as its own knob. It ships as this pass being local, and the
-                // clip comes home with everything else.
-                //
-                // A clip holds ONE LANE of the group, and its frames
-                // stay serial inside `scoreVideo` — they share a single
-                // `AVAssetImageGenerator`, and that is correct.
+                // A long video can outweigh every other fetch of a pass, so past the duration
+                // cap it is scored only from local bytes; otherwise it lands in
+                // `ioFailureReasons` for a later retry. A local-only pass downloads no clip of
+                // any length. A clip holds one lane of the group, and its frames stay serial
+                // in `scoreVideo` because they share one `AVAssetImageGenerator`.
                 let allowNetwork = allowNetworkFetch
                     && record.duration <= videoNetworkFetchMaximumDuration
                 guard let asset = await photoLibrary.localAVAsset(
@@ -2234,12 +1822,8 @@ final class AppModel {
                 }
                 analysis = try await vision.scoreVideo(assetID: assetID, asset: asset)
             } else {
-                // How long this worker actually STALLS on pixels, as opposed
-                // to what a fetch costs in isolation — the prefetcher hides
-                // fetch latency only while it stays ahead, and this counter is
-                // the truth about whether it does. fetch.wait ≈ 0 means the
-                // pass is compute-bound; fetch.wait dominating app.vision means
-                // the pass is a download with scoring attached.
+                // Time this worker waits for pixels. Near zero means the pass is bound by
+                // compute; a large share means it is bound by downloads.
                 let fetchWaitStart = ContinuousClock.now
                 let fetched: (String, CGImage)?
                 if let prefetched {
@@ -2282,9 +1866,7 @@ final class AppModel {
         }
     }
 
-    /// How much of the roll has an answer for the two facts the device has to
-    /// earn for itself. Diagnostic — the failure this reports was invisible
-    /// for the whole life of the project.
+    /// How much of the roll has its camera header read. Diagnostic.
     var cameraHeaderCoverage: (known: Int, total: Int) {
         _ = persistedStateRevision
         let known = persisted.assets.reduce(into: 0) {
@@ -2387,19 +1969,10 @@ final class AppModel {
         if !libraryIsRead { given.visionScoringComplete = false }
         if let base { given.feedState.queue = base }
         let input = given
-        // THE QUEUE VANISHING IS AN EVENT, and until now it was an invisible
-        // one. An epoch bump empties the whole retained queue inside
-        // `ReplayPipeline.run` (see the note at `PipelineRules.epoch`) — the
-        // reader's position, the posts they had read, the feed they closed the
-        // app on, all gone in one assignment — and the trace recorded nothing
-        // whatsoever, so a launch that landed somewhere unexpected could not be
-        // told from one that opened correctly on a feed that no longer existed.
-        //
-        // Read from the INPUT rather than from `persisted`: the streaming path
-        // substitutes a ranking base, and the epoch travels with it. And asked
-        // through `PipelineRules.retiresQueue`, which is the same function Core
-        // is about to act on — a second hand-written copy of the condition
-        // would be a trace that lies the first time the rule moves.
+        // The pipeline empties the retained queue when the rules epoch changes, so
+        // that is traced. Read from the input, because the streaming path substitutes a
+        // ranking base, and asked through `PipelineRules.retiresQueue`, the same test
+        // Core applies.
         if PipelineRules.retiresQueue(input.feedState),
            !input.feedState.queue.isEmpty {
             await FirstOpenTrace.shared.mark("queue.retired", [
@@ -2410,47 +1983,24 @@ final class AppModel {
                     persisted.feedState.streamingReveal?.seenDepth ?? 0
                 ),
             ])
-            // AND THE READER GOES BACK TO THE TOP OF THE FEED THAT REPLACED
-            // THEIRS. Everything about the old queue is discarded inside
-            // `ReplayPipeline.run` except this, which went on reporting a
-            // reader 190 posts deep into posts that no longer exist — and two
-            // mechanisms believed it: the publication cap (floor
-            // `seenDepth + margin`, so a fresh queue was published two hundred
-            // posts deep the instant its first post was minted) and the
-            // incomplete-library lock (which refuses to freeze anything until
-            // a thumb has moved, and a carried-over depth walked straight
-            // through that door). See `afterQueueRetirement`.
+            // The reader goes back to the top of the replacement feed. A carried-over
+            // reading depth would publish the new queue deep at once and unlock the
+            // incomplete-library lock. See `afterQueueRetirement`.
             persisted.feedState.streamingReveal =
                 StreamingRevealPolicy.afterQueueRetirement(
                     persisted.feedState.streamingReveal
                 )
         }
         let start = ContinuousClock.now
-        // WHOSE TIME IS THIS? The answer changed this run.
-        //
-        // `.userInitiated` is right when the reader is on the loading screen:
-        // the pass IS what they are waiting for, and every core should be on
-        // it. It is wrong once the feed is up. Opening the feed from disk means
-        // an unfinished pass now runs BEHIND a reader who is scrolling, and a
-        // high-QoS pipeline over the whole library is exactly the kind of
-        // contention that shows up as an occasionally rough scroll — the
-        // defect he reported. Nothing is waiting on this work any more; the
-        // footer already says more is on the way.
-        // NOTE: this only bites because `launchIndex` gives the whole pass the
-        // same priority. Awaiting a detached task escalates it to the awaiting
-        // task's priority, so lowering this one alone would have been inert.
+        // While the reader waits on the loading screen the pass gets `.userInitiated`.
+        // Once the feed is up it runs behind a scrolling reader, so it yields.
+        // `launchIndex` gives the whole pass the same priority, or awaiting this task
+        // would raise it again.
         let readerHasTheirFeed = phase == .ready
         let priority: TaskPriority = readerHasTheirFeed ? .utility : .userInitiated
-        // A REBUILD IS NOT A HELD BREATH. The pass hands its work to a
-        // detached task and awaits it, which to the watchdog looks exactly
-        // like a pass that has stopped: one `await`, no beats, for however
-        // long ten Core stages take over the whole library. Built once here
-        // rather than at the call sites because all thirty-eight rebuilds of
-        // a first pass come through this function.
-        //
-        // Made on the actor that owns the heartbeat and handed over as a
-        // `@Sendable` function, so the detached run never holds the model —
-        // it holds one closure whose only power is to say "still moving".
+        // The detached rebuild is one long `await`, which looks like a hang to the
+        // watchdog, so it reports progress per stage. The closure is made on the main
+        // actor and is all the detached task holds of the model.
         let beat: @Sendable () -> Void = { [weak self] in
             Task { @MainActor in self?.notePassHeartbeat() }
         }
@@ -2470,12 +2020,8 @@ final class AppModel {
         return output
     }
 
-    /// The configuration every pipeline run uses: the tuned profile with the
-    /// two learned heads from the bundle, one for "is this clutter" and one
-    /// for "would you stop on it". Loaded once. A missing or corrupt file
-    /// degrades to the hand-written rules rather than to no feed.
-    /// What every rebuild asks for once per launch, worked out away from the
-    /// main thread: with sixty thousand photographs the reader would feel it.
+    /// What every rebuild asks for once per launch, worked out off the main thread
+    /// so that a very large library does not stall the reader.
     private func prepareForPipeline() async {
         let records = calibrationSampleIDs.isEmpty && calibrationReady
             ? persisted.assets : []
@@ -2507,10 +2053,8 @@ final class AppModel {
     }
 
     func makePipelineInput() -> ReplayPipelineInput {
-        // Provisional wholesale rebuilds are free only while nobody is
-        // watching. Once posts are locked (revealed), they are the retained
-        // queue: every assembly ranks around them instead of rebuilding
-        // them. Everything beyond the lock stays provisional to the end.
+        // Once posts are revealed they are the retained queue, and every assembly
+        // ranks around them. Only what lies beyond the lock stays provisional.
         let streamingFirstPass = isIndexing && feedIsProvisional
         let feedState = feedStateForRanking
         let rankingBase: FeedState
@@ -2536,11 +2080,9 @@ final class AppModel {
                 isProvisionalIndex: streamingFirstPass
             )
         }
-        // Core cannot see the two App-only exclusions, and it has to see them
-        // BEFORE it ranks or "hide this post" stops meaning "show me a
-        // different one" and starts meaning "leave a gap". Handing them over
-        // is what makes `apply()` able to ship Core's queue verbatim. The hidden
-        // ones travel in `feedStateForRanking`.
+        // Core has to know these exclusions before it ranks, so that a hidden post is
+        // replaced rather than leaving a gap. Hidden posts travel in
+        // `feedStateForRanking`.
         return ReplayPipelineInput(
             assets: persisted.assets,
             signals: persisted.signals,
@@ -2552,10 +2094,7 @@ final class AppModel {
             musicTracks: musicLibrary?.tracks ?? [],
             feedState: rankingBase,
             configuration: Self.pipelineConfiguration,
-            // Was `0x52_45_50_4C_41_59` here and `42` in replay-diag: the loop
-            // and the phone drew different feeds from the same pipeline. See
-            // `DeviceFeedDefaults.feedSeed` for why the shared value is 42 and
-            // why the App is the side that moved.
+            // Shared with the diagnostic tool so both draw the same feed.
             seed: DeviceFeedDefaults.feedSeed,
             // Attempted-everything is what matters: assets that can never
             // score (offline originals, corrupt media) must not hold their
@@ -2564,17 +2103,10 @@ final class AppModel {
                 || persisted.checkpoint.lastCompletedAt != nil,
             calibration: currentCalibration(),
             calibrationFrontloadAssetIDs: calibrationSampleIDs,
-            // THE QUEUE IS LOCKED WHENEVER THE READER CAN SEE IT.
-            //
-            // Two ways that happens: the streaming reveal has opened, or the
-            // feed has settled and the whole queue is on screen. The second
-            // used to be expressed by `apply()` keeping `persisted.feedState.
-            // queue` verbatim and ignoring Core's repaired copy — which is
-            // the same promise, made in the wrong place, and it is the reason
-            // the App could not simply ship Core's queue. Said here instead,
-            // `lockIsAPromise` protects exactly those posts from the
-            // discretionary repairs and stands `repairOpeningPrefix` down,
-            // while condemned media still removes them.
+            // The queue is locked whenever the reader can see it: once the streaming reveal
+            // has opened, or once the feed is finished. A locked queue is spared Core's
+            // discretionary repairs, including the opening prefix repair, but condemned
+            // media is still removed.
             retainedQueueIsLocked: !feedIsProvisional
                 || (streamingFirstPass
                     && persisted.feedState.streamingReveal?.isOpen == true),
@@ -2624,14 +2156,8 @@ final class AppModel {
         )
     }
 
-    /// How many times the QUEUE ITSELF has been a different list of posts.
-    ///
-    /// `rerun.done` already reports how deep the queue is; it has never said
-    /// whether this rerun rebuilt it or merely deepened it, and those are the
-    /// two hypotheses every "the feed moved under me" report has to choose
-    /// between. One counter, bumped only when the id list actually differs, is
-    /// the cheapest honest answer: a generation that never moves across a
-    /// session exonerates the assembly and points at the pager.
+    /// Bumped only when the queue's list of ids changes, so the trace can tell a
+    /// rebuilt queue from one that only got deeper.
     @ObservationIgnored private(set) var queueGeneration = 0
 
     /// `placing` decides where this run's posts go in a feed somebody is
@@ -2648,46 +2174,14 @@ final class AppModel {
                 queueGeneration &+= 1
             }
         }
-        // THE PHONE SHIPS THE PIPELINE'S FEED.
+        // The queue is Core's, whole; the app does not rank again. The reader's lock
+        // travels in `retainedQueueIsLocked`, hidden posts and unavailable media are
+        // applied before ranking, and `applyCropHintsAndHardFilters()` below enforces
+        // every hard exclusion again, including what was hidden while this pass ran.
         //
-        // This function used to rank `output.preparedPosts` a second time and
-        // ship *that* — a duplicate of `ReplayPipeline.run`'s own ranking that
-        // predates this repository's first commit and was then maintained by
-        // hand while Core moved. By the time anyone measured it, it had
-        // drifted four ways: it ranked over `persisted.signals`, whose
-        // `featureVector` is the compact 64-d print rather than the sidecar's
-        // 768-d one, so every cohesion, split and stray distance was computed
-        // at 8% of the resolution Core uses; over an unprefiltered population
-        // with no camera-header prior; and against a raw `.now` that the
-        // start-of-day determinism fix never reached.
-        //
-        // Measured on the gate library and on a phone-shaped one: 21 of 144
-        // posts the loop scored never reached the reader and 20 it had never
-        // scored did; of the 123 shared, 19 sat in the same slot. And both
-        // passes Core runs AFTER ranking were unreachable from here, because
-        // `preparedPosts` is captured BEFORE it — the opener guard (first ten
-        // pages of a fresh install: one distinct post instead of five) and
-        // `FeedCaptionVariety` (18 same-skeleton headlines within 15 slots
-        // instead of 0). Coverage was flat throughout, which is exactly why
-        // this survived so long: no gate in this repository could see any of
-        // it.
-        //
-        // So the queue is Core's now, whole. Everything that made the second
-        // pass look load-bearing has moved to something actually responsible
-        // for it: the reader's lock and the visible-queue promise travel in
-        // `retainedQueueIsLocked`; hidden posts and unavailable media travel
-        // in the input and are applied BEFORE ranking, so a dismissed post is
-        // still *replaced* rather than leaving a hole; and
-        // `applyCropHintsAndHardFilters()` below still re-enforces every hard
-        // exclusion across the whole queue — which is also what catches
-        // anything the reader hid or excluded while this pass was running.
-        //
-        // Field by field rather than `persisted.feedState = output.state`:
-        // likes, hidden assets, excluded ranges and the reveal cursor are live
-        // reader state that this pass may be older than. The field list is
-        // Core's — see `FeedState.carryingPipelineResult`, which owns it
-        // because the copy written out by hand here missed `rulesEpoch` for
-        // its whole life and silently re-minted the feed on every pass.
+        // Copied field by field: likes, hidden assets, excluded ranges and the reveal
+        // cursor are live reader state that this output may be older than. The field
+        // list is `FeedState.carryingPipelineResult`.
         persisted.feedState = persisted.feedState
             .carryingPipelineResult(output.state)
         #if DEBUG
@@ -2733,12 +2227,8 @@ final class AppModel {
         }
     }
 
-    /// Freezes everything the reader has now reached, plus the lookahead.
-    ///
-    /// This runs on the page turn rather than waiting for the next Core
-    /// rerun, because a reader can swipe through a dozen posts between two
-    /// reruns and a post that was read but not yet locked is exactly the
-    /// post the next assembly is free to move out from under them.
+    /// Freezes everything the reader has reached, plus the lookahead. Done on the
+    /// page turn, because a reader can pass many posts between two reruns.
     func lockRevealThroughSeenPost(
         at index: Int,
         activation: PostActivation = .readerTurn
@@ -2805,12 +2295,9 @@ final class AppModel {
             libraryIsComplete: libraryIsSettled
         )
         if !reveal.revealedPostIDs.isEmpty {
-            // Pin the shown posts back in front, in their shown order — the
-            // same implementation the stream simulator gates on, so the
-            // simulator's verdict is a verdict on what ships. Since Core
-            // stopped evicting locked posts for shape, this is a no-op on
-            // every assembly measured; it stays because the promise should
-            // not depend on one layer being right.
+            // Put the shown posts back in front, in their shown order, using the same
+            // function as the stream simulator. A safeguard: Core does not evict locked
+            // posts for shape.
             let pinnedQueue = StreamingRevealPolicy.pinned(
                 assembled: persisted.feedState.queue,
                 state: reveal,
@@ -2831,9 +2318,8 @@ final class AppModel {
     }
 
     func mergedDecisions(_ decisions: [AssetDecision]) -> [AssetDecision] {
-        // Current Core output is canonical, but merge defensively so a snapshot
-        // from an older build with event-like cohesion decisions cannot trap.
-        // Per-cluster detail remains on ClusterCandidate.assetCohesion.
+        // Merged defensively, so a snapshot with several decisions per asset cannot
+        // trap. Per-cluster detail stays on `ClusterCandidate.assetCohesion`.
         var byID: [String: AssetDecision] = [:]
         for decision in decisions {
             guard let current = byID[decision.assetID] else {
@@ -2950,13 +2436,8 @@ final class AppModel {
         if !feedIsWhole { checkLibrary() }
     }
 
-    /// ONE ARM GREW THE PLAN, AND HERE IS ITS NAME AND ITS PRICE.
-    ///
-    /// Silence was the whole defect: five subtractions in `indexLibrary` can
-    /// turn scored assets back into pending work, and the only visible
-    /// consequence is a progress bar that starts again from a number the
-    /// reader has already watched go by. A count with a cause makes the next
-    /// pull answerable in one line instead of a night.
+    /// Reports an arm of `indexLibrary` that turned scored assets back into pending
+    /// work, with its cause and count, so a restarted progress bar can be explained.
     func noteMigrationRescore(_ cause: PlanGrowthCause, count: Int) {
         guard count > 0 else { return }
         let code = Double(cause.rawValue)
@@ -2974,99 +2455,53 @@ final class AppModel {
     /// Camera headers read since the records were last rewritten.
     @ObservationIgnored var stagedCameraHeaders: [String: Bool] = [:]
 
-    /// R7-1 — THE PASS CAN DIE WITHOUT A DEATH CERTIFICATE, so something has
-    /// to notice. A charger-window BG pass killed by the user opening the app
-    /// is never relaunched; a PhotoKit continuation with no timeout can hang a
-    /// foreground pass forever. Both leave `isIndexing` lying and the feed
-    /// frozen at whatever the cap last published — measured on his phone
-    /// 2026-08-08: frozen at 38 posts for the process lifetime. The generation
-    /// makes abandonment safe (a thawed zombie exits at its next loop boundary
-    /// instead of interleaving with its replacement); the heartbeat makes a
-    /// hang detectable; `ensurePassAlive` is the noticer.
+    /// A pass can die without saying so: a killed background task, or a PhotoKit
+    /// continuation that never returns, leaves `isIndexing` set and the feed frozen.
+    /// The generation makes abandonment safe (a thawed pass exits at its next
+    /// boundary), the heartbeat makes a hang visible, and `ensurePassAlive` notices.
     @ObservationIgnored var passGeneration = 0
-    /// How many passes have actually ENTERED `indexLibrary` in this process.
-    /// Not a diagnostic ornament: it is the difference between "the starter
-    /// began the first pass" and "the starter began the ninth", and the trace
-    /// could not tell those apart at all before 0821.
+    /// How many passes have entered `indexLibrary` in this process, for the trace.
     @ObservationIgnored var passesEnteredThisProcess = 0
-    /// How often Start Over has emptied the index under this process. It makes a
-    /// whole-roll re-plan legible, and tells work begun before one to stop.
+    /// How often Start Over has emptied the index in this process. It explains a
+    /// whole-roll re-plan in the trace, and tells work begun earlier to stop.
     @ObservationIgnored var timesWiped = 0
     @ObservationIgnored var lastPassHeartbeat: ContinuousClock.Instant?
     @ObservationIgnored var passWatchdogTask: Task<Void, Never>?
-    /// A watchdog relaunch in progress: the abandoned pass has been cancelled
-    /// and is being WAITED FOR, and no replacement may start until it has
-    /// actually left. See `ensurePassAlive`'s cause-2 branch.
+    /// The watchdog's relaunch in progress: the abandoned pass has been cancelled
+    /// and is being awaited, and no replacement may start until it has left. See
+    /// `ensurePassAlive`.
     @ObservationIgnored var passHandoffTask: Task<Void, Never>?
-    /// When that drain began — the claim's expiry, and its identity.
-    ///
-    /// Both, from one value, because both questions are about the same
-    /// instant: `ensurePassAlive` asks whether the claim is still young enough
-    /// to honour, and the handoff asks on the way out whether the claim it is
-    /// about to clear is still its own.
+    /// When that drain began: the claim's expiry, and its identity for the handoff
+    /// that made it.
     @ObservationIgnored var passHandoffStartedAt: ContinuousClock.Instant?
 
-    /// How long a cancelled pass is given to actually stop before the watchdog
-    /// gives up on a clean handover and relaunches over the top of it.
-    ///
-    /// A cancelled pass leaves at its next stage boundary (`passShouldLeave`),
-    /// so a healthy drain is one stage long — a frame read, or at worst one
-    /// Core rebuild. Forty-five seconds is comfortably past that on any roll
-    /// and still bounded, which is the whole requirement: the pass being
-    /// waited on is the one just declared hung, and the failure mode of
-    /// waiting forever (a session with no pass at all) is worse than the
-    /// failure mode of giving up (the racy relaunch that shipped before this).
+    /// How long a cancelled pass is given to stop before the watchdog relaunches
+    /// over it. A healthy drain is one stage long. Waiting forever would leave a
+    /// session with no pass at all.
     nonisolated private static let passDrainCeilingSeconds: Double = 45
 
-    /// THE BEAT. One line, and every long stage of the first pass owes it one.
-    ///
-    /// A method rather than the bare assignment it replaces, for a reason the
-    /// 2026-08-19 trace paid for: the watchdog's bar is "no beat for two
-    /// minutes", and answering "which stages can be silent longer than that?"
-    /// meant grepping for an anonymous assignment to a private var and then
-    /// reading every `await` in a 7,000-line file to see which ones it did not
-    /// cover. It missed three. Named, the beat is greppable, and the question
-    /// "does this stage beat?" has an answer you can see from the call site.
-    ///
-    /// What it means, so it is not sprinkled where it does not belong: THIS
-    /// PASS GOT SOMEWHERE. Not "this pass is alive" — a timer could say that,
-    /// and a timer would keep a genuinely wedged pass looking healthy forever.
-    /// Every caller is at a boundary the pass only reaches by making progress:
-    /// an asset committed, a Core stage finished, one more frame read.
-    ///
-    /// Cheap by construction — a timestamp write, no allocation, no actor hop
-    /// — because the tightest caller runs once per scored asset.
+    /// Called by every long stage of a pass when it makes progress: an asset
+    /// committed, a Core stage finished, a frame read. It means the pass got
+    /// somewhere, not only that it is alive; a timer would hide a wedged pass.
+    /// Cheap enough to call once per scored asset.
     func notePassHeartbeat() {
         lastPassHeartbeat = .now
     }
 
-    /// - Parameter pageGeometryChanged: whether the QUEUE moved. Pass `false`
-    ///   when only the published depth did.
-    ///
-    ///   The page plan is a projection of the queue — which posts, in what
-    ///   order, holding which photographs — and a deeper prefix changes none
-    ///   of those. Rebuilding it is paid inside a `body` while the reader is
-    ///   scrolling, and `plannedPages` plans a new post the first time it is
-    ///   asked for one.
+    /// - Parameter pageGeometryChanged: whether the queue moved. Pass `false` when
+    ///   only the published depth did. Rebuilding the page plan is paid inside a
+    ///   `body` while the reader scrolls, and a deeper prefix does not change it.
     func publishPersistedState(pageGeometryChanged: Bool = true) {
         persistedStateRevision &+= 1
-        // The page plan is a projection of the queue, so it dies with the
-        // revision that produced it rather than being invalidated at each of
-        // the seven places the queue can move.
+        // The page plan is a projection of the queue, so it is dropped here.
         if pageGeometryChanged { feedPagePlan = nil }
     }
 
     // MARK: - The page plan
 
-    /// Every page of the feed, keyed by post, with the template each one is
-    /// drawn as.
-    ///
-    /// It is computed for the WHOLE feed at once and cached, and that is a
-    /// requirement rather than an optimisation: the template library's
-    /// anti-repetition ledger crosses post boundaries — "no two consecutive
-    /// multi-photograph pages anywhere in the feed share a silhouette" is a
-    /// claim about the feed, not about a post — so a view that asked for one
-    /// post's pages in isolation could not answer it.
+    /// Every page of the feed, keyed by post, with its template. Planned for the
+    /// whole feed at once because the templates' anti-repetition rules cross post
+    /// boundaries.
     @ObservationIgnored var feedPagePlan: [String: [PlannedPage]]? {
         didSet { if feedPagePlan == nil { strayPagePlans = [:] } }
     }
@@ -3086,11 +2521,9 @@ final class AppModel {
     /// Where the reader rests: the one input to what is kept ready.
     @ObservationIgnored var restingOn: (postID: String, page: Int)?
 
-    /// THE PROPORTIONS OF THE PAGE THIS READER'S PHONE DRAWS, width over
-    /// height in points. The reference page until the feed measures itself;
-    /// see `PageComposition.fitted(toPageAspect:frames:)` for what depends on
-    /// it. Setting it throws the plan away, because the plan is a projection
-    /// of the page as much as of the queue.
+    /// The width-over-height of the page on this phone; the reference page until the
+    /// feed measures itself. See `PageComposition.fitted(toPageAspect:frames:)`.
+    /// Setting it drops the plan.
     var devicePageAspect: Double = PageShape.referencePageAspect {
         didSet {
             guard abs(devicePageAspect - oldValue) > 1e-9 else { return }
@@ -3105,8 +2538,7 @@ final class AppModel {
     }
 
     /// Whether there is a feed worth showing instead of the loading screen: a
-    /// finished one, or the first chapter of one that is still growing. See
-    /// the same predicate in `start()`.
+    /// finished one, or the first chapter of one that is still growing.
     var firstFeedGateSatisfied: Bool {
         guard !posts.isEmpty else { return false }
         return persisted.checkpoint.lastCompletedAt != nil
