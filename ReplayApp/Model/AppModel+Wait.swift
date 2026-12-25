@@ -46,6 +46,7 @@ extension AppModel {
             hasJustResumed: waitResumedUntil.map { $0 > .now } ?? false,
             isWarm: ProcessInfo.processInfo.thermalState.rawValue
                 >= ProcessInfo.ThermalState.serious.rawValue,
+            isStandingStill: isCoolingDown,
             estimate: waitEstimate
         )
         if line != waitLine { waitLine = line }

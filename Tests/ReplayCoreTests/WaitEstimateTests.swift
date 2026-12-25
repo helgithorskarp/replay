@@ -84,6 +84,12 @@ struct WaitEstimateTests {
         #expect(line(long, warm: true) == .warm)
         #expect(line(long, resumed: true, warm: true) == .resuming)
         #expect(line(long, finishing: true, resumed: true) == .finishing)
+        var nearly = WaitEstimate(), then = 0.0, few = 400
+        _ = run(&nearly, from: &then, count: 200, secondsEach: 0.1, remaining: &few)
+        #expect(WaitLine.current(
+            isFinishing: false, hasJustResumed: false, isWarm: true,
+            isStandingStill: true, estimate: nearly
+        ) == .warm, "nothing is left to count down while it stands still")
         var short = WaitEstimate()
         left = 400
         _ = run(&short, from: &clock, count: 200, secondsEach: 0.05, remaining: &left)

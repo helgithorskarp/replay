@@ -118,6 +118,8 @@ final class AppModel {
     var waitLine: WaitLine = .reading
     @ObservationIgnored var waitEstimate = WaitEstimate()
     @ObservationIgnored var waitIsFinishing = false
+    /// The scan stands still until the phone is no longer dangerously hot.
+    @ObservationIgnored var isCoolingDown = false
     @ObservationIgnored var waitResumedUntil: ContinuousClock.Instant?
     /// How long the last rebuild took on this phone.
     @ObservationIgnored var rebuildSeconds = 5.0
@@ -218,6 +220,8 @@ final class AppModel {
     /// written. See `savePersisted`.
     @ObservationIgnored var indexNeedsSaving = false
     @ObservationIgnored var indexIsBeingSaved = false
+    /// How long the last save of the index took. See `saveSoon`.
+    @ObservationIgnored var lastSaveSeconds = 0.0
     @ObservationIgnored var pendingReaderSave: Task<Void, Never>?
     @ObservationIgnored var started = false
     /// Whether `persisted` has been read off disk. Separate from `started`

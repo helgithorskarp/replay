@@ -22,8 +22,11 @@ public enum WaitLine: Equatable, Sendable {
 
     /// Only one thing is said at a time, and the most certain one wins.
     public static func current(
-        isFinishing: Bool, hasJustResumed: Bool, isWarm: Bool, estimate: WaitEstimate
+        isFinishing: Bool, hasJustResumed: Bool, isWarm: Bool,
+        isStandingStill: Bool = false, estimate: WaitEstimate
     ) -> WaitLine {
+        // Too hot to go on, so any time left would be counted from nowhere.
+        if isStandingStill { return .warm }
         if isFinishing { return .finishing }
         if hasJustResumed { return .resuming }
         guard let minutes = estimate.minutesLeft else { return isWarm ? .warm : .reading }

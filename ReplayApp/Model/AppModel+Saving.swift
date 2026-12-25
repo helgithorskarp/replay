@@ -46,8 +46,13 @@ extension AppModel {
         await savePersisted()
     }
 
+    /// The index waits longer the bigger it is, so that a run of small changes,
+    /// a photograph missing on every page of a flight, say, writes it once and
+    /// not once each. What the reader did does not wait, and leaving the app
+    /// saves everything at once.
     func saveSoon(afterSeconds delay: Double = 0.5) {
         saveReaderSoon()
+        let delay = max(delay, 10 * lastSaveSeconds)
         pendingSaveTask?.cancel()
         pendingSaveTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(delay))
@@ -76,7 +81,9 @@ extension AppModel {
         // next save, not this one.
         indexNeedsSaving = false
         indexIsBeingSaved = true
+        let start = ContinuousClock.now
         let saved = await noting(theIndex: true) { try await persistence.save(persisted) }
+        lastSaveSeconds = start.duration(to: .now) / .seconds(1)
         indexIsBeingSaved = false
         if !saved { indexNeedsSaving = true }
         return saved
@@ -126,7 +133,14 @@ extension AppModel {
     /// again every few seconds; a pass that is cancelled goes on and unwinds.
     func coolDownIfNeeded() async {
         guard ProcessInfo.processInfo.thermalState == .critical else { return }
+        isCoolingDown = true
         updateWaitLine()
+        defer {
+            isCoolingDown = false
+            // The rest was not spent reading, and must not be counted as if.
+            waitEstimate.interrupted()
+            updateWaitLine()
+        }
         await FirstOpenTrace.shared.mark("scan.cooling")
         while ProcessInfo.processInfo.thermalState == .critical, !Task.isCancelled {
             // Standing still on purpose is not a scan that hangs.
