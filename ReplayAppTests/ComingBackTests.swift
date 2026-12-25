@@ -57,6 +57,25 @@ final class ComingBackTests: XCTestCase {
     @MainActor
     private func ids(_ model: AppModel) -> [String] { model.posts.map(\.id) }
 
+    // MARK: Opening
+
+    /// The library can take seconds to answer after a restart, and cannot be
+    /// interrupted. The feed does not wait for it.
+    @MainActor
+    func testASlowLibraryDoesNotHoldTheFeed() async {
+        let began = ContinuousClock.now
+        let late = await AppModel.answer(within: .milliseconds(50)) {
+            await Task.detached {
+                try? await Task.sleep(for: .seconds(5))
+                return 1
+            }.value
+        }
+        XCTAssertNil(late)
+        XCTAssertLessThan(ContinuousClock.now - began, .seconds(3))
+        let prompt = await AppModel.answer(within: .seconds(5)) { 2 }
+        XCTAssertEqual(prompt, 2)
+    }
+
     // MARK: The order of a visit
 
     @MainActor

@@ -32,8 +32,12 @@ extension AppModel {
 
     /// Whether photographs have come or gone since the index was written.
     func libraryDiffers() async -> Bool {
-        let current = await photoLibrary.assetIdentifiers()
-        return current != Set(persisted.assets.map(\.stableID))
+        let known = persisted.assets
+        let library = photoLibrary
+        // Off the main actor: a hundred thousand of them is a dropped frame.
+        return await Task.detached(priority: .utility) {
+            await library.assetIdentifiers() != Set(known.map(\.stableID))
+        }.value
     }
 
     /// The system's photo chooser has closed. What was picked is wanted now.
@@ -54,15 +58,8 @@ extension AppModel {
         let shown = Set(persisted.feedState.queue.flatMap(\.orderedAssetIDs))
         guard !shown.isEmpty else { return }
         let library = photoLibrary
-        let present = await withTaskGroup(of: Set<String>?.self) { group in
-            group.addTask { await library.present(among: shown) }
-            group.addTask {
-                try? await Task.sleep(for: .milliseconds(400))
-                return nil
-            }
-            let first = await group.next() ?? nil
-            group.cancelAll()
-            return first
+        let present = await Self.answer(within: .milliseconds(400)) {
+            await library.present(among: shown)
         }
         guard let present else { return }
         // None of them at all is a selection that was emptied, or a library
@@ -80,6 +77,27 @@ extension AppModel {
         rebuildAssetIndex()
         trimDeletedPhotographs()
         publishPersistedState()
+    }
+
+    /// What `question` answers, or nil once `limit` has passed. A fetch cannot
+    /// be cancelled, so one that is late is left to finish by itself; a task
+    /// group would wait for it.
+    static func answer<Value: Sendable>(
+        within limit: Duration,
+        _ question: @escaping @Sendable () async -> Value
+    ) async -> Value? {
+        let (answers, first) = AsyncStream.makeStream(of: Value?.self)
+        let asking = Task { first.yield(await question()) }
+        let clock = Task {
+            try? await Task.sleep(for: limit)
+            first.yield(nil)
+        }
+        defer {
+            asking.cancel()
+            clock.cancel()
+        }
+        for await answer in answers { return answer }
+        return nil
     }
 
     /// Takes photographs that no longer exist out of their posts, and a post

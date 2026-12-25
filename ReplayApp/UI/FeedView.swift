@@ -107,9 +107,6 @@ struct FeedView: View {
                         safeAreaInsets: viewport.safeAreaInsets,
                         model: model
                     )
-                    // A new visit is a new pager, placed at its first page
-                    // rather than scrolled there.
-                    .id(model.visitNumber)
                     .onAppear {
                         model.rememberFreePosts()
                         let postIDs = model.readablePosts.map(\.id)
@@ -119,7 +116,8 @@ struct FeedView: View {
                         // placement. A resume target only survives if that post
                         // still exists, which the policy checks too.
                         let opening = model.launchOpening(in: postIDs)
-                        let initialID = visiblePostID.flatMap {
+                        let keptID = isNewVisit ? nil : visiblePostID
+                        let initialID = keptID.flatMap {
                             postIDs.contains($0) ? $0 : nil
                         } ?? opening.postID ?? postIDs.first
                         visiblePostID = initialID
