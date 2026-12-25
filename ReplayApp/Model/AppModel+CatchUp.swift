@@ -23,7 +23,12 @@ extension AppModel {
             var isOwed = differs || libraryLooksEmpty || !feedIsWhole
                 || persisted.checkpoint.hasDeferredLibraryChange
             if !isOwed, hasDeferredFetchWork {
-                isOwed = await DeferredFetchGate.shared.reading().isSatisfied
+                isOwed = Self.passMayFetch(
+                    reason: .libraryChange,
+                    waiting: deferredAssetCount,
+                    hasFinishedAPass: true,
+                    reading: await DeferredFetchGate.shared.reading()
+                )
             }
             guard isOwed else { return }
             launchIndex(reason: .libraryChange)
