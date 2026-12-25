@@ -1308,11 +1308,15 @@ extension FeedRanker {
 
         let cards = selected.map { card(prepared[$0].spec) }
         let earlier = context.feedState.queue.map(card)
-        /// More than half its pictures are of a pet. That is somebody of theirs, and how
-        /// many such posts there may be is settled already (`petPostsOverShare`).
+        /// More than half its pictures show a pet, however unsure the label is. That is
+        /// somebody of theirs, and how many such posts there may be is settled already
+        /// (`petPostsOverShare`).
         func isOfAPet(_ ids: [String]) -> Bool {
-            ids.filter { assetSubjectKeys[$0].flatMap(RecurringSubjectBudget.pet) != nil }
-                .count * 2 > ids.count
+            ids.filter { id in
+                (desk.signals[id]?.sceneLabels ?? []).contains {
+                    SceneWords.companion($0.label) != nil
+                }
+            }.count * 2 > ids.count
         }
         // Halfway through a scan nobody knows yet what this library has to offer.
         let behind = RuleSwitches.isDisabled("feed.endsWhileGood")

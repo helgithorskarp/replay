@@ -175,22 +175,23 @@ struct FeedEditorTests {
     @Test("A plain picture of a pet is still a picture of somebody of theirs")
     func endsWhileGoodButNotBeforeAPet() {
         let names = (0..<45).map { "photo\($0)" }
-        let signals = names.enumerated().map { k, name in
-            VisionSignals(
-                assetID: name, aestheticScore: 0.6,
-                featureVector: Frame(id: name, second: 0, worth: 0, axis: k * 3).vector
-            )
-        }
         let assets = names.enumerated().map { k, name in
             AssetRecord(stableID: name, creationDate: start.addingTimeInterval(Double(k) * 86_400 * 40))
         }
         let byID = Dictionary(uniqueKeysWithValues: assets.map { ($0.stableID, $0) })
-        /// Two plain posts among good ones, and the subject one of them shows.
-        func gone(_ subject: String?) -> Set<Int> {
+        /// Two plain posts among good ones, and what one of them is labelled.
+        func gone(_ label: String) -> Set<Int> {
+            let signals = names.enumerated().map { k, name in
+                VisionSignals(
+                    assetID: name, aestheticScore: 0.6,
+                    sceneLabels: k == 7 ? [.init(label, confidence: 0.15)] : [],
+                    featureVector: Frame(id: name, second: 0, worth: 0, axis: k * 3).vector
+                )
+            }
             var selected = Array(names.indices)
             return Set(FeedRanker.arrangeStorefront(
                 selected: &selected, prepared: names.map { post($0, [$0]) },
-                assetsByID: byID, assetSubjectKeys: subject.map { [names[7]: $0] } ?? [:],
+                assetsByID: byID, assetSubjectKeys: [:],
                 pageLaw: PageLaw(assetsByID: byID),
                 context: RankingContext(
                     assets: assets,
@@ -203,7 +204,6 @@ struct FeedEditorTests {
                 )
             ).gone)
         }
-        #expect(gone(nil) == [7, 9])
         #expect(gone("dog") == [9])
         #expect(gone("plant") == [7, 9])
     }
