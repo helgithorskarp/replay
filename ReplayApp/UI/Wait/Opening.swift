@@ -108,10 +108,18 @@ final class Opening {
         }
     }
 
-    /// There will be no landing: the wait ended without a feed.
+    /// There will be no landing: the wait ended without a feed. The earth stays
+    /// for whoever has to say so.
     func stop() {
         shot?.cancel()
         shot = nil
+        shown = []
+        isEarthHidden = false
+        withAnimation(ReplayStyle.reducedMotion) {
+            isReadoutShown = false
+            isLineShown = false
+        }
+        if !isCalm { globe.flyToOverview(duration: 1.8) }
     }
 
     private func begin(calm: Bool) {
@@ -130,6 +138,7 @@ final class Opening {
         isLanded = false
         isEarthHidden = false
         globe.halves = 0
+        globe.isFree = true
         line = WaitMemory.line
         globe.starsShown = 0
     }
@@ -151,13 +160,16 @@ final class Opening {
         noun = survey.noun
         globe.show(survey)
 
-        let isKnown = WaitMemory.counted == survey.total
+        // Counted before, and then the app was closed: it stands at once.
+        let isKnown = WaitMemory.counted > 0
         if isCalm {
             // The earth cannot turn, so it goes and comes back turned.
             withAnimation(ReplayStyle.reducedMotion) { isEarthShown = false }
             await pause(IrisMove.fading)
         }
         globe.faceTheLights(atOnce: isCalm || isKnown)
+        // To save power it does not swing, and turns there once.
+        if globe.still, !isCalm { globe.flyToOverview(duration: 2.2) }
         withAnimation(ReplayStyle.reducedMotion) {
             isEarthShown = true
             isReadoutShown = true
@@ -177,7 +189,10 @@ final class Opening {
                 }
                 if counted >= survey.total { break }
                 // Not left half counted, and nobody waits for it either.
-                if model.isArriving { return finishCount(survey) }
+                if model.isArriving {
+                    finishCount(survey)
+                    return await pause(0.4)
+                }
                 try? await Task.sleep(for: .milliseconds(16))
             }
             ticks += 1
@@ -327,8 +342,11 @@ final class Opening {
     /// taken, and that photograph, in the feed and no copy of it, opens out of its
     /// light and stays.
     private func land(_ model: AppModel) async {
+        // Nobody comes back to the end of it.
+        while !model.isSceneActive, !Task.isCancelled { await pause(0.1) }
         let ready = now
         isLanding = true
+        globe.isFree = false
         WaitMemory.forget()
         withAnimation(ReplayStyle.reducedMotion) {
             isReadoutShown = false

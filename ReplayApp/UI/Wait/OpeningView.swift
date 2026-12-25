@@ -22,7 +22,11 @@ struct OpeningView: View {
         .onAppear { opening.appear() }
         // Not a task of this view: landing ends the wait and must not end itself.
         .onChange(of: model.isWaiting, initial: true) { _, isWaiting in
-            if isWaiting { opening.start(for: model, calm: reduceMotion) }
+            if isWaiting {
+                opening.start(for: model, calm: reduceMotion)
+            } else if !opening.isLanding {
+                opening.stop()
+            }
         }
         .onDisappear { opening.stop() }
     }
@@ -101,8 +105,10 @@ struct OpeningView: View {
 
     private var status: String {
         if let places = opening.places { return places }
-        guard opening.number != nil else { return "Reading your library" }
         // The room for it is there before the words are.
+        guard opening.number != nil else {
+            return opening.isReadoutShown ? "Reading your library" : " "
+        }
         return opening.isStatusShown ? model.waitLine.text : " "
     }
 

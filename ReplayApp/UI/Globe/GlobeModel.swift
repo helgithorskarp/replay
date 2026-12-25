@@ -184,11 +184,13 @@ final class GlobeModel {
         )
     }
 
-    /// Straight back out, without turning.
+    /// Straight back out, without turning. An earth that does not swing by itself
+    /// is left with its lit side in front.
     func flyToOverview(duration: TimeInterval) {
         begin(
             to: SIMD4(
-                side?.latitude ?? viewLatitude * 0.6, spinLongitude,
+                side?.latitude ?? viewLatitude * 0.6,
+                still ? side?.longitude ?? spinLongitude : spinLongitude,
                 Self.overviewDistance, 0
             ),
             duration: duration, landsOnStation: false
@@ -219,6 +221,8 @@ final class GlobeModel {
 
     // MARK: A finger on it
 
+    /// Not on the last flight, which ends in the first post.
+    var isFree = true
     private(set) var isHeld = false
     private var letGoAt: TimeInterval?
     /// The tour waits this long after the last touch.
@@ -231,7 +235,7 @@ final class GlobeModel {
     /// The ground follows the finger. `points` is how far it moved, on a stage
     /// this high.
     func turn(by points: CGSize, stageHeight: CGFloat) {
-        guard !still || isHeld || phase != .flying else { return }
+        guard isFree else { return }
         isHeld = true
         flight = nil
         phase = .touring
