@@ -70,9 +70,9 @@ public enum RuleSwitches {
         "caption.townByPull", "caption.townNextDoor",
         // dedupe (2)
         "dedupe.fileCopies", "dedupe.videoCopies",
-        // feed (1): the order of a new visit. It moves no post in or out, so no
-        // score depends on it.
-        "feed.visitOrder",
+        // feed (2): where the feed ends, and the order of a new visit, which moves no
+        // post in or out, so no score depends on it.
+        "feed.endsWhileGood", "feed.visitOrder",
         // opening (1): when a first feed opens. It touches no feed that is up.
         "opening.wholeDays",
         // gen (34): `kindPartitionDrawFloor` and `kindWholePartitionPacing` are seams
