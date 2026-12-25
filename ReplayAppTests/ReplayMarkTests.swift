@@ -16,7 +16,8 @@ final class ReplayMarkTests: XCTestCase {
 
     func testTheNameOfASharedFile() {
         for name in ["Replay.jpg", "Replay 03.jpg", "replay 12.JPEG", "Replay (1).jpg",
-                     "Replay.mov", "Replay 02.mp4"] {
+                     "Replay.mov", "Replay 02.mp4", "Replay 2025-07-04.jpg",
+                     "Replay 2025-07-04 03.jpg", "Replay 2025-07-04 (1).mov"] {
             XCTAssertTrue(ReplayMark.isNamed(name), name)
         }
         for name in ["IMG_0001.JPG", "Replay party.jpg", "My Replay.jpg", "Replay.png", ""] {

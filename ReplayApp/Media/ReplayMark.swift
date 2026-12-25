@@ -24,11 +24,11 @@ enum ReplayMark {
         return tiff?[kCGImagePropertyTIFFSoftware] as? String == software
     }
 
-    /// The name a shared file leaves with: "Replay.jpg", or "Replay 03.jpg"
-    /// for one of several. Some apps drop the note inside a file and keep its
+    /// The name a shared file leaves with: "Replay 2025-07-04.jpg", or
+    /// "Replay 2025-07-04 03.jpg" for one of several. Some apps drop the note inside a file and keep its
     /// name. A photograph or a clip that was shared has the name too, but also
     /// its camera, so the name only counts for a file without one.
     static func isNamed(_ filename: String) -> Bool {
-        filename.wholeMatch(of: /(?i)Replay( \d{2,})?( ?\(\d+\))?\.(jpe?g|mov|mp4|m4v)/) != nil
+        filename.wholeMatch(of: /(?i)Replay( \d{4}-\d{2}-\d{2})?( \d{2,})?( ?\(\d+\))?\.(jpe?g|mov|mp4|m4v)/) != nil
     }
 }
