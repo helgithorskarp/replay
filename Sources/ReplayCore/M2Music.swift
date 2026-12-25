@@ -385,15 +385,15 @@ public enum MusicSequencePlanner {
                 return post
             }
 
-            let ranked = offered.map { track, standing in
-                (
-                    track: track,
-                    distance: target.distance(to: standing) + (track.loopable ? 0 : 0.03)
-                )
-            }.sorted {
-                $0.distance == $1.distance
-                    ? $0.track.id < $1.track.id
-                    : $0.distance < $1.distance
+            var ranked: [(track: MusicTrack, distance: Double)] = []
+            for (track, standing) in offered {
+                let penalty: Double = track.loopable ? 0 : 0.03
+                ranked.append((track, target.distance(to: standing) + penalty))
+            }
+            ranked.sort { one, other in
+                one.distance == other.distance
+                    ? one.track.id < other.track.id
+                    : one.distance < other.distance
             }
             let bestDistance = ranked[0].distance
             let neighborhood = ranked.enumerated().filter { index, item in
@@ -457,10 +457,15 @@ public enum MusicSequencePlanner {
             let isSameArtist = artist != nil && tracks[index].artist == artist
             return here.distance(to: standings[index]) + (isSameArtist ? 0.03 : 0)
         }
-        return tracks.indices
-            .filter { tracks[$0].id != trackID && !avoided.contains(tracks[$0].id) }
-            .min { (score($0), tracks[$0].id) < (score($1), tracks[$1].id) }
-            .map { tracks[$0] }
+        let candidates = tracks.indices.filter {
+            tracks[$0].id != trackID && !avoided.contains(tracks[$0].id)
+        }
+        // Of two that are equally close, always the same one.
+        let nearest = candidates.min { one, other in
+            let (near, far) = (score(one), score(other))
+            return near == far ? tracks[one].id < tracks[other].id : near < far
+        }
+        return nearest.map { tracks[$0] }
     }
 
     private static func adjustedScore(
