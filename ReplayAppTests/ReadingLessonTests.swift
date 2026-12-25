@@ -19,27 +19,53 @@ final class ReadingLessonTests: XCTestCase {
     /// one can keep it out.
     @MainActor
     func testAPageReplayMadeIsNotCleared() {
-        let model = AppModel(photoLibrary: PhotoLibraryAdapter())
-        var state = PersistedReplayState()
-        for id in ["photograph", "page", "late"] {
-            state.assets.append(AssetRecord(
-                stableID: id, creationDate: .now, mediaType: .photo,
-                pixelWidth: 3_000, pixelHeight: 4_000,
-                sourceHints: id == "page" ? [.madeByReplay] : []
-            ))
-            var signals = VisionSignals(
-                assetID: id, aestheticScore: 0.5, featureVector: [1]
-            )
-            signals.textReadLongestSide = 1_024
-            state.signals[id] = signals
-        }
-        model.replacePersistedStateForTesting(state)
-        addTeardownBlock { @MainActor in model.pendingSaveTask?.cancel() }
+        let model = makeModel(["photograph", "page", "late"], madeByReplay: ["page"])
         model.stagedOrigins["late"] = .madeByReplay
 
         XCTAssertTrue(model.isCleared(post(of: "photograph")))
         XCTAssertFalse(model.isCleared(post(of: "page")))
         XCTAssertFalse(model.isCleared(post(of: "late")))
+    }
+
+    /// A page is cut by what may not be lost of its photographs, so it waits until
+    /// that is known. One that was on show before anybody measured it stays.
+    @MainActor
+    func testAPhotographIsMeasuredBeforeItIsShown() {
+        let model = makeModel(["new"], isMeasured: false)
+        XCTAssertFalse(model.isCleared(post(of: "new")))
+        model.persisted.signals["new"]?.framing = PhotoFraming()
+        XCTAssertTrue(model.isCleared(post(of: "new")))
+
+        let saved = makeModel(["old"], isMeasured: false, isInTheFeed: true)
+        XCTAssertTrue(saved.isCleared(post(of: "old")))
+        XCTAssertTrue(saved.needsFraming("old"))
+    }
+
+    /// Photographs whose words have been read.
+    @MainActor
+    private func makeModel(
+        _ ids: [String], madeByReplay: Set<String> = [],
+        isMeasured: Bool = true, isInTheFeed: Bool = false
+    ) -> AppModel {
+        let model = AppModel(photoLibrary: PhotoLibraryAdapter())
+        var state = PersistedReplayState()
+        for id in ids {
+            state.assets.append(AssetRecord(
+                stableID: id, creationDate: .now, mediaType: .photo,
+                pixelWidth: 3_000, pixelHeight: 4_000,
+                sourceHints: madeByReplay.contains(id) ? [.madeByReplay] : []
+            ))
+            var signals = VisionSignals(
+                assetID: id, aestheticScore: 0.5, featureVector: [1]
+            )
+            signals.textReadLongestSide = 1_024
+            if isMeasured { signals.framing = PhotoFraming() }
+            state.signals[id] = signals
+        }
+        if isInTheFeed { state.feedState.queue = ids.map(post(of:)) }
+        model.replacePersistedStateForTesting(state)
+        addTeardownBlock { @MainActor in model.pendingSaveTask?.cancel() }
+        return model
     }
 
     private func post(of id: String) -> PostSpec {
