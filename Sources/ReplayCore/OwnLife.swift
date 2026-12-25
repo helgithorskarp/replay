@@ -194,7 +194,7 @@ extension FeedRanker {
     /// looked for the camera's name and it is not there, and it has a shape
     /// the reader's cameras do not make. Three people near the lens are
     /// company whoever took the picture, and a baby is somebody's own.
-    private static func isUnwitnessed(
+    static func isUnwitnessed(
         _ id: String, shapes: CaptureShapes, desk: EditorDesk
     ) -> Bool {
         guard let asset = desk.assetsByID[id], let signal = desk.signals[id]

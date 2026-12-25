@@ -97,12 +97,16 @@ extension FeedRanker {
         /// times the size faces are here, which is somebody leaning into the
         /// lens. In a library of close portraits that is the usual size.
         func isHardToCarryAlone(_ id: String) -> Bool {
-            let faces = (signals[id]?.faceRects ?? [])
+            let company = (signals[id]?.faceRects ?? [])
                 .map { $0.width * $0.height }.filter { $0 >= faceBar }
-            let company = faces.reduce(0) { $0 + min(1, $1 / medianFace) }
-            guard let largest = faces.max(), company >= Self.speck
-            else { return !isLooker(id) }
-            return largest > EditorOverrides.double("LENSFACE", 16) * medianFace
+                .reduce(0) { $0 + min(1, $1 / medianFace) }
+            return company < Self.speck ? !isLooker(id) : isInTheLens(id)
+        }
+
+        func isInTheLens(_ id: String) -> Bool {
+            (signals[id]?.faceRects ?? []).contains {
+                $0.width * $0.height > EditorOverrides.double("LENSFACE", 16) * medianFace
+            }
         }
 
         /// All its faces together are less than this share of one usual face.
@@ -187,7 +191,7 @@ extension FeedRanker {
             return asset.pixelWidth >= 2 * asset.pixelHeight
         }
 
-        private func hasLife(_ id: String) -> Bool {
+        func hasLife(_ id: String) -> Bool {
             presence(id) > 0 || signals[id]?.sceneLabels.contains {
                 $0.confidence >= 0.5 && ["people", "animal"].contains($0.label.lowercased())
             } ?? false
@@ -651,6 +655,26 @@ extension FeedRanker {
             let kept = claim.filter(shown.contains)
             if !kept.isEmpty { prepared[index].spec.provenance.eventIDs = kept }
         }
+    }
+
+    /// The pet's share is a share of what the reader gets. The passes behind the
+    /// editor take out many more posts and hardly ever the pet, so it is asked
+    /// once more when nothing else will leave.
+    static func withdrawPets(
+        selected: inout [Int], prepared: [PreparedPost],
+        assetsByID: [String: AssetRecord], assetSubjectKeys: [String: String],
+        looseBar: Double?, strictBar: Double, context: RankingContext
+    ) -> [Int] {
+        guard !context.worthByID.isEmpty else { return [] }
+        let desk = EditorDesk(context: context, assetsByID: assetsByID)
+        let pets = petPostsOverShare(
+            selected, prepared: prepared, desk: desk, assetSubjectKeys: assetSubjectKeys,
+            retained: context.feedState.queue,
+            look: looseBar ?? context.configuration.coherenceAttachDistance,
+            same: strictBar
+        )
+        selected.removeAll { pets.contains($0) }
+        return pets.sorted()
     }
 
     /// Two kinds of telling get another hearing when the editor is done.

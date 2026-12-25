@@ -1402,6 +1402,33 @@ public enum FeedRanker {
             rejectionReasons[prepared[index].candidate.id, default: []]
                 .insert("editor-nothing-to-stop-for")
         }
+        // Where a kind of a split occasion is missing, the whole telling comes back
+        // for the rest of them (`resolveKindPartitions`) and needs its pictures.
+        let standing = Set(selected).union(refusedLater)
+        let returning = partitions.kindsByGroup.compactMap { group, kinds in
+            kinds.contains(where: standing.contains) && !kinds.allSatisfy(standing.contains)
+                ? partitions.parentByGroup[group] : nil
+        }
+        let best = seatTheBest(
+            selected: selected,
+            aside: refusedLater + returning,
+            prepared: &prepared,
+            descriptors: &descriptors,
+            candidateAssetSets: &candidateAssetSets,
+            candidateRecipes: &candidateRecipes,
+            assetsByID: assetsByID,
+            looseBar: attachBar,
+            pageLaw: pageLaw,
+            context: context
+        )
+        if best.covers + best.seats + best.pages > 0 {
+            warnings.append(
+                "seats: \(best.covers) posts open on a better take, "
+                    + "\(best.seats) weaker pictures gave their place to better "
+                    + "ones of the same occasion that no post showed, and "
+                    + "\(best.pages) pages held one plain picture and went."
+            )
+        }
         let storefront = arrangeStorefront(
             selected: &selected,
             prepared: prepared,
