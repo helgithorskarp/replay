@@ -545,15 +545,11 @@ private func kpAsset(_ id: String, _ date: Date) -> AssetRecord {
 /// Vectors far apart, so nothing is refused as a near-duplicate. Seeded from
 /// `stableSeed`, since `hashValue` is randomised per process.
 private func kpSignal(_ id: String) -> VisionSignals {
-    var vector = [Double](repeating: 0, count: 32)
-    let slot = Int(ReplayMath.stableSeed(id) % 30)
-    vector[slot] = 1.0
-    vector[(slot + 7) % 30 + 1] = 0.6
-    return VisionSignals(
+    VisionSignals(
         assetID: id,
         aestheticScore: 0.8,
         sceneLabels: [SceneLabel("outdoor", confidence: 0.85)],
-        featureVector: vector
+        featureVector: Roll.print(Int(ReplayMath.stableSeed(id) % 1_000_000), off: 0)
     )
 }
 

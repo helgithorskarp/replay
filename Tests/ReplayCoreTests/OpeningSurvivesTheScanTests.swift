@@ -74,8 +74,11 @@ struct OpeningSurvivesTheScanTests {
         let id = try #require(shown.orderedAssetIDs.first {
             signals[$0]?.faceRects.isEmpty == true
         })
-        let original = try #require(assets.first { $0.stableID == id })
-        func add(_ name: String, after seconds: Double, camera: Bool?) throws {
+        let at = try #require(assets.firstIndex { $0.stableID == id })
+        let original = assets[at]
+        func add(
+            _ name: String, after seconds: Double, off: Double = 0, camera: Bool?
+        ) throws {
             var asset = AssetRecord(
                 stableID: name,
                 creationDate: original.creationDate.addingTimeInterval(seconds),
@@ -86,10 +89,12 @@ struct OpeningSurvivesTheScanTests {
             var signal = try #require(signals[id])
             signal.assetID = name
             signal.aestheticScore = 0.99
+            signal.featureVector = Roll.print(at + 1, off: off)
             signals[name] = signal
         }
         try add("twin", after: 1, camera: true)
-        try add("forward", after: 400 * 86_400, camera: nil)
+        // Squeezed on the way: near enough to ask the pixels, not to do without.
+        try add("forward", after: 400 * 86_400, off: 0.30, camera: nil)
 
         func ships(plates: Bool) -> Bool {
             var input = InventedRoll.input(assets: assets, signals: signals)
