@@ -45,7 +45,8 @@ struct FeedLesson: ViewModifier {
     private func teach() async {
         // Asked after a rest and not at once: that the reader has turned a page
         // is noted a moment after the page that they turned to is here.
-        guard await look.rest(for: .seconds(2)) else { return }
+        let arrived = ContinuousClock.now
+        guard await look.rest(for: .seconds(2), since: arrived) else { return }
         let pages = model.plannedPages(for: post).map { $0.pictures(on: model.devicePage) }
         let lesson = Self.next(on: page, of: pages, at: position) { key in
             // Without movement there is nothing to show.
@@ -53,12 +54,12 @@ struct FeedLesson: ViewModifier {
         }
         switch lesson {
         case .up:
-            await teachSwipingUp()
+            await teachSwipingUp(since: arrived)
         case .sideways:
             _ = await pager.nudge(.horizontal)
             if !Task.isCancelled { Self.learnt(Self.hasTurnedSidewaysKey) }
         case .hold:
-            guard await look.rest(for: .seconds(2)) else { return }
+            guard await look.rest(for: .seconds(4), since: arrived) else { return }
             Self.learnt(Self.hasHeldKey)
             look.messages.say(.hold)
             defer { look.messages.withdraw(.hold) }
@@ -70,8 +71,8 @@ struct FeedLesson: ViewModifier {
 
     /// The page shows it first. The words follow for somebody who still has not
     /// moved, and come back now and then until they do.
-    private func teachSwipingUp() async {
-        guard await look.rest(for: .seconds(0.5)) else { return }
+    private func teachSwipingUp(since arrived: ContinuousClock.Instant) async {
+        guard await look.rest(for: .seconds(2.5), since: arrived) else { return }
         if !reduceMotion {
             _ = await pager.nudge(.vertical)
             guard await look.rest(for: .seconds(2)) else { return }

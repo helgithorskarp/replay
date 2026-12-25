@@ -8,7 +8,11 @@ import UIKit
 final class FeedLook {
     /// The reader is looking at the photograph alone.
     fileprivate(set) var isLooking = false {
-        didSet { pace = ReplayStyle.chrome }
+        didSet {
+            pace = ReplayStyle.chrome
+            // The rest begins when the finger leaves, however long it was there.
+            touched()
+        }
     }
     /// Looking with one finger held down, which shows a cropped picture whole.
     /// Under two fingers it stays as it is, and grows with them.
@@ -77,8 +81,9 @@ final class FeedLook {
 
     /// Returns when nobody has touched the feed for this long and nothing else
     /// is being said. False when the page has gone meanwhile.
-    func rest(for patience: Duration) async -> Bool {
-        let began = ContinuousClock.now
+    func rest(
+        for patience: Duration, since began: ContinuousClock.Instant = .now
+    ) async -> Bool {
         while !Task.isCancelled {
             let left = patience - max(touchedAt, began).duration(to: .now)
             if left <= .zero, !isLooking, messages.current == nil { return true }
