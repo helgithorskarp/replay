@@ -140,6 +140,13 @@ final class FeedGestureUITests: XCTestCase {
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
     }
 
+    /// Given or not: what is loved in one test is still loved in the next.
+    private var heart: XCUIElement {
+        app.buttons.matching(
+            NSPredicate(format: "label IN {'Love', 'Remove from Loved'}")
+        ).firstMatch
+    }
+
     private func choose(_ item: String) {
         app.bringTheTop()
         app.buttons["Menu"].tap()
@@ -239,7 +246,7 @@ final class FeedGestureUITests: XCTestCase {
 
         app.swipeUp(velocity: .fast)
         assertSettledPage(page + 1, "feed wedged after a hold")
-        XCTAssertTrue(app.buttons["Love"].firstMatch.isHittable, "the capsule came back")
+        XCTAssertTrue(heart.isHittable, "the capsule came back")
         XCTAssertFalse(app.buttons["Menu"].isHittable, "and the top did not")
     }
 
@@ -281,7 +288,7 @@ final class FeedGestureUITests: XCTestCase {
         app.pinch(withScale: 3, velocity: 5)
         app.swipeDown()
         assertSettledPage(page, "and back")
-        XCTAssertTrue(app.buttons["Love"].firstMatch.isHittable, "the capsule came back")
+        XCTAssertTrue(heart.isHittable, "the capsule came back")
         XCTAssertTrue(app.buttons["Menu"].isHittable, "and so did the top, on the way up")
     }
 
@@ -302,7 +309,7 @@ final class FeedGestureUITests: XCTestCase {
     /// There on the first post, gone with the first swipe on, back with a tap or
     /// a swipe the other way.
     func testTheTopComesAndGoes() {
-        let menu = app.buttons["Menu"], heart = app.buttons["Love"].firstMatch
+        let menu = app.buttons["Menu"]
         XCTAssertTrue(menu.isHittable)
         app.swipeUp()
         assertSettledPage(1)
@@ -326,18 +333,22 @@ final class FeedGestureUITests: XCTestCase {
     /// The capsule stands still inside the pager: a swipe that begins on it turns
     /// the page and presses nothing.
     func testASwipeThatBeginsOnTheCapsuleTurnsThePage() {
-        for (page, name) in ["Love", "Share"].enumerated() {
-            let button = app.buttons[name].firstMatch
-            XCTAssertTrue(button.isHittable, name)
-            let place = button.frame
+        let share = app.buttons["Share"].firstMatch
+        for (page, button) in [heart, share].enumerated() {
+            XCTAssertTrue(button.isHittable)
+            let place = button.frame, given = heart.label
             let from = button.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
             from.press(
                 forDuration: 0.02, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -400)),
                 withVelocity: .fast, thenHoldForDuration: 0
             )
-            assertSettledPage(page + 1, "from \(name)")
-            XCTAssertEqual(app.buttons[name].firstMatch.frame, place, "it did not travel")
-            XCTAssertTrue(app.buttons["Love"].firstMatch.isHittable, "and gave no heart")
+            assertSettledPage(page + 1)
+            XCTAssertEqual(button.frame, place, "it did not travel")
+            app.swipeDown()
+            assertSettledPage(page)
+            XCTAssertEqual(heart.label, given, "and pressed nothing")
+            app.swipeUp()
+            assertSettledPage(page + 1)
         }
     }
 

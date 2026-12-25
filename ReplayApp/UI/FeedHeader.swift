@@ -101,8 +101,9 @@ private struct TopLine<Controls: View>: View {
     var body: some View {
         let isShown = look?.showsTop ?? true
         HStack(spacing: 0) {
-            name
-                .opacity(isShown ? 1 : 0)
+            // Taken out and not only made invisible, like the glass beside it.
+            // What had been transparent once let every tap through afterwards.
+            if isShown { name.transition(.opacity) }
             Spacer()
             GlassEffectContainer {
                 if isShown { controls }
@@ -110,8 +111,6 @@ private struct TopLine<Controls: View>: View {
         }
         .frame(height: ReplayStyle.button)
         .animation(look?.pace ?? ReplayStyle.appearing, value: isShown)
-        .allowsHitTesting(isShown)
-        .accessibilityHidden(!isShown)
         // A finger up here means to stay a moment, and a menu that is open
         // must not lose the button it grew out of.
         .simultaneousGesture(
