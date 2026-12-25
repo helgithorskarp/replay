@@ -366,8 +366,10 @@ extension AppModel {
         startingIDs: Set<String>, newAssetIDs: Set<String> = []
     ) -> ([PostSpec], [PostSpec]) -> [PostSpec] {
         { [self] result, current in
+            // What comes in is asked too: the rest of a post somebody has read is
+            // not new to them.
             let readAt = VisitOrder.readDates(
-                queue: current,
+                queue: current + result,
                 tellingHistory: persisted.feedState.tellingHistory
             )
             return VisitOrder.slippingIn(
