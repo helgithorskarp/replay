@@ -168,7 +168,6 @@ final class TrustTests: XCTestCase {
         state.feedState.likedPostIDs = ["post"]
         model.replacePersistedStateForTesting(state)
         model.isMuted = true
-        model.ownerNameEntry = "Name"
 
         await model.startOverFromScratch()
 
@@ -188,7 +187,6 @@ final class TrustTests: XCTestCase {
         }
         XCTAssertEqual(model.phase, .needsPermission)
         XCTAssertFalse(model.isMuted)
-        XCTAssertTrue(model.ownerNames.isEmpty)
         XCTAssertNil(model.launchResumePostID)
         XCTAssertEqual(model.persisted.preferences, UserPreferences())
         XCTAssertTrue(model.persisted.feedState.likedPostIDs.isEmpty)

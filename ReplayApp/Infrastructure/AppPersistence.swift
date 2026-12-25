@@ -109,18 +109,8 @@ struct IndexCheckpoint: Codable, Hashable, Sendable {
 struct UserPreferences: Codable, Hashable, Sendable {
     var onboardingComplete = false
     var isMuted = false
-    var hashtagsEnabled = false
     var namedPlaces: [String: String] = [:]
     var hiddenPostIDs: Set<String> = []
-    /// The owner's own name, as it is printed on things he photographs.
-    ///
-    /// OPTIONAL BECAUSE THE FILE IS OLDER THAN THE FIELD. Swift's synthesized
-    /// decoder does not fall back to a property's default value for a missing
-    /// key — it throws — so a non-optional addition here would fail to decode
-    /// every index already on a phone and silently reindex the library from
-    /// scratch. Optional decodes as nil, which is also the correct "he has not
-    /// told us" value: the register is simply off until he types something.
-    var ownerNames: [String]?
 
     init() {}
 
@@ -135,10 +125,8 @@ struct UserPreferences: Codable, Hashable, Sendable {
         }
         onboardingComplete = flag(.onboardingComplete, false)
         isMuted = flag(.isMuted, false)
-        hashtagsEnabled = flag(.hashtagsEnabled, false)
         namedPlaces = container.readable(.namedPlaces)
         hiddenPostIDs = container.readable(.hiddenPostIDs)
-        ownerNames = container.contains(.ownerNames) ? container.readable(.ownerNames) : nil
     }
 }
 

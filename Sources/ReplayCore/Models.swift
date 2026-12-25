@@ -1741,7 +1741,6 @@ public struct PostSpec: Codable, Hashable, Identifiable, Sendable {
     public var videoTrims: [String: VideoTrim]
     public var headline: String
     public var subhead: String
-    public var hashtags: [String]?
     public var trackID: String
     public var seed: UInt64
     public var provenance: PostProvenance
@@ -1808,7 +1807,6 @@ public struct PostSpec: Codable, Hashable, Identifiable, Sendable {
         videoTrims: [String: VideoTrim] = [:],
         headline: String,
         subhead: String,
-        hashtags: [String]? = nil,
         trackID: String,
         seed: UInt64,
         provenance: PostProvenance,
@@ -1827,7 +1825,6 @@ public struct PostSpec: Codable, Hashable, Identifiable, Sendable {
         self.videoTrims = videoTrims
         self.headline = headline
         self.subhead = subhead
-        self.hashtags = hashtags
         self.trackID = trackID
         self.seed = seed
         self.provenance = provenance

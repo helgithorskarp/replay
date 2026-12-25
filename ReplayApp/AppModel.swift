@@ -158,28 +158,6 @@ final class AppModel {
         get { playback.isMuted }
         set { setMuted(newValue) }
     }
-    var hashtagsEnabled = false
-
-    /// What he is called, as he types it — comma-separated for a name spelled
-    /// more than one way.
-    ///
-    /// Empty by default and the feature is simply off until he fills it in:
-    /// nothing is read from Contacts or from the Photos "Me" person, because
-    /// asking for a new permission to improve caption wording is not a trade
-    /// this app makes on someone's behalf. The offline harness has had this
-    /// as `REPLAY_OWNER_NAME` since the register was built; the app passed
-    /// nothing, so every caption in that register was dead code on device.
-    var ownerNameEntry = ""
-
-    /// The parsed form the pipeline takes. Same parsing as replay-diag's
-    /// `REPLAY_OWNER_NAME`, so a Mac generation and the phone speak from the
-    /// same list.
-    var ownerNames: [String] {
-        ownerNameEntry
-            .split(separator: ",")
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-    }
 
     @ObservationIgnored let photoLibrary: PhotoLibraryAdapter
     @ObservationIgnored let playback: PlaybackController
@@ -792,9 +770,6 @@ final class AppModel {
                 "open": persisted.feedState.streamingReveal?.isOpen == true ? 1 : 0,
             ])
             restoreSound()
-            hashtagsEnabled = persisted.preferences.hashtagsEnabled
-            ownerNameEntry = (persisted.preferences.ownerNames ?? [])
-                .joined(separator: ", ")
             // Without it the feed is silent, which is no reason to have no feed.
             if musicLibrary == nil { musicLibrary = try? MusicLibrary.load() }
             publishPersistedState()
@@ -1775,9 +1750,7 @@ final class AppModel {
         launchResumePostID = nil
         launchLastActiveAt = nil
         rebuildAssetIndex()
-        hashtagsEnabled = false
         cancelShare()
-        ownerNameEntry = ""
         playback.restore(isMuted: false)
         fullEmbeddings.removeAll()
         embeddingsCouldNotBeRead = false
@@ -1973,82 +1946,12 @@ final class AppModel {
         saveSoon()
     }
 
-    func refresh(_ post: PostSpec) {
-        // A refresh replaces the post's spec (new seed, possibly new id) —
-        // legal on a settled feed, but mid-first-pass it would fight the
-        // reveal gate's stability bookkeeping for no benefit.
-        guard !isIndexing else {
-            presentedError = "Your feed is still being built — try again in a moment."
-            return
-        }
-        Task {
-            let input = makePipelineInput()
-            let output = await Task.detached(priority: .userInitiated) {
-                ReplayPipeline.run(input)
-            }.value
-            let attempt = UInt64(
-                (persisted.feedState.tellingHistory[post.provenance.clusterID]?.count ?? 0) + 1
-            )
-            let seed = post.seed &+ attempt &* 0x9E37_79B9
-            do {
-                guard let refreshed = try await Task.detached(priority: .userInitiated, operation: {
-                    try ReplayPipeline.refresh(
-                        postID: post.id,
-                        output: output,
-                        input: input,
-                        seed: seed
-                    )
-                }).value else {
-                    presentedError = "This story has no sufficiently different telling yet."
-                    return
-                }
-                // `refreshed.state` descends from `input.feedState`, which
-                // `makePipelineInput()` loaded with `hiddenPostIDs` so Core
-                // could exclude before ranking. That field is an INPUT the App
-                // hands down on every pass; the truth lives in
-                // `persisted.preferences.hiddenPostIDs`. Persisting it here
-                // would create a second, stale copy that nothing refreshes —
-                // the exact drift that made `apply()`'s second ranking pass
-                // wrong for years, reappearing in the one path that assigns
-                // the whole state instead of field by field. Clear it on the
-                // way out; `makePipelineInput()` refills it from preferences.
-                var refreshedState = refreshed.state
-                refreshedState.hiddenPostIDs = nil
-                persisted.feedState = refreshedState
-                applyCropHintsAndHardFilters()
-                publishPersistedState()
-                await savePersisted()
-                didShowPost(id: refreshed.post.id)
-            } catch {
-                presentedError = error.localizedDescription
-            }
-        }
-    }
-
+    /// Goes into the reader's own small file; the index has nothing to save.
     func persistPreferences() {
-        recordPreferences()
-        saveReaderSoon()
-    }
-
-    /// The in-memory half of `persistPreferences`, with no disk write.
-    ///
-    /// Typing a name used to call `persistPreferences` on every change, and
-    /// `saveSoon` is an atomic rewrite of the whole index — 13 MB on his phone,
-    /// once per pause in typing. Moving the trigger to `onSubmit`/`onDisappear`
-    /// alone fixed the writes and introduced a worse bug: neither fires when
-    /// the app is terminated or jetsammed with the sheet open, so a name typed
-    /// and not submitted was simply lost.
-    ///
-    /// So the two costs are separated instead. Every keystroke lands the value
-    /// in `persisted`, which is what `checkpointNow()` on backgrounding writes;
-    /// the expensive part is left to the moments that genuinely mean "done".
-    func recordPreferences() {
         let indexNeededSaving = indexNeedsSaving
-        defer { indexNeedsSaving = indexNeededSaving }
         persisted.preferences.isMuted = isMuted
-        persisted.preferences.hashtagsEnabled = hashtagsEnabled
-        let names = ownerNames
-        persisted.preferences.ownerNames = names.isEmpty ? nil : names
+        indexNeedsSaving = indexNeededSaving
+        saveReaderSoon()
     }
 
     #if DEBUG
@@ -2622,10 +2525,6 @@ final class AppModel {
             referenceDate: .now,
             deviceTimeZone: .current,
             namedPlaces: persisted.preferences.namedPlaces,
-            // Empty until he types it in Settings. The register it enables —
-            // his own name read off a certificate, a bib, a name badge —
-            // could never fire on device before this line existed.
-            ownerNames: ownerNames,
             musicTracks: musicLibrary?.tracks ?? [],
             feedState: rankingBase,
             configuration: Self.pipelineConfiguration,
@@ -3002,9 +2901,6 @@ final class AppModel {
                         post.cropRects.removeValue(forKey: id)
                     }
                 }
-            }
-            if !hashtagsEnabled {
-                post.hashtags = nil
             }
             return post
         }

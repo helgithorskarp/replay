@@ -350,7 +350,7 @@ final class PersistenceTests: XCTestCase {
         feed["excludedDateRanges"] = ["nonsense"] + ranges
         file["feedState"] = feed
         var preferences = try XCTUnwrap(file["preferences"] as? [String: Any])
-        preferences["hashtagsEnabled"] = "yes"
+        preferences["namedPlaces"] = "nowhere"
         file["preferences"] = preferences
         try JSONSerialization.data(withJSONObject: file).write(to: readerURL)
         assertChoicesSurvive(try await AppPersistence(root: root).load())
