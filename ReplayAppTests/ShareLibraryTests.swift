@@ -83,7 +83,7 @@ final class ShareLibraryTests: XCTestCase {
     }
 
     @MainActor
-    func testADeletedPhotographIsAFailureAndNotAWait() async throws {
+    func testADeletedPhotographIsSaidToBeGone() async throws {
         do {
             _ = try await ExportService().export(
                 [.photo(assetID: "gone/L0/001")],
@@ -91,7 +91,7 @@ final class ShareLibraryTests: XCTestCase {
             )
             XCTFail("something was sent")
         } catch {
-            XCTAssertEqual(error as? ShareError, .failed)
+            XCTAssertEqual(error as? ShareError, .gone)
         }
     }
 

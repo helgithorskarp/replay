@@ -1072,7 +1072,7 @@ extension PhotoLibraryAdapter: ShareSource {
     ) async throws -> Value {
         guard let asset = PHAsset.fetchAssets(
             withLocalIdentifiers: [assetID], options: nil
-        ).firstObject else { throw ShareError.failed }
+        ).firstObject else { throw ShareError.gone }
         let manager = PHImageManager.default()
         let request = PhotoRequest<Value>()
         return try await withTaskCancellationHandler {

@@ -30,21 +30,11 @@ enum ShareSheet {
         host.present(sheet, animated: true)
     }
 
-    static func explain(_ error: ShareError) {
-        let alert = switch error {
-        case .inCloud:
-            UIAlertController(
-                title: "Some of this is still in iCloud.",
-                message: "Connect to the internet and try again.",
-                preferredStyle: .alert
-            )
-        case .failed:
-            UIAlertController(
-                title: "Couldn’t share this",
-                message: "Try again in a moment.",
-                preferredStyle: .alert
-            )
-        }
+    static func explain(_ error: ShareError, isOne: Bool) {
+        let words = error.words(isOne: isOne)
+        let alert = UIAlertController(
+            title: words.title, message: words.message, preferredStyle: .alert
+        )
         alert.overrideUserInterfaceStyle = .dark
         alert.addAction(UIAlertAction(title: "OK", style: .default))
         topController?.present(alert, animated: true)

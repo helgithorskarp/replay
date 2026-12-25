@@ -58,8 +58,35 @@ protocol ShareSource: Sendable {
 enum ShareError: Error, Equatable {
     /// The original is in iCloud and could not be fetched.
     case inCloud
-    /// Deleted, unreadable, or the phone is full.
+    /// No longer in the photo library.
+    case gone
+    case noRoom
+    /// Everything else, such as a file nothing can read.
     case failed
+
+    /// What a share that ended in `error` has to say.
+    init(ending error: any Error) {
+        self = error as? ShareError
+            ?? (AppModel.isOutOfRoom(error) ? .noRoom : .failed)
+    }
+
+    /// Said only when it can help: nobody is told to try again for a photo
+    /// that is not there.
+    func words(isOne: Bool) -> (title: String, message: String) {
+        switch self {
+        case .inCloud:
+            ("Some of this is still in iCloud.", "Connect to the internet and try again.")
+        case .gone:
+            (
+                "Couldn’t share this",
+                "\(isOne ? "It" : "Some of it") is no longer in your photo library."
+            )
+        case .noRoom:
+            ("Couldn’t share this", "Your iPhone is full. Free up some space, then try again.")
+        case .failed:
+            ("Couldn’t share this", "Try again in a moment.")
+        }
+    }
 }
 
 /// Turns what is on screen into files. All of them, in order, or none.
@@ -162,6 +189,9 @@ actor ExportService {
                    try await !Self.carriesText(result) { return url }
             } catch {
                 try Task.checkCancellation()
+                if (error as? AVError)?.code == .diskFull || AppModel.isOutOfRoom(error) {
+                    throw ShareError.noRoom
+                }
             }
             try? FileManager.default.removeItem(at: url)
         }

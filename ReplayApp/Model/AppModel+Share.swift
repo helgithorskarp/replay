@@ -107,7 +107,10 @@ extension AppModel {
                 // ends a share is a failure, and is said out loud.
                 guard let self, self.sharing?.id == share.id else { return }
                 self.sharing = nil
-                ShareSheet.explain(error as? ShareError ?? .failed)
+                ShareSheet.explain(
+                    ShareError(ending: error),
+                    isOne: items.flatMap(\.assetIDs).count == 1
+                )
             }
         }
     }

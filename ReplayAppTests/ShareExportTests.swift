@@ -348,6 +348,18 @@ final class ShareExportTests: XCTestCase {
         }
     }
 
+    /// "Try again" is said only where trying again can help.
+    func testAFailedShareSaysWhatCanBeDone() {
+        XCTAssertFalse(ShareError.gone.words(isOne: true).message.contains("again"))
+        XCTAssertEqual(
+            ShareError.gone.words(isOne: false).message,
+            "Some of it is no longer in your photo library."
+        )
+        XCTAssertEqual(ShareError(ending: CocoaError(.fileWriteOutOfSpace)), .noRoom)
+        XCTAssertEqual(ShareError(ending: CocoaError(.fileReadUnknown)), .failed)
+        XCTAssertEqual(ShareError(ending: ShareError.gone), .gone)
+    }
+
     func testProgressOnlyRises() async throws {
         let photo = try Self.photograph(type: .jpeg)
         let ids = (0..<5).map(String.init)
