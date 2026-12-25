@@ -65,19 +65,22 @@ private struct SummarySection: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        Section {
+        // A header and not a row: a row is clipped to the corners of a card
+        // that is not there.
+        Section {} header: {
             VStack(alignment: .leading, spacing: 10) {
                 Text(model.feedSummary)
                     .font(ReplayStyle.body)
                     .foregroundStyle(ReplayStyle.secondInk)
                 if let share = model.lookedThrough {
+                    // The line of the wait, still filling.
                     ProgressView(value: share)
                         .tint(ReplayStyle.ink)
+                        .frame(width: 128)
                         .accessibilityLabel("Still looking through your library")
                 }
             }
             .listRowInsets(EdgeInsets())
-            .listRowBackground(Color.clear)
         }
     }
 }
@@ -255,7 +258,7 @@ private struct PapersSection: View {
             #endif
         } footer: {
             // `Tools/audit-offline.sh` holds this to the source.
-            Text("Everything happens on this iPhone. No account, no tracking, no uploads.")
+            Text("Everything happens on this iPhone.\nNo account, no tracking, no uploads.")
         }
         .rowOnGlass()
     }
@@ -281,12 +284,14 @@ struct OutwardLabel: View {
     init(_ words: String) { self.words = words }
 
     var body: some View {
-        LabeledContent(words) {
+        HStack(spacing: 8) {
+            Text(words).frame(maxWidth: .infinity, alignment: .leading)
             Image(systemName: "arrow.up.right")
                 .font(ReplayStyle.smallStrong)
+                .foregroundStyle(ReplayStyle.quietInk)
                 .accessibilityHidden(true)
         }
-        .foregroundStyle(.primary, .secondary)
+        .contentShape(.rect)
     }
 }
 

@@ -29,10 +29,11 @@ extension AppModel {
         return Self.counted(deferredAssetCount, photos: kinds.photos, videos: kinds.videos)
     }
 
-    /// How much of the library has been looked at, or nil once all of it has.
+    /// How much of the library has been looked at, never all of it while Replay
+    /// is not done, and nil once it is.
     var lookedThrough: Double? {
         guard !firstPassComplete, !indexedAssets.isEmpty else { return nil }
-        return min(1, Double(scoredAssetCount) / Double(indexedAssets.count))
+        return min(0.95, Double(scoredAssetCount) / Double(indexedAssets.count))
     }
 
     private func libraryKinds(of assets: [AssetRecord]) -> (photos: Bool, videos: Bool) {

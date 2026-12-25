@@ -36,6 +36,7 @@ struct OwnSongsView: View {
             }
         }
         .contentMargins(.top, 12, for: .scrollContent)
+        .scrollEdgeEffectStyle(.hard, for: .top)
         .navigationTitle("Your own songs")
         .navigationBarTitleDisplayMode(.inline)
         .floatsOverThePhotograph()

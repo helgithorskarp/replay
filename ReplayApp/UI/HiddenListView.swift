@@ -21,6 +21,7 @@ struct HiddenListView: View {
             .rowOnGlass()
         }
         .contentMargins(.top, 12, for: .scrollContent)
+        .scrollEdgeEffectStyle(.hard, for: .top)
         .overlay {
             if items.isEmpty {
                 ContentUnavailableView("Nothing is hidden", systemImage: "eye")

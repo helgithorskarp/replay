@@ -45,13 +45,18 @@ struct LegalTextView: View {
                     }
                 }
                 VStack(alignment: .leading, spacing: 0) {
-                    switch document {
-                    case .privacy:
-                        OutwardLink("Contact", to: AppLinks.contact)
-                        OutwardLink("This policy on the web", to: AppLinks.privacyPolicy)
-                    case .terms:
-                        OutwardLink("Apple’s standard agreement", to: AppLinks.appleStandardAgreement)
+                    Group {
+                        switch document {
+                        case .privacy:
+                            OutwardLink("Contact", to: AppLinks.contact)
+                            OutwardLink("This policy on the web", to: AppLinks.privacyPolicy)
+                        case .terms:
+                            OutwardLink(
+                                "Apple’s standard agreement", to: AppLinks.appleStandardAgreement
+                            )
+                        }
                     }
+                    .frame(minHeight: ReplayStyle.button)
                 }
                 if let day = text.updated {
                     Text("Last updated \(SpokenDate.day(day))")
@@ -65,6 +70,7 @@ struct LegalTextView: View {
             .scenePadding(.horizontal)
             .padding(.vertical, 16)
         }
+        .scrollEdgeEffectStyle(.hard, for: .top)
         .navigationTitle(document.title)
         .navigationBarTitleDisplayMode(.inline)
         .floatsOverThePhotograph()
@@ -83,9 +89,7 @@ private struct OutwardLink: View {
 
     var body: some View {
         if let address {
-            Link(destination: address) {
-                OutwardLabel(words).frame(minHeight: ReplayStyle.button)
-            }
+            Link(destination: address) { OutwardLabel(words) }
         }
     }
 }
@@ -97,12 +101,10 @@ struct CreditsView: View {
     var body: some View {
         List {
             if let credits {
-                Section {
+                Section {} header: {
                     Text("Every song is a shorter version of the original, matched in loudness to the others.")
                         .font(ReplayStyle.body)
                         .foregroundStyle(ReplayStyle.secondInk)
-                        .listRowInsets(EdgeInsets())
-                        .listRowBackground(Color.clear)
                 }
                 ForEach(credits.musicians) { musician in
                     Section {
@@ -129,6 +131,7 @@ struct CreditsView: View {
             }
         }
         .contentMargins(.top, 12, for: .scrollContent)
+        .scrollEdgeEffectStyle(.hard, for: .top)
         .navigationTitle("Credits and licences")
         .navigationBarTitleDisplayMode(.inline)
         .floatsOverThePhotograph()
@@ -140,7 +143,7 @@ private struct CreditHeader: View {
     let name: String
 
     var body: some View {
-        Text(name).foregroundStyle(.primary)
+        Text(name).foregroundStyle(ReplayStyle.ink)
     }
 }
 
@@ -155,8 +158,8 @@ private struct AlbumCredit: View {
                     ForEach(album.titles, id: \.self) { Text($0) }
                     OutwardLabel(album.name)
                         .font(ReplayStyle.body)
+                        .foregroundStyle(ReplayStyle.quietInk)
                 }
-                .foregroundStyle(.primary)
             }
         }
     }
