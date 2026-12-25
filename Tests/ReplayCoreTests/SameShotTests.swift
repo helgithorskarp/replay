@@ -96,6 +96,24 @@ struct SameShotTests {
         #expect(!SameShot.isSame("a", "other", in: roll.context))
     }
 
+    /// The room and its light stay, and the people in it have moved.
+    @Test("Half a minute on, a frame that still lines up is the same scene")
+    func theSameSceneAgain() {
+        let first = Scene(1).plate(people: 11), moved = Scene(1).plate(people: 12)
+        let match = PlateDesk.shared.match(first, moved)
+        #expect(match.coarse >= SameShot.sceneFrame)
+        #expect(match.fine >= SameShot.sceneDetail)
+        #expect(match.fine < SameShot.takeDetail)
+        var roll = Roll()
+        roll.add("a", at: 0, print: 1, faces: 3, plate: first)
+        roll.add("again", at: 20, print: 2, faces: 2, plate: moved)
+        roll.add("elsewhere", at: 25, print: 3, faces: 3, plate: Scene(2).plate(people: 11))
+        roll.add("later", at: 50, print: 4, faces: 2, plate: moved)
+        #expect(SameShot.isSame("a", "again", in: roll.context))
+        #expect(!SameShot.isSame("a", "elsewhere", in: roll.context))
+        #expect(!SameShot.isSame("a", "later", in: roll.context))
+    }
+
     @Test("A file saved again months later is the same picture")
     func copiesAtAnyDate() {
         var roll = Roll()
@@ -563,8 +581,16 @@ private struct Scene {
 
     func plate(
         shape: (Int, Int) = (1, 1), x: Double = 0, y: Double = 0,
-        side: Double = 1, gain: Double = 1, lift: Double = 0
+        side: Double = 1, gain: Double = 1, lift: Double = 0, people: Int? = nil
     ) -> GreyPlate {
+        // A room seen softly, and what stood in it at that moment.
+        var scene = shapes
+        if let people {
+            scene = shapes.map { ($0.x, $0.y, $0.r * 2, $0.tone * 0.6, false) }
+            scene += Scene(people).shapes.map {
+                ($0.x, $0.y, $0.r * 0.2, $0.tone, true)
+            }
+        }
         let long = GreyPlate.longEdge
         let width = long * shape.0 / max(shape.0, shape.1)
         let height = long * shape.1 / max(shape.0, shape.1)
@@ -580,7 +606,7 @@ private struct Scene {
                     let px = x + (Double(column * fine + look % fine) + 0.5) * step
                     let py = y + (Double(row * fine + look / fine) + 0.5) * step
                     var tone = 128.0
-                    for shape in shapes {
+                    for shape in scene {
                         let away = ((px - shape.x) * (px - shape.x)
                             + (py - shape.y) * (py - shape.y)).squareRoot() / shape.r
                         tone += shape.tone

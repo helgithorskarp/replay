@@ -35,6 +35,13 @@ public enum SameShot {
     /// Detail correlation of two takes inside one sitting. Fitted against
     /// pairs sorted by eye: none that a reader would call different reached it.
     static let takeDetail: Float = 0.42
+    /// The same scene half a minute on: somebody moved, so the detail lines up
+    /// only here and there, but the whole frame still does. Seven pairs sorted
+    /// by eye were caught by this alone. Five were retakes, and two one tower
+    /// and one dog a few steps further on.
+    static let sceneWindow: TimeInterval = 30
+    static let sceneDetail: Float = 0.18
+    static let sceneFrame: Float = 0.80
     /// Detail and whole-frame correlation of two files of one picture, at any
     /// distance in time. Slides of one lecture reach .54, so this may not drop.
     static let copyDetail: Float = 0.55
@@ -163,6 +170,8 @@ public enum SameShot {
         // than that, the same wall with other people in front of it lines up
         // too, and is another picture.
         return isCopy(match) || ((quick || !newCast) && match.fine >= takeDetail)
+            || (gap <= sceneWindow && match.coarse >= sceneFrame
+                && match.fine >= sceneDetail)
     }
 
     /// Two files of one picture, whatever their clocks say.
