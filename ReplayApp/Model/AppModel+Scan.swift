@@ -218,25 +218,33 @@ extension AppModel {
         )
     }
 
-    /// Looks at the rest of the library behind the reader: first what is left of
-    /// the days the feed opened with, then everything in the order it is worth.
+    /// Looks at the rest of the library behind the reader: the rest of the first
+    /// chapter, the clips one moment was looked at of, then everything in the order
+    /// it is worth.
     /// Beside it the posts ahead of them are read, and the feed is rebuilt now and
     /// then and only ever gets longer.
     func lookAtTheRest(passGen: Int) async -> PassInterruption? {
-        // Of these clips one moment was looked at. The others are still to come.
-        let glanced = persisted.signals.values.filter { $0.isGlance == true }
-            .map(\.assetID).sorted()
-        persisted.checkpoint.scoredAssetIDs.subtract(glanced)
         let chapter = await chapterPlan(limit: chapterFrames)
         if await passShouldLeave(passGen: passGen, at: "plan") { return .atBoundary }
 
         let behind = BehindTheReader()
         async let ahead: Void = stayAhead(behind, passGen: passGen)
+        // New photographs before the rest of clips that are known already: they are
+        // what the feed grows from.
         var stop = await look(
-            at: LookLine(glanced + chapter.frames), readsHeaders: true, passGen: passGen
+            at: LookLine(chapter.frames), readsHeaders: true, glancesAtClips: true,
+            passGen: passGen
         ) { _ in
             behind.looked += 1
             return nil
+        }
+        if stop == nil {
+            let glanced = persisted.signals.values.filter { $0.isGlance == true }
+                .map(\.assetID).sorted()
+            persisted.checkpoint.scoredAssetIDs.subtract(glanced)
+            stop = await look(
+                at: LookLine(glanced), readsHeaders: true, passGen: passGen
+            ) { _ in nil }
         }
         if stop == nil {
             // The reader keeps the feed they have. This is only asked in which

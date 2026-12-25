@@ -8,14 +8,13 @@ import ReplayCore
 ///   REPLAY_SIM_WORDS=0.38        seconds a lane needs to read one picture
 ///   REPLAY_SIM_PAGE=3            seconds the reader gives each post
 ///   REPLAY_SIM_FEED=<path>       writes the feed the reader was given, for
-///                                `REPLAY_CHAPTER` in `replay-diag`
+///                                `REPLAY_GIVEN` in `replay-diag`
 ///
 /// The rules are the app's: `OpeningScanPlan`, `OpeningDoor`, `ReadBeforeShow`,
 /// `StreamingRevealPolicy`, `PassRerunSchedule`. Only time is made up.
 struct FirstMinute {
     var assets: [AssetRecord]
     var signals: [String: VisionSignals]
-    var embeddings: [String: [Float]]
     var configuration: TuningConfiguration
     /// Arranges a feed from what is known, around the posts that are promised.
     var arrange: (
@@ -76,6 +75,9 @@ struct FirstMinute {
         var words = Set<String>()
         var wordsAsked = Set<String>()
         var toRead: [String] = []
+        // The library behind the chapter.
+        var rest: [String] = []
+        var insideAsked = Set<String>()
 
         var lanes: [(until: Double, job: Job)?] = Array(
             repeating: nil, count: DeviceFeedDefaults.visionScoringWidth
@@ -128,6 +130,13 @@ struct FirstMinute {
                     if glanced.remove(id) != nil { known[id] = signals[id] }
                 }
             }
+            if isOpen, line.isEmpty {
+                // The rest of the clips, then the library, whose clips are looked at
+                // whole.
+                line = order.filter(glanced.contains).filter { !insideAsked.contains($0) } + rest
+                insideAsked.formUnion(line)
+                rest = []
+            }
             let nothingIsLeft = line.isEmpty && known.count == asked.count
             let published = cleared(queue)
 
@@ -169,12 +178,11 @@ struct FirstMinute {
                             let second = OpeningScanPlan.order(
                                 assets: readable, limit: DeviceFeedDefaults.chapterFrames
                             )
-                            let inside = order.filter(glanced.contains)
                             let first = Set(second)
-                            line = inside + second.filter { !asked.contains($0) }
-                                + readable.map(\.stableID).filter {
-                                    !first.contains($0) && !asked.contains($0)
-                                }
+                            line = second.filter { !asked.contains($0) }
+                            rest = readable.map(\.stableID).filter {
+                                !first.contains($0) && !asked.contains($0)
+                            }
                         }
                     }
                 } else {
@@ -259,7 +267,7 @@ struct FirstMinute {
                 while job == nil, !line.isEmpty {
                     let id = line.removeFirst()
                     if asked.insert(id).inserted {
-                        job = isOpen && isClip(id) ? .inside(id) : .look(id)
+                        job = insideAsked.contains(id) && isClip(id) ? .inside(id) : .look(id)
                     } else if glanced.contains(id) {
                         job = .inside(id)
                     }
