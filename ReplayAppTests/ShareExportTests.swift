@@ -360,10 +360,22 @@ final class ShareExportTests: XCTestCase {
         }
         model.replacePersistedStateForTesting(state)
         model.rebuildAssetIndex()
+        func page(_ shape: PageShape, _ ids: String..., from first: Int) -> PlannedPage {
+            let height = 1 / Double(ids.count)
+            return PlannedPage(
+                shape: shape, assetIDs: ids, firstFrameIndex: first,
+                composition: PageComposition(
+                    name: "rows",
+                    rects: ids.indices.map {
+                        NormalizedRect(x: 0, y: Double($0) * height, width: 1, height: height)
+                    },
+                    crops: ids.map { _ in .full }
+                )
+            )
+        }
         var pages = [
-            PlannedPage(shape: .band, assetIDs: ["a", "b"], firstFrameIndex: 0, fill: 1),
-            PlannedPage(shape: .full, assetIDs: ["clip"], firstFrameIndex: 2, fill: 1),
-            PlannedPage(shape: .full, assetIDs: ["c"], firstFrameIndex: 3, fill: 1),
+            page(.band, "a", "b", from: 0), page(.full, "clip", from: 2),
+            page(.full, "c", from: 3),
         ]
         pages[0].mount = PlateColor(red: 0.1, green: 0.06, blue: 0.03)
         model.pagePlans[post] = pages
