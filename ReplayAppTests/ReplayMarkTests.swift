@@ -40,8 +40,10 @@ final class ReplayMarkTests: XCTestCase {
             ProcessInfo.processInfo.environment["REPLAY_SAVES_PICTURES"] == "1",
             "adds pictures to the library"
         )
-        XCTAssertEqual(
-            PHPhotoLibrary.authorizationStatus(for: .readWrite), .authorized
+        // Without it the save below waits for somebody to answer a dialog.
+        try XCTSkipUnless(
+            PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized,
+            "needs access to the simulator's photos"
         )
         let folder = FileManager.default.temporaryDirectory
             .appending(path: UUID().uuidString)
