@@ -284,9 +284,12 @@ struct FeedEditorTests {
         var loved = false
         /// Saved out of a story app: as large as a screen, and no camera wrote it.
         var drawnOn = false
+        /// How sure the junk probe of these tests is, from 0 to 1 by way of 0.5.
+        var junk = 0.0
 
         var vector: [Double] {
             var vector = [Double](repeating: 0, count: 64)
+            vector[63] = junk
             vector[axis % 64] = cos(tilt)
             vector[(axis + 1) % 64] = sin(tilt)
             return vector
@@ -331,10 +334,16 @@ struct FeedEditorTests {
             prepared.append(post("n\(k)", (k..<k + 4).map { "other-\($0)" }))
         }
         let byID = Dictionary(uniqueKeysWithValues: assets.map { ($0.stableID, $0) })
+        var configuration = TuningConfiguration.default
+        if frames.contains(where: { $0.junk > 0 }) {
+            var weights = [Double](repeating: 0, count: 64 + 11)
+            weights[63] = 10
+            configuration.junkProbe = JunkProbe(weights: weights, bias: -5)
+        }
         let context = RankingContext(
             assets: assets, signals: signals, clusters: [],
             referenceDate: start.addingTimeInterval(86_400 * 400),
-            deviceTimeZone: .gmt, worthByID: worth
+            deviceTimeZone: .gmt, configuration: configuration, worthByID: worth
         )
         var selected = Array(prepared.indices)
         var descriptors = prepared.map {
@@ -503,6 +512,65 @@ struct FeedEditorTests {
         #expect(left(postBar: 0.52) == [1, 2, 4, 5])
         // Without a bar there was no first look, so there is no second one.
         #expect(left(postBar: 0) == Array(prepared.indices))
+    }
+
+    // MARK: - What is not worth a swipe
+
+    @Test("Two good pictures do not wait for a third that nobody would stop for")
+    func shortStoriesStayShort() {
+        let hour = 3_600.0
+        func kept(_ worth: Double, faces: [NormalizedRect] = []) -> Set<String> {
+            Set(edited([
+                Frame(id: "morning", second: 0, worth: 0.8, axis: 0),
+                Frame(id: "noon", second: hour, worth: 0.7, axis: 4),
+                Frame(id: "third", second: 2 * hour, worth: worth, axis: 8, faces: faces),
+            ]).ids ?? [])
+        }
+        #expect(kept(0.35) == ["morning", "noon"])
+        #expect(kept(0.42) == ["morning", "noon"], "a plain one only just above the bar")
+        #expect(kept(0.46).count == 3)
+        // Somebody in it is reason enough to come back, as it always was.
+        #expect(kept(0.35, faces: [Self.face]).count == 3)
+        #expect(kept(0.42, faces: [Self.face]).count == 3)
+    }
+
+    @Test("Two looks at one moment still need the third picture to be a story")
+    func oneMomentTakesItsThird() {
+        let kept = edited([
+            Frame(id: "look", second: 0, worth: 0.8, axis: 0),
+            Frame(id: "again", second: 100, worth: 0.7, axis: 4),
+            Frame(id: "plain", second: 3_600, worth: 0.35, axis: 8),
+        ]).ids
+        #expect(kept?.count == 3)
+    }
+
+    @Test("A walk with nobody in it and no strong picture is told in three")
+    func quietWalksAreShort() {
+        func pages(best: Double, faces: [NormalizedRect] = []) -> Int? {
+            edited((0..<8).map {
+                Frame(id: "walk-\($0)", second: Double($0) * 600,
+                      worth: $0 == 0 ? best : 0.55, axis: $0 * 2, faces: $0 == 0 ? faces : [])
+            }).ids?.count
+        }
+        #expect(pages(best: 0.55) == 3)
+        #expect(pages(best: 0.70) == 8)
+        #expect(pages(best: 0.55, faces: [Self.face]) == 8)
+    }
+
+    @Test("A photographed screen is no page of a story, whoever is on it")
+    func whatTheProbeDoubtsLeaves() {
+        func stays(_ junk: Double, loved: Bool = false) -> Bool {
+            edited([
+                Frame(id: "screen", second: 0, worth: 0.6, axis: 0, faces: [Self.face],
+                      loved: loved, junk: junk),
+                Frame(id: "harbour", second: 3_600, worth: 0.7, axis: 4),
+                Frame(id: "bridge", second: 7_200, worth: 0.8, axis: 8),
+            ]).ids?.contains("screen") == true
+        }
+        #expect(!stays(1))
+        #expect(stays(1, loved: true))
+        // The probe has to be surer than the interest head, and by a margin.
+        #expect(stays(0.58))
     }
 
     @Test("A short feed is not made shorter: only a long one can spare its plain posts")

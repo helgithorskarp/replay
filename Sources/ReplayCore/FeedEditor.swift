@@ -119,6 +119,45 @@ extension FeedRanker {
             assetsByID[id]?.mediaType == .video
         }
 
+        /// Among the best-looking tenth of this library.
+        func isLooker(_ id: String) -> Bool {
+            (signals[id]?.aestheticScore ?? 0) >= aestheticMedian + aestheticSpread
+        }
+
+        /// The junk probe is surer that this is clutter than the interest head
+        /// is that it is worth seeing, with the question of a camera's name
+        /// left out. A photographed television has a camera's name, and faces,
+        /// and is still a television: read by eye, three in four of these were
+        /// nothing to stop for in either of two people's libraries.
+        func isDoubted(_ id: String) -> Bool {
+            guard !RuleSwitches.isDisabled("rank.scrapsGo"),
+                  let asset = assetsByID[id], !asset.isFavorite,
+                  let signal = signals[id],
+                  let junk = configuration.junkProbe?.probabilityWithoutTheHeader(
+                    embedding: signal.featureVector,
+                    scalars: JunkProbe.assetScalars(asset: asset, signal: signal)
+                  )
+            else { return false }
+            return junk >= max(0.5, (worth[id] ?? 0) + EditorOverrides.double("DOUBT", 0.15))
+        }
+
+        /// Whether a page of this is a wasted swipe. A plain picture with
+        /// nothing alive in it is more often filler than not a little above
+        /// the bar too.
+        func isFiller(_ id: String, bar: Double) -> Bool {
+            guard let worth = worth[id] else { return false }
+            guard !RuleSwitches.isDisabled("rank.scrapsGo") else { return worth < bar }
+            if isDoubted(id) { return true }
+            return worth < bar + (hasLife(id) || isLooker(id)
+                ? 0 : EditorOverrides.double("NOBODY", 0.04))
+        }
+
+        private func hasLife(_ id: String) -> Bool {
+            presence(id) > 0 || signals[id]?.sceneLabels.contains {
+                $0.confidence >= 0.5 && ["people", "animal"].contains($0.label.lowercased())
+            } ?? false
+        }
+
         /// Saved out of an app that draws on pictures: a still exactly as large
         /// as a phone's screen, and no camera wrote it. It may be a lovely
         /// evening, and it may have a line of text across the middle.
@@ -300,7 +339,8 @@ extension FeedRanker {
         let quarter = inStories.isEmpty ? 0 : inStories[
             Int(Double(inStories.count - 1) * EditorOverrides.double("FILLERQ", 0.35))
         ]
-        let fillerBar = min(EditorOverrides.double("FILLER", 0.40), quarter)
+        let plainBar = EditorOverrides.double("FILLER", 0.40)
+        let fillerBar = min(plainBar, quarter)
         outcome.fillerBar = fillerBar
 
         let bars = RuleSwitches.isDisabled("rank.editorRepeats")
@@ -320,14 +360,27 @@ extension FeedRanker {
                     let leftLoved = assetsByID[left]?.isFavorite == true
                     let rightLoved = assetsByID[right]?.isFavorite == true
                     if leftLoved != rightLoved { return leftLoved }
+                    let leftDoubted = desk.isDoubted(left)
+                    if leftDoubted != desk.isDoubted(right) { return !leftDoubted }
                     let a = desk.openingValue(left), b = desk.openingValue(right)
                     return a == b ? $0.offset < $1.offset : a > b
                 }.map(\.element)
                 var seated: [String] = []
                 var dull: [String] = []
                 var alike: [String] = []
+                // Nobody in it and no picture that could stand alone: a walk
+                // past some buildings is told in as few as a story takes.
+                let trims = !RuleSwitches.isDisabled("rank.scrapsGo")
+                let quiet = trims && ids.allSatisfy {
+                    desk.presence($0) == 0 && desk.appeal($0) < loneLeftoverBar
+                }
                 let most = collection && !RuleSwitches.isDisabled("rank.editorCollections")
-                    ? max(6, 2 * (bars?.usual ?? floor)) : .max
+                    ? max(6, 2 * (bars?.usual ?? floor)) : quiet ? floor : .max
+                // A story that has two real pictures needs no plain ones,
+                // however plain the library is.
+                let scrapBar = trims
+                    && draw.filter { !desk.isFiller($0, bar: plainBar) }.count >= 2
+                    ? plainBar : fillerBar
                 for id in collection ? varied(draw, bars: bars, desk: desk) : draw {
                     // A collection is the same subject again and again, which
                     // is charming for as long as it is short.
@@ -344,7 +397,7 @@ extension FeedRanker {
                         // The same picture twice is never worth a page, so
                         // this one does not come back to make up a number.
                         outcome.repeats += 1
-                    } else if let worth = desk.worth[id], worth < fillerBar {
+                    } else if desk.isFiller(id, bar: scrapBar) {
                         dull.append(id)
                     } else if !collection, let bars, seated.contains(where: {
                         repeatsPicture(id, $0, seated: seated.count,
@@ -368,15 +421,30 @@ extension FeedRanker {
                 }
                 // What comes back to keep a story a story is the best of what
                 // left: another look at the same thing, then a plain frame.
-                // A frame that is truly nothing does not come back for that.
+                // A frame that is truly nothing does not come back for that,
+                // and past two pictures only somebody does: a short story is
+                // better than one that ends on nothing. Two pictures of one
+                // moment are no story yet.
                 let least = min(floor, ids.count)
                 let hopeless = fillerBar * EditorOverrides.double("HOPELESS", 0.75)
+                func mayReturn(_ id: String) -> Bool {
+                    let worth = desk.worth[id] ?? 0
+                    guard trims else {
+                        return seated.count < 2 || worth >= hopeless
+                    }
+                    guard worth >= hopeless, !desk.isDoubted(id) else { return false }
+                    return seated.count < 2 || desk.presence(id) > 0
+                        || PostVerdict.isOneMoment(
+                            seated, signals: context.signals, assetsByID: assetsByID,
+                            configuration: context.configuration,
+                            faceAreaBar: context.faceAreaBar
+                        )
+                }
                 while seated.count < least {
                     if !alike.isEmpty {
                         seated.append(alike.removeFirst())
-                    } else if let next = dull.first,
-                              seated.count < 2 || (desk.worth[next] ?? 0) >= hopeless {
-                        seated.append(dull.removeFirst())
+                    } else if let next = dull.firstIndex(where: mayReturn) {
+                        seated.append(dull.remove(at: next))
                     } else { break }
                 }
                 let kept = Set(seated)
@@ -391,6 +459,15 @@ extension FeedRanker {
                     )
                     keep.removeAll { apart.contains($0) }
                     outcome.strangers += apart.count
+                }
+                // Two looks at one moment were enough beside a third picture
+                // and the exit refuses them alone: the better one carries it.
+                if trims, keep.count < ids.count, PostVerdict.isOneMoment(
+                    keep, signals: context.signals, assetsByID: assetsByID,
+                    configuration: context.configuration, faceAreaBar: context.faceAreaBar
+                ) {
+                    keep = openingFrame(of: keep, desk: desk, context: context)
+                        .map { [$0] } ?? keep
                 }
             }
             let opener = RuleSwitches.isDisabled("rank.editorOpener")
@@ -418,7 +495,8 @@ extension FeedRanker {
         guard !RuleSwitches.isDisabled("rank.editorWithdraws") else { return outcome }
         let best = selected.map { index in
             prepared[index].spec.orderedAssetIDs.map { id in
-                assetsByID[id]?.isFavorite == true ? 1 : (desk.worth[id] ?? 1)
+                assetsByID[id]?.isFavorite == true ? 1
+                    : desk.isDoubted(id) ? 0 : (desk.worth[id] ?? 1)
             }.max() ?? 1
         }
         let ranked = best.sorted()
