@@ -27,7 +27,8 @@ struct OwnLifeTests {
     /// Runs the pass over some posts, in a library of 120 photographs its own
     /// camera took and twelve good posts made of them.
     private func kept(
-        _ posts: [(cluster: String, frames: [Frame])], library: Int = 120
+        _ posts: [(cluster: String, frames: [Frame])], library: Int = 120,
+        beside others: [Frame] = []
     ) -> [[String]?] {
         var assets: [AssetRecord] = []
         var signals: [String: VisionSignals] = [:]
@@ -53,6 +54,7 @@ struct OwnLifeTests {
             worth[f.id] = f.worth
         }
         posts.flatMap(\.frames).forEach(add)
+        others.forEach(add)
         for k in 0..<library {
             add(Frame(id: "own-\(k)", day: 100 + Double(k), worth: 0.8, axis: k))
         }
@@ -157,6 +159,17 @@ struct OwnLifeTests {
         #expect(kept([("day:a", [saved])], library: 60)[0] != nil)
     }
 
+    @Test("A box of scanned prints is not a pile of saved pictures")
+    func scannedPrints() {
+        func prints(_ count: Int, of size: (Int, Int)) -> [Frame] {
+            (0..<count).map {
+                Frame(id: "print-\($0)", day: 300 + Double($0), size: size, header: false)
+            }
+        }
+        #expect(kept([("day:a", [saved])], beside: prints(150, of: (1800, 1200)))[0] != nil)
+        #expect(kept([("day:a", [saved])], beside: prints(150, of: (900, 1200)))[0] == nil)
+    }
+
     // MARK: - Made on a screen
 
     @Test("A picture made on a screen leaves the post, and the photographs stay")
@@ -183,5 +196,20 @@ struct OwnLifeTests {
             $0.header = nil; $0.worth = 0.55
             $0.labels = [SceneLabel("screenshot", confidence: 0.25)]
         })
+    }
+
+    @Test("Two looks at one moment do not leave the feed with the picture beside them")
+    func oneMomentIsLeft() {
+        let minute = 1.0 / 1_440
+        let best = Frame(id: "best", worth: 0.8)
+        let chat = Frame(
+            id: "chat", worth: 0.45, axis: 3, size: (914, 1706), header: false, junk: 0.6
+        )
+        func left(after minutes: Double) -> [String]? {
+            let other = Frame(id: "other", day: minutes * minute, worth: 0.6, axis: 5)
+            return kept([("day:a", [chat, best, other])])[0]
+        }
+        #expect(left(after: 1) == ["best"], "the exit refuses a pair this close")
+        #expect(left(after: 90) == ["best", "other"])
     }
 }

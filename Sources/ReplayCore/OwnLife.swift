@@ -7,25 +7,37 @@ import Foundation
 /// screenshot has whatever shape somebody cut it to. Read off the library, so
 /// a roll of square pictures calls squares normal.
 struct CaptureShapes: Sendable {
-    /// Fewer witnessed captures than this and the library has no opinion.
+    /// Fewer pictures than this and there is no opinion.
     static let minimumSample = 100
     /// A shape this rare among the captures is not one the cameras make.
     static let rareShare = 0.03
+    /// A shape this common among the pictures without a camera came in by the
+    /// batch: a box of scanned prints, not something cut out of a page.
+    static let batchShare = 0.20
     private static let tolerance = 0.02
 
     private let stills: [Double]
     private let everything: [Double]
+    private let withoutCamera: [Double]
 
     init(assets: [AssetRecord]) {
         var stills: [Double] = []
         var everything: [Double] = []
-        for asset in assets where asset.provenance.isWitnessed {
-            guard !asset.isScreenshot, let shape = Self.shape(of: asset) else { continue }
-            everything.append(shape)
-            if asset.mediaType != .video { stills.append(shape) }
+        var withoutCamera: [Double] = []
+        for asset in assets where !asset.isScreenshot {
+            guard let shape = Self.shape(of: asset) else { continue }
+            let origin = asset.provenance
+            let isStill = asset.mediaType != .video
+            if origin.isWitnessed {
+                everything.append(shape)
+                if isStill { stills.append(shape) }
+            } else if isStill, origin.headerProvenAbsent {
+                withoutCamera.append(shape)
+            }
         }
         self.stills = stills.sorted()
         self.everything = everything.sorted()
+        self.withoutCamera = withoutCamera.sorted()
     }
 
     static func shape(of asset: AssetRecord) -> Double? {
@@ -34,16 +46,22 @@ struct CaptureShapes: Sendable {
         return short > 0 ? Double(long) / Double(short) : nil
     }
 
-    /// Whether neither the still camera nor the video camera makes this shape.
-    func isForeign(_ asset: AssetRecord) -> Bool { isRare(asset, among: everything) }
+    /// Whether neither camera makes this shape, nor a scanner.
+    func isForeign(_ asset: AssetRecord) -> Bool {
+        guard let share = Self.share(of: asset, among: everything) else { return false }
+        return share < Self.rareShare
+            && (Self.share(of: asset, among: withoutCamera) ?? 0) < Self.batchShare
+    }
 
-    /// The same for the still camera alone. A phone films in the shape of its
-    /// screen and photographs in another.
-    func isForeignStill(_ asset: AssetRecord) -> Bool { isRare(asset, among: stills) }
+    /// Whether the still camera does not make this shape. A phone films in the
+    /// shape of its screen and photographs in another.
+    func isForeignStill(_ asset: AssetRecord) -> Bool {
+        Self.share(of: asset, among: stills).map { $0 < Self.rareShare } ?? false
+    }
 
-    private func isRare(_ asset: AssetRecord, among shapes: [Double]) -> Bool {
-        guard shapes.count >= Self.minimumSample, let shape = Self.shape(of: asset)
-        else { return false }
+    private static func share(of asset: AssetRecord, among shapes: [Double]) -> Double? {
+        guard shapes.count >= minimumSample, let shape = shape(of: asset)
+        else { return nil }
         func count(below value: Double) -> Int {
             var low = 0, high = shapes.count
             while low < high {
@@ -52,8 +70,8 @@ struct CaptureShapes: Sendable {
             }
             return low
         }
-        let near = count(below: shape + Self.tolerance) - count(below: shape - Self.tolerance)
-        return Double(near) < Self.rareShare * Double(shapes.count)
+        let near = count(below: shape + tolerance) - count(below: shape - tolerance)
+        return Double(near) / Double(shapes.count)
     }
 }
 
@@ -124,6 +142,16 @@ extension FeedRanker {
             }
             guard !keep.isEmpty else { gone.insert(index); continue }
             guard keep.count < ids.count else { continue }
+            // Two looks at one moment were enough beside a third picture and
+            // are not a post by themselves: the exit would refuse both. The
+            // better one carries it alone.
+            if PostVerdict.isOneMoment(
+                keep, signals: context.signals, assetsByID: assetsByID,
+                configuration: context.configuration, faceAreaBar: context.faceAreaBar
+            ) {
+                keep = openingFrame(of: keep, desk: desk, context: context)
+                    .map { [$0] } ?? keep
+            }
             if let opener = openingFrame(of: keep, desk: desk, context: context),
                let at = keep.firstIndex(of: opener), at > 0 {
                 keep.remove(at: at)
