@@ -446,6 +446,49 @@ struct FeedEditorTests {
         #expect(edited(kept).ids?.contains("dull-1") == true)
     }
 
+    @Test("What is left of a story alone has to be worth stopping for by itself")
+    func leftAlone() {
+        let ids = ["plain", "good", "loved", "clip", "early", "half-a", "half-b"]
+        let worth = [
+            "plain": 0.45, "good": 0.60, "loved": 0.10, "clip": 0.58,
+            "early": 0.10, "half-a": 0.10, "half-b": 0.10,
+        ]
+        let assets = ids.map {
+            AssetRecord(
+                stableID: $0, creationDate: start,
+                mediaType: $0 == "clip" ? .video : .photo, isFavorite: $0 == "loved"
+            )
+        }
+        // Every post but "early" went in with company. "half" still has some.
+        let prepared = [
+            post("plain", ["plain"]), post("good", ["good"]),
+            post("loved", ["loved"]), post("clip", ["clip"]),
+            post("early", ["early"]), post("half", ["half-a", "half-b"]),
+        ]
+        let approved = [
+            0: ["plain", "x"], 1: ["good", "x"], 2: ["loved", "x"], 3: ["clip", "x"],
+            4: ["early"], 5: ["half-a", "half-b", "x"],
+        ]
+        func left(postBar: Double) -> [Int] {
+            var selected = Array(prepared.indices)
+            let gone = FeedRanker.withdrawLeftAlone(
+                selected: &selected, approved: approved, postBar: postBar,
+                prepared: prepared,
+                assetsByID: Dictionary(uniqueKeysWithValues: assets.map { ($0.stableID, $0) }),
+                context: RankingContext(
+                    assets: assets, signals: [:], clusters: [], worthByID: worth
+                )
+            )
+            #expect(gone.allSatisfy { !selected.contains($0) })
+            return selected
+        }
+        // The plain one goes, and the clip that would do inside a story: alone
+        // it needs more. What the reader loved stays whatever anybody thinks.
+        #expect(left(postBar: 0.52) == [1, 2, 4, 5])
+        // Without a bar there was no first look, so there is no second one.
+        #expect(left(postBar: 0) == Array(prepared.indices))
+    }
+
     @Test("A short feed is not made shorter: only a long one can spare its plain posts")
     func aShortFeedKeepsItsPlainPosts() {
         let plain = [Frame(id: "plain", second: 0, worth: 0.45, axis: 0)]
