@@ -49,7 +49,7 @@ open Replay.xcodeproj
 
 Choose the **Replay** scheme and run. For a real phone, pick your own team and bundle identifier under Signing & Capabilities.
 
-The photos and clips of the original welcome screens are private and not included, so a fresh clone goes straight to the permission screen.
+The photos and clips of the original welcome screens are private and not included. A fresh clone opens on the turning globe instead.
 
 A simulator has no photo library worth a feed. This draws one and builds a copy of the app that reads it:
 
