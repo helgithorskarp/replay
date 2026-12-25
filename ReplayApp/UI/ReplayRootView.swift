@@ -30,7 +30,8 @@ struct ReplayRootView: View {
             screen
                 .transition(.identity)
                 .environment(\.standingEarth, standingEarth)
-                .allowsHitTesting(!model.isArriving)
+                // A finger that is quicker than the last of the opening is taken.
+                .allowsHitTesting(!model.isArriving || opening.isLanded)
                 .accessibilityHidden(model.isArriving)
             if isOpening {
                 OpeningView(opening: opening, isCovered: isEarthCovered)
