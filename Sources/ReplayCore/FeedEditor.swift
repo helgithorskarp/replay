@@ -951,14 +951,19 @@ extension FeedRanker {
         return refused
     }
 
-    /// Strongest posts first, chosen one at a time so that no two near each
-    /// other are the same day, the same place, the same subject, the same
-    /// picture or the same shape. A post is weaker the closer it stands to one
-    /// it resembles, never banned outright past a screenful, so a library that
+    /// The whole feed, strongest posts first, chosen one at a time so that no two
+    /// near each other are the same day, the same place, the same subject, the
+    /// same picture or the same shape. A post is weaker the closer it stands to
+    /// one it resembles, never banned outright past a screenful, so a library that
     /// is mostly one thing still fills its feed. What the reader has already
     /// been given is read as neighbours and never moved.
     ///
-    /// Returns how many slots it decided; the rest keep the order they had.
+    /// The order posts are found in says little about how good they are, so none
+    /// of it is left standing: a good post behind a hundred others is a post
+    /// nobody meets.
+    ///
+    /// Returns how many slots it decided. It ends early where everything left
+    /// tells a day the last screenful has told, and those keep the order they had.
     static func arrangeStorefront(
         selected: inout [Int],
         prepared: [PreparedPost],
@@ -969,14 +974,7 @@ extension FeedRanker {
     ) -> Int {
         guard !RuleSwitches.isDisabled("rank.storefront"),
               !context.worthByID.isEmpty else { return 0 }
-        // Past the front the order is the one the posts were found in, which says
-        // little about how good they are, so a long feed has a longer front.
-        let front = Int(EditorOverrides.double(
-            "FRONT", Double(min(64, max(24, selected.count / 2)))
-        ))
-        // A handful of posts opens as well as a hundred do.
-        let target = min(front, max(min(3, selected.count), selected.count - 4))
-        guard target >= 3 else { return 0 }
+        guard selected.count >= 3 else { return 0 }
         let desk = EditorDesk(context: context, assetsByID: assetsByID)
         let lookBar = max(0, context.configuration.openerSameLookDistance)
         let window = max(1, context.configuration.occasionSpacingPositions)
@@ -1049,7 +1047,7 @@ extension FeedRanker {
         let order = storefrontOrder(
             selected.map { card(prepared[$0].spec) },
             after: context.feedState.queue.suffix(window).map(card),
-            slots: target, window: window, lookBar: lookBar
+            slots: selected.count, window: window, lookBar: lookBar
         )
         let placed = Set(order)
         selected = order.map { selected[$0] }
@@ -1078,9 +1076,22 @@ extension FeedRanker {
         slots: Int, window: Int, lookBar: Double
     ) -> [Int] {
         var shown = earlier
-        var remaining = Array(cards.indices)
+        // The best first, so that a slot is settled after a few looks and not
+        // after all of them.
+        var remaining = cards.indices.sorted {
+            cards[$0].appeal == cards[$1].appeal
+                ? $0 < $1 : cards[$0].appeal > cards[$1].appeal
+        }
+        var waiting: [String: Int] = [:]
+        for card in cards {
+            for thing in card.things { waiting[thing, default: 0] += 1 }
+        }
         var chosen: [Int] = []
         while chosen.count < slots {
+            let slot = StorefrontSlot(
+                after: shown, window: window, lookBar: lookBar,
+                waiting: waiting, left: remaining.count
+            )
             var best: (position: Int, value: Double)?
             for (position, index) in remaining.enumerated() {
                 let card = cards[index]
@@ -1088,61 +1099,129 @@ extension FeedRanker {
                 // told in a few swipes.
                 if shown.isEmpty, card.solo || card.clip || !card.peopled
                     || card.collection || card.pages > 6 { continue }
-                guard let value = storefrontValue(
-                    of: card, after: shown, window: window, lookBar: lookBar
-                ) else { continue }
-                if best == nil || value > best!.value { best = (position, value) }
+                func leads(_ value: Double) -> Bool {
+                    guard let best else { return true }
+                    return value == best.value
+                        ? index < remaining[best.position] : value > best.value
+                }
+                let worth = slot.worth(of: card)
+                guard leads(worth), let value = slot.value(of: card, worth: worth),
+                      leads(value), !slot.repeatsPicture(of: card) else { continue }
+                best = (position, value)
             }
             if best == nil, chosen.isEmpty {
                 // Nobody in the whole library: the strongest post opens.
-                best = remaining.enumerated()
-                    .map { (position: $0.offset, value: cards[$0.element].appeal) }
-                    .max { $0.value < $1.value }
+                best = remaining.isEmpty
+                    ? nil : (position: 0, value: cards[remaining[0]].appeal)
             }
             guard let pick = best else { break }
             let taken = remaining.remove(at: pick.position)
             chosen.append(taken)
             shown.append(cards[taken])
+            for thing in cards[taken].things { waiting[thing, default: 0] -= 1 }
         }
         return chosen
     }
 
-    /// A post's appeal less what its neighbours have already said, or nil when
-    /// it is the same day or the same picture as one of them.
-    private static func storefrontValue(
-        of card: StorefrontCard, after shown: [StorefrontCard],
-        window: Int, lookBar: Double
-    ) -> Double? {
-        var value = card.appeal
-        // A long story is a long wait for the next one, and the opening is
-        // where the reader finds out how much there is here.
-        value -= 0.03 * Double(min(6, max(0, card.pages - 5)))
-        // A name says more than a date, but only between equals.
-        if !card.place.isEmpty { value += 0.03 }
-        var solos = 0
-        for (back, prior) in shown.reversed().prefix(window).enumerated() {
-            if prior.solo { solos += 1 }
-            if !card.events.isDisjoint(with: prior.events)
-                || !card.days.isDisjoint(with: prior.days) { return nil }
-            if let distance = ReplayMath.vectorDistance(card.cover, prior.cover),
-               distance < lookBar { return nil }
-            let near = 1 - Double(back) / Double(window)
-            if !card.place.isEmpty, card.place == prior.place { value -= 0.32 * near }
-            if card.month == prior.month { value -= 0.10 * near }
-            let shared = card.subjects.intersection(prior.subjects)
-            if !shared.isEmpty {
-                value -= near * (shared == ["baby"]
-                    ? EditorOverrides.double("BABY", 0.08)
-                    : EditorOverrides.double("SUBJECT", 0.6))
+    /// One place in the feed, and what stands before it.
+    private struct StorefrontSlot {
+        /// The last screenful, the nearest first.
+        let neighbours: [StorefrontCard]
+        let window: Int
+        let lookBar: Double
+        /// How many posts still to come show each thing.
+        let waiting: [String: Int]
+        let left: Int
+        /// How many posts stand before it.
+        let place: Int
+        /// What is owed of lone pictures and of each pet, see `owed`.
+        private var lone = 0.0
+        private var pets: [(key: String, owed: Double)] = []
+
+        init(
+            after shown: [StorefrontCard], window: Int, lookBar: Double,
+            waiting: [String: Int], left: Int
+        ) {
+            place = shown.count
+            neighbours = shown.suffix(window).reversed()
+            self.window = window
+            self.lookBar = lookBar
+            self.waiting = waiting
+            self.left = left
+            lone = owed(StorefrontCard.lone, met: neighbours.count { $0.solo })
+            pets = waiting.keys.sorted()
+                .filter { RecurringSubjectBudget.pet($0) != nil }
+                .map { key in
+                    (key, owed(key, met: neighbours.count { $0.subjects.contains(key) }))
+                }
+        }
+
+        /// How much of a thing the last screenful owes the reader, against its
+        /// share of what is left. Without it, what is not wanted now is what the
+        /// end of the feed is made of.
+        private func owed(_ thing: String, met: Int) -> Double {
+            (Double(waiting[thing] ?? 0) / Double(max(1, left)) * Double(neighbours.count)
+                - Double(met)) / Double(window)
+        }
+
+        /// How far apart the posts that show a thing would stand if what is left
+        /// of them were spread evenly over what is left of the feed. Nearer than
+        /// that, another one is a repeat; further away it is only its turn. The
+        /// first two screenfuls show how much there is, so there a repeat is one
+        /// for longer, whatever the library is full of.
+        private func stride(of thing: String) -> Double {
+            let even = Double(left) / Double(max(1, waiting[thing] ?? 0))
+            return min(Double(window), max(2, even, Double(2 * window - place)))
+        }
+
+        /// A post's appeal at this place, before its neighbours are asked.
+        func worth(of card: StorefrontCard) -> Double {
+            var value = card.appeal
+            // A long story is a long wait for the next one, and the opening is
+            // where the reader finds out how much there is here.
+            value -= 0.03 * Double(min(6, max(0, card.pages - 5)))
+            // A name says more than a date, but only between equals.
+            if !card.place.isEmpty { value += 0.03 }
+            // Lone pictures and stories, and the pet, all through the feed.
+            value += (card.solo ? 0.2 : -0.2) * lone
+            for pet in pets where card.subjects.contains(pet.key) { value += 0.6 * pet.owed }
+            return value
+        }
+
+        /// The same less what its neighbours have already said, or nil when it is
+        /// the same day as one of them.
+        func value(of card: StorefrontCard, worth: Double) -> Double? {
+            var value = worth
+            for (back, prior) in neighbours.enumerated() {
+                if !card.events.isDisjoint(with: prior.events)
+                    || !card.days.isDisjoint(with: prior.days) { return nil }
+                func near(_ thing: String) -> Double {
+                    max(0, 1 - Double(back) / stride(of: thing))
+                }
+                if !card.place.isEmpty, card.place == prior.place {
+                    value -= 0.32 * near(card.place)
+                }
+                if card.month == prior.month { value -= 0.10 * near(card.month) }
+                for subject in card.subjects.intersection(prior.subjects) {
+                    // The same dog is the same dog. Another child, another table
+                    // or something green behind two people is hardly noticed.
+                    value -= near(subject) * (RecurringSubjectBudget.pet(subject) == nil
+                        ? 0.08 : 0.6)
+                }
+                if back == 0 {
+                    if card.solo, prior.solo { value -= 0.08 }
+                    if card.clip, prior.clip { value -= 0.06 }
+                    if !card.peopled, !prior.peopled { value -= 0.10 }
+                }
             }
-            if back == 0 {
-                if card.solo, prior.solo { value -= 0.08 }
-                if card.clip, prior.clip { value -= 0.06 }
-                if !card.peopled, !prior.peopled { value -= 0.10 }
+            return value
+        }
+
+        func repeatsPicture(of card: StorefrontCard) -> Bool {
+            neighbours.contains {
+                (ReplayMath.vectorDistance(card.cover, $0.cover) ?? .infinity) < lookBar
             }
         }
-        if card.solo, (solos + 1) * 3 > min(window, shown.count + 1) { value -= 0.05 }
-        return value
     }
 
     /// What the storefront knows about one post.
@@ -1159,5 +1238,11 @@ extension FeedRanker {
         var place: String
         var subjects: Set<String>
         var cover: [Double]
+
+        static let lone = "\u{1f}lone"
+        /// Everything about this post that another one may repeat.
+        var things: Set<String> {
+            subjects.union([place, month] + (solo ? [Self.lone] : []))
+        }
     }
 }

@@ -47,8 +47,8 @@ struct FeedEditorTests {
         ]
         #expect(order(cards, slots: 3).first == 5)
         // Later in the feed none of that is a rule, only the first page is: a
-        // view with nobody in it may follow, and a lone picture pays a little.
-        #expect(order(cards, after: [card(0.5, day: "z", look: 9)], slots: 1) == [1])
+        // lone picture may follow, and so may a view with nobody in it.
+        #expect(order(cards, after: [card(0.5, day: "z", look: 9)], slots: 2) == [0, 1])
     }
 
     @Test("A library with nobody in it still opens, on its strongest post")
@@ -90,10 +90,10 @@ struct FeedEditorTests {
     func theSamePetLater() {
         let first = card(0.90, day: "first", subject: "dog", look: 0)
         let again = card(0.85, day: "again", subject: "dog", look: 1)
-        let others = (0..<14).map {
+        let others = (0..<28).map {
             card(0.80 - Double($0) / 100, day: "\($0)", look: $0 + 2)
         }
-        let met = order([first, again] + others, slots: 14)
+        let met = order([first, again] + others, slots: 30)
         #expect(met.first == 0)
         #expect((met.firstIndex(of: 1) ?? 0) >= 10, "\(met)")
         // Where there is nothing but the dog, the dog it is.
@@ -101,6 +101,68 @@ struct FeedEditorTests {
             card(0.80 - Double($0) / 100, day: "\($0)", subject: "dog", look: $0)
         }
         #expect(order(dogs, slots: 6).count == 6)
+    }
+
+    /// Where the posts of `these` stand in a feed of sixty, all arranged.
+    private func places(
+        of these: Int, _ make: (Int) -> FeedRanker.StorefrontCard
+    ) -> [Int] {
+        let cards = (0..<these).map(make) + (these..<60).map {
+            card(0.90 - Double($0) / 400, day: "\($0)", look: $0)
+        }
+        let met = order(cards, slots: 60)
+        #expect(met.sorted() == Array(0..<60))
+        return met.indices.filter { met[$0] < these }
+    }
+
+    @Test("The plain posts of a pet are spread through the feed and not left for its end")
+    func thePetIsNotTheEnd() {
+        let pet = places(of: 10) {
+            card(0.74, day: "\($0)", subject: "dog", look: $0)
+        }
+        #expect(pet.filter { $0 >= 45 }.count <= 4, "\(pet)")
+        #expect(zip(pet, pet.dropFirst()).allSatisfy { $1 - $0 >= 3 }, "\(pet)")
+        // A plain post that is nobody's pet waits for its turn at the end.
+        let plain = places(of: 10) { card(0.60, day: "\($0)", look: $0) }
+        #expect(plain.allSatisfy { $0 >= 45 }, "\(plain)")
+    }
+
+    @Test("In a library of single pictures stories and pictures take turns to the end")
+    func picturesAndStoriesTakeTurns() {
+        let lone = places(of: 36) {
+            card(0.72 - Double($0) / 1_000, day: "\($0)", solo: true, look: $0)
+        }
+        #expect(lone.last(where: { $0 < 20 }) != nil)
+        let stories = Set(0..<60).subtracting(lone)
+        #expect(stories.contains { $0 >= 45 }, "\(stories.sorted())")
+    }
+
+    @Test("Something green behind two people is not a subject, the same dog is")
+    func greeneryIsNotADog() {
+        func second(_ subject: String) -> Int {
+            let first = card(0.90, day: "a", subject: subject, look: 0)
+            let great = card(0.88, day: "b", subject: subject, look: 1)
+            let others = (0..<20).map { card(0.70, day: "o\($0)", look: $0 + 2) }
+            return order([first, great] + others, slots: 22).firstIndex(of: 1) ?? 0
+        }
+        #expect(second("plant") == 1)
+        #expect(second("dog") > 5)
+    }
+
+    @Test("The best picture of a much photographed place is met early all the same")
+    func aGreatPortraitFromHome() {
+        // Nine posts from one place, the best of them handed over last.
+        let home = (0..<9).map {
+            card($0 == 8 ? 0.86 : 0.72, day: "h\($0)", solo: $0 == 8, place: "Harbour", look: $0)
+        }
+        let others = (0..<27).map {
+            card(0.78 - Double($0) / 200, day: "o\($0)", look: $0 + 9)
+        }
+        let met = order(others + home, slots: 36)
+        #expect((met.firstIndex(of: 35) ?? 99) < 6, "\(met)")
+        // The plain ones of the place still keep apart.
+        let at = met.indices.filter { met[$0] >= 27 && $0 < 24 }
+        #expect(zip(at, at.dropFirst()).allSatisfy { $1 - $0 > 1 }, "\(at)")
     }
 
     @Test("A post the exit verdict will refuse takes no part in the order")
@@ -1017,8 +1079,8 @@ struct FeedEditorTests {
         ) == [0])
     }
 
-    @Test("A long feed has a longer front, and never more than a reader sees in one go")
-    func theFrontGrowsWithTheFeed() {
+    @Test("Every post of a feed is arranged, however long it is")
+    func allOfItIsArranged() {
         func front(_ count: Int) -> Int {
             let roll = library(others: count, pets: 0)
             let byID = Dictionary(
@@ -1031,10 +1093,9 @@ struct FeedEditorTests {
                 context: roll.context
             )
         }
-        #expect(front(12) == 8)
-        #expect(front(40) == 24)
-        #expect(front(80) == 40)
-        #expect(front(200) == 64)
+        #expect(front(2) == 0)
+        #expect(front(12) == 12)
+        #expect(front(200) == 200)
     }
 
     @Test("The first three posts open on one large picture, further down four share a page")
