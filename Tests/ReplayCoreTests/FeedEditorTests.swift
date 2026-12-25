@@ -757,6 +757,21 @@ struct FeedEditorTests {
         #expect(runs(0.58, look: 0.9), "one of the best-looking this library has")
     }
 
+    @Test("The speck of a head behind a knee is nobody, and three small friends are somebody")
+    func aSpeckIsNobody() {
+        let usual = NormalizedRect(x: 0.3, y: 0.3, width: 0.2, height: 0.2)
+        func isHard(_ width: Double, count: Int = 1) -> Bool {
+            desk((0..<9).map {
+                Frame(id: "other-\($0)", second: Double($0), worth: 0.6, axis: $0, faces: [usual])
+            } + [Frame(id: "bed", second: 60, worth: 0.6, axis: 20, faces: (0..<count).map {
+                NormalizedRect(x: 0.2 * Double($0), y: 0.4, width: width, height: width)
+            })]).isHardToCarryAlone("bed")
+        }
+        #expect(isHard(0.11))
+        #expect(!isHard(0.11, count: 3))
+        #expect(!isHard(0.15))
+    }
+
     @Test("A face that fills the frame is hard to carry only where faces are small")
     func leaningIntoTheLens() {
         let near = NormalizedRect(x: 0.1, y: 0.1, width: 0.8, height: 0.8)

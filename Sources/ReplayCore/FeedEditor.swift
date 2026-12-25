@@ -91,15 +91,21 @@ extension FeedRanker {
         }
 
         /// A picture that has something to make up for before it may be a post
-        /// by itself: nobody is in it and it is not among the best-looking the
-        /// library has, or a face is many times the size faces are here, which
-        /// is somebody leaning into the lens. In a library of close portraits
-        /// that is the usual size.
+        /// by itself: nobody is in it, or no more than a speck of somebody, and
+        /// it is not among the best-looking the library has, or a face is many
+        /// times the size faces are here, which is somebody leaning into the
+        /// lens. In a library of close portraits that is the usual size.
         func isHardToCarryAlone(_ id: String) -> Bool {
-            let faces = (signals[id]?.faceRects ?? []).map { $0.width * $0.height }
-            guard let largest = faces.max(), largest >= faceBar else { return !isLooker(id) }
+            let faces = (signals[id]?.faceRects ?? [])
+                .map { $0.width * $0.height }.filter { $0 >= faceBar }
+            let company = faces.reduce(0) { $0 + min(1, $1 / medianFace) }
+            guard let largest = faces.max(), company >= Self.speck
+            else { return !isLooker(id) }
             return largest > EditorOverrides.double("LENSFACE", 16) * medianFace
         }
+
+        /// All its faces together are less than this share of one usual face.
+        private static let speck = 1.0 / 3
 
         /// How much of somebody this frame shows: each face counts up to one
         /// typical face of this roll, so a giant selfie is one person and a
@@ -161,6 +167,13 @@ extension FeedRanker {
             if isDoubted(id) { return true }
             return worth < bar + (hasLife(id) || isLooker(id)
                 ? 0 : EditorOverrides.double("NOBODY", 0.04))
+        }
+
+        /// A sweep of the camera. On an upright phone it is a strip, and the
+        /// people in it are specks, bent where the pictures were joined.
+        func isPanorama(_ id: String) -> Bool {
+            guard let asset = assetsByID[id], asset.mediaType != .video else { return false }
+            return asset.pixelWidth >= 2 * asset.pixelHeight
         }
 
         private func hasLife(_ id: String) -> Bool {
