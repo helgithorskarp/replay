@@ -691,6 +691,9 @@ public enum CoreDedupePolicy {
         let typicalLongSide = cameraLongSides.isEmpty
             ? 0
             : cameraLongSides[cameraLongSides.count / 2]
+        let ordinarySmall = MetadataPrefilter.ordinarySmallStills(
+            in: sortedAssets, configuration: configuration
+        )
         let realCaptureTimes = largePhotos
             .filter { $0.coordinate != nil }
             .map { $0.creationDate.timeIntervalSince1970 }
@@ -945,7 +948,13 @@ public enum CoreDedupePolicy {
                !RuleSwitches.isDisabled("wall.metadataSuspects"),
                let reason = MetadataPrefilter.suspectClass(
                    asset, configuration: configuration
-               ) {
+               ),
+               // Small, but no smaller than what the library's own camera made at the
+               // time: the size accuses nobody, and the walls below decide.
+               reason != .tooSmall || !ordinarySmall.contains(asset.stableID)
+                   || probeScores[asset.stableID].map({
+                       $0 <= configuration.junkProbeKeepThreshold
+                   }) == true {
                 // A flat bar, not the face-tiered one: faceless frames in the metadata classes
                 // are often received re-encodes of real photographs, whose tiny frames defeat
                 // face detection.

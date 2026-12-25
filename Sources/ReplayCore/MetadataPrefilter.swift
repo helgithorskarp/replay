@@ -62,6 +62,8 @@ public enum MetadataPrefilter {
         // spreadsheet. Screen recordings stay terminal (the capture pipeline defines
         // them), as do corrupt videos.
         let probeCanRescue = configuration.junkProbe != nil
+        let ordinarySmall = probeCanRescue
+            ? [] : ordinarySmallStills(in: assets, configuration: configuration)
 
         for asset in orderedAssets {
             let disposition: AssetDisposition
@@ -86,7 +88,8 @@ public enum MetadataPrefilter {
                 // that a thumbnail is a memory.
                 // the frame shipped as a full-bleed card.
                 disposition = .junk(reason: .tooSmall)
-            } else if let reason = suspectClass(asset, configuration: configuration) {
+            } else if let reason = suspectClass(asset, configuration: configuration),
+                      reason != .tooSmall || !ordinarySmall.contains(asset.stableID) {
                 if probeCanRescue {
                     disposition = .available
                     includedAssets.append(asset)
@@ -160,6 +163,46 @@ public enum MetadataPrefilter {
               asset.mediaType == .video else { return false }
         let longSide = max(asset.pixelWidth, asset.pixelHeight)
         return longSide > 0 && longSide < 1100
+    }
+
+    /// The small stills that are no smaller than this library's own pictures of the
+    /// same time.
+    ///
+    /// `minimumPixelArea` suspects a small file because among twelve-megapixel
+    /// photographs it is a thumbnail or a download. In the years of a small camera, or
+    /// in a library that was exported small, every picture has that size and the size
+    /// says nothing. So each one is measured against the pictures taken nearest to it
+    /// in time, and is suspected only below half of what those usually hold.
+    ///
+    /// The reader's own pictures are those whose header was not found missing. A
+    /// library with too few of them is measured against everything it holds.
+    public static func ordinarySmallStills(
+        in assets: [AssetRecord], configuration: TuningConfiguration
+    ) -> Set<String> {
+        guard !RuleSwitches.isDisabled("wall.sizeIsOfItsTime") else { return [] }
+        let stills = assets.filter {
+            $0.mediaType != .video && !$0.isScreenshot
+                && !$0.sourceHints.contains(.savedFromWeb) && $0.pixelArea > 0
+        }.sorted { $0.creationDate < $1.creationDate }
+        let small = stills.filter { $0.pixelArea < configuration.minimumPixelArea }
+        guard !small.isEmpty else { return [] }
+        let reach = 25
+        let own = stills.filter { !$0.provenance.headerProvenAbsent }
+        let peers = own.count > 2 * reach ? own : stills
+        return Set(small.filter { asset in
+            var low = 0, high = peers.count
+            while low < high {
+                let middle = (low + high) / 2
+                if peers[middle].creationDate < asset.creationDate {
+                    low = middle + 1
+                } else {
+                    high = middle
+                }
+            }
+            let near = peers[max(0, low - reach)..<min(peers.count, low + reach)]
+                .map(\.pixelArea).sorted()
+            return near.count >= reach && asset.pixelArea * 2 >= near[near.count / 2]
+        }.map(\.stableID))
     }
 
     private static func contains(_ date: Date, in range: DateRange) -> Bool {

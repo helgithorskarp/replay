@@ -165,7 +165,7 @@ public enum RuleSwitches {
         "verdict.sittingTwinPosts",
         "verdict.trimKeepsTheLastTelling",
         "verdict.utilitySolo", "verdict.worstFrame",
-        // wall (23)
+        // wall (24)
         "wall.aestheticFloor", "wall.bigFaceGuard",
         "wall.clipJunkNeedsEvidence", "wall.contentFaces",
         "wall.corroboration", "wall.definiteUtilitySubject",
@@ -176,7 +176,7 @@ public enum RuleSwitches {
         "wall.probedForeign",
         "wall.savedImage", "wall.screenCardGrid",
         "wall.screenRecordedClip", "wall.screenshotFaceGuard",
-        "wall.screenshotWords", "wall.semanticUtility",
+        "wall.screenshotWords", "wall.semanticUtility", "wall.sizeIsOfItsTime",
         "wall.utilityJunkClass", "wall.utilityVision",
         // vision (1)
         "vision.textReadRepeatsCorroborate",

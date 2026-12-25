@@ -1,0 +1,60 @@
+import Foundation
+import Testing
+
+@testable import ReplayCore
+
+/// A small file is suspicious among large photographs, and says nothing in a library
+/// or in years where every picture is that small.
+@Suite("A picture's size is judged by its own time")
+struct SizeOfItsTimeTests {
+    private static let start = Date(timeIntervalSince1970: 1_300_000_000)
+
+    private static func still(_ name: String, day: Int, side: Int) -> AssetRecord {
+        AssetRecord(
+            stableID: name, creationDate: start.addingTimeInterval(Double(day) * 86_400),
+            pixelWidth: side, pixelHeight: side
+        )
+    }
+
+    /// Sixty pictures of one size, then sixty of another.
+    private static func library(early: Int, late: Int) -> [AssetRecord] {
+        (0..<60).map { still("early-\($0)", day: $0, side: early) }
+            + (60..<120).map { still("late-\($0)", day: $0, side: late) }
+    }
+
+    @Test("In a library of small pictures the size accuses nobody")
+    func everythingIsSmall() {
+        let roll = Self.library(early: 500, late: 500)
+        #expect(MetadataPrefilter.ordinarySmallStills(in: roll, configuration: .default).count == 120)
+        #expect(MetadataPrefilter.run(assets: roll).includedAssets.count == 120)
+    }
+
+    @Test("The years of a small camera are ordinary beside the years of a large one")
+    func smallYears() {
+        let roll = Self.library(early: 600, late: 3_500)
+        let ordinary = MetadataPrefilter.ordinarySmallStills(in: roll, configuration: .default)
+        // Within reach of the new camera the neighbours are large ones.
+        #expect((0..<55).allSatisfy { ordinary.contains("early-\($0)") })
+        #expect(ordinary.allSatisfy { $0.hasPrefix("early") })
+    }
+
+    @Test("A thumbnail among large photographs stays a suspect")
+    func aThumbnail() {
+        let roll = Self.library(early: 3_500, late: 3_500)
+            + [Self.still("thumbnail", day: 40, side: 500)]
+        #expect(MetadataPrefilter.ordinarySmallStills(in: roll, configuration: .default).isEmpty)
+        #expect(
+            MetadataPrefilter.run(assets: roll).decision(for: "thumbnail")?.disposition
+                == .junk(reason: .tooSmall)
+        )
+    }
+
+    @Test("Much smaller than its small neighbours, or without any, it stays a suspect")
+    func noOrdinaryCompany() {
+        let roll = Self.library(early: 650, late: 650) + [Self.still("tiny", day: 40, side: 420)]
+        #expect(!MetadataPrefilter.ordinarySmallStills(in: roll, configuration: .default)
+            .contains("tiny"))
+        let few = (0..<10).map { Self.still("few-\($0)", day: $0, side: 500) }
+        #expect(MetadataPrefilter.ordinarySmallStills(in: few, configuration: .default).isEmpty)
+    }
+}
