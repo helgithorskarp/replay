@@ -300,12 +300,18 @@ final class FeedGestureUITests: XCTestCase {
         choose("Hide this story")
         let undo = app.buttons["Undo"]
         XCTAssertTrue(undo.waitForExistence(timeout: 2))
-        XCTAssertNotEqual(story.label, hidden, "the story went at once")
-        XCTAssertTrue(story.label.hasPrefix("Post 2,"), story.label)
+        // At once, before anything else is read: it is there for five seconds.
         undo.tap()
         assertSettledPage(1)
-        XCTAssertEqual(story.label, hidden, "and came back to its place")
+        XCTAssertEqual(story.label, hidden, "it came back to its place")
         XCTAssertFalse(undo.exists)
+
+        choose("Hide this story")
+        XCTAssertTrue(undo.waitForExistence(timeout: 2))
+        XCTAssertNotEqual(story.label, hidden, "the story went at once")
+        XCTAssertTrue(story.label.hasPrefix("Post 2,"), story.label)
+        XCTAssertTrue(undo.waitForNonExistence(timeout: 12), "and the offer ends")
+        XCTAssertNotEqual(story.label, hidden, "it stays away")
     }
 
     func testNeverShowAsksFirst() {
