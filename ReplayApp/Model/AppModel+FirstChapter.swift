@@ -67,6 +67,7 @@ extension AppModel {
                 if persisted.ioFailureReasons.count == failedBefore {
                     chapterFrames += DeviceFeedDefaults.chapterFrames
                 }
+                waitIsFinishing = false
             }
         }
     }
@@ -138,8 +139,11 @@ extension AppModel {
             }
             if scan.stop != nil { return .stopped }
             let looked = persisted.signals.count
-            let nothingIsLeft = scan.hasEnded && plan.isWholeLibrary
-            if looked < due, !nothingIsLeft { return .needsMore }
+            let nothingIsLeft = scan.hasEnded && plan.isWholeLibrary && !line.isClosed
+            // The chapter ran out before that many. What it came to may do.
+            let isWorthATry = looked > door.arranged
+                && looked > OpeningDoor.standard.firstArrangement
+            if looked < due, !nothingIsLeft, !isWorthATry { return .needsMore }
 
             applyCameraMetadataUpdates(&stagedCameraHeaders)
             guard let output = await rebuiltFeed(
@@ -157,6 +161,9 @@ extension AppModel {
                         self.waitIsFinishing = isLast
                         self.updateWaitLine()
                     }
+                    // Every lane reads now. If too much of it is turned away, the
+                    // next chapter takes up what was left.
+                    if isLast { line.close() }
                     self.beginWaitStories(with: queue, passGen: passGen)
                     let placed = WaitStories.holdingBack(
                         queue, told: self.photographsOnTheGlobe

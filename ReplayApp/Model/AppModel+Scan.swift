@@ -283,10 +283,16 @@ extension AppModel {
     /// when there is something to add or they are getting to the end of it.
     private func stayAhead(_ scan: BehindTheReader, passGen: Int) async {
         var nextRerunAt = PassRerunSchedule.first
+        var opened: Int? = posts.count
         while !scan.isDone, !Task.isCancelled, passGen == passGeneration {
             let reader = persisted.feedState.streamingReveal?.seenDepth ?? 0
             let queue = persisted.feedState.queue
             let ready = clearedDepth(of: queue) - reader
+            if let known = opened, posts.count > known {
+                opened = nil
+                let count = Double(posts.count)
+                Task { await FirstOpenTrace.shared.mark("next.ready", ["published": count]) }
+            }
             // With a few in hand a rebuild comes before reading further.
             let isShort = queue.count - reader <= PassRerunSchedule.postsInHand
                 && scan.looked >= scan.lookedAtRebuild + PassRerunSchedule.worthAnother

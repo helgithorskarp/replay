@@ -84,9 +84,9 @@ extension AppModel {
             )
             guard !unread.isEmpty else { break }
             // Half of the lanes while photographs are being looked at beside it.
+            let isShared = isLookingAtChapter && !waitIsFinishing
             let lesson = await read(
-                unread,
-                width: isLookingAtChapter ? max(1, scoringWidth / 2) : scoringWidth,
+                unread, width: isShared ? max(1, scoringWidth / 2) : scoringWidth,
                 passGen: passGen
             )
             if lesson.isWorthArranging(inRound: round) {
@@ -197,12 +197,14 @@ extension AppModel {
 
     /// Reads photographs, a few at a time, and says what came of it.
     func read(_ ids: [String], width: Int, passGen: Int) async -> Lesson {
+        guard !ids.isEmpty else { return .nothing }
         lanesReading += width
         let start = ContinuousClock.now
+        let count = Double(ids.count)
+        Task { await FirstOpenTrace.shared.mark("reading.begun", ["photographs": count]) }
         defer {
             lanesReading -= width
             let took = start.duration(to: .now)
-            let count = Double(ids.count)
             let ready = Double(posts.count)
             Task {
                 await FirstOpenTrace.shared.mark("reading.done", [

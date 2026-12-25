@@ -30,7 +30,7 @@ struct FirstMinute {
         var looked = 0
         var looksSpent = 0
         var arrangements = 0
-        /// From the last photograph the opening is made of to the opening.
+        /// How long it said "Finishing your feed".
         var finishing = 0.0
         var opening: [PostSpec] = []
         var chapter: [String] = []
@@ -87,6 +87,8 @@ struct FirstMinute {
         var arrangedAt = 0
         var queue: [PostSpec] = []
         var isOpen = false
+        // Only the words of the opening are missing.
+        var isFinishing = false
         var resumesAt = 0.0
         var reveal = StreamingRevealState()
         var reader = 0
@@ -152,6 +154,14 @@ struct FirstMinute {
                         )
                         let first = Set(more)
                         line = more + line.filter { !first.contains($0) }
+                        if door.stands(
+                            posts: made.posts.count, looked: made.looked, waited: now,
+                            nothingIsLeft: nothingIsLeft
+                        ) {
+                            isFinishing = true
+                            outcome.finishing = now
+                            line = []
+                        }
                     }
                     if cleared(made.posts) >= opening.count {
                         making = nil
@@ -168,7 +178,7 @@ struct FirstMinute {
                             outcome.openedAt = now
                             outcome.looked = made.looked
                             outcome.looksSpent = known.count
-                            outcome.finishing = now - made.startedAt
+                            outcome.finishing = isFinishing ? now - outcome.finishing : 0
                             outcome.opening = queue
                             outcome.chapter = order
                             lookedBefore = known.count
@@ -254,7 +264,7 @@ struct FirstMinute {
             }
             let width = isOpen ? DeviceFeedDefaults.visionScoringWidthSettled : lanes.count
             let isClose = isOpen && cleared(queue) - reader <= 8
-            let readers = isOpen ? (isClose ? width : 1) : width / 2
+            let readers = isOpen ? (isClose ? width : 1) : isFinishing ? width : width / 2
             while !isOpen || isResumed {
                 let busy = lanes.compactMap { $0 }
                 guard busy.count < width, let lane = lanes.firstIndex(where: { $0 == nil })
