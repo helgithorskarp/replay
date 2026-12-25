@@ -450,6 +450,13 @@ struct FeedPagerView: UIViewRepresentable {
         /// every photograph in between.
         private static let longestJourney = 3
 
+        /// Loved opens over the feed with a pager of its own, and what that one
+        /// settles on says nothing about the card the feed is waiting on.
+        private func showsTail(_ isShown: Bool) {
+            guard let parent, parent.kind == .feed else { return }
+            parent.look.isOnTail = isShown
+        }
+
         func install(on collectionView: PagerCollectionView, parent: FeedPagerView) {
             self.collectionView = collectionView
             self.parent = parent
@@ -945,7 +952,7 @@ struct FeedPagerView: UIViewRepresentable {
             }
             if hasPlacedInitialPage, !isNear {
                 collectionView.crossfade(move)
-                parent.look.isOnTail = false
+                showsTail(false)
             } else {
                 move()
             }
@@ -1132,7 +1139,7 @@ struct FeedPagerView: UIViewRepresentable {
             // reader running out of feed: a first pass still running must hear
             // of it, and what arrives next lands right here.
             if case let .post(id) = pages[index] {
-                parent?.look.isOnTail = false
+                showsTail(false)
                 // Here and not only in `didShowPost`, which the binding reaches
                 // one update later: long enough for a sheet to open.
                 parent?.model.cancelShare(unlessShowing: id)
@@ -1151,7 +1158,7 @@ struct FeedPagerView: UIViewRepresentable {
                 // swipes back, and the explicit suspend is what actually
                 // silences the player, because nothing in this app acts on a
                 // post becoming INACTIVE.
-                parent?.look.isOnTail = true
+                showsTail(true)
                 activeState.activePostID = nil
                 parent?.model.didReachFeedTail()
                 parent?.model.cancelShare()
