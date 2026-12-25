@@ -41,6 +41,32 @@ final class PhotoLibraryAdapter: NSObject {
         return Array(index.assets.prefix(size))
     }()
 
+    /// What a person would do to the library, from a file in the app's
+    /// Documents folder that can change while the app runs:
+    /// `{"hidden": [asset ids], "only": [asset ids], "today": [asset ids]}`.
+    /// `hidden` photographs are deleted (or not taken yet), `only` is what a
+    /// limited selection holds, and `today` moves photographs to this hour.
+    private struct Script: Decodable {
+        var hidden: Set<String>?
+        var only: Set<String>?
+        var today: Set<String>?
+    }
+
+    nonisolated private static var records: [AssetRecord] {
+        let url = URL.documentsDirectory.appending(path: "library.json")
+        guard let data = try? Data(contentsOf: url),
+              let script = try? JSONDecoder().decode(Script.self, from: data)
+        else { return allRecords }
+        return allRecords.compactMap { record in
+            if script.hidden?.contains(record.stableID) == true { return nil }
+            if let only = script.only, !only.contains(record.stableID) { return nil }
+            guard script.today?.contains(record.stableID) == true else { return record }
+            var record = record
+            record.creationDate = Date(timeIntervalSinceNow: -3_600)
+            return record
+        }
+    }
+
     private var pending: Set<UUID> = []
     private var siblingFallbacks: [String: [String]] = [:]
 
@@ -64,7 +90,16 @@ final class PhotoLibraryAdapter: NSObject {
         hasAsked = true
         return authorizationStatus
     }
-    func presentLimitedLibraryPicker(from viewController: UIViewController) {}
+    func presentLimitedLibraryPicker(
+        from viewController: UIViewController,
+        whenDone: @escaping @MainActor () -> Void
+    ) { whenDone() }
+    nonisolated func assetIdentifiers() async -> Set<String> {
+        Set(Self.records.map(\.stableID))
+    }
+    nonisolated func present(among ids: Set<String>) async -> Set<String> {
+        ids.intersection(await assetIdentifiers())
+    }
     nonisolated var visibleAssetCount: Int { Self.records.count }
     func setSiblingFallbacks(_ siblings: [String: [String]]) {
         siblingFallbacks = siblings
