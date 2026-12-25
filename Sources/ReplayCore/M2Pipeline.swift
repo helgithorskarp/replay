@@ -338,7 +338,8 @@ public struct ReplayPipelineOutput: Sendable {
 /// Epoch 8 is the finishing run (2026-12-24): photographs of papers and cards
 /// are refused before anything can vouch for them, and a queue minted earlier
 /// may be holding one. Places are named by the new ladder too (`PlaceNamer`),
-/// and a retained post would go on printing the district it was given.
+/// and a retained post would go on printing the district it was given. No shot
+/// is up twice either, and an older queue was never asked.
 public enum PipelineRules {
     public static let epoch = 8
 
@@ -879,7 +880,14 @@ public enum ReplayPipeline {
         // through for pixel judgement, that leak widened from an oddity into
         // 35 shipped screenshots, so the pool is now filtered where every
         // stage downstream can inherit the guarantee.
-        //
+        // Plates of survivors only: two captures of one app's screen line up
+        // as well as two takes of a sunset.
+        let sameShot = SameShot.Context(
+            assets: includedAssetsByID,
+            signals: input.signals,
+            configuration: input.configuration,
+            plates: input.plates.filter { visionAvailableIDs.contains($0.key) }
+        )
         // THE PLACES, over the whole eligible library and not over
         // `eventAssets`.
         //
@@ -909,7 +917,8 @@ public enum ReplayPipeline {
             calibration: survivorCalibration,
             placeIdentity: places,
             downloadSessionAssetIDs: Set(dedupe.downloadSessionAssetIDs),
-            placeNamer: placeNamer
+            placeNamer: placeNamer,
+            sameShot: sameShot
         )
         // The lone-card pixel bar is derived from the library rather than
         // configured, so it has to be readable after the fact — a bar nobody
@@ -1059,7 +1068,8 @@ public enum ReplayPipeline {
                     map, event in
                     for id in event.assetIDs { map[id] = event.id }
                 },
-                worthByID: generationContext.worthinessByID
+                worthByID: generationContext.worthinessByID,
+                sameShot: sameShot
             )
         )
         // THE OPENING MUST NOT BE ONE POST. Applied here — after ranking has
@@ -1424,7 +1434,8 @@ public enum ReplayPipeline {
             downloadSessionAssetIDs: Set(dedupe.downloadSessionAssetIDs),
             placeNamer: placeNamer(
                 for: input, over: prefilter.includedAssets, places: places
-            )
+            ),
+            sameShot: sameShot
         )
         guard let result = try RefreshEngine.refresh(
             previous: previous,

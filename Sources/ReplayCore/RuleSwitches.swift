@@ -190,6 +190,9 @@ public enum RuleSwitches {
         "rank.tripIsOccasion", "rank.verdictAtTheMint",
         // reader (2)
         "reader.navigationChain", "reader.theBillIsNotTheVenue",
+        // shot (3) — the two witnesses `SameShot` added to clock and print, and
+        // the camera whose clock was set to another time zone.
+        "shot.plates", "shot.sitting", "shot.twoCameraClocks",
         // stream (4)
         "stream.lockIsAPromise", "stream.retirementResetsTheReader",
         "stream.rulesEpoch", "stream.shownOutlivesTwin",
@@ -200,8 +203,11 @@ public enum RuleSwitches {
         "template.breathingSeam", "template.cardsKeepTheMargin",
         "template.roundedSlots",
         "template.subjectsFitTheSlot", "template.sceneryMaySpanTheSlot",
-        // verdict (10) — `pixelTwins` RETIRED 0822 (zero fires on all four
-        // rolls, identical feeds ablated); it pays for `gen.photoshootLaw`.
+        // verdict (9) — `sameMomentFrames` RETIRED: it found repeats inside one
+        // post after the seats were spent, and the draw, the page cap and the
+        // last look now do it for the whole feed. `pixelTwins` RETIRED 0822
+        // (zero fires on all four rolls, identical feeds ablated); it pays for
+        // `gen.photoshootLaw`.
         "verdict", "verdict.acquiredSolo",
         "verdict.intimateSoloStandsDown", "verdict.namelessSolo",
         "verdict.singleMomentPost",

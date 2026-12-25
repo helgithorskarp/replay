@@ -201,8 +201,16 @@ public struct PostGenerationContext: Sendable {
         calibration: CalibrationPopulation? = nil,
         placeIdentity: PlaceIdentity? = nil,
         downloadSessionAssetIDs: Set<String> = [],
-        placeNamer: PlaceNamer? = nil
+        placeNamer: PlaceNamer? = nil,
+        sameShot: SameShot.Context? = nil
     ) {
+        self.sameShot = sameShot ?? SameShot.Context(
+            assets: Dictionary(
+                assets.map { ($0.stableID, $0) }, uniquingKeysWith: { first, _ in first }
+            ),
+            signals: signals,
+            configuration: configuration
+        )
         self.placeNamer = placeNamer
         self.downloadSessionAssetIDs = downloadSessionAssetIDs
         self.assets = assets

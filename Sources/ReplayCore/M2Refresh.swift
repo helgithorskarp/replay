@@ -76,6 +76,8 @@ public struct RefreshContext: Sendable {
     /// telling must be able to re-earn the place name its first telling
     /// carried.
     public var placeNamer: PlaceNamer?
+    /// Lent as well, plates and all, so a new telling holds no shot twice.
+    public var sameShot: SameShot.Context?
 
     public init(
         assets: [AssetRecord],
@@ -91,8 +93,10 @@ public struct RefreshContext: Sendable {
         seed: UInt64,
         placeIdentity: PlaceIdentity? = nil,
         downloadSessionAssetIDs: Set<String> = [],
-        placeNamer: PlaceNamer? = nil
+        placeNamer: PlaceNamer? = nil,
+        sameShot: SameShot.Context? = nil
     ) {
+        self.sameShot = sameShot
         self.placeNamer = placeNamer
         self.downloadSessionAssetIDs = downloadSessionAssetIDs
         self.assets = assets
@@ -254,7 +258,8 @@ public enum RefreshEngine {
                 // Lent, never rebuilt: see `RefreshContext.placeIdentity`.
                 placeIdentity: context.placeIdentity ?? .empty,
                 downloadSessionAssetIDs: context.downloadSessionAssetIDs,
-                placeNamer: context.placeNamer
+                placeNamer: context.placeNamer,
+                sameShot: context.sameShot
             )
             let candidates = PostCandidateGenerator.generate(
                 cluster: cluster,

@@ -295,6 +295,8 @@ actor AppPersistence {
     private let decoder: JSONDecoder
     private var visionJournalBuffer: [VisionCheckpointDelta] = []
     private var embeddings: SidecarFile
+    /// The small grey picture of each photo that `SameShot` compares.
+    private var plates: SidecarFile
     private var reader: ReaderFile
     /// The number on the last index written or read.
     private var generation = 0
@@ -314,6 +316,9 @@ actor AppPersistence {
             url: root.appending(path: "embeddings-v1.bin"),
             unit: MemoryLayout<Float16>.size,
             fileManager: fileManager
+        )
+        plates = SidecarFile(
+            url: root.appending(path: GreyPlate.sidecarName), fileManager: fileManager
         )
 
         let encoder = JSONEncoder()
@@ -444,6 +449,7 @@ actor AppPersistence {
         // that is now gone, it is small, and replaying it against a virgin
         // state describes assets that do not exist there.
         embeddings.setAside()
+        plates.setAside()
         try? fileManager.removeItem(at: visionJournalURL)
         visionJournalBuffer.removeAll(keepingCapacity: false)
     }
@@ -480,6 +486,19 @@ actor AppPersistence {
         // The embedding sidecar is standalone (never merged into the JSON
         // snapshot); a save is simply a good moment to land buffered vectors.
         try? embeddings.flush()
+        try? plates.flush()
+    }
+
+    // MARK: - Grey plates
+
+    /// Photos with no plate are judged by clock and print, so a file that did
+    /// not open costs one session some repeats and never a rescan.
+    func loadPlates(wanted: Set<String> = []) -> [String: GreyPlate] {
+        (plates.load(wanted: wanted) ?? [:]).mapValues(GreyPlate.init(encoded:))
+    }
+
+    func appendPlate(assetID: String, plate: GreyPlate) throws {
+        try plates.append(id: assetID, payload: plate.encoded)
     }
 
     // MARK: - Embedding sidecar (P5)
@@ -551,6 +570,7 @@ actor AppPersistence {
     func wipeAllState() -> PersistedReplayState {
         visionJournalBuffer.removeAll(keepingCapacity: false)
         embeddings.remove(includingSetAside: true)
+        plates.remove(includingSetAside: true)
         reader.remove()
         generation = 0
         // The whole folder and not a list of names: a file added later must not

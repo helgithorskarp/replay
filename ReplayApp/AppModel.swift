@@ -276,6 +276,8 @@ final class AppModel {
     /// The vectors' file was there and did not open this launch, which is not
     /// the same as holding nothing. See `ScanStateGuard.vectorsToReadAgain`.
     @ObservationIgnored var embeddingsCouldNotBeRead = false
+    /// The small grey picture of each photo, for "is this the same shot".
+    @ObservationIgnored var plates: [String: GreyPlate] = [:]
     /// True once the current pass has attempted Vision on every planned
     /// asset, letting Core's streaming-readiness gate stand down so
     /// permanently unscorable media stops holding real stories back.
@@ -612,11 +614,11 @@ final class AppModel {
         guard !stateLoaded else { return }
         persisted = try await persistence.load()
         indexNeedsSaving = false
-        let sidecar = await persistence.loadEmbeddings(
-            wanted: Set(persisted.assets.map(\.stableID))
-        )
+        let wanted = Set(persisted.assets.map(\.stableID))
+        let sidecar = await persistence.loadEmbeddings(wanted: wanted)
         fullEmbeddings = sidecar.vectors
         embeddingsCouldNotBeRead = sidecar.couldNotBeRead
+        plates = await persistence.loadPlates(wanted: wanted)
         rebuildAssetIndex()
         restampCaptionsAsTimeAndPlace()
         stateLoaded = true
@@ -1842,6 +1844,7 @@ final class AppModel {
         playback.restore(isMuted: false)
         fullEmbeddings.removeAll()
         embeddingsCouldNotBeRead = false
+        plates.removeAll()
         hasStableFirstFeed = false
         visionPassAttemptedAll = false
         calibrationSampleIDs = []
@@ -2378,6 +2381,7 @@ final class AppModel {
         let signals: VisionSignals?
         let cropHint: CropHint?
         let fullFeatureVector: [Float]
+        let plate: GreyPlate?
         let failureReason: String?
         /// Vision came back cancelled rather than failed.
         let wasCancelled: Bool
@@ -2418,6 +2422,7 @@ final class AppModel {
             signals: VisionSignals? = nil,
             cropHint: CropHint? = nil,
             fullFeatureVector: [Float] = [],
+            plate: GreyPlate? = nil,
             failureReason: String? = nil,
             wasCancelled: Bool = false,
             visionDuration: Duration
@@ -2428,6 +2433,7 @@ final class AppModel {
                 signals: signals,
                 cropHint: cropHint,
                 fullFeatureVector: fullFeatureVector,
+                plate: plate,
                 failureReason: failureReason,
                 wasCancelled: wasCancelled,
                 probedProvenance: probeProvenance,
@@ -2501,6 +2507,7 @@ final class AppModel {
                 signals: analysis.signals,
                 cropHint: analysis.cropHint,
                 fullFeatureVector: analysis.fullFeatureVector,
+                plate: analysis.plate,
                 visionDuration: visionStart.duration(to: .now)
             )
         } catch is CancellationError {

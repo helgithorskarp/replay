@@ -187,6 +187,9 @@ public struct RankingContext: Sendable {
     /// frame it can score, the SAME answers generation chose frames with. Empty
     /// when no head is loaded, and then nothing is edited on interest at all.
     public var worthByID: [String: Double]
+    /// "Is this the same shot", asked by every door a frame can enter a post
+    /// through and by the last look over the finished feed.
+    public var sameShot: SameShot.Context
 
     public init(
         assets: [AssetRecord],
@@ -205,8 +208,16 @@ public struct RankingContext: Sendable {
         fullEmbeddings: [String: [Float]] = [:],
         pageAspect: Double = PageShape.referencePageAspect,
         eventOfAsset: [String: String] = [:],
-        worthByID: [String: Double] = [:]
+        worthByID: [String: Double] = [:],
+        sameShot: SameShot.Context? = nil
     ) {
+        self.sameShot = sameShot ?? SameShot.Context(
+            assets: Dictionary(
+                assets.map { ($0.stableID, $0) }, uniquingKeysWith: { first, _ in first }
+            ),
+            signals: signals,
+            configuration: configuration
+        )
         self.worthByID = worthByID
         self.placeNamer = placeNamer
         self.fullEmbeddings = fullEmbeddings

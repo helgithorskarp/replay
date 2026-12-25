@@ -174,10 +174,15 @@ extension AppModel {
                     assetID: assetID, vector: result.fullFeatureVector
                 )
             }
+            if let plate = result.plate {
+                plates[assetID] = plate
+                try? await persistence.appendPlate(assetID: assetID, plate: plate)
+            }
         } else {
             persisted.signals.removeValue(forKey: assetID)
             persisted.cropHints.removeValue(forKey: assetID)
             fullEmbeddings.removeValue(forKey: assetID)
+            plates.removeValue(forKey: assetID)
             // Why it could not be looked at decides how it heals: something
             // went wrong and it is tried again, or its pixels are in iCloud
             // and it waits for the pass that may fetch them.

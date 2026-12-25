@@ -78,6 +78,29 @@ actor VisionAdapter {
         )
     }
 
+    /// The grey plate of a decoded frame. The Mac's tool for making a roll's
+    /// plates reduces them the same way (`Plates.swift` in `ReplayIngest`).
+    private static func plate(of image: CGImage) -> GreyPlate? {
+        guard let size = GreyPlate.size(ofPicture: image.width, by: image.height)
+        else { return nil }
+        var grey = [UInt8](repeating: 0, count: size.width * size.height)
+        let drawn = grey.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(
+                data: buffer.baseAddress, width: size.width, height: size.height,
+                bitsPerComponent: 8, bytesPerRow: size.width,
+                space: CGColorSpaceCreateDeviceGray(),
+                bitmapInfo: CGImageAlphaInfo.none.rawValue
+            ) else { return false }
+            context.interpolationQuality = .high
+            context.draw(image, in: CGRect(
+                x: 0, y: 0, width: size.width, height: size.height
+            ))
+            return true
+        }
+        guard drawn else { return nil }
+        return GreyPlate(width: size.width, height: size.height, grey: grey)
+    }
+
     /// THE WORDS IN A PHOTOGRAPH, read when it is about to be shown.
     ///
     /// Not part of the scan: on the same frames this one request costs several
