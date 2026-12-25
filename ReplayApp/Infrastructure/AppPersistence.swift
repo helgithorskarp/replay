@@ -302,6 +302,7 @@ actor AppPersistence {
     private let encoder: JSONEncoder
     private let decoder: JSONDecoder
     private var visionJournalBuffer: [VisionCheckpointDelta] = []
+    private var visionJournalBatch = WriteBatch(size: 4)
     private var embeddings: SidecarFile
     /// The small grey picture of each photo that `SameShot` compares.
     private var plates: SidecarFile
@@ -461,6 +462,7 @@ actor AppPersistence {
         plates.setAside()
         try? fileManager.removeItem(at: visionJournalURL)
         visionJournalBuffer.removeAll(keepingCapacity: false)
+        visionJournalBatch.landed()
     }
 
     /// The index, and the reader's part beside it. When there is no room for the
@@ -477,6 +479,7 @@ actor AppPersistence {
         // crash occurs before removal, replaying duplicate journal records is
         // harmless because they are keyed by stable asset id.
         visionJournalBuffer.removeAll(keepingCapacity: true)
+        visionJournalBatch.landed()
         try? fileManager.removeItem(at: visionJournalURL)
         // The embedding sidecar is standalone (never merged into the JSON
         // snapshot); a save is simply a good moment to land buffered vectors.
@@ -588,7 +591,7 @@ actor AppPersistence {
                 origin: origin
             )
         )
-        guard visionJournalBuffer.count >= 4 else { return }
+        guard visionJournalBatch.isDue(visionJournalBuffer.count) else { return }
         try flushVisionJournal()
     }
 
@@ -598,6 +601,7 @@ actor AppPersistence {
     /// exactly.
     func wipeAllState() -> PersistedReplayState {
         visionJournalBuffer.removeAll(keepingCapacity: false)
+        visionJournalBatch.landed()
         embeddings.remove(includingSetAside: true)
         plates.remove(includingSetAside: true)
         reader.remove()
@@ -617,8 +621,7 @@ actor AppPersistence {
     /// a refusal — the write proceeds and fails honestly if it must.
     private func requireStorage(for payloadBytes: Int, at directory: URL) throws {
         #if DEBUG
-        // The screens that speak about a full iPhone, without filling one.
-        if ProcessInfo.processInfo.environment["REPLAY_DISK_FULL"] == "1" {
+        if Self.pretendsToBeFull {
             throw PersistenceError.insufficientStorage(
                 needed: Int64(payloadBytes), available: 0
             )
@@ -637,6 +640,12 @@ actor AppPersistence {
         )
     }
 
+    #if DEBUG
+    /// The screens that speak about a full iPhone, without filling one.
+    private static let pretendsToBeFull =
+        ProcessInfo.processInfo.environment["REPLAY_DISK_FULL"] == "1"
+    #endif
+
     private func ensureDirectory(_ directory: URL) throws {
         try fileManager.createDirectory(
             at: directory,
@@ -650,6 +659,12 @@ actor AppPersistence {
 
     private func flushVisionJournal() throws {
         guard !visionJournalBuffer.isEmpty else { return }
+        visionJournalBatch.failed(with: visionJournalBuffer.count)
+        #if DEBUG
+        if Self.pretendsToBeFull {
+            throw PersistenceError.insufficientStorage(needed: 1, available: 0)
+        }
+        #endif
         try ensureDirectory(visionJournalURL.deletingLastPathComponent())
         var batch = Data()
         for delta in visionJournalBuffer {
@@ -675,6 +690,7 @@ actor AppPersistence {
             throw error
         }
         visionJournalBuffer.removeAll(keepingCapacity: true)
+        visionJournalBatch.landed()
     }
 
     private func replayVisionJournal(into state: inout PersistedReplayState) throws {

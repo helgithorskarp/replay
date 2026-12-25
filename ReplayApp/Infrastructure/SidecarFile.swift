@@ -24,6 +24,7 @@ struct SidecarFile {
     private let fileManager: FileManager
     private var waiting = Data()
     private var waitingRecords = 0
+    private var batch = WriteBatch(size: 8)
     /// Where the last whole record ends. Nil until the file has been read.
     private var intactLength: Int?
 
@@ -91,11 +92,12 @@ struct SidecarFile {
         else { return }
         waiting.append(record)
         waitingRecords += 1
-        if waitingRecords >= 8 { try flush() }
+        if batch.isDue(waitingRecords) { try flush() }
     }
 
     mutating func flush() throws {
         guard waitingRecords > 0 else { return }
+        batch.failed(with: waitingRecords)
         if intactLength == nil { _ = load() }
         guard var end = intactLength else {
             throw CocoaError(.fileReadNoPermission)
@@ -128,6 +130,7 @@ struct SidecarFile {
         intactLength = end + waiting.count
         waiting.removeAll(keepingCapacity: true)
         waitingRecords = 0
+        batch.landed()
     }
 
     /// Moves the file next to an index that would not decode. The records are
@@ -147,8 +150,28 @@ struct SidecarFile {
     private mutating func forget() {
         waiting.removeAll(keepingCapacity: false)
         waitingRecords = 0
+        batch.landed()
         intactLength = nil
     }
+}
+
+/// When a buffer of small records is worth writing.
+///
+/// A write that failed keeps everything for the next one, so on a full iPhone
+/// each try is longer than the last. Waiting for twice as much before trying
+/// again keeps a scan of the whole library from writing it hundreds of times.
+struct WriteBatch {
+    let size: Int
+    private var due: Int
+
+    init(size: Int) {
+        self.size = size
+        due = size
+    }
+
+    func isDue(_ waiting: Int) -> Bool { waiting >= due }
+    mutating func failed(with waiting: Int) { due = max(size, 2 * waiting) }
+    mutating func landed() { due = size }
 }
 
 /// Marks a file the phone can make again, so it takes no room in anybody's

@@ -193,14 +193,19 @@ extension AppModel {
         }
         persisted.checkpoint.scoredAssetIDs.insert(assetID)
         notePassHeartbeat()
-        try? await persistence.appendVisionCheckpoint(
-            assetID: assetID,
-            signal: persisted.signals[assetID],
-            cropHint: persisted.cropHints[assetID],
-            failureReason: persisted.ioFailureReasons[assetID],
-            hasCameraMake: cameraMetadataUpdates[assetID],
-            origin: stagedOrigins[assetID]
-        )
+        do {
+            try await persistence.appendVisionCheckpoint(
+                assetID: assetID,
+                signal: persisted.signals[assetID],
+                cropHint: persisted.cropHints[assetID],
+                failureReason: persisted.ioFailureReasons[assetID],
+                hasCameraMake: cameraMetadataUpdates[assetID],
+                origin: stagedOrigins[assetID]
+            )
+        } catch {
+            // Said now and not at the end: this is the progress being lost.
+            if Self.isOutOfRoom(error), !storageIsFull { storageIsFull = true }
+        }
         // Worker seconds, not wall clock: divided by the length of the pass
         // they give the width the phone really achieved.
         await StageProfiler.shared.record(

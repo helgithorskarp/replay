@@ -155,6 +155,20 @@ final class PersistenceTests: XCTestCase {
         XCTAssertEqual(last.checkpoint.scoredAssetIDs, Set(photos[0..<3] + photos[4..<8]))
     }
 
+    /// A full iPhone and a whole library: the tries have to thin out.
+    func testAWriteThatKeepsFailingIsTriedLessAndLessOften() {
+        var batch = WriteBatch(size: 4)
+        var tries = 0
+        for waiting in 1...15_000 where batch.isDue(waiting) {
+            tries += 1
+            batch.failed(with: waiting)
+        }
+        XCTAssertLessThan(tries, 15)
+        batch.landed()
+        XCTAssertTrue(batch.isDue(4))
+        XCTAssertFalse(batch.isDue(3))
+    }
+
     // MARK: What the reader chose
 
     private var indexURL: URL { root.appending(path: "index-v1.json") }
