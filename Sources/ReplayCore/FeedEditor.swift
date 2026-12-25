@@ -125,7 +125,30 @@ extension FeedRanker {
             assetsByID[id]?.mediaType == .video
         }
 
-        /// The order in which frames deserve the front of a post.
+        /// Saved out of an app that draws on pictures: a still exactly as large
+        /// as a phone's screen, and no camera wrote it. It may be a lovely
+        /// evening, and it may have a line of text across the middle.
+        func isMadeOnAScreen(_ id: String) -> Bool {
+            guard let asset = assetsByID[id], asset.mediaType != .video,
+                  asset.provenance.headerProvenAbsent else { return false }
+            return Self.phoneScreens.contains([
+                min(asset.pixelWidth, asset.pixelHeight),
+                max(asset.pixelWidth, asset.pixelHeight),
+            ])
+        }
+
+        /// Every iPhone's screen in pixels, the short side first.
+        private static let phoneScreens: Set<[Int]> = [
+            [640, 960], [640, 1_136], [750, 1_334], [828, 1_792],
+            [1_080, 1_920], [1_080, 2_340], [1_125, 2_436], [1_170, 2_532],
+            [1_179, 2_556], [1_206, 2_622], [1_242, 2_208], [1_242, 2_688],
+            [1_260, 2_736], [1_284, 2_778], [1_290, 2_796], [1_320, 2_868],
+        ]
+
+        /// The order in which frames deserve the front of a post. A plain
+        /// photograph goes before one an app has drawn on, unless that is much
+        /// the better picture: the first post of a feed opened on a line typed
+        /// across three friends, with a clean one of them right behind it.
         func openingValue(_ id: String) -> Double {
             let p = min(max(worth[id] ?? 0.5, 0.001), 0.999)
             let look = ((signals[id]?.aestheticScore ?? aestheticMedian)
@@ -133,6 +156,8 @@ extension FeedRanker {
             return EditorOverrides.double("PRESENCE", 1) * log2(1 + presence(id))
                 + EditorOverrides.double("WORTH", 1) * log(p / (1 - p))
                 + EditorOverrides.double("LOOK", 0.75) * look
+                - (isMadeOnAScreen(id) && assetsByID[id]?.isFavorite != true
+                    && !RuleSwitches.isDisabled("rank.plainPictureOpens") ? 1 : 0)
         }
     }
 

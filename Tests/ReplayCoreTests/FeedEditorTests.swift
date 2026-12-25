@@ -282,6 +282,8 @@ struct FeedEditorTests {
         var faces: [NormalizedRect] = []
         var video = false
         var loved = false
+        /// Saved out of a story app: as large as a screen, and no camera wrote it.
+        var drawnOn = false
 
         var vector: [Double] {
             var vector = [Double](repeating: 0, count: 64)
@@ -307,7 +309,8 @@ struct FeedEditorTests {
             assets.append(AssetRecord(
                 stableID: f.id, creationDate: start.addingTimeInterval(f.second),
                 mediaType: f.video ? .video : .photo, duration: f.video ? 8 : 0,
-                isFavorite: f.loved
+                pixelWidth: f.drawnOn ? 1_242 : 3_024, pixelHeight: f.drawnOn ? 2_208 : 4_032,
+                isFavorite: f.loved, hasCameraMetadata: f.drawnOn ? false : nil
             ))
             signals[f.id] = VisionSignals(
                 assetID: f.id, aestheticScore: f.look, faceRects: f.faces,
@@ -430,6 +433,19 @@ struct FeedEditorTests {
             Frame(id: "smile", second: 1_200, worth: 0.7, axis: 4, faces: [Self.face]),
         ]
         #expect(edited(frames).ids?.first == "smile")
+    }
+
+    @Test("A plain photograph opens before one an app has drawn on")
+    func plainPictureOpens() {
+        func opener(drawnOnWorth: Double) -> String? {
+            edited([
+                Frame(id: "drawn on", second: 0, worth: drawnOnWorth, axis: 0, faces: [Self.face], drawnOn: true),
+                Frame(id: "plain", second: 1_200, worth: 0.7, axis: 4, faces: [Self.face]),
+            ]).ids?.first
+        }
+        #expect(opener(drawnOnWorth: 0.8) == "plain")
+        // Much the better picture still opens, wherever it was saved from.
+        #expect(opener(drawnOnWorth: 0.97) == "drawn on")
     }
 
     @Test("A post with nothing to stop for does not run")

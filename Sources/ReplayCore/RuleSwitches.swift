@@ -76,7 +76,7 @@ public enum RuleSwitches {
         "interest.scenery",
         "rank.editor", "rank.editorCollections", "rank.editorOpener",
         "rank.editorLooksAgain", "rank.editorRepeats", "rank.editorWithdraws", "rank.interestQuality",
-        "rank.storefront", "rank.subjectByPrint",
+        "rank.plainPictureOpens", "rank.storefront", "rank.subjectByPrint",
         // assembly (8)
         "assembly.carouselExemption", "assembly.heroAspect",
         "assembly.interestFloor", "assembly.interestFloorLone",
