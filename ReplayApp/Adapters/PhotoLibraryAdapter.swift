@@ -717,6 +717,12 @@ final class PhotoLibraryAdapter: NSObject {
         }
     }
 
+    /// The finished picture as a page draws it, if it is on this iPhone.
+    nonisolated func localDisplayImage(assetID: String, size: CGSize) async -> UIImage? {
+        guard let asset = fetchAsset(id: assetID) else { return nil }
+        return await requestSingleImage(asset: asset, targetSize: size)
+    }
+
     nonisolated private func requestSingleImage(
         asset: PHAsset,
         targetSize: CGSize,

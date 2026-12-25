@@ -57,6 +57,7 @@ extension AppModel {
                 && !persisted.assets.isEmpty
             if isMadeAgain { persisted.checkpoint.hasDeferredLibraryChange = true }
             hasStableFirstFeed = true
+            fetchOpeningPage()
             if posts.isEmpty, isMadeAgain || !persisted.feedState.queue.isEmpty {
                 // There is a feed, and nobody has read it yet; or there will be
                 // one, and until then nobody can say that there is not.
@@ -74,6 +75,7 @@ extension AppModel {
         if !isFinished, !posts.isEmpty,
            persisted.feedState.streamingReveal?.isOpen == true {
             hasStableFirstFeed = true
+            fetchOpeningPage()
             phase = .ready
             markOpenedFromDisk(isFinished: false)
         } else {

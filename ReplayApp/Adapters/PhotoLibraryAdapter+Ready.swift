@@ -71,4 +71,23 @@ extension PhotoLibraryAdapter {
     }
 
     func stopFetchingAhead() { keepReady([]) }
+
+    /// The same for the first page of a launch, without the main actor: it is
+    /// reading the index and laying out the feed meanwhile.
+    nonisolated func fetchForThePage(_ wanted: [(assetID: String, size: CGSize)]) {
+        for (assetID, size) in wanted {
+            Task.detached(priority: .userInitiated) {
+                guard DisplayImageCache.shared.entry(
+                    assetID: assetID, targetSize: size, contentMode: .aspectFit
+                ) == nil,
+                    let image = await self.localDisplayImage(assetID: assetID, size: size),
+                    let ready = await image.byPreparingForDisplay()
+                else { return }
+                DisplayImageCache.shared.insert(
+                    ready, assetID: assetID, deliveredAssetID: assetID,
+                    usedSiblingFallback: false, targetSize: size, contentMode: .aspectFit
+                )
+            }
+        }
+    }
 }

@@ -296,6 +296,11 @@ final class PhotoLibraryAdapter: NSObject {
     ) async -> CGImage? {
         Self.image(for: assetID, longestSide: longestSide)
     }
+    nonisolated func localDisplayImage(assetID: String, size: CGSize) async -> UIImage? {
+        guard !Self.inICloud.contains(assetID) else { return nil }
+        return Self.image(for: assetID, longestSide: max(size.width, size.height))
+            .map { UIImage(cgImage: $0) }
+    }
     /// The clip itself, for a library whose clips should move: in `clips/`, or
     /// in `frames/` beside its poster.
     nonisolated private static func clip(for assetID: String) -> URL? {

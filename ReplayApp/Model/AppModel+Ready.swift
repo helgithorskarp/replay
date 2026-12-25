@@ -8,12 +8,37 @@ extension AppModel {
     /// neither can throw out what the other asked for.
     func keepReady(postID: String, page: Int) {
         restingOn = (postID, page)
+        guard let plan = readyPlan(postID: postID, page: page) else { return }
+        let photos = inPixels(plan)
+        photoLibrary.keepReady(photos)
+        playback.prepareVideos(currentAssetID: plan.playing, nextAssetID: plan.next)
+        if lovedShelf == nil { rememberPage(photos) }
+    }
+
+    /// What `keepReady` would fetch there, the most urgent first.
+    func photographsToFetch(
+        postID: String, page: Int
+    ) -> [(assetID: String, size: CGSize)] {
+        readyPlan(postID: postID, page: page).map(inPixels) ?? []
+    }
+
+    private func inPixels(_ plan: ReadyPlan) -> [(assetID: String, size: CGSize)] {
+        let scale = devicePage.scale
+        return plan.photos.map {
+            (
+                assetID: $0.assetID,
+                size: CGSize(width: $0.width * scale, height: $0.height * scale)
+            )
+        }
+    }
+
+    private func readyPlan(postID: String, page: Int) -> ReadyPlan? {
         let posts = lovedShelf ?? posts
         guard let devicePixels,
               let post = posts.firstIndex(where: { $0.id == postID })
-        else { return }
+        else { return nil }
         let here = ReadyPlan.Place(post: post, page: page)
-        let plan = ReadyPlan.make(
+        return ReadyPlan.make(
             around: here,
             postCount: posts.count,
             pages: { plannedPages(for: posts[$0]) },

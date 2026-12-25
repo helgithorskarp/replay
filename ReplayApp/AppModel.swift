@@ -246,6 +246,8 @@ final class AppModel {
     /// Clips that turned out different from the one moment they were chosen by.
     /// They are not shown before the feed has been arranged again.
     @ObservationIgnored var clipsInDoubt: Set<String> = []
+    /// Asked for before there was a page. See `AppModel+Reopen`.
+    @ObservationIgnored var fetchedForThePage: Set<ReadyKey> = []
     /// Whether a photograph has been drawn since the launch. For the trace.
     @ObservationIgnored var hasDrawnOne = false
     /// See `makeReady`. Once a launch.
@@ -668,6 +670,7 @@ final class AppModel {
         // Not awaited: what was bought is remembered, and the feed must not wait
         // for the App Store's records to be read.
         if let purchases { Task { await purchases.start() } }
+        fetchLastPage()
 
         do {
             try await loadPersistedStateIfNeeded()
