@@ -82,8 +82,7 @@ enum FramingReader {
     }
 
     nonisolated private static func light(of image: CGImage) -> [UInt8]? {
-        let width = PhotoFraming.lightColumns * 4
-        let height = PhotoFraming.lightRows * 4
+        let width = PhotoFraming.lightWidth, height = PhotoFraming.lightHeight
         var pixels = [UInt8](repeating: 0, count: width * height * 4)
         let drawn = pixels.withUnsafeMutableBytes { bytes -> Bool in
             guard let space = CGColorSpace(name: CGColorSpace.sRGB),

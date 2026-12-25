@@ -24,13 +24,18 @@ public struct PhotoFraming: Codable, Hashable, Sendable {
     public var objectColumns: [UInt8]
     public var objectRows: [UInt8]
     /// How bright the picture is, `lightColumns` by `lightRows` cells, row by
-    /// row from the top: the mean luminance of a cell, encoded as sRGB.
+    /// row from the top: the luminance of the brightest of a cell's sixteen
+    /// parts, encoded as sRGB. A part is about a letter large, and a letter is
+    /// lost on one bright patch however dark the rest of the cell is.
     public var light: [UInt8]
 
     /// The steps of every profile.
     public static let bins = 32
     public static let lightColumns = 8
     public static let lightRows = 16
+    /// The parts of all the cells side by side, four each way in a cell.
+    public static let lightWidth = lightColumns * 4
+    public static let lightHeight = lightRows * 4
 
     public init(
         faces: [NormalizedRect] = [],
@@ -77,24 +82,28 @@ public struct PhotoFraming: Codable, Hashable, Sendable {
     }
 
     /// The light of a picture out of 8-bit sRGB pixels, four bytes each, red
-    /// first. `width` and `height` are whole multiples of the cells.
+    /// first. `width` and `height` are whole multiples of `lightWidth` and
+    /// `lightHeight`.
     public static func light(rgba: [UInt8], width: Int, height: Int) -> [UInt8] {
-        let across = width / lightColumns, down = height / lightRows
+        let across = width / lightWidth, down = height / lightHeight
         guard across > 0, down > 0, rgba.count >= width * height * 4 else { return [] }
-        return (0..<(lightRows * lightColumns)).map { cell in
-            let left = cell % lightColumns * across
-            let top = cell / lightColumns * down
+        var brightest = [Double](repeating: 0, count: lightRows * lightColumns)
+        for part in 0..<(lightWidth * lightHeight) {
+            let column = part % lightWidth, row = part / lightWidth
             var total = 0.0
-            for y in top..<(top + down) {
-                for x in left..<(left + across) {
+            for y in (row * down)..<((row + 1) * down) {
+                for x in (column * across)..<((column + 1) * across) {
                     let pixel = (y * width + x) * 4
                     total += 0.2126 * linear[Int(rgba[pixel])]
                         + 0.7152 * linear[Int(rgba[pixel + 1])]
                         + 0.0722 * linear[Int(rgba[pixel + 2])]
                 }
             }
-            let encoded = PlateColor.linearToSRGB(total / Double(across * down))
-            return UInt8((encoded * 255).rounded())
+            let cell = row / 4 * lightColumns + column / 4
+            brightest[cell] = max(brightest[cell], total / Double(across * down))
+        }
+        return brightest.map {
+            UInt8((PlateColor.linearToSRGB($0) * 255).rounded())
         }
     }
 
