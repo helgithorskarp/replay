@@ -9,8 +9,7 @@ extension AppModel {
     func keepReady(postID: String, page: Int) {
         restingOn = (postID, page)
         let posts = lovedShelf ?? posts
-        let (size, scale) = devicePage
-        guard size.width > 0, size.height > 0,
+        guard let devicePixels,
               let post = posts.firstIndex(where: { $0.id == postID })
         else { return }
         let here = ReadyPlan.Place(post: post, page: page)
@@ -20,13 +19,12 @@ extension AppModel {
             pages: { plannedPages(for: posts[$0]) },
             opening: { carouselPage(for: posts[$0].id) },
             isVideo: { assetRecord(for: $0)?.mediaType == .video },
-            pageWidth: Double(size.width),
-            pageHeight: Double(size.height)
+            on: devicePage
         )
         photoLibrary.keepReady(plan.photos.map {
             (
                 assetID: $0.assetID,
-                size: CGSize(width: $0.width * scale, height: $0.height * scale)
+                size: CGSize(width: $0.width * devicePixels, height: $0.height * devicePixels)
             )
         })
         playback.prepareVideos(currentAssetID: plan.playing, nextAssetID: plan.next)

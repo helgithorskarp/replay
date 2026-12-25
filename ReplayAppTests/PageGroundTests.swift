@@ -55,12 +55,12 @@ final class PageGroundTests: XCTestCase {
         func picture(_ foot: Double) -> [PagePicture] {
             [PagePicture(assetID: "a", x: 0, y: 0, width: 440, height: foot)]
         }
-        XCTAssertEqual(light.under(picture(956), captionGrowth: 10, pageHeight: 956), light)
+        XCTAssertEqual(light.under(picture(956), captionGrowth: 10, on: .reference), light)
         XCTAssertEqual(
-            light.under(picture(956), captionGrowth: 60, pageHeight: 956),
+            light.under(picture(956), captionGrowth: 60, on: .reference),
             PageShade(top: 0.35, bottom: 1)
         )
-        XCTAssertEqual(light.under(picture(700), captionGrowth: 60, pageHeight: 956), light)
+        XCTAssertEqual(light.under(picture(700), captionGrowth: 60, on: .reference), light)
     }
 
     /// The full shade alone has to carry the words: over a pure white photograph,
@@ -162,10 +162,11 @@ final class PageGroundTests: XCTestCase {
     func testTheHeaderStandsWhereThePagesArePlannedForIt() {
         for screen in [CGSize(width: 375, height: 812), CGSize(width: 440, height: 956)] {
             let centre = ReplayStyle.wordmarkCentre(screen: screen)
-            XCTAssertEqual(Double(centre), PageMetrics.wordmarkCentre)
+            let page = PageSize(screen)
+            XCTAssertEqual(Double(centre), page.wordmarkCentre)
             let bar = centre + ReplayStyle.button / 2
                 + CGFloat(PageMetrics.positionBarGap + PageMetrics.positionBarHeight)
-            XCTAssertEqual(Double(bar), PageMetrics.chromeInk)
+            XCTAssertEqual(Double(bar), page.headerFoot)
         }
         // A home button: the header clears two stacked photographs, which
         // start 76 points down.

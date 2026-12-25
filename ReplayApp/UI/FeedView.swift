@@ -227,8 +227,7 @@ struct FeedView: View {
             // status bar and home indicator.
             .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
                 guard size.width > 0, size.height > 0 else { return }
-                model.devicePageAspect = Double(size.width) / Double(size.height)
-                model.devicePage = (size, displayScale)
+                model.pageMeasured(size, pixels: displayScale)
             }
             // In here and not on the reader: a reader that ignores the safe
             // area is told that there is none, and the pages of words need it.

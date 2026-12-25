@@ -11,25 +11,11 @@ extension AppModel {
         if let known = pagePlans[post] { return known }
         var records: [String: AssetRecord] = [:]
         for id in post.orderedAssetIDs { records[id] = assetsByStableID[id] }
-        let pages = FeedPagePlanner.plan(
-            posts: [post],
-            assetsByID: records,
-            templateFrame: { [persisted] id in
-                records[id].map {
-                    TemplateFrame(
-                        record: $0, signals: persisted.signals[id],
-                        hint: persisted.cropHints[id]
-                    )
-                }
-            },
-            pageAspect: devicePageAspect,
-            // The full 768-d print, not the compact 64-d vector in the signals:
-            // `sameMomentPageDistance` was fitted in the device's embedding space and
-            // means nothing in the other. A frame with no print carries no opinion.
-            vector: { [fullEmbeddings] id in
-                fullEmbeddings[id].map { $0.map(Double.init) }
-            }
-        ).first ?? []
+        let pages = FeedPagePlanner.pages(
+            of: post, on: devicePage, assetsByID: records
+        ) { [persisted] id in
+            records[id].map { TemplateFrame(record: $0, signals: persisted.signals[id]) }
+        }
         pagePlans[post] = pages
         return pages
     }

@@ -151,9 +151,8 @@ struct PageView: View {
     var body: some View {
         GeometryReader { proxy in
             let size = proxy.size
-            let pictures = page.pictures(
-                pageWidth: Double(size.width), pageHeight: Double(size.height)
-            )
+            let glass = PageSize(size)
+            let pictures = page.pictures(on: glass)
             let clip = page.clip { model.assetRecord(for: $0)?.mediaType == .video }
             ZStack(alignment: .topLeading) {
                 PageGround(color: page.mount)
@@ -163,7 +162,7 @@ struct PageView: View {
                         plays: picture.assetID == clip,
                         opens: pictures.count == 1,
                         shade: page.shade.under(
-                            pictures, captionGrowth: growth.points, pageHeight: size.height
+                            pictures, captionGrowth: growth.points, on: glass
                         )
                     )
                 }

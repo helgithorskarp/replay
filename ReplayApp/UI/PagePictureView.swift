@@ -130,9 +130,7 @@ struct PagePictureView: View {
     }
 
     private var wanted: Wanted {
-        let size = picture.fetchedSize(
-            pageWidth: Double(page.width), pageHeight: Double(page.height)
-        )
+        let size = picture.fetchedSize(on: PageSize(page))
         return Wanted(
             assetID: picture.assetID,
             pixels: CGSize(

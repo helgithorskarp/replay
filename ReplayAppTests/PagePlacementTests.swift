@@ -44,9 +44,7 @@ final class PagePlacementTests: XCTestCase {
         let model = makeModel([id], face: NormalizedRect(x: 0.7, y: 0.3, width: 0.2, height: 0.2))
         let post = try XCTUnwrap(model.posts.first)
         let page = try XCTUnwrap(model.plannedPages(for: post).first)
-        let picture = try XCTUnwrap(page.pictures(
-            pageWidth: Double(Self.page.width), pageHeight: Double(Self.page.height)
-        ).first)
+        let picture = try XCTUnwrap(page.pictures(on: PageSize(Self.page)).first)
         XCTAssertGreaterThan(picture.crop.x, 0.1)
         PageSnapshot.store(
             .red, as: id, page: Self.page, pixels: CGSize(width: 63, height: 84),
@@ -90,12 +88,9 @@ final class PagePlacementTests: XCTestCase {
         _ = try await PageSnapshot.of(
             FeedView().environment(model), size: screen, wholeScreen: false
         ) { _ in
-            model.devicePageAspect != PageShape.referencePageAspect
+            model.devicePixels != nil
         }
-        XCTAssertEqual(
-            model.devicePageAspect, Double(screen.width / screen.height),
-            accuracy: 1e-6
-        )
+        XCTAssertEqual(model.devicePage, PageSize(screen))
         // A screen without a notch is too short for this pair on one page.
         guard screen.height > screen.width * 2 else { return }
         let post = try XCTUnwrap(model.posts.first)
@@ -112,9 +107,7 @@ final class PagePlacementTests: XCTestCase {
         let pages = model.plannedPages(for: post)
         XCTAssertEqual(pages.flatMap(\.assetIDs), ids, file: file, line: line)
         for page in pages {
-            let pictures = page.pictures(
-                pageWidth: Double(Self.page.width), pageHeight: Double(Self.page.height)
-            )
+            let pictures = page.pictures(on: PageSize(Self.page))
             for picture in pictures {
                 PageSnapshot.store(
                     Self.colour(of: picture.assetID), as: picture.assetID, page: Self.page,

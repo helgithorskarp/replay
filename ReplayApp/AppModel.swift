@@ -2107,7 +2107,7 @@ final class AppModel {
             retainedQueueIsFinished: !feedIsProvisional,
             unavailableAssetIDs: unavailableAssetIDs,
             placeNames: Self.placeNames,
-            pageAspect: devicePageAspect
+            page: devicePage
         )
     }
 
@@ -2500,25 +2500,27 @@ final class AppModel {
     /// The pages of every post somebody has looked at; see `plannedPages`.
     @ObservationIgnored var pagePlans: [PostSpec: [PlannedPage]] = [:]
 
-    /// The page as this phone draws it, in points, and how many pixels a point
-    /// is. What is fetched ahead of the reader is fetched at this size.
-    @ObservationIgnored var devicePage: (size: CGSize, scale: CGFloat) = (.zero, 1) {
-        didSet {
-            // The first post arrives before the page has been measured.
-            guard devicePage != oldValue, let restingOn else { return }
-            keepReady(postID: restingOn.postID, page: restingOn.page)
-        }
-    }
     /// Where the reader rests: the one input to what is kept ready.
     @ObservationIgnored var restingOn: (postID: String, page: Int)?
 
-    /// The width-over-height of the page on this phone; the reference page until the
-    /// feed measures itself. Setting it drops the plan.
-    var devicePageAspect: Double = PageShape.referencePageAspect {
-        didSet {
-            guard abs(devicePageAspect - oldValue) > 1e-9 else { return }
+    /// The page as this phone draws it, in points; the reference page until the
+    /// feed has measured itself.
+    private(set) var devicePage = PageSize.reference
+    /// How many pixels a point is, once the page has been measured. What is
+    /// fetched ahead of the reader is fetched at this size.
+    @ObservationIgnored private(set) var devicePixels: CGFloat?
+
+    /// The feed stands on the glass for the first time, or on another one.
+    func pageMeasured(_ size: CGSize, pixels: CGFloat) {
+        let page = PageSize(size)
+        guard page != devicePage || pixels != devicePixels else { return }
+        if page != devicePage {
             pagePlans = [:]
+            devicePage = page
         }
+        devicePixels = pixels
+        // The first post arrives before the page has been measured.
+        if let restingOn { keepReady(postID: restingOn.postID, page: restingOn.page) }
     }
 
     func rebuildAssetIndex() {

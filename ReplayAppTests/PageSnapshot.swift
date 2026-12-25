@@ -135,9 +135,7 @@ struct PageSnapshot {
             }
         }
         let scale = UITraitCollection.current.displayScale
-        let size = picture.fetchedSize(
-            pageWidth: Double(page.width), pageHeight: Double(page.height)
-        )
+        let size = picture.fetchedSize(on: PageSize(page))
         DisplayImageCache.shared.insert(
             image, assetID: assetID, deliveredAssetID: assetID,
             usedSiblingFallback: false,

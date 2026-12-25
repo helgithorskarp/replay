@@ -55,9 +55,7 @@ extension AppModel {
         if sharePageKind(of: page) != .page {
             return page.assetIDs.prefix(1).map(item)
         }
-        let pictures = page.pictures(
-            pageWidth: pageSize.width, pageHeight: pageSize.height
-        )
+        let pictures = page.pictures(on: PageSize(pageSize))
         return [.page(SharedPage(pictures: pictures, mount: page.mount))]
     }
 

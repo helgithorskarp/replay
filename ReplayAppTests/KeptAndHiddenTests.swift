@@ -126,7 +126,7 @@ final class KeptAndHiddenTests: XCTestCase {
     func testAClipPlaysAmongTheLovedWhenTheFeedNoLongerHasIt() {
         let clip = post("clip", ["v"])
         let model = model([clip, post("b", ["2"])], videos: ["v"])
-        model.devicePage = (CGSize(width: 400, height: 800), 3)
+        model.pageMeasured(CGSize(width: 400, height: 800), pixels: 3)
         model.toggleLike(clip)
         model.persisted.feedState.queue.removeAll { $0.id == "clip" }
         model.publishPersistedState()

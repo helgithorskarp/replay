@@ -33,16 +33,21 @@ struct PageGround: View {
     }
 }
 
+extension PageSize {
+    init(_ size: CGSize) {
+        self.init(width: Double(size.width), height: Double(size.height))
+    }
+}
+
 extension PageShade {
     /// The light under the words was measured for two ordinary lines and a
     /// little above them. Words that have grown past that and stand on a
     /// picture get the whole shade.
     func under(
-        _ pictures: [PagePicture], captionGrowth: CGFloat, pageHeight: CGFloat
+        _ pictures: [PagePicture], captionGrowth: CGFloat, on page: PageSize
     ) -> PageShade {
         guard captionGrowth > 18 else { return self }
-        let top = Double(pageHeight - captionGrowth)
-            - (PageMetrics.height - PageMetrics.captionTop)
+        let top = page.captionTop - Double(captionGrowth)
         let isOnAPicture = pictures.contains { $0.y + $0.height > top }
         return isOnAPicture ? PageShade(top: self.top, bottom: 1) : self
     }
