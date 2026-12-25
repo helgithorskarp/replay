@@ -82,7 +82,7 @@ enum ShareError: Error, Equatable {
                 "\(isOne ? "It" : "Some of it") is no longer in your photo library."
             )
         case .noRoom:
-            ("Couldn’t share this", "Your iPhone is full. Free up some space, then try again.")
+            ("Couldn’t share this", "Your iPhone is out of storage. Free up some space, then try again.")
         case .failed:
             ("Couldn’t share this", "Try again in a moment.")
         }

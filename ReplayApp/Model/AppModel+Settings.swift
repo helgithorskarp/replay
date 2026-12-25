@@ -107,7 +107,7 @@ extension AppModel {
     /// names a file nobody has heard of.
     nonisolated static func failureReason(_ error: any Error) -> String {
         if isOutOfRoom(error) {
-            return "Your iPhone is full. Free up some space, then try again."
+            return "Your iPhone is out of storage. Free up some space, then try again."
         }
         return "What Replay saved can’t be read right now."
     }
