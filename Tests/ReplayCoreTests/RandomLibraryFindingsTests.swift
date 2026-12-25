@@ -68,6 +68,10 @@ struct RandomLibraryFindingsTests {
         #expect(signals.faceRects.isEmpty && signals.framing?.faces.isEmpty == true)
         _ = try JSONEncoder().encode(assets)
         _ = try JSONEncoder().encode(signals)
+        // Where to cut the picture is worked out from the same faces.
+        _ = try JSONEncoder().encode(CropHint(
+            frame: .card4x5, preferredRect: hole, faceRects: [hole], saliencyPointX: .nan
+        ))
     }
 
     /// A photograph without a date was told as "New Year's Day 1".
