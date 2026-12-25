@@ -221,10 +221,11 @@ inline float3 stars(float3 dir, constant Frame& f) {
     // The Milky Way.
     float3 pole = normalize(float3(0.62f, 0.33f, -0.55f));
     float off = dot(dir, pole);
-    float band = exp(-off * off * 26);
+    float band = 0.7f * exp(-off * off * 60) + 0.3f * exp(-off * off * 14);
     float4 dust = layered(dir * 5.2f + 3, 6, 0.6f);
-    float lane = ramp(dust.x + 0.35f - abs(off + 0.05f * dust.y * 0.1f) * 3.5f, 0.0f, 0.5f);
-    float cloud = band * (0.55f + 0.9f * noise(dir * 3.1f)) * mix(1.0f, 0.25f, lane);
+    float lane = ramp(dust.x * 1.3f + 0.22f - abs(off + 0.03f + 0.10f * noise(dir * 2.3f)) * 5.0f, -0.25f, 0.55f);
+    float grain = 0.75f + 0.55f * noise(dir * 13.0f) + 0.35f * noise(dir * 41.0f);
+    float cloud = band * (0.55f + 0.9f * noise(dir * 3.1f)) * grain * mix(1.0f, 0.42f, lane);
     sum += float3(0.75f, 0.80f, 1.0f) * max(cloud, 0.0f) * 0.050f * f.extra[1].w;
     return sum * bright * ramp(dir.y, 0.0f, 0.35f);
 }
@@ -552,7 +553,7 @@ inline float3 sample(float3 from, float3 dir, thread const World& w, constant Fr
             }
             float foam = s.kind == WATER ? s.glow.x * f.waterColour.a : 0;
             if (foam > 0 && chance.one() < foam) {
-                s.kind = PLAIN; s.colour = 0.82f; s.glow = 0; s.rough = 0.9f; s.shine = 0; s.through = 0; s.metal = 0;
+                s.kind = PLAIN; s.colour = 0.93f; s.glow = 0; s.rough = 0.9f; s.shine = 0; s.through = 0; s.metal = 0;
                 s.n = n;
             } else {
                 float3 h = a > 0 ? facet(n, v, a, chance.two()) : n;

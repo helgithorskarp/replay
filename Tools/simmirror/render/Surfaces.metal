@@ -176,7 +176,23 @@ inline void litter(thread Surface& s, constant Material& m) {
     s.rough = 0.65f;
 }
 
-/// Soft volcanic stone: pale, streaked by rain, with scrub on the flat parts.
+/// Round bushes seen from above: xy is the way their side faces, z how much of the point they cover.
+inline float3 bushes(float2 p, float apart, float many) {
+    float2 q = p / apart, i = floor(q), f = q - i;
+    float3 found = 0;
+    for (int b = -1; b <= 1; b++) for (int a = -1; a <= 1; a++) {
+        float3 h = hash3(float3(i + float2(a, b), 11.0f));
+        if (h.z > many) continue;
+        float2 r = f - float2(a, b) - h.xy;
+        float wide = 0.14f + 0.26f * fract(h.z * 91.7f);
+        float d = length(r) / (wide * (0.85f + 0.35f * noise(float3(q * 5.0f, h.z * 9))));
+        float cover = 1 - ramp(d, 0.75f, 1.0f);
+        if (cover > found.z) found = float3(r / wide, cover);
+    }
+    return found;
+}
+
+/// Soft volcanic stone: pale, streaked by rain, with dry grass, bushes and tracks on the flat parts.
 inline void tuff(thread Surface& s, constant Material& m, float dist) {
     float3 p = s.p;
     float4 broad = layered(p / 24, 5, 0.55f), fine = layered(p / 2.2f, 4, 0.55f);
@@ -186,10 +202,18 @@ inline void tuff(thread Surface& s, constant Material& m, float dist) {
     float3 stone = mix(m.colour.rgb, m.colour.rgb * float3(1.05f, 0.84f, 0.74f), ramp(bands, -0.1f, 0.6f));
     stone *= 0.85f + 0.25f * fine.x * near + 0.22f * broad.x;
     float flat_ = ramp(s.n.y + 0.10f * broad.x, 0.80f, 0.93f);
-    float scrub = ramp(fine.x + 0.6f * noise(p / 11), -0.05f, 0.35f);
-    float3 plants = mix(float3(0.34f, 0.28f, 0.17f), float3(0.085f, 0.095f, 0.040f), scrub);
-    s.colour = mix(stone, plants, flat_ * m.more.y);
+    float moist = noise(p / 60) + 0.5f * noise(p / 17);
+    float3 grass = mix(float3(0.36f, 0.29f, 0.18f), float3(0.20f, 0.19f, 0.095f), ramp(moist + 0.4f * fine.x, -0.3f, 0.7f));
+    float2 bend = p.xz + 9 * noise(p / 31);
+    float track = 1 - ramp(abs(noise(float3(bend / 170, 2)) + 0.12f), 0.006f, 0.013f);
+    grass = mix(grass, float3(0.50f, 0.42f, 0.31f), track * 0.8f);
+    float some = saturate(0.45f + 0.70f * moist);
+    float3 small = bushes(p.xz, 3.1f, some * 0.8f), big = bushes(p.xz + 40, 8.5f, some * 0.55f);
+    float3 bush = (big.z > small.z ? big : small) * (1 - track) * flat_ * m.more.y;
+    float3 leaves = mix(float3(0.075f, 0.082f, 0.036f), float3(0.14f, 0.125f, 0.06f), noise(p / 2.7f) * 0.5f + 0.5f);
+    s.colour = mix(mix(stone, grass, flat_ * m.more.y), leaves, bush.z);
     s.n = bumped(s.n, broad.yzw * 0.42f + fine.yzw * 0.40f * near, m.more.w);
+    s.n = normalize(s.n + float3(bush.x, 0, bush.y) * 0.9f * bush.z);
     s.rough = 0.95f;
 }
 
@@ -236,7 +260,7 @@ inline void asphalt(thread Surface& s, constant Material& m) {
 
 /// Foam as it is left behind: a net that thins out until only its threads remain.
 inline float lace(float2 p, float much) {
-    float2 bend = 0.35f * float2(noise(float3(p * 0.9f, 1)), noise(float3(p * 0.9f, 5))) + 0.12f * float2(noise(float3(p * 3.1f, 2)), noise(float3(p * 3.1f, 6)));
+    float2 bend = 0.24f * float2(noise(float3(p * 0.9f, 1)), noise(float3(p * 0.9f, 5))) + 0.09f * float2(noise(float3(p * 3.1f, 2)), noise(float3(p * 3.1f, 6)));
     float3 a = cells((p + bend) * 1.35f), b = cells((p + bend * 1.4f) * 3.3f + 7), c = cells((p + bend) * 8.5f + 3);
     float ragged = 0.5f + 0.5f * noise(float3(p * 1.7f, 8));
     float wide = much * (0.55f + 0.9f * ragged);
@@ -254,7 +278,11 @@ inline float shoreFoam(float2 p, float out, float swell, float time) {
     float old = exp(-square((out - 7.5f) / 3.2f)) * 0.42f + exp(-square((out - 17.0f) / 4.5f)) * 0.20f;
     float patches = 0.6f + 0.8f * noise(float3(p * 0.16f, 3));
     float breaking = ramp(swell, 0.72f, 0.97f) * exp(-square((out - 10.5f) / 5.0f)) * ramp(noise(float3(p * float2(0.1f, 0.13f), 4)) + 0.25f, 0.0f, 0.4f);
-    return saturate(lace(p, max(max(rim, left), old * patches)) + breaking * lace(p * 1.6f, 0.95f) * (0.75f + 0.35f * noise(float3(p * 2.3f, 5))));
+    // Foam is bubbles: it is full of small holes, and it breaks where it is thin.
+    float holes = 0.62f + 0.38f * ramp(noise(float3(p * 7.0f, 3)) + 0.8f * noise(float3(p * 19.0f, 4)), -0.45f, 0.25f);
+    float fine = ramp(noise(float3(p * 4.3f, 7)) + 0.6f * noise(float3(p * 11.0f, 8)), -0.5f, 0.3f);
+    float net = max(lace(p * 1.45f, max(max(rim, left), old * patches)), 0.8f * lace(p * 2.6f + 9, max(rim, left) * 0.9f));
+    return holes * saturate(net * mix(0.35f, 1.0f, max(fine, saturate(rim))) + 0.75f * breaking * lace(p * 1.9f, 0.62f) * (0.75f + 0.35f * noise(float3(p * 2.3f, 5))));
 }
 
 /// Dry sand with footprints and wind on it, and the dark shining band the waves reach.
@@ -274,10 +302,12 @@ inline void beach(thread Surface& s, constant Material& m, float out) {
     s.colour = m.colour.rgb * (1 + 0.09f * fine.x + 0.10f * grain.x * dry) * (1 - 0.22f * hole * dry);
     s.colour *= mix(1.0f, 0.80f, damp) * mix(float3(1), float3(0.56f, 0.52f, 0.50f), wet);
     s.rough = mix(0.95f, 0.22f, wet); s.shine = 0.03f * wet;
-    if (out > 1.5f) { // under water: ripples, and weed further out
+    float under = ramp(out, 0.3f, 3.6f);
+    if (under > 0) { // under water: ripples, and weed further out
         float broad = layered(float3(p.x, 0, p.z) / 9, 5, 0.55f).x;
         float weed = ramp(broad * 1.2f + 0.3f * fine.x, m.more.z, m.more.z + 0.15f) * ramp(out, 6, 16);
-        s.colour = mix(m.colour.rgb * (0.92f + 0.10f * sin(p.x * 6 + 2 * noise(p * 0.8f)) + 0.08f * fine.x), float3(0.06f, 0.07f, 0.04f), weed);
-        s.rough = 1; s.shine = 0;
+        float3 bed = mix(m.colour.rgb * (0.92f + 0.10f * sin(p.x * 6 + 2 * noise(p * 0.8f)) + 0.08f * fine.x), float3(0.06f, 0.07f, 0.04f), weed);
+        s.colour = mix(s.colour, bed, under);
+        s.rough = mix(s.rough, 1.0f, under); s.shine *= 1 - under;
     }
 }
