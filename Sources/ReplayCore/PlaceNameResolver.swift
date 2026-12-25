@@ -110,8 +110,17 @@ public final class PlaceNameResolver: @unchecked Sendable {
     /// a town may name three times its own radius.
     static let smallestReach = 6.0
 
+    /// And a hamlet no more than ten times its own: a thousand people do not
+    /// name a road an hour's walk away.
+    private static let hamletRadii = 10.0
+
     /// Claims within a quarter of each other are too close to call.
     private static let tooClose = 1.25
+
+    /// The file knows middles and not borders, and a town is no circle. A
+    /// middle this near may be the one whose streets these are, and a
+    /// photograph this near may say which.
+    static let nextDoor = 5.0
 
     /// Past this nobody names a spot, however big the city.
     static let ringKilometres = 30.0
@@ -226,8 +235,8 @@ public final class PlaceNameResolver: @unchecked Sendable {
     ///
     /// Three refusals keep the answer to a name somebody would say: a town too far
     /// away has no claim; a place that is part of a much larger town yields to it;
-    /// and where the two best claims are too close to call, the answer is both and
-    /// `PlaceNamer` asks the days around.
+    /// and where another town could as well be the one (`couldAsWellBe`), the
+    /// answer is both and `PlaceNamer` asks the pictures around.
     ///
     /// The file does not mark districts, so "part of" is read off the ground: the
     /// larger town's middle stands on the place's ground, or the place's middle in
@@ -259,8 +268,8 @@ public final class PlaceNameResolver: @unchecked Sendable {
             .filter { $0.kilometres <= $0.reach }
             .sorted { $0.pull == $1.pull ? $0.index < $1.index : $0.pull < $1.pull }
         for claim in claims {
-            if let best = standing.first, claim.pull > Self.tooClose * best.pull {
-                break
+            if let best = standing.first, !couldAsWellBe(claim, ratherThan: best) {
+                continue
             }
             let numbered = isNumbered(claim.index)
             let isPartOfAnother = towns.contains { larger in
@@ -281,15 +290,41 @@ public final class PlaceNameResolver: @unchecked Sendable {
                 names.append(name)
             }
         }
-        // On its own ground the best claim is simply right.
         let isClear = names.count == 1
-            || standing.first.map { $0.kilometres <= $0.radius } == true
         return TownAnswer(
             name: isClear ? names.first : nil,
             rivals: isClear ? [] : names,
             isInATown: isInATown,
             isDowntown: isDowntown
         )
+    }
+
+    /// Whether the spot may be in this town although another has the best claim.
+    ///
+    /// In its crowded middle the best claim is simply right. Further out, three
+    /// neighbours make it unsure:
+    ///
+    ///   * one that pulls as hard, once the spot is off the best one's ground;
+    ///   * one whose middle is much nearer, unless it has less than a tenth of
+    ///     the people and is most likely a quarter of the best one;
+    ///   * one at least as large and next door, at the edge of that ground,
+    ///     where the nearer of two middles says little.
+    ///
+    /// The last two only as far as twice the neighbour's own radius.
+    private func couldAsWellBe(_ other: Row, ratherThan best: Row) -> Bool {
+        let depth = best.kilometres / best.radius
+        if depth > 1, other.pull <= Self.tooClose * best.pull { return true }
+        guard !RuleSwitches.isDisabled("caption.townNextDoor"),
+              other.kilometres <= 2 * other.radius
+        else { return false }
+        if depth > Self.denseShare,
+           other.population >= 0.1 * best.population,
+           other.kilometres <= 0.6 * best.kilometres {
+            return true
+        }
+        return depth > 0.9
+            && other.population >= best.population
+            && other.kilometres <= Self.nextDoor
     }
 
     /// Whether a town of this name may still name this spot, whatever stands
@@ -330,7 +365,15 @@ public final class PlaceNameResolver: @unchecked Sendable {
         }
         var pull: Double { kilometres / population.squareRoot() }
         /// How far out this town may still name a spot.
-        var reach: Double { max(PlaceNameResolver.smallestReach, 3 * radius) }
+        var reach: Double {
+            let smallest = RuleSwitches.isDisabled("caption.townNextDoor")
+                ? PlaceNameResolver.smallestReach
+                : min(
+                    PlaceNameResolver.smallestReach,
+                    PlaceNameResolver.hamletRadii * radius
+                )
+            return max(smallest, 3 * radius)
+        }
     }
 
     private func rows(

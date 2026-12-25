@@ -409,6 +409,20 @@ struct PlaceNamerTests {
         #expect(try name(rows, [between], elsewhere: [months]).town == nil)
     }
 
+    /// A photograph from the middle of the city says where the trip went, not
+    /// whose streets the bridge ends in. One from the foot of the bridge does.
+    @Test func onlyAPictureNextDoorSettlesWhichTown() throws {
+        let rows = [
+            Fixture.town("Lisbon", 38.72509, -9.1498, population: 517_802),
+            Fixture.town("Almada", 38.67902, -9.1569, population: 101_500),
+        ]
+        let bridge = Frame(latitude: 38.6944, longitude: -9.1545, day: 10)
+        let uptown = Frame(latitude: 38.7480, longitude: -9.1500, day: 10)
+        #expect(try name(rows, [bridge], elsewhere: [uptown]).town == nil)
+        let ashore = Frame(latitude: 38.6800, longitude: -9.1560, day: 10)
+        #expect(try name(rows, [bridge], elsewhere: [uptown, ashore]).town == "Almada")
+    }
+
     // MARK: - a post that was cut again
 
     /// The afternoon at the ground and the evening in town were one post, and

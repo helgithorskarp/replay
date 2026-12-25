@@ -396,9 +396,10 @@ public final class PlaceNamer: @unchecked Sendable {
         return city
     }
 
-    /// The town of one frame. Where two towns have equal claims the days
-    /// around it are asked, because a trip is to one of them: whichever rival
-    /// names more frames taken within three days, clear of the argument.
+    /// The town of one frame. Where two towns could be the one, the days around
+    /// it are asked: whichever rival names more frames taken within three days,
+    /// next door and clear of the argument. A frame from across the city says
+    /// where the trip went and not whose streets these are.
     private func settledTown(of frame: AssetRecord) -> String? {
         guard let position = Self.position(of: frame) else { return nil }
         let answer = town(at: position)
@@ -409,7 +410,8 @@ public final class PlaceNamer: @unchecked Sendable {
         if let known = lock.withLock({ settledTowns[key] }) { return known }
         var votes: [String: Int] = [:]
         for near in (day - 3)...(day + 3) {
-            for fix in fixesOfDay[near] ?? [] {
+            for fix in fixesOfDay[near] ?? []
+            where isNextDoor(fix.coordinate, to: position) {
                 if let name = town(at: fix.coordinate).name {
                     votes[name, default: 0] += 1
                 }
@@ -422,6 +424,12 @@ public final class PlaceNamer: @unchecked Sendable {
         }
         lock.withLock { settledTowns[key] = .some(settled) }
         return settled
+    }
+
+    private func isNextDoor(_ other: Coordinate, to spot: Coordinate) -> Bool {
+        RuleSwitches.isDisabled("caption.townNextDoor")
+            || ReplayGeography.distanceKilometers(from: other, to: spot)
+                <= PlaceNameResolver.nextDoor
     }
 
     // MARK: - Home

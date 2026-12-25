@@ -96,6 +96,57 @@ struct PlaceNameResolverTests {
         #expect(Set(answer.rivals) == ["Cannes", "Antibes"])
     }
 
+    /// On the bridge from Lisbon the city still pulls harder, and the town at
+    /// the far end is half as far away. A quarter of the city standing there
+    /// instead takes nothing from its name.
+    @Test func aTownMuchNearerMayBeTheOneAndAQuarterMayNot() throws {
+        let lisbon = Fixture.town("Lisbon", 38.72509, -9.1498, population: 517_802)
+        let across = try town(
+            [lisbon, Fixture.town("Almada", 38.67902, -9.1569, population: 101_500)],
+            at: 38.6944, -9.1545
+        )
+        #expect(across.name == nil)
+        #expect(across.rivals == ["Lisbon", "Almada"])
+        let quarter = try town(
+            [lisbon, Fixture.town("Alcântara", 38.67902, -9.1569, population: 13_900)],
+            at: 38.6944, -9.1545
+        )
+        #expect(quarter.name == "Lisbon")
+    }
+
+    /// Past the edge of a town of thirty thousand, a larger one next door may
+    /// be the one. Seven kilometres off it is only the next town, and inside
+    /// the first one nobody else is asked.
+    @Test func aLargerTownNextDoorIsAskedAtTheEdge() throws {
+        let small = Fixture.town("Smallton", 51.5000, -1.5000, population: 30_000)
+        func answer(
+            larger: Double, at spot: Double
+        ) throws -> PlaceNameResolver.TownAnswer {
+            try town(
+                [small, Fixture.town("Largeton", larger, -1.5000, population: 90_000)],
+                at: spot, -1.5000
+            )
+        }
+        let edge = try answer(larger: 51.4710, at: 51.5150)
+        #expect(edge.name == nil)
+        #expect(edge.rivals == ["Smallton", "Largeton"])
+        #expect(try answer(larger: 51.4500, at: 51.5150).name == "Smallton")
+        #expect(try answer(larger: 51.4710, at: 51.5050).name == "Smallton")
+    }
+
+    /// Four kilometres out is still the village's road, and an hour's walk
+    /// from a hamlet of a thousand.
+    @Test func aHamletNamesLessThanAVillage() throws {
+        func name(population: UInt32) throws -> String? {
+            try town(
+                [Fixture.town("Fairford", 51.70816, -1.78128, population: population)],
+                at: 51.7441, -1.7813
+            ).name
+        }
+        #expect(try name(population: 1_000) == nil)
+        #expect(try name(population: 3_236) == "Fairford")
+    }
+
     @Test func aTownNobodyCountedNamesNothing() throws {
         let answer = try town(
             [Fixture.london, Fixture.town("Charing Cross", 51.5080, -0.1247, population: 0)],

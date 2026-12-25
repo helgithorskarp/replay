@@ -63,11 +63,11 @@ public enum RuleSwitches {
         "assembly.unsureFloorRelief", "assembly.unsureLastResort",
         // bg (1)
         "bg.finishesAnInterruptedFirstPass",
-        // caption (5): a caption is a place and a date, so these guard only the place
+        // caption (6): a caption is a place and a date, so these guard only the place
         // vote, how `PlaceIdentity` relates places, and how dates are worded.
         "caption.datesSayTheirDays", "caption.placeFollowsTheCut",
         "caption.placeNameNeedsMemberMajority", "caption.placeRelation",
-        "caption.townByPull",
+        "caption.townByPull", "caption.townNextDoor",
         // dedupe (2)
         "dedupe.fileCopies", "dedupe.videoCopies",
         // feed (1): the order of a new visit. It moves no post in or out, so no
