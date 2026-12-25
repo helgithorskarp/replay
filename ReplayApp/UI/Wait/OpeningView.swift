@@ -36,9 +36,12 @@ struct OpeningView: View {
             Iris(role: .hole, isOpen: opening.isLanded, centre: centre, fades: reduceMotion) {
                 earth(on: size)
             }
+            // The hole is only for the eye: once the post has landed a finger goes
+            // through to it, wherever the edge is by then.
+            .allowsHitTesting(false)
             .overlay {
                 TurnTheEarth(globe: opening.globe, stageHeight: size.height * GlobeStage.band)
-                    .allowsHitTesting(!model.isArriving && !opening.shown.contains(where: \.isOpen))
+                    .allowsHitTesting(isFree)
             }
 
             ForEach(opening.shown) { picture in
@@ -67,6 +70,11 @@ struct OpeningView: View {
 
             if model.isWaiting || opening.isLanding { foot(isNarrow: size.width < 380) }
         }
+    }
+
+    /// Whether a finger may take the earth.
+    private var isFree: Bool {
+        !model.isArriving && !opening.isLanding && !opening.shown.contains(where: \.isOpen)
     }
 
     private func earth(on size: CGSize) -> some View {

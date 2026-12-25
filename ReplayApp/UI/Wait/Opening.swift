@@ -406,7 +406,10 @@ final class Opening {
         model.land()
         // The feed's own words and marks come in underneath.
         withAnimation(ReplayStyle.reducedMotion) { isLineShown = false }
-        await pause(0.3)
+        // Counted from when the feed has put them there and not from when it was
+        // asked to: until its own name stands, the one on top may not go.
+        await pause(0.02)
+        await pause(0.6)
         isLanding = false
     }
 

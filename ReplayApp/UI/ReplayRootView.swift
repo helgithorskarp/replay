@@ -43,6 +43,7 @@ struct ReplayRootView: View {
                     .overlay(alignment: .topLeading) { Wordmark() }
                     .ignoresSafeArea()
                     .allowsHitTesting(false)
+                    .transition(.asymmetric(insertion: .identity, removal: .opacity))
             }
         }
         .animation(ReplayStyle.reducedMotion, value: model.phase == .needsPermission)
