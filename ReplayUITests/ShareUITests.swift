@@ -201,4 +201,19 @@ final class ShareUITests: XCTestCase {
         XCTAssertTrue(sheet.waitForExistence(timeout: 5))
         snapshot("sheet-after-menu")
     }
+
+    /// The same button in the other feed.
+    func testSharingFromLoved() throws {
+        launch()
+        if let heart = waitForVisible("Like", seconds: 2) { heart.tap() }
+        try XCTUnwrap(waitForVisible("Menu")).tap()
+        app.buttons["Loved"].firstMatch.tap()
+        XCTAssertNotNil(waitForVisible("Close"))
+        try XCTUnwrap(waitForVisible("Share")).tap()
+        if menuAll.waitForExistence(timeout: 1.5) { menuAll.tap() }
+        XCTAssertTrue(sheet.waitForExistence(timeout: 20))
+        snapshot("loved-sheet")
+        closeSheet()
+        XCTAssertNotNil(waitForVisible("Close"), "still among the loved ones")
+    }
 }
