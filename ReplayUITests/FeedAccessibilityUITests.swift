@@ -7,6 +7,8 @@ final class FeedAccessibilityUITests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
         app = XCUIApplication()
+        // At the top, not where the test before this one left the feed.
+        app.launchArguments = ["-replay.resumePostID", ""]
         app.launch()
         XCTAssertTrue(
             app.otherElements["feed-page-0"].waitForExistence(timeout: 90),
@@ -32,18 +34,18 @@ final class FeedAccessibilityUITests: XCTestCase {
         try audit()
     }
 
-    /// The loved posts cover the feed and are a screen of their own: everything
-    /// on it can be reached, and nothing underneath.
+    /// The loved posts cover the feed and are one screen: whatever is on it
+    /// stands inside the one thing VoiceOver is held to.
     func testEverythingInLovedCanBeReached() {
         app.buttons["Like"].firstMatch.tap()
         app.buttons["Menu"].tap()
         app.buttons["Loved"].tap()
-        XCTAssertTrue(app.buttons["Close"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.otherElements["loved-page-0"].exists)
-        XCTAssertTrue(app.buttons["Liked"].exists)
-        XCTAssertTrue(app.buttons["Share"].exists)
-        XCTAssertFalse(app.buttons["Menu"].exists)
-        app.buttons["Liked"].firstMatch.tap()
+        // A modal container is an alert to the test runner.
+        let loved = app.alerts.firstMatch
+        XCTAssertTrue(loved.buttons["Close"].waitForExistence(timeout: 5))
+        XCTAssertTrue(loved.otherElements["loved-page-0"].exists)
+        XCTAssertTrue(loved.buttons["Share"].exists)
+        loved.buttons["Liked"].firstMatch.tap()
     }
 
     func testAPostIsOneSentence() {

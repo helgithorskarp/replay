@@ -10,6 +10,8 @@ final class FeedGestureUITests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
         app = XCUIApplication()
+        // At the top, not where the test before this one left the feed.
+        app.launchArguments = ["-replay.resumePostID", ""]
         app.launch()
         let firstPage = app.otherElements["feed-page-0"]
         XCTAssertTrue(
