@@ -68,6 +68,52 @@ final class ReadingLessonTests: XCTestCase {
         return model
     }
 
+    /// A clip is chosen by one moment of it. When the rest is looked at behind the
+    /// reader and turns out to be somebody's screen, it does not get in.
+    @MainActor
+    func testAClipThatTurnsOutToBeAScreenIsHeldBack() async {
+        let model = AppModel(photoLibrary: PhotoLibraryAdapter())
+        var state = PersistedReplayState()
+        for id in ["screen", "party"] {
+            state.assets.append(AssetRecord(
+                stableID: id, creationDate: .now, mediaType: .video,
+                pixelWidth: 1_080, pixelHeight: 1_920
+            ))
+            var glance = VisionSignals(assetID: id, aestheticScore: 0.5, featureVector: [1])
+            glance.isGlance = true
+            state.signals[id] = glance
+        }
+        model.replacePersistedStateForTesting(state)
+        addTeardownBlock { @MainActor in model.pendingSaveTask?.cancel() }
+
+        for id in ["screen", "party"] {
+            let label = SceneLabel(id == "screen" ? "screenshot" : "people", confidence: 0.9)
+            let whole = VisionSignals(
+                assetID: id, aestheticScore: 0.5, featureVector: [1],
+                videoFrames: (0..<4).map {
+                    VideoFrameSignal(
+                        time: Double($0), aestheticScore: 0.5, isUtility: false,
+                        sceneLabels: [label]
+                    )
+                }
+            )
+            await model.keep(AppModel.ScoredAsset(
+                sequence: 0, assetID: id, signals: whole, cropHint: nil,
+                fullFeatureVector: [], plate: nil, failureReason: nil,
+                wasCancelled: false, hasCameraMake: nil, origin: nil,
+                visionDuration: .zero
+            ), cameraMetadataUpdates: [:])
+            // Its words are read later, just before it is shown.
+            model.persisted.signals[id]?.textReadLongestSide = 1_024
+            model.unmeasurableAssetIDs.insert(id)
+        }
+        XCTAssertTrue(model.isCleared(post(of: "party")))
+        XCTAssertFalse(model.isCleared(post(of: "screen")))
+        model.clipsInDoubt.arrangementBegins()
+        XCTAssertFalse(model.isCleared(post(of: "screen")), "the old feed still holds it")
+        XCTAssertTrue(model.isCleared(post(of: "screen"), isNew: true))
+    }
+
     private func post(of id: String) -> PostSpec {
         PostSpec(
             id: "post-\(id)", archetype: .montage, orderedAssetIDs: [id],

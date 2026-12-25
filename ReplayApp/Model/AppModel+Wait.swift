@@ -15,6 +15,8 @@ extension AppModel {
     func beginWait() {
         waitEstimate = WaitEstimate()
         waitIsFinishing = false
+        waitSaidFinishing = false
+        openingPhotographs = []
         waitResumedUntil = nil
         waitStories = []
         photographsOnTheGlobe = []
@@ -45,8 +47,13 @@ extension AppModel {
     }
 
     func updateWaitLine() {
+        // Nothing more has to be looked at, but thirty photographs still to be read
+        // are not a moment yet. Eight are.
+        if waitIsFinishing, unread(among: openingPhotographs).count <= 8 {
+            waitSaidFinishing = true
+        }
         let line = WaitLine.current(
-            isFinishing: waitIsFinishing,
+            isFinishing: waitSaidFinishing,
             hasJustResumed: waitResumedUntil.map { $0 > .now } ?? false,
             isWarm: ProcessInfo.processInfo.thermalState.rawValue
                 >= ProcessInfo.ThermalState.serious.rawValue,
@@ -98,12 +105,15 @@ extension AppModel {
         guard phase == .indexing, waitStories.isEmpty, !isReadingStories else { return }
         let stories = WaitStories.tellable(queue)
         guard !stories.isEmpty else { return }
-        // One photograph of each, read like any other before it is shown.
+        // One photograph of each, read like any other before it is shown. Of a clip
+        // the rest would have to be looked at first, which takes a lane for as long
+        // as five photographs do.
+        func worth(_ id: String) -> Double {
+            (assetsByStableID[id]?.mediaType == .video ? 0 : 1)
+                + (persisted.signals[id]?.aestheticScore ?? 0)
+        }
         let faces = stories.prefix(WaitStories.kept).compactMap { post in
-            post.orderedAssetIDs.max {
-                (persisted.signals[$0]?.aestheticScore ?? 0)
-                    < (persisted.signals[$1]?.aestheticScore ?? 0)
-            }
+            post.orderedAssetIDs.max { worth($0) < worth($1) }
         }
         // Each may be told as soon as it has been read (`isReadAndClear`).
         waitStories = stories
@@ -113,7 +123,9 @@ extension AppModel {
             defer { isReadingStories = false }
             _ = await read(
                 unread(among: faces), width: { 1 },
-                isOutdated: { self.phase != .indexing || self.isArriving },
+                isOutdated: {
+                    self.waitIsFinishing || self.phase != .indexing || self.isArriving
+                },
                 passGen: passGen
             )
         }
@@ -140,6 +152,7 @@ extension AppModel {
     /// photograph it is about to put on the globe, where it is a page of its own.
     func isReadAndClear(_ id: String) -> Bool {
         ReadBeforeShow.isCleared(visionSignals[id]) && !needsFraming(id)
+            && !clipsInDoubt.holdsBack(id)
     }
 
     func noteOnTheGlobe(_ id: String) { photographsOnTheGlobe.insert(id) }

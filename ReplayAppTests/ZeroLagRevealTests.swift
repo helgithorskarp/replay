@@ -185,6 +185,31 @@ final class ZeroLagRevealTests: XCTestCase {
         XCTAssertNil(model.indexingProgress)
     }
 
+    /// "Finishing your feed" means a moment. It is not said with a whole opening
+    /// still to be read, and once said it is not taken back.
+    @MainActor
+    func testFinishingIsSaidWhenItIsAMomentAway() {
+        let model = modelAtTheEndOfAPass(posts: 30)
+        model.phase = .indexing
+        let opening = model.persisted.feedState.queue.prefix(12)
+            .flatMap(\.orderedAssetIDs)
+        model.openingPhotographs = opening
+        model.unmeasurableAssetIDs = Set(opening)
+        for id in opening { model.persisted.signals[id]?.textReadLongestSide = nil }
+        model.waitIsFinishing = true
+        model.updateWaitLine()
+        XCTAssertEqual(model.waitLine, .reading)
+        for id in opening.dropLast(3) {
+            model.persisted.signals[id]?.textReadLongestSide = 1_024
+        }
+        model.updateWaitLine()
+        XCTAssertEqual(model.waitLine, .finishing)
+        // One of them was somebody's papers, and a few more are looked at.
+        model.waitIsFinishing = false
+        model.updateWaitLine()
+        XCTAssertEqual(model.waitLine, .finishing)
+    }
+
     /// Once the feed is in order, any story could be one it opens with.
     @MainActor
     func testTheGlobeTellsNothingMoreOnceTheFeedIsReady() {

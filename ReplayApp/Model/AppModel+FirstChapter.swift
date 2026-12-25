@@ -66,6 +66,10 @@ extension AppModel {
                     chapterFrames += DeviceFeedDefaults.chapterFrames
                 }
                 waitIsFinishing = false
+                // A few more, and it still is a moment. A feed, and it is not.
+                if door.posts < DeviceFeedDefaults.openingPosts {
+                    waitSaidFinishing = false
+                }
             }
         }
     }
@@ -144,6 +148,8 @@ extension AppModel {
         // Enough has been looked at since the last arrangement, or there is no more
         // to come and what it came to may do.
         func anotherIsDue() -> Bool {
+            // Too hot to look at more, so what there is has to do.
+            if isCoolingDown { return persisted.signals.count > door.arranged }
             if door.days.isWaiting {
                 return scan.hasEnded
                     || door.days.areLookedAt(persisted.checkpoint.scoredAssetIDs)
@@ -153,13 +159,16 @@ extension AppModel {
                 after: door.arranged, posts: door.posts, waited: door.waited
             ) || scan.hasEnded && known > max(door.arranged, rules.firstArrangement)
         }
+        // What the heat has settled is not taken back when the phone has cooled.
+        var isEnoughForTheHeat = false
         // Whether the last arrangement may open the feed once it has been read.
         func stands(nothingIsLeft: Bool) -> Bool {
+            let isStandingStill = isCoolingDown || isEnoughForTheHeat
             guard rules.stands(
                 posts: door.posts, looked: door.arranged, waited: door.waited,
-                nothingIsLeft: nothingIsLeft
+                nothingIsLeft: nothingIsLeft, isStandingStill: isStandingStill
             ) else { return false }
-            if waitIsFinishing || nothingIsLeft { return true }
+            if waitIsFinishing || nothingIsLeft || isStandingStill { return true }
             return door.missing.map { door.days.mayOpen(missing: $0) } ?? false
         }
         // From here on only words are missing, so every lane reads. If too much of
@@ -167,6 +176,7 @@ extension AppModel {
         func finishIfItStands(nothingIsLeft: Bool) {
             guard !waitIsFinishing, stands(nothingIsLeft: nothingIsLeft) else { return }
             waitIsFinishing = true
+            isEnoughForTheHeat = isCoolingDown
             line.close()
             updateWaitLine()
             Task { await FirstOpenTrace.shared.mark("wait.finishing") }
@@ -218,12 +228,15 @@ extension AppModel {
                 placing: { queue in
                     door.arranged = looked
                     door.posts = queue.count
-                    finishIfItStands(nothingIsLeft: nothingIsLeft)
-                    self.updateWaitLine()
-                    self.beginWaitStories(with: queue, passGen: passGen)
                     let placed = WaitStories.holdingBack(
                         queue, told: self.photographsOnTheGlobe
                     )
+                    self.openingPhotographs = placed
+                        .prefix(DeviceFeedDefaults.openingPosts)
+                        .flatMap(\.orderedAssetIDs)
+                    finishIfItStands(nothingIsLeft: nothingIsLeft)
+                    self.updateWaitLine()
+                    self.beginWaitStories(with: queue, passGen: passGen)
                     self.keepOffTheGlobe(theOpeningOf: placed)
                     if search == nil {
                         search = Task {
@@ -251,10 +264,11 @@ extension AppModel {
             door.posts = queue.count
             await FirstOpenTrace.shared.mark("chapter.arranged", [
                 "looked": Double(looked), "posts": Double(queue.count),
-                "cleared": Double(clearedDepth(of: queue)), "waited": door.waited,
+                "cleared": Double(clearedDepth(of: queue, isNew: true)),
+                "waited": door.waited,
             ])
             let promised = min(DeviceFeedDefaults.openingPosts, queue.count)
-            let isRead = clearedDepth(of: queue) >= promised
+            let isRead = clearedDepth(of: queue, isNew: true) >= promised
             if waitIsFinishing, stands(nothingIsLeft: nothingIsLeft),
                isRead || nothingIsLeft {
                 return await open(on: output)

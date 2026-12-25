@@ -280,6 +280,7 @@ extension AppModel {
         persisted.checkpoint.unrankedAssetIDs = newAssetIDs
         waitEstimate = WaitEstimate()
         waitIsFinishing = false
+        waitSaidFinishing = false
         updateWaitLine()
         let stop = await look(
             at: LookLine(pending.map(\.stableID)), readsHeaders: true, passGen: passGen

@@ -14,13 +14,14 @@ extension AppModel {
     /// How much of the queue a reader may reach.
     var clearedDepth: Int { clearedDepth(of: persisted.feedState.queue) }
 
-    func clearedDepth(of queue: [PostSpec]) -> Int {
-        queue.firstIndex { !isCleared($0) } ?? queue.count
+    /// - Parameter isNew: `queue` is the latest arrangement and not up yet.
+    func clearedDepth(of queue: [PostSpec], isNew: Bool = false) -> Int {
+        queue.firstIndex { !isCleared($0, isNew: isNew) } ?? queue.count
     }
 
-    func isCleared(_ post: PostSpec) -> Bool {
+    func isCleared(_ post: PostSpec, isNew: Bool = false) -> Bool {
         post.orderedAssetIDs.allSatisfy { id in
-            if !clipsInDoubt.isEmpty, clipsInDoubt.contains(id) { return false }
+            if clipsInDoubt.holdsBack(id, inLatest: isNew) { return false }
             if clearedAssetIDs.contains(id) { return true }
             guard ReadBeforeShow.isCleared(persisted.signals[id]),
                   !needsFraming(id) || shownUnmeasuredAssetIDs.contains(id),
@@ -80,8 +81,7 @@ extension AppModel {
         // own to read.
         let known = Set(persisted.signals.keys)
         @MainActor func arranged() async -> ReplayPipelineOutput {
-            let heard = clipsInDoubt
-            defer { clipsInDoubt.subtract(heard) }
+            clipsInDoubt.arrangementBegins()
             var output = await runPipeline(
                 asWholeFeed: asWholeFeed, libraryIsRead: libraryIsRead, around: base,
                 near: part, madeOf: known
@@ -121,7 +121,7 @@ extension AppModel {
         output.state.queue.removeAll { post in
             defer { position += 1 }
             return position < depth && !settled.contains(post.id)
-                && !isCleared(post)
+                && !isCleared(post, isNew: true)
         }
         keepWhatWasReached(since: promised, in: &output)
         return output
@@ -151,7 +151,7 @@ extension AppModel {
     /// Reads the posts of a finished feed that nobody has read yet, from the
     /// top, and shows each as it is done.
     func readTheRestOfTheFeed(passGen: Int) async {
-        while await readOn(posts: 8, width: scoringWidth, passGen: passGen) {}
+        while await readOn(posts: 8, width: { scoringWidth }, passGen: passGen) {}
     }
 
     /// Reads the next `count` posts that nobody has read or measured yet and shows
@@ -160,7 +160,7 @@ extension AppModel {
     ///
     /// - Returns: false when there was nothing left to read.
     func readOn(
-        posts count: Int, width: Int, isUrgent: Bool = false, passGen: Int
+        posts count: Int, width: () -> Int, isUrgent: Bool = false, passGen: Int
     ) async -> Bool {
         let next = Array(persisted.feedState.queue.lazy.filter {
             $0.id != self.heldDeletedPostID
@@ -170,7 +170,7 @@ extension AppModel {
         else { return false }
         _ = await read(
             unread(in: next, through: .max),
-            width: { width }, isUrgent: isUrgent, passGen: passGen
+            width: width, isUrgent: isUrgent, passGen: passGen
         )
         guard !Task.isCancelled, passGen == passGeneration else { return false }
         let refused = Set(next.filter { !isCleared($0) }.map(\.id))
@@ -279,6 +279,7 @@ extension AppModel {
                 running -= 1
                 count += 1
                 lesson = max(lesson, await keep(result, headers: &headers))
+                if waitIsFinishing { updateWaitLine() }
                 dispatch()
             }
         }
@@ -312,9 +313,7 @@ extension AppModel {
         }
         if let whole = result.whole {
             let glance = persisted.signals[id]
-            if let glance, glance.isGlance == true,
-               ReadBeforeShow.castsDoubt(whole.signals, after: glance) {
-                clipsInDoubt.insert(id)
+            if clipsInDoubt.learn(whole.signals, after: glance) {
                 lesson = max(lesson, .doubted)
             }
             persisted.signals[id] = ReadBeforeShow.keepingWords(of: glance, in: whole.signals)
@@ -346,6 +345,9 @@ extension AppModel {
             } else if !words.lines.isEmpty, lesson == .nothing {
                 lesson = .learned
             }
+        } else if isLeftAlone {
+            // Perhaps the system took its means away. It stays unread, and is not
+            // shown before it was.
         } else {
             // Nobody could read it, so it cannot be shown. It goes back to the
             // photographs that could not be looked at, and is tried again with

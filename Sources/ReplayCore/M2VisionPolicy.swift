@@ -1426,7 +1426,7 @@ public enum CoreDedupePolicy {
     /// `screenClipConfidence` convicts. One frame that pans across a television is a
     /// moment. This is not behind the big-face guard, because faces on screens are
     /// content, not company.
-    static func recordsAScreen(_ signal: VisionSignals) -> Bool {
+    public static func recordsAScreen(_ signal: VisionSignals) -> Bool {
         guard !RuleSwitches.isDisabled("wall.screenRecordedClip"),
               !signal.videoFrames.isEmpty
         else { return false }

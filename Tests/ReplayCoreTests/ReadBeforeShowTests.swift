@@ -107,6 +107,40 @@ struct ReadBeforeShowTests {
         #expect(ReadBeforeShow.castsDoubt(clip(0.3), after: glance))
     }
 
+    @Test("a clip in doubt is held back until the feed that is up was made knowing it")
+    func aDoubtIsSettledByTheFeedThatIsUp() {
+        var glance = VisionSignals(assetID: "a", aestheticScore: 0.6)
+        let dull = VisionSignals(assetID: "a", aestheticScore: 0.2)
+        var doubts = ClipsInDoubt()
+        let said1 = doubts.learn(dull, after: glance)
+        #expect(!said1)
+        let said2 = doubts.learn(dull, after: nil)
+        #expect(!said2)
+        glance.isGlance = true
+        let said3 = doubts.learn(VisionSignals(assetID: "a", aestheticScore: 0.7), after: glance)
+        #expect(!said3)
+        #expect(!doubts.holdsBack("a"))
+        let said4 = doubts.learn(dull, after: glance)
+        #expect(said4)
+        #expect(doubts.holdsBack("a"))
+
+        // The new arrangement knows. The feed that is up does not, and stays up
+        // when this one is thrown away.
+        doubts.arrangementBegins()
+        #expect(!doubts.holdsBack("a", inLatest: true))
+        #expect(doubts.holdsBack("a"))
+        doubts.arrangementBegins()
+        // One that comes to light meanwhile is news to both.
+        var late = glance
+        late.assetID = "b"
+        let said5 = doubts.learn(VisionSignals(assetID: "b", aestheticScore: 0.2), after: late)
+        #expect(said5)
+        #expect(doubts.holdsBack("b", inLatest: true))
+        doubts.arrangementIsUp()
+        #expect(!doubts.holdsBack("a"))
+        #expect(doubts.holdsBack("b"))
+    }
+
     @Test("the reader reaches no further than the first unread photograph")
     func depthStopsAtTheFirstUnread() {
         let queue = [

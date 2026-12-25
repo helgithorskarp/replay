@@ -9,7 +9,7 @@ extension AppModel {
 
     /// Four lanes while somebody is waiting, two once they are reading: then
     /// the scroll owns the main thread and the phone's warmth. Asked at every
-    /// dispatch, so a scan narrows itself the moment the feed opens. One on a
+    /// dispatch, so a scan narrows itself the moment the feed opens. Half on a
     /// phone that is hot or saving power.
     var scoringWidth: Int {
         ScanPace.width(
@@ -17,9 +17,14 @@ extension AppModel {
                 ? DeviceFeedDefaults.visionScoringWidth
                 : DeviceFeedDefaults.visionScoringWidthSettled,
             isHot: ProcessInfo.processInfo.isHot,
-            isSavingPower: ProcessInfo.processInfo.isLowPowerModeEnabled
+            isSavingPower: ProcessInfo.processInfo.isLowPowerModeEnabled,
+            isWaitedFor: phase == .indexing && isSceneActive
         )
     }
+
+    /// The app was left in the middle of work it was given to do in front of
+    /// somebody. A night's work on the charger is another matter.
+    var isLeftAlone: Bool { !isSceneActive && passRunningReason != .background }
 
     /// The lanes that are left for looking while photographs are being read.
     private var lookingWidth: Int { max(1, scoringWidth - lanesReading) }
@@ -103,6 +108,11 @@ extension AppModel {
             @MainActor func commit(_ result: ScoredAsset) async -> PassInterruption? {
                 if Task.isCancelled || passGen != passGeneration { return .atBoundary }
                 if result.wasCancelled { return .workerCancelled }
+                // What goes wrong while nobody is there may be the system taking its
+                // means away, and not the photograph. The next pass looks again.
+                if result.failureReason == Self.failedLookReason, isLeftAlone {
+                    return .atBoundary
+                }
                 guard !persisted.checkpoint.scoredAssetIDs.contains(result.assetID)
                 else { return nil }
                 completed += 1
@@ -132,7 +142,7 @@ extension AppModel {
 
             while inFlight < lookingWidth, dispatchNext() {}
             while inFlight > 0 {
-                await coolDownIfNeeded()
+                await coolDownIfNeeded(until: { line.isClosed })
                 guard let finished = await group.next() else { break }
                 inFlight -= 1
                 buffer.insert(finished, at: finished.sequence)
@@ -166,6 +176,9 @@ extension AppModel {
         let assetID = result.assetID
         clearedAssetIDs.remove(assetID)
         if let signals = result.signals {
+            // A clip the feed was arranged by one moment of. Where the rest of it
+            // says otherwise, it waits for an arrangement that knows.
+            clipsInDoubt.learn(signals, after: persisted.signals[assetID])
             persisted.signals[assetID] = ReadBeforeShow.keepingWords(
                 of: persisted.signals[assetID], in: signals
             )
@@ -244,7 +257,10 @@ extension AppModel {
             persisted.checkpoint.scoredAssetIDs.subtract(glanced)
             stop = await look(
                 at: LookLine(glanced), readsHeaders: true, passGen: passGen
-            ) { _ in nil }
+            ) { _ in
+                behind.looked += 1
+                return nil
+            }
         }
         if stop == nil {
             // The reader keeps the feed they have. This is only asked in which
@@ -310,8 +326,15 @@ extension AppModel {
             }
             if ready < Self.pipelineConfiguration.streamingRevealReaderMargin,
                await readOn(
-                   posts: 2, width: ready < Self.readyIsPlenty ? scoringWidth : 1,
-                   isUrgent: ready < Self.readyIsPlenty / 2, passGen: passGen
+                   posts: 2,
+                   // Asked again after each photograph, because the reader goes on
+                   // while these are read. The feed opens with exactly as many as
+                   // are plenty, and the next ones are wanted at once.
+                   width: {
+                       let reader = persisted.feedState.streamingReveal?.seenDepth ?? 0
+                       return clearedDepth - reader <= Self.readyIsPlenty ? scoringWidth : 1
+                   },
+                   isUrgent: ready <= Self.readyIsPlenty / 2, passGen: passGen
                ) { continue }
             try? await Task.sleep(for: .milliseconds(150))
         }
@@ -335,7 +358,7 @@ extension AppModel {
         guard let output = await rebuiltFeed(
             readingThrough: posts.count + 2, passGen: passGen
         ) else { return }
-        let isLonger = clearedDepth(of: output.state.queue) >= posts.count
+        let isLonger = clearedDepth(of: output.state.queue, isNew: true) >= posts.count
         if isLonger { apply(output) }
         await savePersisted()
         await FirstOpenTrace.shared.mark("rerun.done", [

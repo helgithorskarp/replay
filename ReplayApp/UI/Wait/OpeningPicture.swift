@@ -78,6 +78,7 @@ extension AppModel {
     private func mayOpenOnTheEarth(_ id: String) -> Bool {
         guard assetRecord(for: id)?.isScreenshot != true, isReadAndClear(id),
               let signals = visionSignals[id], !signals.isUtility,
+              !CoreDedupePolicy.recordsAScreen(signals),
               (signals.textRegionCoverage ?? 0) <= 0.04
         else { return false }
         return !signals.faceRects.isEmpty || !signals.sceneLabels.isEmpty

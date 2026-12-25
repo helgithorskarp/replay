@@ -72,3 +72,43 @@ public enum ReadBeforeShow {
         }
     }
 }
+
+/// Clips that turned out different from the one moment they were chosen by.
+///
+/// None of them is shown until the feed has been arranged with what is known now.
+/// An arrangement that is thrown away has settled nothing: the feed that is up was
+/// made before it, and still holds the clip.
+public struct ClipsInDoubt: Sendable {
+    private var doubted: Set<String> = []
+    /// Those the latest arrangement was made with.
+    private var heard: Set<String> = []
+
+    public init() {}
+
+    /// A clip was looked at again. True when that says something its glance did not.
+    @discardableResult
+    public mutating func learn(
+        _ whole: VisionSignals, after glance: VisionSignals?
+    ) -> Bool {
+        guard let glance, glance.isGlance == true, whole.isGlance != true,
+              ReadBeforeShow.castsDoubt(whole, after: glance)
+        else { return false }
+        doubted.insert(whole.assetID)
+        return true
+    }
+
+    /// An arrangement is being made of everything that is known.
+    public mutating func arrangementBegins() { heard = doubted }
+
+    /// It took the place of the feed that was up.
+    public mutating func arrangementIsUp() {
+        doubted.subtract(heard)
+        heard = []
+    }
+
+    /// - Parameter inLatest: whether the question is about the latest arrangement,
+    ///   and not about the feed that is up.
+    public func holdsBack(_ id: String, inLatest: Bool = false) -> Bool {
+        !doubted.isEmpty && doubted.contains(id) && !(inLatest && heard.contains(id))
+    }
+}

@@ -83,6 +83,10 @@ final class AppModel {
     var waitLine: WaitLine = .reading
     @ObservationIgnored var waitEstimate = WaitEstimate()
     @ObservationIgnored var waitIsFinishing = false
+    /// The line has said so, and does not take it back.
+    @ObservationIgnored var waitSaidFinishing = false
+    /// What the first posts of the latest arrangement show.
+    @ObservationIgnored var openingPhotographs: [String] = []
     /// The scan waits for a dangerously hot phone to cool.
     @ObservationIgnored var isCoolingDown = false
     @ObservationIgnored var waitResumedUntil: ContinuousClock.Instant?
@@ -143,6 +147,8 @@ final class AppModel {
     /// failed, and is retried a few at a time on any pass. A deferred asset is
     /// retried only by a pass that may use the network (`DeferredFetchGate`).
     nonisolated static let deferredFetchReason = "deferred-until-wifi-and-power"
+    /// The photograph is on the phone and looking at it went wrong.
+    nonisolated static let failedLookReason = "could-not-be-looked-at"
 
     /// Whether this pass may fetch pixels from iCloud. Never on a first pass: the
     /// first feed is built from what is already on the phone. See
@@ -245,9 +251,7 @@ final class AppModel {
     /// roll is so full of things nobody would post that the first ones do not
     /// make a feed. See `AppModel+FirstChapter`.
     @ObservationIgnored var chapterFrames = DeviceFeedDefaults.chapterFrames
-    /// Clips that turned out different from the one moment they were chosen by.
-    /// They are not shown before the feed has been arranged again.
-    @ObservationIgnored var clipsInDoubt: Set<String> = []
+    @ObservationIgnored var clipsInDoubt = ClipsInDoubt()
     /// Asked for before there was a page. See `AppModel+Reopen`.
     @ObservationIgnored var fetchedForThePage: Set<ReadyKey> = []
     /// Whether a photograph has been drawn since the launch. For the trace.
@@ -935,7 +939,13 @@ final class AppModel {
             // failed once heals without a manual rebuild, and many evicted originals
             // cannot flood the network on every library change.
             var retried = 0
-            for assetID in retryableFailureIDs.sorted().prefix(24) {
+            // One that is on the phone asks nothing of the network, and what went
+            // wrong with it may have been the moment.
+            let onThePhone = retryableFailureIDs.filter {
+                persisted.ioFailureReasons[$0] == Self.failedLookReason
+            }
+            for assetID in retryableFailureIDs.sorted().prefix(24)
+                + onThePhone.sorted().prefix(240) {
                 persisted.ioFailureReasons.removeValue(forKey: assetID)
                 if persisted.signals[assetID] == nil,
                    persisted.checkpoint.scoredAssetIDs.remove(assetID) != nil {
@@ -1854,11 +1864,17 @@ final class AppModel {
                 wasCancelled: true,
                 visionDuration: visionStart.duration(to: .now)
             )
-        } catch {
+        } catch LocalMediaError.notAvailable {
             return outcome(
                 failureReason: allowNetworkFetch
                     ? "local-bytes-unavailable-offline"
                     : deferredFetchReason,
+                visionDuration: visionStart.duration(to: .now)
+            )
+        } catch {
+            // Its pixels were there, so it does not wait for Wi-Fi.
+            return outcome(
+                failureReason: failedLookReason,
                 visionDuration: visionStart.duration(to: .now)
             )
         }
@@ -2190,6 +2206,7 @@ final class AppModel {
         // list is `FeedState.carryingPipelineResult`.
         persisted.feedState = persisted.feedState
             .carryingPipelineResult(output.state)
+        clipsInDoubt.arrangementIsUp()
         #if DEBUG
         // For the inspector. A release build has nobody to show them to.
         persisted.sessions = output.sessions

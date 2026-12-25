@@ -128,7 +128,8 @@ extension AppModel {
 
     /// The scan stands still while the phone is dangerously hot. Looked at
     /// again every few seconds; a pass that is cancelled goes on and unwinds.
-    func coolDownIfNeeded() async {
+    /// - Parameter isEnough: whatever it stands still for does not need it any more.
+    func coolDownIfNeeded(until isEnough: () -> Bool = { false }) async {
         guard ProcessInfo.processInfo.thermalState == .critical else { return }
         isCoolingDown = true
         updateWaitLine()
@@ -139,10 +140,13 @@ extension AppModel {
             updateWaitLine()
         }
         await FirstOpenTrace.shared.mark("scan.cooling")
-        while ProcessInfo.processInfo.thermalState == .critical, !Task.isCancelled {
+        var asked = 0
+        while asked % 20 != 0 || ProcessInfo.processInfo.thermalState == .critical,
+              !isEnough(), !Task.isCancelled {
             // Standing still on purpose is not a scan that hangs.
             notePassHeartbeat()
-            try? await Task.sleep(for: .seconds(5))
+            try? await Task.sleep(for: .milliseconds(250))
+            asked += 1
         }
     }
 
