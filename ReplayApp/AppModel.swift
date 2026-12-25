@@ -1869,6 +1869,9 @@ final class AppModel {
         let isReaderRead = (activation == .readerTurn || !feedIsProvisional)
             && UIApplication.shared.applicationState != .background
         if isReaderRead {
+            // Also here and not only on the way out: an app that is stopped
+            // where it stands never gets to say when it was left.
+            lastActiveAt = .now
             // This page and not the ones above it. The next visit begins with
             // what has not been read, and a page somebody jumped past has not.
             persisted.feedState = RefreshEngine.markSeen(

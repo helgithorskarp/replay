@@ -403,6 +403,16 @@ final class ComingBackTests: XCTestCase {
         XCTAssertEqual(model.onScreenPostID, "post-2")
     }
 
+    /// Stopped where it stands, the app never says when it was left, and the
+    /// next launch took the time of the visit before for it.
+    @MainActor
+    func testReadingAPostSaysThatTheReaderWasHere() throws {
+        let model = finishedModel(posts: 3)
+        model.lastActiveAt = .now.addingTimeInterval(-8 * 3_600)
+        model.didShowPost(id: "post-1", previousID: "post-0", activation: .readerTurn)
+        XCTAssertLessThan(-(try XCTUnwrap(model.lastActiveAt)).timeIntervalSinceNow, 60)
+    }
+
     // MARK: Nothing to show
 
     @MainActor
