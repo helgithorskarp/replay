@@ -45,10 +45,6 @@ extension PostSpec {
             deviceTimeZone: deviceTimeZone,
             neighborZoneIdentifier: { _ in zone }
         )
-        if inputs.startDate != earliest.creationDate {
-            inputs.weekday = nil
-            inputs.holiday = nil
-        }
         inputs.assetCount = kept.count
         inputs.startDate = earliest.creationDate
         inputs.endDate = latest.creationDate
@@ -61,6 +57,7 @@ extension PostSpec {
         inputs.isAfterDark = facts.isAfterDark
         inputs.hasFramePastMidnight = facts.hasFramePastMidnight
         inputs.memberLocalYearMonths = facts.memberLocalYearMonths
+        CaptionOccasionFacts.restate(&inputs)
         let caption = TimePlaceCaption.write(inputs: inputs)
         post.captionInputs = inputs
         post.headline = caption.copy.headline

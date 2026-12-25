@@ -313,6 +313,34 @@ struct VisitOrderTests {
         #expect(trimmed.captionInputs?.assetCount == 3)
     }
 
+    /// A post cut back to one day may name it, and one cut back to an ordinary
+    /// day may not go on naming the holiday that left.
+    @Test
+    func theHolidayGoesWithItsPhotographs() throws {
+        let utc = try #require(TimeZone(secondsFromGMT: 0))
+        // The last evening of 2023 and the first day of 2024.
+        let eve = Date(timeIntervalSince1970: 1_704_052_800)
+        var turn = post("turn", assets: ["1", "2", "3", "4", "5", "6"])
+        var assets = records([turn])
+        for (offset, id) in turn.orderedAssetIDs.enumerated() {
+            assets[id]?.creationDate = eve
+                .addingTimeInterval((offset < 3 ? 0 : day) + Double(offset))
+        }
+        turn.captionInputs = CaptionInputs(
+            startDate: eve, endDate: eve.addingTimeInterval(day + 5),
+            season: .winter, assetCount: 6
+        )
+        func holiday(without gone: Set<String>) -> String? {
+            turn.removing(
+                gone, assets: assets, deviceTimeZone: utc,
+                configuration: .default
+            )?.captionInputs?.holiday
+        }
+        #expect(holiday(without: ["1"]) == nil)
+        #expect(holiday(without: ["1", "2", "3"]) == "New Year's Day")
+        #expect(holiday(without: ["4", "5", "6"]) == "New Year's Eve")
+    }
+
     // MARK: Marks
 
     @Test
