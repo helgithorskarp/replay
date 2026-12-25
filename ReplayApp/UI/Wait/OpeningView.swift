@@ -1,0 +1,245 @@
+import ReplayCore
+import SwiftUI
+
+/// The stage of the opening: the one earth, the photographs that open on it, and
+/// the words, the number and the line at its foot. See `Opening`.
+struct OpeningView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let opening: Opening
+    /// Something else fills the glass, and the earth spends nothing.
+    let isCovered: Bool
+
+    /// The middle of the earth, where every light that is flown to ends up.
+    private let centre = UnitPoint(x: 0.5, y: GlobeStage.drop + GlobeStage.band / 2)
+
+    var body: some View {
+        GeometryReader { glass in
+            stage(on: glass.size)
+        }
+        .ignoresSafeArea()
+        .sensoryFeedback(.impact(weight: .light, intensity: 0.7), trigger: opening.ticks)
+        .task(id: model.isWaiting) {
+            if model.isWaiting { await opening.run(for: model, calm: reduceMotion) }
+        }
+        .onAppear { opening.appear() }
+    }
+
+    private func stage(on size: CGSize) -> some View {
+        ZStack {
+            Iris(role: .hole, isOpen: opening.isLanded, centre: centre, fades: reduceMotion) {
+                earth(on: size)
+            }
+            .overlay {
+                TurnTheEarth(globe: opening.globe, stageHeight: size.height * GlobeStage.band)
+                    .allowsHitTesting(!model.isArriving && opening.shown.isEmpty)
+            }
+
+            ForEach(opening.shown) { picture in
+                Iris(role: .window, isOpen: picture.isOpen, centre: centre, fades: reduceMotion) {
+                    PageView(page: picture.page).environment(model)
+                }
+                FeedPostCopy(place: picture.caption.place, date: picture.caption.date)
+                    .onTheFootLine()
+                    .opacity(picture.isOpen ? 1 : 0)
+                    .animation(
+                        ReplayStyle.reducedMotion.delay(picture.isOpen ? 0.2 : 0),
+                        value: picture.isOpen
+                    )
+            }
+            .allowsHitTesting(false)
+
+            if model.isWaiting || opening.isLanding { foot(isNarrow: size.width < 380) }
+        }
+    }
+
+    private func earth(on size: CGSize) -> some View {
+        ZStack {
+            Color.black
+            GlobeStage(
+                model: opening.globe, shown: opening.isEarthShown,
+                resting: isCovered || opening.isEarthHidden || opening.isLanded,
+                still: reduceMotion
+            )
+            .frame(width: size.width, height: size.height * GlobeStage.band)
+            .frame(maxHeight: .infinity, alignment: .top)
+            .offset(y: size.height * GlobeStage.drop)
+        }
+        .frame(width: size.width, height: size.height)
+    }
+
+    // MARK: The foot
+
+    private func foot(isNarrow: Bool) -> some View {
+        ZStack {
+            Readout(opening: opening, status: status, isNarrow: isNarrow)
+                .opacity(opening.isReadoutShown ? 1 : 0)
+            WaitLineMarks(part: opening.line, pages: opening.pages)
+                .underTheFootLine()
+                .opacity(opening.isLineShown ? 1 : 0)
+            StorageNotice()
+                .padding(.horizontal, ReplayStyle.margin)
+                .padding(.top, ReplayStyle.headerFloor + 14)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .opacity(opening.shown.isEmpty && !opening.isLanding ? 1 : 0)
+                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spoken)
+        .accessibilityValue(opening.line.formatted(.percent.precision(.fractionLength(0))))
+        .accessibilityAddTraits(.updatesFrequently)
+        .accessibilityHidden(opening.isLanding)
+        // Said twice in all: here, and when the first post stands.
+        .onChange(of: opening.line >= 0.5) { _, isHalf in
+            if isHalf, !opening.isLanding {
+                AccessibilityNotification.Announcement("Halfway there").post()
+            }
+        }
+    }
+
+    private var status: String {
+        opening.places
+            ?? (opening.number == nil ? "Reading your library" : model.waitLine.text)
+    }
+
+    private var spoken: String {
+        guard let number = opening.number else { return status }
+        return "\(number.formatted()) \(opening.noun). \(model.waitLine.text)"
+    }
+}
+
+/// The number, what it counts, and one line under it that says what is going on.
+private struct Readout: View {
+    let opening: Opening
+    let status: String
+    let isNarrow: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let number = opening.number {
+                Text(number.formatted())
+                    .font(.system(size: isNarrow ? 56 : 66, weight: .semibold).width(.compressed))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+                    .foregroundStyle(ReplayStyle.ink)
+                    .padding(.bottom, -4)
+                Text(opening.noun)
+                    .foregroundStyle(ReplayStyle.ink)
+            }
+            Text(status)
+                .foregroundStyle(ReplayStyle.secondInk)
+                .id(status)
+                .transition(.opacity)
+        }
+        .font(ReplayStyle.body)
+        .fixedSize(horizontal: false, vertical: true)
+        .animation(ReplayStyle.reducedMotion, value: status)
+        .standsOnTheEarth(floor: ReplayStyle.footCentre - 20)
+    }
+}
+
+/// The line of the wait, and the marks of the first post it breaks up into.
+struct WaitLineMarks: View {
+    let part: Double
+    /// Nil while it is still a line.
+    let pages: Int?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ZStack(alignment: .leading) {
+            if let pages {
+                Marks(count: PageMarks.shown(count: pages, current: 0).count)
+            } else {
+                PageMarks(content: .progress(part))
+            }
+        }
+        .frame(width: PageMarks.width, height: PageMarks.height, alignment: .leading)
+        .accessibilityHidden(true)
+    }
+
+    private struct Marks: View {
+        let count: Int
+        @State private var isApart = false
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+        var body: some View {
+            let full = CGFloat(count) * 12 + CGFloat(count - 1) * 4
+            let scale = min(1, PageMarks.width / full)
+            HStack(spacing: isApart ? 4 * scale : 0) {
+                ForEach(0..<count, id: \.self) { mark in
+                    RoundedRectangle(cornerRadius: isApart ? PageMarks.height / 2 : 0)
+                        .fill(.white.opacity(isApart && mark > 0 ? 0.4 : 1))
+                        .frame(width: isApart ? 12 * scale : PageMarks.width / CGFloat(count))
+                }
+            }
+            // A post with one page has no marks.
+            .opacity(isApart && count < 2 ? 0 : 1)
+            .onAppear {
+                withAnimation(reduceMotion ? nil : .smooth(duration: IrisMove.landing)) {
+                    isApart = true
+                }
+            }
+        }
+    }
+}
+
+/// The ground follows the finger, and runs on a little. Nobody says so.
+private struct TurnTheEarth: View {
+    let globe: GlobeModel
+    let stageHeight: CGFloat
+    @State private var last = CGSize.zero
+    @GestureState private var isDown = false
+
+    var body: some View {
+        Color.clear
+            .contentShape(.rect)
+            .gesture(
+                DragGesture(minimumDistance: 4)
+                    .updating($isDown) { _, isDown, _ in isDown = true }
+                    .onChanged { drag in
+                        globe.turn(
+                            by: CGSize(
+                                width: drag.translation.width - last.width,
+                                height: drag.translation.height - last.height
+                            ),
+                            stageHeight: stageHeight
+                        )
+                        last = drag.translation
+                    }
+                    .onEnded { drag in
+                        globe.letGo(at: drag.velocity, stageHeight: stageHeight)
+                        last = .zero
+                    }
+            )
+            // The system may take a finger away without saying that it ended.
+            .onChange(of: isDown) { _, isDown in
+                guard !isDown else { return }
+                globe.letGo(at: .zero, stageHeight: stageHeight)
+                last = .zero
+            }
+            .accessibilityHidden(true)
+    }
+}
+
+extension View {
+    /// Words at the foot of the earth, from the left margin. Where they reach up
+    /// over it, on a small phone or at a large text size, the earth goes out into
+    /// the dark behind them.
+    func standsOnTheEarth(floor: CGFloat) -> some View {
+        padding(.bottom, floor)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, ReplayStyle.margin)
+            .background {
+                VStack(spacing: 0) {
+                    LinearGradient(
+                        colors: [.black.opacity(0), .black], startPoint: .top, endPoint: .bottom
+                    )
+                    .frame(height: 64)
+                    Color.black
+                }
+                .padding(.top, -64)
+            }
+            .frame(maxHeight: .infinity, alignment: .bottom)
+            .allowsHitTesting(false)
+    }
+}

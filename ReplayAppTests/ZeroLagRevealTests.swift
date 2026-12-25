@@ -65,7 +65,7 @@ final class ZeroLagRevealTests: XCTestCase {
         model.phase = .indexing
         model.openFeed()
         XCTAssertEqual(model.phase, .ready)
-        XCTAssertTrue(model.isArriving, "the wait screen stays until post one is drawn")
+        XCTAssertTrue(model.isArriving, "the earth stays until it has landed on post one")
         XCTAssertTrue(model.isWaiting)
         XCTAssertEqual(model.posts.map(\.id), (0..<24).map { "post-\($0)" })
         XCTAssertFalse(model.firstPassComplete)
@@ -76,28 +76,30 @@ final class ZeroLagRevealTests: XCTestCase {
         )
     }
 
-    /// The dissolve starts once the first page is on the screen at full
+    /// The earth opens on the first page once that is on the screen at full
     /// quality, and not before.
     @MainActor
-    func testTheWaitEndsWhenTheFirstPhotographIsDrawn() async throws {
+    func testTheFirstPageIsWaitedFor() {
         let model = modelAtTheEndOfAPass(posts: 30)
         model.phase = .indexing
         model.openFeed()
         model.photographWasDrawn("asset-7")
-        try await Task.sleep(for: .milliseconds(700))
-        XCTAssertTrue(model.isArriving, "another post's photograph is no reason to go")
+        XCTAssertFalse(model.isFirstPageDrawn, "another post's photograph is no reason to go")
         model.photographWasDrawn("asset-0")
-        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertTrue(model.isFirstPageDrawn)
+        XCTAssertTrue(model.isArriving, "it is drawn behind the earth, and nobody sees it yet")
+        model.land()
         XCTAssertFalse(model.isWaiting)
     }
 
-    /// A photograph that will not load does not lock anybody out.
+    /// Whatever happens to the flight, nobody is locked out.
     @MainActor
-    func testTheWaitEndsWithoutThePhotographInTheEnd() async throws {
+    func testTheWaitEndsWithoutALandingInTheEnd() async throws {
         let model = modelAtTheEndOfAPass(posts: 30)
+        model.isSceneActive = true
         model.phase = .indexing
         model.openFeed()
-        try await Task.sleep(for: .seconds(3))
+        try await Task.sleep(for: .seconds(AppModel.longestArrival + 1.5))
         XCTAssertFalse(model.isWaiting)
     }
 

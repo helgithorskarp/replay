@@ -90,12 +90,13 @@ final class AppModel {
     @ObservationIgnored var rebuildSeconds = 5.0
     /// The stories the globe may tell while the first feed is being made.
     @ObservationIgnored var waitStories: [PostSpec] = []
-    /// The feed is in place behind the wait screen, whose photographs are
-    /// still on their way. See `AppModel.arrive`.
+    /// The feed is in place behind the earth, which is on its way to the first
+    /// post. See `AppModel.arrive`.
     var isArriving = false
+    /// Every photograph of the page it opens on is on the glass.
+    var isFirstPageDrawn = false
     /// Whether the wait screen is up.
     var isWaiting: Bool { phase == .indexing || isArriving }
-    @ObservationIgnored var arrivedAt = ContinuousClock.now
     @ObservationIgnored var photographsOnTheGlobe: Set<String> = []
     @ObservationIgnored var drawnPhotographs: Set<String> = []
     /// The share being prepared, if any. See `AppModel+Share`.
@@ -1519,7 +1520,10 @@ final class AppModel {
         // With the loved posts open over it, the feed asks for nothing.
         if lovedShelf == nil {
             keepReady(postID: id, page: carouselPage(for: id))
-            playback.transitionMusic(to: playbackMusicURL(for: posts[index]))
+            // Nothing is heard of a feed that nobody has seen yet. See `land`.
+            if !isArriving {
+                playback.transitionMusic(to: playbackMusicURL(for: posts[index]))
+            }
         }
         indexNeedsSaving = indexNeededSaving
         saveReaderSoon()

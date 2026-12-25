@@ -120,10 +120,20 @@ extension AppModel {
 
     func noteOnTheGlobe(_ id: String) { photographsOnTheGlobe.insert(id) }
 
+    /// Whether a photograph on the globe has its pixels, and will not say
+    /// "Not downloaded" instead.
+    func isDrawn(_ id: String) -> Bool {
+        drawnPhotographs.contains(id) && persisted.ioFailureReasons[id] == nil
+    }
+
+    /// Everything has been looked at, and the feed is a moment away.
+    var isFinishingWait: Bool { waitIsFinishing }
+
     // MARK: The arrival
 
-    /// The feed is ready. It is put in place behind the wait screen, and the
-    /// wait screen dissolves once the first page's photographs are drawn.
+    /// The feed is ready. It is put in place behind the earth, which flies to
+    /// the first post and opens on it: `Opening.land` calls `land` as the
+    /// photograph fills the glass.
     func arrive() {
         hasStableFirstFeed = true
         indexingProgress = nil
@@ -132,38 +142,47 @@ extension AppModel {
             return
         }
         drawnPhotographs = []
+        isFirstPageDrawn = false
         // The feed is in its final order now, and a story told from here on
         // could be one of the posts it opens with.
         waitStories = []
-        arrivedAt = .now
         isArriving = true
         phase = .ready
         Task { [weak self] in
-            // One photograph that will not load does not hold the door.
-            try? await Task.sleep(for: .seconds(2.5))
-            self?.finishArrival()
+            // Whatever happens to the picture, nobody is locked out. The clock
+            // stands still while nobody is looking.
+            var waited = 0.0
+            while waited < Self.longestArrival, self?.isArriving == true {
+                try? await Task.sleep(for: .seconds(0.25))
+                if self?.isSceneActive == true { waited += 0.25 }
+            }
+            self?.land()
         }
     }
 
+    /// Twice as long as the flight to the first post ever takes.
+    static let longestArrival = 4.0
+
     /// A photograph has reached the screen at full quality, or never will.
     func photographWasDrawn(_ id: String) {
-        guard isArriving else { return }
+        guard isWaiting else { return }
         drawnPhotographs.insert(id)
+        guard isArriving, !isFirstPageDrawn else { return }
         guard let first = posts.first,
               let page = plannedPages(for: first).first,
               drawnPhotographs.isSuperset(of: page.assetIDs)
         else { return }
-        // The number and the line get a moment to come to rest.
-        let settled = arrivedAt + .milliseconds(450)
-        Task { [weak self] in
-            try? await Task.sleep(until: settled, clock: .continuous)
-            self?.finishArrival()
-        }
+        isFirstPageDrawn = true
     }
 
-    private func finishArrival() {
+    /// The first post fills the glass. From here on it can be touched and heard.
+    func land() {
         guard isArriving else { return }
         isArriving = false
         drawnPhotographs = []
+        guard let id = onScreenPostID, let post = posts.first(where: { $0.id == id })
+        else { return }
+        keepReady(postID: id, page: carouselPage(for: id))
+        playback.transitionMusic(to: playbackMusicURL(for: post))
     }
 }

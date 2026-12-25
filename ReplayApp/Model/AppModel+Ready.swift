@@ -27,6 +27,10 @@ extension AppModel {
                 size: CGSize(width: $0.width * devicePixels, height: $0.height * devicePixels)
             )
         })
-        playback.prepareVideos(currentAssetID: plan.playing, nextAssetID: plan.next)
+        // Behind the earth a clip is made ready and does not run yet.
+        playback.prepareVideos(
+            currentAssetID: isArriving ? nil : plan.playing,
+            nextAssetID: isArriving ? plan.playing : plan.next
+        )
     }
 }

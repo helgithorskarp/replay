@@ -1,0 +1,407 @@
+import Observation
+import QuartzCore
+import ReplayCore
+import SwiftUI
+
+/// Everything that happens between the first look at the earth and the first
+/// post, as one shot that is never cut.
+///
+/// There is one earth for all of it. This moves the camera, counts, chooses what
+/// to show next and, when the feed is ready, lands on its first post. The view
+/// only draws what stands here.
+@MainActor @Observable
+final class Opening {
+    @ObservationIgnored let globe = GlobeModel()
+
+    // MARK: What the foot says
+
+    /// How many photographs have been counted. Nil before anybody knows.
+    private(set) var number: Int?
+    private(set) var noun = ""
+    /// "in 38 places", for a few seconds after the count.
+    private(set) var places: String?
+    /// The number and its words make room while a photograph is open.
+    private(set) var isReadoutShown = false
+    /// How much of the line is full. It never goes back.
+    private(set) var line = 0.0
+    private(set) var isLineShown = false
+    /// Goes up when something lands under the thumb.
+    private(set) var ticks = 0
+
+    // MARK: What stands on the earth
+
+    /// A photograph on its way in, open, or on its way out.
+    struct Shown: Identifiable {
+        let id: String
+        let page: PlannedPage
+        let caption: DisplayCaption
+        var isOpen = false
+    }
+    private(set) var shown: [Shown] = []
+    private(set) var isEarthShown = false
+    /// A photograph fills the glass, and the earth behind it spends nothing.
+    private(set) var isEarthHidden = false
+
+    // MARK: The landing
+
+    /// From the moment the feed is ready until the first post stands by itself.
+    private(set) var isLanding = false
+    /// The hole in the earth through which the first post is seen.
+    private(set) var isLanded = false
+    /// How many marks the line breaks up into.
+    private(set) var pages: Int?
+
+    @ObservationIgnored private var isCalm = false
+    @ObservationIgnored private var told: Set<String> = []
+    @ObservationIgnored private var lately: [Int] = []
+    @ObservationIgnored private var openedAt = -Double.infinity
+
+    // MARK: Before the wait
+
+    /// Puts the earth on the stage, the reader's own part of the world in front.
+    func appear() {
+        guard !isEarthShown else { return }
+        globe.loadLandDots()
+        globe.faceTheReader()
+        globe.globeAlpha = 1
+        isEarthShown = true
+    }
+
+    /// The first time of all the earth comes as the icon, two halves that slide
+    /// into one. This stands them apart.
+    func waitAsTheIcon(calm: Bool) {
+        guard !UserDefaults.standard.bool(forKey: Self.hasArrivedKey) else { return }
+        guard !calm else { return UserDefaults.standard.set(true, forKey: Self.hasArrivedKey) }
+        globe.halves = 1
+    }
+
+    /// And this, once in a lifetime, makes them whole.
+    func arriveAsTheIcon() async {
+        guard globe.halves == 1, !UserDefaults.standard.bool(forKey: Self.hasArrivedKey)
+        else { return }
+        UserDefaults.standard.set(true, forKey: Self.hasArrivedKey)
+        globe.joinHalves()
+        await pause(GlobeModel.halvesHold + GlobeModel.halvesClose * 0.7)
+        ticks += 1
+    }
+    static let hasArrivedKey = "replay.earthHasArrived"
+
+    // MARK: The wait
+
+    /// Runs from the moment there is access until the first post stands.
+    func run(for model: AppModel, calm: Bool) async {
+        begin(calm: calm)
+        await count(model)
+        await tour(model)
+        guard model.isArriving, !Task.isCancelled else { return }
+        await land(model)
+    }
+
+    private func begin(calm: Bool) {
+        appear()
+        isCalm = calm
+        number = nil
+        places = nil
+        shown = []
+        told = []
+        lately = []
+        pages = nil
+        isLanding = false
+        isLanded = false
+        isEarthHidden = false
+        globe.halves = 0
+        line = WaitMemory.line
+        globe.starsShown = 0
+    }
+
+    private func count(_ model: AppModel) async {
+        // Known to everybody but the photo library itself within a moment.
+        let began = now
+        while model.indexedAssets.isEmpty, !model.isArriving, !Task.isCancelled {
+            if now - began > 1 { withAnimation(ReplayStyle.reducedMotion) { isReadoutShown = true } }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        let records = model.indexedAssets
+        let survey = await Task.detached(priority: .userInitiated) {
+            LibrarySurvey(records: records)
+        }.value
+        guard !records.isEmpty, !Task.isCancelled else { return }
+        noun = survey.noun
+        globe.show(survey)
+
+        let isKnown = WaitMemory.counted == survey.total
+        if isCalm {
+            // The earth cannot turn, so it goes and comes back turned.
+            withAnimation(ReplayStyle.reducedMotion) { isEarthShown = false }
+            await pause(IrisMove.fading)
+        }
+        globe.faceTheLights(atOnce: isCalm || isKnown)
+        withAnimation(ReplayStyle.reducedMotion) {
+            isEarthShown = true
+            isReadoutShown = true
+            isLineShown = true
+        }
+        if isCalm || isKnown || model.isArriving {
+            globe.starsShown = .max
+            number = survey.total
+        } else {
+            let count = LibraryCount(total: survey.total)
+            let start = now
+            while !Task.isCancelled {
+                let counted = count.number(at: now - start)
+                if counted != number {
+                    number = counted
+                    globe.starsShown = survey.lights(at: counted)
+                }
+                if counted >= survey.total { break }
+                // Not left half counted, and nobody waits for it either.
+                if model.isArriving { return finishCount(survey) }
+                try? await Task.sleep(for: .milliseconds(16))
+            }
+            ticks += 1
+        }
+        finishCount(survey)
+        guard survey.places.count >= 3, !isKnown else { return await rest(1.2, model) }
+        await rest(0.6, model)
+        places = "in \(survey.places.count.formatted()) places"
+        await rest(2.8, model)
+        places = nil
+    }
+
+    private func finishCount(_ survey: LibrarySurvey) {
+        number = survey.total
+        globe.starsShown = .max
+        WaitMemory.counted = survey.total
+    }
+
+    // MARK: From place to place
+
+    /// How long a photograph stands. A phone that saves its battery or is hot
+    /// flies less.
+    private var stand: Double {
+        let process = ProcessInfo.processInfo
+        let isSaving = process.isLowPowerModeEnabled
+            || process.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue
+        return isCalm ? 3 : isSaving ? 3.6 : 2.2
+    }
+
+    private func tour(_ model: AppModel) async {
+        while !model.isArriving, !Task.isCancelled {
+            // A finger on the earth is not taken away from it, and a photograph
+            // that would be gone again in a moment is not opened.
+            if !globe.isTurned, !model.isFinishingWait,
+               let next = OpeningPicture.next(
+                   of: model.openingPictures(on: globe), shown: told, lately: lately
+               ) {
+                await show(next, model)
+            } else {
+                await comeBack(model)
+            }
+        }
+    }
+
+    /// Nothing to show just now: the number stands again, over the whole earth.
+    private func comeBack(_ model: AppModel) async {
+        if !isReadoutShown, now - openedAt > 1.2 {
+            if !globe.isTurned { globe.flyToOverview(duration: 1.8) }
+            withAnimation(ReplayStyle.reducedMotion) { isReadoutShown = true }
+        }
+        await rest(0.1, model)
+    }
+
+    private func show(_ next: OpeningPicture, _ model: AppModel) async {
+        told.insert(next.assetID)
+        guard let post = model.openingPost(of: next),
+              let page = model.plannedPages(for: post).first
+        else { return }
+        // Behind its closed circle it is fetched and drawn while the camera flies.
+        shown.append(Shown(id: next.id, page: page, caption: post.caption()))
+        withAnimation(ReplayStyle.reducedMotion) { isReadoutShown = false }
+
+        let isThere = await fly(to: next.light, in: 1.2, model)
+        let deadline = now + 1.5
+        while !model.isDrawn(next.assetID), now < deadline { await rest(0.03, model) }
+        guard isThere, model.isDrawn(next.assetID), !model.isArriving, !globe.isTurned
+        else {
+            globe.extinguishFlare()
+            shown.removeAll { $0.id == next.id }
+            // It has not been seen, so it may come again after the finger.
+            if globe.isTurned { told.remove(next.assetID) }
+            return
+        }
+        model.noteOnTheGlobe(next.assetID)
+        if let light = next.light { lately.append(light) }
+        setOpen(true, next.id)
+        openedAt = now
+        await rest(IrisMove.opening + 0.3, model)
+        isEarthHidden = true
+        await rest(stand - 0.3, model)
+        guard !model.isArriving else { return }
+        close(next.id)
+        // The camera leaves while the circle still closes on its light.
+        await rest(IrisMove.closing * 0.6, model)
+    }
+
+    /// False when a finger took the earth meanwhile.
+    private func fly(to light: Int?, in seconds: Double, _ model: AppModel) async -> Bool {
+        guard !isCalm else { return true }
+        guard let light, globe.clusters.indices.contains(light) else {
+            // No place: it opens from the middle of the whole earth.
+            guard globe.distance < GlobeModel.overviewDistance - 0.5 else { return true }
+            globe.flyToOverview(duration: seconds)
+            await rest(seconds, model)
+            return !globe.isTurned
+        }
+        let place = globe.clusters[light]
+        globe.fly(toLatitude: place.latitude, longitude: place.longitude, duration: seconds)
+        await rest(seconds - 0.2, model)
+        globe.flare(nearLatitude: place.latitude, longitude: place.longitude)
+        await rest(0.2, model)
+        return globe.phase == .onStation
+    }
+
+    private func close(_ id: String) {
+        guard shown.contains(where: { $0.id == id && $0.isOpen }) else { return }
+        isEarthHidden = false
+        setOpen(false, id)
+        globe.extinguishFlare()
+        Task {
+            await pause(IrisMove.closing + 0.1)
+            shown.removeAll { $0.id == id && !$0.isOpen }
+        }
+    }
+
+    private func setOpen(_ isOpen: Bool, _ id: String) {
+        guard let index = shown.firstIndex(where: { $0.id == id }) else { return }
+        shown[index].isOpen = isOpen
+    }
+
+    // MARK: The landing
+
+    /// The feed is ready. The camera flies to where its first photograph was
+    /// taken, and that photograph, in the feed and no copy of it, opens out of its
+    /// light and stays.
+    private func land(_ model: AppModel) async {
+        let ready = now
+        isLanding = true
+        WaitMemory.forget()
+        withAnimation(ReplayStyle.reducedMotion) {
+            isReadoutShown = false
+            isLineShown = true
+            line = 1
+        }
+        // One that is open has a right to be seen.
+        if let open = shown.last(where: \.isOpen) {
+            await pause(Landing.stand(left: openedAt + IrisMove.opening - now))
+            close(open.id)
+        }
+        // The feed is being put behind the earth, and the flight does not begin
+        // with the one frame that takes.
+        await pause(0.1)
+
+        let first = model.posts.first
+        let pages = first.map { model.plannedPages(for: $0) } ?? []
+        let light = pages.first?.assetIDs.lazy.compactMap { model.light(of: $0, on: self.globe) }.first
+        if isCalm {
+            await pause(IrisMove.fading)
+        } else if let light, globe.clusters.indices.contains(light) {
+            let place = globe.clusters[light]
+            let flight = Landing.flight(after: now - ready)
+            globe.fly(
+                toLatitude: place.latitude, longitude: place.longitude, duration: flight
+            )
+            await pause(flight - 0.2)
+            globe.flare(nearLatitude: place.latitude, longitude: place.longitude)
+            await pause(0.2)
+        } else if globe.distance < GlobeModel.overviewDistance - 0.5 {
+            let flight = Landing.flight(after: now - ready)
+            globe.flyToOverview(duration: flight)
+            await pause(flight)
+        } else {
+            await pause(0.3)
+        }
+        while !model.isFirstPageDrawn, now - ready < Landing.latest, !Task.isCancelled {
+            await pause(0.016)
+        }
+
+        self.pages = pages.count
+        isLanded = true
+        await pause(isCalm ? IrisMove.fading : IrisMove.landed)
+        model.land()
+        // The feed's own words and marks come in underneath.
+        withAnimation(ReplayStyle.reducedMotion) { isLineShown = false }
+        await pause(0.3)
+        isLanding = false
+    }
+
+    // MARK: Time
+
+    private var now: TimeInterval { CACurrentMediaTime() }
+
+    /// Waits, but never past the moment the feed is ready.
+    private func rest(_ seconds: Double, _ model: AppModel) async {
+        let end = now + seconds
+        while now < end, !model.isArriving, !Task.isCancelled {
+            line = max(line, model.indexingProgress ?? 0)
+            WaitMemory.line = line
+            try? await Task.sleep(for: .seconds(min(0.03, max(0.001, end - now))))
+        }
+    }
+
+    private func pause(_ seconds: Double) async {
+        guard seconds > 0 else { return }
+        try? await Task.sleep(for: .seconds(seconds))
+    }
+}
+
+/// How the number runs up: quickly at first, and slower the nearer it comes.
+struct LibraryCount {
+    let total: Int
+    /// A dozen photographs are counted sooner than a hundred thousand.
+    var seconds: Double { min(2.6, 0.7 + 0.24 * log2(Double(max(1, total)))) }
+
+    func number(at time: Double) -> Int {
+        guard time < seconds else { return total }
+        let left = 1 - max(0, time) / seconds
+        // Never ahead of its last frame, where the tick is.
+        return min(total - 1, Int(Double(total) * (1 - pow(left, 3.2))))
+    }
+}
+
+/// The feed never waits longer than this for its first post to open.
+enum Landing {
+    /// After the feed was ready, for a photograph that is late.
+    static let latest = 2.0
+
+    /// How much longer an open photograph stands, when it has already stood for
+    /// `-left` seconds: half a second is enough to see one.
+    static func stand(left: Double) -> Double { min(0.6, max(0, left + 0.5)) }
+
+    static func flight(after spent: Double) -> Double {
+        max(0.7, min(1, latest - IrisMove.landed - spent))
+    }
+}
+
+/// What a wait that was broken off had come to, so that it goes on from there
+/// after the app was closed.
+enum WaitMemory {
+    private static var store: UserDefaults { .standard }
+
+    static var counted: Int {
+        get { store.integer(forKey: "replay.wait.counted") }
+        set { store.set(newValue, forKey: "replay.wait.counted") }
+    }
+    /// Written in whole steps, a few dozen times in a wait.
+    static var line: Double {
+        get { store.double(forKey: "replay.wait.line") }
+        set {
+            guard newValue >= line + 0.02 else { return }
+            store.set(newValue, forKey: "replay.wait.line")
+        }
+    }
+
+    static func forget() {
+        store.removeObject(forKey: "replay.wait.counted")
+        store.removeObject(forKey: "replay.wait.line")
+    }
+}

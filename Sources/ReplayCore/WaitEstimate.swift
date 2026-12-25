@@ -4,16 +4,14 @@ import Foundation
 public enum WaitLine: Equatable, Sendable {
     case reading
     case minutesLeft(Int)
-    case lessThanAMinute
     case warm
     case resuming
     case finishing
 
     public var text: String {
         switch self {
-        case .reading: "Reading your library"
+        case .reading: "Choosing your first posts"
         case .minutesLeft(let minutes): "About \(minutes) minutes left. Keep Replay open."
-        case .lessThanAMinute: "Less than a minute left."
         case .warm: "Your phone is warm, so this is taking a little longer."
         case .resuming: "Picking up where it left off."
         case .finishing: "Finishing your feed"
@@ -30,8 +28,8 @@ public enum WaitLine: Equatable, Sendable {
         if isFinishing { return .finishing }
         if hasJustResumed { return .resuming }
         guard let minutes = estimate.minutesLeft else { return isWarm ? .warm : .reading }
-        // Nearly there is better news than the reason it took longer.
-        if minutes <= 1 { return .lessThanAMinute }
+        // The last minute is not counted, and not explained either.
+        if minutes <= 1 { return .reading }
         return isWarm ? .warm : .minutesLeft(minutes)
     }
 }

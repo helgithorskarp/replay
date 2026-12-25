@@ -130,6 +130,6 @@ struct WaitEstimateTests {
         var short = WaitEstimate()
         left = 400
         _ = run(&short, from: &clock, count: 200, secondsEach: 0.05, remaining: &left)
-        #expect(line(short, warm: true) == .lessThanAMinute)
+        #expect(line(short, warm: true) == .reading)
     }
 }
