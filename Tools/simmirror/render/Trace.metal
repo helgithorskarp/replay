@@ -43,8 +43,9 @@ inline float cloudAt(float3 p, thread const World& w, constant Frame& f, bool ro
     float4 big = w.billows.sample(wrap, q, level(0));
     float shape;
     if (f.cloudShape.w > 0.5f) { // a sea: solid below, heaped on top
-        float reach = f.cloud.w + 0.9f * (broad.x - 0.5f) + 0.55f * (big.x - 0.5f);
-        shape = saturate((reach - h) * 5.0f);
+        float heap = w.billows.sample(wrap, q * 3.1f, level(0)).w;
+        float reach = f.cloud.w + 0.85f * (broad.x - 0.5f) + 0.60f * (big.w - 0.5f) + 0.22f * (heap - 0.5f);
+        shape = saturate((reach - h) * 9.0f);
     } else {
         float cover = saturate(f.cloud.w + 0.9f * (broad.z - 0.5f));
         float body = ramp(h, 0.0f, 0.10f) * (1 - ramp(h, 0.35f, 1.0f));
@@ -145,16 +146,27 @@ inline Veil haze(float3 from, float3 dir, float near, float far, thread const Wo
         + dust * below(start.y, dir.y, length, 1.0f / 1200)
         + mist * below(start.y - f.mist.z, dir.y, length, f.mist.y);
     v.through = exp(-depth);
-    float rate = max(grey(depth) / length, 1e-9f);
-    float whole = 1 - exp(-rate * length);
+    float3 thin = float3(grey(molecules), dust, mist);
+    float all = grey(depth), whole = 1 - exp(-all);
+    if (whole < 1e-7f) return v;
     float cosine = dot(dir, f.sun.xyz);
     for (int n = 0; n < samples; n++) {
-        float u = (n + chance.one()) / samples;
-        float t = -log(1 - u * whole) / rate;
-        float chanceOf = rate * exp(-rate * t) / whole;
+        // Look where the light is taken away: the depth is known, the place is found by halving.
+        float wanted = -log(1 - (n + chance.one()) / samples * whole);
+        float lo = 0, hi = length;
+        for (int k = 0; k < 14; k++) {
+            float t = 0.5f * (lo + hi);
+            float d = thin.x * below(start.y, dir.y, t, 1.0f / 8000) + thin.y * below(start.y, dir.y, t, 1.0f / 1200)
+                + thin.z * below(start.y - f.mist.z, dir.y, t, f.mist.y);
+            if (d < wanted) lo = t; else hi = t;
+        }
+        float t = 0.5f * (lo + hi), y = start.y + dir.y * t;
+        float dense = thin.x * exp(clamp(-y / 8000, -30.0f, 6.0f)) + thin.y * exp(clamp(-y / 1200, -30.0f, 6.0f))
+            + thin.z * exp(clamp(-(y - f.mist.z) * f.mist.y, -30.0f, 6.0f));
+        float chanceOf = max(dense * exp(-wanted) / whole, 1e-12f);
         float3 p = start + dir * t;
-        float3 sm = molecules * exp(-max(p.y, -500.0f) / 8000);
-        float sd = dust * exp(-max(p.y, -500.0f) / 1200);
+        float3 sm = molecules * exp(clamp(-p.y / 8000, -30.0f, 6.0f));
+        float sd = dust * exp(clamp(-p.y / 1200, -30.0f, 6.0f));
         float si = mist * exp(clamp(-(p.y - f.mist.z) * f.mist.y, -30.0f, 6.0f));
         if (f.mist.w > 0 && si > 0) {
             float4 b = layered(p * f.extra[3].w + float3(f.up.w * 0.02f, 0, 0), 3);
@@ -235,14 +247,14 @@ inline float3 cirrusOver(float3 from, float3 dir, float3 behind, thread const Wo
     return mix(behind, lit, cover);
 }
 
-inline float3 skyOf(float3 from, float3 dir, thread const World& w, constant Frame& f, bool sharp) {
+inline float3 skyOf(float3 from, float3 dir, thread const World& w, constant Frame& f, bool sharp, bool disc) {
     constexpr sampler around_(filter::linear, s_address::repeat, t_address::clamp_to_edge);
     float2 place = skyPlace(dir);
     if (f.counts.z & BLACK_SKY) return f.extra[0].rgb * mix(1.0f, f.extra[0].w, saturate(dir.y));
     float3 light = w.sky.sample(around_, place, level(0)).rgb;
     if ((f.counts.z & HAS_VEIL)) light += w.veil.sample(around_, place, level(0)).rgb;
     if (sharp && (f.counts.z & HAS_STARS)) light += stars(dir, f);
-    if (sharp && !(f.counts.z & NO_SUN)) {
+    if (disc && !(f.counts.z & NO_SUN)) {
         float c = dot(dir, f.sun.xyz), edge = cos(f.sun.w);
         if (c > edge) {
             float limb = sqrt(saturate((c - edge) / (1 - edge)));
@@ -295,6 +307,7 @@ inline Meeting meet(float3 from, float3 dir, uint mask, thread const World& w, c
     s.colour = what.colour.rgb; s.rough = what.colour.a;
     s.shine = what.more.x; s.through = what.more.y; s.metal = what.glow.w * float(s.kind == PLAIN);
     s.glow = s.kind == PLAIN ? what.glow.rgb : float3(0);
+    s.lamp = what.kind.y != 0;
     uint seed = thing.first.w;
     float dist = travelled + m.t;
     switch (s.kind) {
@@ -321,6 +334,7 @@ inline Meeting meet(float3 from, float3 dir, uint mask, thread const World& w, c
     case FACADE: facade(s, what, uv, thing.tint, seed); break;
     case ASPHALT: asphalt(s, what); break;
     case SEABED: seabed(s, what); break;
+    case FOAMSHORE: beach(s, what, uv.x); break;
     case TILES: tiles(s, what, uv); break;
     case WOOD: wood(s, what, s.p); break;
     case LITTER: litter(s, what); break;
@@ -380,7 +394,8 @@ inline Meeting meet(float3 from, float3 dir, uint mask, thread const World& w, c
         s.n = normalize(surface + (n - float3(0, 1, 0)));
         s.colour = f.waterColour.rgb;
         s.rough = f.water.w;
-        s.glow.x = wave.w;
+        s.glow = 0;
+        s.glow.x = f.extra[1].x > 0 ? max(wave.w * 0.3f, shoreFoam(s.p.xz, uv.x, uv.y, f.up.w)) : wave.w;
         break;
     }
     default: break;
@@ -472,7 +487,7 @@ inline float3 lamps(thread const Surface& s, float3 v, float3 from, thread const
 inline float3 sample(float3 from, float3 dir, thread const World& w, constant Frame& f,
                      uint2 pixel, thread Chance& chance) {
     float3 light = 0, carried = 1;
-    bool sharp = true, wet = false, straight = true;
+    bool sharp = true, counted = false, wet = false, straight = true;
     float travelled = 0;
     uint fires = 0;
     uint bounces = f.counts.y, index = f.size.z, flags = f.counts.z, seed = f.size.w;
@@ -507,7 +522,7 @@ inline float3 sample(float3 from, float3 dir, thread const World& w, constant Fr
             } else { light += carried * c.light; carried *= c.through; }
         }
         if (!m.any) {
-            light += carried * skyOf(from, dir, w, f, sharp);
+            light += carried * skyOf(from, dir, w, f, sharp, sharp && !counted);
             break;
         }
         thread Surface& s = m.s;
@@ -535,7 +550,6 @@ inline float3 sample(float3 from, float3 dir, thread const World& w, constant Fr
                 float3 got = sends(t, v, l);
                 if (grey(got) > 1e-5f && !blocked(w, s.p + s.face * lift, l, 200000))
                     light += carried * got * sunlightAt(w, f, 0) * throughCloud(s.p, l, w, f, 0.5f);
-                light += carried * lamps(t, v, s.p + s.face * lift, w, f, chance);
             }
             float foam = s.kind == WATER ? s.glow.x * f.waterColour.a : 0;
             if (foam > 0 && chance.one() < foam) {
@@ -544,14 +558,15 @@ inline float3 sample(float3 from, float3 dir, thread const World& w, constant Fr
             } else {
                 float3 h = a > 0 ? facet(n, v, a, chance.two()) : n;
                 float eta = front ? 1 / 1.33f : 1.33f;
-                if (s.kind == GLASS) eta = front ? 1 / 1.5f : 1.5f;
+                if (s.kind == GLASS) eta = front ? 1 / s.shine : s.shine;
                 float share = glassShare(abs(dot(v, h)), eta);
                 if (chance.one() < share) {
                     dir = reflect(dir, h);
                     if (dot(dir, front ? s.face : -s.face) <= 0) dir = normalize(dir + 2 * (front ? s.face : -s.face) * 0.05f);
                     from = s.p + (front ? s.face : -s.face) * lift;
-                    // A soft mirror still shows lamps, but the sun has been counted.
-                    sharp = s.kind == GLASS; straight = true;
+                    // The sun has been counted, since the water is not quite smooth.
+                    if (s.kind == WATER) counted = true;
+                    straight = true;
                 } else {
                     if (s.kind == WATER && front && f.waterSwallows.w < 0) { // deep: whatever goes in comes back as its colour
                         light += carried * s.colour * (f.ambient.rgb * 2 * PI
@@ -562,7 +577,6 @@ inline float3 sample(float3 from, float3 dir, thread const World& w, constant Fr
                     from = s.p - (front ? s.face : -s.face) * lift;
                     if (s.kind == WATER) wet = front;
                     else carried *= s.colour;
-                    sharp = sharp && s.kind == GLASS;
                 }
                 continue;
             }
@@ -571,7 +585,7 @@ inline float3 sample(float3 from, float3 dir, thread const World& w, constant Fr
         if (!front) { s.face = -s.face; }
         if (dot(s.n, s.face) < 0) s.n = -s.n;
         if (dot(s.n, v) < 0.01f) s.n = normalize(s.n + v * (0.02f - dot(s.n, v)));
-        if (any(s.glow > 0)) light += carried * s.glow * (sharp || s.kind != PLAIN || f.counts.x == 0 ? 1.0f : 0.0f);
+        if (any(s.glow > 0)) light += carried * s.glow * (sharp || !s.lamp ? 1.0f : 0.0f);
         float3 start = s.p + s.face * lift;
 
         // The sun or the moon.
@@ -614,7 +628,7 @@ inline float3 sample(float3 from, float3 dir, thread const World& w, constant Fr
             float g2 = hidden(nl, nv, a2) * 4 * nl * nv;
             carried *= mirrorShare(f0, dot(v, h)) * g2 / max(g1, 1e-4f) / glossy;
             from = start;
-            sharp = a < 0.02f && f.counts.x == 0; straight = a < 0.05f && depth == 0;
+            sharp = a < 0.02f && f.counts.x == 0; counted = true; straight = a < 0.05f && depth == 0;
         } else {
             carried *= s.colour * (1 - s.metal) / (1 - glossy);
             if (chance.one() < s.through) { dir = cosineAround(-s.n, u); from = s.p - s.face * lift; }

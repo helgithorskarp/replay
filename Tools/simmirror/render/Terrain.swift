@@ -172,7 +172,8 @@ struct Land {
     }
 
     /// As triangles, in tiles, wherever `wanted` says yes to the middle of a tile.
-    func tiles(material: Int, side: Int = 64, every: Int = 1, at origin: V3 = .zero, wanted: (Float, Float) -> Bool = { _, _ in true }) -> [Mesh] {
+    func tiles(material: Int, side: Int = 64, every: Int = 1, at origin: V3 = .zero, mark: ((Float, Float) -> V2)? = nil,
+               wanted: (Float, Float) -> Bool = { _, _ in true }) -> [Mesh] {
         var all: [Mesh] = []
         let last = (n - 1) / every
         for tj in stride(from: 0, to: last, by: side) { for ti in stride(from: 0, to: last, by: side) {
@@ -185,7 +186,8 @@ struct Land {
                 let l = h[k - (x >= every ? every : 0)], r = h[k + (x + every < n ? every : 0)]
                 let b = h[k - (z >= every ? every * n : 0)], f = h[k + (z + every < n ? every * n : 0)]
                 mesh.point(V3(Float(x) * step - size / 2, h[k], Float(z) * step - size / 2) + origin,
-                           simd_normalize(V3(l - r, 2 * step * Float(every), b - f)))
+                           simd_normalize(V3(l - r, 2 * step * Float(every), b - f)),
+                           mark?(Float(x) * step - size / 2, Float(z) * step - size / 2) ?? .zero)
             } }
             let row = UInt32(w + 1)
             for j in 0..<UInt32(d) { for i in 0..<UInt32(w) {

@@ -23,6 +23,7 @@ struct Surface {
     float3 p, face, n, colour, glow;
     float rough, shine, metal, through;
     uint kind;
+    bool lamp; // the list of lamps has it too
 };
 
 inline float3 bumped(float3 n, float3 slope, float amount) {
@@ -182,11 +183,11 @@ inline void tuff(thread Surface& s, constant Material& m, float dist) {
     float near = exp(-dist / 900);
     float layer = p.y + 4 * broad.x;
     float bands = 0.6f * noise(float3(layer / 7, 0.4f, 3)) + 0.4f * noise(float3(layer / 1.9f, 0.8f, 5));
-    float3 stone = mix(m.colour.rgb, m.colour.rgb * float3(1.12f, 0.80f, 0.66f), ramp(bands, -0.1f, 0.6f));
+    float3 stone = mix(m.colour.rgb, m.colour.rgb * float3(1.05f, 0.84f, 0.74f), ramp(bands, -0.1f, 0.6f));
     stone *= 0.85f + 0.25f * fine.x * near + 0.22f * broad.x;
     float flat_ = ramp(s.n.y + 0.10f * broad.x, 0.80f, 0.93f);
     float scrub = ramp(fine.x + 0.6f * noise(p / 11), -0.05f, 0.35f);
-    float3 plants = mix(float3(0.20f, 0.155f, 0.075f), float3(0.050f, 0.062f, 0.024f), scrub);
+    float3 plants = mix(float3(0.34f, 0.28f, 0.17f), float3(0.085f, 0.095f, 0.040f), scrub);
     s.colour = mix(stone, plants, flat_ * m.more.y);
     s.n = bumped(s.n, broad.yzw * 0.42f + fine.yzw * 0.40f * near, m.more.w);
     s.rough = 0.95f;
@@ -231,4 +232,52 @@ inline void asphalt(thread Surface& s, constant Material& m) {
     s.n = bumped(s.n, fine.yzw * mix(0.20f, 0.0f, puddle) + float3(noise(p * 9), 0, noise(p * 9 + 5)) * 0.008f, 1);
     s.rough = mix(m.colour.a, 0.03f, puddle);
     s.shine = 0.03f;
+}
+
+/// Foam as it is left behind: a net that thins out until only its threads remain.
+inline float lace(float2 p, float much) {
+    float2 bend = 0.35f * float2(noise(float3(p * 0.9f, 1)), noise(float3(p * 0.9f, 5))) + 0.12f * float2(noise(float3(p * 3.1f, 2)), noise(float3(p * 3.1f, 6)));
+    float3 a = cells((p + bend) * 1.35f), b = cells((p + bend * 1.4f) * 3.3f + 7), c = cells((p + bend) * 8.5f + 3);
+    float ragged = 0.5f + 0.5f * noise(float3(p * 1.7f, 8));
+    float wide = much * (0.55f + 0.9f * ragged);
+    float net = 1 - ramp(a.y - a.x, wide * 0.10f, wide * 0.42f);
+    net = max(net, (1 - ramp(b.y - b.x, wide * 0.08f, wide * 0.42f)) * ramp(much, 0.10f, 0.55f));
+    net = max(net, (1 - ramp(c.y - c.x, 0.05f, wide * 0.7f)) * ramp(much, 0.45f, 0.95f));
+    return saturate(net * ramp(much, 0.02f, 0.25f) + ramp(much, 0.85f, 1.25f));
+}
+
+/// Foam along a beach. `out` is the distance from the edge, `swell` how high the wave stands.
+inline float shoreFoam(float2 p, float out, float swell, float time) {
+    float edge = 0.35f + 0.45f * noise(float3(p.y * 0.35f, 1, time * 0.1f)) + 0.16f * noise(float3(p.y * 1.9f, 2, 0));
+    float rim = exp(-square((out - edge) / 0.16f)) * 1.1f;
+    float left = ramp(out, edge - 0.1f, edge + 0.1f) * exp(-max(out - edge, 0.0f) / 3.4f) * 0.95f;
+    float old = exp(-square((out - 7.5f) / 3.2f)) * 0.42f + exp(-square((out - 17.0f) / 4.5f)) * 0.20f;
+    float patches = 0.6f + 0.8f * noise(float3(p * 0.16f, 3));
+    float breaking = ramp(swell, 0.72f, 0.97f) * exp(-square((out - 10.5f) / 5.0f)) * ramp(noise(float3(p * float2(0.1f, 0.13f), 4)) + 0.25f, 0.0f, 0.4f);
+    return saturate(lace(p, max(max(rim, left), old * patches)) + breaking * (0.75f + 0.35f * noise(float3(p * 2.3f, 5))));
+}
+
+/// Dry sand with footprints and wind on it, and the dark shining band the waves reach.
+inline void beach(thread Surface& s, constant Material& m, float out) {
+    float3 p = s.p;
+    float4 fine = layered(float3(p.x, 0, p.z) * 3.1f, 5, 0.62f), grain = noised(float3(p.x, 0, p.z) * 38);
+    float2 warp = p.xz + 0.3f * fine.x;
+    float3 prints = cells(warp * 1.55f);
+    float walked = ramp(noise(float3(p.xz * 0.23f, 6)), -0.35f, 0.3f);
+    float hole = (1 - ramp(prints.x, 0.10f, 0.30f)) * walked * step(0.35f, prints.z);
+    float reach = -1.7f + 0.9f * noise(float3(p.z * 0.17f, 2, 1)) + 0.4f * noise(float3(p.z * 0.8f, 7, 1));
+    float wet = ramp(out, reach - 0.35f, reach + 0.1f), damp = ramp(out, reach - 2.2f, reach);
+    float dry = 1 - wet;
+    float3 slope = fine.yzw * 0.13f * dry + grain.yzw * 0.10f * dry;
+    slope += float3(prints.x - 0.2f, 0, 0) * hole * 1.6f * dry;
+    s.n = bumped(s.n, slope, 1);
+    s.colour = m.colour.rgb * (1 + 0.09f * fine.x + 0.10f * grain.x * dry) * (1 - 0.22f * hole * dry);
+    s.colour *= mix(1.0f, 0.80f, damp) * mix(float3(1), float3(0.56f, 0.52f, 0.50f), wet);
+    s.rough = mix(0.95f, 0.22f, wet); s.shine = 0.03f * wet;
+    if (out > 1.5f) { // under water: ripples, and weed further out
+        float broad = layered(float3(p.x, 0, p.z) / 9, 5, 0.55f).x;
+        float weed = ramp(broad * 1.2f + 0.3f * fine.x, m.more.z, m.more.z + 0.15f) * ramp(out, 6, 16);
+        s.colour = mix(m.colour.rgb * (0.92f + 0.10f * sin(p.x * 6 + 2 * noise(p * 0.8f)) + 0.08f * fine.x), float3(0.06f, 0.07f, 0.04f), weed);
+        s.rough = 1; s.shine = 0;
+    }
 }

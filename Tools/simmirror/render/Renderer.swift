@@ -29,9 +29,9 @@ enum Kind: UInt32 {
 struct Material {
     var colour: V4, more: V4, glow: V4, kind: SIMD4<UInt32>
     init(_ kind: Kind = .plain, _ colour: V3 = V3(repeating: 0.5), rough: Float = 0.9, shine: Float = 0, through: Float = 0,
-         bumps: Float = 1, bump: Float = 0, glow: V3 = .zero, extra: Float = 0) {
+         bumps: Float = 1, bump: Float = 0, glow: V3 = .zero, extra: Float = 0, lamp: Bool = false) {
         self.colour = V4(colour, rough); more = V4(shine, through, bumps, bump); self.glow = V4(glow, extra)
-        self.kind = SIMD4(kind.rawValue, 0, 0, 0)
+        self.kind = SIMD4(kind.rawValue, lamp ? 1 : 0, 0, 0)
     }
 }
 struct Lamp {
