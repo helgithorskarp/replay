@@ -55,8 +55,7 @@ actor VisionAdapter {
         let crop = CropPlanner.hint(
             frame: frame,
             imageSize: CGSize(width: image.width, height: image.height),
-            faces: raw.faces,
-            salientRects: raw.salientRects
+            faces: raw.faces
         )
         return VisionAnalysis(
             signals: VisionSignals(
@@ -71,9 +70,6 @@ actor VisionAdapter {
                 // The plate behind a page of several photographs is derived from
                 // this. Read here because the pixels are already decoded.
                 meanLinearRGB: VisionAdapter.meanLinearRGB(of: image),
-                // The boxes, not only the centre that `CropPlanner.hint` makes of
-                // them: a frame without a face has no other subject geometry.
-                salientRects: raw.salientRects,
                 faceQuality: raw.faceQuality
             ),
             cropHint: crop,
@@ -233,8 +229,7 @@ actor VisionAdapter {
         let crop = CropPlanner.hint(
             frame: frame,
             imageSize: CGSize(width: best.image.width, height: best.image.height),
-            faces: best.analysis.faces,
-            salientRects: best.analysis.salientRects
+            faces: best.analysis.faces
         )
 
         var signals = VisionSignals(
@@ -248,10 +243,7 @@ actor VisionAdapter {
             // its moments is the best, have nothing to go on after one.
             videoFrames: isGlance ? [] : videoFrames,
             textRegionCount: best.analysis.textRegionCount,
-            textRegionCoverage: best.analysis.textRegionCoverage,
-            // The boxes of the frame the poster and its crop hint come from:
-            // in a cell, a clip is that one still.
-            salientRects: best.analysis.salientRects
+            textRegionCoverage: best.analysis.textRegionCoverage
         )
         if isGlance { signals.isGlance = true }
 
@@ -296,7 +288,6 @@ actor VisionAdapter {
         let labels: [SceneLabel]
         let featureVector: [Double]
         let fullFeatureVector: [Float]
-        let salientRects: [ReplayCore.NormalizedRect]
         // `nil` means nobody looked, which is not the same as no text: the
         // simulator's stand-in cannot detect any, and a zero from it would let a
         // photographed screen through.
@@ -320,19 +311,20 @@ actor VisionAdapter {
     }
 
     private func analyzeWithVision(_ image: CGImage) async throws -> RawVisionAnalysis {
-        // One handler and one batched perform. The six requests run side by side
-        // on one ingested image, about three times as fast as six separate calls,
+        // One handler and one batched perform. The five requests run side by side
+        // on one ingested image, about three times as fast as separate calls,
         // with identical results and hardly more memory.
         //
         // `DetectTextRectangles` finds writing without reading it, which is all the
         // scan needs: dense text is a strong sign of a screen, a scan or a receipt.
-        // `readWords` reads it later, for the few frames about to be shown.
+        // `readWords` reads it later, for the few frames about to be shown. What a
+        // crop may not lose is measured then too (`FramingReader`), not here.
         try Task.checkCancellation()
         let handler = ImageRequestHandler(image)
 
         let (
             aesthetics, faceObservations, classifications,
-            featurePrint, saliency, textObservations
+            featurePrint, textObservations
         ) = try await handler.perform(
             CalculateImageAestheticsScoresRequest(),
             // Finds the same faces as `DetectFaceRectanglesRequest` and says how
@@ -343,7 +335,6 @@ actor VisionAdapter {
             // `JunkProbe` coefficient belongs to this revision's space, and the
             // system's default revision can change.
             GenerateImageFeaturePrintRequest(.revision2),
-            GenerateAttentionBasedSaliencyImageRequest(),
             DetectTextRectanglesRequest()
         )
         try Task.checkCancellation()
@@ -356,7 +347,6 @@ actor VisionAdapter {
             .filter { $0.confidence >= 0.08 }
             .prefix(10)
             .map { SceneLabel($0.identifier, confidence: Double($0.confidence)) }
-        let salientRects = saliency.salientObjects.map { coreRect($0.boundingBox) }
         let textCoverage = min(
             1,
             textObservations.reduce(0.0) { partial, observation in
@@ -375,7 +365,6 @@ actor VisionAdapter {
             labels: labels,
             featureVector: compactFeatureVector(values),
             fullFeatureVector: normalizedFullVector(values),
-            salientRects: salientRects,
             textRegionCount: textObservations.count,
             textRegionCoverage: textCoverage
         )
@@ -435,7 +424,6 @@ actor VisionAdapter {
             labels: [SceneLabel(label, confidence: 0.6)],
             featureVector: vector,
             fullFeatureVector: vector.map(Float.init),
-            salientRects: [],
             textRegionCount: nil,
             textRegionCoverage: nil
         )
@@ -543,8 +531,7 @@ enum CropPlanner {
     static func hint(
         frame: FrameKind,
         imageSize: CGSize,
-        faces: [ReplayCore.NormalizedRect],
-        salientRects: [ReplayCore.NormalizedRect]
+        faces: [ReplayCore.NormalizedRect]
     ) -> CropHint {
         let targetAspect: CGFloat
         switch frame {
@@ -559,26 +546,19 @@ enum CropPlanner {
         let preferred = preferredRect(
             imageSize: imageSize,
             targetAspect: targetAspect,
-            faces: faces,
-            salientRects: salientRects
+            faces: faces
         )
-        let saliencyCenter = union(salientRects).map {
-            (x: $0.x + $0.width / 2, y: $0.y + $0.height / 2)
-        }
         return CropHint(
             frame: frame,
             preferredRect: preferred,
-            faceRects: faces,
-            saliencyPointX: saliencyCenter?.x,
-            saliencyPointY: saliencyCenter?.y
+            faceRects: faces
         )
     }
 
     private static func preferredRect(
         imageSize: CGSize,
         targetAspect: CGFloat,
-        faces: [ReplayCore.NormalizedRect],
-        salientRects: [ReplayCore.NormalizedRect]
+        faces: [ReplayCore.NormalizedRect]
     ) -> ReplayCore.NormalizedRect? {
         guard imageSize.width > 0, imageSize.height > 0 else { return nil }
         let normalizedRatio = Double(targetAspect * imageSize.height / imageSize.width)
@@ -593,7 +573,7 @@ enum CropPlanner {
             return nil
         }
 
-        let subject = union(faces + salientRects)
+        let subject = union(faces)
         let centerX = subject.map { $0.x + $0.width / 2 } ?? 0.5
         let centerY = subject.map { $0.y + $0.height / 2 } ?? 0.5
         var x = min(max(0, centerX - cropWidth / 2), 1 - cropWidth)

@@ -301,17 +301,6 @@ public struct VisionSignals: Codable, Hashable, Sendable {
     /// and the plate falls back to neutral.
     public var meanLinearRGB: [Double]?
 
-    /// The saliency rectangles from
-    /// `GenerateAttentionBasedSaliencyImageRequest`. `CropHint.saliencyPoint` keeps
-    /// only the centre of their union, which cannot say how big a subject is.
-    /// Faces are detected on a small derivative and miss distant people, so these
-    /// are often the only subject geometry.
-    ///
-    /// Vision's space, origin bottom-left, like `faceRects`. `nil` means never
-    /// scored from pixels, not "no subject", and nothing may force a
-    /// whole-library rescore for this.
-    public var salientRects: [NormalizedRect]?
-
     /// What a crop may not lose, measured only for photographs a finished feed
     /// shows. `nil` means not measured, and the photograph is then drawn whole.
     public var framing: PhotoFraming?
@@ -368,9 +357,6 @@ public struct VisionSignals: Codable, Hashable, Sendable {
         meanLinearRGB = try container.decodeIfPresent(
             [Double].self, forKey: .meanLinearRGB
         )
-        salientRects = try container.decodeIfPresent(
-            [NormalizedRect].self, forKey: .salientRects
-        )
         framing = try container.decodeIfPresent(
             PhotoFraming.self, forKey: .framing
         )
@@ -393,7 +379,6 @@ public struct VisionSignals: Codable, Hashable, Sendable {
         recognizedText: [RecognizedTextLine]? = nil,
         textReadLongestSide: Double? = nil,
         meanLinearRGB: [Double]? = nil,
-        salientRects: [NormalizedRect]? = nil,
         framing: PhotoFraming? = nil,
         faceQuality: Double? = nil
     ) {
@@ -416,16 +401,6 @@ public struct VisionSignals: Codable, Hashable, Sendable {
         }
         self.framing = framing
         self.faceQuality = faceQuality
-        // A non-finite rectangle is a bad measurement and is dropped here. An empty
-        // list still means "asked, nothing salient", which differs from `nil`, "never
-        // asked".
-        self.salientRects = salientRects.map {
-            $0.filter {
-                $0.x.isFinite && $0.y.isFinite
-                    && $0.width.isFinite && $0.height.isFinite
-                    && $0.width > 0 && $0.height > 0
-            }
-        }
     }
 
     public var faceCount: Int { faceRects.count }
@@ -804,8 +779,6 @@ public struct CropHint: Codable, Hashable, Sendable {
     public var frame: FrameKind
     public var preferredRect: NormalizedRect?
     public var faceRects: [NormalizedRect]
-    public var saliencyPointX: Double?
-    public var saliencyPointY: Double?
 
     /// Missing keys default, for the reason at `VisionSignals.init(from:)`: a crop
     /// hint is earned during scoring. `frame` is required, since a hint applied to
@@ -819,26 +792,16 @@ public struct CropHint: Codable, Hashable, Sendable {
         faceRects = try container.decodeIfPresent(
             [NormalizedRect].self, forKey: .faceRects
         ) ?? []
-        saliencyPointX = try container.decodeIfPresent(
-            Double.self, forKey: .saliencyPointX
-        )
-        saliencyPointY = try container.decodeIfPresent(
-            Double.self, forKey: .saliencyPointY
-        )
     }
 
     public init(
         frame: FrameKind,
         preferredRect: NormalizedRect? = nil,
-        faceRects: [NormalizedRect] = [],
-        saliencyPointX: Double? = nil,
-        saliencyPointY: Double? = nil
+        faceRects: [NormalizedRect] = []
     ) {
         self.frame = frame
         self.preferredRect = preferredRect
         self.faceRects = faceRects
-        self.saliencyPointX = saliencyPointX
-        self.saliencyPointY = saliencyPointY
     }
 }
 
