@@ -20,6 +20,7 @@ struct OwnLifeTests {
         var junk = 0.0
         var faces = 0
         var labels: [SceneLabel] = []
+        var clip = false
     }
 
     private let start = Date(timeIntervalSince1970: 1_700_000_000)
@@ -37,7 +38,7 @@ struct OwnLifeTests {
             assets.append(AssetRecord(
                 stableID: f.id, creationDate: start.addingTimeInterval(f.day * 86_400),
                 coordinate: f.place ? Coordinate(latitude: 10, longitude: 10) : nil,
-                mediaType: .photo, pixelWidth: f.size.0, pixelHeight: f.size.1,
+                mediaType: f.clip ? .video : .photo, pixelWidth: f.size.0, pixelHeight: f.size.1,
                 isFavorite: f.loved, hasCameraMetadata: f.header
             ))
             var vector = [Double](repeating: 0, count: 64)
@@ -168,6 +169,20 @@ struct OwnLifeTests {
         }
         #expect(kept([("day:a", [saved])], beside: prints(150, of: (1800, 1200)))[0] != nil)
         #expect(kept([("day:a", [saved])], beside: prints(150, of: (900, 1200)))[0] == nil)
+    }
+
+    @Test("Clips nobody has read yet still say what shape this phone films in")
+    func unreadClips() {
+        func clips(_ header: Bool?) -> [Frame] {
+            (0..<20).map {
+                Frame(id: "clip-\($0)", day: 300 + Double($0), size: (1080, 1920),
+                      header: header, clip: true)
+            }
+        }
+        var still = saved
+        still.size = (1242, 2208)
+        #expect(kept([("day:a", [still])], beside: clips(nil))[0] != nil)
+        #expect(kept([("day:a", [still])], beside: clips(false))[0] == nil)
     }
 
     // MARK: - Made on a screen

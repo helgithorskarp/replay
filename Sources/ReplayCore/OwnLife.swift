@@ -33,6 +33,11 @@ struct CaptureShapes: Sendable {
                 if isStill { stills.append(shape) }
             } else if isStill, origin.headerProvenAbsent {
                 withoutCamera.append(shape)
+            } else if !isStill, !origin.headerProvenAbsent,
+                      !asset.sourceHints.contains(.screenRecording) {
+                // Clips are read last. With locations off nothing else speaks
+                // for them, and the shape a phone films in would look foreign.
+                everything.append(shape)
             }
         }
         self.stills = stills.sorted()
