@@ -185,7 +185,8 @@ final class AppModel {
     /// running pass is already serving?" — see `PassLaunchGate`.
     @ObservationIgnored var passRunningReason: IndexReason?
     @ObservationIgnored var passHasReadTheLibrary = false
-    /// See `LibraryChangeCoalescer` for where 20 and 90 come from.
+    /// 20 s is longer than the gaps inside a burst of the app's own changes,
+    /// and 90 s is longer than such a burst, so a real one is not held long.
     @ObservationIgnored var libraryChangeCoalescer =
         LibraryChangeCoalescer(quietWindow: 20, maxDefer: 90)
     /// The one armed timer for the current burst of library changes. Exactly
