@@ -3,6 +3,7 @@ import CoreGraphics
 import CoreMedia
 import Foundation
 import ReplayCore
+import UIKit
 import Vision
 
 enum VisionAdapterError: Error {
@@ -23,19 +24,33 @@ struct VisionAnalysis: Sendable {
 /// 512px image is reused across all requests before being released.
 actor VisionAdapter {
     private let featureDimensions = 64
-    /// A frame with more lines than this is a document or a screen, which the gate
-    /// refuses anyway (`RecognizedTextGate.documentLineCount`), so the rest of the
-    /// page is not stored. It is above the gate's own bar, so the count still says
-    /// which side of it a frame is on. The Mac ingest reads the same constant.
-    private static let maximumRecognizedLines =
-        RecognizedTextReadings.maximumLinesPerFrame
+    private let reader: WordReader
+
+    init(reader: WordReader = WordReader()) { self.reader = reader }
 
     /// Asks every request about a blank picture, once. The first use of a model
-    /// loads it, and on a phone that never ran the app that takes seconds.
+    /// loads it, and on a phone that never ran the app that takes seconds. What
+    /// reads words is only loaded by a picture that has some.
     func loadModels() async {
         guard let blank = Self.blankPicture() else { return }
         _ = try? await analyze(blank)
-        _ = await readWords(in: blank)
+        _ = await readWords(in: Self.pictureOfWords() ?? blank)
+    }
+
+    nonisolated static func pictureOfWords() -> CGImage? {
+        guard let context = CGContext(
+            data: nil, width: 512, height: 512, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+        ) else { return nil }
+        context.setFillColor(CGColor(gray: 1, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: 512, height: 512))
+        let words = NSAttributedString(
+            string: "Good morning", attributes: [.font: UIFont.systemFont(ofSize: 60)]
+        )
+        context.textPosition = CGPoint(x: 60, y: 240)
+        CTLineDraw(CTLineCreateWithAttributedString(words), context)
+        return context.makeImage()
     }
 
     nonisolated static func blankPicture() -> CGImage? {
@@ -107,21 +122,13 @@ actor VisionAdapter {
     /// times what all the others cost together. And not at the scan's 512
     /// pixels, where half the lines a full-size read finds are already gone.
     ///
-    /// The quick reader is the second opinion for a frame the careful one
-    /// refuses, because `nil` (nobody could read it) keeps the photograph out
-    /// of the feed and an empty answer does not.
+    /// `nil` (nobody could read it) keeps the photograph out of the feed, and an
+    /// empty answer does not.
     func readWords(in image: CGImage) async -> [RecognizedTextLine]? {
-        for level in [RecognizeTextRequest.RecognitionLevel.accurate, .fast] {
-            if Task.isCancelled { return nil }
-            var request = RecognizeTextRequest()
-            request.recognitionLevel = level
-            request.usesLanguageCorrection = level == .accurate
-            if let found = try? await ImageRequestHandler(image).perform(request) {
-                return Self.lines(from: found)
-            }
-        }
+        if let words = await reader.words(in: image) { return words }
+        if Task.isCancelled { return nil }
         #if targetEnvironment(simulator)
-        // The text model does not run here at all, and a feed that waited for
+        // The text model does not run on some of them, and a feed that waited for
         // it would never open.
         return []
         #else
@@ -253,31 +260,6 @@ actor VisionAdapter {
             fullFeatureVector: best.analysis.fullFeatureVector,
             plate: Self.plate(of: best.image)
         )
-    }
-
-    /// Which readings are worth keeping.
-    private static func lines(
-        from observations: [RecognizedTextObservation]
-    ) -> [RecognizedTextLine] {
-        var lines: [RecognizedTextLine] = []
-        for observation in observations.prefix(maximumRecognizedLines) {
-            guard let candidate = observation.topCandidates(1).first else {
-                continue
-            }
-            let text = candidate.string
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            // Below half confidence the string is not evidence of anything
-            // even as corroboration, and storing it only grows the checkpoint.
-            guard text.count >= RecognizedTextReadings.minimumCharacters,
-                  Double(candidate.confidence)
-                    >= RecognizedTextReadings.minimumConfidence else { continue }
-            lines.append(
-                RecognizedTextLine(
-                    text: text, confidence: Double(candidate.confidence)
-                )
-            )
-        }
-        return lines
     }
 
     private struct RawVisionAnalysis {

@@ -320,7 +320,10 @@ enum Ingest {
             }
         )
         let values = featurePrintValues(featurePrint)
-        let readings = lines(from: recognized)
+        var readings = lines(from: recognized)
+        // The second pair of eyes for papers, as in the app's `WordReader`.
+        if let quick = try? await QuickReader.words(in: image),
+           PersonalDocument.isWritten(in: quick) { readings += quick }
         let boxes = faces.map {
             ReplayCore.NormalizedRect(
                 x: Double($0.boundingBox.origin.x),
