@@ -112,6 +112,7 @@ final class FeedMessagesTests: XCTestCase {
         let window = UIWindow(windowScene: scene)
         let page = UIScrollView(frame: CGRect(x: 0, y: 0, width: 200, height: 400))
         page.contentSize = CGSize(width: 200, height: 1_200)
+        page.contentInsetAdjustmentBehavior = .never
         window.addSubview(page)
         window.isHidden = false
         defer { window.isHidden = true }
