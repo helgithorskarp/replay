@@ -94,6 +94,14 @@ private struct LovedWall: View {
         .accessibilityAction(.escape) { opened == nil ? close() : (opened = nil) }
     }
 
+    /// iOS 27.0 to 27.2 draw nothing for the soft edge, and the pictures would run
+    /// through the title.
+    private static var edge: ScrollEdgeEffectStyle {
+        if #available(iOS 27.3, *) { return .soft }
+        if #available(iOS 27, *) { return .hard }
+        return .soft
+    }
+
     private func wall(width: CGFloat) -> some View {
         let across = typeSize.isAccessibilitySize ? 2 : 3
         let side = PictureWall.side(across: across, in: width)
@@ -121,7 +129,7 @@ private struct LovedWall: View {
                 }
             }
             .scrollIndicators(.hidden)
-            .scrollEdgeEffectStyle(.soft, for: .top)
+            .scrollEdgeEffectStyle(Self.edge, for: .top)
             .safeAreaBar(edge: .top, spacing: 0) {
                 WallHeader(close: close)
                     .padding(.horizontal, ReplayStyle.margin)
