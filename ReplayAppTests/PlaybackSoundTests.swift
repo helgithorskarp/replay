@@ -264,6 +264,21 @@ final class PlaybackSoundTests: XCTestCase {
         playback.removeSample("sample")
     }
 
+    /// A page that comes back must not show the player it left with.
+    func testALayerFollowsItsClipFromPlayerToPlayer() async {
+        let playback = makeController()
+        let screen = PlayerLayerView()
+        playback.show("sample", on: screen)
+        XCTAssertNil(screen.player)
+        for _ in 0..<2 {
+            let player = AVPlayer()
+            await playback.addSample(player, id: "sample", ceiling: 1)
+            XCTAssertIdentical(screen.player, player)
+            playback.removeSample("sample")
+            XCTAssertNil(screen.player, "a discarded player is let go")
+        }
+    }
+
     private func soundtracks(of player: AVPlayer) -> [Bool] {
         (player.currentItem?.tracks ?? [])
             .filter { $0.assetTrack?.mediaType == .audio }

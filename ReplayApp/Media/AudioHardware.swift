@@ -96,6 +96,13 @@ enum SongFile {
     }
 }
 
+/// Something that shows a clip. Setting the player it already has does nothing.
+@MainActor
+protocol ClipScreen: AnyObject {
+    var clipID: String? { get set }
+    var player: AVPlayer? { get set }
+}
+
 /// THE SOUNDTRACK OF A SILENT CLIP IS SWITCHED OFF, NOT TURNED DOWN.
 ///
 /// A player at volume zero still decodes its sound and still counts as this app

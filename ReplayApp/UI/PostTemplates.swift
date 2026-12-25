@@ -727,7 +727,6 @@ private struct FeedMedia: View {
     var soloWindow: SoloClipWindow?
 
     var body: some View {
-        let _ = model.playback.videoRevision
         GeometryReader { proxy in
             ZStack(alignment: .topLeading) {
                 AssetImageView(
@@ -738,17 +737,19 @@ private struct FeedMedia: View {
                 .frame(width: proxy.size.width, height: proxy.size.height)
 
                 if allowVideo,
-                   model.assetRecord(for: assetID)?.mediaType == .video,
-                   let player = model.playback.player(for: assetID) {
-                    // `PlayerLayerView` dissolves the clip in over its own
-                    // poster once it has a frame to show.
+                   model.assetRecord(for: assetID)?.mediaType == .video {
+                    // Clear until the clip has a player and a frame to show,
+                    // then it dissolves in over its own poster.
                     //
                     // THE PLAYER IS DRAWN THROUGH THE SAME WINDOW AS THE
                     // POSTER, by the same arithmetic, and that is not a detail:
                     // if the two disagreed by a point the picture would jump
                     // the moment the clip started.
                     let box = videoBox(in: proxy.size)
-                    AspectFitVideoView(player: player, window: soloWindow?.crop)
+                    FeedClipView(
+                        assetID: assetID, playback: model.playback,
+                        window: soloWindow?.crop
+                    )
                         .frame(width: box.width, height: box.height)
                         .offset(x: box.minX, y: box.minY)
                         .allowsHitTesting(false)
@@ -807,6 +808,21 @@ struct AspectFitVideoView: UIViewRepresentable {
     }
 }
 
+/// A clip in the feed. Its player comes and goes with the pages, so the layer
+/// follows `PlaybackController` instead of being given one.
+private struct FeedClipView: UIViewRepresentable {
+    let assetID: String
+    let playback: PlaybackController
+    var window: NormalizedRect?
+
+    func makeUIView(context: Context) -> PlayerLayerView { PlayerLayerView() }
+
+    func updateUIView(_ view: PlayerLayerView, context: Context) {
+        playback.show(assetID, on: view)
+        view.sourceWindow = window
+    }
+}
+
 /// THE CLIP'S LAYER IS A SUBLAYER, NEVER THIS VIEW'S OWN, AND THAT IS THE
 /// WHOLE DESIGN — see `ClipWindowLayoutTests`.
 ///
@@ -829,7 +845,8 @@ struct AspectFitVideoView: UIViewRepresentable {
 /// construction; there is no state it can dirty and nothing for it to feed
 /// back into. The oversize is masked by `clipsToBounds`, in UIKit, exactly as
 /// before.
-final class PlayerLayerView: UIView {
+final class PlayerLayerView: UIView, ClipScreen {
+    var clipID: String?
     private let playerLayer = AVPlayerLayer()
 
     private var readiness: NSKeyValueObservation?

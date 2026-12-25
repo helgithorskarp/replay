@@ -12,7 +12,6 @@ import ReplayCore
 @MainActor
 @Observable
 final class PlaybackController {
-    private(set) var videoRevision = 0
     /// The clip on the page in front of the reader.
     private(set) var activeVideoAssetID: String?
 
@@ -44,7 +43,18 @@ final class PlaybackController {
     @ObservationIgnored private var songPositions: [URL: TimeInterval] = [:]
 
     @ObservationIgnored private let photoLibrary: PhotoLibraryAdapter
-    @ObservationIgnored private var clips: [String: ClipSoundtrack] = [:]
+    @ObservationIgnored private var clips: [String: ClipSoundtrack] = [:] {
+        didSet {
+            for case let screen as any ClipScreen in screens.allObjects { refresh(screen) }
+        }
+    }
+    /// The layers in the feed that show a clip.
+    ///
+    /// They are handed their player from here and not by a redraw. A page off
+    /// screen can miss a redraw and never hear of the next one: it came back
+    /// with the discarded player's last frame, standing still under the new
+    /// player's sound.
+    @ObservationIgnored private let screens = NSHashTable<AnyObject>.weakObjects()
     /// The clips the current page asked for. Any other goes once it is silent.
     @ObservationIgnored private var keptClipIDs: Set<String> = []
     @ObservationIgnored private var videoEndObserverTokens: [String: NSObjectProtocol] = [:]
@@ -201,7 +211,6 @@ final class PlaybackController {
             $0.interruptionEnded(mayResume: true)
         }
         for id in clips.keys where !samples.contains(id) { removeClip(id) }
-        videoRevision &+= 1
         if current.map(samples.contains) != true {
             prepareVideos(currentAssetID: current, nextAssetID: next)
         }
@@ -323,7 +332,6 @@ final class PlaybackController {
                 if clip.player.timeControlStatus != .paused { clip.player.pause() }
                 if !keptClipIDs.contains(id), !samples.contains(id) {
                     removeClip(id)
-                    videoRevision &+= 1
                 }
             }
         }
@@ -433,14 +441,8 @@ final class PlaybackController {
     /// A clip that has just been declared cell-bound stops NOW, and its player
     /// goes with it: nothing will ever draw it, so the decoder is pure cost.
     private func demotePosterOnlyVideos() {
-        let doomed = clips.keys.filter(posterOnlyVideoIDs.contains)
-        for id in doomed {
+        for id in clips.keys.filter(posterOnlyVideoIDs.contains) {
             removeClip(id)
-        }
-        if !doomed.isEmpty {
-            // A page already showing one of these has to drop the layer it is
-            // holding; `FeedMedia` re-reads the revision.
-            videoRevision &+= 1
         }
         guard let active = activeVideoAssetID,
               posterOnlyVideoIDs.contains(active)
@@ -491,28 +493,6 @@ final class PlaybackController {
         }
         for id in staleIDs {
             removeClip(id)
-        }
-        // THE LAYER IS STILL HOLDING THE PLAYER THIS JUST DISCARDED.
-        //
-        // `AVPlayerLayer` keeps a strong reference to whatever it was handed,
-        // and dropping the dictionary entry tells nobody: the cell goes on
-        // drawing a paused player's last decoded frame — a photograph that
-        // will never move again, with no poster and no play badge — until
-        // something else happens to redraw it. Roughly three cells are alive
-        // at once, so this is the page immediately behind the reader, which is
-        // the one they swipe back to. `demotePosterOnlyVideos` has bumped the
-        // revision for exactly this reason since it was written; the stale
-        // sweep, which runs on every single page turn, never did.
-        //
-        // NOT SCOPED PER ID, and honestly: `FeedMedia` reads one shared
-        // revision, and Observation tracks whole stored properties, so a
-        // per-asset revision map would invalidate every reader the same way a
-        // counter does. Real scoping needs a per-asset observable object per
-        // cell, which is a bigger change than tonight's; the bounded cost is a
-        // body re-evaluation for the live cells, which reloads no pixels
-        // (`AssetImageView` keeps its state) and starts no requests.
-        if !staleIDs.isEmpty {
-            videoRevision &+= 1
         }
 
         showClip(promoted)
@@ -583,7 +563,6 @@ final class PlaybackController {
                     removeClip(id)
                 }
                 clips[id] = clip
-                videoRevision &+= 1
                 let token = NotificationCenter.default.addObserver(
                     forName: .AVPlayerItemDidPlayToEndTime,
                     object: item,
@@ -609,6 +588,17 @@ final class PlaybackController {
 
     func player(for assetID: String) -> AVPlayer? {
         clips[assetID]?.player
+    }
+
+    /// From now on this layer shows whatever player the clip has.
+    func show(_ assetID: String, on screen: any ClipScreen) {
+        screen.clipID = assetID
+        screens.add(screen)
+        refresh(screen)
+    }
+
+    private func refresh(_ screen: any ClipScreen) {
+        screen.player = screen.clipID.flatMap { clips[$0]?.player }
     }
 
     private func removeClip(_ id: String) {
