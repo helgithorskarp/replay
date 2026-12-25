@@ -117,7 +117,7 @@ struct EmptyFeedView: View {
             case let .nothingUsable(count):
                 MessageScreen(
                     title: "Nothing to show yet",
-                    detail: "Replay leaves out screenshots, saved pictures and papers, and found nothing else among your \(Self.items(count)).",
+                    detail: "Replay looked through \(Self.items(count)) and found no story. It leaves out screenshots, saved pictures and papers. Take some photos and come back.",
                     others: [settings],
                     safeAreaInsets: safeAreaInsets
                 )
