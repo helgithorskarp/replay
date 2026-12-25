@@ -773,17 +773,12 @@ private struct PermissionDeniedView: View {
 
 // MARK: - Indexing
 
-// The wait screen reads the roll as it is being read: one point of light per
-// photograph, on a sky whose axes are the date and the time of day, or on a
-// globe when the roll has places. A point brightens once Vision has looked
-// at its photograph. As posts form, each takes a turn and leaves a mark at
-// its date on the horizon arc.
-//
-// The GPU and Neural Engine belong to the scoring pass, so this screen stays
-// cheap: the sky is two equatable `Canvas` layers that redraw only when
-// their data changes, motion is transforms, opacity and masks over
-// rasterized layers, glow is drawn without blur filters, and at most one
-// full-size photograph is resident.
+// The wait screen: one point of light per photograph, on a sky of date against
+// time of day, or on a globe when the roll has places. A point brightens once
+// Vision has looked at it, and each post takes a turn and marks the horizon.
+// The GPU and Neural Engine belong to the scoring pass, so it stays cheap:
+// equatable `Canvas` layers, motion by transforms, opacity and masks, no blur
+// filters, and at most one full-size photograph resident.
 
 /// One photograph, placed in the sky.
 ///

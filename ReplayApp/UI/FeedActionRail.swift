@@ -1,8 +1,8 @@
 import ReplayCore
 import SwiftUI
 
-/// The two things to do with a story: keep it, send it. No captions under
-/// them; the words were costing the photograph a strip down its right edge.
+/// The two things to do with a story: keep it, send it. No captions under them,
+/// which would cost the photograph a strip down its right edge.
 struct FeedActionRail: View {
     @Environment(AppModel.self) private var model
     let post: PostSpec

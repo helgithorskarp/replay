@@ -1,13 +1,9 @@
 import SwiftUI
 import MetalKit
 
-// =====================================================================
-// The globe's stage: the Metal view that draws the earth, under SwiftUI
-// company — the halo behind it is a static radial gradient (compositor
-// work, the Constellation's own trick), and everything above it (type,
-// counters, the showcase photograph, the horizon) stays the loading
-// screen's existing SwiftUI machinery.
-// =====================================================================
+// The globe's stage: the Metal view that draws the earth, with a static radial
+// gradient behind it as the halo. Everything above it (type, counters, the
+// photograph, the horizon) is the loading screen's own SwiftUI.
 
 struct GlobeStage: View {
     let model: GlobeModel

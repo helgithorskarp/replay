@@ -6,14 +6,10 @@ import SwiftUI
 extension PostLayout {
     /// `PostLayout` lives in ReplayCore, so the ranker, which spreads shapes across an
     /// occasion's tellings, and the feed, which draws them, agree on what a shape is.
-    ///
-    /// Every page shape uses the same horizontal paging `ScrollView` as a carousel,
-    /// with one to six frames on a page. The vertical feed is a UIKit paging scroll
-    /// view and its pan arbitration must not meet a second gesture recogniser, so no
-    /// layout here may add one.
-    ///
-    /// The shape is the one the ranker chose for this post, not one derived here.
-    /// `drawnLayout` falls back to the natural shape when a post can no longer wear it.
+    /// Every shape pages inside the same horizontal `ScrollView`: no layout here may
+    /// add a gesture recogniser, which would upset the vertical feed's pan arbitration.
+    /// The shape is the ranker's choice, not one derived here; `drawnLayout` falls
+    /// back to the natural shape when a post can no longer wear it.
     static func of(_ post: PostSpec) -> PostLayout {
         post.drawnLayout
     }
@@ -339,16 +335,12 @@ private struct PostPageContent: View {
             }
         } else if let composition = page.composition,
                   composition.rects.count == page.assetIDs.count {
-            // `PageTemplateLibrary` solved these rectangles as fractions, for
-            // the phone and the off-device renderer alike.
-            //
-            // The fractions must be for this page's proportions, or the crop,
-            // drawn at `slot / crop` per axis, stretches. `FeedPagePlanner`
-            // re-fits each composition to the page it will be drawn on (see
-            // `AppModel.devicePageAspect`), and
-            // `PageTemplateTests.composedSlotsAreNeverStretched` holds it.
-            //
-            // A slot is filled by its crop, never letterboxed.
+            // Draws one page in the shape the packer chose. Every shape but `full` is a grid
+            // of cells with one aspect-fit photograph each. A cell never holds a player,
+            // since `PlaybackController` keeps two `AVPlayer`s and plays one:
+            // `allowVideo: false` is one half of that, the gate in `PostTemplate` and
+            // `PlaybackController` the other. With `pack.videoSharesBand` wide clips share
+            // bands and stacks, and the play glyph tells them from photographs.
             GeometryReader { proxy in
                 ZStack(alignment: .topLeading) {
                     ForEach(slots(composition)) { slot in

@@ -55,15 +55,11 @@ struct PinchZoom {
     }
 }
 
-/// Press and hold to see only the photograph, pinch to look closer.
-///
-/// Two UIKit recognisers on the paging view. For the hold, UIKit's rule that one
-/// recogniser wins is enough. A pinch also moves the two fingers unevenly, so the
-/// scroll views usually see a drag first: the pinch may begin beside a drag and
-/// ends it. It counts only fingers that landed on a feed at rest, and no
-/// scrolling is left switched off.
-///
-/// The zoom is a transform on the page's layers, so no view is laid out again.
+/// Press and hold to see only the photograph, pinch to look closer: two UIKit
+/// recognisers on the paging view. A pinch moves the two fingers unevenly, so the
+/// scroll views usually see a drag first; the pinch may begin beside it and ends
+/// it. It counts only fingers that landed on a feed at rest, and no scrolling is
+/// left switched off. The zoom transforms the layers, so nothing is laid out again.
 @MainActor
 final class FeedLookGestures: NSObject, UIGestureRecognizerDelegate {
     private weak var pager: UICollectionView?
