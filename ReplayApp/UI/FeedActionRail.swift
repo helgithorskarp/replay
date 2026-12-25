@@ -102,6 +102,9 @@ private struct ShareButton: View {
         }
         .buttonStyle(.plain)
         .controlGlass(in: .circle)
+        .accessibilityShowsLargeContentViewer {
+            Label("Share", systemImage: Self.glyph)
+        }
     }
 }
 

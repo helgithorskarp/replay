@@ -13,6 +13,13 @@ enum ShareItem: Sendable, Equatable {
     case clip(assetID: String)
     /// Several photographs as one picture, laid out as on screen.
     case page(SharedPage)
+
+    var assetIDs: [String] {
+        switch self {
+        case let .photo(id), let .clip(id): [id]
+        case let .page(page): page.pictures.map(\.assetID)
+        }
+    }
 }
 
 /// A page of several photographs, in the points the feed drew it in.

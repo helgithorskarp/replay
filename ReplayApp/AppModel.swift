@@ -135,7 +135,12 @@ final class AppModel {
     @ObservationIgnored var photographsOnTheGlobe: Set<String> = []
     @ObservationIgnored var drawnPhotographs: Set<String> = []
     /// The share being prepared, if any. See `AppModel+Share`.
-    var sharing: ActiveShare?
+    var sharing: ActiveShare? {
+        didSet {
+            guard (oldValue == nil) != (sharing == nil) else { return }
+            UIApplication.shared.isIdleTimerDisabled = needsScreen
+        }
+    }
     var presentedError: String?
     #if DEBUG
     var inspectorPresented = false

@@ -58,8 +58,8 @@ struct ReplayApplication: App {
                 // The wait ends when the phone locks itself, so it does not
                 // while the wait screen is up. Afterwards the scan runs behind
                 // a reader, and the screen may sleep when they stop reading.
-                .onChange(of: model.isWaiting, initial: true) { _, waiting in
-                    UIApplication.shared.isIdleTimerDisabled = waiting
+                .onChange(of: model.isWaiting, initial: true) {
+                    UIApplication.shared.isIdleTimerDisabled = model.needsScreen
                 }
         }
         .onChange(of: scenePhase) { previous, phase in
@@ -79,8 +79,8 @@ struct ReplayApplication: App {
                 model.playback.enter()
                 BackgroundIndexing.shared.scheduleNextPass()
                 // Leaving the app let go of the screen; coming back to a wait
-                // takes hold of it again.
-                UIApplication.shared.isIdleTimerDisabled = model.isWaiting
+                // or a share takes hold of it again.
+                UIApplication.shared.isIdleTimerDisabled = model.needsScreen
             case .inactive, .background:
                 // Makes an interrupted run legible instead of an unexplained
                 // gap between two timestamps — and .inactive is not

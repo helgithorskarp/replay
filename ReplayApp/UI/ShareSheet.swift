@@ -2,9 +2,8 @@ import UIKit
 
 /// The system's own share sheet, put up by hand.
 ///
-/// By hand because it has to open over whichever feed asked, the main one or
-/// one that is itself a cover, and because its files can only be removed once
-/// it is really gone.
+/// By hand because its files can only be removed once it is really gone, and
+/// because it may only open when nothing else is in front of the feed.
 @MainActor
 enum ShareSheet {
     /// Room for the last receiver to finish copying after the sheet has closed.
@@ -51,27 +50,20 @@ enum ShareSheet {
         topController?.present(alert, animated: true)
     }
 
-    /// Returns once no finger, no page and no menu is moving. The main run loop
-    /// leaves its default mode for as long as a scroll view is tracking or
-    /// settling, and UIKit ignores anything presented over a menu or a sheet
-    /// that is on its way in or out.
-    static func untilNothingMoves() async {
+    /// Returns once no page is moving and nothing covers the feed. The main run
+    /// loop leaves its default mode for as long as a scroll view is tracking or
+    /// settling. A menu or a question that is open keeps its place: a sheet over
+    /// it would hide what the reader is in the middle of, and UIKit ignores one
+    /// that arrives while the other is on its way in or out.
+    static func untilTheFeedIsFree() async {
         repeat {
             await withCheckedContinuation { continuation in
                 RunLoop.main.perform(inModes: [.default]) { continuation.resume() }
             }
-            guard isChanging else { return }
+            guard window?.rootViewController?.presentedViewController != nil
+            else { return }
             try? await Task.sleep(for: .milliseconds(50))
         } while !Task.isCancelled
-    }
-
-    private static var isChanging: Bool {
-        var top = window?.rootViewController
-        while let next = top?.presentedViewController {
-            if next.isBeingPresented || next.isBeingDismissed { return true }
-            top = next
-        }
-        return false
     }
 
     /// The full bleed the feed's pages are drawn in.
@@ -80,10 +72,10 @@ enum ShareSheet {
     }
 
     private static var window: UIWindow? {
-        UIApplication.shared.connectedScenes
+        let windows = UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
             .flatMap(\.windows)
-            .first(where: \.isKeyWindow)
+        return windows.first(where: \.isKeyWindow) ?? windows.first
     }
 
     private static var topController: UIViewController? {

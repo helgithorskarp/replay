@@ -62,14 +62,7 @@ extension AppModel {
             pageWidth: pageSize.width, pageHeight: pageSize.height
         )
         guard !pictures.isEmpty else { return [] }
-        return [.page(SharedPage(
-            pictures: pictures,
-            mount: page.composition?.plateColor ?? .derived(
-                from: page.assetIDs.compactMap {
-                    persisted.signals[$0]?.meanLinearRGB
-                }
-            )
-        ))]
+        return [.page(SharedPage(pictures: pictures, mount: page.mount))]
     }
 
     /// Prepares the files and opens the system sheet. Starting a share always
@@ -80,7 +73,7 @@ extension AppModel {
             for: post, page: page, scope: scope, pageSize: ShareSheet.pageSize
         )
         let share = ActiveShare(postID: post.id, page: page)
-        let name = shareName(for: post)
+        let name = shareName(for: items)
         sharing = share
         shareTask = Task { [weak self, exporter, photoLibrary] in
             let revealing = Task {
@@ -102,14 +95,14 @@ extension AppModel {
                     }
                 }
                 // Never while a page is moving: the reader may be leaving.
-                await ShareSheet.untilNothingMoves()
+                await ShareSheet.untilTheFeedIsFree()
                 guard let self, self.sharing?.id == share.id,
                       !Task.isCancelled else { throw CancellationError() }
                 self.sharing = nil
                 ShareSheet.present(files) { ShareFolder.remove(made) }
             } catch {
                 if let folder { ShareFolder.remove(folder) }
-                await ShareSheet.untilNothingMoves()
+                await ShareSheet.untilTheFeedIsFree()
                 // Whoever cancels takes `sharing` away first, so whatever else
                 // ends a share is a failure, and is said out loud.
                 guard let self, self.sharing?.id == share.id else { return }
@@ -137,15 +130,20 @@ extension AppModel {
         cancelShare()
     }
 
+    /// Whether the screen has to stay on: during the wait, and while files are
+    /// fetched. A phone that locks itself leaves the app, and that ends a share.
+    var needsScreen: Bool { isWaiting || sharing != nil }
+
     private func updateShare(_ id: UUID, _ change: (inout ActiveShare) -> Void) {
         guard var share = sharing, share.id == id else { return }
         change(&share)
         sharing = share
     }
 
-    /// "Replay 2025-07-04": the day of the first photograph, where it was taken.
-    private func shareName(for post: PostSpec) -> String {
-        guard let id = post.orderedAssetIDs.first,
+    /// "Replay 2025-07-04": the day of the first photograph sent, where it was
+    /// taken. `ReplayMark.isNamed` knows these names again.
+    func shareName(for items: [ShareItem]) -> String {
+        guard let id = items.first?.assetIDs.first,
               let record = assetRecord(for: id) else { return "Replay" }
         let zone = record.timeZoneIdentifier
             .flatMap { TimeZone(identifier: $0) } ?? .current

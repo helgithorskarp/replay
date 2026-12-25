@@ -340,18 +340,23 @@ final class ShareExportTests: XCTestCase {
         var state = PersistedReplayState()
         state.assets = post.orderedAssetIDs.map {
             AssetRecord(
-                stableID: $0, creationDate: .distantPast,
+                stableID: $0,
+                creationDate: Date(
+                    timeIntervalSince1970: $0 == "clip" ? 1_751_630_400 : 1_704_196_800
+                ),
+                timeZoneIdentifier: "UTC",
                 mediaType: $0 == "clip" ? .video : .photo,
                 pixelWidth: 4_000, pixelHeight: 3_000
             )
         }
         model.replacePersistedStateForTesting(state)
         model.rebuildAssetIndex()
-        let pages = [
+        var pages = [
             PlannedPage(shape: .band, assetIDs: ["a", "b"], firstFrameIndex: 0, fill: 1),
             PlannedPage(shape: .full, assetIDs: ["clip"], firstFrameIndex: 2, fill: 1),
             PlannedPage(shape: .full, assetIDs: ["c"], firstFrameIndex: 3, fill: 1),
         ]
+        pages[0].mount = PlateColor(red: 0.1, green: 0.06, blue: 0.03)
         model.feedPagePlan = [post.id: pages]
 
         XCTAssertEqual(
@@ -363,10 +368,14 @@ final class ShareExportTests: XCTestCase {
                 pageSize: CGSize(width: 375, height: 667)
             )
         }
+        // The day of what is sent, not of the first photograph of the story.
+        XCTAssertEqual(model.shareName(for: items(1, .page)), "Replay 2025-07-04")
+        XCTAssertEqual(model.shareName(for: items(0, .page)), "Replay 2024-01-02")
         guard case let .page(shared)? = items(0, .page).first else {
             return XCTFail("a page of two photographs is one picture")
         }
         XCTAssertEqual(shared.pictures.map(\.assetID), ["a", "b"])
+        XCTAssertEqual(shared.mount, pages[0].mount, "the colour the feed shows")
         XCTAssertEqual(shared.bounds.width, 375, accuracy: 0.01)
         XCTAssertEqual(items(1, .page), [.clip(assetID: "clip")])
         XCTAssertEqual(items(2, .page), [.photo(assetID: "c")])
@@ -420,6 +429,46 @@ final class ShareExportTests: XCTestCase {
         begin()
         model.cancelShare(unlessShowing: "other")
         XCTAssertNil(model.sharing)
+    }
+
+    /// Twelve photographs from iCloud take longer than a phone waits before it
+    /// locks, and locking it ends the share.
+    @MainActor
+    func testTheScreenStaysOnWhileFilesAreFetched() {
+        let model = AppModel(photoLibrary: PhotoLibraryAdapter())
+        let screen = UIApplication.shared
+        model.sharing = ActiveShare(postID: "post", page: 0)
+        XCTAssertTrue(screen.isIdleTimerDisabled)
+        model.sharing?.progress = 0.5
+        XCTAssertTrue(screen.isIdleTimerDisabled)
+        model.cancelShare()
+        XCTAssertEqual(screen.isIdleTimerDisabled, model.isWaiting)
+    }
+
+    /// A page or a rendered clip saved back to Photos must not return as a new
+    /// memory, and some apps leave nothing of a file but its name.
+    @MainActor
+    func testWhatIsSharedIsKnownAgainByItsName() async throws {
+        let model = AppModel(photoLibrary: PhotoLibraryAdapter())
+        var state = PersistedReplayState()
+        state.assets = [AssetRecord(
+            stableID: "a", creationDate: .now, mediaType: .photo,
+            pixelWidth: 1_200, pixelHeight: 900
+        )]
+        model.replacePersistedStateForTesting(state)
+        model.rebuildAssetIndex()
+        let photo = try Self.photograph(type: .jpeg)
+        for count in [1, 2] {
+            let items = Array(repeating: ShareItem.photo(assetID: "a"), count: count)
+            let files = try await ExportService().export(
+                items, from: TestSource(photos: ["a": photo]),
+                named: model.shareName(for: items), into: folder
+            )
+            XCTAssertEqual(files.count, count)
+            for name in files.map(\.lastPathComponent) {
+                XCTAssertTrue(ReplayMark.isNamed(name), name)
+            }
+        }
     }
 
     func testLaunchRemovesWhatTheLastRunLeft() throws {

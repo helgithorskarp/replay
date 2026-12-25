@@ -184,7 +184,8 @@ final class ShareUITests: XCTestCase {
         XCTAssertNotNil(waitForVisible("Share"), "and it can be tried again")
     }
 
-    /// The files are ready while the reader has another menu open.
+    /// The files are ready while the reader has another menu open. It waits
+    /// for them.
     func testAnOpenMenuDoesNotSwallowTheSheet() throws {
         launch(["REPLAY_SHARE_SECONDS": "4"])
         try findPost(withSeveralPages: true)
@@ -194,9 +195,9 @@ final class ShareUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Hide this story"].waitForExistence(timeout: 2))
         sleep(12)
         snapshot("menu-over-share")
-        if !sheet.exists {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.4)).tap()
-        }
+        XCTAssertTrue(app.buttons["Hide this story"].exists, "the menu kept its place")
+        XCTAssertFalse(sheet.exists)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.4)).tap()
         XCTAssertTrue(sheet.waitForExistence(timeout: 5))
         snapshot("sheet-after-menu")
     }
