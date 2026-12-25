@@ -713,6 +713,12 @@ final class AppModel {
             scoredAssetCount: persisted.checkpoint.scoredAssetIDs.count
         ) else { return false }
         if !persisted.feedState.queue.isEmpty { hasStableFirstFeed = true }
+        // Photographs taken today are what most nights are for, and the index
+        // on disk has never heard of them.
+        if persisted.checkpoint.lastCompletedAt != nil,
+           await libraryDiffers() {
+            persisted.checkpoint.hasDeferredLibraryChange = true
+        }
         return true
     }
 

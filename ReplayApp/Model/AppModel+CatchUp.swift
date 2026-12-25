@@ -16,20 +16,24 @@ extension AppModel {
               libraryCheck == nil
         else { return }
         libraryCheck = Task { [weak self] in
-            guard let library = self?.photoLibrary else { return }
-            let current = await library.assetIdentifiers()
-            guard let self else { return }
-            libraryCheck = nil
+            guard let differs = await self?.libraryDiffers(), let self
+            else { return }
             guard !Task.isCancelled else { return }
-            var isOwed = persisted.checkpoint.hasDeferredLibraryChange
-                || libraryLooksEmpty
-                || current != Set(persisted.assets.map(\.stableID))
+            libraryCheck = nil
+            var isOwed = differs || libraryLooksEmpty
+                || persisted.checkpoint.hasDeferredLibraryChange
             if !isOwed, hasDeferredFetchWork {
                 isOwed = await DeferredFetchGate.shared.reading().isSatisfied
             }
             guard isOwed else { return }
             launchIndex(reason: .libraryChange)
         }
+    }
+
+    /// Whether photographs have come or gone since the index was written.
+    func libraryDiffers() async -> Bool {
+        let current = await photoLibrary.assetIdentifiers()
+        return current != Set(persisted.assets.map(\.stableID))
     }
 
     /// The system's photo chooser has closed. What was picked is wanted now.
