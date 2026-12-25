@@ -50,6 +50,18 @@ final class KeptAndHiddenTests: XCTestCase {
         return model
     }
 
+    /// Hiding asks for new stories a second later. Start over can come in between.
+    func testStartOverIsNotUndoneByAFeedStillBeingMade() async {
+        let model = model([post("a", ["1", "2"]), post("b", ["3", "4"])])
+        let making = Task { await model.rerankCurrentIndex() }
+        await Task.yield()
+        await model.startOverFromScratch()
+        await making.value
+        XCTAssertTrue(model.persisted.assets.isEmpty)
+        XCTAssertTrue(model.persisted.feedState.queue.isEmpty)
+        XCTAssertEqual(model.phase, .needsPermission)
+    }
+
     /// Nobody who has just hidden the last one is told that they have only
     /// screenshots.
     func testAnEmptyFeedSaysThatItsStoriesAreHidden() {

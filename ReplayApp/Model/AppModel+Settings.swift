@@ -23,6 +23,12 @@ extension AppModel {
         "\(count.formatted()) \(noun)\(count == 1 ? "" : "s")"
     }
 
+    /// "12 photos", "1 video", "9 photos and videos".
+    static func counted(photos: Int, videos: Int) -> String {
+        if photos > 0, videos > 0 { return "\((photos + videos).formatted()) photos and videos" }
+        return videos > 0 ? counted(videos, "video") : counted(photos, "photo")
+    }
+
     /// Photos and videos whose pixels are only in iCloud. They join the feed
     /// on Wi-Fi while the phone charges, or when the reader asks.
     enum FetchAnswer: Equatable {

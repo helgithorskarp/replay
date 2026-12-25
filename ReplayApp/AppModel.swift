@@ -1540,7 +1540,7 @@ final class AppModel {
             // many passes this process has already run, and whether the state
             // was wiped under it.
             let passes = Double(passesEnteredThisProcess)
-            let wiped = wipedThisProcess ? 1.0 : 0.0
+            let wiped = timesWiped > 0 ? 1.0 : 0.0
             Task {
                 await FirstOpenTrace.shared.mark(
                     "pass.ensure-launch",
@@ -1719,7 +1719,7 @@ final class AppModel {
             "complete": persisted.checkpoint.lastCompletedAt != nil ? 1 : 0,
             "indexing": isIndexing ? 1 : 0,
         ])
-        wipedThisProcess = true
+        timesWiped += 1
         // Nil FIRST: the indexing pass's defer relaunches a pending reason
         // on unwind, which would resurrect indexing mid-wipe.
         pendingIndexReason = nil
@@ -3041,7 +3041,10 @@ final class AppModel {
         // What this may add takes the place of a post somebody put away, so it
         // arrives the way every new post does.
         let startingIDs = Set(persisted.feedState.queue.map(\.id))
+        let wipes = timesWiped
         let output = await runPipeline()
+        // Start over must not be handed back what it has just cleared.
+        guard wipes == timesWiped else { return }
         apply(output, placing: slippingIn(startingIDs: startingIDs))
         await savePersisted()
     }
@@ -3085,9 +3088,9 @@ final class AppModel {
     /// began the first pass" and "the starter began the ninth", and the trace
     /// could not tell those apart at all before 0821.
     @ObservationIgnored var passesEnteredThisProcess = 0
-    /// Whether Start Over has emptied the index under this process. The single
-    /// fact that makes a whole-roll re-plan legible instead of alarming.
-    @ObservationIgnored var wipedThisProcess = false
+    /// How often Start Over has emptied the index under this process. It makes a
+    /// whole-roll re-plan legible, and tells work begun before one to stop.
+    @ObservationIgnored var timesWiped = 0
     @ObservationIgnored var lastPassHeartbeat: ContinuousClock.Instant?
     @ObservationIgnored var passWatchdogTask: Task<Void, Never>?
     /// A watchdog relaunch in progress: the abandoned pass has been cancelled

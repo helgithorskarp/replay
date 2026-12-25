@@ -164,6 +164,7 @@ struct HiddenListView: View {
 }
 
 private struct HiddenRow: View {
+    @Environment(AppModel.self) private var model
     @Environment(\.dynamicTypeSize) private var textSize
     let item: HiddenItem
     let showAgain: () -> Void
@@ -205,8 +206,11 @@ private struct HiddenRow: View {
     }
 
     private var detail: String {
-        let photos = AppModel.counted(item.assetIDs.count, "photo")
-        return item.isStory ? "Story, \(photos)" : photos
+        let videos = item.assetIDs.count { model.assetRecord(for: $0)?.mediaType == .video }
+        let contents = AppModel.counted(
+            photos: item.assetIDs.count - videos, videos: videos
+        )
+        return item.isStory ? "Story, \(contents)" : contents
     }
 
     private var button: some View {

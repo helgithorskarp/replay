@@ -189,7 +189,7 @@ final class ShareUITests: XCTestCase {
         try findPost(withSeveralPages: true)
         menuAll.tap()
         XCTAssertNotNil(waitForVisible("Cancel sharing"))
-        try XCTUnwrap(waitForVisible("More actions")).tap()
+        try XCTUnwrap(waitForVisible("Menu")).tap()
         XCTAssertTrue(app.buttons["Hide this story"].waitForExistence(timeout: 2))
         sleep(12)
         snapshot("menu-over-share")

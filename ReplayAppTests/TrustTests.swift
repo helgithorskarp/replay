@@ -99,6 +99,9 @@ final class TrustTests: XCTestCase {
         XCTAssertEqual(AppModel.feedSummary(posts: 1, photos: 1), "1 post from 1 photo")
         XCTAssertEqual(AppModel.feedSummary(posts: 3, photos: 40, onlyClips: true),
                        "3 posts from 40 videos")
+        XCTAssertEqual(AppModel.counted(photos: 1, videos: 0), "1 photo")
+        XCTAssertEqual(AppModel.counted(photos: 0, videos: 1), "1 video")
+        XCTAssertEqual(AppModel.counted(photos: 1, videos: 2), "3 photos and videos")
     }
 
     // MARK: Downloads

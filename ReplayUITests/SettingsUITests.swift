@@ -10,19 +10,22 @@ final class SettingsUITests: XCTestCase {
         app = XCUIApplication()
     }
 
-    private func openSettings(
-        largestText: Bool = false, environment: [String: String] = [:]
-    ) {
+    private func openSettings(largestText: Bool = false, hiding stories: Int = 0) {
         if largestText {
             app.launchArguments += [
                 "-UIPreferredContentSizeCategoryName",
                 "UICTContentSizeCategoryAccessibilityXXXL",
             ]
         }
-        app.launchEnvironment.merge(environment) { $1 }
         app.launch()
-        let menu = app.buttons["More actions"]
+        let menu = app.buttons["Menu"]
         XCTAssertTrue(menu.waitForExistence(timeout: 240), "feed never became ready")
+        for _ in 0..<stories {
+            menu.tap()
+            app.buttons["Hide this story"].tap()
+            XCTAssertTrue(app.buttons["Undo"].waitForExistence(timeout: 5))
+            sleep(1)
+        }
         menu.tap()
         let settings = app.buttons["Settings"]
         // With large text the menu is taller than the screen and scrolls.
@@ -106,13 +109,10 @@ final class SettingsUITests: XCTestCase {
     }
 
     func testHiddenThingsCanBeShownAgain() throws {
-        openSettings()
+        openSettings(hiding: 2)
         let row = app.buttons.matching(
             NSPredicate(format: "label BEGINSWITH 'Hidden photos and stories'")
         ).firstMatch
-        guard row.waitForExistence(timeout: 3) else {
-            throw XCTSkip("nothing is hidden on this simulator")
-        }
         reach(row)
         row.tap()
         let buttons = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Show again'"))
@@ -120,6 +120,7 @@ final class SettingsUITests: XCTestCase {
         sleep(2)
         shoot("hidden")
         let before = buttons.count
+        XCTAssertGreaterThanOrEqual(before, 2)
         buttons.firstMatch.tap()
         sleep(1)
         XCTAssertEqual(buttons.count, before - 1)
