@@ -6,17 +6,19 @@ decide.
 
 ## In what order
 
-1. Settle the last section. The intro and the support address stop a release;
-   the rest can be answered while filling in the form.
+1. Settle the last section. The support address stops a release, and so does
+   the intro if it keeps its sample pictures; the rest can be answered while
+   filling in the form.
 2. In App Store Connect, create the app: iOS, English, bundle id
    `is.replay.app`. The SKU is private and can be `replay`.
-3. In Xcode, choose Any iOS Device, then Product, Archive. The archive has to be
-   made in a checkout that has the intro's pictures and clips. They are not in
-   the public repository, and without them the app builds and opens on a plain
-   welcome page instead of the three samples.
+3. In Xcode, choose Any iOS Device, then Product, Archive. The checkout decides
+   which intro the app has. A clone of the public repository opens on the turning
+   globe, which needs nobody's consent. The private checkout has the pictures and
+   clips of three sample memories and opens on those.
 4. Run `Tools/audit-offline.sh` on the app inside the archive
    (`Replay.xcarchive/Products/Applications/Replay.app`).
-5. Distribute it to TestFlight first and go through `QA-DEVICE.md` on a phone.
+5. Distribute it to TestFlight first and try it on a phone; the list for that is
+   `QA-DEVICE.md` in the private checkout.
    This is version 1.0, build 1. Every further upload needs a higher build
    number, the setting `CURRENT_PROJECT_VERSION`.
 6. Fill in the page from the sections below, attach the screen recording, and
@@ -141,8 +143,8 @@ Expected result: 4+.
 | Medical or wellness topics | No |
 | Contests, gambling, loot boxes | No |
 
-The intro shows sample memories. The answers hold only while those show nothing
-from the list, so look at them again if they are replaced.
+Sample memories in the intro have to show nothing from the list either. The globe
+does not.
 
 ## Other declarations
 
@@ -153,7 +155,8 @@ from the list, so look at them again if they are replaced.
   under CC BY 4.0, map data from Natural Earth in the public domain. All are
   credited in Settings, Credits and licences. The two files of weights
   (`InterestHead`, `JunkProbe`) were made for Replay and hold numbers, no
-  pictures. The intro is not covered by this answer until it is settled below.
+  pictures. Sample memories in the intro are not covered until they are settled
+  below; the globe is.
 - **Sign-in:** none, so no demo account.
 - **Licence agreement:** Apple's standard one, which the Terms in the app name too.
 - **Made for Kids:** no.
@@ -266,6 +269,8 @@ a local App Store that charges nothing.
 
 ## Only the owner can decide
 
+- **Which intro.** The globe can be released as it is. The three points below
+  are for the sample memories only.
 - **The people in the intro.** The sample pages show people who can be
   recognised, some of them many at a time. Each has to agree to be in an app
   that anybody can download, or the pictures have to change.
