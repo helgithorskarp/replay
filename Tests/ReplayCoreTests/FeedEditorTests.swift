@@ -721,7 +721,8 @@ struct FeedEditorTests {
         var worth: [String: Double] = [:]
         for (k, name) in names.enumerated() {
             let pet = k - others
-            let frame = Frame(id: name, second: 0, worth: 0, axis: k % 64,
+            let frame = Frame(id: name, second: 0, worth: 0,
+                              axis: sofa.contains(pet) ? 40 : k % 64,
                               tilt: Double(k) * 0.01)
             assets.append(AssetRecord(
                 stableID: name,

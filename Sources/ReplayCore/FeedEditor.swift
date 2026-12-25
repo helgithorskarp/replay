@@ -533,7 +533,8 @@ extension FeedRanker {
         let pets = petPostsOverShare(
             running.filter { !gone.contains($0.0) },
             prepared: prepared, desk: desk, assetSubjectKeys: assetSubjectKeys,
-            retained: context.feedState.queue
+            retained: context.feedState.queue,
+            look: looseBar ?? context.configuration.coherenceAttachDistance
         )
         selected.removeAll { pets.contains($0) }
         outcome.withdrawn += pets.sorted()
@@ -591,7 +592,8 @@ extension FeedRanker {
 
     /// A pet gets about one post in seven. People photograph a pet every week,
     /// each picture good, and one post a month still lets it fill a large part of
-    /// the feed, so the strongest stay and the rest go to yearly collections.
+    /// the feed. What goes first is the plainest and most like the rest: every
+    /// sofa evening is a good picture, and all of them are one picture.
     ///
     /// Not touched: a post with somebody in it or from a journey, which counts for
     /// half; a favourite; a collection; and any feed that would drop under forty
@@ -599,7 +601,7 @@ extension FeedRanker {
     private static func petPostsOverShare(
         _ posts: [(Int, Double)],
         prepared: [PreparedPost], desk: EditorDesk,
-        assetSubjectKeys: [String: String], retained: [PostSpec]
+        assetSubjectKeys: [String: String], retained: [PostSpec], look: Double
     ) -> Set<Int> {
         guard !RuleSwitches.isDisabled("rank.petShare"),
               !assetSubjectKeys.isEmpty else { return [] }
@@ -620,8 +622,16 @@ extension FeedRanker {
         var shown: [String: Int] = [:]
         var shared: [String: Int] = [:]
         var byPet: [String: [(index: Int, best: Double)]] = [:]
-        for spec in retained {
+        /// Every picture of the pet the feed would show, by post.
+        var album: [String: [Int: [[Double]]]] = [:]
+        func paste(_ spec: PostSpec, of key: String, as post: Int) {
+            album[key, default: [:]][post] = spec.orderedAssetIDs.compactMap {
+                desk.signals[$0]?.featureVector
+            }
+        }
+        for (place, spec) in retained.enumerated() {
             guard let post = pet(spec) else { continue }
+            paste(spec, of: post.key, as: -1 - place)
             if post.alone { shown[post.key, default: 0] += 1 }
             else { shared[post.key, default: 0] += 1 }
         }
@@ -629,6 +639,7 @@ extension FeedRanker {
         for (index, best) in posts {
             total += 1
             guard let post = pet(prepared[index].spec) else { continue }
+            paste(prepared[index].spec, of: post.key, as: index)
             if post.alone { byPet[post.key, default: []].append((index, best)) }
             else { shared[post.key, default: 0] += 1 }
         }
@@ -637,18 +648,43 @@ extension FeedRanker {
             let already = shown[key] ?? 0
             let company = shared[key] ?? 0
             let others = total - mine.count - already - company
-            var allowed = max(40 - others - company, others / 8 - company / 2)
+            let allowed = max(40 - others - company, others / 8 - company / 2)
                 - already
-            for post in mine.sorted(by: {
-                $0.best == $1.best ? $0.index < $1.index : $0.best > $1.best
-            }) {
+            var open = mine.filter { post in
                 let spec = prepared[post.index].spec
-                let stays = spec.provenance.clusterID.contains("subject:")
-                    || spec.orderedAssetIDs.contains {
+                return !spec.provenance.clusterID.contains("subject:")
+                    && !spec.orderedAssetIDs.contains {
                         desk.assetsByID[$0]?.isFavorite == true
                     }
-                if allowed <= 0, !stays { over.insert(post.index) }
-                allowed -= 1
+            }
+            let excess = min(open.count, mine.count - allowed)
+            guard excess > 0, var shows = album[key] else { continue }
+            /// By frame of an open post, how near each other post comes to it.
+            let near = Dictionary(uniqueKeysWithValues: open.map { post in
+                (post.index, (shows[post.index] ?? []).map { print in
+                    shows.compactMapValues { prints in
+                        prints.compactMap { ReplayMath.vectorDistance(print, $0) }.min()
+                    }
+                })
+            })
+            /// The post's best picture, and how far its most unusual one is
+            /// from anything else the feed shows of the pet.
+            func value(_ post: (index: Int, best: Double)) -> Double {
+                let unusual = (near[post.index] ?? []).map { distances in
+                    min(look, distances.filter {
+                        $0.key != post.index && shows[$0.key] != nil
+                    }.values.min() ?? look)
+                }.max() ?? look
+                return post.best + 0.75 * unusual
+            }
+            for _ in 0..<excess {
+                guard let least = open.indices.min(by: { a, b in
+                    let left = value(open[a]), right = value(open[b])
+                    return left == right ? open[a].index > open[b].index : left < right
+                }) else { break }
+                let post = open.remove(at: least)
+                shows[post.index] = nil
+                over.insert(post.index)
             }
         }
         return over
