@@ -6,7 +6,7 @@ Replay makes a feed from the photos and videos on your iPhone, and it does all o
 
 ## What Replay reads
 
-With your permission, Replay reads the photos and videos you allow: the pictures themselves, when and where they were taken, which ones you marked as favorites, and details in the file such as which camera made it. You can allow all of them or only some, and change that at any time in the Settings app on your iPhone.
+With your permission, Replay reads the photos and videos you allow: the pictures themselves, when and where they were taken, which ones you gave a heart in Photos, and details in the file such as which camera made it. You can allow all of them or only some, and change that at any time in the Settings app on your iPhone.
 
 Replay never changes, moves or deletes anything in your photo library.
 
