@@ -315,7 +315,7 @@ extension FeedRanker {
                     if loved || seated.isEmpty {
                         seated.append(id)
                     } else if bars != nil, seated.contains(where: {
-                        isSameShot(id, $0, desk: desk)
+                        SameShot.isSame(id, $0, in: context.sameShot)
                     }) {
                         // The same picture twice is never worth a page, so
                         // this one does not come back to make up a number.
@@ -604,33 +604,6 @@ extension FeedRanker {
                 lengths[lengths.count / 2]
             )
         )
-    }
-
-    /// One press of the shutter, or as good as. Two frames about a second
-    /// apart are one picture whatever their prints say: a head turned or a
-    /// hand moved is enough to push the prints far apart, and the reader still
-    /// sees the same moment twice. After that the prints decide, more strictly
-    /// the longer the gap, and a changed cast is always a different picture.
-    static func isSameShot(_ a: String, _ b: String, desk: EditorDesk) -> Bool {
-        guard let left = desk.assetsByID[a], let right = desk.assetsByID[b],
-              let lhs = desk.signals[a], let rhs = desk.signals[b],
-              lhs.featureVector.count >= 16,
-              lhs.featureVector.count == rhs.featureVector.count,
-              let distance = ReplayMath.vectorDistance(
-                  lhs.featureVector, rhs.featureVector)
-        else { return false }
-        let gap = abs(left.creationDate.timeIntervalSince(right.creationDate))
-        if gap <= 1.5, distance <= 0.85 { return true }
-        if gap <= desk.configuration.sameMomentWindow,
-           distance <= desk.configuration.sameMomentPageDistance { return true }
-        guard gap <= PostCandidateGenerator.sittingChainGap else { return false }
-        let few = min(lhs.faceCount, rhs.faceCount)
-        let many = max(lhs.faceCount, rhs.faceCount)
-        if many - few >= 2 || Double(many) >= 1.5 * Double(max(1, few)) && many > 1 {
-            return false
-        }
-        if gap <= 15, distance <= 0.50 { return true }
-        return distance <= (many <= 1 ? 0.45 : 0.35)
     }
 
     private static func isSameSitting(

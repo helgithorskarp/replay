@@ -9,8 +9,11 @@ import Foundation
 /// with its own window and its own radius, and what one door refused the next
 /// let in. They all call `isSame` now.
 ///
-/// Three witnesses, any of which is enough:
+/// Four witnesses, any of which is enough:
 ///
+/// * **the clock** — about a second apart, unless the prints have nothing to do
+///   with each other. A turned head moves a print a long way, and the reader
+///   still sees one moment twice;
 /// * **clock and print** — seconds apart and nearly the same print;
 /// * **clock, print and cast** — the same sitting, a closer print, and the
 ///   same number of people. A changed cast is a new picture however alike the
@@ -20,8 +23,12 @@ import Foundation
 ///
 /// A frame no witness can judge is never called a repeat.
 public enum SameShot {
+    /// One press of the shutter, or as good as, and how far apart two prints
+    /// may be for it. Ten of eleven pairs that near were one shot by eye.
+    static let onePress: TimeInterval = 1.5
+    static let onePressDistance = 0.85
     /// How far apart two prints may be when the clock says seconds and the
-    /// cast agrees. The only distance here that is not already a tuning knob.
+    /// cast agrees.
     static let quickRetakeDistance = 0.50
     /// Detail correlation of two takes inside one sitting. Fitted against
     /// pairs sorted by eye: none that a reader would call different reached it.
@@ -123,6 +130,8 @@ public enum SameShot {
         let quick = gap <= context.configuration.sameMomentWindow
         if quick, let distance,
            distance <= context.configuration.sameMomentPageDistance { return true }
+        if gap <= onePress, let distance, distance <= onePressDistance,
+           !RuleSwitches.isDisabled("shot.sitting") { return true }
         let faces = (one?.faceCount ?? 0, two?.faceCount ?? 0)
         let newCast = isNewCast(faces.0, faces.1)
         if !newCast, let distance, !RuleSwitches.isDisabled("shot.sitting") {
