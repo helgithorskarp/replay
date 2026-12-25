@@ -281,7 +281,7 @@ enum PersistenceError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .invalidContainer:
-            "Replay could not open its private application-support container."
+            "Replay can’t reach its own storage on this iPhone."
         case .insufficientStorage(let needed, let available):
             "Not enough storage to save your feed: needs about "
                 + "\(needed / 1_000_000) MB, \(available / 1_000_000) MB free."
@@ -595,14 +595,9 @@ actor AppPersistence {
     func wipeAllState() -> PersistedReplayState {
         visionJournalBuffer.removeAll(keepingCapacity: false)
         embeddingBuffer.removeAll(keepingCapacity: false)
-        try? fileManager.removeItem(at: stateURL)
-        try? fileManager.removeItem(at: visionJournalURL)
-        try? fileManager.removeItem(at: embeddingsURL)
-        // Start Over means start over. A quarantined index left behind would be
-        // the one piece of the old library to survive a wipe the user asked
-        // for, and it is the largest file in the container.
-        try? fileManager.removeItem(at: quarantineURL)
-        try? fileManager.removeItem(at: quarantinedEmbeddingsURL)
+        // The whole folder and not a list of names: a file added later must not
+        // survive a wipe because nobody remembered to add it here.
+        try? fileManager.removeItem(at: stateURL.deletingLastPathComponent())
         return PersistedReplayState()
     }
 

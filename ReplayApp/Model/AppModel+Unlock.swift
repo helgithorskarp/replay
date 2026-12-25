@@ -1,0 +1,48 @@
+import Foundation
+import ReplayCore
+
+/// The feed as somebody who has not paid sees it. With `UnlockSwitch` off
+/// there is no store, every post is readable and nothing here has an effect.
+extension AppModel {
+    static let freePostIDsDefaultsKey = "replay.unlock.freePosts"
+
+    private var freePostIDs: [String] {
+        UnlockPolicy.freePosts(
+            remembered: UserDefaults.standard
+                .stringArray(forKey: Self.freePostIDsDefaultsKey) ?? [],
+            feed: posts.map(\.id),
+            hidden: persisted.preferences.hiddenPostIDs
+        )
+    }
+
+    private var unlockGate: UnlockPolicy.Gate {
+        guard let purchases else { return .open }
+        return UnlockPolicy.gate(
+            isForSale: true,
+            isOwned: purchases.isOwned,
+            feed: posts.map(\.id),
+            free: freePostIDs
+        )
+    }
+
+    /// The posts the pager holds.
+    var readablePosts: [PostSpec] {
+        guard case let .closed(readable, _) = unlockGate else { return posts }
+        let allowed = Set(readable)
+        return posts.filter { allowed.contains($0.id) }
+    }
+
+    /// How many posts wait behind the page, or nil when there is no page.
+    var waitingPostCount: Int? {
+        guard case let .closed(_, waiting) = unlockGate else { return nil }
+        return waiting
+    }
+
+    /// Fixes which ten stay readable, once they have been on offer.
+    func rememberFreePosts() {
+        guard purchases != nil else { return }
+        UserDefaults.standard.set(
+            freePostIDs, forKey: Self.freePostIDsDefaultsKey
+        )
+    }
+}

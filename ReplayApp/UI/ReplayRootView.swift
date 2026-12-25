@@ -2385,30 +2385,57 @@ private struct WrittenLine: View {
 // MARK: - Failure
 
 private struct FailureView: View {
+    @Environment(AppModel.self) private var model
+    @State private var isTrying = false
     let message: String
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            VStack(alignment: .leading, spacing: 0) {
-                Spacer()
-                Text("Replay stopped.")
-                    .font(.system(size: 34, weight: .heavy))
-                    .tracking(-1.1)
-                    .foregroundStyle(.white)
-                    .accessibilityAddTraits(.isHeader)
-                Text(message)
-                    .font(.system(size: 16))
-                    .foregroundStyle(.white.opacity(0.6))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 14)
-                Text("Reopening the app starts a fresh pass over your library.")
-                    .font(.system(size: 13))
-                    .foregroundStyle(.white.opacity(0.4))
-                    .padding(.top, 18)
-                Spacer()
+            ViewThatFits(in: .vertical) {
+                content
+                ScrollView { content }
             }
-            .padding(.horizontal, 26)
         }
+    }
+
+    private var content: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Spacer(minLength: 24)
+            Text("Replay couldn’t open your feed.")
+                .font(ReplayStyle.title)
+                .tracking(ReplayStyle.titleTracking)
+                .foregroundStyle(ReplayStyle.ink)
+                .accessibilityAddTraits(.isHeader)
+            Text(message)
+                .font(ReplayStyle.body)
+                .foregroundStyle(ReplayStyle.secondInk)
+                .padding(.top, 14)
+            Text("Your photos are not affected.")
+                .font(ReplayStyle.body)
+                .foregroundStyle(ReplayStyle.secondInk)
+                .padding(.top, 6)
+            Spacer(minLength: 24)
+            Button {
+                isTrying = true
+                Task {
+                    await model.retryAfterFailure()
+                    isTrying = false
+                }
+            } label: {
+                Text("Try again")
+                    .font(ReplayStyle.buttonLabel)
+                    .foregroundStyle(.black)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
+            }
+            .buttonStyle(.glassProminent)
+            .controlSize(.large)
+            .tint(.white)
+            .disabled(isTrying)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, ReplayStyle.margin)
+        .padding(.bottom, 26)
     }
 }

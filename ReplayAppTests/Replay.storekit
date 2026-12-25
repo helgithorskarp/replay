@@ -1,0 +1,38 @@
+{
+  "identifier" : "5C1E7A40",
+  "nonRenewingSubscriptions" : [
+
+  ],
+  "products" : [
+    {
+      "displayPrice" : "4.99",
+      "familyShareable" : false,
+      "internalID" : "5C1E7A41",
+      "localizations" : [
+        {
+          "description" : "Opens every post in your feed.",
+          "displayName" : "Your whole feed",
+          "locale" : "en_US"
+        }
+      ],
+      "productID" : "is.replay.app.unlock",
+      "referenceName" : "Unlock",
+      "type" : "NonConsumable"
+    }
+  ],
+  "settings" : {
+    "_failTransactionsEnabled" : false,
+    "_locale" : "en_US",
+    "_storefront" : "USA",
+    "_storeKitErrors" : [
+
+    ]
+  },
+  "subscriptionGroups" : [
+
+  ],
+  "version" : {
+    "major" : 3,
+    "minor" : 0
+  }
+}

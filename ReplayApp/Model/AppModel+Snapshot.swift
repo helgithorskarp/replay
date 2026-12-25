@@ -1,3 +1,4 @@
+#if DEBUG
 import CryptoKit
 import Foundation
 import ReplayCore
@@ -60,3 +61,4 @@ extension AppModel {
             .joined()
     }
 }
+#endif

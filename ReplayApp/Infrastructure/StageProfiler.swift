@@ -269,6 +269,14 @@ actor FirstOpenTrace {
         }
     }
 
+    /// Closes and deletes the file. The next mark starts a new one.
+    func erase() {
+        try? handle?.close()
+        handle = nil
+        didFail = false
+        try? FileManager.default.removeItem(at: url)
+    }
+
     /// Process CPU seconds across all threads. `CLOCK_PROCESS_CPUTIME_ID` needs
     /// no entitlement and is available on iOS.
     private static func processCPUSeconds() -> Double {

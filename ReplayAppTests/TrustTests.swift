@@ -1,0 +1,208 @@
+import ReplayCore
+import XCTest
+@testable import Replay
+
+/// What the app says about itself, held to what is in it.
+final class TrustTests: XCTestCase {
+
+    // MARK: Legal texts
+
+    func testThePolicyShipsInTheAppAndSaysWhatItShould() {
+        let policy = LegalText.privacyPolicy(sellsUnlock: false)
+        XCTAssertGreaterThan(policy.sections.count, 5)
+        XCTAssertNil(policy.sections[0].title, "it starts with its date")
+        let words = policy.sections.flatMap(\.paragraphs).joined(separator: " ")
+        XCTAssertTrue(words.contains("no analytics"))
+        XCTAssertTrue(words.contains("iCloud"))
+        XCTAssertFalse(words.contains("payment"), "nothing is for sale")
+        XCTAssertFalse(words.contains("##"))
+        XCTAssertFalse(words.contains("http"))
+    }
+
+    func testThePurchaseIsDescribedOnlyWhenThereIsOne() {
+        let selling = LegalText.privacyPolicy(sellsUnlock: true)
+        XCTAssertEqual(selling.sections.last?.title, "If you buy the full feed")
+        XCTAssertFalse(LegalText.terms().sections.isEmpty)
+    }
+
+    func testALegalTextIsSectionsOfParagraphs() {
+        let text = LegalText("Dated\n\n## One\n\nFirst.\n\nSecond.\n\n## Two\n\nThird.\n")
+        XCTAssertEqual(text.sections, [
+            .init(title: nil, paragraphs: ["Dated"]),
+            .init(title: "One", paragraphs: ["First.", "Second."]),
+            .init(title: "Two", paragraphs: ["Third."]),
+        ])
+    }
+
+    // MARK: Credits
+
+    func testEverySongIsCredited() throws {
+        let credits = try Credits.load()
+        let tracks = try MusicLibrary.load().tracks
+        XCTAssertEqual(Set(credits.songs.map(\.id)), Set(tracks.map(\.id)))
+        let listed = Credits.Licence.allCases.flatMap(credits.songs(under:))
+        XCTAssertEqual(listed.count, tracks.count, "a licence with no section hides its songs")
+        for song in credits.songs {
+            XCTAssertFalse(song.title.isEmpty, song.id)
+            XCTAssertFalse(song.artist.isEmpty, song.id)
+            XCTAssertTrue(song.source.hasPrefix("https://"), song.id)
+            let attribution = tracks.first { $0.id == song.id }?.attribution ?? ""
+            XCTAssertTrue(attribution.contains("\"\(song.title)\" by \(song.artist)"), song.id)
+        }
+    }
+
+    /// Data somebody else collected arrives as a `.bin`. One with no notice is
+    /// one that ships without its credit.
+    func testEveryBundledDataFileHasANotice() throws {
+        let covered = Set(try Credits.load().notices.flatMap(\.files))
+        let shipped = Set(
+            (Bundle.main.urls(forResourcesWithExtension: "bin", subdirectory: nil) ?? [])
+                .map(\.lastPathComponent)
+        )
+        XCTAssertFalse(shipped.isEmpty)
+        XCTAssertEqual(shipped, covered)
+        let names = try XCTUnwrap(Credits.load().notices.first { $0.licence == "CC BY 4.0" })
+        XCTAssertTrue(names.text.contains("GeoNames"))
+        XCTAssertTrue(names.text.contains("data was changed"))
+    }
+
+    // MARK: Addresses
+
+    func testARowNeedsAnAddress() {
+        XCTAssertNil(AppLinks.mail(to: ""))
+        XCTAssertNil(AppLinks.web(""))
+        XCTAssertNil(AppLinks.web("http://example.com"))
+        XCTAssertEqual(AppLinks.mail(to: "help@example.com")?.scheme, "mailto")
+        XCTAssertEqual(AppLinks.web("https://example.com/privacy")?.host(), "example.com")
+    }
+
+    // MARK: Settings sentences
+
+    @MainActor
+    func testTheFeedIsSummedUpInOneSentence() {
+        XCTAssertEqual(AppModel.feedSummary(posts: 214, photos: 2_614),
+                       "214 posts from \(2_614.formatted()) photos")
+        XCTAssertEqual(AppModel.feedSummary(posts: 1, photos: 1), "1 post from 1 photo")
+    }
+
+    // MARK: Downloads
+
+    func testOnlyAFinishedFeedOnWiFiDownloads() {
+        func may(
+            _ reason: IndexReason, waiting: Int = 3, finished: Bool = true,
+            wifi: Bool = true, power: Bool = true
+        ) -> Bool {
+            AppModel.passMayFetch(
+                reason: reason, waiting: waiting, hasFinishedAPass: finished,
+                reading: .init(hasUnmeteredNetwork: wifi, hasExternalPower: power)
+            )
+        }
+        for reason in [IndexReason.initial, .libraryChange, .background, .manual,
+                       .exclusionsChanged, .fetchWaiting] {
+            XCTAssertTrue(may(reason))
+            XCTAssertFalse(may(reason, finished: false), "the first pass stays on the phone")
+            XCTAssertFalse(may(reason, wifi: false), "never on a metered network")
+            XCTAssertFalse(may(reason, waiting: 0))
+        }
+        XCTAssertTrue(may(.fetchWaiting, power: false), "a tap stands in for the charger")
+        XCTAssertFalse(may(.background, power: false))
+        XCTAssertFalse(may(.libraryChange, power: false))
+    }
+
+    // MARK: Start over
+
+    @MainActor
+    func testStartOverClearsEveryFileAndSettingAndKeepsTheSongs() async throws {
+        let files = FileManager.default
+        let folder = try XCTUnwrap(
+            files.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+        ).appending(path: "Replay")
+        try files.createDirectory(at: folder, withIntermediateDirectories: true)
+        // A name no code knows: a file added next year must go too.
+        try Data("x".utf8).write(to: folder.appending(path: "added-later.json"))
+        let export = files.temporaryDirectory.appending(path: "Replay-test.mp4")
+        try Data("x".utf8).write(to: export)
+        let song = try XCTUnwrap(MusicLibrary.personalMusicDirectory())
+            .appending(path: "trust-test.m4a")
+        try Data("x".utf8).write(to: song)
+        defer { try? files.removeItem(at: song) }
+        UserDefaults.standard.set("post", forKey: AppModel.resumePostIDDefaultsKey)
+        UserDefaults.standard.set(1.0, forKey: AppModel.lastActiveAtDefaultsKey)
+        UserDefaults.standard.set(true, forKey: "added.later")
+
+        let model = AppModel(photoLibrary: PhotoLibraryAdapter())
+        var state = PersistedReplayState()
+        state.preferences.isMuted = true
+        state.preferences.hiddenPostIDs = ["post"]
+        state.feedState.likedPostIDs = ["post"]
+        model.replacePersistedStateForTesting(state)
+        model.isMuted = true
+        model.ownerNameEntry = "Name"
+
+        await model.startOverFromScratch()
+
+        // The trace starts again with one line that says only that it was cleared.
+        let left = try files.contentsOfDirectory(atPath: folder.path)
+        XCTAssertTrue(Set(left).isSubset(of: ["first-open-v1.ndjson"]), "\(left)")
+        if let trace = try? String(
+            contentsOf: folder.appending(path: "first-open-v1.ndjson"), encoding: .utf8
+        ) {
+            XCTAssertFalse(trace.contains("state.startover"))
+        }
+        XCTAssertFalse(files.fileExists(atPath: export.path))
+        XCTAssertTrue(files.fileExists(atPath: song.path))
+        for key in [AppModel.resumePostIDDefaultsKey, AppModel.lastActiveAtDefaultsKey,
+                    "added.later"] {
+            XCTAssertNil(UserDefaults.standard.object(forKey: key), key)
+        }
+        XCTAssertEqual(model.phase, .needsPermission)
+        XCTAssertFalse(model.isMuted)
+        XCTAssertTrue(model.ownerNames.isEmpty)
+        XCTAssertNil(model.launchResumePostID)
+        XCTAssertEqual(model.persisted.preferences, UserPreferences())
+        XCTAssertTrue(model.persisted.feedState.likedPostIDs.isEmpty)
+    }
+
+    // MARK: Try again
+
+    @MainActor
+    func testTryAgainOpensTheAppOnceTheReasonIsGone() async throws {
+        let files = FileManager.default
+        let folder = try XCTUnwrap(
+            files.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+        ).appending(path: "Replay")
+        let index = folder.appending(path: "index-v1.json")
+        try? files.removeItem(at: index)
+        // A folder where the file should be is there and cannot be read.
+        try files.createDirectory(at: index, withIntermediateDirectories: true)
+        defer { try? files.removeItem(at: index) }
+
+        let model = AppModel(photoLibrary: PhotoLibraryAdapter())
+        await model.start()
+        guard case let .failed(reason) = model.phase else {
+            return XCTFail("an unreadable index has to be said out loud")
+        }
+        XCTAssertFalse(reason.contains("index"), reason)
+        XCTAssertTrue(AppModel.failureReason(CocoaError(.fileWriteOutOfSpace))
+            .contains("storage"))
+        await model.retryAfterFailure()
+        guard case .failed = model.phase else {
+            return XCTFail("nothing was fixed yet")
+        }
+        try files.removeItem(at: index)
+        await model.retryAfterFailure()
+        if case .failed = model.phase { XCTFail("the second try had nothing in its way") }
+        XCTAssertNotEqual(model.phase, .restoring)
+        await model.startOverFromScratch()
+    }
+
+    // MARK: The unlock is off
+
+    @MainActor
+    func testTheShippedAppSellsNothing() {
+        XCTAssertFalse(UnlockSwitch.isBuiltOn)
+        let model = AppModel(photoLibrary: PhotoLibraryAdapter())
+        XCTAssertNil(model.purchases)
+        XCTAssertNil(model.waitingPostCount)
+    }
+}

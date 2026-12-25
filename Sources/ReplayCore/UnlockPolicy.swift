@@ -1,0 +1,66 @@
+import Foundation
+
+/// WHEN THE ONE PAYMENT IS ASKED FOR, and what stays readable without it.
+///
+/// Pure, so every promise on that page has a test: the first ten posts are
+/// never taken back, a feed of ten or fewer is never asked to pay, and being
+/// offline never takes away something that was bought.
+public enum UnlockPolicy {
+    public static let freePostCount = 10
+
+    public enum Gate: Equatable, Sendable {
+        /// Every post can be read.
+        case open
+        /// These posts can be read, in feed order, and then the page comes.
+        case closed(readable: [String], waiting: Int)
+    }
+
+    /// The posts that stay readable forever.
+    ///
+    /// They are remembered by id and not by position: the feed changes its
+    /// order between visits, and "the first ten of today" would lock a post
+    /// somebody has already read. A remembered post that a new feed no longer
+    /// has gives its place to another. One the reader hid does not, or hiding
+    /// would be a way to page through the rest.
+    public static func freePosts(
+        remembered: [String], feed: [String], hidden: Set<String>
+    ) -> [String] {
+        guard !feed.isEmpty else { return remembered }
+        let present = Set(feed)
+        var free = remembered.filter { present.contains($0) || hidden.contains($0) }
+        var taken = Set(free)
+        for id in feed where free.count < freePostCount {
+            if taken.insert(id).inserted { free.append(id) }
+        }
+        return free
+    }
+
+    public static func gate(
+        isForSale: Bool, isOwned: Bool, feed: [String], free: [String]
+    ) -> Gate {
+        guard isForSale, !isOwned, feed.count > freePostCount else { return .open }
+        let allowed = Set(free)
+        let readable = feed.filter(allowed.contains)
+        let waiting = feed.count - readable.count
+        return waiting > 0 ? .closed(readable: readable, waiting: waiting) : .open
+    }
+
+    /// What the App Store's records on this phone say about the purchase.
+    public enum Evidence: Equatable, Sendable {
+        case bought
+        /// Refunded, or no longer shared by the family.
+        case takenBack
+        /// Nothing on record: offline on a new phone, another Apple Account,
+        /// or a record that could not be verified.
+        case none
+    }
+
+    /// Only a refund takes the purchase away. Finding nothing is not an answer.
+    public static func isOwned(remembered: Bool, evidence: Evidence) -> Bool {
+        switch evidence {
+        case .bought: true
+        case .takenBack: false
+        case .none: remembered
+        }
+    }
+}

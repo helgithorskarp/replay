@@ -1,3 +1,4 @@
+#if DEBUG
 import ReplayCore
 import SwiftUI
 
@@ -309,3 +310,4 @@ private extension AssetDisposition {
         }
     }
 }
+#endif

@@ -23,6 +23,8 @@ enum IndexReason: String, Sendable {
     case background
     case manual
     case exclusionsChanged
+    /// The reader asked for the photos that are waiting in iCloud.
+    case fetchWaiting
 }
 
 /// Collapses a STORM of PhotoKit change notifications into one relaunch.
@@ -126,7 +128,9 @@ final class AppModel {
     /// The share being prepared, if any. See `AppModel+Share`.
     var sharing: ActiveShare?
     var presentedError: String?
+    #if DEBUG
     var inspectorPresented = false
+    #endif
     var requestedVisiblePostID: String?
     /// WHOSE PAGE TURN `requestedVisiblePostID` IS.
     ///
@@ -198,6 +202,8 @@ final class AppModel {
     @ObservationIgnored let vision = VisionAdapter()
     @ObservationIgnored let exporter = ExportService()
     @ObservationIgnored var shareTask: Task<Void, Never>?
+    /// Nil while `UnlockSwitch` is off: nothing asks the App Store anything.
+    @ObservationIgnored let purchases = UnlockSwitch.makeStore()
     @ObservationIgnored let persistence = AppPersistence.shared
     @ObservationIgnored var musicLibrary: MusicLibrary?
     /// THE INVALIDATION FOR `posts`, in one line and in the only place that
@@ -231,7 +237,9 @@ final class AppModel {
     /// The one armed timer for the current burst of library changes. Exactly
     /// one exists at a time — every arrival cancels and re-arms it.
     @ObservationIgnored var libraryChangeTask: Task<Void, Never>?
+    #if DEBUG
     @ObservationIgnored var inspectorTapCount = 0
+    #endif
     @ObservationIgnored var latestPipelineOutput: ReplayPipelineOutput?
     /// O(1) lookups for per-render asset metadata. `assetRecord(for:)` was a
     /// linear scan over the whole library, called several times per visible
@@ -347,8 +355,8 @@ final class AppModel {
     /// When the app last left the foreground. See `FeedOpenPolicy`.
     static let lastActiveAtDefaultsKey = "replay.lastActiveAt"
 
-    @ObservationIgnored let launchResumePostID: String?
-    @ObservationIgnored let launchLastActiveAt: Date?
+    @ObservationIgnored var launchResumePostID: String?
+    @ObservationIgnored var launchLastActiveAt: Date?
 
     /// Where the feed opens on THIS launch, decided against the clock as it
     /// stood when the process started. See `FeedOpenPolicy`.
@@ -678,6 +686,12 @@ final class AppModel {
         return "\(version) (\(build))"
     }
 
+    /// Back to the black launch screen, for a launch that is tried again.
+    /// Here because only this file may move `phase`.
+    func returnToLaunch() {
+        phase = .restoring
+    }
+
     /// Reads the index off disk. Split out of `start()` because a background
     /// pass can now genuinely be the first thing that runs in a process — the
     /// scheduling deadlock that made `BGProcessingTask` unreachable is fixed
@@ -837,6 +851,9 @@ final class AppModel {
         // that wants the network is not refused merely because nothing had
         // asked the system about the path yet.
         DeferredFetchGate.shared.start()
+        // Not awaited: what was bought is remembered, and the feed must not wait
+        // for the App Store's records to be read.
+        if let purchases { Task { await purchases.start() } }
 
         do {
             try await loadPersistedStateIfNeeded()
@@ -874,7 +891,7 @@ final class AppModel {
             // needed the identical repair.
             ensurePassAlive()
         } catch {
-            phase = .failed(error.localizedDescription)
+            phase = .failed(Self.failureReason(error))
             return
         }
 
@@ -1075,7 +1092,8 @@ final class AppModel {
         // (see `runPipeline`), and it appends rather than rebuilds.
         if isSceneActive, hasStableFirstFeed,
            persisted.checkpoint.lastCompletedAt != nil,
-           reason != .manual, reason != .exclusionsChanged {
+           reason != .manual, reason != .exclusionsChanged,
+           reason != .fetchWaiting {
             persisted.checkpoint.hasDeferredLibraryChange = true
             saveSoon()
             return
@@ -1128,8 +1146,12 @@ final class AppModel {
         // fetch are not the same thing.
         if deferredAssetCount > 0, persisted.checkpoint.lastCompletedAt != nil {
             let reading = await DeferredFetchGate.shared.reading()
-            indexingAllowsNetworkFetch = reading.hasUnmeteredNetwork
-                && (reading.hasExternalPower || reason == .manual)
+            indexingAllowsNetworkFetch = Self.passMayFetch(
+                reason: reason,
+                waiting: deferredAssetCount,
+                hasFinishedAPass: persisted.checkpoint.lastCompletedAt != nil,
+                reading: reading
+            )
         } else {
             indexingAllowsNetworkFetch = false
         }
@@ -2385,7 +2407,8 @@ final class AppModel {
             await FirstOpenTrace.shared.mark("index.launch", [
                 "reason": Double(
                     ["initial": 0, "libraryChange": 1, "background": 2,
-                     "manual": 3, "exclusionsChanged": 4][reason.rawValue] ?? 9
+                     "manual": 3, "exclusionsChanged": 4,
+                     "fetchWaiting": 5][reason.rawValue] ?? 9
                 ),
                 "coalesced": coalesced,
             ])
@@ -2648,9 +2671,10 @@ final class AppModel {
     }
 
     /// The factory reset behind Settings → Start Over: cancel any running
-    /// pass, wait for it to fully unwind, delete every persisted file, drop
-    /// every in-memory cache, and land on the intro screen exactly as a
-    /// fresh install would. Nothing survives — that is the feature.
+    /// pass, wait for it to fully unwind, delete every file and every default
+    /// this app has written, drop every in-memory cache, and land on the intro
+    /// screen exactly as a fresh install would. Two things stay, and Settings
+    /// says so: songs the reader added, which are their files, and a purchase.
     func startOverFromScratch() async {
         // THE LOUDEST THING THIS APP CAN DO, AND IT DID IT IN SILENCE.
         //
@@ -2725,12 +2749,24 @@ final class AppModel {
         photoLibrary.stopAllCaching()
         photoLibrary.setSiblingFallbacks([:])
 
+        await FirstOpenTrace.shared.erase()
         persisted = await persistence.wipeAllState()
+        ShareFolder.removeAll()
+        DisplayImageCache.shared.purge()
+        if let domain = Bundle.main.bundleIdentifier {
+            UserDefaults.standard.removePersistentDomain(forName: domain)
+        }
+        // A purchase is not a setting. It survives.
+        purchases?.remember()
+        launchResumePostID = nil
+        launchLastActiveAt = nil
         rebuildAssetIndex()
         hashtagsEnabled = false
         cancelShare()
+        ownerNameEntry = ""
         playback.restore(isMuted: false)
         fullEmbeddings.removeAll()
+        embeddingSidecarExists = false
         latestPipelineOutput = nil
         hasStableFirstFeed = false
         visionPassAttemptedAll = false
@@ -3145,6 +3181,7 @@ final class AppModel {
         persisted.preferences.ownerNames = names.isEmpty ? nil : names
     }
 
+    #if DEBUG
     func versionTapped() {
         inspectorTapCount += 1
         if inspectorTapCount >= 5 {
@@ -3152,6 +3189,7 @@ final class AppModel {
             inspectorPresented = true
         }
     }
+    #endif
 
     func presentLimitedLibraryPicker() {
         guard let controller = Self.topViewController() else { return }
@@ -3210,6 +3248,7 @@ final class AppModel {
         stageTotals = await StageProfiler.shared.totalsSnapshot()
     }
 
+    #if DEBUG
     func exportIndexSnapshot() async {
         do {
             let snapshot = anonymizedSnapshot()
@@ -3224,6 +3263,7 @@ final class AppModel {
             presentedError = error.localizedDescription
         }
     }
+    #endif
 
     /// EXIF head-reads attempted per pass. Local reads of a few kilobytes,
     /// a few milliseconds each when they succeed and a fast refusal when the
@@ -4524,10 +4564,12 @@ final class AppModel {
     func indexPriority(_ reason: IndexReason) -> Int {
         switch reason {
         case .manual:
-            5
+            6
         case .exclusionsChanged:
-            4
+            5
         case .initial:
+            4
+        case .fetchWaiting:
             3
         case .libraryChange:
             2

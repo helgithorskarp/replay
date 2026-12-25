@@ -10,6 +10,8 @@ private enum FeedPage: Hashable {
     case post(id: String)
     case loadingMore
     case fin
+    /// The page after the tenth post in a build that sells the rest.
+    case unlock
 }
 
 /// The single active page, observed by every cell so activation flips through
@@ -48,7 +50,7 @@ struct FeedView: View {
     private var currentPost: PostSpec? {
         // Three reads of a property that rebuilds the published prefix on
         // every access; the chrome asks for this on every body pass.
-        let posts = model.posts
+        let posts = model.readablePosts
         guard let visiblePostID else { return posts.first }
         return posts.first { $0.id == visiblePostID } ?? posts.first
     }
@@ -62,7 +64,7 @@ struct FeedView: View {
         // exactly equivalent. The `onAppear` below deliberately keeps reading
         // `model.posts` itself: it fires after this body has been handed off,
         // and it must see the feed as it is then, not as it was here.
-        let posts = model.posts
+        let posts = model.readablePosts
 
         GeometryReader { viewport in
             ZStack {
@@ -73,13 +75,15 @@ struct FeedView: View {
                     FeedPagerView(
                         posts: posts,
                         feedComplete: model.firstPassComplete,
+                        endsAtUnlock: model.waitingPostCount != nil,
                         visiblePostID: $visiblePostID,
                         settingsPresented: $settingsPresented,
                         safeAreaInsets: viewport.safeAreaInsets,
                         model: model
                     )
                     .onAppear {
-                        let postIDs = model.posts.map(\.id)
+                        model.rememberFreePosts()
+                        let postIDs = model.readablePosts.map(\.id)
                         // THE FEED OPENS AT THE TOP unless the app was just
                         // here. `FeedOpenPolicy` owns the whole rule and the
                         // clock behind it; this view owns nothing but the
@@ -124,6 +128,7 @@ struct FeedView: View {
                         )
                     }
                     .onChange(of: posts.map(\.id)) { oldIDs, newIDs in
+                        model.rememberFreePosts()
                         reconcileVisiblePost(from: oldIDs, to: newIDs)
                         // A post that has left the queue cannot withdraw its
                         // own "these clips are drawn as posters" declaration —
@@ -192,9 +197,11 @@ struct FeedView: View {
         .onChange(of: settingsPresented) { _, open in
             if open { model.cancelShare() }
         }
+        #if DEBUG
         .sheet(isPresented: $model.inspectorPresented) {
             DebugInspectorView()
         }
+        #endif
     }
 
     private func activatePost(
@@ -255,6 +262,7 @@ private struct FeedPagerView: UIViewRepresentable {
     /// Stored on the representable so appends re-invoke updateUIView when
     /// the pass finishes and the tail card flips from loading to fin.
     let feedComplete: Bool
+    let endsAtUnlock: Bool
     @Binding var visiblePostID: String?
     @Binding var settingsPresented: Bool
     let safeAreaInsets: EdgeInsets
@@ -424,7 +432,9 @@ private struct FeedPagerView: UIViewRepresentable {
         //     behaviour above to the snap-back it replaces.
         func update(parent: FeedPagerView) {
             self.parent = parent
-            let tail: FeedPage = parent.feedComplete ? .fin : .loadingMore
+            let tail: FeedPage = parent.endsAtUnlock
+                ? .unlock
+                : parent.feedComplete ? .fin : .loadingMore
             let newIDs = Self.postIDs(of: parent.posts)
             let newPages = newIDs.map { FeedPage.post(id: $0) } + [tail]
             let structureChanged = newPages != pages
@@ -964,6 +974,7 @@ final class PagerCollectionView: UICollectionView {
 }
 
 private struct FeedPageCellView: View {
+    @Environment(AppModel.self) private var model
     let page: FeedPage
     let posts: [PostSpec]
     let activeState: PagerActiveState
@@ -997,6 +1008,16 @@ private struct FeedPageCellView: View {
         case .fin:
             FinPageView(safeAreaInsets: safeAreaInsets)
                 .accessibilityIdentifier("feed-page-fin")
+        case .unlock:
+            if let store = model.purchases {
+                UnlockPageView(
+                    store: store,
+                    waiting: model.waitingPostCount ?? 0,
+                    feedComplete: model.firstPassComplete,
+                    safeAreaInsets: safeAreaInsets
+                )
+                .accessibilityIdentifier("feed-page-unlock")
+            }
         }
     }
 }

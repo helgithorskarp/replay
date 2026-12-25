@@ -33,9 +33,9 @@
 	<key>UIFileSharingEnabled</key>
 	<true/>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>Replay can place an export in your library when you choose to save it from the share sheet.</string>
+	<string>Replay adds a photo or clip to your library only when you choose to save one from the share sheet.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Replay reads the photos and videos you choose to make a private, on-device feed.</string>
+	<string>Replay looks through your photos and videos on this iPhone to build your feed. Nothing is uploaded.</string>
 	<key>PHPhotoLibraryPreventAutomaticLimitedAccessAlert</key>
 	<true/>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
