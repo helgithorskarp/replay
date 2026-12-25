@@ -61,6 +61,24 @@ final class PagePlacementTests: XCTestCase {
         XCTAssertGreaterThan(image.colour(x: seam + 12, y: row).blue, 0.8)
     }
 
+    /// Photographs are measured while somebody reads. The page they look at does
+    /// not change its size under them; any other is as large as it can be.
+    @MainActor
+    func testAPageNeverGrowsUnderItsReader() throws {
+        let id = Self.portrait
+        let model = makeModel([id], measured: false)
+        let post = try XCTUnwrap(model.posts.first)
+        let before = model.plannedPages(for: post)
+        let measured = makeModel([id]).persisted.signals[id]?.framing
+        model.restingOn = (post.id, 0)
+        model.persisted.signals[id]?.framing = measured
+        model.publishPersistedState()
+        XCTAssertEqual(model.plannedPages(for: post), before)
+        model.restingOn = ("another", 0)
+        model.publishPersistedState()
+        XCTAssertNotEqual(model.plannedPages(for: post), before)
+    }
+
     /// The pages are planned for the screen they are drawn on, status bar and
     /// home indicator included. Planned for less, a pair that fits is split
     /// over two swipes, and every collage is solved for the wrong proportions.

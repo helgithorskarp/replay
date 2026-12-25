@@ -152,6 +152,10 @@ final class PhotoLibraryAdapter: NSObject {
     nonisolated private static let readPause: Duration? =
         ProcessInfo.processInfo.environment["REPLAY_READ_MS"]
             .flatMap(Int.init).map { .milliseconds($0) }
+    /// `REPLAY_DRAW_MS=800` makes every picture come that long after its page.
+    nonisolated private static let drawPause: Duration? =
+        ProcessInfo.processInfo.environment["REPLAY_DRAW_MS"]
+            .flatMap(Int.init).map { .milliseconds($0) }
     private var hasAsked = false
 
     var authorizationStatus: PHAuthorizationStatus {
@@ -243,6 +247,7 @@ final class PhotoLibraryAdapter: NSObject {
             + (siblingFallbacks[assetID] ?? []).filter { $0 != assetID }
         let longest = max(targetSize.width, targetSize.height)
         Task { [weak self] in
+            if let pause = Self.drawPause { try? await Task.sleep(for: pause) }
             let found = await Task.detached(priority: .userInitiated) {
                 () -> (String, UIImage)? in
                 for id in candidates {

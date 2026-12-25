@@ -2495,8 +2495,12 @@ final class AppModel {
     ///   `body` while the reader scrolls, and a deeper prefix does not change it.
     func publishPersistedState(pageGeometryChanged: Bool = true) {
         persistedStateRevision &+= 1
-        // The page plan is a projection of the queue, so it is dropped here.
-        if pageGeometryChanged { pagePlans = [:] }
+        // The page plan is a projection of the queue, so it is dropped here. The
+        // page somebody is looking at stays as it is: a photograph measured in
+        // this moment may be drawn larger the next time they meet it.
+        if pageGeometryChanged {
+            pagePlans = pagePlans.filter { $0.key.id == restingOn?.postID }
+        }
     }
 
     // MARK: - The page plan

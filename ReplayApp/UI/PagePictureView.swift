@@ -86,6 +86,7 @@ struct PagePictureView: View {
                             .allowsHitTesting(false)
                     }
                 }
+                .transition(.opacity)
             } else if isUnavailable {
                 unavailable
                     .frame(width: place.window.width, height: place.window.height)
@@ -151,6 +152,7 @@ struct PagePictureView: View {
             isSibling = false
         }
         isUnavailable = false
+        let asked = ContinuousClock.now
         let requestGeneration = UUID()
         generation = requestGeneration
         requestToken = model.photoLibrary.requestDisplayImage(
@@ -161,8 +163,13 @@ struct PagePictureView: View {
             guard generation == requestGeneration,
                   delivery.requestedAssetID == wanted.assetID
             else { return }
-            image = delivery.image
-            loadedAssetID = wanted.assetID
+            // A picture is nearly always ready before its page is. One that
+            // comes while somebody waits for it comes softly.
+            let isLate = image == nil && asked.duration(to: .now) > .milliseconds(150)
+            withAnimation(isLate ? ReplayStyle.chrome : nil) {
+                image = delivery.image
+                loadedAssetID = wanted.assetID
+            }
             isSibling = delivery.usedSiblingFallback
                 || delivery.deliveredAssetID != wanted.assetID
             if !delivery.isDegraded { model.photographWasDrawn(wanted.assetID) }
