@@ -107,6 +107,8 @@ private struct ShowcaseImage: View {
     @Environment(AppModel.self) private var model
     @Environment(\.displayScale) private var displayScale
     let assetID: String
+    /// How far above a post's caption the words over it reach.
+    let captionLift: CGFloat
     @State private var image: UIImage?
     /// Which photograph the displayed layers belong to. The view is
     /// persistent across asset changes; the OLD photograph stays on screen
@@ -125,7 +127,7 @@ private struct ShowcaseImage: View {
                 Color.black
                 if let image {
                     ZStack {
-                        MountView(color: mount)
+                        MountView(color: mount, captionLift: captionLift)
                         Image(uiImage: image)
                             .resizable()
                             .scaledToFit()
@@ -1188,6 +1190,9 @@ private struct IndexingView: View {
             let bandHeight = size.height * Sky.band
             let safeBottom = max(safe.bottom, 20)
             let baseline = size.height - (safeBottom + 34)
+            // The count stands higher than a caption does, and the dark under
+            // it has to reach as far.
+            let captionLift = readoutFloor(safeBottom) + 51 - ReplayStyle.captionFloor
 
             ZStack {
                 Color.black
@@ -1227,7 +1232,9 @@ private struct IndexingView: View {
                 // resident, which is what keeps this screen inside its memory
                 // budget while the pass runs at 400-800 MB.
                 if let heroAsset, let story {
-                    let showcase = ShowcaseImage(assetID: heroAsset)
+                    let showcase = ShowcaseImage(
+                        assetID: heroAsset, captionLift: captionLift
+                    )
                         // The push is anchored at the point the photograph was
                         // born from, so it goes on expanding away from its own
                         // ignition instead of running one preset for every
@@ -1270,7 +1277,7 @@ private struct IndexingView: View {
                 fallingLight(size: size, bandHeight: bandHeight, baseline: baseline)
 
                 // The app's own scrims, so the type survives a bright frame.
-                FeedScrims()
+                FeedScrims(captionLift: captionLift)
 
                 horizon(size: size, baseline: baseline)
 
@@ -1473,6 +1480,11 @@ private struct IndexingView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
+    /// From the bottom of the screen up to the foot of the words.
+    private func readoutFloor(_ safeBottom: CGFloat) -> CGFloat {
+        safeBottom + 34 + Horizon.rise + 34
+    }
+
     /// How many photographs there are, and under it one line about the wait.
     private func readout(safeBottom: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -1495,7 +1507,7 @@ private struct IndexingView: View {
                 .opacity(wordmarkIn ? 1 : 0)
         }
         .padding(.horizontal, ReplayStyle.margin)
-        .padding(.bottom, safeBottom + 34 + Horizon.rise + 34)
+        .padding(.bottom, readoutFloor(safeBottom))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
     }
 
