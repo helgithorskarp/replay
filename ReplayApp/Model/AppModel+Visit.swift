@@ -150,22 +150,29 @@ extension AppModel {
 
 /// Why a finished look at the library left nothing to show.
 enum EmptyFeed: Equatable {
+    /// A few photographs were just added, and are being read.
+    case looking
     /// Limited access, and no photograph in it.
     case nothingChosen
     /// Limited access, and no story in what it holds.
     case tooFewChosen(Int)
     case noPhotos
     case nothingUsable(Int)
-    case inICloud
+    /// Photographs that could not be read here yet, and whether those are most
+    /// of the library.
+    case inICloud(most: Bool)
 }
 
 extension AppModel {
     var emptyFeed: EmptyFeed {
         _ = persistedStateRevision
+        if isLookingAtPhotos { return .looking }
         let count = libraryLooksEmpty ? 0 : persisted.assets.count
         let isLimited = photoAuthorization == .limited
         if count == 0 { return isLimited ? .nothingChosen : .noPhotos }
-        if hasDeferredFetchWork { return .inICloud }
+        // A download that failed is still a photograph nobody has looked at.
+        let unread = unavailableAssetIDs.count
+        if unread > 0 { return .inICloud(most: unread * 2 >= count) }
         return isLimited ? .tooFewChosen(count) : .nothingUsable(count)
     }
 

@@ -135,8 +135,8 @@ extension AppModel {
     /// offered, when there are many. Each later round waits for four times as
     /// many, so a thousand photographs cost three rankings and not thirty.
     private static let firstRound = 96
-    /// Below this an empty feed keeps its message while it is looked at; above
-    /// it the wait is long enough to be shown as one.
+    /// Below this an empty feed says it is looking, in a line; above it the
+    /// wait is long enough to be shown as one.
     private static let worthAWaitScreen = 24
 
     /// The pass behind a finished feed. `isOwed` says an earlier one read
@@ -144,7 +144,10 @@ extension AppModel {
     func catchUp(reason: IndexReason, passGen: Int, isOwed: Bool) async {
         persisted.checkpoint.hasDeferredLibraryChange = true
         startPassWatchdogIfNeeded()
-        defer { indexingProgress = nil }
+        defer {
+            indexingProgress = nil
+            isLookingAtPhotos = false
+        }
         if savedFeedIsRetired {
             guard await remakeFeed(passGen: passGen) else { return }
         }
@@ -155,8 +158,12 @@ extension AppModel {
 
         let asked = reason == .manual || reason == .exclusionsChanged
         if !pending.isEmpty || isOwed || asked {
-            if posts.isEmpty, pending.count >= Self.worthAWaitScreen {
-                phase = .indexing
+            if posts.isEmpty, !pending.isEmpty {
+                if pending.count >= Self.worthAWaitScreen {
+                    phase = .indexing
+                } else {
+                    isLookingAtPhotos = true
+                }
             }
             guard await read(
                 pending, startingIDs: startingIDs, passGen: passGen

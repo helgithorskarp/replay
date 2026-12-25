@@ -231,7 +231,14 @@ final class ComingBackTests: XCTestCase {
         XCTAssertEqual(model.emptyFeed, .nothingUsable(1))
         state.ioFailureReasons["a"] = AppModel.deferredFetchReason
         model.replacePersistedStateForTesting(state)
-        XCTAssertEqual(model.emptyFeed, .inICloud)
+        XCTAssertEqual(model.emptyFeed, .inICloud(most: true))
+        // Tried over Wi-Fi and still not here: nobody has looked at it yet.
+        state.ioFailureReasons["a"] = "local-bytes-unavailable-offline"
+        state.assets += ["b", "c"].map {
+            AssetRecord(stableID: $0, creationDate: .now)
+        }
+        model.replacePersistedStateForTesting(state)
+        XCTAssertEqual(model.emptyFeed, .inICloud(most: false))
     }
 }
 #endif

@@ -62,6 +62,12 @@ struct EmptyFeedView: View {
         }
         Group {
             switch model.emptyFeed {
+            case .looking:
+                MessageScreen(
+                    title: "Looking through your photos",
+                    detail: "This takes a moment.",
+                    safeAreaInsets: safeAreaInsets
+                )
             case .nothingChosen:
                 MessageScreen(
                     title: "No photos chosen yet",
@@ -93,13 +99,19 @@ struct EmptyFeedView: View {
                     others: [settings],
                     safeAreaInsets: safeAreaInsets
                 )
-            case .inICloud:
+            case let .inICloud(most):
                 if let hasWiFi {
+                    let found = most
+                        ? "They aren't on this iPhone."
+                        : "Replay found no story in the ones on this iPhone."
+                    let them = most ? "them" : "the rest"
                     MessageScreen(
-                        title: "Your photos are in iCloud",
+                        title: most
+                            ? "Your photos are in iCloud"
+                            : "Some of your photos are in iCloud",
                         detail: hasWiFi
-                            ? "They aren't on this iPhone. Replay can fetch them over Wi-Fi to build your feed. This can take a while."
-                            : "They aren't on this iPhone. Connect to Wi-Fi and Replay can fetch them to build your feed.",
+                            ? "\(found) Replay can fetch \(them) over Wi-Fi to build your feed. This can take a while."
+                            : "\(found) Connect to Wi-Fi and Replay can fetch \(them) to build your feed.",
                         action: hasWiFi ? .init("Fetch over Wi-Fi") {
                             model.fetchFromICloud()
                         } : nil,
