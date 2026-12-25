@@ -1,21 +1,28 @@
 import Foundation
 
-/// Where readers can reach the people behind Replay. Both are empty until there
-/// is a public address for each, and a row that would lead nowhere is not
-/// drawn. This repository is public: never put a personal address here.
+/// Where readers can reach the people behind Replay. A row that would lead
+/// nowhere is not drawn. This repository is public: never put a personal
+/// address here.
 enum AppLinks {
-    /// An email address, such as the one on the App Store page.
-    static let supportAddress = ""
+    /// An email address or a web page, the same one as on the App Store page.
+    static let supportAddress = "https://github.com/helgithorskarp/replay/issues"
     /// The web copy of the privacy policy that App Store Connect asks for.
-    static let privacyPolicyAddress = ""
+    static let privacyPolicyAddress =
+        "https://github.com/helgithorskarp/replay/blob/main/ReplayApp/UI/Legal/PrivacyPolicy.md"
 
     /// The agreement every app without one of its own is licensed under.
     static let appleStandardAgreement = URL(
         string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/"
     )
 
-    static var contact: URL? { mail(to: supportAddress) }
+    static var contact: URL? { mail(to: supportAddress) ?? web(supportAddress) }
     static var privacyPolicy: URL? { web(privacyPolicyAddress) }
+
+    /// What a row says of an address: the email address itself, or the site a
+    /// page is on.
+    static func name(of address: String) -> String {
+        web(address)?.host() ?? address
+    }
 
     static func mail(to address: String) -> URL? {
         guard address.contains("@") else { return nil }

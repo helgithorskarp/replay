@@ -22,7 +22,7 @@ If you back up your iPhone, what you loved and hid, how far you have read, your 
 
 If you keep your photos in iCloud, some of them may not be on your iPhone. Replay then asks Apple’s photo library to download them from your own iCloud: when you reach one in your feed or share it, on any connection, and on Wi-Fi to add the rest to your feed. These downloads are between your iPhone and Apple.
 
-Replay never contacts anybody but Apple.
+Replay never contacts anybody but Apple. The links in Settings, to this policy and to a page for questions, open in your browser.
 
 ## When you share
 

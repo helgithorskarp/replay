@@ -6,9 +6,8 @@ decide.
 
 ## In what order
 
-1. Settle the last section. The support address stops a release, and so does
-   the intro if it keeps its sample pictures; the rest can be answered while
-   filling in the form.
+1. Settle the last section. The intro stops a release if it keeps its sample
+   pictures; the rest can be answered while filling in the form.
 2. In App Store Connect, create the app: iOS, English, bundle id
    `is.replay.app`. The SKU is private and can be `replay`.
 3. In Xcode, choose Any iOS Device, then Product, Archive. The checkout decides
@@ -124,9 +123,9 @@ the same file on the project's page on GitHub. Paste this:
     https://github.com/helgithorskarp/replay/blob/main/ReplayApp/UI/Legal/PrivacyPolicy.md
 
 It holds as long as the repository is public and the file stays where it is, so
-publish a changed policy there before the version that contains it. With an
-address of your own, use that instead. Written into `AppLinks.swift`, either one
-also appears under the policy in the app, which works without it.
+publish a changed policy there before the version that contains it. The app links
+to it under its own copy of the policy (`AppLinks.swift`). With an address of
+your own, change both.
 
 ## Age rating
 
@@ -279,10 +278,14 @@ a local App Store that charges nothing.
   about the pictures.
 - **Marks of a school or a venue in the intro**, for the same reason.
 - **Support address.** App Store Connect needs a support web page where people
-  can reach you, and App Review wants a way to do that in the app as well. The
-  app shows a Contact row as soon as `AppLinks.supportAddress` is filled in, and
-  none before. Use an address made for this, never a personal one: the
-  repository is public.
+  can reach you, and App Review wants a way to do that in the app as well. Both
+  are the project's page for questions, which the Contact row in Settings opens:
+
+      https://github.com/helgithorskarp/replay/issues
+
+  Writing there takes a GitHub account. An email address made for this is easier
+  for most people; `AppLinks.supportAddress` takes either. Never a personal one:
+  the repository is public.
 - **Privacy policy address:** the one above, or your own.
 - **Free or paid,** and the price. The local test file says $4.99, which is a
   placeholder and not a proposal.

@@ -45,7 +45,10 @@ struct LegalTextView: View {
                 switch document {
                 case .privacy:
                     if let contact = AppLinks.contact {
-                        Link("Questions: \(AppLinks.supportAddress)", destination: contact)
+                        Link(
+                            "Questions: \(AppLinks.name(of: AppLinks.supportAddress))",
+                            destination: contact
+                        )
                     }
                     if let web = AppLinks.privacyPolicy {
                         Link("This policy on the web", destination: web)

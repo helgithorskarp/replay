@@ -88,6 +88,10 @@ final class TrustTests: XCTestCase {
         XCTAssertNil(AppLinks.web("http://example.com"))
         XCTAssertEqual(AppLinks.mail(to: "help@example.com")?.scheme, "mailto")
         XCTAssertEqual(AppLinks.web("https://example.com/privacy")?.host(), "example.com")
+        XCTAssertEqual(AppLinks.name(of: "help@example.com"), "help@example.com")
+        XCTAssertEqual(AppLinks.name(of: "https://example.com/help"), "example.com")
+        XCTAssertNotNil(AppLinks.contact, "App Review looks for a way to get in touch")
+        XCTAssertNotNil(AppLinks.privacyPolicy)
     }
 
     // MARK: Settings sentences

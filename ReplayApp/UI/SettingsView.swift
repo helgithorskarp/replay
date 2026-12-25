@@ -318,7 +318,9 @@ private struct AboutSection: View {
             NavigationLink("Credits and licences") { CreditsView() }
             if let contact = AppLinks.contact {
                 Link(destination: contact) {
-                    LabeledContent("Contact", value: AppLinks.supportAddress)
+                    LabeledContent(
+                        "Contact", value: AppLinks.name(of: AppLinks.supportAddress)
+                    )
                 }
             }
             #if DEBUG
