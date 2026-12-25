@@ -1,0 +1,234 @@
+// What things are made of. Every material is drawn here from noise; there are
+// no pictures to wrap around anything.
+
+struct Material {
+    float4 colour; // how much it gives back; how rough it is
+    float4 more;   // shine, how much light comes through, size and height of its bumps
+    float4 glow;   // light of its own; whatever the material wants
+    uint4 kind;
+};
+struct Instance {
+    float4 x, y, z, at; // the axes of the thing in the world, and where it stands
+    float4 tint;
+    uint4 first;        // index, vertex, triangle, seed
+};
+struct Light { float4 at; float4 colour; float4 across; float4 along; }; // ball: radius in at.w; pane: at.w < 0
+
+enum Kind : uint {
+    PLAIN = 0, MOUNTAIN, SNOW, SAND, WATER, LEAF, BARK, PLANK, FABRIC, FACADE, ASPHALT, SEABED,
+    TILES, GLASS, WOOD, LITTER, TUFF, FLAME, STREAK, PANE, FOAMSHORE, CREAM, GRASS, SKIN, COFFEE, CANDLE, WET
+};
+
+struct Surface {
+    float3 p, face, n, colour, glow;
+    float rough, shine, metal, through;
+    uint kind;
+};
+
+inline float3 bumped(float3 n, float3 slope, float amount) {
+    return normalize(n - amount * (slope - n * dot(slope, n)));
+}
+
+/// Rock that weather has worked on, and snow wherever it can lie.
+inline void mountain(thread Surface& s, constant Material& m, float dist) {
+    float3 p = s.p;
+    float size = m.more.z;
+    float4 broad = layered(p / (95 * size), 5, 0.55f);
+    float4 fine = layered(p / (7 * size) + 31, 4, 0.55f);
+    float near = exp(-dist / (9000 * size));
+    float3 slope = broad.yzw * 0.62f + fine.yzw * 0.42f * near;
+    float layer = dot(p, normalize(float3(0.22f, 1, 0.13f))) / size + 26 * broad.x;
+    float bands = 0.6f * noise(float3(layer / 21, 0.3f, 7)) + 0.4f * noise(float3(layer / 6, 1.3f, 9));
+    float3 rock = m.colour.rgb * (0.78f + 0.34f * bands + 0.30f * fine.x * near + 0.2f * broad.x);
+    rock = mix(rock, rock * float3(1.18f, 0.98f, 0.80f), ramp(broad.x, 0.0f, 0.5f));
+    float3 rockN = bumped(s.n, slope, m.more.w);
+    float lies = s.n.y + 0.20f * broad.x + 0.10f * fine.x + 0.13f * bands
+        + clamp((p.y - m.glow.x) / m.glow.y, -1.2f, 0.45f) * 0.55f;
+    float snow = ramp(lies, m.glow.z, m.glow.z + 0.07f);
+    float3 snowN = bumped(s.n, broad.yzw * 0.10f + fine.yzw * 0.06f * near, 1);
+    s.n = normalize(mix(rockN, snowN, snow));
+    s.colour = mix(rock, float3(0.88f, 0.91f, 0.95f) * (0.97f + 0.05f * fine.x), snow);
+    if (m.glow.w > 0) { // woods and meadows below the snow
+        float green = ramp(s.n.y + 0.15f * broad.x, 0.62f, 0.8f) * (1 - snow)
+            * (1 - ramp(p.y + 160 * broad.x, m.glow.w - 150, m.glow.w + 120));
+        float wood = ramp(broad.x + 0.5f * noise(p / 210), -0.25f, 0.1f);
+        float3 meadow = float3(0.085f, 0.105f, 0.035f) * (1 + 0.4f * fine.x);
+        s.colour = mix(s.colour, mix(meadow, float3(0.018f, 0.033f, 0.016f), wood), green);
+    }
+    s.rough = mix(0.9f, 0.7f, snow);
+}
+
+inline void sand(thread Surface& s, constant Material& m, float dist, float3 wind) {
+    float3 p = s.p;
+    // The wind draws lines across itself; on the steep side the sand only slides.
+    float lee = ramp(s.n.y, 0.80f, 0.88f);
+    float2 across = normalize(wind.xz);
+    float along = dot(p.xz, across) + 0.55f * noise(p * 0.55f) + 0.16f * noise(p * 2.3f);
+    float side = dot(p.xz, float2(-across.y, across.x));
+    float wave = 0.125f * m.more.z, a = along / wave * 2 * PI + 1.3f * noise(float3(side * 0.9f, along * 0.5f, 1));
+    float fade = exp(-dist * wave * 0.0f - dist / (90 * m.more.z));
+    float ripple = cos(a) + 0.35f * cos(2 * a + 0.8f);
+    float3 slope = float3(across.x, 0, across.y) * ripple * 0.30f * lee * fade * m.more.w;
+    float4 broad = layered(p / 13, 4);
+    float4 grain = noised(p * 90);
+    slope += broad.yzw * 0.10f + grain.yzw * 0.10f * exp(-dist / 7);
+    s.n = bumped(s.n, slope, 1);
+    s.colour = m.colour.rgb * (1 + 0.10f * broad.x + 0.12f * grain.x * exp(-dist / 7)
+                               - 0.07f * fade * lee * sin(a));
+    s.rough = 0.9f;
+}
+
+/// Boards of a wall, one above the other, painted once and since left to the weather.
+inline void plank(thread Surface& s, constant Material& m, float2 uv, uint seed) {
+    float width = m.more.z, row = uv.y / width, at = fract(row), board = floor(row);
+    float groove = ramp(at, 0.0f, 0.07f) * (1 - ramp(at, 0.95f, 1.0f));
+    float tone = hash1(float3(board, seed, 3));
+    float grain = noise(float3(uv.x * 2.5f + tone * 50, uv.y * 60, tone * 9));
+    s.colour = m.colour.rgb * (0.80f + 0.30f * tone + 0.14f * grain) * mix(0.25f, 1.0f, groove);
+    s.n = normalize(s.n + float3(0, (at - 0.5f) * 0.22f + (1 - groove) * 0.3f, 0));
+    s.rough = 0.65f;
+}
+
+inline void wood(thread Surface& s, constant Material& m, float3 p) {
+    float3 q = p / m.more.z;
+    float board = floor(q.z / 0.14f), edge = fract(q.z / 0.14f);
+    float shift = hash1(float2(board, 3)) * 40;
+    float rings = noise(float3(q.x * 0.9f + shift, q.y * 3, q.z * 13 + shift)) * 3
+        + 0.5f * noise(float3(q.x * 3 + shift, 1, q.z * 70));
+    float line = 0.5f + 0.5f * sin(rings * 6 + q.z * 40);
+    float pores = noise(float3(q.x * 12 + shift, q.y * 60, q.z * 420));
+    float gap = ramp(edge, 0.0f, 0.012f) * (1 - ramp(edge, 0.988f, 1.0f));
+    s.colour = m.colour.rgb * (0.72f + 0.34f * line + 0.10f * pores + 0.22f * (hash1(float2(board, 8)) - 0.5f));
+    s.colour *= mix(0.2f, 1.0f, gap);
+    s.n = normalize(s.n + float3(0, 0, 0.05f * pores + (edge < 0.012f ? -0.5f : 0.0f) + (edge > 0.988f ? 0.5f : 0.0f)));
+    s.rough = clamp(m.colour.a + 0.10f * pores - 0.05f * line, 0.05f, 1.0f);
+}
+
+/// The cloth of a balloon: sixteen or more gores in the colours of its owner.
+inline void fabric(thread Surface& s, constant Material& m, float2 uv, float4 tint, uint seed) {
+    float gores = 24, g = uv.x * gores, gore = floor(g), v = uv.y;
+    float3 a = tint.rgb, b = m.colour.rgb;
+    float3 c = hash3(float3(seed, 4, 1));
+    float3 second = c.x < 0.35f ? float3(0.92f, 0.88f, 0.78f) : (c.x < 0.7f ? float3(0.95f, 0.62f, 0.05f) : float3(0.05f, 0.09f, 0.28f));
+    float which;
+    uint style = seed % 6;
+    if (style == 0) which = fmod(gore, 2);
+    else if (style == 1) which = fmod(gore + floor(v * 14), 2) * step(0.2f, v) * step(v, 0.85f);
+    else if (style == 2) which = step(0.42f, v) * step(v, 0.60f);
+    else if (style == 3) which = fmod(gore + floor(v * 18), 6) < 2 ? 1 : 0;
+    else if (style == 4) which = abs(fract(g / 4) - 0.5f) * 1.1f + 0.18f > abs(v - 0.55f) * 2.2f ? 1 : 0;
+    else which = fmod(floor(v * 9), 2);
+    float3 colour = mix(a, second, which) * b;
+    if (v > 0.93f) colour = second * 0.9f;
+    float seam = min(fract(g), 1 - fract(g)) * min(1.0f, 3 * sin(PI * clamp(v, 0.02f, 0.98f)));
+    float panel = min(fract(v * 26), 1 - fract(v * 26));
+    colour *= mix(0.72f, 1.0f, ramp(seam, 0.0f, 0.05f)) * mix(0.9f, 1.0f, ramp(panel, 0.0f, 0.06f));
+    s.colour = colour;
+    s.through = 0.42f;
+    s.rough = 0.55f;
+    float3 wrinkle = noised(float3(gore, v * 60, fract(g) * 3)).yzw;
+    s.n = normalize(s.n + 0.035f * wrinkle);
+}
+
+/// A wall of windows in the evening: rooms with the light on, rooms without.
+inline void facade(thread Surface& s, constant Material& m, float2 uv, float4 tint, uint seed) {
+    float2 cell = float2(m.more.z, m.more.w) * (0.8f + 0.5f * hash1(float2(seed, 1)));
+    float2 at = uv / cell, i = floor(at), w = fract(at);
+    float3 h = hash3(float3(i, seed));
+    float floorOn = hash1(float3(i.y, seed, 5));
+    float strip = step(0.55f, hash1(float2(seed, 9)));
+    float2 frame = mix(float2(0.18f, 0.24f), float2(0.03f, 0.30f), strip);
+    float open = step(frame.x, w.x) * step(w.x, 1 - frame.x) * step(frame.y, w.y) * step(w.y, 0.88f);
+    float block = hash1(float3(floor(i.x / (2 + 4 * strip)), i.y, seed + 77));
+    float on = step(1 - tint.a * (0.45f + 0.9f * floorOn), mix(h.x, block, 0.65f * strip + 0.2f));
+    float3 warm = mix(float3(1.0f, 0.55f, 0.22f), float3(1.0f, 0.82f, 0.58f), h.y);
+    warm = mix(warm, float3(0.75f, 0.9f, 1.0f), step(0.8f, block));
+    float inside = (0.35f + 0.65f * h.z) * mix(0.55f, 1.0f, w.y) * (0.75f + 0.5f * hash1(float3(at * 6, seed)));
+    s.glow = m.glow.rgb * warm * open * on * inside;
+    s.colour = mix(tint.rgb, float3(0.03f), open);
+    s.shine = mix(0.04f, 0.10f, open);
+    s.rough = mix(0.8f, 0.06f, open);
+}
+
+inline void bark(thread Surface& s, constant Material& m, float2 uv, uint seed) {
+    float4 rough = layered(float3(uv.x * 9, uv.y * m.more.z, seed), 5, 0.6f);
+    float ridge = abs(rough.x);
+    s.colour = m.colour.rgb * (0.55f + 1.1f * ridge);
+    float moss = ramp(noise(s.p * 1.1f) + 0.5f * s.n.x + 0.25f * s.n.y, 0.35f, 0.8f) * m.more.w;
+    s.colour = mix(s.colour, float3(0.06f, 0.085f, 0.02f), moss);
+    s.n = bumped(s.n, float3(rough.y, rough.z * 0.3f, rough.w), 0.5f);
+    s.rough = 0.9f;
+}
+
+/// Dead leaves on the ground, moss and needles between them.
+inline void litter(thread Surface& s, constant Material& m) {
+    float2 q = s.p.xz * 13;
+    float3 a = cells(q), b = cells(q * 1.7f + 9.1f);
+    float tone = mix(a.z, b.z, 0.4f);
+    float4 broad = layered(s.p * 0.7f, 4);
+    float3 leaf = mix(float3(0.16f, 0.060f, 0.018f), float3(0.34f, 0.15f, 0.038f), tone);
+    leaf *= 0.45f + 0.8f * ramp(a.y - a.x, 0.02f, 0.3f);
+    float3 moss = float3(0.05f, 0.075f, 0.018f);
+    s.colour = mix(leaf, moss, ramp(broad.x + 0.15f * tone, 0.12f, 0.42f)) * m.colour.rgb;
+    float3 lean = (hash3(float3(a.z * 91, b.z * 37, 1)) - 0.5f);
+    s.n = normalize(s.n + lean * 0.9f + broad.yzw * -0.2f);
+    s.rough = 0.65f;
+}
+
+/// Soft volcanic stone: pale, streaked by rain, with scrub on the flat parts.
+inline void tuff(thread Surface& s, constant Material& m, float dist) {
+    float3 p = s.p;
+    float4 broad = layered(p / 24, 5, 0.55f), fine = layered(p / 2.2f, 4, 0.55f);
+    float near = exp(-dist / 900);
+    float layer = p.y + 4 * broad.x;
+    float bands = 0.6f * noise(float3(layer / 7, 0.4f, 3)) + 0.4f * noise(float3(layer / 1.9f, 0.8f, 5));
+    float3 stone = mix(m.colour.rgb, m.colour.rgb * float3(1.12f, 0.80f, 0.66f), ramp(bands, -0.1f, 0.6f));
+    stone *= 0.85f + 0.25f * fine.x * near + 0.22f * broad.x;
+    float flat_ = ramp(s.n.y + 0.10f * broad.x, 0.80f, 0.93f);
+    float scrub = ramp(fine.x + 0.6f * noise(p / 11), -0.05f, 0.35f);
+    float3 plants = mix(float3(0.20f, 0.155f, 0.075f), float3(0.050f, 0.062f, 0.024f), scrub);
+    s.colour = mix(stone, plants, flat_ * m.more.y);
+    s.n = bumped(s.n, broad.yzw * 0.42f + fine.yzw * 0.40f * near, m.more.w);
+    s.rough = 0.95f;
+}
+
+inline void snow(thread Surface& s, constant Material& m, float dist) {
+    float4 broad = layered(s.p * float3(0.35f, 0.35f, 0.7f), 4), fine = layered(s.p * 6, 3);
+    s.n = bumped(s.n, broad.yzw * 0.16f + fine.yzw * 0.03f * exp(-dist / 25), m.more.w);
+    s.colour = m.colour.rgb;
+    s.rough = 0.6f;
+}
+
+/// The bottom of a warm shallow sea: sand in ripples, weed and coral in patches.
+inline void seabed(thread Surface& s, constant Material& m) {
+    float3 p = s.p;
+    float4 broad = layered(float3(p.x, 0, p.z) / 17, 5, 0.55f), fine = layered(float3(p.x, 0, p.z) / 1.3f, 5, 0.6f);
+    float a = p.x * 5 + 2.4f * noise(p * 0.8f) + p.z * 2;
+    float3 bright = m.colour.rgb * (1 + 0.07f * sin(a) + 0.10f * fine.x + 0.08f * broad.x);
+    float weed = ramp(broad.x * 1.2f + 0.42f * fine.x, m.more.z, m.more.z + 0.16f);
+    float3 dark = mix(float3(0.10f, 0.085f, 0.045f), float3(0.03f, 0.055f, 0.035f), 0.5f + 0.5f * fine.x);
+    s.colour = mix(bright, dark, weed);
+    s.n = bumped(s.n, fine.yzw * 0.12f * (1 + 3 * weed), 1);
+    s.rough = 1;
+}
+
+inline void tiles(thread Surface& s, constant Material& m, float2 uv) {
+    float2 at = uv / m.more.z, i = floor(at), w = fract(at);
+    float2 d = min(w, 1 - w);
+    float joint = ramp(min(d.x, d.y), 0.025f, 0.06f);
+    float3 h = hash3(float3(i, 3));
+    float3 colour = m.colour.rgb * (0.80f + 0.36f * h.x) * mix(float3(1), float3(0.85f, 1.02f, 1.1f), h.y);
+    s.colour = mix(float3(0.62f, 0.66f, 0.64f), colour, joint);
+    s.n = normalize(s.n + (h - 0.5f) * 0.03f * joint);
+    s.rough = mix(0.9f, 0.18f, joint);
+}
+
+inline void asphalt(thread Surface& s, constant Material& m) {
+    float3 p = s.p;
+    float4 broad = layered(float3(p.x, 0, p.z) * 0.45f, 4), fine = layered(p * 55, 3, 0.7f);
+    float puddle = ramp(broad.x, m.more.z - 0.10f, m.more.z + 0.06f);
+    s.colour = m.colour.rgb * (0.8f + 0.5f * fine.x) * mix(1.0f, 0.55f, puddle);
+    s.n = bumped(s.n, fine.yzw * mix(0.20f, 0.0f, puddle) + float3(noise(p * 9), 0, noise(p * 9 + 5)) * 0.008f, 1);
+    s.rough = mix(m.colour.a, 0.03f, puddle);
+    s.shine = 0.03f;
+}
