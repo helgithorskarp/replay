@@ -25,7 +25,8 @@ struct DeviceIndexDecodeTests {
                 "\(structName) not found in AppPersistence.swift"
             )
             let properties = Self.storedPropertyNames(in: body)
-            #expect(properties.count > 5, "\(structName) parsed as \(properties)")
+            // The smallest of them has four. Fewer means this read the source wrong.
+            #expect(properties.count >= 4, "\(structName) parsed as \(properties)")
             for property in properties {
                 #expect(
                     decodeForms.contains { body.contains("\($0)\(property)") },
