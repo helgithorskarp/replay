@@ -31,14 +31,14 @@ struct DisplayCaptionTests {
         ).date
     }
 
-    @Test(arguments: ["en_US", "en_CA", "en_PH"])
+    @Test(arguments: ["en_US", "en_CA", "en_PH", "ja_JP"])
     func theMonthComesFirstWhereThatIsTheCustom(region: String) {
         #expect(date(inputs(), region) == "January 4, 2024")
     }
 
     /// `is_IS` and `ja_JP` are phones set to other languages. The app speaks English, so the
     /// words stay English.
-    @Test(arguments: ["en_GB", "en_IS", "en_DE", "en_FR", "en_AU", "en_IN", "is_IS"])
+    @Test(arguments: ["en_GB", "en_IS", "en_DE", "en_FR", "en_AU", "en_IN", "is_IS", "de_DE", "ar_SA"])
     func theDayComesFirstEverywhereElse(region: String) {
         #expect(date(inputs(), region) == "4 January 2024")
     }
