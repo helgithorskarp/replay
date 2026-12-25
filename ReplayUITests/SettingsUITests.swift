@@ -55,9 +55,11 @@ final class SettingsUITests: XCTestCase {
     func testEveryRowLeadsSomewhere() throws {
         openSettings()
         shoot("settings-top")
-        // Text size is left to the test below, which looks at the largest: the
-        // audit calls a system row's own label "partially unsupported".
-        try app.performAccessibilityAudit(for: .all.subtracting([.contrast, .dynamicType]))
+        // Here the audit only guesses what larger text would do, and guesses
+        // wrong about system rows. The test below looks at the largest itself.
+        try app.performAccessibilityAudit(
+            for: .all.subtracting([.contrast, .dynamicType, .textClipped])
+        )
 
         reach(app.buttons["Privacy policy"])
         shoot("settings-middle")
@@ -82,6 +84,11 @@ final class SettingsUITests: XCTestCase {
     func testTheLargestTextStillReachesEverything() throws {
         openSettings(largestText: true)
         shoot("large-settings-top")
+        try app.performAccessibilityAudit(for: [.textClipped, .hitRegion])
+        reach(app.staticTexts.matching(
+            NSPredicate(format: "label BEGINSWITH 'Photos you keep in iCloud'")
+        ).firstMatch)
+        shoot("large-settings-icloud")
         try app.performAccessibilityAudit(for: [.textClipped, .hitRegion])
         reach(app.buttons["Privacy policy"])
         shoot("large-settings-middle")
