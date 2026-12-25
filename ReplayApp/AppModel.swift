@@ -3055,6 +3055,9 @@ final class AppModel {
         guard wipes == timesWiped else { return }
         apply(output, placing: slippingIn(startingIDs: startingIDs))
         await savePersisted()
+        // What came in has to be read before it can be shown, and until then
+        // the end of the feed says that more is on the way.
+        if !feedIsWhole { checkLibrary() }
     }
 
     /// ONE ARM GREW THE PLAN, AND HERE IS ITS NAME AND ITS PRICE.

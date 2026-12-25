@@ -207,6 +207,22 @@ final class KeptAndHiddenTests: XCTestCase {
         XCTAssertEqual(model.refillCount, 0)
     }
 
+    /// The story that takes a hidden one's place has not been read yet, and
+    /// nothing else is running that would read it.
+    func testAStoryThatComesInForAHiddenOneIsRead() async {
+        let posts = ["a", "b", "c"].map { post($0, [$0]) }
+        let model = model(posts) {
+            $0.feedState.rulesEpoch = PipelineRules.epoch
+            $0.signals["c"]?.textReadLongestSide = nil
+        }
+        model.photoAuthorization = .authorized
+        XCTAssertFalse(model.feedIsWhole)
+        await model.rerankCurrentIndex()
+        XCTAssertTrue(model.feedIsWhole || model.libraryCheck != nil)
+        XCTAssertFalse(model.feedIsWhole, "the test needs one that is unread")
+        model.libraryCheck?.cancel()
+    }
+
     // MARK: Settings
 
     func testShowAgainBringsAStoryBackIntoTheFeed() throws {
