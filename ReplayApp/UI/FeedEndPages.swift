@@ -25,7 +25,10 @@ struct FinPageView: View {
         let backToTop = MessageScreen.Action("Back to the top") {
             model.requestBackToTop()
         }
-        if model.photoAuthorization == .limited {
+        if model.photoAuthorization == .limited, model.isLookingAtPhotos {
+            // They have just picked some, and are standing here to see them.
+            LookingScreen(others: [backToTop], safeAreaInsets: safeAreaInsets)
+        } else if model.photoAuthorization == .limited {
             MessageScreen(
                 title: "That's everything you picked",
                 detail: "Add more photos and Replay will build more posts.",
@@ -46,6 +49,22 @@ struct FinPageView: View {
     }
 }
 
+/// A few photographs were just picked, and it is not known yet whether they
+/// make a story.
+private struct LookingScreen: View {
+    var others: [MessageScreen.Action] = []
+    let safeAreaInsets: EdgeInsets
+
+    var body: some View {
+        MessageScreen(
+            title: "Looking through your photos",
+            detail: "This takes a moment.",
+            others: others,
+            safeAreaInsets: safeAreaInsets
+        )
+    }
+}
+
 /// Why there is no feed, and what can be done about it.
 struct EmptyFeedView: View {
     @Environment(AppModel.self) private var model
@@ -63,11 +82,7 @@ struct EmptyFeedView: View {
         Group {
             switch model.emptyFeed {
             case .looking:
-                MessageScreen(
-                    title: "Looking through your photos",
-                    detail: "This takes a moment.",
-                    safeAreaInsets: safeAreaInsets
-                )
+                LookingScreen(safeAreaInsets: safeAreaInsets)
             case .nothingChosen:
                 MessageScreen(
                     title: "No photos chosen yet",

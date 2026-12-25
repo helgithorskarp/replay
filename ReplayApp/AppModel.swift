@@ -376,8 +376,8 @@ final class AppModel {
     /// A fetch came back with nothing although the index holds photographs:
     /// the selection was emptied, or access went away. The index is kept.
     var libraryLooksEmpty = false
-    /// A few photographs are being read while there is no feed to read them
-    /// behind.
+    /// New photographs are being read. Said only where somebody may be waiting
+    /// for them: on an empty screen, and at the end of a feed they picked for.
     var isLookingAtPhotos = false
     /// The post on screen, and whether the reader has gone past the last one
     /// to the card behind it.

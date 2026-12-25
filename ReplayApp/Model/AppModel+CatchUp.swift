@@ -151,7 +151,7 @@ extension AppModel {
     /// offered, when there are many. Each later round waits for four times as
     /// many, so a thousand photographs cost three rankings and not thirty.
     private static let firstRound = 96
-    /// Below this an empty feed says it is looking, in a line; above it the
+    /// Below this an empty feed says it is looking, in a line; from here on the
     /// wait is long enough to be shown as one.
     private static let worthAWaitScreen = 24
 
@@ -176,12 +176,10 @@ extension AppModel {
 
         let asked = reason == .manual || reason == .exclusionsChanged
         if !pending.isEmpty || isOwed || asked {
-            if posts.isEmpty, !pending.isEmpty {
-                if pending.count >= Self.worthAWaitScreen {
-                    phase = .indexing
-                } else {
-                    isLookingAtPhotos = true
-                }
+            if posts.isEmpty, pending.count >= Self.worthAWaitScreen {
+                phase = .indexing
+            } else {
+                isLookingAtPhotos = !pending.isEmpty
             }
             guard await read(
                 pending, startingIDs: startingIDs, passGen: passGen
