@@ -373,15 +373,13 @@ inline Meeting meet(float3 from, float3 dir, uint mask, thread const World& w, c
     case COFFEE: {
         // Foam that was poured as a leaf.
         float2 q = uv;
-        float wob = 0.05f * noise(float3(q * 5, 2));
-        float leaf = 0;
-        for (int k = 0; k < 6; k++) {
-            float2 c = q - float2(0, -0.32f + 0.125f * k);
-            float r = length(c * float2(1.0f, 1.5f)) + wob, wide = 0.40f - 0.045f * k;
-            leaf = max(leaf, ramp(r, wide - 0.105f, wide - 0.075f) * (1 - ramp(r, wide - 0.035f, wide)) * ramp(c.y, -0.10f, 0.0f));
-        }
-        leaf = max(leaf, 1 - ramp(length((q - float2(0, 0.42f)) * float2(1.2f, 1)) + wob, 0.10f, 0.135f));
-        leaf *= 1 - ramp(length(q), 0.72f, 0.80f);
+        // A heart, drawn by lifting the jug through three rings.
+        float2 h = (q + 0.03f * float2(noise(float3(q * 4, 2)), noise(float3(q * 4, 6)))) / 0.56f;
+        h.y = -h.y + 0.12f;
+        float fold = h.y - 0.62f * pow(abs(h.x), 0.72f) + 0.10f;
+        float leaf = 1 - ramp(length(float2(h.x * 0.95f, fold)), 0.88f, 0.93f);
+        float ring = length(float2(h.x * 0.95f, fold));
+        leaf *= 1 - 0.85f * ramp(ring, 0.66f, 0.70f) * (1 - ramp(ring, 0.73f, 0.77f)) * ramp(-h.y, -0.65f, 0.1f);
         float bubbles = cells(q * 42).x;
         float3 crema = mix(float3(0.30f, 0.125f, 0.035f), float3(0.17f, 0.062f, 0.016f), ramp(length(q) + 0.2f * noise(float3(q * 7, 4)), 0.4f, 1.0f));
         s.colour = mix(crema * (0.9f + 0.2f * ramp(bubbles, 0.1f, 0.5f)), float3(0.80f, 0.66f, 0.46f), leaf);

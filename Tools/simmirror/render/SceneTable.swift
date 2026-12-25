@@ -93,7 +93,7 @@ func cake(_ s: Settings) -> Scene {
     // Candles between the stars.
     let count = s.whole("candles", 9), lit = s.whole("lit", 1) > 0
     let wax = [V3(0.85, 0.80, 0.70), V3(0.80, 0.42, 0.40), V3(0.42, 0.60, 0.72), V3(0.85, 0.70, 0.35)].map { scene.material(Material(.candle, $0, rough: 0.4, shine: 0.04, bumps: 0.75, glow: V3(1, 0.42, 0.12) * (lit ? 2.6 : 0), extra: 4.2)) }
-    let wick = scene.material(Material(.plain, V3(0.02, 0.015, 0.01))), ember = scene.material(Material(.plain, V3(0.02, 0.01, 0.01), glow: V3(1, 0.20, 0.03) * (lit ? 6 : 14))), fire = scene.material(Material(.flame, glow: V3(repeating: 46)))
+    let wick = scene.material(Material(.plain, V3(0.02, 0.015, 0.01))), ember = scene.material(Material(.plain, V3(0.02, 0.01, 0.01), glow: V3(1, 0.20, 0.03) * (lit ? 6 : 14))), fire = scene.material(Material(.flame, glow: V3(repeating: s.number("flame", 9))))
     for k in 0..<count {
         let a = Float(k) / Float(count) * 2 * .pi + 0.2, q: Float = k % 2 == 0 || count < 8 ? 0.075 : 0.071, tall = d(0.058, 0.066), p = V3(cos(a) * q, y + h - 0.004, sin(a) * q)
         var c = Mesh(); let lean = V3(d.bell(), 0, d.bell()) * 0.0022
@@ -122,7 +122,7 @@ func cake(_ s: Settings) -> Scene {
     fairyLights(&scene, from: V3(-1.7, 1.25, -2.6), to: V3(1.7, 1.2, -2.8), count: 44, sag: 0.32, size: 0.012, glow: s.number("fairy", 26), colours: [V3(1, 0.60, 0.26), V3(1, 0.66, 0.34)], seed: 4)
     fairyLights(&scene, from: V3(-1.9, 0.70, -3.0), to: V3(1.8, 0.8, -3.1), count: 26, sag: 0.25, size: 0.010, glow: s.number("fairy", 26), colours: [V3(1, 0.60, 0.26), V3(1, 0.40, 0.18)], seed: 5)
     let wall = scene.material(Material(.plain, V3(0.16, 0.13, 0.115), bumps: 0.8, bump: 0.02)); var w = Mesh(); w.pane(V3(-4, -1, -3.3), V3(4, -1, -3.3), V3(4, 3, -3.3), V3(-4, 3, -3.3), wall); w.pane(V3(4, -1, 2), V3(4, -1, -3.3), V3(4, 3, -3.3), V3(4, 3, 2), wall); w.pane(V3(-4, -1, -3.3), V3(-4, -1, 2), V3(-4, 3, 2), V3(-4, 3, -3.3), wall); w.pane(V3(-4, 3, -3.3), V3(4, 3, -3.3), V3(4, 3, 2), V3(-4, 3, 2), wall); scene.put(w)
-    scene.lamps.append(Lamp(ball: V3(-1.6, 1.5, 1.2), 0.25, V3(1, 0.72, 0.45) * s.number("room", 0.012)))
+    scene.lamps.append(Lamp(ball: V3(-1.3, 1.1, 0.9), 0.35, V3(1, 0.72, 0.45) * s.number("room", 0.7)))
     return scene
 }
 
@@ -139,9 +139,9 @@ func sparkler(_ s: Settings) -> Scene {
         func at(_ t: Float) -> V3 { tip + way * speed * 0.20 * (1 - exp(-3 * t)) - V3(0, 0.055 * t * t, 0) }
         let line = (0...8).map { at(from + long * Float($0) / 8) }, thin = d(0.00016, 0.00036)
         if d.one() < 0.6 { hot.tube(line, line.indices.map { thin * (0.4 + 0.6 * sin(.pi * Float($0) / 8)) }, fire, sides: 4) { 0.25 + 0.75 * Float($0) / 8 } } else { warm.tube(line, line.indices.map { thin * (0.4 + 0.6 * sin(.pi * Float($0) / 8)) }, fire, sides: 4) { 0.2 + 0.6 * Float($0) / 8 } }
-        if d.one() < 0.30 { // where a spark bursts again
+        if d.one() < 0.16 { // where a spark bursts again
             let c = line.last!
-            for _ in 0..<Int(d(4, 8)) { let v = simd_normalize(V3(d.bell(), d.bell(), d.bell())) * d(0.006, 0.020); hot.tube([c, c + v * 0.5, c + v - V3(0, 0.001, 0)], [0.00012, 0.00018, 0.00006], fire, sides: 4) { _ in 0.8 } }
+            for _ in 0..<Int(d(2, 7)) { let v = simd_normalize(V3(d.bell(), d.bell(), d.bell())) * d(0.003, 0.017) * d(0.4, 1); hot.tube([c, c + v * 0.5, c + v - V3(0, 0.001, 0)], [0.00012, 0.00018, 0.00006], fire, sides: 4) { _ in 0.8 } }
         }
     }
     scene.put(hot, tint: V4(1, 0.80, 0.50, 1), casts: false); scene.put(warm, tint: V4(1, 0.52, 0.20, 1), casts: false)

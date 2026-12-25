@@ -31,7 +31,7 @@ func beech(_ seed: Int, _ bark: Int, _ leaf: Int, high: Float, leaves: Int) -> M
     grow(V3(0, -0.4, 0), V3(0, 1, 0), high, high * 0.0135, 0)
     for _ in 0..<leaves {
         let (p, w) = tips[Int(d.one() * Float(tips.count - 1))]
-        let c = p + V3(d.bell(), d.bell() * 0.45, d.bell()) * 0.62, long = d(0.055, 0.095)
+        let c = p + V3(d.bell(), d.bell() * 0.45, d.bell()) * 0.62, long = d(0.07, 0.125)
         let u = simd_normalize(w * 0.4 + V3(d.bell(), d.bell() * 0.4 - 0.15, d.bell())) * long, n = simd_normalize(V3(d.bell() * 0.7, 1, d.bell() * 0.7)), v = simd_normalize(simd_cross(u, n)) * long * 0.52
         let i = m.point(c - u, n), j = m.point(c - v, n), k = m.point(c + u, n), e = m.point(c + v, n)
         m.quad(i, j, k, e, leaf)
@@ -72,7 +72,7 @@ func fir(_ seed: Int, _ bark: Int, _ needle: Int, high: Float, fine: Int, snow: 
 func forest(_ s: Settings) -> Scene {
     var scene = Scene(), d = Dice(s.whole("seed", 141))
     let bark = scene.material(Material(.bark, V3(0.20, 0.185, 0.165), bumps: 1.2, bump: 0.35)), soil = scene.material(Material(.litter, V3(1, 1, 1)))
-    let gold = scene.material(Material(.leaf, V3(0.44, 0.235, 0.035), rough: 0.5, shine: 0.03, through: 0.50))
+    let gold = scene.material(Material(.leaf, V3(0.74, 0.44, 0.06), rough: 0.5, shine: 0.03, through: 0.62))
     func bend(_ z: Float) -> Float { 3.2 * sin(z / 21) + 1.4 * sin(z / 8.5 + 1) } // the path
     func height(_ x: Float, _ z: Float) -> Float {
         let off = abs(x - bend(z)), path = 1 - simd_smoothstep(0.8, 2.0, off)
@@ -80,7 +80,7 @@ func forest(_ s: Settings) -> Scene {
     }
     let ground = Land(n: 1025, size: 220, height)
     scene.put(ground.tiles(material: soil)); scene.ground = { ground.at($0, $1) }
-    let leaves = s.whole("leaves", 26_000)
+    let leaves = s.whole("leaves", 42_000)
     let kinds = (0..<6).map { scene.mesh(beech(150 + $0, bark, gold, high: 21 + Float($0) * 1.6, leaves: leaves)) }
     var trunks: [V2] = []
     var tries = 0
@@ -115,12 +115,25 @@ func lake(_ s: Settings, _ cache: URL) -> Scene {
     let hills = highland("lake", seed: 162, width: 8000, top: 900, steep: 0.75, cut: 0.09, fine: 1025, cache: cache) { x, z in
         let hole = simd_length(V2(x * 1.5, z + 0.02) + 0.03 * V2(Noise.layers(x * 9, z * 9, 3, 163), Noise.layers(x * 9, z * 9, 3, 164)))
         return simd_smoothstep(0.10, 0.34, hole) * (0.6 + 0.7 * Noise.layers(x * 6, z * 6, 3, 165)) * simd_smoothstep(-0.5, -0.45, -abs(x)) * simd_smoothstep(-0.5, -0.45, -abs(z)) }
-    let sink: Float = s.number("sink", 40)
+    let sink: Float = s.number("sink", 85)
     scene.put(hills.tiles(material: meadow, at: V3(0, -sink, 0)))
+    // The far bank, near enough for single trees to stand out of the mist.
+    func bank(_ x: Float, _ z: Float) -> Float {
+        let r = simd_length(V2(x * 0.72, z + 40)), edge = 92 + 34 * Noise.layers(x / 90, z / 90, 3, 167)
+        return simd_clamp((r - edge) * 0.10, -3, 9) + 0.6 * Noise.layers(x / 14, z / 14, 3, 168)
+    }
+    let shore = Land(n: 513, size: 700, bank)
+    scene.put(shore.tiles(material: meadow, at: V3(0, 0, -40), wanted: { x, z in simd_length(V2(x, z)) > 40 }))
     var m = Mesh(); m.pane(V3(-4000, 0, 4000), V3(4000, 0, 4000), V3(4000, 0, -4000), V3(-4000, 0, -4000), sea); scene.put(m, casts: false)
     scene.waves = Waves(size: 14, wind: 1.2, towards: 0.5, height: s.number("ripples", 0.0035), seed: 31)
     let kinds = (0..<5).map { scene.mesh(fir(170 + $0, bark, needle, high: 20, fine: 11)) }
     var count = 0, tries = 0
+    for _ in 0..<5200 {
+        let x = d(-340, 340), z = d(-340, 60), y = shore.at(x, z)
+        guard y > 0.5, z < 10 || abs(x) > 60, Noise.layers(x / 60, z / 60, 2, 169) > -0.35 else { continue }
+        let k = d(0.45, 1.25) * (y < 1.4 ? 0.7 : 1)
+        scene.put(kinds[Int(d(0, 4.99))], place(V3(x, y - 0.3, z - 40), turn: d(0, 6.28), size: V3(k * d(0.85, 1.15), k, k * d(0.85, 1.15)), lean: d(0, 0.03), leanTo: d(0, 6)), tint: V4(V3(1, 1, 1) * d(0.7, 1.3), 1), seed: tries)
+    }
     while count < s.whole("trees", 9000), tries < 200_000 {
         tries += 1
         let a = d(0, 6.283), r = 260 + 2600 * pow(d.one(), 1.6), x = cos(a) * r, z = sin(a) * r, y = hills.at(x, z) - sink

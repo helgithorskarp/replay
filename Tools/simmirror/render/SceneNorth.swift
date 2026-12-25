@@ -83,7 +83,8 @@ func north(_ s: Settings, _ cache: URL) -> Scene {
         return max(max(far, left), right) * (0.55 + 0.75 * Noise.layers(x * 6, z * 6, 3, seed + 9)) * simd_smoothstep(-0.5, -0.44, -abs(x)) * simd_smoothstep(-0.5, -0.44, -abs(z))
     }
     let snowRock = scene.material(Material(.mountain, V3(0.085, 0.08, 0.08), bumps: 0.6, bump: 1.0, glow: V3(-400, 2000, 0.60)))
-    scene.put(island.tiles(material: snowRock, at: V3(0, -95, 0)) { x, z in island.at(x, z) > 60 || island.at(x + 200, z) > 90 || island.at(x - 200, z) > 90 || island.at(x, z + 200) > 90 || island.at(x, z - 200) > 90 })
+    let sink: Float = 165 // the sea covers everything lower
+    scene.put(island.tiles(material: snowRock, at: V3(0, -sink, 0), wanted: { x, z in max(island.at(x, z), island.at(x + 200, z), island.at(x - 200, z), max(island.at(x, z + 200), island.at(x, z - 200))) > sink - 10 }))
     let sea = scene.material(Material(.water))
     var m = Mesh()
     m.pane(V3(-40_000, 0, 40_000), V3(40_000, 0, 40_000), V3(40_000, 0, -40_000), V3(-40_000, 0, -40_000), sea)
@@ -91,8 +92,11 @@ func north(_ s: Settings, _ cache: URL) -> Scene {
     scene.waves = Waves(size: 34, wind: 3.0, towards: 0.9, height: s.number("ripples", 0.030), seed: 6)
     // The shore: boulders and snow, a little bay in front.
     func height(_ x: Float, _ z: Float) -> Float {
-        let line = z - 6 - 9 * Noise.one(x / 28, 2, 41) - 3 * Noise.one(x / 7, 2, 42)
-        let rise = line > 0 ? 3.4 * (1 - exp(-line / 11)) + line * 0.02 : line * 0.35
+        // Our side of the cove, and the tongue of land across it where the cabins stand.
+        let ours = z - 22 - 7 * Noise.one(x / 28, 2, 41) - 2.5 * Noise.one(x / 7, 2, 42)
+        let tongue = 24 - abs(z + 32) - 0.0025 * x * x + 6 * Noise.one(x / 24, 5, 45) + 2.5 * Noise.one(x / 6, z / 6, 46)
+        let line = max(ours, tongue)
+        let rise = line > 0 ? 3.0 * (1 - exp(-line / 7)) + min(line, 30) * 0.02 : line * 0.35
         let stones = max(0, Noise.layers(x / 4.2, z / 4.2, 4, 43)) * 1.5 * exp(-pow((line - 1) / 7, 2))
         return rise + stones + 0.35 * Noise.layers(x / 9, z / 9, 4, 44)
     }
@@ -100,8 +104,8 @@ func north(_ s: Settings, _ cache: URL) -> Scene {
     let ground = scene.material(Material(.mountain, V3(0.055, 0.052, 0.05), bumps: 0.02, bump: 0.7, glow: V3(0.9, 1.6, 0.62)))
     scene.put(near.tiles(material: ground))
     scene.ground = { near.at($0, $1) }
-    for q in (s.values["cabins"] as? [[NSNumber]] ?? [[-9, -1, 0.5, 5], [7, 5, -0.35, 5], [22, 0, 0.2, 4]]).map({ $0.map(\.floatValue) }) {
-        cabin(&scene, at: V3(q[0], 2.6, q[1]), turn: q[2], glow: q[3], paint: q.count > 4 ? V3(0.42, 0.26, 0.05) : V3(0.36, 0.035, 0.025), stilts: 5)
+    for q in (s.values["cabins"] as? [[NSNumber]] ?? [[-13, -17, 0.35, 1], [2, -20, -0.25, 1], [17, -15, 0.15, 1, 1]]).map({ $0.map(\.floatValue) }) {
+        cabin(&scene, at: V3(q[0], max(1.9, near.at(q[0], q[1]) + 0.3), q[1]), turn: q[2], glow: q[3] * s.number("windows", 1), paint: q.count > 4 ? V3(0.42, 0.26, 0.05) : V3(0.36, 0.035, 0.025), stilts: 4)
     }
     if let q = s.list("jetty") { // x, z, length
         let board = scene.material(Material(.plain, V3(0.10, 0.085, 0.07), bumps: 0.12, bump: 0.3)), snow = scene.material(Material(.plain, V3(0.88, 0.90, 0.94), rough: 0.7, bumps: 0.3, bump: 0.12))

@@ -12,7 +12,7 @@ inline AirHere airAt(float height, float4 amount) {
     here.molecules = float3(5.802f, 13.558f, 33.1f) * 1e-3f * thin;
     here.dust = 3.996e-3f * low;
     here.extinction = here.molecules + 4.44e-3f * low
-        + float3(0.650f, 1.881f, 0.085f) * 1e-3f * ozone;
+        + float3(2.10f, 1.90f, 0.085f) * 1e-3f * ozone;
     return here;
 }
 

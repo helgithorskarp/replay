@@ -46,7 +46,8 @@ func fireworks(_ s: Settings, _ cache: URL) -> Scene {
         return max(back, side) * (0.7 + 0.6 * Noise.layers(x * 7, z * 7, 3, 64)) * simd_smoothstep(-0.5, -0.45, -abs(x)) * simd_smoothstep(-0.5, -0.45, -abs(z))
     }
     let earth = scene.material(Material(.plain, V3(0.05, 0.05, 0.045), bumps: 30, bump: 0.6))
-    scene.put(hills.tiles(material: earth, at: V3(0, -42, 0)) { x, z in hills.at(x, z) > 20 || hills.at(x + 280, z) > 25 || hills.at(x - 280, z) > 25 || hills.at(x, z - 280) > 25 })
+    let sink: Float = 100 // the sea covers the flat middle
+    scene.put(hills.tiles(material: earth, at: V3(0, -sink, 0), wanted: { x, z in max(hills.at(x, z), hills.at(x + 280, z), hills.at(x - 280, z), hills.at(x, z - 280)) > sink * 0.8 }))
     let sea = scene.material(Material(.water))
     var m = Mesh(); m.pane(V3(-20_000, 0, 20_000), V3(20_000, 0, 20_000), V3(20_000, 0, -20_000), V3(-20_000, 0, -20_000), sea); scene.put(m, casts: false)
     scene.waves = Waves(size: 60, wind: 4, towards: 1.2, height: s.number("ripples", 0.07), seed: 9)
@@ -61,15 +62,15 @@ func fireworks(_ s: Settings, _ cache: URL) -> Scene {
     let lampColours = [V3(1, 0.52, 0.18), V3(1, 0.62, 0.28), V3(1, 0.80, 0.55), V3(0.85, 0.92, 1)]
     let lampKinds = lampColours.map { c -> Int in let mat = scene.material(Material(.plain, V3(0, 0, 0), glow: c * s.number("streets", 26))); var b = Mesh(); b.ball(.zero, V3(repeating: 0.85), mat, sides: 6); return scene.mesh(b) }
     for _ in 0..<15_000 {
-        let x = d(-3600, 3600), z = d(-4000, 1500), y = hills.at(x, z) - 42
-        let density = 1.1 - y / 190
+        let x = d(-3600, 3600), z = d(-4000, 1500), y = hills.at(x, z) - sink
+        let density = 1.1 - y / 170
         guard y > 2.5, d.one() < density, hills.normal(x, z).y > 0.80 else { continue }
         if d.one() < 0.72 { scene.put(houses[min(5, Int(d(0, 4.6) * (y < 25 ? 1.4 : 1)))], place(V3(x, y, z), turn: d(0, 6)), tint: V4(V3(0.30, 0.27, 0.24) * d(0.6, 1.4), 0.42), seed: Int(d(0, 9999)), casts: false) }
         if d.one() < 0.62 { scene.put(lampKinds[d.one() < 0.8 ? Int(d(0, 2.99)) : 3], place(V3(x + 7, y + 5.5, z + 6), size: V3(repeating: d(0.7, 1.3))), casts: false) }
     }
     // A road along the water.
     for k in stride(from: -3400, to: 3400, by: 26) as StrideTo<Float> {
-        var z: Float = 1500; while z > -4200, hills.at(k, z) - 42 < 3.5 { z -= 12 }
+        var z: Float = 1500; while z > -4200, hills.at(k, z) - sink < 3.5 { z -= 12 }
         if z > -4100 { scene.put(lampKinds[1], place(V3(k, 9, z), size: V3(repeating: 1.25)), casts: false) }
     }
     let open = s.number("open", 0.9), bright = s.number("bright", 60)

@@ -53,7 +53,7 @@ func frame(_ s: Settings, _ scene: Scene, width: Int, height: Int, sun: Float) -
     f.mist = s.four("mist", V4(0, 0.01, 0, 0)); f.mistColour = s.four("mistColour", V4(1, 1, 1, 1))
     f.cloud = s.four("cloud", .zero); f.cloudShape = s.four("cloudShape", V4(3000, 0, 0, 0)); f.cirrus = s.four("cirrus", V4(0, 9000, 1.6, 0.6))
     f.water = s.four("water", f.water); f.waterSwallows = s.four("waterSwallows", f.waterSwallows); f.waterColour = s.four("waterColour", f.waterColour)
-    f.extra = (s.four("extra", .zero), s.four("extra1", V4(0, 0, 0, 1)), s.four("extra2", V4(0, 0.6, 0, 0.0007)), s.four("extra3", V4(1, 1, 6, 0.03)))
+    f.extra = (s.four("extra", V4(1, 0, 0.3, 0)), s.four("extra1", V4(0, 0, 0, 1)), s.four("extra2", V4(0, 0.6, 0, 0.0007)), s.four("extra3", V4(1, 1, 6, 0.03)))
     var flags: UInt32 = 0
     if f.air.x > 0 || f.air.y > 0 { flags |= Flag.air }
     if f.mist.x > 0 { flags |= Flag.mist }
@@ -138,7 +138,7 @@ func main() throws {
                     try renderer.expose(f, stage, sky, samples: 4, on: film)
                     exposure = renderer.meter(film, w, h)
                 }
-                f.forward.w = s.number("brightest", 60) / exposure!
+                f.forward.w = s.number("brightest", 40) / s.number("exposure", exposure!)
                 try renderer.expose(f, stage, sky, samples: samples, on: film)
                 return f
             }
