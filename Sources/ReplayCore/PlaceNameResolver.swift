@@ -108,13 +108,13 @@ public final class PlaceNameResolver: @unchecked Sendable {
 
     /// A village may name the country road beside it and not the next valley;
     /// a town may name three times its own radius.
-    private static let smallestReach = 6.0
+    static let smallestReach = 6.0
 
     /// Claims within a quarter of each other are too close to call.
     private static let tooClose = 1.25
 
     /// Past this nobody names a spot, however big the city.
-    private static let ringKilometres = 30.0
+    static let ringKilometres = 30.0
 
     private static let cellDegrees = 0.2
 
@@ -290,6 +290,18 @@ public final class PlaceNameResolver: @unchecked Sendable {
             isInATown: isInATown,
             isDowntown: isDowntown
         )
+    }
+
+    /// Whether a town of this name may still name this spot, whatever stands
+    /// nearer to it: a quarter of the city is the city, the next valley is not.
+    /// `stretch` widens its reach for a spot that is only passed on the way.
+    public func town(
+        _ name: String, reaches spot: Coordinate, stretch: Double = 1
+    ) -> Bool {
+        rows(of: townCells, around: spot, within: Self.ringKilometres).contains {
+            $0.population > 0 && $0.kilometres <= stretch * $0.reach
+                && spokenName(at: $0.index, isTown: true) == name
+        }
     }
 
     // MARK: - Rows

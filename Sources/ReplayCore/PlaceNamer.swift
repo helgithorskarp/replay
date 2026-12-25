@@ -13,6 +13,8 @@ import Foundation
 ///     besides the distance says so (`isWitnessed`);
 ///   * **the town**, when at least half of the whole post was in it, it beat
 ///     every other town in the post, and it is not home;
+///     and either only when it is true of every picture it is read under
+///     (`isTrue`);
 ///   * **nothing**, and the caption is then the date. A wrong place is worse
 ///     than none.
 ///
@@ -34,6 +36,7 @@ public final class PlaceNamer: @unchecked Sendable {
     private struct Fix {
         var assetID: String
         var coordinate: Coordinate
+        var date: Date
     }
 
     /// One frame on one ground.
@@ -47,12 +50,20 @@ public final class PlaceNamer: @unchecked Sendable {
         var day: Int
     }
 
+    private struct SpotAndTown: Hashable {
+        var coordinate: Coordinate
+        var town: String
+        var isCover: Bool
+    }
+
     private let resolver: PlaceNameResolver
     private let signals: [String: VisionSignals]
     private let placeIdentity: PlaceIdentity
     private let pinnedNames: Set<String>
     private let deviceTimeZone: TimeZone
     private let fixesOfDay: [Int: [Fix]]
+    /// The same fixes, oldest first.
+    private let fixes: [Fix]
     /// Coordinates this roll holds, to the last digit, on two or more days.
     /// No receiver gives one answer twice: these are photographs somebody (or
     /// some app) filed under a city, and they stand on the city's one point,
@@ -63,6 +74,7 @@ public final class PlaceNamer: @unchecked Sendable {
     private var townOfSpot: [Coordinate: PlaceNameResolver.TownAnswer] = [:]
     private var venuesOfSpot: [Coordinate: [PlaceNameResolver.Venue]] = [:]
     private var settledTowns: [SpotOnADay: String?] = [:]
+    private var townReachesSpot: [SpotAndTown: Bool] = [:]
 
     /// `assets` is the whole eligible roll, never one post's frames.
     /// `pinnedNames` are the owner's own words for places; a re-ask leaves
@@ -90,7 +102,10 @@ public final class PlaceNamer: @unchecked Sendable {
                   )
             else { continue }
             fixesOfDay[day, default: []].append(
-                Fix(assetID: asset.stableID, coordinate: coordinate)
+                Fix(
+                    assetID: asset.stableID, coordinate: coordinate,
+                    date: asset.creationDate
+                )
             )
             if let first = firstDay[coordinate] {
                 if first != day { filed.insert(coordinate) }
@@ -99,6 +114,9 @@ public final class PlaceNamer: @unchecked Sendable {
             }
         }
         self.fixesOfDay = fixesOfDay
+        fixes = fixesOfDay.values.joined().sorted {
+            $0.date == $1.date ? $0.assetID < $1.assetID : $0.date < $1.date
+        }
         filedCoordinates = filed
     }
 
@@ -126,6 +144,59 @@ public final class PlaceNamer: @unchecked Sendable {
         if inputs.placeWasRead { return }
         if let present = inputs.placeName, pinnedNames.contains(present) { return }
         inputs.placeName = answer.town
+    }
+
+    // MARK: - True of every picture
+
+    /// How close in time a photograph that knows where it was speaks for one
+    /// that does not: long enough for a lunch, too short to forget a drive.
+    private static let speaksFor: TimeInterval = 90 * 60
+    /// The cover carries the words, so it needs a witness, and may look
+    /// further for one.
+    private static let speaksForCover: TimeInterval = 6 * 3_600
+
+    /// Whether a name holds for the post. `holds` answers for one spot, and is
+    /// told whether the cover stood there.
+    ///
+    /// Most of the frames choose a name, but it is read under each of them. A
+    /// frame that stood elsewhere refutes it. A frame without a position goes
+    /// by the photograph taken nearest to it in time, whichever post that one
+    /// is in, and refutes the name when that was elsewhere. The cover has to
+    /// be placed one way or the other.
+    private func isTrue(
+        of members: [AssetRecord], _ holds: (Coordinate, Bool) -> Bool
+    ) -> Bool {
+        members.enumerated().allSatisfy { offset, frame in
+            let isCover = offset == 0
+            if let position = Self.position(of: frame) {
+                return holds(position, isCover)
+            }
+            guard let witness = nearestFix(
+                to: frame.creationDate,
+                within: isCover ? Self.speaksForCover : Self.speaksFor
+            ) else { return !isCover }
+            return holds(witness, isCover)
+        }
+    }
+
+    /// Where the photograph taken nearest to this moment stood.
+    private func nearestFix(
+        to moment: Date, within limit: TimeInterval
+    ) -> Coordinate? {
+        var low = 0
+        var high = fixes.count
+        while low < high {
+            let middle = (low + high) / 2
+            if fixes[middle].date < moment { low = middle + 1 } else { high = middle }
+        }
+        func gap(_ fix: Fix) -> TimeInterval {
+            abs(fix.date.timeIntervalSince(moment))
+        }
+        return [low - 1, low]
+            .filter(fixes.indices.contains)
+            .map { fixes[$0] }
+            .filter { gap($0) <= limit }
+            .min { gap($0) < gap($1) }?.coordinate
     }
 
     // MARK: - The ground
@@ -166,13 +237,32 @@ public final class PlaceNamer: @unchecked Sendable {
                     )
                     return near == far ? $0.key < $1.key : near < far
                 }
-            if let named = candidates.first(where: {
-                isWitnessed($0.key, standing: $0.value, members: members)
+            if let named = candidates.first(where: { name, standing in
+                isWitnessed(name, standing: standing, members: members)
+                    && isGroundOfAll(standing, members: members)
             }) {
                 return named.key
             }
         }
         return nil
+    }
+
+    /// The cover was on the ground, its car park and its paths included: three
+    /// times as far out as it may claim, as for a town. The rest of the day may
+    /// have strayed as far as a village names its country roads.
+    private func isGroundOfAll(
+        _ standing: [Standing], members: [AssetRecord]
+    ) -> Bool {
+        if RuleSwitches.isDisabled("caption.placeNameNeedsMemberMajority") {
+            return true
+        }
+        guard let ground = standing.first?.venue else { return false }
+        return isTrue(of: members) { spot, isCover in
+            ReplayGeography.distanceKilometers(from: spot, to: ground.centre)
+                <= (isCover
+                    ? 3 * ground.kind.claimKilometres
+                    : PlaceNameResolver.smallestReach)
+        }
     }
 
     /// Nearness alone is not presence: lunch a hundred metres from a lighthouse is
@@ -279,7 +369,8 @@ public final class PlaceNamer: @unchecked Sendable {
         guard let best = ranked.first else { return nil }
         if !RuleSwitches.isDisabled("caption.placeNameNeedsMemberMajority") {
             guard best.value * 2 >= members.count,
-                  ranked.dropFirst().first.map({ $0.value < best.value }) != false
+                  ranked.dropFirst().first.map({ $0.value < best.value }) != false,
+                  isTrue(of: members, { reaches(best.key, from: $0, isCover: $1) })
             else { return nil }
         }
         return best.key == homeTown ? nil : best.key
@@ -347,6 +438,19 @@ public final class PlaceNamer: @unchecked Sendable {
         if let known = lock.withLock({ townOfSpot[spot] }) { return known }
         let answer = resolver.town(at: spot)
         lock.withLock { townOfSpot[spot] = answer }
+        return answer
+    }
+
+    /// The cover was in the town, as far as a town may name its surroundings.
+    /// The rest of the day may have been as far out again: the next village is
+    /// still that trip, the next county is not.
+    private func reaches(
+        _ town: String, from spot: Coordinate, isCover: Bool
+    ) -> Bool {
+        let key = SpotAndTown(coordinate: spot, town: town, isCover: isCover)
+        if let known = lock.withLock({ townReachesSpot[key] }) { return known }
+        let answer = resolver.town(town, reaches: spot, stretch: isCover ? 1 : 2)
+        lock.withLock { townReachesSpot[key] = answer }
         return answer
     }
 

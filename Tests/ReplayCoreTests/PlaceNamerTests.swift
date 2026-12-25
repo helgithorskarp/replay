@@ -18,6 +18,8 @@ struct PlaceNamerTests {
         var day = 0
         var labels: [String] = []
         var sign: String?
+        /// Hours after noon of that day; the default follows the order.
+        var hour: Double?
     }
 
     private struct Roll {
@@ -31,7 +33,8 @@ struct PlaceNamerTests {
                 creationDate: Date(
                     timeIntervalSince1970: 1_717_243_200
                         + Double(frame.day) * 86_400
-                        + Double(assets.count % 60) * 60
+                        + (frame.hour.map { $0 * 3_600 }
+                            ?? Double(assets.count % 60) * 60)
                 ),
                 coordinate: frame.latitude.map {
                     Coordinate(latitude: $0, longitude: frame.longitude)
@@ -279,20 +282,24 @@ struct PlaceNamerTests {
     @Test func aGroundNeedsMostOfThePost() throws {
         let inside = Frame(latitude: 52.9920, longitude: -1.8930)
         let town = Frame(latitude: 52.8980, longitude: -1.8650)
-        let answer = try name(Self.waterPark, [inside, town, town])
+        let answer = try name(Self.waterPark, [town, inside, town])
         #expect(answer == PlaceNamer.Name(venue: nil, town: "Uttoxeter"))
+        // Opened on the ride, it is under neither name.
+        #expect(try name(Self.waterPark, [inside, town, town]) == PlaceNamer.Name())
     }
 
     // MARK: - the town
 
-    /// Two of four frames in one town and one in each of two others: the name
-    /// is true of half the post and of nothing else in it.
+    /// Three towns in one post have no common name, however many of its frames
+    /// one of them has. A picture that does not say where it was is no such
+    /// contradiction, so half the post is enough beside those.
     @Test func theTownIsTheOneMostOfThePostWasIn() throws {
         let rows = [Fixture.london, Fixture.paris, Fixture.cannes]
         let london = Frame(latitude: 51.5085, longitude: -0.1257)
         let paris = Frame(latitude: 48.8534, longitude: 2.3488)
         let cannes = Frame(latitude: 43.5513, longitude: 7.0127)
-        #expect(try name(rows, [london, london, paris, cannes]).town == "London")
+        #expect(try name(rows, [london, london, paris, cannes]).town == nil)
+        #expect(try name(rows, [london, london, Frame(), Frame()]).town == "London")
         #expect(try name(rows, [london, london, paris, paris]).town == nil)
         #expect(try name(rows, [london, paris, cannes, Frame()]).town == nil)
     }
@@ -304,6 +311,55 @@ struct PlaceNamerTests {
         #expect(try name([Fixture.london], [london, Frame(), Frame(), Frame()]).town == nil)
         #expect(try name([Fixture.london], [london, london, Frame(), Frame()]).town == "London")
         #expect(try name([Fixture.london], [Frame(), Frame()]) == PlaceNamer.Name())
+    }
+
+    /// Most of a post chooses its place, and the reader meets it under the
+    /// first picture. Two pictures by the sea do not put the one from the
+    /// valley there, on the cover or behind it.
+    @Test func theNameIsTrueOfEveryPicture() throws {
+        let rows = [Fixture.cannes, Fixture.town("Grasse", 43.65783, 6.92537, population: 48_865)]
+        let sea = Frame(latitude: 43.5513, longitude: 7.0127)
+        // Past the reach of a town this size, and past twice that.
+        let suburb = Frame(latitude: 43.6000, longitude: 7.1050)
+        let valley = Frame(latitude: 43.8400, longitude: 6.7000)
+        #expect(try name(rows, [valley, sea, sea]).town == nil)
+        #expect(try name(rows, [sea, sea, valley]).town == nil)
+        #expect(try name(rows, [suburb, sea, sea]).town == nil)
+        #expect(try name(rows, [sea, sea, suburb]).town == "Cannes")
+        #expect(try name(rows, [sea, sea, sea]).town == "Cannes")
+    }
+
+    /// A picture that does not know where it was goes by the one taken nearest
+    /// to it, in this post or out of it.
+    @Test func aFrameWithNoPositionGoesByItsNeighbourInTime() throws {
+        let morning = Frame(latitude: 51.5085, longitude: -0.1257, hour: 0)
+        let lost = Frame(hour: 8)
+        let abroad = Frame(latitude: 48.8534, longitude: 2.3488, hour: 7.5)
+        let nearby = Frame(latitude: 51.5100, longitude: -0.1300, hour: 7.5)
+        let rows = [Fixture.london, Fixture.paris]
+        // Behind the cover silence is no contradiction, on the cover it is.
+        #expect(try name(rows, [morning, lost]).town == "London")
+        #expect(try name(rows, [lost, morning]).town == nil)
+        #expect(try name(rows, [lost, morning], elsewhere: [nearby]).town == "London")
+        #expect(try name(rows, [morning, lost], elsewhere: [abroad]).town == nil)
+        // Too long before to speak for it.
+        var early = abroad
+        early.hour = 6
+        #expect(try name(rows, [morning, lost], elsewhere: [early]).town == "London")
+    }
+
+    /// The match names the post only while the match is what it opens on.
+    @Test func aGroundIsNotTheNameOfADinnerAcrossTown() throws {
+        let rows = [
+            Fixture.london,
+            Fixture.venue("Wembley Stadium", .stadium, 51.55584, -0.27958),
+        ]
+        let match = Frame(latitude: 51.5558, longitude: -0.2796, labels: ["stadium"])
+        let dinner = Frame(latitude: 51.5300, longitude: -0.2300)
+        #expect(try name(rows, [match, match, match, dinner])
+            == PlaceNamer.Name(venue: "Wembley Stadium", town: "London"))
+        #expect(try name(rows, [dinner, match, match, match])
+            == PlaceNamer.Name(venue: nil, town: "London"))
     }
 
     /// Halfway between two towns, the days around the photograph know which
@@ -330,14 +386,18 @@ struct PlaceNamerTests {
             Self.waterPark, [match, match, match, evening, evening]
         )
         var inputs = sheet(place: nil)
+        // Together they were in two places, so they have no name.
         namer.rename(&inputs, for: assets)
+        #expect(inputs.venueName == nil)
+        #expect(inputs.placeName == nil)
+        namer.rename(&inputs, for: Array(assets.prefix(3)))
         #expect(inputs.venueName == "Alton Towers")
         namer.rename(&inputs, for: Array(assets.suffix(2)))
         #expect(inputs.venueName == nil)
         #expect(inputs.placeName == "Uttoxeter")
         // And it is only ever a question about the frames, so putting them
         // back puts the name back.
-        namer.rename(&inputs, for: assets)
+        namer.rename(&inputs, for: Array(assets.prefix(3)))
         #expect(inputs.venueName == "Alton Towers")
     }
 
