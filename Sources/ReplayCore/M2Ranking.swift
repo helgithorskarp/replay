@@ -6636,6 +6636,10 @@ public enum FeedRanker {
         }
     }
 
+    /// A feed longer than this is not read to its end in one sitting, and has no
+    /// ending to keep a strong post for.
+    static let longestFeedWithAnEnding = 40
+
     /// The second ordering pass: a search over permutations of the movable posts.
     ///
     /// `spreadRepetition` can only delay a post, so what it cannot place piles up
@@ -7047,8 +7051,12 @@ public enum FeedRanker {
         //
         // Candidates come from the back half of the ranking, so the head gives up
         // nothing to decorate the tail.
+        //
+        // Only a feed somebody can finish has an ending. In a longer one the last
+        // screenful is where a strong post goes unseen, so nothing is held back.
         var reserved = Set<Int>()
         let reserveTarget = RuleSwitches.isDisabled("rank.closingReserve")
+            || context.feedState.queue.count + base + count > longestFeedWithAnEnding
             ? 0
             : min(window, count / 4)
         if reserveTarget > 0 {
