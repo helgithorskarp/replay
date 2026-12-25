@@ -1272,7 +1272,9 @@ private struct IndexingView: View {
 
                 horizon(size: size, baseline: baseline)
 
-                topChrome(safeTop: safe.top)
+                // The feed's header stands at one height on every phone: its
+                // reader covers the whole screen and has no inset to report.
+                topChrome(safeTop: 0)
 
                 readout(safeBottom: safeBottom)
             }
