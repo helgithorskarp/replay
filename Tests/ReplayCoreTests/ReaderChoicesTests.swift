@@ -56,6 +56,42 @@ struct ReaderChoicesTests {
 
     // MARK: Hidden
 
+    /// Earlier versions wrote down the id alone, and an update gives every
+    /// story a new one.
+    @Test func aStoryHiddenByIdAloneStaysHiddenWhenTheFeedIsRemade() throws {
+        func telling(_ seed: UInt64, _ ids: Set<String>) -> TellingRecord {
+            TellingRecord(
+                seed: seed, openingAssetID: "a", headline: "", assetIDs: ids
+            )
+        }
+        let assets = Dictionary(uniqueKeysWithValues: ["a", "b", "c", "d"]
+            .enumerated().map {
+                ($1, AssetRecord(stableID: $1, creationDate: day - Double($0) * 86_400))
+            })
+        var choices = ReaderChoices()
+        func adopt(_ ids: Set<String>) {
+            choices.adoptHiddenStories(
+                ids: ids,
+                tellingHistory: [
+                    "outing:x": [telling(7, ["a"]), telling(7, ["a", "b", "c"])],
+                    "outing:y": [telling(8, ["d"])],
+                ],
+                assets: assets, trackID: "track", at: day
+            )
+        }
+        adopt(["post:outing:x:photoDump:v1:7#part2", "post:outing:z:montage:v0:9", "?"])
+        #expect(choices.hidden.count == 1)
+        let hidden = try #require(choices.hidden.first)
+        #expect(hidden.isStory)
+        #expect(hidden.assetIDs == ["c", "b", "a"])
+        #expect(!hidden.post.caption().date.isEmpty)
+        #expect(choices.mostlyRepeatsAHiddenStory(["a", "b", "d"]))
+        #expect(!choices.mostlyRepeatsAHiddenStory(["d"]))
+        // Every launch asks again.
+        adopt(["post:outing:x:photoDump:v1:7#part2"])
+        #expect(choices.hidden.count == 1)
+    }
+
     @Test func anotherTellingOfAHiddenStoryIsRecognised() {
         var choices = ReaderChoices()
         choices.hide(HiddenChoice(

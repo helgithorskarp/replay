@@ -65,6 +65,23 @@ extension AppModel {
         if refillIsOwed { refillWhenSettled() } else { refillTask?.cancel() }
     }
 
+    /// Stories hidden before the post was kept with them. See
+    /// `ReaderChoices.adoptHiddenStories`.
+    func adoptEarlierHiddenStories() {
+        let ids = persisted.preferences.hiddenPostIDs
+        guard !ids.isEmpty else { return }
+        var choices = persisted.feedState.readerChoices
+        choices.adoptHiddenStories(
+            ids: ids,
+            tellingHistory: persisted.feedState.tellingHistory,
+            assets: assetsByStableID,
+            trackID: persisted.feedState.queue.first?.trackID ?? "",
+            at: .now
+        )
+        guard choices != persisted.feedState.readerChoices else { return }
+        persisted.feedState.readerChoices = choices
+    }
+
     private func forgetHiding(postID: String) {
         persisted.preferences.hiddenPostIDs.remove(postID)
         persisted.feedState.readerChoices.hidden.removeAll {

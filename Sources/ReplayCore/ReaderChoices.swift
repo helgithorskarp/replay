@@ -63,6 +63,60 @@ public struct ReaderChoices: Codable, Hashable, Sendable {
         hidden.insert(choice, at: 0)
     }
 
+    /// Stories hidden by a version that wrote down only their ids.
+    ///
+    /// An id names one making of a story, so once the feed has been made again
+    /// it hides nothing and the story is back. Its photographs are still known:
+    /// an id ends in the seed the post was made with, and every telling is kept
+    /// under that seed. An id nothing is known about stays an id.
+    public mutating func adoptHiddenStories(
+        ids: Set<String>,
+        tellingHistory: [String: [TellingRecord]],
+        assets: [String: AssetRecord],
+        trackID: String,
+        at date: Date
+    ) {
+        let kept = Set(hidden.lazy.filter(\.isStory).map(\.id))
+        let missing = ids.subtracting(kept)
+        guard !missing.isEmpty else { return }
+        var tellings: [UInt64: (key: String, record: TellingRecord)] = [:]
+        for key in tellingHistory.keys.sorted() {
+            // The last one written is the one that was on screen.
+            for record in tellingHistory[key] ?? [] {
+                tellings[record.seed] = (key, record)
+            }
+        }
+        for id in missing.sorted() {
+            guard let seed = Self.seed(inPostID: id),
+                  let telling = tellings[seed]
+            else { continue }
+            let photographs = telling.record.assetIDs.sorted {
+                (assets[$0]?.creationDate ?? .distantFuture, $0)
+                    < (assets[$1]?.creationDate ?? .distantFuture, $1)
+            }
+            let day = photographs.first.flatMap { assets[$0]?.creationDate }
+            hidden.append(HiddenChoice(
+                post: PostSpec(
+                    id: id, archetype: .photoDump,
+                    orderedAssetIDs: photographs, cropRects: [:],
+                    headline: day.map { SpokenDate.day($0) } ?? "", subhead: "",
+                    trackID: trackID, seed: seed,
+                    provenance: PostProvenance(
+                        lens: .outing, clusterID: telling.key, candidateID: id
+                    ),
+                    cohesionScore: 1
+                ),
+                hiddenAt: date, isStory: true
+            ))
+        }
+    }
+
+    /// `post:<story>:<shape>:<seed>`, with `#part2` behind it for a story told
+    /// in parts.
+    private static func seed(inPostID id: String) -> UInt64? {
+        id.prefix { $0 != "#" }.split(separator: ":").last.flatMap { UInt64($0) }
+    }
+
     /// Whether these photographs mostly tell a story the reader has hidden.
     ///
     /// Measured against the NEW post, because that is what the reader would be

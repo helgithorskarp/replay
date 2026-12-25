@@ -655,6 +655,7 @@ final class AppModel {
         rebuildAssetIndex()
         restampCaptionsAsTimeAndPlace()
         adoptEarlierHearts()
+        adoptEarlierHiddenStories()
         stateLoaded = true
     }
 
