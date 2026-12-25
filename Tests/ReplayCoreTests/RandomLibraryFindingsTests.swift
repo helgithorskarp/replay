@@ -70,7 +70,7 @@ struct RandomLibraryFindingsTests {
         _ = try JSONEncoder().encode(signals)
         // Where to cut the picture is worked out from the same faces.
         _ = try JSONEncoder().encode(CropHint(
-            frame: .card4x5, preferredRect: hole, faceRects: [hole], saliencyPointX: .nan
+            frame: .card4x5, preferredRect: hole, faceRects: [hole]
         ))
     }
 
