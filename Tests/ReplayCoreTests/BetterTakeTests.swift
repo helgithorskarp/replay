@@ -31,6 +31,20 @@ struct BetterTakeTests {
         #expect(take("shown", of: roll) == nil)
     }
 
+    @Test("A laugh is worth more than a face held still")
+    func theWholePictureCounts() {
+        var roll = Roll()
+        roll.add("laughs", at: 0, print: 1, faces: 1, quality: 0.40)
+        roll.add("poses", at: 3, print: 1, off: 0.2, faces: 1, quality: 0.50)
+        func take(worth: [String: Double]) -> String? {
+            SameShot.betterTake(
+                of: "laughs", among: ["poses"], in: roll.context, worth: worth
+            )
+        }
+        #expect(take(worth: ["laughs": 0.85, "poses": 0.70]) == nil)
+        #expect(take(worth: ["laughs": 0.85, "poses": 0.80]) == "poses")
+    }
+
     @Test("Other people, another place or another evening are another picture")
     func notTheSameShot() {
         var roll = Roll()

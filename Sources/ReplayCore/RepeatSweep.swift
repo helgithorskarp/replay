@@ -156,7 +156,9 @@ extension FeedRanker {
                 guard let at = assetsByID[id].map(minute) else { continue }
                 let others = ((at - 1)...(at + 1)).flatMap { near[$0] ?? [] }
                     .filter { !up.contains($0) }
-                if let take = SameShot.betterTake(of: id, among: others, in: context.sameShot) {
+                if let take = SameShot.betterTake(
+                    of: id, among: others, in: context.sameShot, worth: context.worthByID
+                ) {
                     better[id] = take
                     up.insert(take)
                 }

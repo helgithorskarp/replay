@@ -272,10 +272,13 @@ public enum SameShot {
     /// came out better. Everybody has several pictures of one moment and shows
     /// the one where nobody looks away.
     ///
-    /// A picture with an animal in it is left alone: the person behind the dog
-    /// is not what it is of.
+    /// What the faces gain has to outweigh what the whole picture loses (`worth`,
+    /// what the feed would give each of them): a laugh spoils a face, by this
+    /// measure, and makes the picture. A picture with an animal in it is left
+    /// alone: the person behind the dog is not what it is of.
     static func betterTake(
-        of id: String, among others: [String], in context: Context
+        of id: String, among others: [String], in context: Context,
+        worth: [String: Double] = [:]
     ) -> String? {
         guard let asset = context.assets[id], asset.mediaType != .video,
               !asset.isFavorite, let signal = context.signals[id],
@@ -286,6 +289,7 @@ public enum SameShot {
                   take.mediaType != .video,
                   let its = context.signals[other], let better = its.faceQuality,
                   better >= quality + FaceQuality.clearlyBetter,
+                  better - quality > (worth[id] ?? 0) - (worth[other] ?? 0),
                   !isNewCast(signal, its), mainFaces(signal) == mainFaces(its),
                   !showsAnAnimal(its),
                   // The small copy a friend sent back is not the better take.

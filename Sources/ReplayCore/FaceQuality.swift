@@ -14,9 +14,8 @@ public enum FaceQuality {
     /// The least part of the picture a face has to cover for the measure to
     /// say more than noise about it.
     static let visible = 0.002
-    /// How much better another take has to be. Of 60 pairs of takes sorted by
-    /// eye, the one ahead by this much was never the worse picture; ahead by
-    /// half as much it was as often worse as better.
+    /// How much better another take has to be. Of 60 pairs of takes looked at,
+    /// a lead of half as much meant nothing.
     static let clearlyBetter = 0.05
 
     /// One number for a picture: the faces it is of, weighed by their size.
