@@ -299,6 +299,14 @@ public enum PassRerunSchedule {
     /// The first appointment, in photographs looked at by this pass.
     public static let first = 288
 
+    /// With fewer posts than this ahead of the reader there is a rebuild as soon
+    /// as it has something to add. It has to be arranged and read before they get
+    /// there.
+    public static let postsInHand = 16
+
+    /// Fewer new photographs than this rarely make another post.
+    public static let worthAnother = 60
+
     /// - Parameter readerPressure: the reader has outrun the feed since the
     ///   last rebuild, which overrides every backoff.
     public static func shouldRerun(

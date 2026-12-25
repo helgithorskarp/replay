@@ -1,0 +1,302 @@
+import Foundation
+import ReplayCore
+
+/// The first minute, played through at the speed of a phone.
+///
+///   REPLAY_SIM_FIRST_MINUTE=1    play it and stop. Everything below is optional.
+///   REPLAY_SIM_LOOK=0.27         seconds a lane needs for one look
+///   REPLAY_SIM_WORDS=0.38        seconds a lane needs to read one picture
+///   REPLAY_SIM_PAGE=3            seconds the reader gives each post
+///   REPLAY_SIM_FEED=<path>       writes the feed the reader was given, for
+///                                `REPLAY_CHAPTER` in `replay-diag`
+///
+/// The rules are the app's: `OpeningScanPlan`, `OpeningDoor`, `ReadBeforeShow`,
+/// `StreamingRevealPolicy`, `PassRerunSchedule`. Only time is made up.
+struct FirstMinute {
+    var assets: [AssetRecord]
+    var signals: [String: VisionSignals]
+    var embeddings: [String: [Float]]
+    var configuration: TuningConfiguration
+    /// Arranges a feed from what is known, around the posts that are promised.
+    var arrange: (
+        _ signals: [String: VisionSignals], _ promised: [PostSpec]
+    ) -> ReplayPipelineOutput
+    var lookSeconds: Double
+    var wordSeconds: Double
+    var pageSeconds: Double
+    var door = OpeningDoor.standard
+
+    struct Outcome {
+        var openedAt = 0.0
+        var looked = 0
+        var looksSpent = 0
+        var arrangements = 0
+        /// From the last photograph the opening is made of to the opening.
+        var finishing = 0.0
+        var opening: [PostSpec] = []
+        var chapter: [String] = []
+        var waits: [(post: Int, seconds: Double)] = []
+        var readerAtEnd = 0
+        var pages: [PostSpec] = []
+    }
+
+    /// Fitted to what a phone recorded: two seconds for fifteen thousand
+    /// photographs with three hundred of them looked at.
+    private func arrangingSeconds(looked: Int) -> Double {
+        0.2 + 8e-5 * Double(assets.count) + 0.002 * Double(looked)
+    }
+
+    private enum Job { case look(String), inside(String), words(String) }
+
+    /// An arrangement on its way to the reader: made, then read, then shown.
+    private struct Making {
+        var ready: Double
+        var looked: Int
+        var posts: [PostSpec]
+        var startedAt: Double
+        var isRead = false
+    }
+
+    func play(posts wanted: Int = 40) -> Outcome {
+        var outcome = Outcome()
+        let byID = Dictionary(uniqueKeysWithValues: assets.map { ($0.stableID, $0) })
+        let readable = MetadataPrefilter.run(
+            assets: assets, configuration: configuration
+        ).includedAssets.filter { signals[$0.stableID] != nil }
+        func isClip(_ id: String) -> Bool { byID[id]?.mediaType == .video }
+
+        var line = OpeningScanPlan.order(
+            assets: readable, limit: DeviceFeedDefaults.chapterFrames,
+            framesPerOccasion: OpeningScanPlan.framesAtFirst
+        )
+        var asked = Set<String>()
+        var known: [String: VisionSignals] = [:]
+        var glanced = Set<String>()
+        var order: [String] = []
+        var words = Set<String>()
+        var wordsAsked = Set<String>()
+        var toRead: [String] = []
+
+        var lanes: [(until: Double, job: Job)?] = Array(
+            repeating: nil, count: DeviceFeedDefaults.visionScoringWidth
+        )
+        var now = 0.0
+        var making: Making?
+        var arrangedAt = 0
+        var queue: [PostSpec] = []
+        var isOpen = false
+        var resumesAt = 0.0
+        var reveal = StreamingRevealState()
+        var reader = 0
+        var turnsAt = Double.infinity
+        var stuckSince: Double?
+        var lookedBefore = 0
+        var nextRerun = PassRerunSchedule.first
+
+        func cleared(_ posts: [PostSpec]) -> Int {
+            posts.firstIndex { !$0.orderedAssetIDs.allSatisfy(words.contains) } ?? posts.count
+        }
+        func read(_ posts: some Sequence<PostSpec>) {
+            for id in posts.flatMap(\.orderedAssetIDs) where wordsAsked.insert(id).inserted {
+                toRead.append(id)
+            }
+        }
+        func arrange(around promised: [PostSpec]) {
+            outcome.arrangements += 1
+            let took = arrangingSeconds(looked: known.count) * (isOpen ? 1.5 : 1)
+            making = Making(
+                ready: now + took, looked: known.count,
+                posts: self.arrange(known, promised).state.queue, startedAt: now
+            )
+            arrangedAt = known.count
+        }
+
+        while true {
+            for lane in lanes.indices {
+                guard let busy = lanes[lane], busy.until <= now else { continue }
+                lanes[lane] = nil
+                switch busy.job {
+                case .look(let id):
+                    known[id] = isClip(id) ? signals[id].map(Self.glance) : signals[id]
+                    if isClip(id) { glanced.insert(id) }
+                    order.append(id)
+                case .inside(let id):
+                    known[id] = signals[id]
+                    glanced.remove(id)
+                case .words(let id):
+                    words.insert(id)
+                    if glanced.remove(id) != nil { known[id] = signals[id] }
+                }
+            }
+            let nothingIsLeft = line.isEmpty && known.count == asked.count
+            let published = cleared(queue)
+
+            if let made = making, made.ready <= now {
+                if !isOpen {
+                    let opening = made.posts.prefix(DeviceFeedDefaults.openingPosts)
+                    if !made.isRead {
+                        making?.isRead = true
+                        read(opening)
+                        let more = OpeningScanPlan.rest(
+                            ofDaysWith: opening.flatMap(\.orderedAssetIDs),
+                            assets: readable, looked: asked
+                        )
+                        let first = Set(more)
+                        line = more + line.filter { !first.contains($0) }
+                    }
+                    if cleared(made.posts) >= opening.count {
+                        making = nil
+                        if door.stands(
+                            posts: made.posts.count, looked: made.looked, waited: now,
+                            nothingIsLeft: nothingIsLeft && made.looked == known.count
+                        ) {
+                            isOpen = true
+                            queue = made.posts
+                            reveal = StreamingRevealPolicy.open(
+                                reveal, assembledQueueIDs: queue.map(\.id),
+                                publishedDepth: cleared(queue)
+                            )
+                            outcome.openedAt = now
+                            outcome.looked = made.looked
+                            outcome.looksSpent = known.count
+                            outcome.finishing = now - made.startedAt
+                            outcome.opening = queue
+                            outcome.chapter = order
+                            lookedBefore = known.count
+                            turnsAt = now + 0.7 + pageSeconds
+                            // The pass starts over at a lower priority.
+                            resumesAt = now + 1
+                            let second = OpeningScanPlan.order(
+                                assets: readable, limit: DeviceFeedDefaults.chapterFrames
+                            )
+                            let inside = order.filter(glanced.contains)
+                            let first = Set(second)
+                            line = inside + second.filter { !asked.contains($0) }
+                                + readable.map(\.stableID).filter {
+                                    !first.contains($0) && !asked.contains($0)
+                                }
+                        }
+                    }
+                } else {
+                    let next = StreamingRevealPolicy.pinned(
+                        assembled: made.posts, state: reveal,
+                        fallback: Dictionary(
+                            queue.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }
+                        )
+                    )
+                    if next.count < published {
+                        making = nil
+                    } else if cleared(next) >= min(next.count, published + (published < queue.count ? 0 : 1)) {
+                        queue = next
+                        making = nil
+                    } else {
+                        read(next.prefix(cleared(next) + 2))
+                    }
+                }
+            }
+
+            if isOpen, now >= turnsAt {
+                let published = cleared(queue)
+                if reader + 1 < published {
+                    if let since = stuckSince {
+                        outcome.waits.append((reader + 1, now - since))
+                        stuckSince = nil
+                    }
+                    reader += 1
+                    turnsAt = now + pageSeconds
+                    reveal = StreamingRevealPolicy.recordSeen(
+                        state: reveal, depth: reader + 1,
+                        assembledQueueIDs: queue.map(\.id), publishedDepth: published,
+                        configuration: configuration, libraryIsComplete: false
+                    )
+                } else if published == queue.count, nothingIsLeft, making == nil,
+                          arrangedAt == known.count {
+                    break
+                } else if stuckSince == nil {
+                    stuckSince = now
+                }
+                if reader + 1 >= wanted { break }
+            }
+
+            if making == nil {
+                if !isOpen {
+                    if known.count > arrangedAt,
+                       known.count >= door.nextArrangement(after: arrangedAt) || nothingIsLeft {
+                        arrange(around: [])
+                    }
+                } else if now >= resumesAt, known.count > arrangedAt || !line.isEmpty {
+                    let since = known.count - lookedBefore
+                    let isShort = queue.count - reader <= PassRerunSchedule.postsInHand
+                        && known.count >= arrangedAt + PassRerunSchedule.worthAnother
+                    if PassRerunSchedule.shouldRerun(
+                        completed: since, nextRerunAt: nextRerun, readerPressure: isShort
+                    ) || nothingIsLeft {
+                        nextRerun = PassRerunSchedule.advanced(
+                            nextRerunAt: nextRerun, completed: since
+                        )
+                        let held = Set(reveal.revealedPostIDs)
+                        arrange(around: queue.filter { held.contains($0.id) })
+                    }
+                }
+            }
+
+            let isResumed = isOpen && now >= resumesAt
+            if isResumed, making.map({ $0.ready > now }) ?? true, toRead.isEmpty {
+                read(queue.prefix(reader + 24).dropFirst(cleared(queue)).prefix(2))
+            }
+            let width = isOpen ? DeviceFeedDefaults.visionScoringWidthSettled : lanes.count
+            let isClose = isOpen && cleared(queue) - reader <= 8
+            let readers = isOpen ? (isClose ? width : 1) : width / 2
+            while !isOpen || isResumed {
+                let busy = lanes.compactMap { $0 }
+                guard busy.count < width, let lane = lanes.firstIndex(where: { $0 == nil })
+                else { break }
+                let reading = busy.count { if case .words = $0.job { true } else { false } }
+                var job: Job?
+                if !toRead.isEmpty, reading < readers || line.isEmpty {
+                    job = .words(toRead.removeFirst())
+                }
+                while job == nil, !line.isEmpty {
+                    let id = line.removeFirst()
+                    if asked.insert(id).inserted {
+                        job = isOpen && isClip(id) ? .inside(id) : .look(id)
+                    } else if glanced.contains(id) {
+                        job = .inside(id)
+                    }
+                }
+                guard let job else { break }
+                let looks = Double(DeviceFeedDefaults.clipSamples)
+                let took: Double = switch job {
+                case .look: lookSeconds
+                case .inside: lookSeconds * looks
+                case .words(let id): isClip(id)
+                    ? (wordSeconds + lookSeconds) * looks : wordSeconds
+                }
+                lanes[lane] = (now + took * (isOpen ? 1.5 : 1), job)
+            }
+
+            var next = min(turnsAt > now ? turnsAt : .infinity, resumesAt > now ? resumesAt : .infinity)
+            if let ready = making?.ready, ready > now { next = min(next, ready) }
+            for lane in lanes { next = min(next, lane?.until ?? .infinity) }
+            guard next < 3_600 else { break }
+            now = next
+        }
+        if let since = stuckSince { outcome.waits.append((reader + 1, now - since)) }
+        outcome.pages = Array(queue.prefix(max(reader + 1, 12)))
+        return outcome
+    }
+
+    /// What one look at the picture that stands for a clip says about it.
+    static func glance(_ signal: VisionSignals) -> VisionSignals {
+        guard let first = signal.videoFrames.first else { return signal }
+        var glance = signal
+        glance.aestheticScore = first.aestheticScore
+        glance.isUtility = first.isUtility
+        glance.faceRects = first.faceRects
+        glance.sceneLabels = first.sceneLabels
+        glance.textRegionCount = first.textRegionCount
+        glance.textRegionCoverage = first.textRegionCoverage
+        glance.videoFrames = []
+        return glance
+    }
+}

@@ -305,15 +305,15 @@ struct StreamingRevealTests {
     func nothingUnreadIsLocked() {
         let assembly = (0..<40).map { "p\($0)" }
         var state = StreamingRevealPolicy.open(
-            StreamingRevealState(), assembledQueueIDs: assembly, publishedDepth: 9
+            StreamingRevealState(), assembledQueueIDs: assembly, publishedDepth: 5
         )
-        #expect(state.revealedPostIDs.count == 9)
+        #expect(state.revealedPostIDs.count == 5)
         state = StreamingRevealPolicy.recordSeen(
             state: state, depth: 30, assembledQueueIDs: assembly,
-            publishedDepth: 9, configuration: TuningConfiguration()
+            publishedDepth: 5, configuration: TuningConfiguration()
         )
-        #expect(state.seenDepth == 9)
-        #expect(state.revealedPostIDs.count == 9)
+        #expect(state.seenDepth == 5)
+        #expect(state.revealedPostIDs.count == 5)
     }
 
     @Test

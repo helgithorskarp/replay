@@ -18,6 +18,7 @@ extension AppModel {
         waitResumedUntil = nil
         waitStories = []
         photographsOnTheGlobe = []
+        photographsKeptOffTheGlobe = []
         indexingProgress = nil
         updateWaitLine()
     }
@@ -75,6 +76,13 @@ extension AppModel {
         if away > .seconds(3), indexingProgress ?? 0 > 0 { noteWaitResumed() }
     }
 
+    /// Returns when nobody is waiting any more, or is back in front of the wait.
+    func finishesWait() async {
+        while phase == .indexing, !isSceneActive, !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+    }
+
     // MARK: The stories
 
     /// Stories the wait screen may tell. Never the ones the feed is likely to
@@ -84,18 +92,11 @@ extension AppModel {
         return waitStories
     }
 
-    /// Half way through the first chapter, arranges what has been looked at so
-    /// the globe has places to go. Runs beside the scan, which does not wait.
-    func sketchWaitStories(passGen: Int) async {
-        let output = await runPipeline(asWholeFeed: true)
-        guard passGen == passGeneration, !Task.isCancelled else { return }
-        // A roll where so much is clutter that half of the chapter makes this
-        // little needs a longer chapter. Better known now than at the end.
-        if output.state.queue.count * 2 < DeviceFeedDefaults.openingPosts {
-            chapterFrames += DeviceFeedDefaults.openingFrames
-        }
-        guard phase == .indexing else { return }
-        let stories = WaitStories.tellable(output.state.queue)
+    /// Gives the globe places to go, as soon as there is a first arrangement.
+    /// Runs beside the scan, which does not wait.
+    func beginWaitStories(with queue: [PostSpec], passGen: Int) {
+        guard phase == .indexing, waitStories.isEmpty else { return }
+        let stories = WaitStories.tellable(queue)
         // One photograph of each, read like any other before it is shown.
         let faces = stories.prefix(WaitStories.kept).compactMap { post in
             post.orderedAssetIDs.max {
@@ -103,13 +104,33 @@ extension AppModel {
                     < (persisted.signals[$1]?.aestheticScore ?? 0)
             }
         }
-        _ = await read(
-            faces.filter { persisted.signals[$0]?.textReadLongestSide == nil },
-            width: 1, passGen: passGen
+        Task {
+            _ = await read(
+                faces.filter { persisted.signals[$0]?.textReadLongestSide == nil },
+                width: 1, passGen: passGen
+            )
+            guard passGen == passGeneration, phase == .indexing, !isArriving else { return }
+            waitStories = stories.filter(mayBeTold)
+            publishPersistedState(pageGeometryChanged: false)
+        }
+    }
+
+    /// The feed will open with the first of these, unless a better arrangement
+    /// comes along, and from here on the globe tells none of them. With so few
+    /// that there would be nothing else to tell, it does.
+    func keepOffTheGlobe(theOpeningOf queue: [PostSpec]) {
+        guard queue.count > WaitStories.kept * 2 else { return }
+        photographsKeptOffTheGlobe = Set(
+            queue.prefix(WaitStories.kept).flatMap(\.orderedAssetIDs)
         )
-        guard passGen == passGeneration, phase == .indexing else { return }
-        waitStories = stories
+        let left = waitStories.filter(mayBeTold)
+        guard left.count < waitStories.count else { return }
+        waitStories = left
         publishPersistedState(pageGeometryChanged: false)
+    }
+
+    private func mayBeTold(_ story: PostSpec) -> Bool {
+        photographsKeptOffTheGlobe.isDisjoint(with: story.orderedAssetIDs)
     }
 
     /// Read, and nobody's papers. Asked by the wait screen of every photograph
@@ -178,6 +199,8 @@ extension AppModel {
     /// The first post fills the glass. From here on it can be touched and heard.
     func land() {
         guard isArriving else { return }
+        let drawn = Double(drawnPhotographs.count)
+        Task { await FirstOpenTrace.shared.mark("first.page", ["drawn": drawn]) }
         isArriving = false
         drawnPhotographs = []
         guard let id = onScreenPostID, let post = posts.first(where: { $0.id == id })

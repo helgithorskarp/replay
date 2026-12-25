@@ -13,10 +13,26 @@ import Foundation
 /// Everything here is a question about signals, so nothing can publish a post
 /// by forgetting to ask.
 public enum ReadBeforeShow {
-    /// Read, and not a document.
+    /// Read, looked at properly, and not a document.
     public static func isCleared(_ signal: VisionSignals?) -> Bool {
-        guard let signal, signal.textReadLongestSide != nil else { return false }
+        guard let signal, !isOwed(signal) else { return false }
         return !PersonalDocument.isPresent(in: signal)
+    }
+
+    /// Whether somebody still has to read it, or to look at the rest of a clip.
+    private static func isOwed(_ signal: VisionSignals) -> Bool {
+        signal.textReadLongestSide == nil || signal.isGlance == true
+    }
+
+    /// Whether the whole of a clip says something that one moment of it did not,
+    /// and that a rule could hold against it. Then it is not shown before the feed
+    /// has been arranged with that in mind.
+    public static func castsDoubt(
+        _ whole: VisionSignals, after glance: VisionSignals
+    ) -> Bool {
+        whole.isUtility && !glance.isUtility
+            || CoreDedupePolicy.recordsAScreen(whole)
+            || whole.aestheticScore < glance.aestheticScore - 0.15
     }
 
     /// A photograph looked at a second time says what it said the first time.
@@ -52,7 +68,7 @@ public enum ReadBeforeShow {
     ) -> [String] {
         var seen: Set<String> = []
         return queue.prefix(max(0, depth)).flatMap(\.orderedAssetIDs).filter {
-            signals[$0]?.textReadLongestSide == nil && seen.insert($0).inserted
+            (signals[$0].map(isOwed) ?? true) && seen.insert($0).inserted
         }
     }
 }

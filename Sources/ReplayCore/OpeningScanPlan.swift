@@ -19,14 +19,14 @@ public enum OpeningScanPlan {
     /// Enough frames for a story and its alternates. The rest of a big day is
     /// looked at after the feed has opened.
     public static let framesPerOccasion = 24
+    /// Enough to tell a good day from a dull one, and for a post of it. While
+    /// somebody waits, twice as many days are worth more than twice as much of
+    /// each.
+    public static let framesAtFirst = 12
 
     /// The first `limit` photographs worth looking at, as whole occasions, so
     /// the result may run over by part of one occasion. A roll no larger than
     /// `limit` comes back complete.
-    ///
-    /// A clip is looked at several times over and costs as much as that many
-    /// photographs, so a library that is mostly clips stops at twice `limit` in
-    /// work rather than making its owner wait far longer than anybody else.
     public static func order(
         assets: [AssetRecord],
         limit: Int,
@@ -45,14 +45,8 @@ public enum OpeningScanPlan {
         var ids: [String] = []
         var held: [[AssetRecord]] = []
         var takenByHalfYear: [Int: Int] = [:]
-        var work = 0
-        func hasRoom() -> Bool { ids.count < limit && work < limit * 2 }
-        func take(_ assets: [AssetRecord]) {
-            ids += assets.map(\.stableID)
-            work += assets.reduce(0) {
-                $0 + ($1.mediaType == .video ? DeviceFeedDefaults.clipSamples : 1)
-            }
-        }
+        func hasRoom() -> Bool { ids.count < limit }
+        func take(_ assets: [AssetRecord]) { ids += assets.map(\.stableID) }
         while hasRoom(), !ranked.isEmpty {
             // Each occasion already taken from the same half-year makes the next from it
             // worth less, so the posts span years. The window keeps this linear.
@@ -80,6 +74,35 @@ public enum OpeningScanPlan {
         for rest in held where hasRoom() { take(rest) }
         if hasRoom() { take(roll.doubtful) }
         return ids
+    }
+
+    /// What was not looked at yet of the days that `ids` were taken on, up to
+    /// `framesPerOccasion` of each.
+    ///
+    /// The first arrangement knows which days the feed is going to open with,
+    /// and a better take of the same moment may be among what was left out.
+    public static func rest(
+        ofDaysWith ids: [String],
+        assets: [AssetRecord],
+        looked: Set<String>,
+        framesPerOccasion: Int = OpeningScanPlan.framesPerOccasion
+    ) -> [String] {
+        guard !ids.isEmpty else { return [] }
+        let roll = Roll(assets)
+        var dayOf: [String: Int] = [:]
+        for (day, occasion) in roll.occasions.enumerated() {
+            for asset in occasion { dayOf[asset.stableID] = day }
+        }
+        var asked: Set<Int> = []
+        return ids.compactMap { dayOf[$0] }.filter { asked.insert($0).inserted }
+            .flatMap { day -> [String] in
+                let occasion = roll.occasions[day]
+                let known = occasion.count { looked.contains($0.stableID) }
+                return spread(
+                    occasion.filter { !looked.contains($0.stableID) },
+                    count: max(0, framesPerOccasion - known)
+                ).map(\.stableID)
+            }
     }
 
     private struct Ranked {

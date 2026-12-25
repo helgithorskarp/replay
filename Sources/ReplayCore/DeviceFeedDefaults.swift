@@ -31,20 +31,16 @@ public enum DeviceFeedDefaults {
         TimeZone(identifier: homeTimeZoneIdentifier) ?? TimeZone(secondsFromGMT: 0)!
     }
 
-    /// The first chapter, in photographs looked at and in posts promised.
-    ///
-    /// A first open shows a feed once this many photographs have been looked
-    /// at, whatever the size of the roll (`OpeningScanPlan` decides which).
-    ///
-    /// Chosen by comparing the first 20 posts of a chapter with the first 20 of
-    /// the whole roll, on five rolls, in ratings made by eye from 1 to 3. The
-    /// photographs posts open with are at most 0.09 worse at 800, 0.17 at 600
-    /// and 0.29 at 400. A thousand is hardly better and costs seconds.
-    public static let openingFrames = 800
-
     /// The feed opens on at least this many posts, read for paperwork and
     /// promised to stay as they are. Fewer only when the roll has fewer.
-    public static let openingPosts = 20
+    /// Nobody gets further while the next ones are being read.
+    public static let openingPosts = 8
+
+    /// The most photographs a first feed is chosen from. `OpeningScanPlan`
+    /// decides which, `OpeningDoor` when there are enough, which on a slow phone
+    /// is about half of them. What is left of the chapter comes next, behind the
+    /// reader and before the rest of the library.
+    public static let chapterFrames = 800
 
     /// Moments looked at in one clip, spread over its length. Each costs as
     /// much as a photograph, so twelve of them made a clip the price of twelve

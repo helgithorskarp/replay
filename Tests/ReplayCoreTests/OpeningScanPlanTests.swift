@@ -119,22 +119,20 @@ struct OpeningScanPlanTests {
         #expect(Self.names(OpeningScanPlan.order(assets: roll, limit: 6)) == ["day17"])
     }
 
-    @Test("A roll of clips stops at twice the work, a few clips change nothing")
-    func clips() {
-        func roll(clipEvery: Int) -> [AssetRecord] {
-            var roll: [AssetRecord] = []
-            for week in 0..<60 {
-                for shot in 0..<20 {
-                    let minute = Double(week) * Self.week + Double(shot) * 6
-                    roll.append(Self.frame(
-                        "w\(week)-\(shot)", minute: minute, clip: shot % clipEvery == 0
-                    ))
-                }
-            }
-            return roll
-        }
-        #expect(OpeningScanPlan.order(assets: roll(clipEvery: 1), limit: 400).count == 200)
-        #expect(OpeningScanPlan.order(assets: roll(clipEvery: 5), limit: 400).count == 400)
+    @Test("The rest of a day is what was left out of it, and of no other day")
+    func restOfTheDay() {
+        let roll = Self.day("big", from: 0, count: 40)
+            + Self.day("small", from: Self.week, count: 10)
+            + Self.day("other", from: 2 * Self.week, count: 40)
+        let known = OpeningScanPlan.framesAtFirst
+        let looked = Set((0..<known).map { "big-\($0 * 3)" } + (0..<10).map { "small-\($0)" })
+        let shown = ["small-2", "big-6", "big-9"]
+        let rest = OpeningScanPlan.rest(ofDaysWith: shown, assets: roll, looked: looked)
+        #expect(looked.isDisjoint(with: rest))
+        #expect(Self.names(rest) == ["big"])
+        #expect(looked.count { $0.hasPrefix("big") } + rest.count
+            == OpeningScanPlan.framesPerOccasion)
+        #expect(OpeningScanPlan.rest(ofDaysWith: [], assets: roll, looked: []).isEmpty)
     }
 
     @Test("A hundred thousand photographs are put in order without a wait", .timeLimit(.minutes(1)))

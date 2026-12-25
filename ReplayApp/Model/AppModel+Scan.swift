@@ -21,31 +21,35 @@ extension AppModel {
         )
     }
 
-    /// Looks at the photographs in `pendingIDs`, in that order.
+    /// The lanes that are left for looking while photographs are being read.
+    private var lookingWidth: Int { max(1, scoringWidth - lanesReading) }
+
+    /// Looks at the photographs in `line`, in the order it gives them out.
     ///
     /// Work from pixels to verdicts is pure per photograph and runs off the main
-    /// actor, `scoringWidth` at once. Everything that touches state runs here, in
+    /// actor, `lookingWidth` at once. Everything that touches state runs here, in
     /// the order asked for, out of a reorder buffer: what is on disk after a kill is
-    /// a prefix of the plan, and the same roll makes the same feed. Images are
-    /// fetched a little ahead; at most `scoringWidth` + 8 of them exist at once, at
-    /// one to three megabytes each.
+    /// a prefix of the order. Images are fetched a little ahead; about
+    /// `scoringWidth` + 8 of them exist at once, at one to three megabytes each.
     ///
     /// - Parameter readsHeaders: whether to open each original for its camera
     ///   header. Slow, so the wait does without (`rebuiltFeed` asks for the few that
     ///   matter).
+    /// - Parameter glancesAtClips: whether one moment of a clip will do for now.
     /// - Parameter afterEach: called with the number looked at so far. It may
     ///   rebuild the feed, and may end the scan.
     func look(
-        at pendingIDs: [String],
+        at line: LookLine,
         readsHeaders: Bool,
+        glancesAtClips: Bool = false,
         passGen: Int,
         afterEach: (Int) async -> PassInterruption?
     ) async -> PassInterruption? {
         let library = photoLibrary
         let scorer = vision
         var prefetched: [String: Task<CGImage?, Never>] = [:]
-        @MainActor func prefetch(from index: Int) {
-            for id in pendingIDs[index..<min(index + scoringWidth + 8, pendingIDs.count)]
+        @MainActor func prefetch(_ id: String) {
+            for id in [id] + line.upcoming(scoringWidth + 7)
             where prefetched[id] == nil && assetsByStableID[id]?.mediaType != .video {
                 let network = mayStillFetch()
                 prefetched[id] = Task.detached(priority: .utility) {
@@ -55,23 +59,21 @@ extension AppModel {
         }
 
         var buffer = PlanOrderBuffer<ScoredAsset>()
-        var cursor = 0
         var dispatched = 0
         var completed = 0
+        // A clip looked at whole is several looks.
+        var looks = 0
         var interruption: PassInterruption?
 
         await withTaskGroup(of: ScoredAsset.self) { group in
             var inFlight = 0
 
             @MainActor func dispatchNext() -> Bool {
-                while cursor < pendingIDs.count {
-                    let index = cursor
-                    cursor += 1
-                    let id = pendingIDs[index]
+                while let id = line.next() {
                     guard !persisted.checkpoint.scoredAssetIDs.contains(id),
                           let record = assetsByStableID[id]
                     else { continue }
-                    prefetch(from: index)
+                    prefetch(id)
                     // Keyed on the order of dispatch, not the place in the
                     // plan: a skipped photograph would be a hole nothing could
                     // ever cross.
@@ -87,7 +89,8 @@ extension AppModel {
                             sequence: sequence, record: record, prefetched: pixels,
                             photoLibrary: library, vision: scorer,
                             allowNetworkFetch: network,
-                            probeProvenance: probes, readsHeader: readsHeaders
+                            probeProvenance: probes, readsHeader: readsHeaders,
+                            glancesAtClips: glancesAtClips
                         )
                     }
                     inFlight += 1
@@ -103,6 +106,7 @@ extension AppModel {
                 guard !persisted.checkpoint.scoredAssetIDs.contains(result.assetID)
                 else { return nil }
                 completed += 1
+                looks += max(1, result.signals?.videoFrames.count ?? 0)
                 // What is known of its origin goes in before its signals do:
                 // everything downstream takes a signal to mean "looked at".
                 if let hasMake = result.hasCameraMake {
@@ -112,19 +116,21 @@ extension AppModel {
                     stagedOrigins[result.assetID] = origin
                 }
                 await keep(result, cameraMetadataUpdates: stagedCameraHeaders)
-                // Every 64: enough to see the rate, and whether it falls as the phone heats up.
-                if completed.isMultiple(of: 64) {
+                // The first, and every 64: enough to see the rate, and whether it falls as
+                // the phone heats up.
+                if completed == 1 || completed.isMultiple(of: 64) {
                     await FirstOpenTrace.shared.mark("asset.progress", [
                         "completed": Double(completed),
+                        "looks": Double(looks),
                         "scored": Double(persisted.checkpoint.scoredAssetIDs.count),
-                        "planned": Double(pendingIDs.count),
+                        "left": Double(line.count),
                         "thermal": Double(ProcessInfo.processInfo.thermalState.rawValue),
                     ])
                 }
                 return await afterEach(completed)
             }
 
-            while inFlight < scoringWidth, dispatchNext() {}
+            while inFlight < lookingWidth, dispatchNext() {}
             while inFlight > 0 {
                 await coolDownIfNeeded()
                 guard let finished = await group.next() else { break }
@@ -143,7 +149,7 @@ extension AppModel {
                     group.cancelAll()
                     break
                 }
-                while inFlight < scoringWidth,
+                while inFlight < lookingWidth,
                       buffer.count < 2 * scoringWidth,
                       dispatchNext() {}
             }
@@ -212,45 +218,108 @@ extension AppModel {
         )
     }
 
-    /// Looks at the rest of the library behind the reader. The feed is rebuilt
-    /// now and then on the way, and only ever gets longer.
-    func lookAtTheRest(_ pendingIDs: [String], passGen: Int) async -> PassInterruption? {
-        var nextRerunAt = PassRerunSchedule.first
-        return await look(at: pendingIDs, readsHeaders: true, passGen: passGen) { completed in
-            noteLooked(done: completed, of: pendingIDs.count)
-            // One rebuild for each time the reader runs out, however long the
-            // thumb rests at the end.
-            guard PassRerunSchedule.shouldRerun(
-                completed: completed, nextRerunAt: nextRerunAt,
-                readerPressure: readerStarvedAt > lastRerunStartedAt
-            ) else { return nil }
-            nextRerunAt = PassRerunSchedule.advanced(
-                nextRerunAt: nextRerunAt, completed: completed
-            )
-            lastRerunStartedAt = .now
-            await lengthenFeed(passGen: passGen)
+    /// Looks at the rest of the library behind the reader: first what is left of
+    /// the days the feed opened with, then everything in the order it is worth.
+    /// Beside it the posts ahead of them are read, and the feed is rebuilt now and
+    /// then and only ever gets longer.
+    func lookAtTheRest(passGen: Int) async -> PassInterruption? {
+        // Of these clips one moment was looked at. The others are still to come.
+        let glanced = persisted.signals.values.filter { $0.isGlance == true }
+            .map(\.assetID).sorted()
+        persisted.checkpoint.scoredAssetIDs.subtract(glanced)
+        let chapter = await chapterPlan(limit: chapterFrames)
+        if await passShouldLeave(passGen: passGen, at: "plan") { return .atBoundary }
+
+        let behind = BehindTheReader()
+        async let ahead: Void = stayAhead(behind, passGen: passGen)
+        var stop = await look(
+            at: LookLine(glanced + chapter.frames), readsHeaders: true, passGen: passGen
+        ) { _ in
+            behind.looked += 1
             return nil
         }
+        if stop == nil {
+            // The reader keeps the feed they have. This is only asked in which
+            // order the rest is worth looking at.
+            let plan = await runPipeline().promisePlan.orderedAssetIDs
+            let pending = plan.filter { !persisted.checkpoint.scoredAssetIDs.contains($0) }
+            await FirstOpenTrace.shared.mark("plan.ready", [
+                "pending": Double(pending.count),
+                "scored": Double(persisted.checkpoint.scoredAssetIDs.count),
+                "calibPlanned": Double(calibrationPlannedIDs.count),
+            ])
+            stop = await look(
+                at: LookLine(pending), readsHeaders: true, passGen: passGen
+            ) { count in
+                noteLooked(done: count, of: pending.count)
+                behind.looked += 1
+                return nil
+            }
+        }
+        behind.isDone = true
+        await ahead
+        return stop
     }
+
+    /// What the scan tells the work that goes on beside it.
+    @MainActor
+    final class BehindTheReader {
+        /// How many were looked at behind the reader.
+        var looked = 0
+        /// How many there were at the last rebuild.
+        var lookedAtRebuild = 0
+        var isDone = false
+    }
+
+    /// Reads the posts ahead of the reader, nearest first, and rebuilds the feed
+    /// when there is something to add or they are getting to the end of it.
+    private func stayAhead(_ scan: BehindTheReader, passGen: Int) async {
+        var nextRerunAt = PassRerunSchedule.first
+        while !scan.isDone, !Task.isCancelled, passGen == passGeneration {
+            let reader = persisted.feedState.streamingReveal?.seenDepth ?? 0
+            let queue = persisted.feedState.queue
+            let ready = clearedDepth(of: queue) - reader
+            // With a few in hand a rebuild comes before reading further.
+            let isShort = queue.count - reader <= PassRerunSchedule.postsInHand
+                && scan.looked >= scan.lookedAtRebuild + PassRerunSchedule.worthAnother
+            if ready >= Self.readyIsPlenty || ready >= queue.count - reader,
+               PassRerunSchedule.shouldRerun(
+                   completed: scan.looked, nextRerunAt: nextRerunAt,
+                   readerPressure: isShort
+               ) {
+                nextRerunAt = PassRerunSchedule.advanced(
+                    nextRerunAt: nextRerunAt, completed: scan.looked
+                )
+                scan.lookedAtRebuild = scan.looked
+                await lengthenFeed(passGen: passGen)
+                continue
+            }
+            if ready < Self.pipelineConfiguration.streamingRevealReaderMargin,
+               await readOn(
+                   posts: 2, width: ready < Self.readyIsPlenty ? scoringWidth : 1,
+                   passGen: passGen
+               ) { continue }
+            try? await Task.sleep(for: .milliseconds(150))
+        }
+    }
+
+    /// Posts ahead of the reader that leave time for other work.
+    private static let readyIsPlenty = 8
 
     /// One rebuild behind the reader. It is only put in place when it gives
     /// them at least as much as they have: half way through a scan a rebuild
     /// can come out shorter, and posts nobody has read yet would vanish from
     /// under a thumb on its way to them.
     ///
-    /// - Parameter asWholeFeed: right after the opening, when the first chapter
-    ///   is all there is. It holds more posts than it opened with, and they
-    ///   only have to be read.
-    func lengthenFeed(asWholeFeed: Bool = false, passGen: Int) async {
+    /// It is read as far as they can already go and a little further, and the
+    /// rest after it is in place, so nobody waits for the whole of it.
+    func lengthenFeed(passGen: Int) async {
         await FirstOpenTrace.shared.mark("rerun.start", [
             "scored": Double(persisted.checkpoint.scoredAssetIDs.count),
         ])
         applyCameraMetadataUpdates(&stagedCameraHeaders)
-        let depth = persisted.checkpoint.lastCompletedAt == nil
-            ? posts.count + Self.pipelineConfiguration.streamingRevealReaderMargin
-            : Int.max
         guard let output = await rebuiltFeed(
-            readingThrough: depth, asWholeFeed: asWholeFeed, passGen: passGen
+            readingThrough: posts.count + 2, passGen: passGen
         ) else { return }
         let isLonger = clearedDepth(of: output.state.queue) >= posts.count
         if isLonger { apply(output) }

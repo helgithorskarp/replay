@@ -72,8 +72,8 @@ final class PhotoLibraryAdapter: NSObject {
 
     /// `REPLAY_KIND=clips`, or several with commas: `screenshots`, `clips` and
     /// `oneday` keep only those, `unplaced` forgets every location, `icloud`
-    /// leaves the pixels of all of them in iCloud and `halfcloud` of every
-    /// other one.
+    /// leaves the pixels of all of them in iCloud, `halfcloud` of every other
+    /// one and `mostcloud` of nine in ten.
     nonisolated private static let kinds = Set(
         (ProcessInfo.processInfo.environment["REPLAY_KIND"] ?? "")
             .split(separator: ",").map(String.init)
@@ -98,6 +98,10 @@ final class PhotoLibraryAdapter: NSObject {
 
     nonisolated private static let inICloud: Set<String> = {
         if kinds.contains("icloud") { return Set(allRecords.map(\.stableID)) }
+        if kinds.contains("mostcloud") {
+            return Set(allRecords.enumerated()
+                .filter { !$0.offset.isMultiple(of: 10) }.map(\.element.stableID))
+        }
         guard kinds.contains("halfcloud") else { return [] }
         return Set(allRecords.enumerated()
             .filter { $0.offset.isMultiple(of: 2) }.map(\.element.stableID))

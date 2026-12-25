@@ -243,7 +243,7 @@ let bootstrap = ReplayPipeline.run(input(
 // The first chapter comes first, then the calibration sample, then the rest of
 // the promise plan: the app's own order.
 let openingFrames = Int(environment["REPLAY_SIM_OPENING"] ?? "")
-    ?? DeviceFeedDefaults.openingFrames
+    ?? DeviceFeedDefaults.chapterFrames
 let chapter = OpeningScanPlan.order(
     assets: MetadataPrefilter.run(
         assets: snap.assets, configuration: configuration

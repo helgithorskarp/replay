@@ -110,6 +110,10 @@ struct ReplayApplication: App {
                 let assertion = BackgroundAssertion(name: "is.replay.app.checkpoint")
                 Task {
                     await model.checkpointNow()
+                    // Most of a wait is shorter than the half minute the system
+                    // gives an app that is left. When it is used up the assertion
+                    // ends itself, and the rest is made on the way back.
+                    await model.finishesWait()
                     assertion.end()
                 }
             @unknown default:

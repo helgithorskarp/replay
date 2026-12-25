@@ -98,6 +98,8 @@ final class AppModel {
     /// Whether the wait screen is up.
     var isWaiting: Bool { phase == .indexing || isArriving }
     @ObservationIgnored var photographsOnTheGlobe: Set<String> = []
+    /// Photographs of the posts the feed is about to open with.
+    @ObservationIgnored var photographsKeptOffTheGlobe: Set<String> = []
     @ObservationIgnored var drawnPhotographs: Set<String> = []
     /// The share being prepared, if any. See `AppModel+Share`.
     var sharing: ActiveShare? {
@@ -240,7 +242,18 @@ final class AppModel {
     /// How many readable photographs make a first chapter. Grows only when a
     /// roll is so full of things nobody would post that the first ones do not
     /// make a feed. See `AppModel+FirstChapter`.
-    @ObservationIgnored var chapterFrames = DeviceFeedDefaults.openingFrames
+    @ObservationIgnored var chapterFrames = DeviceFeedDefaults.chapterFrames
+    /// Clips that turned out different from the one moment they were chosen by.
+    /// They are not shown before the feed has been arranged again.
+    @ObservationIgnored var clipsInDoubt: Set<String> = []
+    /// Whether a photograph has been drawn since the launch. For the trace.
+    @ObservationIgnored var hasDrawnOne = false
+    /// See `makeReady`. Once a launch.
+    @ObservationIgnored var readying: Task<Void, Never>?
+    /// Lanes that are reading words at the moment, which looking does without.
+    @ObservationIgnored var lanesReading = 0
+    /// Whether photographs are being looked at, so reading leaves lanes to that.
+    @ObservationIgnored var isLookingAtChapter = false
     /// Photographs known to have been read and to be nobody's papers, so the
     /// question is not asked again on every page turn.
     @ObservationIgnored var clearedAssetIDs: Set<String> = []
@@ -716,6 +729,7 @@ final class AppModel {
         switch photoAuthorization {
         case .notDetermined:
             phase = .needsPermission
+            makeReady(after: .milliseconds(500))
         case .denied, .restricted:
             phase = .permissionDenied
         case .authorized, .limited:
@@ -726,8 +740,12 @@ final class AppModel {
     }
 
     func requestPhotoPermission() async {
+        await FirstOpenTrace.shared.mark("welcome.tapped")
         let status = await photoLibrary.requestAuthorization()
         photoAuthorization = status
+        await FirstOpenTrace.shared.mark("access.answered", [
+            "status": Double(status.rawValue),
+        ])
         switch status {
         case .authorized, .limited:
             // Granting access is the whole of onboarding. Hiding date ranges lives in
@@ -829,6 +847,7 @@ final class AppModel {
             }
         }
 
+        makeReady()
         let metadataStart = ContinuousClock.now
         let assets = await photoLibrary.fetchMetadata()
         await StageProfiler.shared.record(
@@ -964,29 +983,11 @@ final class AppModel {
         await drawCalibrationSample()
 
         if isMakingFirstChapter,
-           let stop = await makeFirstChapter(resumes: true, passGen: passGen) {
+           let stop = await makeFirstChapter(passGen: passGen) {
             await leave(stop, passGen: passGen)
             return
         }
-
-        // Just opened, unless the app was closed on a scan further along.
-        await lengthenFeed(
-            asWholeFeed: posts.count <= DeviceFeedDefaults.openingPosts,
-            passGen: passGen
-        )
-        // The reader keeps the feed they have. This is only asked in which
-        // order the rest is worth looking at.
-        let plan = await runPipeline().promisePlan.orderedAssetIDs
-        if await passShouldLeave(passGen: passGen, at: "plan") { return }
-        let pendingIDs = plan.filter {
-            !persisted.checkpoint.scoredAssetIDs.contains($0)
-        }
-        await FirstOpenTrace.shared.mark("plan.ready", [
-            "pending": Double(pendingIDs.count),
-            "scored": Double(persisted.checkpoint.scoredAssetIDs.count),
-            "calibPlanned": Double(calibrationPlannedIDs.count),
-        ])
-        if let stop = await lookAtTheRest(pendingIDs, passGen: passGen) {
+        if let stop = await lookAtTheRest(passGen: passGen) {
             await leave(stop, passGen: passGen)
             return
         }
@@ -1756,7 +1757,8 @@ final class AppModel {
         vision: VisionAdapter,
         allowNetworkFetch: Bool,
         probeProvenance: Bool,
-        readsHeader: Bool = true
+        readsHeader: Bool = true,
+        glancesAtClips: Bool = false
     ) async -> ScoredAsset {
         let assetID = record.stableID
         var hasCameraMake: Bool?
@@ -1807,7 +1809,9 @@ final class AppModel {
                 ) else {
                     throw LocalMediaError.notAvailable
                 }
-                analysis = try await vision.scoreVideo(assetID: assetID, asset: asset)
+                analysis = try await vision.scoreVideo(
+                    assetID: assetID, asset: asset, isGlance: glancesAtClips
+                )
             } else {
                 // Time this worker waits for pixels. Near zero means the pass is bound by
                 // compute; a large share means it is bound by downloads.
@@ -2032,13 +2036,13 @@ final class AppModel {
         ).map(\.stableID)
     }
 
-    static let pipelineConfiguration: TuningConfiguration =
+    nonisolated static let pipelineConfiguration: TuningConfiguration =
         TunedProfile.configuration(
             probe: bundledHead("JunkProbe.weights"),
             interest: bundledHead("InterestHead.weights")
         )
 
-    private static func bundledHead(_ name: String) -> JunkProbe? {
+    nonisolated private static func bundledHead(_ name: String) -> JunkProbe? {
         TunedProfile.probe(at: Bundle.main.url(forResource: name, withExtension: "json"))
     }
 

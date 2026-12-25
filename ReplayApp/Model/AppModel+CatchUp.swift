@@ -282,7 +282,7 @@ extension AppModel {
         waitIsFinishing = false
         updateWaitLine()
         let stop = await look(
-            at: pending.map(\.stableID), readsHeaders: true, passGen: passGen
+            at: LookLine(pending.map(\.stableID)), readsHeaders: true, passGen: passGen
         ) { count in
             noteLooked(done: count, of: pending.count)
             guard count == nextRound, count < pending.count else { return nil }

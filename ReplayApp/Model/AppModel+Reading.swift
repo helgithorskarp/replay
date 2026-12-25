@@ -20,6 +20,7 @@ extension AppModel {
 
     func isCleared(_ post: PostSpec) -> Bool {
         post.orderedAssetIDs.allSatisfy { id in
+            if !clipsInDoubt.isEmpty, clipsInDoubt.contains(id) { return false }
             if clearedAssetIDs.contains(id) { return true }
             guard ReadBeforeShow.isCleared(persisted.signals[id]),
                   !isOwnPage(id) else { return false }
@@ -61,6 +62,8 @@ extension AppModel {
         placing: (([PostSpec]) -> [PostSpec])? = nil
     ) async -> ReplayPipelineOutput? {
         @MainActor func arranged() async -> ReplayPipelineOutput {
+            let heard = clipsInDoubt
+            defer { clipsInDoubt.subtract(heard) }
             var output = await runPipeline(
                 asWholeFeed: asWholeFeed, libraryIsRead: libraryIsRead, around: base,
                 near: part
@@ -80,9 +83,10 @@ extension AppModel {
                 through: depth
             )
             guard !unread.isEmpty else { break }
+            // Half of the lanes while photographs are being looked at beside it.
             let lesson = await read(
                 unread,
-                width: scoringWidth,
+                width: isLookingAtChapter ? max(1, scoringWidth / 2) : scoringWidth,
                 passGen: passGen
             )
             if lesson.isWorthArranging(inRound: round) {
@@ -119,8 +123,7 @@ extension AppModel {
     }
 
     /// Reads the posts of a finished feed that nobody has read yet, from the
-    /// top, and shows each as it is done. One that turns out to hold somebody's
-    /// papers, or a page Replay made, leaves.
+    /// top, and shows each as it is done.
     func readTheRestOfTheFeed(passGen: Int) async {
         while !Task.isCancelled, passGen == passGeneration {
             let queue = persisted.feedState.queue
@@ -137,9 +140,10 @@ extension AppModel {
             guard !Task.isCancelled, passGen == passGeneration else { return }
             let refused = Set(next.filter { !isCleared($0) }.map(\.id))
             setQueue(persisted.feedState.queue.filter { !refused.contains($0.id) })
-            publishPersistedState()
-            if phase == .indexing, !posts.isEmpty { arrive() }
         }
+        publishPersistedState()
+        if phase == .indexing, !posts.isEmpty { arrive() }
+        return true
     }
 
     private var promisedPostIDs: Set<String> {
@@ -193,6 +197,21 @@ extension AppModel {
 
     /// Reads photographs, a few at a time, and says what came of it.
     func read(_ ids: [String], width: Int, passGen: Int) async -> Lesson {
+        lanesReading += width
+        let start = ContinuousClock.now
+        defer {
+            lanesReading -= width
+            let took = start.duration(to: .now)
+            let count = Double(ids.count)
+            let ready = Double(posts.count)
+            Task {
+                await FirstOpenTrace.shared.mark("reading.done", [
+                    "photographs": count, "lanes": Double(width), "published": ready,
+                    "ms": Double(took.components.seconds) * 1_000
+                        + Double(took.components.attoseconds) / 1e15,
+                ])
+            }
+        }
         var waiting = ids.compactMap { assetsByStableID[$0] }.makeIterator()
         var lesson = Lesson.nothing
         var headers: [String: Bool] = [:]
@@ -329,7 +348,9 @@ extension AppModel {
             // Only measured.
         } else if isClip {
             if let clip = await library.localAVAsset(assetID: id, allowNetwork: false) {
-                words = await vision.readWords(in: clip)
+                (whole, words) = await vision.read(
+                    clip, assetID: id, looksAgain: looksAgain
+                )
             }
         } else if let image, let lines = await vision.readWords(in: image) {
             words = (lines, Double(max(image.width, image.height)))

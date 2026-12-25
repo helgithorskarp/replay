@@ -29,6 +29,20 @@ actor VisionAdapter {
     /// which side of it a frame is on. The Mac ingest reads the same constant.
     private static let maximumRecognizedLines =
         RecognizedTextReadings.maximumLinesPerFrame
+
+    /// Asks every request about a blank picture, once. The first use of a model
+    /// loads it, and on a phone that never ran the app that takes seconds.
+    func loadModels() async {
+        let context = CGContext(
+            data: nil, width: 512, height: 512, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+        )
+        guard let blank = context?.makeImage() else { return }
+        _ = try? await analyze(blank)
+        _ = await readWords(in: blank)
+    }
+
     func scoreImage(
         assetID: String,
         image: CGImage,
@@ -116,6 +130,18 @@ actor VisionAdapter {
         #endif
     }
 
+    /// Reads a clip that is about to be shown, and first looks at the whole of it
+    /// where only a moment was looked at before. No words when either could not be
+    /// done: then nobody knows enough about it to show it.
+    func read(
+        _ clip: AVAsset, assetID: String, looksAgain: Bool
+    ) async -> (VisionAnalysis?, (lines: [RecognizedTextLine], longestSide: Double)?) {
+        guard looksAgain else { return (nil, await readWords(in: clip)) }
+        guard let whole = try? await scoreVideo(assetID: assetID, asset: clip)
+        else { return (nil, nil) }
+        return (whole, await readWords(in: clip))
+    }
+
     /// The words in a clip: every moment the scan looked at, folded together,
     /// because the same sign read twice is worth more than one read once.
     func readWords(in asset: AVAsset) async -> (lines: [RecognizedTextLine], longestSide: Double)? {
@@ -133,12 +159,20 @@ actor VisionAdapter {
         return (RecognizedTextReadings.acrossVideoSamples(readings), longestSide)
     }
 
-    private static func sampleTimes(of asset: AVAsset) async throws -> [CMTime] {
+    /// - Parameter isGlance: one moment in place of all of them. An eighth of the
+    ///   way in, the camera has settled and what it was taken out for is there: of
+    ///   any single moment it came closest to the best of a clip.
+    private static func sampleTimes(
+        of asset: AVAsset, isGlance: Bool = false
+    ) async throws -> [CMTime] {
         let seconds = max(0, CMTimeGetSeconds(try await asset.load(.duration)))
         guard seconds.isFinite, seconds > 0 else {
             throw VisionAdapterError.noVideoFrames
         }
         let count = min(DeviceFeedDefaults.clipSamples, max(1, Int(ceil(seconds))))
+        if isGlance, count > 1 {
+            return [CMTime(seconds: seconds / 8, preferredTimescale: 600)]
+        }
         let step = max(1, seconds / Double(count))
         return (0..<count).map {
             CMTime(seconds: min(seconds - 0.001, Double($0) * step), preferredTimescale: 600)
@@ -156,12 +190,17 @@ actor VisionAdapter {
         return generator
     }
 
+    /// - Parameter isGlance: looks at one moment only, and says so in what it
+    ///   returns. A quarter of the work, for a clip that may never be shown.
     func scoreVideo(
         assetID: String,
         asset: AVAsset,
+        isGlance: Bool = false,
         frame: FrameKind = .fullBleed9x16
     ) async throws -> VisionAnalysis {
-        let times = try await Self.sampleTimes(of: asset)
+        let times = try await Self.sampleTimes(of: asset, isGlance: isGlance)
+        // A clip of a second has one moment, its first, and that is all of it.
+        let isGlance = isGlance && times.first != .zero
         let generator = Self.frameGenerator(for: asset, longestSide: 512)
 
         var frames: [(image: CGImage, time: Double, analysis: RawVisionAnalysis)] = []
@@ -195,21 +234,26 @@ actor VisionAdapter {
             salientRects: best.analysis.salientRects
         )
 
+        var signals = VisionSignals(
+            assetID: assetID,
+            aestheticScore: normalizeAesthetic(best.analysis.overallScore),
+            isUtility: best.analysis.isUtility,
+            faceRects: best.analysis.faces,
+            sceneLabels: best.analysis.labels,
+            featureVector: best.analysis.featureVector,
+            // The rules that ask what share of a clip is a screen, or which of
+            // its moments is the best, have nothing to go on after one.
+            videoFrames: isGlance ? [] : videoFrames,
+            textRegionCount: best.analysis.textRegionCount,
+            textRegionCoverage: best.analysis.textRegionCoverage,
+            // The boxes of the frame the poster and its crop hint come from:
+            // in a cell, a clip is that one still.
+            salientRects: best.analysis.salientRects
+        )
+        if isGlance { signals.isGlance = true }
+
         return VisionAnalysis(
-            signals: VisionSignals(
-                assetID: assetID,
-                aestheticScore: normalizeAesthetic(best.analysis.overallScore),
-                isUtility: best.analysis.isUtility,
-                faceRects: best.analysis.faces,
-                sceneLabels: best.analysis.labels,
-                featureVector: best.analysis.featureVector,
-                videoFrames: videoFrames,
-                textRegionCount: best.analysis.textRegionCount,
-                textRegionCoverage: best.analysis.textRegionCoverage,
-                // The boxes of the frame the poster and its crop hint come from:
-                // in a cell, a clip is that one still.
-                salientRects: best.analysis.salientRects
-            ),
+            signals: signals,
             cropHint: crop,
             fullFeatureVector: best.analysis.fullFeatureVector,
             plate: Self.plate(of: best.image)
