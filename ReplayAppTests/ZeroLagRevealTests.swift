@@ -244,5 +244,21 @@ final class ZeroLagRevealTests: XCTestCase {
         model.setSceneActive(true)
         XCTAssertLessThanOrEqual(try XCTUnwrap(model.lastPassHeartbeat), .now)
     }
+
+    /// "Swipe up" is for somebody who has never turned a page, and the feed
+    /// putting a post on screen by itself is not turning one.
+    @MainActor
+    func testOnlyATurnedPageEndsTheHint() {
+        let key = SwipeUpHint.hasTurnedAPageKey
+        let before = UserDefaults.standard.bool(forKey: key)
+        defer { UserDefaults.standard.set(before, forKey: key) }
+        UserDefaults.standard.set(false, forKey: key)
+        let model = modelAtTheEndOfAPass(posts: 30)
+        model.openFeed()
+        model.didShowPost(id: "post-0", activation: .automatic)
+        XCTAssertFalse(UserDefaults.standard.bool(forKey: key))
+        model.didShowPost(id: "post-1", previousID: "post-0", activation: .readerTurn)
+        XCTAssertTrue(UserDefaults.standard.bool(forKey: key))
+    }
 }
 #endif
