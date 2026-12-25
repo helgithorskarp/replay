@@ -122,6 +122,33 @@ struct FeedParityExclusionTests {
         #expect(after.state.queue.count == baseline.state.queue.count)
     }
 
+    /// "Hide this story" is about the story, not about one arrangement of it. A
+    /// day holds enough photographs for several tellings, and none of them may
+    /// walk into the slot the reader just emptied.
+    @Test
+    func noOtherTellingOfAHiddenStoryTakesItsPlace() {
+        let (assets, signals) = library(framesPerDay: 12)
+        let baseline = ReplayPipeline.run(input(assets: assets, signals: signals))
+        for victim in baseline.state.queue.prefix(4) {
+            var state = FeedState()
+            state.hiddenPostIDs = [victim.id]
+            state.readerChoices.hide(HiddenChoice(
+                post: victim, hiddenAt: .distantPast, isStory: true
+            ))
+            let after = ReplayPipeline.run(
+                input(assets: assets, signals: signals, feedState: state)
+            )
+            let hidden = Set(victim.orderedAssetIDs)
+            #expect(!after.state.queue.isEmpty)
+            for post in after.state.queue {
+                #expect(
+                    post.orderedAssetIDs.count(where: hidden.contains) * 2
+                        < post.orderedAssetIDs.count
+                )
+            }
+        }
+    }
+
     /// Media that went away has to behave the same way: no post may carry it,
     /// and losing it must not cascade into a shorter feed.
     ///

@@ -541,6 +541,8 @@ public enum ReplayPipeline {
         // the lock comment above means it, so both outrank the lock.
         let hiddenPostIDs = workingFeedState.hiddenPostIDs ?? []
         let unavailableAssetIDs = input.unavailableAssetIDs
+        let hiddenStories = RuleSwitches.isDisabled("rank.hiddenStoryBarsSiblings")
+            ? ReaderChoices() : workingFeedState.readerChoices
         workingFeedState.queue = workingFeedState.queue.filter { post in
             guard !hiddenPostIDs.contains(post.id) else { return false }
             return post.orderedAssetIDs.allSatisfy {
@@ -1010,6 +1012,11 @@ public enum ReplayPipeline {
                 // App's own second pass ultimately did) leaves a shorter feed
                 // instead of a repaired one.
                 guard !hiddenPostIDs.contains(item.spec.id) else { return false }
+                // Nor may another telling of the same photographs take the slot
+                // the reader just emptied.
+                guard !hiddenStories.mostlyRepeatsAHiddenStory(
+                    item.spec.orderedAssetIDs
+                ) else { return false }
                 // Recheck hard exclusions at assembly, independently of Stage A.
                 return item.spec.orderedAssetIDs.allSatisfy { assetID in
                     guard !unavailableAssetIDs.contains(assetID),
@@ -1072,6 +1079,11 @@ public enum ReplayPipeline {
                 sameShot: sameShot
             )
         )
+        // Asked again of the finished posts: ranking may trim a candidate, and
+        // what it trims away can be the part that was new.
+        rankingResult.posts.removeAll {
+            hiddenStories.mostlyRepeatsAHiddenStory($0.orderedAssetIDs)
+        }
         // THE OPENING MUST NOT BE ONE POST. Applied here — after ranking has
         // chosen and ordered, before caption variety and music sequencing see
         // the order — so those two run on the sequence that actually ships.

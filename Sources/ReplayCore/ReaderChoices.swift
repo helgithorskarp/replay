@@ -1,0 +1,199 @@
+import Foundation
+
+/// WHAT THE READER KEPT AND WHAT THEY PUT AWAY.
+///
+/// These are the only things in the app nobody can recompute, so each one
+/// carries the whole post rather than its id. A post's id is derived from how
+/// it was made: the day the rules change, the queue is remade, every id in it
+/// is new, and a list of ids points at nothing.
+///
+/// Kept together in one value because they are saved, moved and wiped
+/// together. Decoding never throws: an entry that cannot be read costs that
+/// entry and no other.
+public struct ReaderChoices: Codable, Hashable, Sendable {
+    /// Newest first.
+    public var loved: [LovedPost]
+    /// Newest first. Stories and photographs both; see `HiddenChoice.isStory`.
+    public var hidden: [HiddenChoice]
+
+    public init(loved: [LovedPost] = [], hidden: [HiddenChoice] = []) {
+        self.loved = loved
+        self.hidden = hidden
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        func entries<T: Decodable>(_ key: CodingKeys) -> [T] {
+            let read = try? container.decodeIfPresent([Readable<T>].self, forKey: key)
+            return (read ?? nil)?.compactMap(\.value) ?? []
+        }
+        loved = entries(.loved)
+        hidden = entries(.hidden)
+    }
+
+    /// Decodes to nil instead of throwing, so one bad entry does not take the
+    /// list with it.
+    private struct Readable<T: Decodable>: Decodable {
+        let value: T?
+        init(from decoder: Decoder) throws { value = try? T(from: decoder) }
+    }
+
+    // MARK: Loved
+
+    /// By id, or by the same photographs: a remade feed gives the same story a
+    /// new id, and the heart belongs to the story.
+    public func isLoved(_ post: PostSpec) -> Bool {
+        loved.contains { $0.post.tellsTheSameStory(as: post) }
+    }
+
+    public mutating func love(_ post: PostSpec, at date: Date) {
+        guard !isLoved(post) else { return }
+        loved.insert(LovedPost(post: post, lovedAt: date), at: 0)
+    }
+
+    /// Returns the ids the heart was kept under, which may not be `post.id`.
+    @discardableResult
+    public mutating func unlove(_ post: PostSpec) -> Set<String> {
+        let gone = loved.filter { $0.post.tellsTheSameStory(as: post) }
+        loved.removeAll { $0.post.tellsTheSameStory(as: post) }
+        return Set(gone.map(\.id))
+    }
+
+    /// The loved posts as they can be shown now. A photograph that has left the
+    /// library, or that the reader asked never to see, drops out of its post;
+    /// a post with nothing left drops out of the list. The stored post is not
+    /// touched, so access that comes back brings the photographs back.
+    public func readableLoved(showing isShowable: (String) -> Bool) -> [PostSpec] {
+        loved.compactMap { $0.post.keepingOnly(isShowable) }
+    }
+
+    // MARK: Hidden
+
+    public mutating func hide(_ choice: HiddenChoice) {
+        hidden.removeAll { $0.id == choice.id && $0.isStory == choice.isStory }
+        hidden.insert(choice, at: 0)
+    }
+
+    /// Whether these photographs mostly tell a story the reader has hidden.
+    ///
+    /// Measured against the NEW post, because that is what the reader would be
+    /// looking at: one photograph out of a hidden day is that day again, while
+    /// a whole day that happens to contain one hidden portrait is not.
+    public func mostlyRepeatsAHiddenStory(_ assetIDs: [String]) -> Bool {
+        guard !assetIDs.isEmpty else { return false }
+        return hidden.contains { choice in
+            guard choice.isStory else { return false }
+            let known = Set(choice.assetIDs)
+            return assetIDs.count(where: known.contains) * 2 >= assetIDs.count
+        }
+    }
+}
+
+/// A post with a heart on it, whole.
+public struct LovedPost: Codable, Hashable, Identifiable, Sendable {
+    public var post: PostSpec
+    public var lovedAt: Date
+    public var id: String { post.id }
+
+    public init(post: PostSpec, lovedAt: Date) {
+        self.post = post
+        self.lovedAt = lovedAt
+    }
+}
+
+/// Something the reader put away: one story, or the photographs of one.
+public struct HiddenChoice: Codable, Hashable, Identifiable, Sendable {
+    public var post: PostSpec
+    public var hiddenAt: Date
+    /// `true` for "Hide this story", `false` for "Never show these photos".
+    public var isStory: Bool
+    public var id: String { post.id }
+    public var assetIDs: [String] { post.orderedAssetIDs }
+
+    public init(post: PostSpec, hiddenAt: Date, isStory: Bool) {
+        self.post = post
+        self.hiddenAt = hiddenAt
+        self.isStory = isStory
+    }
+}
+
+extension PostSpec {
+    /// The same post, or another making of it from exactly the same
+    /// photographs.
+    public func tellsTheSameStory(as other: PostSpec) -> Bool {
+        if id == other.id { return true }
+        guard orderedAssetIDs.count == other.orderedAssetIDs.count,
+              !orderedAssetIDs.isEmpty
+        else { return false }
+        return Set(orderedAssetIDs) == Set(other.orderedAssetIDs)
+    }
+
+    /// The post without the photographs that fail the test, or nil when none
+    /// are left.
+    public func keepingOnly(_ isShowable: (String) -> Bool) -> PostSpec? {
+        let kept = orderedAssetIDs.filter(isShowable)
+        guard !kept.isEmpty else { return nil }
+        guard kept.count != orderedAssetIDs.count else { return self }
+        var post = self
+        post.orderedAssetIDs = kept
+        let ids = Set(kept)
+        post.cropRects = cropRects.filter { ids.contains($0.key) }
+        post.videoTrims = videoTrims.filter { ids.contains($0.key) }
+        return post
+    }
+}
+
+extension FeedState {
+    /// Where a post stood, so it can be put back exactly there.
+    public struct Slot: Hashable, Sendable {
+        public let post: PostSpec
+        let index: Int
+        /// The post in front of it. An index alone is wrong as soon as anything
+        /// else has been added or removed.
+        let predecessorID: String?
+        let revealIndex: Int?
+    }
+
+    public func slot(of postID: String) -> Slot? {
+        guard let index = queue.firstIndex(where: { $0.id == postID }) else {
+            return nil
+        }
+        return Slot(
+            post: queue[index],
+            index: index,
+            predecessorID: index > 0 ? queue[index - 1].id : nil,
+            revealIndex: streamingReveal?.revealedPostIDs.firstIndex(of: postID)
+        )
+    }
+
+    /// Puts a post into the queue right after another one, or at the front when
+    /// that one is not there. What the reader has reached grows with it, or the
+    /// next assembly would see a post out of its place and move it.
+    public mutating func insert(_ post: PostSpec, after predecessorID: String?) {
+        let reached = predecessorID.flatMap { id in
+            streamingReveal?.revealedPostIDs.firstIndex(of: id)
+        }
+        restore(Slot(
+            post: post, index: 0, predecessorID: predecessorID,
+            revealIndex: reached.map { $0 + 1 }
+        ))
+    }
+
+    /// Puts a removed post back where it stood. Does nothing if it is already
+    /// in the queue.
+    public mutating func restore(_ slot: Slot) {
+        guard !queue.contains(where: { $0.id == slot.post.id }) else { return }
+        let afterPredecessor = slot.predecessorID.flatMap { id in
+            queue.firstIndex { $0.id == id }
+        }.map { $0 + 1 }
+        queue.insert(
+            slot.post, at: afterPredecessor ?? min(slot.index, queue.count)
+        )
+        guard let revealIndex = slot.revealIndex, var reveal = streamingReveal
+        else { return }
+        reveal.revealedPostIDs.insert(
+            slot.post.id, at: min(revealIndex, reveal.revealedPostIDs.count)
+        )
+        streamingReveal = reveal
+    }
+}

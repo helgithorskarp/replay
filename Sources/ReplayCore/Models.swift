@@ -1963,6 +1963,10 @@ public struct FeedState: Codable, Hashable, Sendable {
     /// where the retirement is made, for the two narrower keys that were
     /// tried first and why both were wrong.
     public var rulesEpoch: Int?
+    /// What the reader kept and what they put away, with the posts themselves.
+    /// `likedPostIDs`, `hiddenPostIDs` and `hiddenAssetIDs` are the ids the
+    /// ranker reads; this is what the reader reads back.
+    public var readerChoices: ReaderChoices
 
     /// THE READER'S CHOICES OUTLIVE THE FEED THEY WERE MADE IN.
     ///
@@ -2004,6 +2008,7 @@ public struct FeedState: Codable, Hashable, Sendable {
         rulesEpoch = (
             try? container.decodeIfPresent(Int.self, forKey: .rulesEpoch)
         ) ?? nil
+        readerChoices = lenient(.readerChoices, ReaderChoices())
     }
 
     public init(
@@ -2015,7 +2020,8 @@ public struct FeedState: Codable, Hashable, Sendable {
         lastShownPositions: [String: Int] = [:],
         streamingReveal: StreamingRevealState? = nil,
         hiddenPostIDs: Set<String>? = nil,
-        rulesEpoch: Int? = nil
+        rulesEpoch: Int? = nil,
+        readerChoices: ReaderChoices = ReaderChoices()
     ) {
         self.queue = queue
         self.tellingHistory = tellingHistory
@@ -2026,6 +2032,7 @@ public struct FeedState: Codable, Hashable, Sendable {
         self.streamingReveal = streamingReveal
         self.hiddenPostIDs = hiddenPostIDs
         self.rulesEpoch = rulesEpoch
+        self.readerChoices = readerChoices
     }
 
     /// THE MINT'S HALF OF THIS STATE, CARRIED ONTO THE READER'S HALF.

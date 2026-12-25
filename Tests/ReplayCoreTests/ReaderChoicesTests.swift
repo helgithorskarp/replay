@@ -1,0 +1,151 @@
+import Foundation
+import Testing
+@testable import ReplayCore
+
+extension PostSpec {
+    static func sample(id: String, assetIDs: [String]) -> PostSpec {
+        PostSpec(
+            id: id, archetype: .photoDump, orderedAssetIDs: assetIDs,
+            cropRects: [:], headline: "Lisbon", subhead: "May 2021",
+            trackID: "track", seed: 1,
+            provenance: PostProvenance(
+                lens: .outing, clusterID: "cluster", candidateID: "candidate"
+            ),
+            cohesionScore: 1
+        )
+    }
+}
+
+@Suite
+struct ReaderChoicesTests {
+    private let day = Date(timeIntervalSince1970: 1_700_000_000)
+
+    // MARK: Loved
+
+    @Test func theNewestHeartIsFirst() {
+        var choices = ReaderChoices()
+        choices.love(.sample(id: "one", assetIDs: ["a"]), at: day)
+        choices.love(.sample(id: "two", assetIDs: ["b"]), at: day + 1)
+        #expect(choices.loved.map(\.id) == ["two", "one"])
+    }
+
+    @Test func aRemadePostKeepsItsHeart() {
+        var choices = ReaderChoices()
+        choices.love(.sample(id: "one", assetIDs: ["a", "b", "c"]), at: day)
+        let remade = PostSpec.sample(id: "remade", assetIDs: ["c", "a", "b"])
+        #expect(choices.isLoved(remade))
+        #expect(!choices.isLoved(.sample(id: "other", assetIDs: ["a", "b"])))
+
+        choices.love(remade, at: day + 1)
+        #expect(choices.loved.count == 1)
+        #expect(choices.unlove(remade) == ["one"])
+        #expect(choices.loved.isEmpty)
+    }
+
+    @Test func deletedPhotographsDropOutWhenItIsRead() {
+        var choices = ReaderChoices()
+        choices.love(.sample(id: "gone", assetIDs: ["x"]), at: day)
+        choices.love(.sample(id: "partly", assetIDs: ["a", "x", "b"]), at: day + 1)
+        choices.love(.sample(id: "whole", assetIDs: ["a", "b"]), at: day + 2)
+
+        let readable = choices.readableLoved { $0 != "x" }
+        #expect(readable.map(\.id) == ["whole", "partly"])
+        #expect(readable[1].orderedAssetIDs == ["a", "b"])
+        #expect(choices.loved.count == 3)
+    }
+
+    // MARK: Hidden
+
+    @Test func anotherTellingOfAHiddenStoryIsRecognised() {
+        var choices = ReaderChoices()
+        choices.hide(HiddenChoice(
+            post: .sample(id: "day", assetIDs: ["a", "b", "c", "d"]),
+            hiddenAt: day, isStory: true
+        ))
+        #expect(choices.mostlyRepeatsAHiddenStory(["a", "b", "e"]))
+        #expect(choices.mostlyRepeatsAHiddenStory(["d"]))
+        #expect(!choices.mostlyRepeatsAHiddenStory(["a", "e", "f"]))
+        #expect(!choices.mostlyRepeatsAHiddenStory(["e", "f"]))
+        #expect(!choices.mostlyRepeatsAHiddenStory([]))
+    }
+
+    /// One hidden portrait does not take the whole day it was taken on.
+    @Test func hidingOnePhotographDoesNotHideItsDay() {
+        var choices = ReaderChoices()
+        choices.hide(HiddenChoice(
+            post: .sample(id: "hero", assetIDs: ["a"]), hiddenAt: day, isStory: true
+        ))
+        #expect(!choices.mostlyRepeatsAHiddenStory(["a", "b", "c", "d"]))
+    }
+
+    // MARK: Decoding
+
+    @Test func oneUnreadableEntryCostsOnlyItself() throws {
+        var state = FeedState()
+        state.readerChoices.love(.sample(id: "kept", assetIDs: ["a"]), at: day)
+        state.readerChoices.love(.sample(id: "broken", assetIDs: ["b"]), at: day)
+        state.readerChoices.hide(HiddenChoice(
+            post: .sample(id: "hidden", assetIDs: ["c"]), hiddenAt: day, isStory: true
+        ))
+        var root = try #require(JSONSerialization.jsonObject(
+            with: JSONEncoder().encode(state)
+        ) as? [String: Any])
+        var choices = try #require(root["readerChoices"] as? [String: Any])
+        var loved = try #require(choices["loved"] as? [[String: Any]])
+        loved[0]["lovedAt"] = "yesterday"
+        choices["loved"] = loved
+        root["readerChoices"] = choices
+
+        let read = try JSONDecoder().decode(
+            FeedState.self, from: JSONSerialization.data(withJSONObject: root)
+        )
+        #expect(read.readerChoices.loved.map(\.id) == ["kept"])
+        #expect(read.readerChoices.hidden.map(\.id) == ["hidden"])
+    }
+
+    @Test func aStateFromBeforeTheFieldHasNoChoices() throws {
+        let old = #"{"queue":[],"likedPostIDs":["p"]}"#
+        let state = try JSONDecoder().decode(FeedState.self, from: Data(old.utf8))
+        #expect(state.readerChoices == ReaderChoices())
+        #expect(state.likedPostIDs == ["p"])
+    }
+
+    // MARK: Undo
+
+    private func feed(_ ids: [String]) -> FeedState {
+        FeedState(queue: ids.map { .sample(id: $0, assetIDs: ["asset-\($0)"]) })
+    }
+
+    @Test func undoPutsAPostBackWhereItStood() throws {
+        for victim in ["a", "b", "c", "d"] {
+            var state = feed(["a", "b", "c", "d"])
+            let before = state.queue
+            let slot = try #require(state.slot(of: victim))
+            state.queue.removeAll { $0.id == victim }
+            state.restore(slot)
+            #expect(state.queue == before)
+            state.restore(slot)
+            #expect(state.queue == before)
+        }
+    }
+
+    @Test func undoFollowsTheNeighbourWhenTheFeedHasMoved() throws {
+        var state = feed(["a", "b", "c"])
+        let slot = try #require(state.slot(of: "c"))
+        state.queue = feed(["new", "a", "b", "d"]).queue
+        state.restore(slot)
+        #expect(state.queue.map(\.id) == ["new", "a", "b", "c", "d"])
+    }
+
+    @Test func undoAlsoRestoresWhatTheReaderHasReached() throws {
+        var state = feed(["a", "b", "c"])
+        var reveal = StreamingRevealState()
+        reveal.revealedPostIDs = ["a", "b"]
+        state.streamingReveal = reveal
+        let slot = try #require(state.slot(of: "a"))
+        state.queue.removeFirst()
+        state.streamingReveal?.revealedPostIDs = ["b"]
+        state.restore(slot)
+        #expect(state.streamingReveal?.revealedPostIDs == ["a", "b"])
+    }
+}
