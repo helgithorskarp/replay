@@ -1,0 +1,245 @@
+import Foundation
+
+/// The best pictures of an occasion get the seats.
+///
+/// A story is drawn for variety: a scene it does not hold yet counts for more than
+/// any difference in quality, and a scene it holds is capped. So a tree trunk can
+/// have a page while the best portrait of the same hour is in no post at all. This
+/// looks at a finished post once more, beside everything its occasions left over.
+///
+/// No post grows, and nothing is taken from another post. A picture comes in only
+/// when it is clearly better, by the reading that decides what a post opens on, and
+/// never as a second look at one that stays.
+extension FeedRanker {
+    struct BestSeats {
+        var covers = 0
+        var seats = 0
+    }
+
+    /// By how much another take has to lead the opener, and another picture the one
+    /// that leaves. In the units of `EditorDesk.lead`, where a clearly visible face
+    /// is worth about one.
+    private static let coverMargin = 0.5
+    private static let seatMargin = 0.75
+    /// The interest head likes a picture this much better than it likes most: then it
+    /// needs no word from the labels to be let in.
+    private static let goodEnoughForASeat = 0.52
+
+    static func seatTheBest(
+        selected: [Int],
+        prepared: inout [PreparedPost],
+        descriptors: inout [StoryDescriptor],
+        candidateAssetSets: inout [Set<String>],
+        candidateRecipes: inout [String],
+        assetsByID: [String: AssetRecord],
+        looseBar: Double?,
+        pageLaw: PageLaw,
+        context: RankingContext
+    ) -> BestSeats {
+        var outcome = BestSeats()
+        guard !RuleSwitches.isDisabled("rank.bestTakesTheSeat"),
+              !context.worthByID.isEmpty, !context.offered.isEmpty,
+              let bars = repeatBars(
+                  selected: selected, prepared: prepared,
+                  looseBar: looseBar, context: context
+              )
+        else { return outcome }
+        let desk = EditorDesk(context: context, assetsByID: assetsByID)
+        let shapes = CaptureShapes(assets: context.assets)
+        let sitting = PostCandidateGenerator.sittingChainGap
+        let plainBar = EditorOverrides.double("FILLER", 0.40)
+
+        func date(_ id: String) -> Date { assetsByID[id]?.creationDate ?? .distantPast }
+        func distance(_ a: String, _ b: String) -> Double {
+            ReplayMath.vectorDistance(
+                context.signals[a]?.featureVector ?? [],
+                context.signals[b]?.featureVector ?? []
+            ) ?? .infinity
+        }
+        func isClean(_ id: String) -> Bool {
+            guard let asset = assetsByID[id], let signal = context.signals[id]
+            else { return false }
+            return PostCandidateGenerator.coverIsClean(
+                asset, signal: signal, configuration: context.configuration
+            )
+        }
+        var shown = Set(context.feedState.queue.flatMap(\.orderedAssetIDs))
+        // Who tells an occasion, and which of its pictures nobody shows.
+        var tellings: [String: [Int]] = [:]
+        for index in selected {
+            shown.formUnion(prepared[index].spec.orderedAssetIDs)
+            for event in Set(prepared[index].spec.orderedAssetIDs
+                .compactMap { context.eventOfAsset[$0] }) {
+                tellings[event, default: []].append(index)
+            }
+        }
+        var left: [Int: [String]] = [:]
+        for asset in context.assets where context.offered.contains(asset.stableID)
+            && !shown.contains(asset.stableID) {
+            let id = asset.stableID
+            guard let event = context.eventOfAsset[id], let hosts = tellings[event],
+                  let signal = context.signals[id], desk.worth[id] != nil,
+                  !desk.isDoubted(id), !desk.isMadeOnAScreen(id),
+                  !isMadeOnAScreen(id, shapes: shapes, desk: desk),
+                  !isUnwitnessed(id, shapes: shapes, desk: desk),
+                  desk.appeal(id) >= goodEnoughForASeat
+                    || PostCandidateGenerator.pageAnchorVerdict(
+                        asset: asset, signal: signal,
+                        configuration: context.configuration, worth: desk.worth[id]
+                    ).eligible,
+                  asset.provenance.isWitnessed || isClean(id)
+            else { continue }
+            // It belongs to the telling it was taken in the middle of.
+            var home: (index: Int, away: TimeInterval)?
+            for host in hosts {
+                for other in prepared[host].spec.orderedAssetIDs {
+                    let away = abs(date(other).timeIntervalSince(asset.creationDate))
+                    if away < home?.away ?? .infinity { home = (host, away) }
+                }
+            }
+            if let home { left[home.index, default: []].append(id) }
+        }
+        /// Nobody shows this picture yet, except perhaps the one it takes over from.
+        func isNew(_ id: String, but leaving: String) -> Bool {
+            guard let asset = assetsByID[id] else { return false }
+            return !shown.contains { other in
+                other != leaving && assetsByID[other].map {
+                    SameShot.isSame(asset, $0, in: context.sameShot)
+                } == true
+            }
+        }
+
+        /// The same scene again, or the same minutes from a step to the side.
+        func isSecondLook(_ id: String, at other: String) -> Bool {
+            let apart = distance(id, other)
+            return apart <= context.configuration.sceneGroupDistance
+                || (apart <= bars.loose
+                    && abs(date(id).timeIntervalSince(date(other))) <= sitting)
+                || isTwin(id, other)
+        }
+        /// Taken in the same few seconds, with nobody new in it.
+        func isTwin(_ id: String, _ other: String) -> Bool {
+            id != other && abs(date(id).timeIntervalSince(date(other)))
+                <= context.configuration.sameMomentWindow
+                && !SameShot.isNewCast(context.signals[id], context.signals[other])
+        }
+        /// What a post loses with a picture. An animal in it counts for something too,
+        /// a face pressed into the lens against it, and so does another picture of the
+        /// same minutes that stays.
+        func stake(_ id: String, in ids: [String]) -> Double {
+            let twin = ids.contains { isTwin(id, $0) }
+            return desk.lead(id)
+                + (desk.hasLife(id) ? 0.3 : 0)
+                - (twin ? 1.25 : 0)
+                - (desk.isInTheLens(id) ? 1 : 0)
+        }
+
+        for index in selected {
+            var pool = left[index] ?? []
+            let spec = prepared[index].spec
+            guard spec.archetype != .thenAndNow,
+                  !prepared[index].candidate.clusterID.contains("subject:")
+            else { continue }
+            var ids = spec.orderedAssetIDs
+            pool.sort {
+                let a = desk.lead($0), b = desk.lead($1)
+                return a == b ? $0 < $1 : a > b
+            }
+            func isLoved(_ id: String) -> Bool { assetsByID[id]?.isFavorite == true }
+            func swap(_ old: String, for new: String, why: String) {
+                PostGenerationTrace.log(
+                    spec.provenance.clusterID,
+                    "seats \(why): \(new.prefix(8)) "
+                        + String(format: "%.2f", desk.lead(new))
+                        + " for \(old.prefix(8)) "
+                        + String(format: "%.2f", desk.lead(old))
+                        + String(format: " apart %.2f", distance(old, new))
+                        + " after \(Int(date(new).timeIntervalSince(date(old)))) s"
+                )
+                shown.remove(old)
+                shown.insert(new)
+                pool.removeAll { $0 == new }
+            }
+
+            // The take of the first moment that makes the best cover.
+            if let cover = ids.first, !isLoved(cover),
+               let take = pool.first(where: { id in
+                   isClean(id) && desk.appeal(id) >= desk.appeal(cover) - 0.05
+                       && abs(date(id).timeIntervalSince(date(cover))) <= sitting
+                       && !SameShot.isNewCast(
+                           context.signals[id], context.signals[cover]
+                       )
+                       && distance(id, cover) <= bars.loose
+                       && !ids.dropFirst().contains { isSecondLook(id, at: $0) }
+                       && isNew(id, but: cover)
+               }), desk.lead(take) >= desk.lead(cover) + coverMargin {
+                ids[0] = take
+                swap(cover, for: take, why: "cover")
+                outcome.covers += 1
+            }
+
+            func pages(_ ids: [String]) -> [[String]] {
+                var drawn = spec
+                drawn.orderedAssetIDs = ids
+                return pageLaw.pages(of: drawn).map(\.assetIDs)
+            }
+            if ids.count > 1, !RankingPolicy.isKindTelling(
+                prepared[index].candidate.clusterID
+            ) {
+                var changes = ids.count / 2
+                for id in pool {
+                    guard changes > 0 else { break }
+                    let when = date(id)
+                    let like = ids.filter { isSecondLook(id, at: $0) }
+                    guard like.count <= 1, like.first != ids[0] else { continue }
+                    // Variety stays: no more than half the pictures, or two, are of as
+                    // many people.
+                    let company = desk.presence(id) > 0 ? ids.filter {
+                        desk.presence($0) > 0 && !like.contains($0)
+                            && !SameShot.isNewCast(
+                                context.signals[id], context.signals[$0]
+                            )
+                    }.count : 0
+                    guard company < max(2, ids.count / 2) else { continue }
+                    let events = Dictionary(grouping: ids) { context.eventOfAsset[$0] }
+                    let event = context.eventOfAsset[id]
+                    let leaver = (like.isEmpty ? Array(ids.dropFirst()) : like)
+                        .filter { old in
+                            let own = context.eventOfAsset[old]
+                            return desk.appeal(old) < loneLeftoverBar
+                                && (desk.isFiller(old, bar: plainBar)
+                                    || !desk.isClip(old)
+                                    && (own == event || (events[own]?.count ?? 0) > 1))
+                        }
+                        .min {
+                            let a = stake($0, in: ids), b = stake($1, in: ids)
+                            return a == b ? $0 < $1 : a < b
+                        }
+                    guard let leaver,
+                          desk.lead(id) >= stake(leaver, in: ids) + seatMargin,
+                          let at = ids.firstIndex(of: leaver),
+                          isNew(id, but: leaver) else { continue }
+                    var next = ids
+                    next.remove(at: at)
+                    let place = next.indices.dropFirst().first { date(next[$0]) > when }
+                    next.insert(id, at: place ?? next.count)
+                    // A better picture is not worth a page more to swipe.
+                    guard pages(next).count <= pages(ids).count else { continue }
+                    ids = next
+                    swap(leaver, for: id, why: "seat")
+                    outcome.seats += 1
+                    changes -= 1
+                }
+            }
+            guard ids != spec.orderedAssetIDs else { continue }
+            show(ids, in: &prepared[index], assetsByID: assetsByID, context: context)
+            reseat(
+                ids, at: index, prepared: &prepared, descriptors: &descriptors,
+                candidateAssetSets: &candidateAssetSets,
+                candidateRecipes: &candidateRecipes,
+                assetsByID: assetsByID, context: context
+            )
+        }
+        return outcome
+    }
+}

@@ -240,7 +240,7 @@ extension FeedRanker {
     /// camera wrote either. A place is no witness here, because
     /// a screenshot that was edited keeps one, and for the same reason the
     /// probe is not told what a place makes us guess about an unread header.
-    private static func isMadeOnAScreen(
+    static func isMadeOnAScreen(
         _ id: String, shapes: CaptureShapes, desk: EditorDesk
     ) -> Bool {
         if desk.isMadeOnAScreen(id), desk.readsWords(id) { return true }

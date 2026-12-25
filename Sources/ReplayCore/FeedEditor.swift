@@ -234,6 +234,14 @@ extension FeedRanker {
                 - (isMadeOnAScreen(id) && assetsByID[id]?.isFavorite != true
                     && !RuleSwitches.isDisabled("rank.plainPictureOpens") ? 1 : 0)
         }
+
+        /// The same with somebody in it and a still picture counted on top, which is
+        /// how a finished post chooses the one it opens on.
+        func lead(_ id: String) -> Double {
+            openingValue(id)
+                + (presence(id) > 0 ? EditorOverrides.double("PERSON", 0.6) : 0)
+                + (isClip(id) ? 0 : EditorOverrides.double("STILL", 1))
+        }
     }
 
     // MARK: - What a page of loose ends is about
@@ -1020,14 +1028,8 @@ extension FeedRanker {
         if field.isEmpty { return ids.first }
         let vouched = field.filter { !desk.isDoubted($0) }
         if !vouched.isEmpty { field = vouched }
-        let person = EditorOverrides.double("PERSON", 0.6)
-        let still = EditorOverrides.double("STILL", 1)
-        func lead(_ id: String) -> Double {
-            desk.openingValue(id) + (desk.presence(id) > 0 ? person : 0)
-                + (desk.isClip(id) ? 0 : still)
-        }
         return field.enumerated().max {
-            let a = lead($0.element), b = lead($1.element)
+            let a = desk.lead($0.element), b = desk.lead($1.element)
             return a == b ? $0.offset > $1.offset : a < b
         }?.element
     }
@@ -1073,7 +1075,7 @@ extension FeedRanker {
     /// about its own tail, and it repeats itself as much as any other. It
     /// borrows the most careful reading any library so far has given, so it
     /// is trimmed the least, never not at all.
-    private static func repeatBars(
+    static func repeatBars(
         selected: [Int], prepared: [PreparedPost],
         looseBar: Double?, context: RankingContext
     ) -> RepeatBars? {

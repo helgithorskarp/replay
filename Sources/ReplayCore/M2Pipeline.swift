@@ -894,7 +894,12 @@ public enum ReplayPipeline {
                     for id in event.assetIDs { map[id] = event.id }
                 },
                 worthByID: generationContext.worthinessByID,
-                sameShot: sameShot
+                sameShot: sameShot,
+                offered: Set(dedupe.availableAssetIDs)
+                    .subtracting(dedupe.unsureAssetIDs)
+                    .subtracting(dedupe.downloadSessionAssetIDs)
+                    .subtracting(unavailableAssetIDs)
+                    .subtracting(workingFeedState.hiddenAssetIDs)
             )
         )
         // Asked again of the finished posts: ranking may trim a candidate, and

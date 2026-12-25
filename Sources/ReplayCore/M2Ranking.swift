@@ -134,6 +134,10 @@ public struct RankingContext: Sendable {
     /// "Is this the same shot", asked wherever a frame can enter a post and once
     /// more over the finished feed.
     public var sameShot: SameShot.Context
+    /// The frames a post may still take: they passed every wall and nobody doubts
+    /// where they came from. Empty when the caller offers none, and then a post only
+    /// ever shows what it was drawn with.
+    public var offered: Set<String>
 
     public init(
         assets: [AssetRecord],
@@ -152,8 +156,10 @@ public struct RankingContext: Sendable {
         pageAspect: Double = PageShape.referencePageAspect,
         eventOfAsset: [String: String] = [:],
         worthByID: [String: Double] = [:],
-        sameShot: SameShot.Context? = nil
+        sameShot: SameShot.Context? = nil,
+        offered: Set<String> = []
     ) {
+        self.offered = offered
         self.sameShot = sameShot ?? SameShot.Context(
             assets: Dictionary(
                 assets.map { ($0.stableID, $0) }, uniquingKeysWith: { first, _ in first }
