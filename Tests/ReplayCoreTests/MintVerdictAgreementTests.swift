@@ -279,7 +279,7 @@ struct MintVerdictAgreementTests {
                 exhibit.post, signals: library.signals,
                 context: context, tally: &woken
             )
-            mintArms.absorb(woken)
+            for (arm, count) in woken.firings { mintArms.fire(arm, times: count) }
             let atTheExit = ruling.verdicts[index]
             #expect(
                 atTheMint == atTheExit,

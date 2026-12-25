@@ -1367,7 +1367,6 @@ public enum FeedRanker {
             prepared: prepared,
             descriptors: descriptors,
             assetSubjectKeys: assetSubjectKeys,
-            assetsByID: assetsByID,
             pageLaw: pageLaw,
             context: arranged
         )
@@ -2619,7 +2618,6 @@ public enum FeedRanker {
                        candidate.candidate.clusterID
                    ] ?? []
                ),
-               constraintState: constraintState,
                assetsByID: assetsByID,
                context: context
            ) {
@@ -4561,7 +4559,7 @@ public enum FeedRanker {
         let rarity = context.configuration.coherenceAttachRarity
         guard rarity > 0 else { return nil }
         return PostCoherence.attachDistanceBar(
-            frames: libraryFrames(context: context, requiringVector: true),
+            frames: libraryFrames(context: context),
             rarity: rarity,
             replacing: context.configuration.coherenceAttachDistance
         )
@@ -4571,14 +4569,13 @@ public enum FeedRanker {
     /// feed's: sampling from the ranker's posts would let the feed's shape set the
     /// bars that decide the feed's shape.
     static func libraryFrames(
-        context: RankingContext,
-        requiringVector: Bool
+        context: RankingContext
     ) -> [PostCoherence.Frame] {
         var frames: [PostCoherence.Frame] = []
         frames.reserveCapacity(context.signals.count)
         for asset in context.assets {
             let vector = context.signals[asset.stableID]?.featureVector ?? []
-            if requiringVector, vector.isEmpty { continue }
+            if vector.isEmpty { continue }
             let zone = ReplayMath.timeZone(for: asset, fallback: context.deviceTimeZone)
             let parts = ReplayMath.localComponents(
                 asset.creationDate, timeZone: zone, components: [.year, .month, .day]
@@ -5664,7 +5661,6 @@ public enum FeedRanker {
             shippedIDs: Set(events.flatMap {
                 constraintState.heroFrameIDsByEvent[$0] ?? []
             }),
-            constraintState: constraintState,
             assetsByID: assetsByID,
             context: context
         )
@@ -5675,7 +5671,6 @@ public enum FeedRanker {
     private static func sharesMoment(
         candidate: PreparedPost,
         shippedIDs: Set<String>,
-        constraintState: ConstraintState,
         assetsByID: [String: AssetRecord],
         context: RankingContext
     ) -> Bool {
@@ -6211,7 +6206,6 @@ public enum FeedRanker {
         prepared: [PreparedPost],
         descriptors: [StoryDescriptor],
         assetSubjectKeys: [String: String],
-        assetsByID: [String: AssetRecord],
         pageLaw: PageLaw,
         context: RankingContext
     ) -> (moved: Int, unfixable: Int) {
@@ -6423,7 +6417,7 @@ public enum FeedRanker {
 
         /// Everything the selector guaranteed about this position. A reordering has to
         /// preserve the cooldowns that `replay-eval` asserts.
-        func placeable(_ index: Int, at position: Int) -> Bool {
+        func placeable(_ index: Int) -> Bool {
             let spec = prepared[index].spec
             let assets = Set(spec.orderedAssetIDs)
             let firstRelevant = max(0, placedAssets.count - assetCooldown)
@@ -6525,7 +6519,7 @@ public enum FeedRanker {
             let horizon = min(pending.count, lookahead)
             var pick = pending.indices.prefix(horizon).first {
                 spaced(pending[$0], at: position, slotsLeft: slotsLeft)
-                    && placeable(pending[$0], at: position)
+                    && placeable(pending[$0])
             }
             if pick == nil {
                 // Nothing within reach both keeps its distance and keeps the selector's
@@ -6540,12 +6534,12 @@ public enum FeedRanker {
                    !RuleSwitches.isDisabled("rank.openerSpacingFallback") {
                     pick = pending.indices.prefix(horizon).first {
                         lookSpaced(pending[$0], slotsLeft: slotsLeft)
-                            && placeable(pending[$0], at: position)
+                            && placeable(pending[$0])
                     }
                 }
                 if pick == nil {
                     pick = pending.indices.prefix(horizon).first {
-                        placeable(pending[$0], at: position)
+                        placeable(pending[$0])
                     }
                 }
             }
@@ -8504,7 +8498,6 @@ enum RecurringSubjectBudget {
         }
 
         func stamp(
-            postID: String,
             assetIDs: [String],
             lens: LensType,
             clusterID: String
@@ -8579,7 +8572,6 @@ enum RecurringSubjectBudget {
         var anchorDays: [String: (key: String, day: String)] = [:]
         for post in retained {
             if let value = stamp(
-                postID: post.id,
                 assetIDs: post.orderedAssetIDs,
                 lens: post.provenance.lens,
                 clusterID: post.provenance.clusterID
@@ -8593,7 +8585,6 @@ enum RecurringSubjectBudget {
         }
         for item in prepared {
             if let value = stamp(
-                postID: item.spec.id,
                 assetIDs: item.spec.orderedAssetIDs,
                 lens: item.spec.provenance.lens,
                 clusterID: item.spec.provenance.clusterID

@@ -270,8 +270,7 @@ public enum MusicSequencePlanner {
         posts: [PostSpec],
         moodsByCandidateID: [String: MusicMoodVector],
         tracks: [MusicTrack],
-        priorTrackIDs: [String] = [],
-        cooldown: Int? = nil
+        priorTrackIDs: [String] = []
     ) throws -> [PostSpec] {
         let manifest = try MusicManifest(tracks: tracks)
         let catalogue = manifest.tracks.count
@@ -283,7 +282,7 @@ public enum MusicSequencePlanner {
             $0[$1.id] = artist
         }
         let effectiveCooldown = min(
-            max(0, cooldown ?? max(3, catalogue / 3)),
+            max(3, catalogue / 3),
             max(0, catalogue - 1)
         )
         // Two spare slots beyond the cooldown is the floor that keeps a choice

@@ -112,16 +112,6 @@ struct CandidateProvenanceTests {
             #expect(RankingPolicy.mintedClusterID(id) == parts.mintedID)
             #expect(RankingPolicy.isKindTelling(id) == parts.isKindTelling)
         }
-        for lhs in ids {
-            for rhs in ids {
-                #expect(
-                    RankingPolicy.areStorySiblings(lhs, rhs)
-                        == CandidateProvenance.areSiblings(
-                            CandidateProvenance(lhs), CandidateProvenance(rhs)
-                        )
-                )
-            }
-        }
     }
 
     /// The partition group is exactly the id its parent telling was minted under, so the

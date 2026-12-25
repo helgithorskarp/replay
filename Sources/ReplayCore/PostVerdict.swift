@@ -128,10 +128,6 @@ public enum PostVerdict {
             firings[arm, default: 0] += times
         }
 
-        mutating func absorb(_ other: ArmTally) {
-            for (arm, count) in other.firings { fire(arm, times: count) }
-        }
-
         public var isEmpty: Bool { firings.isEmpty }
 
         public subscript(arm: String) -> Int { firings[arm] ?? 0 }
@@ -325,8 +321,7 @@ public enum PostVerdict {
            post.spec.archetype != .thenAndNow,
            !frames.contains(where: { assetsByID[$0]?.isFavorite == true }),
            isOneMoment(frames, signals: signals, assetsByID: assetsByID,
-                       configuration: configuration,
-                       faceAreaBar: faceAreaBar) {
+                       configuration: configuration) {
             tally.fire("singleMomentPost")
             return .decline(check: "singleMomentPost")
         }
@@ -352,8 +347,7 @@ public enum PostVerdict {
         _ frames: [String],
         signals: [String: VisionSignals],
         assetsByID: [String: AssetRecord],
-        configuration: TuningConfiguration,
-        faceAreaBar: Double = CoreDedupePolicy.companyFaceMinimumArea
+        configuration: TuningConfiguration
     ) -> Bool {
         guard frames.count >= 2 else { return false }
         var dated: [(Date, [Double]?)] = []

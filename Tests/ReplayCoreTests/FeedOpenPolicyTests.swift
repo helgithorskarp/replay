@@ -40,7 +40,7 @@ struct FeedOpenPolicyTests {
     @Test
     func theWindowIsTheOnlyClock() {
         let window = configuration.feedResumeWindow
-        #expect(opening(awaySeconds: window - 1).isResume)
+        #expect(opening(awaySeconds: window - 1) == .resume(postID: "post-7"))
         #expect(opening(awaySeconds: window + 1) == .top)
     }
 

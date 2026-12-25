@@ -150,12 +150,12 @@ extension FeedRanker {
             // better one carries it alone.
             if PostVerdict.isOneMoment(
                 keep, signals: context.signals, assetsByID: assetsByID,
-                configuration: context.configuration, faceAreaBar: context.faceAreaBar
+                configuration: context.configuration
             ) {
-                keep = openingFrame(of: keep, desk: desk, context: context)
+                keep = openingFrame(of: keep, desk: desk)
                     .map { [$0] } ?? keep
             }
-            if let opener = openingFrame(of: keep, desk: desk, context: context),
+            if let opener = openingFrame(of: keep, desk: desk),
                let at = keep.firstIndex(of: opener), at > 0 {
                 keep.remove(at: at)
                 keep.insert(opener, at: 0)

@@ -404,16 +404,6 @@ public struct VisionSignals: Codable, Hashable, Sendable {
         }
     }
 
-    /// Whether this frame is known to carry text, which decides which frames are
-    /// owed the high-resolution re-read.
-    ///
-    /// A union on purpose: the text rectangle detector finds only about half the
-    /// frames that turn out to have words, such as signs, shirts and receipt lines.
-    /// Gating the recognizer on the detector would lose those readings for good.
-    public var hasTextEvidence: Bool {
-        (textRegionCount ?? 0) > 0 || !(recognizedText ?? []).isEmpty
-    }
-
     public var faceCount: Int { faceRects.count }
 
     /// The fraction of the frame a face has to fill to count as someone in the room

@@ -48,7 +48,6 @@ public enum EventSegmenter {
                     makeEvent(
                         from: segment,
                         signals: signals,
-                        configuration: configuration,
                         deviceTimeZone: deviceTimeZone
                     )
                 )
@@ -164,7 +163,6 @@ public enum EventSegmenter {
             return makeEvent(
                 from: members,
                 signals: signals,
-                configuration: configuration,
                 deviceTimeZone: deviceTimeZone
             )
         }
@@ -336,7 +334,6 @@ public enum EventSegmenter {
     private static func makeEvent(
         from members: [AssetRecord],
         signals: [String: VisionSignals],
-        configuration: TuningConfiguration,
         deviceTimeZone: TimeZone
     ) -> CaptureEvent {
         let ordered = members.sorted {

@@ -112,16 +112,6 @@ public struct CandidateProvenance: Hashable, Sendable {
     /// exactly when the mark is there.)
     public var isChapterTelling: Bool { occasionKey != raw }
 
-    /// Two distinct sub-stories cut out of one parent cluster. Only true
-    /// siblings qualify: the same story twice, or a different lens over the
-    /// same event, is still a retelling.
-    public static func areSiblings(
-        _ lhs: CandidateProvenance,
-        _ rhs: CandidateProvenance
-    ) -> Bool {
-        areStorySiblings(lhs.raw, rhs.raw)
-    }
-
     // MARK: - the marks
 
     static let foldedPrefix = "occasion:"

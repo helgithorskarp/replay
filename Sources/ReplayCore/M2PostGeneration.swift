@@ -1783,7 +1783,6 @@ public enum PostCandidateGenerator {
             else { return [] }
             return generateHeroOnly(
                 cluster: cluster,
-                assets: assets,
                 context: context
             )
         }
@@ -2067,7 +2066,6 @@ public enum PostCandidateGenerator {
 
     private static func generateHeroOnly(
         cluster: ClusterCandidate,
-        assets: [AssetRecord],
         context: PostGenerationContext
     ) -> [PostCandidate] {
         generateInternal(
@@ -2512,7 +2510,7 @@ public enum PostCandidateGenerator {
             selected = capRapidSequences(selected, alwaysKeep: keep, context: context)
             selected = capSingleMomentPosts(selected, alwaysKeep: keep, context: context)
             selected = capVideosPerPost(
-                selected, alwaysKeep: keep, clusterID: cluster.id, context: context
+                selected, alwaysKeep: keep, context: context
             )
             // A post whose whole span is one rapid sequence is one moment, and several
             // frames of it promise a story and deliver a duplicate. Embeddings can call such
@@ -2999,7 +2997,6 @@ public enum PostCandidateGenerator {
     static func cutClipRetakes(
         _ selected: [AssetRecord],
         alwaysKeep: Set<String>,
-        clusterID: String = "",
         context: PostGenerationContext
     ) -> [AssetRecord] {
         guard !RuleSwitches.isDisabled("gen.clipRetakeCut") else { return selected }
@@ -3042,13 +3039,11 @@ public enum PostCandidateGenerator {
     static func capVideosPerPost(
         _ selected: [AssetRecord],
         alwaysKeep: Set<String> = [],
-        clusterID: String = "",
         context: PostGenerationContext
     ) -> [AssetRecord] {
         let cap = max(1, context.configuration.maximumVideosPerPost)
         let selected = cutClipRetakes(
-            selected, alwaysKeep: alwaysKeep, clusterID: clusterID,
-            context: context
+            selected, alwaysKeep: alwaysKeep, context: context
         )
         let videos = selected.filter { $0.mediaType == .video }
         // All-video posts are capped too: `capRapidSequences` exempts clips on the

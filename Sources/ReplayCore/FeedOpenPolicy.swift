@@ -18,11 +18,6 @@ public enum FeedOpenPolicy {
         case top
         case resume(postID: String)
 
-        public var isResume: Bool {
-            if case .resume = self { return true }
-            return false
-        }
-
         /// The id to place on, or `nil` for "whatever the feed's first page is".
         public var postID: String? {
             if case let .resume(id) = self { return id }

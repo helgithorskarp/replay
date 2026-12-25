@@ -388,7 +388,7 @@ extension FeedRanker {
             }
             let opener = RuleSwitches.isDisabled("rank.editorOpener")
                 ? keep.first
-                : openingFrame(of: keep, desk: desk, context: context)
+                : openingFrame(of: keep, desk: desk)
             var order = keep
             if let opener, opener != keep.first,
                let at = keep.firstIndex(of: opener) {
@@ -554,7 +554,7 @@ extension FeedRanker {
     /// before a clip, because a photograph is what the page shows before a
     /// clip has loaded; and never a frame that may not anchor a page.
     static func openingFrame(
-        of ids: [String], desk: EditorDesk, context: RankingContext
+        of ids: [String], desk: EditorDesk
     ) -> String? {
         guard ids.count > 1 else { return ids.first }
         func eligible(_ id: String, clean: Bool) -> Bool {
@@ -626,7 +626,7 @@ extension FeedRanker {
         selected: [Int], prepared: [PreparedPost],
         looseBar: Double?, context: RankingContext
     ) -> RepeatBars? {
-        let frames = libraryFrames(context: context, requiringVector: true)
+        let frames = libraryFrames(context: context)
         let pairs = Double(frames.count) * Double(frames.count - 1) / 2
         guard pairs > 0 else { return nil }
         let rarity = min(

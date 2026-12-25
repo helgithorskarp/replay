@@ -309,10 +309,11 @@ func geographicAndLocalCalendarHelpersHaveStableKnownResults() {
         timeZoneIdentifier: "America/New_York"
     )
     #expect(
-        ReplayLocalCalendar.localHour(
+        ReplayLocalCalendar.components(
+            [.hour],
             for: asset,
             fallbackTimeZone: TimeZone(secondsFromGMT: 0) ?? .gmt
-        ) == 9
+        ).hour == 9
     )
 }
 

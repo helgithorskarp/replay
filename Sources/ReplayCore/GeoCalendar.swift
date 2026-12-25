@@ -137,11 +137,4 @@ public enum ReplayLocalCalendar {
         calendar.timeZone = timeZone(for: asset, fallback: fallbackTimeZone)
         return calendar.dateComponents(requestedComponents, from: asset.creationDate)
     }
-
-    public static func localHour(
-        for asset: AssetRecord,
-        fallbackTimeZone: TimeZone
-    ) -> Int {
-        components([.hour], for: asset, fallbackTimeZone: fallbackTimeZone).hour ?? 0
-    }
 }
