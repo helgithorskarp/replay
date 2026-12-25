@@ -21,7 +21,9 @@ Built by Helgi Þór Skarphéðinsson. A personal iOS project, in active develop
 4. **It chooses.** Each post keeps the frames worth showing, opens on the best one, and is laid out for the photos it actually has.
 5. **It orders the feed** so that no two neighbours are the same day, the same place or the same picture.
 
-A dotted globe shows where each post happened. Ask for sound and the feed plays music that fits it.
+While Replay reads your library, the lights of an earth at night show where your photos were taken, and photos open out of them until the feed opens the same way. The last page is that earth again, with the places in your feed lit.
+
+A heart and a share button stay at the foot of the screen. From four loved posts on, Loved is a wall of first pictures, and each grows into its post. Ask for sound and the feed plays music that fits it, with the name of the song beside the speaker and "Another song" in the menu.
 
 A photo is shared as its original and a page exactly as it looks. Neither says where it was taken.
 

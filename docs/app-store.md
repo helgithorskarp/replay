@@ -174,7 +174,7 @@ does not.
 > 1. Open the app and swipe through the three sample pages.
 > 2. Tap "Make my feed" and allow access to photos. Limited access works too; picking 50 or more photos gives a better result.
 > 3. The app reads the library, with a count and the time left. This takes a few minutes on a large library. Please keep the app open.
-> 4. Swipe up for the next post and sideways for more of the same post. Double tap keeps a post. The menu at the top right holds Loved, Settings and the two ways to hide.
+> 4. Swipe up for the next post and sideways for more of the same post. Double tap keeps a post. The menu at the top right holds Loved, Settings, another song and the two ways to hide. It leaves while you read; tap a photo to bring it back.
 >
 > There is no account and no server. The app works in Airplane Mode. Its only network use is Apple's photo library fetching photos that are kept in iCloud.
 >
