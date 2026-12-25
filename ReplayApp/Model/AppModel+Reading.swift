@@ -19,10 +19,18 @@ extension AppModel {
     func isCleared(_ post: PostSpec) -> Bool {
         post.orderedAssetIDs.allSatisfy { id in
             if clearedAssetIDs.contains(id) { return true }
-            guard ReadBeforeShow.isCleared(persisted.signals[id]) else { return false }
+            guard ReadBeforeShow.isCleared(persisted.signals[id]),
+                  !isOwnPage(id) else { return false }
             clearedAssetIDs.insert(id)
             return true
         }
+    }
+
+    /// Whether Replay made this picture itself. The file says so, and it is
+    /// read together with the words, after the feed was arranged.
+    private func isOwnPage(_ id: String) -> Bool {
+        stagedOrigins[id] == .madeByReplay
+            || assetsByStableID[id]?.sourceHints.contains(.madeByReplay) == true
     }
 
     /// Arranges the feed, and reads what its first `depth` posts want to show
@@ -91,7 +99,7 @@ extension AppModel {
 
     /// Reads the posts of a finished feed that nobody has read yet, from the
     /// top, and shows each as it is done. One that turns out to hold somebody's
-    /// papers leaves.
+    /// papers, or a page Replay made, leaves.
     func readTheRestOfTheFeed(passGen: Int) async {
         while !Task.isCancelled, passGen == passGeneration {
             let queue = persisted.feedState.queue
@@ -206,6 +214,7 @@ extension AppModel {
         }
         if let origin = result.origin {
             stagedOrigins[id] = origin
+            clearedAssetIDs.remove(id)
             lesson = .refused
         }
         if let words = result.words {
