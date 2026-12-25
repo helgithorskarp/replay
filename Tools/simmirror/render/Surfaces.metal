@@ -243,7 +243,7 @@ inline float lace(float2 p, float much) {
     float net = 1 - ramp(a.y - a.x, wide * 0.10f, wide * 0.42f);
     net = max(net, (1 - ramp(b.y - b.x, wide * 0.08f, wide * 0.42f)) * ramp(much, 0.10f, 0.55f));
     net = max(net, (1 - ramp(c.y - c.x, 0.05f, wide * 0.7f)) * ramp(much, 0.45f, 0.95f));
-    return saturate(net * ramp(much, 0.02f, 0.25f) + ramp(much, 0.85f, 1.25f));
+    return saturate(net * ramp(much, 0.05f, 0.60f) + ramp(much, 0.85f, 1.25f));
 }
 
 /// Foam along a beach. `out` is the distance from the edge, `swell` how high the wave stands.
@@ -254,7 +254,7 @@ inline float shoreFoam(float2 p, float out, float swell, float time) {
     float old = exp(-square((out - 7.5f) / 3.2f)) * 0.42f + exp(-square((out - 17.0f) / 4.5f)) * 0.20f;
     float patches = 0.6f + 0.8f * noise(float3(p * 0.16f, 3));
     float breaking = ramp(swell, 0.72f, 0.97f) * exp(-square((out - 10.5f) / 5.0f)) * ramp(noise(float3(p * float2(0.1f, 0.13f), 4)) + 0.25f, 0.0f, 0.4f);
-    return saturate(lace(p, max(max(rim, left), old * patches)) + breaking * (0.75f + 0.35f * noise(float3(p * 2.3f, 5))));
+    return saturate(lace(p, max(max(rim, left), old * patches)) + breaking * lace(p * 1.6f, 0.95f) * (0.75f + 0.35f * noise(float3(p * 2.3f, 5))));
 }
 
 /// Dry sand with footprints and wind on it, and the dark shining band the waves reach.

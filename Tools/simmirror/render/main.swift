@@ -130,7 +130,7 @@ func main() throws {
             }
             let (scene, stage) = (known!.scene, known!.stage)
             let film = renderer.device.makeBuffer(length: w * h * 16, options: .storageModeShared)!
-            let samples = Int(options["--samples"] ?? "") ?? s.whole("samples", 96)
+            let samples = Int(options["--samples"] ?? "") ?? s.whole("samples", 72)
             func take(_ second: Float) throws -> Frame {
                 var now = s
                 if second > 0 { now.values["second"] = NSNumber(value: second); now.values["seed"] = NSNumber(value: s.whole("seed", 1) + Int(second * 30)) }

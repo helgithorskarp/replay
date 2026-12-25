@@ -685,7 +685,7 @@ kernel void trace(constant Frame& f [[buffer(0)]], constant uint2* tiles [[buffe
     float3 light = sample(from, normalize(dir), w, f, pixel, chance, plain);
     if (!all(isfinite(light))) light = 0;
     float top = max(max(light.x, light.y), light.z);
-    float most = f.forward.w * (plain ? 40 : 1);
+    float most = f.forward.w * (plain ? 160 : 1);
     if (top > most) light *= most / top;
     uint where = pixel.y * f.size.x + pixel.x;
     float4 old = f.size.z == 0 ? float4(0) : film[where];

@@ -216,11 +216,11 @@ kernel void curtains(texture2d<float, access::write> out [[texture(0)]],
             float rays = 0.5f + 0.5f * noise(float3(q.x * 9 + time * 0.22f * (band % 2 ? 1 : -1), band * 3 + seed, time * 0.13f));
             float fine = 0.5f + 0.5f * noise(float3(q.x * 31 - time * 0.3f, band * 5 + seed, time * 0.3f));
             float patch = ramp(noise(float3(q.x * 0.7f + band, seed * 1.3f + band * 2, time * 0.03f)), -0.45f, 0.5f);
-            glow += sheet * (0.25f + 0.75f * rays * (0.45f + 0.55f * fine)) * patch * (band == 0 ? 1.0f : 0.55f);
+            glow += sheet * (0.25f + 0.75f * rays * (0.45f + 0.55f * fine)) * patch * (band == 0 ? 1.0f : 0.42f);
         }
         float above = height - 100;
         float green = ramp(above, -4, 5) * exp(-max(above, 0.0f) / 34);
-        float red = ramp(above, 25, 120) * exp(-max(above - 90, 0.0f) / 90) * 0.13f;
+        float red = ramp(above, 25, 120) * exp(-max(above - 90, 0.0f) / 90) * 0.075f;
         float pink = ramp(above, -5, -1) * (1 - ramp(above, 0, 7)) * 0.55f;
         float dt = 420 * share / steps * (1 / (dir.y + 0.03f)) * 0.01f;
         sum += glow * dt * (float3(0.10f, 1.0f, 0.36f) * green + float3(0.85f, 0.10f, 0.42f) * red

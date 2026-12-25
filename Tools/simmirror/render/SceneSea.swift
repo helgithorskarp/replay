@@ -202,7 +202,7 @@ func palm(_ scene: inout Scene, at p: V3, high: Float, seed: Int) {
 
 func pier(_ s: Settings, _ cache: URL) -> Scene {
     var scene = Scene()
-    let sea = scene.material(Material(.water)), board = scene.material(Material(.plain, V3(0.19, 0.145, 0.105), rough: 0.7, shine: 0.03, bumps: 0.03, bump: 0.10)), post = scene.material(Material(.plain, V3(0.10, 0.075, 0.055), bumps: 0.12, bump: 0.5))
+    let sea = scene.material(Material(.water)), board = scene.material(Material(.plain, V3(0.19, 0.145, 0.105), rough: 0.7, shine: 0.03, bumps: 0.03, bump: 0.045)), post = scene.material(Material(.plain, V3(0.10, 0.075, 0.055), bumps: 0.12, bump: 0.5))
     let size: Float = 60
     let waves = Waves(size: size, wind: s.number("wind", 5), towards: 1.9, height: s.number("ripples", 0.16), seed: 14)
     scene.waves = waves

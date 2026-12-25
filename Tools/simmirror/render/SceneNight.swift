@@ -8,14 +8,14 @@ struct Shell { var at: V3; var wide: Float; var kind: Int; var age: Float; var c
 func burst(_ scene: inout Scene, _ shell: Shell, open: Float, bright: Float) {
     let fire = scene.material(Material(.streak, glow: V3(repeating: bright)))
     var d = Dice(shell.seed), first = Mesh(), second = Mesh(), white = Mesh()
-    let count = shell.kind == 1 ? 90 : (shell.kind == 2 ? 170 : 130), drag: Float = shell.kind == 1 ? 1.15 : 2.0
+    let count = shell.kind == 1 ? 170 : (shell.kind == 2 ? 170 : 130), drag: Float = shell.kind == 1 ? 1.15 : 2.0
     let speed = shell.wide * drag
     for k in 0..<count {
         // Evenly over a ball, with the small faults of a shell packed by hand.
         let y = 1 - 2 * (Float(k) + 0.5) / Float(count), a = Float(k) * 2.399963 + d.bell() * 0.12, r = (1 - y * y).squareRoot()
         var way = simd_normalize(V3(r * cos(a), y, r * sin(a)) + V3(d.bell(), d.bell(), d.bell()) * 0.05) * (1 + 0.05 * d.bell())
         if shell.kind == 3 { way = simd_normalize(V3(cos(a), 0.18 * d.bell(), sin(a))) }
-        let from = max(0, shell.age - open), to = shell.age * d(0.94, 1.0), steps = 22
+        let from = max(0, shell.age - open * (shell.kind == 1 ? 2.0 : 1)), to = shell.age * d(0.94, 1.0), steps = 22
         func at(_ t: Float) -> V3 {
             let gone = (1 - exp(-drag * t)) / drag
             return shell.at + way * speed * gone - V3(0, 9.8 * (t - gone) / drag, 0) + V3(1.5, 0, 0) * t
@@ -26,7 +26,7 @@ func burst(_ scene: inout Scene, _ shell: Shell, open: Float, bright: Float) {
             let share = Float(n) / Float(steps), t = from + (to - from) * share
             let fade = max(0, 1 - pow(t / life, 3)), slow = 1 / (0.25 + exp(-drag * t))
             let twinkle: Float = shell.kind == 1 ? (0.35 + 0.65 * d.one()) : (0.85 + 0.15 * d.one())
-            return fade * twinkle * (0.22 + 0.78 * share * share) * slow * 0.5
+            return fade * twinkle * (shell.kind == 1 ? 0.05 + 0.95 * pow(share, 3) : 0.22 + 0.78 * share * share) * slow * 0.5
         }
         let thick = shell.wide * 0.0021
         let radii = (0...steps).map { thick * (0.55 + 0.6 * Float($0) / Float(steps)) }
