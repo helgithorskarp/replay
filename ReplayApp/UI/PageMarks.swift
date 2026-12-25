@@ -1,0 +1,80 @@
+import SwiftUI
+
+/// The marks under the words at the foot: one for each page of a post, or,
+/// while the first feed is being made, one line that fills. It is one thing in
+/// one place, so the line of the wait can become the marks of the first post.
+struct PageMarks: View {
+    enum Content: Equatable {
+        case pages(count: Int, current: Int)
+        case progress(Double)
+    }
+
+    /// The most room they take, however many pages there are.
+    static let width: CGFloat = 128
+    static let height: CGFloat = 3
+
+    let content: Content
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Group {
+            switch content {
+            case let .pages(count, current):
+                pages(count: count, current: current)
+            case let .progress(part):
+                ZStack(alignment: .leading) {
+                    Capsule().fill(.white.opacity(0.4))
+                    Capsule().fill(.white)
+                        .frame(width: max(Self.height, Self.width * min(1, max(0, part))))
+                }
+                .frame(width: Self.width)
+            }
+        }
+        .frame(height: Self.height)
+        .animation(reduceMotion ? nil : .snappy(duration: 0.22), value: content)
+        // The post says which page it is on, and the wait how far it has come.
+        .accessibilityHidden(true)
+    }
+
+    private func pages(count: Int, current: Int) -> some View {
+        let shown = Self.shown(count: count, current: current)
+        let full = CGFloat(shown.count) * 12 + CGFloat(shown.count - 1) * 4
+        let scale = min(1, Self.width / full)
+        return HStack(spacing: 4 * scale) {
+            ForEach(shown, id: \.self) { page in
+                Capsule()
+                    .fill(.white.opacity(page == current ? 1 : 0.4))
+                    .frame(width: 12 * scale)
+            }
+        }
+    }
+
+    /// A very long post shows only the marks around the page in front.
+    nonisolated static func shown(count: Int, current: Int) -> Range<Int> {
+        guard count >= 25 else { return 0..<max(1, count) }
+        let first = min(max(0, current - 7), count - 15)
+        return first..<(first + 15)
+    }
+}
+
+extension View {
+    /// Stands on the line at the foot, centred on it whether it is one line
+    /// high or two. For views that fill the whole screen, past the safe area.
+    func onTheFootLine(_ side: HorizontalAlignment = .leading) -> some View {
+        standing(side, centre: ReplayStyle.footCentre)
+    }
+
+    /// Stands where the page marks stand.
+    func underTheFootLine() -> some View {
+        standing(.leading, centre: ReplayStyle.marksCentre)
+    }
+
+    private func standing(_ side: HorizontalAlignment, centre: CGFloat) -> some View {
+        alignmentGuide(.bottom) { $0[VerticalAlignment.center] + centre }
+            .padding(.horizontal, ReplayStyle.margin)
+            .frame(
+                maxWidth: .infinity, maxHeight: .infinity,
+                alignment: Alignment(horizontal: side, vertical: .bottom)
+            )
+    }
+}

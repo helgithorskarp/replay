@@ -50,13 +50,30 @@ enum ReplayStyle {
         )
     }
 
+    // MARK: The foot
+
+    /// The line words and buttons stand on at the foot of every screen, as far
+    /// up from the bottom of the glass as the wordmark is down from the top.
+    @MainActor static var footCentre: CGFloat { wordmarkCentre }
+    /// The middle of the marks under the words, from the bottom of the glass.
+    @MainActor static var marksCentre: CGFloat { wordmarkCentre < 60 ? 16 : 40 }
+    /// Two neighbouring buttons on one piece of glass.
+    static let capsule = CGSize(width: 92, height: button)
+
+    /// The button of a page of words: its height, and how far its lower edge
+    /// stands above the bottom of the glass.
+    static let pageButton: CGFloat = 50
+    static let pageButtonFloor: CGFloat = 74
+    /// The room between the words and the button they stand on.
+    static let pageWordsGap: CGFloat = 28
+
     // MARK: Type
 
     /// "Replay". The one fixed size: it is a mark, not a sentence.
     static let wordmark = Font.system(size: 17, weight: .heavy)
     static let wordmarkTracking: CGFloat = -0.6
-    static let title = Font.system(.title, weight: .heavy)
-    static let titleTracking: CGFloat = -0.9
+    static let title = Font.system(.title, weight: .bold)
+    static let titleTracking: CGFloat = -0.5
     static let buttonLabel = Font.headline
     static let body = Font.subheadline
     static let small = Font.footnote
@@ -64,6 +81,8 @@ enum ReplayStyle {
     static let label = Font.caption2
     static let headerGlyph = Font.system(size: 15, weight: .semibold)
     static let actionGlyph = Font.system(size: 18, weight: .semibold)
+    /// Every sign in a capsule at the top and at the foot.
+    static let capsuleGlyph = Font.system(size: 17, weight: .semibold)
 
     // MARK: Ink, on black or on the mount
 
@@ -73,8 +92,12 @@ enum ReplayStyle {
     static let quietInk = Color.white.opacity(0.7)
     /// Behind a control when the reader has turned transparency down.
     static let solidControl = Color(white: 0.11)
-    /// A heart that has been given.
-    static let liked = Color(red: 1, green: 0.24, blue: 0.40)
+    /// A heart that has been given: the red of the icon, and the only colour
+    /// the app itself ever shows.
+    static let liked = Color(red: 1, green: 0.294, blue: 0.271)
+    /// A light on the earth, where a photograph was taken.
+    static let lightCore = Color(red: 1, green: 0.937, blue: 0.839)
+    static let lightGlow = Color(red: 1, green: 0.604, blue: 0.361)
 
     // MARK: Movement
 
