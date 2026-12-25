@@ -74,7 +74,7 @@ actor VisionAdapter {
             ),
             cropHint: crop,
             fullFeatureVector: raw.fullFeatureVector,
-            plate: GreyPlate(image: image)
+            plate: Self.plate(of: image)
         )
     }
 
@@ -203,7 +203,7 @@ actor VisionAdapter {
             ),
             cropHint: crop,
             fullFeatureVector: best.analysis.fullFeatureVector,
-            plate: GreyPlate(image: best.image)
+            plate: Self.plate(of: best.image)
         )
     }
 

@@ -1,4 +1,3 @@
-import CoreGraphics
 import Foundation
 import Testing
 @testable import ReplayCore
@@ -21,6 +20,19 @@ struct SameShotTests {
         #expect(SameShot.isSame("a", "b", in: roll.context))
         #expect(SameShot.isSame("b", "a", in: roll.context))
         #expect(!SameShot.isSame("a", "c", in: roll.context))
+    }
+
+    @Test("One press of the shutter is one shot, one second of saving is not")
+    func onePress() {
+        var roll = Roll()
+        roll.add("pressed", at: 0, print: 1, faces: 2)
+        roll.add("pressed again", at: 1, print: 1, off: 0.70, faces: 5)
+        roll.add("sent", at: 900, print: 2, camera: false)
+        roll.add("sent with it", at: 901, print: 2, off: 0.70, camera: false)
+        roll.add("sent twice", at: 902, print: 2, off: 0.10, camera: false)
+        #expect(SameShot.isSame("pressed", "pressed again", in: roll.context))
+        #expect(!SameShot.isSame("sent", "sent with it", in: roll.context))
+        #expect(SameShot.isSame("sent", "sent twice", in: roll.context))
     }
 
     @Test("Inside one sitting the print has to be closer the more faces it holds")
@@ -412,12 +424,48 @@ struct GreyPlateTests {
 
     @Test("A plate is small, keeps its shape and comes back out of its bytes")
     func roundTrip() throws {
+        #expect(GreyPlate.size(ofPicture: 3_024, by: 4_032)! == (72, 96))
+        #expect(GreyPlate.size(ofPicture: 0, by: 10) == nil)
         let plate = Scene(4).plate(shape: (3, 4))
-        #expect(plate.encoded.count < 6_000)
+        #expect(plate.encoded.count < 4_000)
         let pixels = try #require(GreyPlate(encoded: plate.encoded).pixels())
         #expect((pixels.width, pixels.height) == (72, 96))
         #expect(GreyPlate(encoded: plate.encoded) == plate)
+    }
+
+    @Test("Every tone survives to within its rounding, noise included")
+    func tones() throws {
+        var state: UInt64 = 7
+        let noise = (0..<(96 * 64)).map { _ -> UInt8 in
+            state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return UInt8(truncatingIfNeeded: state >> 40)
+        }
+        let ramp: [UInt8] = (0..<(96 * 64)).map { at in
+            let column = at % 96
+            return UInt8(column * 255 / 95)
+        }
+        let black = [UInt8](repeating: 0, count: 96 * 64)
+        let white = [UInt8](repeating: 255, count: 96 * 64)
+        for grey: [UInt8] in [noise, ramp, black, white] {
+            let plate = try #require(GreyPlate(width: 96, height: 64, grey: grey))
+            let back = try #require(plate.pixels())
+            #expect(zip(back.values, grey).allSatisfy { abs($0 - Float($1)) <= 3 })
+        }
+        #expect(GreyPlate(width: 96, height: 64, grey: ramp.dropLast()) == nil)
+        #expect(GreyPlate(width: 96, height: 4, grey: ramp) == nil)
+    }
+
+    @Test("Bytes that are not a plate, or half of one, are no plate at all")
+    func tornPlates() {
+        let whole = Scene(4).plate().encoded
         #expect(GreyPlate(encoded: Data([1, 2, 3])).pixels() == nil)
+        #expect(GreyPlate(encoded: Data()).pixels() == nil)
+        for cut in stride(from: 0, to: whole.count - 2, by: 97) {
+            #expect(GreyPlate(encoded: whole.prefix(cut)).pixels() == nil)
+        }
+        #expect(GreyPlate(encoded: Data([9]) + whole.dropFirst()).pixels() == nil)
+        let garbage = Data([1, 96, 96] + [UInt8](repeating: 0xFF, count: 4_000))
+        #expect(GreyPlate(encoded: garbage).pixels() == nil)
     }
 
     @Test("Records come back, the last one of an id wins, a torn end is found")
@@ -492,35 +540,33 @@ private struct Scene {
         shape: (Int, Int) = (1, 1), x: Double = 0, y: Double = 0,
         side: Double = 1, gain: Double = 1, lift: Double = 0
     ) -> GreyPlate {
-        let long = 256
+        let long = GreyPlate.longEdge
         let width = long * shape.0 / max(shape.0, shape.1)
         let height = long * shape.1 / max(shape.0, shape.1)
+        // Three looks a pixel each way, as a reduced photograph would have.
+        let fine = 3
         // `side` is the long edge of the window, in scenes.
-        let step = side / Double(long)
+        let step = side / Double(long * fine)
         var bytes = [UInt8](repeating: 0, count: width * height)
         for row in 0..<height {
             for column in 0..<width {
-                let px = x + (Double(column) + 0.5) * step
-                let py = y + (Double(row) + 0.5) * step
-                var tone = 128.0
-                for shape in shapes {
-                    let away = ((px - shape.x) * (px - shape.x)
-                        + (py - shape.y) * (py - shape.y)).squareRoot() / shape.r
-                    tone += shape.tone
-                        * (shape.hard ? (away < 1 ? 1 : 0) : max(0, 1 - away))
+                var total = 0.0
+                for look in 0..<(fine * fine) {
+                    let px = x + (Double(column * fine + look % fine) + 0.5) * step
+                    let py = y + (Double(row * fine + look / fine) + 0.5) * step
+                    var tone = 128.0
+                    for shape in shapes {
+                        let away = ((px - shape.x) * (px - shape.x)
+                            + (py - shape.y) * (py - shape.y)).squareRoot() / shape.r
+                        tone += shape.tone
+                            * (shape.hard ? (away < 1 ? 1 : 0) : max(0, 1 - away))
+                    }
+                    total += min(255, max(0, tone * gain + lift))
                 }
-                bytes[row * width + column] =
-                    UInt8(min(255, max(0, tone * gain + lift)))
+                bytes[row * width + column] = UInt8(total / Double(fine * fine))
             }
         }
-        let image = CGImage(
-            width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 8,
-            bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(),
-            bitmapInfo: CGBitmapInfo(rawValue: 0),
-            provider: CGDataProvider(data: Data(bytes) as CFData)!,
-            decode: nil, shouldInterpolate: false, intent: .defaultIntent
-        )!
-        return GreyPlate(image: image)!
+        return GreyPlate(width: width, height: height, grey: bytes)!
     }
 }
 
@@ -535,9 +581,9 @@ private struct Roll {
         _ id: String, at seconds: Double, print seed: Int?, off: Double = 0,
         faces: Int = 0, aesthetic: Double = 0.8, size: Int = 4_000,
         video: Bool = false, star: Bool = false, located: Bool = false,
-        plate: GreyPlate? = nil
+        camera: Bool? = nil, plate: GreyPlate? = nil
     ) {
-        assets.append(AssetRecord(
+        var asset = AssetRecord(
             stableID: id,
             creationDate: Self.start.addingTimeInterval(seconds),
             coordinate: located ? Coordinate(latitude: 1, longitude: 1) : nil,
@@ -545,7 +591,9 @@ private struct Roll {
             duration: video ? 5 : 0,
             pixelWidth: size, pixelHeight: size * 3 / 4,
             isFavorite: star
-        ))
+        )
+        asset.hasCameraMetadata = camera
+        assets.append(asset)
         signals[id] = VisionSignals(
             assetID: id, aestheticScore: aesthetic,
             faceRects: (0..<faces).map {

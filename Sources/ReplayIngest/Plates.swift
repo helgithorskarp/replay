@@ -1,4 +1,5 @@
 #if os(macOS)
+import CoreGraphics
 import Foundation
 import ReplayCore
 
@@ -37,7 +38,7 @@ enum Plates {
             guard let picture else { missing += 1; continue }
             guard !isEvicted(picture) else { evicted += 1; continue }
             guard let image = LibraryIngest.decodeStill(at: picture),
-                  let plate = GreyPlate(image: image),
+                  let plate = plate(of: image),
                   let record = SidecarRecords.record(id: id, payload: plate.encoded)
             else { unreadable += 1; continue }
             file.append(record)
@@ -56,6 +57,29 @@ enum Plates {
                 + "\(file.count / max(1, made)) bytes each; \(missing) with no "
                 + "local picture, \(evicted) only in iCloud, \(unreadable) unreadable"
         )
+    }
+
+    /// The grey plate of a decoded frame. The phone reduces it the same
+    /// way (`VisionAdapter`), so both rolls are compared through one reduction.
+    private static func plate(of image: CGImage) -> GreyPlate? {
+        guard let size = GreyPlate.size(ofPicture: image.width, by: image.height)
+        else { return nil }
+        var grey = [UInt8](repeating: 0, count: size.width * size.height)
+        let drawn = grey.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(
+                data: buffer.baseAddress, width: size.width, height: size.height,
+                bitsPerComponent: 8, bytesPerRow: size.width,
+                space: CGColorSpaceCreateDeviceGray(),
+                bitmapInfo: CGImageAlphaInfo.none.rawValue
+            ) else { return false }
+            context.interpolationQuality = .high
+            context.draw(image, in: CGRect(
+                x: 0, y: 0, width: size.width, height: size.height
+            ))
+            return true
+        }
+        guard drawn else { return nil }
+        return GreyPlate(width: size.width, height: size.height, grey: grey)
     }
 
     /// Only the ids, because snapshots come with two spellings of a date and

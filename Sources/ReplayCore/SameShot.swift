@@ -138,7 +138,10 @@ public enum SameShot {
         let quick = gap <= context.configuration.sameMomentWindow
         if quick, let distance,
            distance <= context.configuration.sameMomentPageDistance { return true }
+        // Ten pictures a friend sent are saved in one second and dated by it.
+        // That second is a press of a shutter only if a camera wrote it.
         if gap <= onePress, let distance, distance <= onePressDistance,
+           !left.provenance.headerProvenAbsent, !right.provenance.headerProvenAbsent,
            !RuleSwitches.isDisabled("shot.sitting") { return true }
         let faces = (one?.faceCount ?? 0, two?.faceCount ?? 0)
         let newCast = isNewCast(faces.0, faces.1)
