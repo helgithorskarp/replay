@@ -302,7 +302,8 @@ struct SoundDesk {
     }
 
     /// The player accepted the file but would not start: the system said no,
-    /// and the song is not to blame. Quiet until a tap, like a refused session.
+    /// and the song is not to blame. Quiet until a tap, but a silent clip needs
+    /// nobody's permission and moves on.
     mutating func songWasRefused() {
         isInterrupted = true
         voices.removeAll()
@@ -398,7 +399,7 @@ struct SoundDesk {
     /// tick would not change its mind.
     mutating func sessionWasRefused() {
         held = .none
-        interrupt()
+        songWasRefused()
     }
 
     mutating func anotherApp(isPlaying: Bool) {

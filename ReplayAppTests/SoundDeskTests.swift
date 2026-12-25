@@ -401,6 +401,20 @@ final class SoundDeskTests: XCTestCase {
         XCTAssertEqual(desk.gain(of: .song(first)), 1)
     }
 
+    /// Replay opened during a call: no sound, but nothing stands still.
+    func testARefusedSessionDoesNotFreezeTheClip() {
+        var desk = SoundDesk()
+        desk.showSong(first)
+        desk.showClip("clip")
+        desk.clipLoaded("clip", hasSound: true)
+        run(&desk, 1, sessionGranted: false)
+        XCTAssertTrue(desk.shouldMove("clip"))
+        desk.tapClip()
+        run(&desk, 1, sessionGranted: false)
+        XCTAssertFalse(desk.isClipHeard)
+        XCTAssertTrue(desk.shouldMove("clip"))
+    }
+
     func testUnpluggedHeadphonesWaitForATap() {
         var desk = onClip(over: first)
         desk.headphonesRemoved()

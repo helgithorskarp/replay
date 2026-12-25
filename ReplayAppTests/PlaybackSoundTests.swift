@@ -27,7 +27,7 @@ final class PlaybackSoundTests: XCTestCase {
         }
         func release() { log.append("release") }
         func isAnotherAppPlaying() -> Bool { isBusy }
-        func wasTakenAway() {}
+        func wasTakenAway() { log.append("lost") }
         func prepareForSilentPlayback() { log.append("quiet") }
     }
 
@@ -207,6 +207,38 @@ final class PlaybackSoundTests: XCTestCase {
         let log = await session.log
         XCTAssertEqual(log, ["take playback", "release", "take ambient"])
         XCTAssertEqual(opened.count, 1)
+    }
+
+    /// The system's audio process died and took every player with it.
+    func testAfterTheSystemStartsItsAudioAgainTheSongIsOpenedAgain() async throws {
+        let playback = makeController()
+        playback.transitionMusic(to: first)
+        await wait(600)
+        XCTAssertEqual(opened.count, 1)
+        post(AVAudioSession.mediaServicesWereResetNotification, [:])
+        await wait(600)
+        XCTAssertEqual(opened.map(\.url), [first, first])
+        XCTAssertEqual(opened.last?.song.isPlaying, true)
+        let log = await session.log
+        XCTAssertEqual(log.filter { $0 == "lost" }.count, 1)
+        XCTAssertEqual(log.last, "take ambient")
+    }
+
+    /// The other part they replace: a song off the disk.
+    func testARealSongOpensSilentWhereItWasLeft() async throws {
+        let songs = try MusicLibrary.load()
+        let url = try XCTUnwrap(songs.tracks.lazy.compactMap { songs.url(for: $0.id) }.first)
+        let opened = await SongFile.open(url, at: 20)
+        let song = try XCTUnwrap(opened)
+        XCTAssertEqual(song.volume, 0)
+        XCTAssertEqual(song.currentTime, 20, accuracy: 0.5)
+        XCTAssertTrue(song.play())
+        await wait(500)
+        XCTAssertGreaterThan(song.currentTime, 20)
+        XCTAssertLessThan(song.currentTime, 25)
+        song.stop()
+        let missing = await SongFile.open(URL(filePath: "/none.m4a"), at: 0)
+        XCTAssertNil(missing)
     }
 
     /// The one part the other tests replace: what the system is really told.

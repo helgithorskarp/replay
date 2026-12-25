@@ -206,6 +206,7 @@ final class PlaybackController {
         let current = activeVideoAssetID
         let next = keptClipIDs.first { $0 != current }
         songs.removeAll()
+        Task { await session.wasTakenAway() }
         change {
             $0.interrupt()
             $0.interruptionEnded(mayResume: true)
