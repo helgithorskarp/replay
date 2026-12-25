@@ -9,17 +9,13 @@ enum GlobeShader {
 #include <metal_stdlib>
 using namespace metal;
 
-// =====================================================================
-// THE GLOBE's shaders. Three kinds of thing are drawn and nothing else:
-// the body (a dark sphere with a lit limb, so the planet has volume
-// before any light lands on it), points (land dots, his stars — one
-// point sprite per real thing), and glows (his places, breathing).
+// Three kinds of thing are drawn: the body, a dark sphere with a lit limb;
+// points, one sprite for each land dot and each photo's star; and glows,
+// one for each place.
 //
-// Cost discipline, same law as the Constellation: no offscreen passes,
-// no blur filters, no full-screen fragment work. The fragment shaders
-// here shade only the pixels inside their own sprites, and the body's
-// limb light is VERTEX work stretched across a low-poly sphere.
-// =====================================================================
+// No offscreen passes, no blur and no full-screen fragment work: a fragment
+// shader here shades only the pixels of its own sprite, and the limb light
+// is vertex work on a low-poly sphere.
 
 struct Uniforms {
     float4x4 modelView;      // spin + camera elevation + dolly
@@ -30,11 +26,11 @@ struct Uniforms {
     float    flareAmount;    // 0..1, the flare on the active place
     int      flareIndex;     // which glow is flaring, -1 for none
     float    globeAlpha;     // whole-globe fade for the cold open
-    float    motion;         // 1 normally, 0 under Reduce Motion — stills
-                             // the breathing without a second shader
+    float    motion;         // 1 normally, 0 under Reduce Motion, which
+                             // stills the breathing
 };
 
-// --- The body ---------------------------------------------------------
+// The body.
 
 struct BodyVertexOut {
     float4 position [[position]];
@@ -51,8 +47,7 @@ vertex BodyVertexOut globe_body_vertex(
     float4 view = u.modelView * float4(p, 1.0);
     float3 normal = normalize((u.modelView * float4(p, 0.0)).xyz);
     float3 toCamera = normalize(-view.xyz);
-    // Limb lightening: the closer the surface turns away from the
-    // camera, the more of the atmosphere's light it seems to hold.
+    // The further the surface turns away from the camera, the lighter it is.
     float rim = pow(1.0 - saturate(dot(normal, toCamera)), 2.1);
     float3 core = float3(0.038, 0.045, 0.065);
     float3 limb = float3(0.10, 0.12, 0.175);
@@ -67,11 +62,8 @@ fragment float4 globe_body_fragment(BodyVertexOut in [[stage_in]]) {
     return float4(in.color * in.alpha, in.alpha);
 }
 
-// --- Points: land dots and his stars ----------------------------------
-
-// One point of light. Land dots carry brightness in `weight`; his stars
-// carry their lit state there (faint until Vision has looked, bright
-// afterwards — the same honesty the sky's stars had).
+// Points: land dots and stars. `weight` is a land dot's brightness, or how
+// lit a star is: faint until its photo has been looked at, bright afterwards.
 struct PointIn {
     packed_float3 position;  // unit sphere
     float size;              // base radius in points at overview distance
@@ -100,18 +92,16 @@ vertex PointVertexOut globe_point_vertex(
     PointVertexOut out;
     out.position = u.projection * view;
 
-    // Backside culling by alpha: a dot on the far side simply is not lit.
-    // The wide threshold melts dots in and out across the limb while the
-    // earth turns — a hard edge here reads as popping.
+    // A dot on the far side is not lit. The threshold is wide so that dots
+    // fade across the limb while the earth turns and do not pop.
     float visible = smoothstep(0.04, 0.34, facing);
 
-    // The same light the body implies, so land reads as a form.
+    // Lit from the same side as the body, so land has a form.
     float lambert = saturate(dot(normal, u.lightDirection));
     float shade = 0.34 + 0.66 * lambert;
 
-    // `pointScale` is contentScale × overview distance, so a sprite keeps
-    // its authored size at overview and grows honestly as the camera
-    // closes in.
+    // `pointScale` is contentScale × overview distance: a sprite has its own
+    // size at overview and grows as the camera closes in.
     float scale = u.pointScale / max(-view.z, 0.001);
     out.pointSize = clamp(p.size * scale, 0.0, 96.0);
     float alpha = visible * shade * p.weight * u.globeAlpha;
@@ -129,7 +119,7 @@ fragment float4 globe_point_fragment(
     return float4(in.color.rgb * in.color.a * mask, in.color.a * mask);
 }
 
-// --- Glows: his places ------------------------------------------------
+// Glows, one for each place.
 
 struct GlowIn {
     packed_float3 position;
@@ -154,11 +144,11 @@ vertex PointVertexOut globe_glow_vertex(
     out.position = u.projection * view;
     float visible = smoothstep(0.04, 0.3, facing);
 
-    // Breathing: a slow, small swell, out of phase across places.
-    // Multiplied by `motion` so Reduce Motion holds every place still.
+    // Breathing: a slow, small swell, out of phase from place to place.
+    // `motion` is 0 under Reduce Motion, which holds every place still.
     float breathe = 1.0 + 0.07 * u.motion * sin(u.time * 0.9 + g.phase * 6.2831853);
 
-    // The flare: the one place a story was just found at blooms.
+    // The place a post was just found at flares.
     float flare = (int(vid) == u.flareIndex) ? u.flareAmount : 0.0;
     float swell = breathe * (1.0 + 1.35 * flare);
 
@@ -174,10 +164,9 @@ fragment float4 globe_glow_fragment(
     float2 coord [[point_coord]]
 ) {
     float d = length(coord - 0.5) * 2.0;
-    // A gaussian-ish falloff drawn in the sprite — glow with no blur pass.
-    // Tight coefficient: a crisp warm core with a short skirt, not a bloom.
-    // rgb and alpha share one term: the output stays valid premultiplied
-    // alpha, or CoreAnimation re-brightens it in the composite.
+    // A Gaussian falloff drawn in the sprite, so no blur pass is needed: a
+    // crisp warm core with a short skirt. Colour and alpha share one term, so
+    // the output stays premultiplied; otherwise CoreAnimation brightens it.
     float mask = exp(-d * d * 7.0) * (1.0 - smoothstep(0.86, 1.0, d));
     float a = in.color.a * mask * 0.85;
     return float4(in.color.rgb * a, a);
