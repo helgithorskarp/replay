@@ -19,13 +19,9 @@ struct GlobeMoment {
 ///
 /// There is one for the whole app. Making it compiles the shaders, which takes
 /// longer than a frame, so whoever is about to need it asks for it from
-/// another thread first (`warm`).
+/// another thread first.
 final class GlobePainter: Sendable {
     static let shared = GlobePainter()
-
-    static func warm() {
-        Task.detached(priority: .userInitiated) { _ = shared }
-    }
 
     static let pixelFormat = MTLPixelFormat.bgra8Unorm
 
@@ -187,6 +183,7 @@ final class GlobePainter: Sendable {
         )
     }
 
+    /// Where the whole earth is looked at from, in radii: every size is for there.
     static let overviewDistance = 6.6
 
     private func paint(

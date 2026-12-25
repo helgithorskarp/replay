@@ -118,7 +118,9 @@ struct MessageScreen: View {
                         .wordsAsButton()
                         .font(ReplayStyle.buttonLabel)
                         .foregroundStyle(ReplayStyle.secondInk)
-                        .multilineTextAlignment(.center)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .dynamicTypeSize(...PageButton.largestText)
                         .frame(maxWidth: .infinity, minHeight: ReplayStyle.button)
                         .contentShape(.rect)
                 }
@@ -217,13 +219,16 @@ struct PageButton: ButtonStyle {
     var height = ReplayStyle.pageButton
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    /// Beyond this a button would be two lines, and the words need the room more.
+    static let largestText = DynamicTypeSize.accessibility3
+
     func makeBody(configuration: Configuration) -> some View {
         let label = configuration.label
             .font(ReplayStyle.buttonLabel)
             .foregroundStyle(isGlass ? ReplayStyle.ink : .black)
-            // At the largest text the words need the room more.
             .lineLimit(1)
-            .minimumScaleFactor(0.6)
+            .minimumScaleFactor(0.7)
+            .dynamicTypeSize(...Self.largestText)
             .padding(.vertical, 6)
             .padding(.horizontal, ReplayStyle.margin)
             .frame(maxWidth: .infinity, minHeight: height)

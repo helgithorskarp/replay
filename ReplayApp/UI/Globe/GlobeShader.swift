@@ -206,7 +206,7 @@ vertex Sprite globe_glow_vertex(
     Light light = lights[vid];
     float on = light.on * light.on * (3.0 - 2.0 * light.on);
     return sprite(light, f.glow + f.glowGrowth * light.weight,
-                  on * (0.42 + 0.22 * light.weight) * mix(0.3, 1.0, ownCore(light, f)), f);
+                  on * (0.62 + 0.22 * light.weight) * mix(0.3, 1.0, ownCore(light, f)), f);
 }
 
 fragment float4 globe_glow_fragment(
