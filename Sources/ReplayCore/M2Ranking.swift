@@ -1417,8 +1417,8 @@ public enum FeedRanker {
         if storefront > 0 {
             openLarge(selected, behind: context.feedState.queue.count, in: &prepared)
         }
-        // The first screen is a designed opening like the opening slots, so both
-        // spacing passes hold it in place.
+        // What was arranged is a designed order like the opening slots, so both
+        // spacing passes hold it in place and only order what it left.
         var arranged = context
         arranged.configuration.openingCount = max(
             context.configuration.openingCount, storefront

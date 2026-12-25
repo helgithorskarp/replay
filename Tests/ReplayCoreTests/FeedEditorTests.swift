@@ -1066,7 +1066,7 @@ struct FeedEditorTests {
         return Set(selected.filter { $0 >= others }.map { $0 - others })
     }
 
-    @Test("A pet gets about one post in seven, and the best of them")
+    @Test("A pet gets about one post in eight, and the best of them")
     func thePetIsNotTheFeed() {
         #expect(petsLeft(others: 60, pets: 20) == Set(13..<20))
         // Somebody whose library is mostly their cat came to see the cat.
@@ -1351,7 +1351,7 @@ struct FeedEditorTests {
         }
         #expect(front(2) == 0)
         #expect(front(12) == 12)
-        #expect(front(200) == 200)
+        #expect(front(1_000) == 1_000)
     }
 
     @Test("The first three posts open on one large picture, further down four share a page")

@@ -15,8 +15,8 @@ import Foundation
 ///                 shows that picture. A favourite never leaves.
 /// 2. `open`     — the post opens on somebody, at their best.
 /// 3. `withdraw` — a post with nothing worth stopping for does not run.
-/// 4. `arrange`  — the first screenfuls are the strongest posts the library
-///                 has, chosen so that no two of them tell the same thing.
+/// 4. `arrange`  — the strongest posts the library has come first, chosen so
+///                 that no two near each other tell the same thing.
 extension FeedRanker {
 
     struct EditOutcome {
@@ -863,7 +863,7 @@ extension FeedRanker {
         return gone
     }
 
-    /// A pet gets about one post in seven. People photograph a pet every week,
+    /// A pet gets about one post in eight. People photograph a pet every week,
     /// each picture good, and one post a month still lets it fill a large part of
     /// the feed. What goes first is the plainest and most like the rest: every
     /// sofa evening is a good picture, and all of them are one picture. An evening
@@ -1312,11 +1312,12 @@ extension FeedRanker {
         for card in cards {
             for thing in card.things { waiting[thing, default: 0] += 1 }
         }
+        let pets = waiting.keys.filter { RecurringSubjectBudget.pet($0) != nil }.sorted()
         var chosen: [Int] = []
         while chosen.count < slots {
             let slot = StorefrontSlot(
                 after: shown, window: window, lookBar: lookBar,
-                waiting: waiting, left: remaining.count
+                waiting: waiting, pets: pets, left: remaining.count
             )
             var best: (position: Int, value: Double)?
             for (position, index) in remaining.enumerated() {
@@ -1331,8 +1332,9 @@ extension FeedRanker {
                         ? index < remaining[best.position] : value > best.value
                 }
                 let worth = slot.worth(of: card)
-                guard leads(worth), let value = slot.value(of: card, worth: worth),
-                      leads(value), !slot.repeatsPicture(of: card) else { continue }
+                guard leads(worth), let value = slot.value(
+                    of: card, worth: worth, toBeat: best?.value ?? -.infinity
+                ), leads(value), !slot.repeatsPicture(of: card) else { continue }
                 best = (position, value)
             }
             if best == nil, chosen.isEmpty {
@@ -1366,7 +1368,7 @@ extension FeedRanker {
 
         init(
             after shown: [StorefrontCard], window: Int, lookBar: Double,
-            waiting: [String: Int], left: Int
+            waiting: [String: Int], pets: [String], left: Int
         ) {
             place = shown.count
             neighbours = shown.suffix(window).reversed()
@@ -1375,11 +1377,9 @@ extension FeedRanker {
             self.waiting = waiting
             self.left = left
             lone = owed(StorefrontCard.lone, met: neighbours.count { $0.solo })
-            pets = waiting.keys.sorted()
-                .filter { RecurringSubjectBudget.pet($0) != nil }
-                .map { key in
-                    (key, owed(key, met: neighbours.count { $0.subjects.contains(key) }))
-                }
+            self.pets = pets.map { key in
+                (key, owed(key, met: neighbours.count { $0.subjects.contains(key) }))
+            }
         }
 
         /// How much of a thing the last screenful owes the reader, against its
@@ -1415,10 +1415,11 @@ extension FeedRanker {
         }
 
         /// The same less what its neighbours have already said, or nil when it is
-        /// the same day as one of them.
-        func value(of card: StorefrontCard, worth: Double) -> Double? {
+        /// the same day as one of them or falls behind the best so far.
+        func value(of card: StorefrontCard, worth: Double, toBeat: Double) -> Double? {
             var value = worth
             for (back, prior) in neighbours.enumerated() {
+                guard value >= toBeat else { return nil }
                 if !card.events.isDisjoint(with: prior.events)
                     || !card.days.isDisjoint(with: prior.days) { return nil }
                 func near(_ thing: String) -> Double {
