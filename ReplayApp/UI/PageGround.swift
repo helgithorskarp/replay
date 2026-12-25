@@ -26,8 +26,11 @@ struct CaptionGrowth: DynamicProperty {
         // The accessibility sizes let the place and the date take two lines each.
         let isLarge = typeSize.isAccessibilitySize
         let lines: CGFloat = isLarge ? 4 : takesTwoLines(font.pointSize, on: pageWidth) ? 3 : 2
-        let top = CaptionPlace.top(ofWords: lines * line + PageMetrics.copyGap, isLarge: isLarge)
-        return max(0, top - (ReplayStyle.glass.height - ReplayStyle.glass.captionTop))
+        let glass = ReplayStyle.glass
+        let top = CaptionPlace.top(
+            ofWords: lines * line + PageMetrics.copyGap, isLarge: isLarge, on: glass
+        )
+        return max(0, top - (glass.height - glass.captionTop))
     }
 
     @MainActor private func takesTwoLines(_ size: CGFloat, on pageWidth: CGFloat) -> Bool {

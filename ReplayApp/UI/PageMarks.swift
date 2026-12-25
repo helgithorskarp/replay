@@ -1,3 +1,4 @@
+import ReplayCore
 import SwiftUI
 
 /// The marks under the words at the foot: one for each page of a post, or,
@@ -11,7 +12,7 @@ struct PageMarks: View {
 
     /// The most room they take, however many pages there are.
     static let width: CGFloat = 128
-    static let height: CGFloat = 3
+    nonisolated static let height: CGFloat = 3
 
     let content: Content
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -77,7 +78,7 @@ extension View {
     }
 
     private func standing(_ side: HorizontalAlignment, centre: CGFloat) -> some View {
-        alignmentGuide(.bottom) { $0[VerticalAlignment.center] + centre }
+        alignmentGuide(.bottom) { @Sendable in $0[VerticalAlignment.center] + centre }
             .padding(.horizontal, ReplayStyle.margin)
             .frame(
                 maxWidth: .infinity, maxHeight: .infinity,
@@ -95,19 +96,25 @@ struct CaptionPlace: ViewModifier {
 
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    /// How far above the bottom of the glass words of this height begin.
-    @MainActor static func top(ofWords height: CGFloat, isLarge: Bool) -> CGFloat {
-        let line = ReplayStyle.footCentre
+    /// How far above the bottom of the glass words of this height begin. SwiftUI
+    /// asks on a thread of its own while anything on the page fades, so this
+    /// must not look anything up on the main one: that ended the app.
+    nonisolated static func top(
+        ofWords height: CGFloat, isLarge: Bool, on glass: PageSize
+    ) -> CGFloat {
+        let line = glass.line, marks = glass.height - glass.marksCentre
         return isLarge
             ? height + line + ReplayStyle.button / 2 + 12
-            : max(height / 2 + line, height + ReplayStyle.marksCentre + PageMarks.height + 4)
+            : max(height / 2 + line, height + marks + PageMarks.height + 4)
     }
 
     func body(content: Content) -> some View {
-        let isLarge = typeSize.isAccessibilitySize
+        let isLarge = typeSize.isAccessibilitySize, glass = ReplayStyle.glass
         content
             .dynamicTypeSize(...Self.largest)
-            .alignmentGuide(.bottom) { Self.top(ofWords: $0.height, isLarge: isLarge) }
+            .alignmentGuide(.bottom) { @Sendable in
+                Self.top(ofWords: $0.height, isLarge: isLarge, on: glass)
+            }
             .padding(.leading, ReplayStyle.margin)
             .padding(.trailing, isLarge ? ReplayStyle.margin : Self.besideTheCapsule)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)

@@ -127,10 +127,23 @@ final class PageGroundTests: XCTestCase {
         XCTAssertEqual(ReplayStyle.footCentre, glass.height - glass.footCentre)
         XCTAssertEqual(
             CaptionPlace.top(
-                ofWords: 2 * PageMetrics.copyLine + PageMetrics.copyGap, isLarge: false
+                ofWords: 2 * PageMetrics.copyLine + PageMetrics.copyGap,
+                isLarge: false, on: glass
             ),
             glass.height - glass.captionTop, accuracy: 0.01
         )
+    }
+
+    /// SwiftUI lays a fading page out on a thread of its own. A place that is
+    /// looked up on the main one ends the app there.
+    @MainActor
+    func testTheFootCanBeLaidOutOffTheMainThread() async {
+        let glass = ReplayStyle.glass
+        let top = await Task.detached {
+            XCTAssertFalse(Thread.isMainThread)
+            return CaptionPlace.top(ofWords: 36, isLarge: true, on: glass)
+        }.value
+        XCTAssertGreaterThan(top, 36 + glass.line)
     }
 
     /// The words and the capsule beside them have one middle, whether a post has
