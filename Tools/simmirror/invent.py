@@ -9,7 +9,7 @@ shown in the simulator without anybody's photographs. The same numbers go in
 every time, so the same library comes out.
 
 On a Mac the pictures come out of the renderer in `render/`, which is built
-first. It takes about half an hour, in small bites that leave the screen alone,
+first. It takes about forty minutes, in small bites that leave the screen alone,
 and pictures that are there already are kept: delete one from `<folder>/made`
 to have it made again. Anywhere else, or with `--drawn`, simple landscapes are
 drawn in their place.
