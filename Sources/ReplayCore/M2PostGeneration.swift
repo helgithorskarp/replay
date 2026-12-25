@@ -309,6 +309,25 @@ public struct PostGenerationContext: Sendable {
                       ) else { continue }
                 scores[asset.stableID] = p
             }
+            // THE ONE KIND OF FRAME THE HEAD UNDERSELLS: nobody in it, and
+            // among the best looking this library holds. A linear reading of
+            // one print learns "people" and marks a mountain lake down for
+            // having none. Checked on both rated libraries with the head that
+            // had not seen that person: ordering among faceless frames goes
+            // 0.895 to 0.907 and 0.870 to 0.878, and nothing else moves.
+            if !RuleSwitches.isDisabled("interest.scenery") {
+                let looks = assets.compactMap { signals[$0.stableID]?.aestheticScore }.sorted()
+                for asset in assets where asset.mediaType != .video {
+                    guard let p = scores[asset.stableID],
+                          let signal = signals[asset.stableID],
+                          signal.faceRects.isEmpty, !looks.isEmpty else { continue }
+                    let rank = ReplayMath.shareBelow(signal.aestheticScore, in: looks)
+                    guard rank > 0.85 else { continue }
+                    let sure = min(max(p, 1e-6), 1 - 1e-6)
+                    let raised = log(sure / (1 - sure)) + 0.75 * (rank - 0.85) / 0.15
+                    scores[asset.stableID] = 1 / (1 + exp(-raised))
+                }
+            }
             self.worthinessByID = scores
         } else {
             self.worthinessByID = [:]

@@ -3924,20 +3924,19 @@ final class AppModel {
         return output
     }
 
-    /// The configuration every pipeline run uses: the tuned p8 profile with
-    /// the learned junk probe from the bundle. Loaded once — the weights are
-    /// 16 KB of JSON, but decoding them per rerun would still be waste — and
-    /// a missing or corrupt resource degrades to the hand-written walls, the
-    /// exact pre-probe behaviour.
+    /// The configuration every pipeline run uses: the tuned profile with the
+    /// two learned heads from the bundle, one for "is this clutter" and one
+    /// for "would you stop on it". Loaded once. A missing or corrupt file
+    /// degrades to the hand-written rules rather than to no feed.
     static let pipelineConfiguration: TuningConfiguration =
         TunedProfile.configuration(
-            probe: TunedProfile.probe(
-                at: Bundle.main.url(
-                    forResource: "JunkProbe.weights",
-                    withExtension: "json"
-                )
-            )
+            probe: bundledHead("JunkProbe.weights"),
+            interest: bundledHead("InterestHead.weights")
         )
+
+    private static func bundledHead(_ name: String) -> JunkProbe? {
+        TunedProfile.probe(at: Bundle.main.url(forResource: name, withExtension: "json"))
+    }
 
     func makePipelineInput() -> ReplayPipelineInput {
         // Provisional wholesale rebuilds are free only while nobody is

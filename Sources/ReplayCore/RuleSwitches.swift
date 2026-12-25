@@ -68,6 +68,15 @@ public enum RuleSwitches {
     /// rather than an intention nobody can audit. The families that judged or
     /// protected a written sentence are gone with the model that wrote it.
     public static let knownNames: Set<String> = [
+        // editor (9) — SPENT AGAINST THE TWENTY-SEVEN THAT LEFT WITH THE MODEL
+        // (1224). One question, "would anybody stop on this photograph", asked
+        // wherever a frame earns or loses its place: which frames a story
+        // draws, what a post keeps, what it opens on, whether it runs, and
+        // what the reader meets first. Measurements: `TUNING.md`, "The editor".
+        "interest.scenery",
+        "rank.editor", "rank.editorCollections", "rank.editorOpener",
+        "rank.editorRepeats", "rank.editorWithdraws", "rank.interestQuality",
+        "rank.storefront", "rank.subjectByPrint",
         // assembly (8)
         "assembly.carouselExemption", "assembly.heroAspect",
         "assembly.interestFloor", "assembly.interestFloorLone",

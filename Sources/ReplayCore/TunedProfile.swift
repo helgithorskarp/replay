@@ -54,9 +54,17 @@ public enum TunedProfile {
     /// without embedding the weights in the source. `nil` is a normal state —
     /// the pipeline then runs on the hand-written walls alone, exactly as it
     /// did before the probe existed.
-    public static func configuration(probe: JunkProbe? = nil) -> TuningConfiguration {
+    ///
+    /// `interest` is the head that answers "would you stop on this photo?". It
+    /// has the probe's shape and the same normal state when it is missing: the
+    /// pipeline orders frames by the system's aesthetic score instead, and the
+    /// editor stands down.
+    public static func configuration(
+        probe: JunkProbe? = nil, interest: JunkProbe? = nil
+    ) -> TuningConfiguration {
         var configuration = TuningConfiguration.default
         configuration.junkProbe = probe
+        configuration.worthinessProbe = interest
         return configuration
     }
 

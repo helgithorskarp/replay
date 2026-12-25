@@ -49,6 +49,16 @@ enum ReplayMath {
         return hash
     }
 
+    /// The share of `sorted` that lies strictly below `value`, 0 to 1.
+    static func shareBelow(_ value: Double, in sorted: [Double]) -> Double {
+        var low = 0, high = sorted.count
+        while low < high {
+            let middle = (low + high) / 2
+            if sorted[middle] < value { low = middle + 1 } else { high = middle }
+        }
+        return sorted.isEmpty ? 0 : Double(low) / Double(sorted.count)
+    }
+
     static func percentile(_ values: [Double], _ percentile: Double) -> Double {
         guard !values.isEmpty else { return 0 }
         let sorted = values.sorted()

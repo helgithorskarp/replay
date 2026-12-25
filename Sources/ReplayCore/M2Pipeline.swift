@@ -1048,7 +1048,8 @@ public enum ReplayPipeline {
                 eventOfAsset: events.reduce(into: [String: String]()) {
                     map, event in
                     for id in event.assetIDs { map[id] = event.id }
-                }
+                },
+                worthByID: generationContext.worthinessByID
             )
         )
         // THE OPENING MUST NOT BE ONE POST. Applied here — after ranking has
@@ -1057,20 +1058,29 @@ public enum ReplayPipeline {
         // Only the newly ranked posts are touched; the retained queue is the
         // reader's lock and contributes nothing but its page depth, which is
         // what says whether they are still inside the opening at all.
-        rankingResult.posts = OpenerGuard.apply(
-            rankingResult.posts,
-            pagesAlreadyShown: workingFeedState.queue.reduce(0) {
-                $0 + OpenerGuard.pageDepth($1)
-            },
-            assetsByID: includedAssetsByID,
-            timeZone: input.deviceTimeZone,
-            configuration: input.configuration
-        )
+        //
+        // Neither guard runs over an opening the storefront pass arranged. It
+        // already weighs how long a post is and whether it can name its day,
+        // and it chose each slot against the ones around it. Measured on four
+        // libraries, the two of them threw 2 to 4 of its dozen back past the
+        // opening and put duller posts in their seats.
+        let openingIsArranged = (rankingResult.arrangedOpening ?? 0) > 0
+        if !openingIsArranged {
+            rankingResult.posts = OpenerGuard.apply(
+                rankingResult.posts,
+                pagesAlreadyShown: workingFeedState.queue.reduce(0) {
+                    $0 + OpenerGuard.pageDepth($1)
+                },
+                assetsByID: includedAssetsByID,
+                timeZone: input.deviceTimeZone,
+                configuration: input.configuration
+            )
+        }
         // The storefront pass rides the same placement moment: a
         // calendar-fallback headline yields its seat in the first dozen
         // to a later post that names its day. Runs only on a fresh
         // opening — a retained queue is the reader's lock.
-        if workingFeedState.queue.isEmpty {
+        if workingFeedState.queue.isEmpty, !openingIsArranged {
             rankingResult.posts = OpenerGuard.promoteNamers(
                 rankingResult.posts,
                 assetsByID: includedAssetsByID,

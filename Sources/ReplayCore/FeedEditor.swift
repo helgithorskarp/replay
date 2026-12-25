@@ -1,0 +1,667 @@
+import Foundation
+
+/// THE EDITOR — the pass that decides what a finished post keeps, what it
+/// opens on, whether it runs at all, and what the reader meets first.
+///
+/// Every pass before this one answers "do these frames belong together". None
+/// of them ever asked "is this frame worth a swipe", because nothing in the
+/// app could answer it: the aesthetic score rates a sharp photograph of an
+/// empty car park above a blurred photograph of everybody laughing. Measured
+/// by eye over 2,430 frames from two people's libraries, 28% of the pages the
+/// feed drew were filler, and the aesthetic score separated filler from the
+/// rest barely better than a coin (0.64) on the library it was not looked at
+/// on. The interest head separates them at 0.87 there, having never seen that
+/// person's photographs. See `InterestHead.weights.json`.
+///
+/// Four decisions, in order, and each only ever REMOVES or RE-ORDERS. A post
+/// leaves this pass holding a subset of the frames it arrived with, so
+/// nothing here can put an unjudged frame in front of the reader:
+///
+/// 1. `trim`     — a frame leaves when it is filler, or when the post already
+///                 shows that picture. A favourite never leaves.
+/// 2. `open`     — the post opens on somebody, at their best.
+/// 3. `withdraw` — a post with nothing worth stopping for does not run.
+/// 4. `arrange`  — the first screenfuls are the strongest posts the library
+///                 has, chosen so that no two of them tell the same thing.
+extension FeedRanker {
+
+    struct EditOutcome {
+        var filler = 0
+        var repeats = 0
+        var trimmedPosts = 0
+        var reopened = 0
+        var withdrawn: [Int] = []
+        var fillerBar = 0.0
+        var postBar = 0.0
+        var strictBar = 0.0
+        var looseBar = 0.0
+
+        func report(storefront: Int) -> String {
+            let bars = String(
+                format: "(filler under %.2f, posts under %.2f, one picture at %.2f to %.2f)",
+                fillerBar, postBar, strictBar, looseBar
+            )
+            return "editor: \(filler) filler frames and \(repeats) repeats left "
+                + "\(trimmedPosts) posts, \(reopened) posts open on a better frame, "
+                + "\(withdrawn.count) posts with nothing to stop for did not run, "
+                + "\(storefront) opening slots were arranged \(bars)."
+        }
+    }
+
+    /// Sweep seam, on the same terms as `SequenceOverrides`: a knob costs a
+    /// run instead of a rebuild, and an unset variable changes nothing.
+    enum EditorOverrides {
+        private static let raw = ProcessInfo.processInfo.environment
+        static func double(_ name: String, _ fallback: Double) -> Double {
+            raw["REPLAY_EDIT_\(name)"].flatMap(Double.init) ?? fallback
+        }
+    }
+
+    /// Everything the editor reads about one frame, computed once.
+    struct EditorDesk {
+        let worth: [String: Double]
+        let faceBar: Double
+        let medianFace: Double
+        let aestheticMedian: Double
+        let aestheticSpread: Double
+        let assetsByID: [String: AssetRecord]
+        let signals: [String: VisionSignals]
+        let configuration: TuningConfiguration
+
+        init(context: RankingContext, assetsByID: [String: AssetRecord]) {
+            worth = context.worthByID
+            faceBar = context.faceAreaBar
+            self.assetsByID = assetsByID
+            signals = context.signals
+            configuration = context.configuration
+            var faces: [Double] = []
+            var looks: [Double] = []
+            for signal in context.signals.values {
+                looks.append(signal.aestheticScore)
+                for rect in signal.faceRects {
+                    let area = rect.width * rect.height
+                    if area >= context.faceAreaBar { faces.append(area) }
+                }
+            }
+            faces.sort()
+            looks.sort()
+            medianFace = faces.isEmpty ? 0.02 : faces[faces.count / 2]
+            let middle = looks.isEmpty ? 0.5 : looks[looks.count / 2]
+            let high = looks.isEmpty ? 1 : looks[min(looks.count - 1, looks.count * 9 / 10)]
+            aestheticMedian = middle
+            aestheticSpread = max(0.05, high - middle)
+        }
+
+        /// How much of somebody this frame shows: each face counts up to one
+        /// typical face of this roll, so a giant selfie is one person and a
+        /// table of friends is five. A face cut by the frame edge is nobody.
+        func presence(_ id: String) -> Double {
+            guard let signal = signals[id] else { return 0 }
+            return signal.faceRects.reduce(0) { sum, rect in
+                let area = rect.width * rect.height
+                guard area >= faceBar, rect.x >= 0, rect.y >= 0,
+                      rect.x + rect.width <= 1, rect.y + rect.height <= 1
+                else { return sum }
+                return sum + min(1, area / medianFace)
+            }
+        }
+
+        func hasFace(_ id: String) -> Bool {
+            signals[id]?.faceRects.contains {
+                $0.width * $0.height >= faceBar
+            } ?? false
+        }
+
+        func isClip(_ id: String) -> Bool {
+            assetsByID[id]?.mediaType == .video
+        }
+
+        /// The order in which frames deserve the front of a post.
+        func openingValue(_ id: String) -> Double {
+            let p = min(max(worth[id] ?? 0.5, 0.001), 0.999)
+            let look = ((signals[id]?.aestheticScore ?? aestheticMedian)
+                - aestheticMedian) / aestheticSpread
+            return EditorOverrides.double("PRESENCE", 1) * log2(1 + presence(id))
+                + EditorOverrides.double("WORTH", 1) * log(p / (1 - p))
+                + EditorOverrides.double("LOOK", 0.75) * look
+        }
+    }
+
+    // MARK: - What a post keeps, and what it opens on
+
+    static func editPosts(
+        selected: inout [Int],
+        prepared: inout [PreparedPost],
+        descriptors: inout [StoryDescriptor],
+        candidateAssetSets: inout [Set<String>],
+        candidateRecipes: inout [String],
+        assetsByID: [String: AssetRecord],
+        looseBar: Double?,
+        context: RankingContext
+    ) -> EditOutcome {
+        var outcome = EditOutcome()
+        guard !RuleSwitches.isDisabled("rank.editor"), !context.worthByID.isEmpty
+        else { return outcome }
+        let desk = EditorDesk(context: context, assetsByID: assetsByID)
+
+        // THE FILLER BAR IS THE LOWER OF TWO READINGS: the score below which
+        // an eye calls a frame filler more often than not, and the bottom
+        // quarter of what this feed is about to show. The first keeps a
+        // strong library from losing good frames to a quota; the second keeps
+        // a plain library from losing half its pages to somebody else's scale.
+        let floor = context.configuration.minimumShrunkenStoryAssets
+        let inStories = selected
+            .filter { prepared[$0].spec.orderedAssetIDs.count > floor }
+            .flatMap { prepared[$0].spec.orderedAssetIDs }
+            .compactMap { desk.worth[$0] }
+            .sorted()
+        let quarter = inStories.isEmpty ? 0 : inStories[
+            Int(Double(inStories.count - 1) * EditorOverrides.double("FILLERQ", 0.35))
+        ]
+        let fillerBar = min(EditorOverrides.double("FILLER", 0.40), quarter)
+        outcome.fillerBar = fillerBar
+
+        let bars = RuleSwitches.isDisabled("rank.editorRepeats")
+            ? nil
+            : repeatBars(selected: selected, prepared: prepared,
+                         looseBar: looseBar, context: context)
+        outcome.strictBar = bars?.strict ?? 0
+        outcome.looseBar = bars?.loose ?? 0
+
+        for index in selected {
+            let ids = prepared[index].spec.orderedAssetIDs
+            var keep = ids
+            if ids.count > 1 {
+                let collection = prepared[index].candidate.clusterID.contains("subject:")
+                let draw = ids.enumerated().sorted {
+                    let left = $0.element, right = $1.element
+                    let leftLoved = assetsByID[left]?.isFavorite == true
+                    let rightLoved = assetsByID[right]?.isFavorite == true
+                    if leftLoved != rightLoved { return leftLoved }
+                    let a = desk.openingValue(left), b = desk.openingValue(right)
+                    return a == b ? $0.offset < $1.offset : a > b
+                }.map(\.element)
+                var seated: [String] = []
+                var dull: [String] = []
+                var alike: [String] = []
+                let most = collection && !RuleSwitches.isDisabled("rank.editorCollections")
+                    ? max(6, 2 * (bars?.usual ?? floor)) : .max
+                for id in collection ? varied(draw, bars: bars, desk: desk) : draw {
+                    // A collection is the same subject again and again, which
+                    // is charming for as long as it is short.
+                    if seated.count >= most, assetsByID[id]?.isFavorite != true {
+                        outcome.repeats += 1
+                        continue
+                    }
+                    let loved = assetsByID[id]?.isFavorite == true
+                    if loved || seated.isEmpty {
+                        seated.append(id)
+                    } else if bars != nil, seated.contains(where: {
+                        isSameShot(id, $0, desk: desk)
+                    }) {
+                        // The same picture twice is never worth a page, so
+                        // this one does not come back to make up a number.
+                        outcome.repeats += 1
+                    } else if let worth = desk.worth[id], worth < fillerBar {
+                        dull.append(id)
+                    } else if !collection, let bars, seated.contains(where: {
+                        repeatsPicture(id, $0, seated: seated.count,
+                                       bars: bars, desk: desk)
+                    }) {
+                        // Another look from another time may come back to
+                        // keep a story whole; one from the same sitting is
+                        // the reader's "I just saw this".
+                        if seated.contains(where: {
+                            isSameSitting(id, $0, desk: desk)
+                                && repeatsPicture(id, $0, seated: seated.count,
+                                                  bars: bars, desk: desk)
+                        }) {
+                            outcome.repeats += 1
+                        } else {
+                            alike.append(id)
+                        }
+                    } else {
+                        seated.append(id)
+                    }
+                }
+                // What comes back to keep a story a story is the best of what
+                // left: another look at the same thing, then a plain frame.
+                // A frame that is truly nothing does not come back for that.
+                let least = min(floor, ids.count)
+                let hopeless = fillerBar * EditorOverrides.double("HOPELESS", 0.75)
+                while seated.count < least {
+                    if !alike.isEmpty {
+                        seated.append(alike.removeFirst())
+                    } else if let next = dull.first,
+                              seated.count < 2 || (desk.worth[next] ?? 0) >= hopeless {
+                        seated.append(dull.removeFirst())
+                    } else { break }
+                }
+                let kept = Set(seated)
+                keep = ids.filter { kept.contains($0) }
+                outcome.filler += dull.count
+                outcome.repeats += alike.count
+            }
+            let opener = RuleSwitches.isDisabled("rank.editorOpener")
+                ? keep.first
+                : openingFrame(of: keep, desk: desk, context: context)
+            var order = keep
+            if let opener, opener != keep.first,
+               let at = keep.firstIndex(of: opener) {
+                order.remove(at: at)
+                order.insert(opener, at: 0)
+                outcome.reopened += 1
+            }
+            guard order != ids else { continue }
+            if keep.count != ids.count { outcome.trimmedPosts += 1 }
+            let kept = Set(order)
+            prepared[index].spec.orderedAssetIDs = order
+            prepared[index].spec.cropRects = prepared[index].spec.cropRects
+                .filter { kept.contains($0.key) }
+            prepared[index].spec.videoTrims = prepared[index].spec.videoTrims
+                .filter { kept.contains($0.key) }
+            candidateAssetSets[index] = kept
+            candidateRecipes[index] = recipeSignature(order)
+            descriptors[index] = storyDescriptor(
+                assetIDs: order, lens: prepared[index].candidate.lens,
+                assetsByID: assetsByID, signals: context.signals
+            )
+            refreshCaptionAfterTrim(
+                &prepared[index], assetsByID: assetsByID, context: context
+            )
+        }
+
+        // A POST RUNS ON ITS BEST FRAME. If the best thing in it is something
+        // nobody would stop for, the post is not improved by being shown.
+        guard !RuleSwitches.isDisabled("rank.editorWithdraws") else { return outcome }
+        let best = selected.map { index in
+            prepared[index].spec.orderedAssetIDs.map { id in
+                assetsByID[id]?.isFavorite == true ? 1 : (desk.worth[id] ?? 1)
+            }.max() ?? 1
+        }
+        let ranked = best.sorted()
+        let share = ranked.isEmpty ? 0 : ranked[
+            Int(Double(ranked.count - 1) * EditorOverrides.double("POSTQ", 0.40))
+        ]
+        let postBar = min(EditorOverrides.double("POST", 0.52), share)
+        outcome.postBar = postBar
+        // A clip alone on its page has to hold the reader without a second
+        // picture: of the lone clips two people's feeds ever showed, 7 in 10
+        // were plain. It needs what a still needs and a little more.
+        let clipBar = min(0.60, postBar + EditorOverrides.double("LONECLIP", 0.12))
+        outcome.withdrawn = zip(selected, best).filter { index, value in
+            let ids = prepared[index].spec.orderedAssetIDs
+            let loneClip = ids.count == 1 && ids.first.map(desk.isClip) == true
+            return value < (loneClip ? clipBar : postBar)
+        }.map(\.0)
+        let gone = Set(outcome.withdrawn)
+        selected.removeAll { gone.contains($0) }
+        return outcome
+    }
+
+    /// The frame a post opens on: somebody, if anybody is in it; a still
+    /// before a clip, because a photograph is what the page shows before a
+    /// clip has loaded; and never a frame that may not anchor a page.
+    static func openingFrame(
+        of ids: [String], desk: EditorDesk, context: RankingContext
+    ) -> String? {
+        guard ids.count > 1 else { return ids.first }
+        func eligible(_ id: String, clean: Bool) -> Bool {
+            guard let asset = desk.assetsByID[id], let signal = desk.signals[id]
+            else { return false }
+            guard PostCandidateGenerator.pageAnchorVerdict(
+                asset: asset, signal: signal, configuration: desk.configuration
+            ).eligible else { return false }
+            return !clean || PostCandidateGenerator.coverIsClean(
+                asset, signal: signal, configuration: desk.configuration
+            )
+        }
+        var field = ids.filter { eligible($0, clean: true) }
+        if field.isEmpty { field = ids.filter { eligible($0, clean: false) } }
+        if field.isEmpty { return ids.first }
+        let peopled = field.filter { desk.presence($0) > 0 }
+        if !peopled.isEmpty { field = peopled }
+        let stills = field.filter { !desk.isClip($0) }
+        if !stills.isEmpty { field = stills }
+        return field.enumerated().max {
+            let a = desk.openingValue($0.element), b = desk.openingValue($1.element)
+            return a == b ? $0.offset > $1.offset : a < b
+        }?.element
+    }
+
+    /// A collection's frames in the order they earn a place: the best first,
+    /// then whichever is best once its likeness to the ones already chosen is
+    /// charged against it.
+    private static func varied(
+        _ draw: [String], bars: RepeatBars?, desk: EditorDesk
+    ) -> [String] {
+        guard let loose = bars?.loose, loose > 0, draw.count > 2 else { return draw }
+        var left = draw
+        var order = [left.removeFirst()]
+        var nearest = [String: Double]()
+        while !left.isEmpty {
+            let last = desk.signals[order[order.count - 1]]?.featureVector ?? []
+            var best = (position: 0, value: -Double.infinity)
+            for (position, id) in left.enumerated() {
+                let distance = ReplayMath.vectorDistance(
+                    desk.signals[id]?.featureVector ?? [], last
+                ) ?? .infinity
+                let closest = min(nearest[id] ?? .infinity, distance)
+                nearest[id] = closest
+                let loved = desk.assetsByID[id]?.isFavorite == true ? 1.0 : 0
+                let value = loved + (desk.worth[id] ?? 0.5)
+                    - 0.6 * max(0, 1 - closest / loose)
+                if value > best.value { best = (position, value) }
+            }
+            order.append(left.remove(at: best.position))
+        }
+        return order
+    }
+
+    struct RepeatBars { let strict: Double; let loose: Double; let usual: Int }
+
+    /// How alike two frames of THIS library have to be before a reader calls
+    /// them one picture. Strict is the distance almost no two unrelated frames
+    /// come within; loose is the roll's own "these belong together". The price
+    /// of a page rises from one to the other as a post grows past the length
+    /// posts here usually are.
+    ///
+    /// A library of a hundred photographs has too few pairs to have an opinion
+    /// about its own tail, and it repeats itself as much as any other. It
+    /// borrows the most careful reading any library so far has given, so it
+    /// is trimmed the least, never not at all.
+    private static func repeatBars(
+        selected: [Int], prepared: [PreparedPost],
+        looseBar: Double?, context: RankingContext
+    ) -> RepeatBars? {
+        let frames = libraryFrames(context: context, requiringVector: true)
+        let pairs = Double(frames.count) * Double(frames.count - 1) / 2
+        guard pairs > 0 else { return nil }
+        let rarity = min(
+            context.configuration.coherenceAttachRarity, max(0.001, 101 / pairs)
+        )
+        let strict = PostCoherence.attachDistanceBar(
+            frames: frames, rarity: rarity, samplePairs: 100_000
+        ) ?? 0.56
+        let loose = looseBar ?? max(strict, 0.71)
+        let lengths = selected
+            .map { prepared[$0].spec.orderedAssetIDs.count }
+            .filter { $0 > 1 }.sorted()
+        guard !lengths.isEmpty else { return nil }
+        return RepeatBars(
+            strict: strict, loose: max(strict, loose),
+            usual: max(
+                context.configuration.minimumShrunkenStoryAssets,
+                lengths[lengths.count / 2]
+            )
+        )
+    }
+
+    /// One press of the shutter, or as good as. Two frames about a second
+    /// apart are one picture whatever their prints say: a head turned or a
+    /// hand moved is enough to push the prints far apart, and the reader still
+    /// sees the same moment twice. After that the prints decide, more strictly
+    /// the longer the gap, and a changed cast is always a different picture.
+    static func isSameShot(_ a: String, _ b: String, desk: EditorDesk) -> Bool {
+        guard let left = desk.assetsByID[a], let right = desk.assetsByID[b],
+              let lhs = desk.signals[a], let rhs = desk.signals[b],
+              lhs.featureVector.count >= 16,
+              lhs.featureVector.count == rhs.featureVector.count,
+              let distance = ReplayMath.vectorDistance(
+                  lhs.featureVector, rhs.featureVector)
+        else { return false }
+        let gap = abs(left.creationDate.timeIntervalSince(right.creationDate))
+        if gap <= 1.5, distance <= 0.85 { return true }
+        if gap <= desk.configuration.sameMomentWindow,
+           distance <= desk.configuration.sameMomentPageDistance { return true }
+        guard gap <= PostCandidateGenerator.sittingChainGap else { return false }
+        let few = min(lhs.faceCount, rhs.faceCount)
+        let many = max(lhs.faceCount, rhs.faceCount)
+        if many - few >= 2 || Double(many) >= 1.5 * Double(max(1, few)) && many > 1 {
+            return false
+        }
+        if gap <= 15, distance <= 0.50 { return true }
+        return distance <= (many <= 1 ? 0.45 : 0.35)
+    }
+
+    private static func isSameSitting(
+        _ a: String, _ b: String, desk: EditorDesk
+    ) -> Bool {
+        guard let left = desk.assetsByID[a], let right = desk.assetsByID[b]
+        else { return false }
+        return abs(left.creationDate.timeIntervalSince(right.creationDate))
+            <= PostCandidateGenerator.sittingChainGap
+    }
+
+    private static func repeatsPicture(
+        _ a: String, _ b: String, seated: Int, bars: RepeatBars, desk: EditorDesk
+    ) -> Bool {
+        guard let left = desk.assetsByID[a], let right = desk.assetsByID[b],
+              let lhs = desk.signals[a]?.featureVector,
+              let rhs = desk.signals[b]?.featureVector,
+              lhs.count >= 16, lhs.count == rhs.count,
+              let distance = ReplayMath.vectorDistance(lhs, rhs)
+        else { return false }
+        let near = abs(left.creationDate.timeIntervalSince(right.creationDate))
+            <= PostCandidateGenerator.sittingChainGap
+        let price = min(1, max(0, Double(seated - bars.usual) / Double(bars.usual)))
+        let rising = bars.strict + (bars.loose - bars.strict) * price
+        let bar: Double
+        if desk.hasFace(a), desk.hasFace(b) {
+            // A different set of people is a different picture whatever the
+            // room looks like, so faces hold a pair to the strictest reading.
+            if PostCandidateGenerator.castChanged(left, right, signals: desk.signals) {
+                bar = min(bars.strict, 0.40)
+            } else {
+                bar = near ? rising : min(bars.strict, 0.45)
+            }
+        } else if left.mediaType == .video, right.mediaType == .video {
+            // Two clips can never share a page, so a second look at one thing
+            // always costs a whole swipe, however far apart they were shot.
+            bar = rising
+        } else {
+            bar = near ? rising : bars.strict
+        }
+        return distance < bar
+    }
+
+    // MARK: - What the reader meets first
+
+    /// Strongest posts first, chosen one at a time so that no two near each
+    /// other are the same day, the same place, the same subject, the same
+    /// picture or the same shape. A post is weaker the closer it stands to one
+    /// it resembles, never banned outright past a screenful, so a library that
+    /// is mostly one thing still fills its feed. What the reader has already
+    /// been given is read as neighbours and never moved.
+    ///
+    /// Returns how many slots it decided; the rest keep the order they had.
+    static func arrangeStorefront(
+        selected: inout [Int],
+        prepared: [PreparedPost],
+        assetsByID: [String: AssetRecord],
+        assetSubjectKeys: [String: String],
+        pageLaw: PageLaw,
+        context: RankingContext
+    ) -> Int {
+        guard !RuleSwitches.isDisabled("rank.storefront"),
+              !context.worthByID.isEmpty else { return 0 }
+        let front = Int(EditorOverrides.double("FRONT", 24))
+        let target = min(front, max(0, selected.count - 4))
+        guard target >= 3 else { return 0 }
+        let desk = EditorDesk(context: context, assetsByID: assetsByID)
+        let lookBar = max(0, context.configuration.openerSameLookDistance)
+        let window = max(1, context.configuration.occasionSpacingPositions)
+        let babies = RecurringSubjectBudget.babyFrames(
+            assets: context.assets, signals: context.signals
+        )
+
+        /// What a post is about, as far as its frames keep showing it: the
+        /// subject its first page shows, and any a third of it carries.
+        func subjects(of ids: [String]) -> Set<String> {
+            var carried: [String: Int] = [:]
+            for id in ids {
+                if let key = assetSubjectKeys[id] { carried[key, default: 0] += 1 }
+                if babies.contains(id) { carried["baby", default: 0] += 1 }
+            }
+            var found = Set(carried.filter { $0.value * 3 >= ids.count }.keys)
+            if let first = ids.first {
+                if let key = assetSubjectKeys[first] { found.insert(key) }
+                if babies.contains(first) { found.insert("baby") }
+            }
+            return found
+        }
+
+        func card(_ spec: PostSpec) -> StorefrontCard {
+            let ids = spec.orderedAssetIDs
+            let opener = ids.first ?? ""
+            let frames = Set(ids).count
+            // Everything the reader will swipe through, up to a handful: one
+            // plain frame inside an opening story is seen by everybody.
+            let top = ids.map { desk.worth[$0] ?? 0.5 }
+                .sorted(by: >).prefix(Int(EditorOverrides.double("BODY", 6)))
+            let body = top.reduce(0, +) / Double(max(1, top.count))
+            let people = desk.presence(opener) > 0
+            var days: Set<String> = []
+            var month = ""
+            for (offset, id) in ids.enumerated() {
+                guard let asset = assetsByID[id] else { continue }
+                let zone = ReplayMath.timeZone(for: asset, fallback: context.deviceTimeZone)
+                let parts = ReplayMath.localComponents(
+                    asset.creationDate, timeZone: zone, components: [.year, .month, .day]
+                )
+                let stamp = "\(parts.year ?? 0)-\(parts.month ?? 0)"
+                days.insert("\(stamp)-\(parts.day ?? 0)")
+                if offset == 0 { month = stamp }
+            }
+            return StorefrontCard(
+                appeal: 0.45 * (desk.worth[opener] ?? 0.5) + 0.31 * body
+                    + (frames < 2 ? 0 : EditorOverrides.double("DEPTH", 0.12)
+                        * min(1, Double(frames) / EditorOverrides.double("FULL", 3)))
+                    + (people ? EditorOverrides.double("PEOPLE", 0.12) : 0),
+                solo: frames == 1, clip: desk.isClip(opener), peopled: people,
+                pages: pageLaw.pageCount(of: spec),
+                collection: spec.provenance.clusterID.contains("subject:")
+                    || spec.provenance.clusterID.hasPrefix("month:")
+                    || spec.provenance.clusterID.hasPrefix("quarter:"),
+                days: days, events: Set(spec.provenance.eventIDs ?? []), month: month,
+                place: spec.captionNamesNothing == true ? "" : spec.headline,
+                subjects: subjects(of: ids),
+                cover: context.signals[opener]?.featureVector ?? []
+            )
+        }
+
+        // A post the exit verdict is about to refuse cannot hold a slot: it
+        // would leave a hole that whatever stands behind it falls into.
+        let ruling = PostVerdict.rule(
+            on: selected.map { prepared[$0] }, signals: context.signals,
+            configuration: context.configuration, assets: context.assets,
+            faceAreaBar: context.faceAreaBar
+        )
+        var cards = selected.map { card(prepared[$0].spec) }
+        for (position, verdict) in ruling.verdicts.enumerated() {
+            if case .decline = verdict { cards[position].refused = true }
+        }
+        let order = storefrontOrder(
+            cards, after: context.feedState.queue.suffix(window).map(card),
+            slots: target, window: window, lookBar: lookBar
+        )
+        let placed = Set(order)
+        selected = order.map { selected[$0] }
+            + selected.indices.filter { !placed.contains($0) }.map { selected[$0] }
+        return order.count
+    }
+
+    /// Which cards come first, in order. Everything it weighs is on the cards,
+    /// so the rule can be read, and tested, without a library.
+    static func storefrontOrder(
+        _ cards: [StorefrontCard], after earlier: [StorefrontCard],
+        slots: Int, window: Int, lookBar: Double
+    ) -> [Int] {
+        var shown = earlier
+        var remaining = Array(cards.indices)
+        var chosen: [Int] = []
+        while chosen.count < slots {
+            var best: (position: Int, value: Double)?
+            for (position, index) in remaining.enumerated() {
+                let card = cards[index]
+                if card.refused { continue }
+                // The very first post is one occasion, with somebody in it,
+                // told in a few swipes.
+                if shown.isEmpty, card.solo || card.clip || !card.peopled
+                    || card.collection || card.pages > 6 { continue }
+                guard let value = storefrontValue(
+                    of: card, after: shown, window: window, lookBar: lookBar
+                ) else { continue }
+                if best == nil || value > best!.value { best = (position, value) }
+            }
+            if best == nil, chosen.isEmpty {
+                // Nobody in the whole library: the strongest post opens.
+                best = remaining.enumerated()
+                    .filter { !cards[$0.element].refused }
+                    .map { (position: $0.offset, value: cards[$0.element].appeal) }
+                    .max { $0.value < $1.value }
+            }
+            guard let pick = best else { break }
+            let taken = remaining.remove(at: pick.position)
+            chosen.append(taken)
+            shown.append(cards[taken])
+        }
+        return chosen
+    }
+
+    /// A post's appeal less what its neighbours have already said, or nil when
+    /// it is the same day or the same picture as one of them.
+    private static func storefrontValue(
+        of card: StorefrontCard, after shown: [StorefrontCard],
+        window: Int, lookBar: Double
+    ) -> Double? {
+        var value = card.appeal
+        // A long story is a long wait for the next one, and the opening is
+        // where the reader finds out how much there is here.
+        value -= 0.03 * Double(min(6, max(0, card.pages - 5)))
+        // A name says more than a date, but only between equals.
+        if !card.place.isEmpty { value += 0.03 }
+        var solos = 0
+        for (back, prior) in shown.reversed().prefix(window).enumerated() {
+            if prior.solo { solos += 1 }
+            if !card.events.isDisjoint(with: prior.events)
+                || !card.days.isDisjoint(with: prior.days) { return nil }
+            if let distance = ReplayMath.vectorDistance(card.cover, prior.cover),
+               distance < lookBar { return nil }
+            let near = 1 - Double(back) / Double(window)
+            if !card.place.isEmpty, card.place == prior.place { value -= 0.32 * near }
+            if card.month == prior.month { value -= 0.10 * near }
+            let shared = card.subjects.intersection(prior.subjects)
+            if !shared.isEmpty {
+                value -= near * (shared == ["baby"]
+                    ? EditorOverrides.double("BABY", 0.16)
+                    : EditorOverrides.double("SUBJECT", 0.26))
+            }
+            if back == 0 {
+                if card.solo, prior.solo { value -= 0.15 }
+                if card.clip, prior.clip { value -= 0.06 }
+                if !card.peopled, !prior.peopled { value -= 0.10 }
+            }
+        }
+        if card.solo, (solos + 1) * 3 > min(window, shown.count + 1) { value -= 0.10 }
+        return value
+    }
+
+    /// What the storefront knows about one post.
+    struct StorefrontCard {
+        var appeal: Double
+        var solo: Bool
+        var clip: Bool
+        var peopled: Bool
+        var pages = 1
+        var collection = false
+        /// The exit verdict will not let this one run.
+        var refused = false
+        var days: Set<String>
+        var events: Set<String>
+        var month: String
+        var place: String
+        var subjects: Set<String>
+        var cover: [Double]
+    }
+}

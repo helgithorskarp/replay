@@ -148,17 +148,10 @@ if let data = try? Data(contentsOf: probeURL),
         any gate. ***
         """)
 }
-// The worthiness head rides in like the probe: a model file, not a knob.
-if let headPath = environment["REPLAY_WORTHINESS"] {
-    let headURL = URL(fileURLWithPath: NSString(string: headPath).expandingTildeInPath)
-    if let data = try? Data(contentsOf: headURL),
-       let head = try? JSONDecoder().decode(JunkProbe.self, from: data) {
-        configuration.worthinessProbe = head
-        print("worthiness: \(head.weights.count)-d  \(head.provenance)")
-    } else {
-        print("worthiness: FAILED to load \(headURL.path) — running without it")
-    }
-}
+// The interest head rides in like the probe: a model file, not a knob.
+let interestHead = ShippedInputs.interestHead(environment: environment)
+configuration.worthinessProbe = interestHead.value
+print(interestHead.banner)
 doubleKnob("worthinessHeroThreshold") { configuration.worthinessHeroThreshold = $0 }
 doubleKnob("worthinessFloorThreshold") { configuration.worthinessFloorThreshold = $0 }
 doubleKnob("junkProbeJunkThreshold") { configuration.junkProbeJunkThreshold = $0 }

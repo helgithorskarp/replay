@@ -42,6 +42,8 @@ enum ReplayEvalCommand {
         var configuration = TuningConfiguration.default
         let probe = ShippedInputs.junkProbe(environment: environment)
         configuration.junkProbe = probe.value
+        let interest = ShippedInputs.interestHead(environment: environment)
+        configuration.worthinessProbe = interest.value
         let gazetteer = ShippedInputs.placeNames(environment: environment)
         // A pulled device container is not necessarily a finished pass. Same
         // switch name `replay-diag` uses, so there is one vocabulary.

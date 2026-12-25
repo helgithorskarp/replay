@@ -27,6 +27,7 @@ import Foundation
 public enum ShippedInputs {
     /// What the app loads out of its own bundle at launch.
     public static let bundledJunkProbePath = "ReplayApp/Resources/JunkProbe.weights.json"
+    public static let bundledInterestHeadPath = "ReplayApp/Resources/InterestHead.weights.json"
     public static let bundledGazetteerPath = "ReplayApp/Resources/ReplayGazetteer.bin"
 
     /// One banner shape for all of them, because the loop reads these lines
@@ -77,6 +78,37 @@ public enum ShippedInputs {
             banner: "probe: \(probe.weights.count)-d  \(probe.provenance)  "
                 + "[\(override == nil ? "bundled" : "REPLAY_PROBE")]",
             isShipped: true
+        )
+    }
+
+    /// The interest head, same default-and-override contract as the probe:
+    /// `REPLAY_WORTHINESS` names another file, and an empty value runs without.
+    public static func interestHead(
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) -> Loaded<JunkProbe> {
+        let override = environment["REPLAY_WORTHINESS"]
+        let path = override ?? bundledInterestHeadPath
+        guard !path.isEmpty else {
+            return Loaded(
+                value: nil,
+                banner: "interest: DISABLED by REPLAY_WORTHINESS=\"\" — not the shipped pipeline",
+                isShipped: false
+            )
+        }
+        let url = expanded(path)
+        guard let head = TunedProfile.probe(at: url) else {
+            return Loaded(
+                value: nil,
+                banner: "interest: FAILED to load \(url.path) — RUNNING WITHOUT IT, "
+                    + "which is not the shipped pipeline",
+                isShipped: false
+            )
+        }
+        return Loaded(
+            value: head,
+            banner: "interest: \(head.weights.count)-d  \(head.provenance)  "
+                + "[\(override == nil ? "bundled" : "REPLAY_WORTHINESS")]",
+            isShipped: override == nil
         )
     }
 

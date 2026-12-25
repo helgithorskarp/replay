@@ -60,6 +60,9 @@ let environment = ProcessInfo.processInfo.environment
 let simProbe = ShippedInputs.junkProbe(environment: environment)
 configuration.junkProbe = simProbe.value
 print(simProbe.banner)
+let simInterest = ShippedInputs.interestHead(environment: environment)
+configuration.worthinessProbe = simInterest.value
+print(simInterest.banner)
 func intKnob(_ name: String, _ apply: (Int) -> Void) {
     if let raw = environment["REPLAY_CFG_\(name)"], let value = Int(raw) {
         apply(value); print("knob \(name) = \(value)")

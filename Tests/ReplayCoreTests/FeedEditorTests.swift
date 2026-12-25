@@ -1,0 +1,415 @@
+import Foundation
+import Testing
+
+@testable import ReplayCore
+
+/// What the editor promises about the first posts and about every post's
+/// frames, on libraries small enough to read.
+@Suite("The feed editor")
+struct FeedEditorTests {
+
+    // MARK: - What the reader meets first
+
+    private func card(
+        _ appeal: Double, day: String, solo: Bool = false, clip: Bool = false,
+        peopled: Bool = true, pages: Int = 2, collection: Bool = false,
+        refused: Bool = false, place: String = "", subject: String? = nil,
+        month: String? = nil, look: Int
+    ) -> FeedRanker.StorefrontCard {
+        var cover = [Double](repeating: 0, count: 64)
+        cover[look] = 1
+        return FeedRanker.StorefrontCard(
+            appeal: appeal, solo: solo, clip: clip, peopled: peopled,
+            pages: pages, collection: collection, refused: refused,
+            days: [day], events: ["event-\(day)"], month: month ?? day,
+            place: place, subjects: subject.map { [$0] } ?? [], cover: cover
+        )
+    }
+
+    private func order(
+        _ cards: [FeedRanker.StorefrontCard],
+        after earlier: [FeedRanker.StorefrontCard] = [], slots: Int
+    ) -> [Int] {
+        FeedRanker.storefrontOrder(
+            cards, after: earlier, slots: slots, window: 12, lookBar: 0.55
+        )
+    }
+
+    @Test("The first post is one occasion with somebody in it, told in a few swipes")
+    func theFirstPost() {
+        let cards = [
+            card(0.99, day: "a", solo: true, look: 0),
+            card(0.98, day: "b", peopled: false, look: 1),
+            card(0.97, day: "c", clip: true, look: 2),
+            card(0.96, day: "d", collection: true, look: 3),
+            card(0.95, day: "e", pages: 14, look: 4),
+            card(0.60, day: "f", look: 5),
+        ]
+        #expect(order(cards, slots: 3).first == 5)
+        // Later in the feed none of that is a rule, only the first page is: a
+        // view with nobody in it may follow, and a lone picture pays a little.
+        #expect(order(cards, after: [card(0.5, day: "z", look: 9)], slots: 1) == [1])
+    }
+
+    @Test("A library with nobody in it still opens, on its strongest post")
+    func nobodyAtAll() {
+        let cards = (0..<5).map {
+            card(0.5 + Double($0) / 100, day: "\($0)", peopled: false, look: $0)
+        }
+        #expect(order(cards, slots: 3).first == 4)
+    }
+
+    @Test("One day, one event or one picture is met once in a dozen posts")
+    func nothingTwice() {
+        let same = card(0.90, day: "a", look: 0)
+        var twin = card(0.89, day: "b", look: 1)
+        twin.cover = same.cover
+        let cards = [
+            same, card(0.88, day: "a", look: 2), twin,
+            card(0.40, day: "c", look: 3), card(0.39, day: "d", look: 4),
+        ]
+        #expect(order(cards, slots: 3) == [0, 3, 4])
+        // …including what is already in the queue in front of the reader.
+        #expect(order(cards, after: [same], slots: 2) == [3, 4])
+    }
+
+    @Test("Between equals the opening changes place, subject and shape")
+    func variety() {
+        let first = card(0.90, day: "a", place: "Harbour", subject: "dog", look: 0)
+        let again = card(0.80, day: "b", place: "Harbour", look: 1)
+        let pet = card(0.80, day: "c", place: "Hills", subject: "dog", look: 2)
+        let other = card(0.75, day: "d", place: "Market", look: 3)
+        #expect(order([first, again, pet, other], slots: 2) == [0, 3])
+        // Much better still wins: these are prices, not walls.
+        let great = card(1.30, day: "e", place: "Harbour", look: 4)
+        #expect(order([first, great, other], slots: 2) == [1, 0] ||
+                order([first, great, other], slots: 2) == [1, 2])
+    }
+
+    @Test("A post the exit verdict will refuse never holds a slot")
+    func doomedPosts() {
+        let cards = [
+            card(0.99, day: "a", refused: true, look: 0),
+            card(0.50, day: "b", look: 1), card(0.49, day: "c", look: 2),
+        ]
+        #expect(!order(cards, slots: 3).contains(0))
+    }
+
+    // MARK: - What a post keeps
+
+    private struct Frame {
+        var id: String
+        var second: Double
+        var worth: Double
+        var look = 0.6
+        var axis: Int
+        var tilt = 0.0
+        var faces: [NormalizedRect] = []
+        var video = false
+        var loved = false
+    }
+
+    private static let face = NormalizedRect(x: 0.3, y: 0.3, width: 0.25, height: 0.25)
+    private let start = Date(timeIntervalSince1970: 1_700_000_000)
+
+    /// Runs the editor over one post in a library that also holds enough
+    /// unrelated frames for the roll's own bars to exist.
+    private func edited(
+        _ frames: [Frame], neighbours: Int = 40, cluster: String? = nil
+    ) -> (ids: [String]?, outcome: FeedRanker.EditOutcome) {
+        var assets: [AssetRecord] = []
+        var signals: [String: VisionSignals] = [:]
+        var worth: [String: Double] = [:]
+        func add(_ f: Frame) {
+            assets.append(AssetRecord(
+                stableID: f.id, creationDate: start.addingTimeInterval(f.second),
+                mediaType: f.video ? .video : .photo, duration: f.video ? 8 : 0,
+                isFavorite: f.loved
+            ))
+            var vector = [Double](repeating: 0, count: 64)
+            vector[f.axis % 64] = cos(f.tilt)
+            vector[(f.axis + 1) % 64] = sin(f.tilt)
+            signals[f.id] = VisionSignals(
+                assetID: f.id, aestheticScore: f.look, faceRects: f.faces,
+                featureVector: vector
+            )
+            worth[f.id] = f.worth
+        }
+        frames.forEach(add)
+        for k in 0..<neighbours {
+            add(Frame(
+                id: "other-\(k)", second: Double(k + 1) * 86_400 * 3,
+                worth: 0.5 + Double(k % 10) / 25, axis: 20 + k % 40,
+                tilt: Double(k) * 0.03
+            ))
+        }
+        var prepared = [post("subject-under-test", frames.map(\.id), cluster: cluster)]
+        for k in stride(from: 0, to: neighbours - 4, by: 4) {
+            prepared.append(post("n\(k)", (k..<k + 4).map { "other-\($0)" }))
+        }
+        let byID = Dictionary(uniqueKeysWithValues: assets.map { ($0.stableID, $0) })
+        let context = RankingContext(
+            assets: assets, signals: signals, clusters: [],
+            referenceDate: start.addingTimeInterval(86_400 * 400),
+            deviceTimeZone: .gmt, worthByID: worth
+        )
+        var selected = Array(prepared.indices)
+        var descriptors = prepared.map {
+            FeedRanker.storyDescriptor(
+                assetIDs: $0.spec.orderedAssetIDs, lens: .day,
+                assetsByID: byID, signals: signals
+            )
+        }
+        var sets = prepared.map { Set($0.spec.orderedAssetIDs) }
+        var recipes = prepared.map { $0.spec.orderedAssetIDs.joined() }
+        let outcome = FeedRanker.editPosts(
+            selected: &selected, prepared: &prepared, descriptors: &descriptors,
+            candidateAssetSets: &sets, candidateRecipes: &recipes,
+            assetsByID: byID, looseBar: 0.7, context: context
+        )
+        return (selected.contains(0) ? prepared[0].spec.orderedAssetIDs : nil, outcome)
+    }
+
+    private func post(
+        _ name: String, _ ids: [String], cluster: String? = nil
+    ) -> PreparedPost {
+        let clusterID = cluster ?? "day:\(name)"
+        let inputs = CaptionInputs(
+            startDate: start, endDate: start, season: .autumn, assetCount: ids.count
+        )
+        let candidate = PostCandidate(
+            id: name, clusterID: clusterID, lens: .day, archetype: .montage,
+            orderedAssetIDs: ids, cropHints: [:], captionInputs: inputs,
+            musicMood: MusicMoodVector(energy: 0.5, valence: 0.5, warmth: 0.5, night: 0),
+            cohesionScore: 0.8, noveltySeed: 1
+        )
+        return PreparedPost(
+            candidate: candidate,
+            spec: PostSpec(
+                id: "post:\(name)", archetype: .montage, orderedAssetIDs: ids,
+                cropRects: [:], headline: name, subhead: name, trackID: "t", seed: 1,
+                provenance: PostProvenance(
+                    lens: .day, clusterID: clusterID, candidateID: name
+                ),
+                cohesionScore: 0.8, captionInputs: inputs
+            ),
+            musicMatch: MusicMatch(
+                track: MusicTrack(
+                    id: "t", filename: "t.m4a", moodTags: [], bpm: 100,
+                    energy: 0.5, valence: 0.5, loopable: true, license: "CC0"
+                ),
+                distance: 0, topMatches: []
+            )
+        )
+    }
+
+    @Test("Filler leaves a long post, and what the reader loved never does")
+    func fillerLeaves() {
+        let good = (0..<4).map {
+            Frame(id: "good-\($0)", second: Double($0) * 600, worth: 0.8, axis: $0 * 2)
+        }
+        let plain = Frame(id: "plain", second: 3_000, worth: 0.05, axis: 10)
+        var loved = Frame(id: "loved", second: 3_600, worth: 0.05, axis: 12)
+        loved.loved = true
+        let result = edited(good + [plain, loved])
+        #expect(result.ids?.contains("plain") == false)
+        #expect(result.ids?.contains("loved") == true)
+        #expect(result.ids?.count == 5)
+    }
+
+    @Test("Two frames a second apart are one picture, whatever the prints say")
+    func oneShutter() {
+        let frames = [
+            Frame(id: "a", second: 0, worth: 0.8, axis: 0),
+            Frame(id: "b", second: 1, worth: 0.7, axis: 0, tilt: 0.75),
+            Frame(id: "c", second: 900, worth: 0.8, axis: 4),
+            Frame(id: "d", second: 1_800, worth: 0.8, axis: 6),
+        ]
+        let result = edited(frames)
+        #expect(result.ids.map(Set.init) == ["a", "c", "d"])
+    }
+
+    @Test("Somebody new in the frame makes it another picture")
+    func anotherCast() {
+        let two = NormalizedRect(x: 0.6, y: 0.3, width: 0.2, height: 0.2)
+        let three = NormalizedRect(x: 0.05, y: 0.3, width: 0.2, height: 0.2)
+        let frames = [
+            Frame(id: "a", second: 0, worth: 0.8, axis: 0, faces: [Self.face]),
+            Frame(id: "b", second: 20, worth: 0.8, axis: 0, tilt: 0.42,
+                  faces: [Self.face, two, three]),
+            Frame(id: "c", second: 900, worth: 0.8, axis: 4),
+        ]
+        #expect(edited(frames).ids?.count == 3)
+    }
+
+    @Test("A post opens on somebody, and on a still before a clip")
+    func theOpener() {
+        let frames = [
+            Frame(id: "view", second: 0, worth: 0.9, look: 0.95, axis: 0),
+            Frame(id: "clip", second: 600, worth: 0.9, axis: 2, faces: [Self.face], video: true),
+            Frame(id: "smile", second: 1_200, worth: 0.7, axis: 4, faces: [Self.face]),
+        ]
+        #expect(edited(frames).ids?.first == "smile")
+    }
+
+    @Test("A post with nothing to stop for does not run")
+    func withdrawn() {
+        let frames = (0..<3).map {
+            Frame(id: "dull-\($0)", second: Double($0) * 600, worth: 0.04, axis: $0 * 2)
+        }
+        let result = edited(frames)
+        #expect(result.ids == nil)
+        #expect(result.outcome.withdrawn == [0])
+        // One favourite is reason enough.
+        var kept = frames
+        kept[1].loved = true
+        #expect(edited(kept).ids?.contains("dull-1") == true)
+    }
+
+    @Test("A pet collection stops at its best handful, each a different picture")
+    func collectionsAreShort() {
+        let frames = (0..<14).map {
+            Frame(id: "pet-\($0)", second: Double($0) * 86_400, worth: 0.8,
+                  axis: 0, tilt: Double($0) * 0.1)
+        }
+        let result = edited(frames, cluster: "occasion:subject:dog:2023M01:folded")
+        #expect((3...8).contains(result.ids?.count ?? 0))
+        // The same frames as an afternoon keep more: nothing caps a story.
+        let story = edited(frames.enumerated().map { offset, frame in
+            var other = frame; other.axis = offset; other.tilt = 0; return other
+        })
+        #expect(story.ids?.count == 14)
+    }
+
+    @Test("The prints find the pet the labels missed, and nobody else")
+    func subjectByPrint() {
+        var assets: [AssetRecord] = []
+        var signals: [String: VisionSignals] = [:]
+        func add(_ id: String, axis: Int, wobble: Int, label: Double?) {
+            assets.append(AssetRecord(
+                stableID: id, creationDate: start.addingTimeInterval(Double(assets.count))
+            ))
+            var vector = [Double](repeating: 0, count: 64)
+            vector[axis] = 0.9
+            vector[32 + wobble % 24] = 0.43
+            signals[id] = VisionSignals(
+                assetID: id, aestheticScore: 0.6,
+                sceneLabels: label.map { [SceneLabel("dog", confidence: $0)] } ?? [],
+                featureVector: vector
+            )
+        }
+        for k in 0..<30 { add("named-\(k)", axis: 0, wobble: k, label: 0.8) }
+        for k in 0..<6 { add("missed-\(k)", axis: 0, wobble: k + 40, label: nil) }
+        for k in 0..<90 { add("else-\(k)", axis: 1 + k % 20, wobble: k, label: nil) }
+        let keys = RecurringSubjectBudget.assetSubjectKeys(assets: assets, signals: signals)
+        #expect((0..<6).allSatisfy { keys["missed-\($0)"] == "dog" })
+        #expect((0..<90).allSatisfy { keys["else-\($0)"] == nil })
+        // Ten examples are not enough to learn a subject from.
+        let few = assets.filter { !$0.stableID.hasPrefix("named-")
+            || Int($0.stableID.dropFirst(6))! < 10 }
+        let shy = RecurringSubjectBudget.assetSubjectKeys(assets: few, signals: signals)
+        #expect((0..<6).allSatisfy { shy["missed-\($0)"] == nil })
+    }
+
+    @Test("A library that is mostly the pet still finds the pet it was not told about")
+    func subjectByPrintInAPetLibrary() {
+        var assets: [AssetRecord] = []
+        var signals: [String: VisionSignals] = [:]
+        func add(_ id: String, axis: Int, wobble: Int, label: Double?) {
+            assets.append(AssetRecord(
+                stableID: id, creationDate: start.addingTimeInterval(Double(assets.count))
+            ))
+            var vector = [Double](repeating: 0, count: 64)
+            vector[axis] = 0.9
+            vector[32 + wobble % 24] = 0.43
+            signals[id] = VisionSignals(
+                assetID: id, aestheticScore: 0.6,
+                sceneLabels: label.map { [SceneLabel("cat", confidence: $0)] } ?? [],
+                featureVector: vector
+            )
+        }
+        for k in 0..<30 { add("named-\(k)", axis: 0, wobble: k, label: 0.8) }
+        for k in 0..<30 { add("missed-\(k)", axis: 0, wobble: k + 40, label: nil) }
+        for k in 0..<50 { add("else-\(k)", axis: 1 + k % 20, wobble: k, label: nil) }
+        let keys = RecurringSubjectBudget.assetSubjectKeys(assets: assets, signals: signals)
+        #expect((0..<30).allSatisfy { keys["missed-\($0)"] == "cat" })
+        #expect((0..<50).allSatisfy { keys["else-\($0)"] == nil })
+    }
+
+    @Test("A library of forty photographs is checked for repeats like any other")
+    func aSmallLibraryRepeatsItselfToo() {
+        let frames = [
+            Frame(id: "a", second: 0, worth: 0.8, axis: 0),
+            Frame(id: "b", second: 40, worth: 0.7, axis: 0, tilt: 0.3),
+            Frame(id: "c", second: 900, worth: 0.8, axis: 4),
+            Frame(id: "d", second: 1_800, worth: 0.8, axis: 6),
+            Frame(id: "e", second: 2_700, worth: 0.8, axis: 8),
+        ]
+        let result = edited(frames, neighbours: 12)
+        #expect(result.ids.map(Set.init) == ["a", "c", "d", "e"])
+    }
+
+    @Test("Without the interest head the editor changes nothing")
+    func noHeadNoEdit() {
+        let ids = ["x", "y"]
+        var prepared = [post("p", ids)]
+        var selected = [0]
+        var descriptors: [StoryDescriptor] = []
+        var sets: [Set<String>] = [Set(ids)]
+        var recipes = ["r"]
+        _ = FeedRanker.editPosts(
+            selected: &selected, prepared: &prepared, descriptors: &descriptors,
+            candidateAssetSets: &sets, candidateRecipes: &recipes,
+            assetsByID: [:], looseBar: 0.7,
+            context: RankingContext(assets: [], signals: [:], clusters: [])
+        )
+        #expect(prepared[0].spec.orderedAssetIDs == ids && selected == [0])
+    }
+}
+
+/// The app and the Mac tools must judge a photograph with the same model.
+@Suite("The interest head")
+struct InterestHeadTests {
+    @Test("The bundled head loads, and is the size the pipeline feeds it")
+    func bundledHead() throws {
+        let loaded = ShippedInputs.interestHead(environment: [:])
+        let head = try #require(loaded.value)
+        #expect(loaded.isShipped)
+        let asset = AssetRecord(stableID: "a", creationDate: .distantPast)
+        let signal = VisionSignals(
+            assetID: "a", aestheticScore: 0.5,
+            featureVector: [Double](repeating: 0.01, count: 768)
+        )
+        let score = head.probability(
+            embedding: signal.featureVector,
+            scalars: JunkProbe.assetScalars(asset: asset, signal: signal)
+        )
+        #expect(score.map { $0 > 0 && $0 < 1 } == true)
+    }
+
+    @Test("Turning it off, or pointing at nothing, says so out loud")
+    func loudWhenMissing() {
+        let off = ShippedInputs.interestHead(environment: ["REPLAY_WORTHINESS": ""])
+        #expect(off.value == nil && !off.isShipped && off.banner.contains("DISABLED"))
+        let lost = ShippedInputs.interestHead(
+            environment: ["REPLAY_WORTHINESS": "/nowhere/at/all.json"]
+        )
+        #expect(lost.value == nil && !lost.isShipped && lost.banner.contains("FAILED"))
+    }
+
+    @Test("The app hands both heads to the pipeline")
+    func theAppLoadsIt() throws {
+        let head = JunkProbe(weights: [1, 2], bias: 0)
+        let configuration = TunedProfile.configuration(probe: nil, interest: head)
+        #expect(configuration.worthinessProbe != nil)
+        let source = try String(
+            contentsOf: URL(fileURLWithPath: "ReplayApp/AppModel.swift"), encoding: .utf8
+        )
+        #expect(source.contains("interest: bundledHead(\"InterestHead.weights\")"))
+        let project = try String(
+            contentsOf: URL(fileURLWithPath: "Replay.xcodeproj/project.pbxproj"),
+            encoding: .utf8
+        )
+        #expect(project.contains("InterestHead.weights.json in Resources"))
+    }
+}

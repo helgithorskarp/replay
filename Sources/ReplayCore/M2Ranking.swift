@@ -183,6 +183,10 @@ public struct RankingContext: Sendable {
     /// Empty is the honest silence: with no map the relation runs exactly the
     /// calendar it always ran, bit for bit.
     public var eventOfAsset: [String: String]
+    /// Would somebody stop on this frame — the interest head's answer for every
+    /// frame it can score, the SAME answers generation chose frames with. Empty
+    /// when no head is loaded, and then nothing is edited on interest at all.
+    public var worthByID: [String: Double]
 
     public init(
         assets: [AssetRecord],
@@ -200,8 +204,10 @@ public struct RankingContext: Sendable {
         faceAreaBar: Double = 0,
         fullEmbeddings: [String: [Float]] = [:],
         pageAspect: Double = PageShape.referencePageAspect,
-        eventOfAsset: [String: String] = [:]
+        eventOfAsset: [String: String] = [:],
+        worthByID: [String: Double] = [:]
     ) {
+        self.worthByID = worthByID
         self.placeNamer = placeNamer
         self.fullEmbeddings = fullEmbeddings
         self.pageAspect = pageAspect
@@ -289,6 +295,10 @@ public struct RankingResult: Codable, Hashable, Sendable {
     /// field existed, and Swift's synthesised `Codable` does not default a
     /// missing key.
     public var mintedCandidates: [PostCandidate]?
+    /// How many opening slots the storefront pass placed one by one. Nil or
+    /// zero when it did not run, and then `OpenerGuard` still owes the opening
+    /// its two repairs; when it did run, both would only undo it.
+    public var arrangedOpening: Int?
 
     public init(
         posts: [PostSpec],
@@ -296,7 +306,8 @@ public struct RankingResult: Codable, Hashable, Sendable {
         explanations: [RankingBreakdown],
         selectionLog: [RankingSelection],
         constraintWarnings: [String] = [],
-        mintedCandidates: [PostCandidate]? = nil
+        mintedCandidates: [PostCandidate]? = nil,
+        arrangedOpening: Int? = nil
     ) {
         self.posts = posts
         self.selectedCandidateIDs = selectedCandidateIDs
@@ -304,6 +315,7 @@ public struct RankingResult: Codable, Hashable, Sendable {
         self.selectionLog = selectionLog
         self.constraintWarnings = constraintWarnings
         self.mintedCandidates = mintedCandidates
+        self.arrangedOpening = arrangedOpening
     }
 
     public func explanation(for candidateID: String) -> RankingBreakdown? {
@@ -1602,6 +1614,36 @@ public enum FeedRanker {
             )
         }
 
+        let edit = editPosts(
+            selected: &selected,
+            prepared: &prepared,
+            descriptors: &descriptors,
+            candidateAssetSets: &candidateAssetSets,
+            candidateRecipes: &candidateRecipes,
+            assetsByID: assetsByID,
+            looseBar: attachBar,
+            context: context
+        )
+        for index in edit.withdrawn {
+            rejectionReasons[prepared[index].candidate.id, default: []]
+                .insert("editor-nothing-to-stop-for")
+        }
+        let storefront = arrangeStorefront(
+            selected: &selected,
+            prepared: prepared,
+            assetsByID: assetsByID,
+            assetSubjectKeys: assetSubjectKeys,
+            pageLaw: pageLaw,
+            context: context
+        )
+        if !context.worthByID.isEmpty { warnings.append(edit.report(storefront: storefront)) }
+        // The storefront is a designed opening like the five slots before it,
+        // so the two spacing passes hold all of it where it is.
+        var arranged = context
+        arranged.configuration.openingCount = max(
+            context.configuration.openingCount, storefront
+        )
+
         let spread = spreadRepetition(
             selected: &selected,
             prepared: prepared,
@@ -1609,7 +1651,7 @@ public enum FeedRanker {
             assetSubjectKeys: assetSubjectKeys,
             assetsByID: assetsByID,
             pageLaw: pageLaw,
-            context: context
+            context: arranged
         )
         if spread.moved > 0 || spread.unfixable > 0 {
             warnings.append(
@@ -1631,7 +1673,7 @@ public enum FeedRanker {
             descriptors: descriptors,
             assetsByID: assetsByID,
             pageLaw: pageLaw,
-            context: context
+            context: arranged
         )
         if sequence.ran {
             warnings.append(
@@ -2048,7 +2090,8 @@ public enum FeedRanker {
             dynamicByIndex: dynamicByIndex,
             rejectionReasons: rejectionReasons,
             warnings: warnings,
-            mintedIndices: coherence.mintedIndices
+            mintedIndices: coherence.mintedIndices,
+            arrangedOpening: storefront
         )
     }
 
@@ -2237,9 +2280,7 @@ public enum FeedRanker {
             )
         }
         let signals = item.candidate.orderedAssetIDs.compactMap { context.signals[$0] }
-        let quality = signals.isEmpty
-            ? 0.5
-            : signals.map(\.aestheticScore).reduce(0, +) / Double(signals.count)
+        let quality = storyQuality(item.candidate.orderedAssetIDs, context: context)
         let people = signals.isEmpty
             ? 0
             : signals.map { min(1, Double($0.faceCount) / 2) }.reduce(0, +)
@@ -2314,6 +2355,21 @@ public enum FeedRanker {
             "surfacingFreshness": weights.surfacingFreshness * freshness,
             "seedJitter": weights.seedJitter * jitter.nextUnit()
         ]
+    }
+
+    /// How good a story is: its three best frames by the interest head, or
+    /// the mean aesthetic score when no head is loaded. The mean over every
+    /// frame punished a long afternoon for its ordinary moments, which the
+    /// editor takes out later anyway.
+    static func storyQuality(_ ids: [String], context: RankingContext) -> Double {
+        if !context.worthByID.isEmpty,
+           !RuleSwitches.isDisabled("rank.interestQuality") {
+            let best = Set(ids).compactMap { context.worthByID[$0] }
+                .sorted(by: >).prefix(3)
+            if !best.isEmpty { return best.reduce(0, +) / Double(best.count) }
+        }
+        let looks = ids.compactMap { context.signals[$0]?.aestheticScore }
+        return looks.isEmpty ? 0.5 : looks.reduce(0, +) / Double(looks.count)
     }
 
     enum FinalistOrder { case before, after, tie }
@@ -3275,7 +3331,7 @@ public enum FeedRanker {
     /// four-frame post because the caption was resolved before the
     /// single-use trim; a caption is re-resolved from the surviving frames'
     /// actual facts.
-    private static func refreshCaptionAfterTrim(
+    static func refreshCaptionAfterTrim(
         _ prepared: inout PreparedPost,
         assetsByID: [String: AssetRecord],
         context: RankingContext
@@ -5742,7 +5798,7 @@ public enum FeedRanker {
     /// this reader took", and sampling it from the posts the ranker happens
     /// to be holding would let the feed's own shape set the bars that decide
     /// the feed's shape.
-    private static func libraryFrames(
+    static func libraryFrames(
         context: RankingContext,
         requiringVector: Bool
     ) -> [PostCoherence.Frame] {
@@ -7697,13 +7753,7 @@ public enum FeedRanker {
         context: RankingContext
     ) -> Double {
         let candidate = prepared[candidateIndex].candidate
-        let signals = candidate.orderedAssetIDs.compactMap {
-            context.signals[$0]
-        }
-        let quality = signals.isEmpty
-            ? 0.5
-            : signals.map(\.aestheticScore).reduce(0, +)
-                / Double(signals.count)
+        let quality = storyQuality(candidate.orderedAssetIDs, context: context)
         let storyDepth = ReplayMath.clamp01(
             Double(max(0, Set(candidate.orderedAssetIDs).count - 1)) / 7
         )
@@ -7719,7 +7769,7 @@ public enum FeedRanker {
             * ReplayMath.clamp01(impact)
     }
 
-    private static func storyDescriptor(
+    static func storyDescriptor(
         assetIDs: [String],
         lens: LensType,
         assetsByID: [String: AssetRecord],
@@ -7855,7 +7905,7 @@ public enum FeedRanker {
         "\(post.provenance.clusterID)\u{1f}\(post.archetype.rawValue)"
     }
 
-    private static func recipeSignature(_ assetIDs: [String]) -> String {
+    static func recipeSignature(_ assetIDs: [String]) -> String {
         Set(assetIDs).sorted().joined(separator: "\u{1f}")
     }
 
@@ -9496,6 +9546,10 @@ public enum FeedRanker {
         let bar = max(0, context.configuration.openerSameLookDistance)
         let window = max(0, context.configuration.occasionSpacingPositions)
         guard bar > 0, window > 0 else { return outcome }
+        // The editor chose these covers; a repair takes its next choice.
+        let desk = context.worthByID.isEmpty
+            || RuleSwitches.isDisabled("rank.editorOpener")
+            ? nil : EditorDesk(context: context, assetsByID: assetsByID)
 
         func looksSame(_ lhs: [[Double]], _ rhs: [[Double]]) -> Bool {
             for left in lhs {
@@ -9640,8 +9694,10 @@ public enum FeedRanker {
                 ) else { return false }
                 return true
             }.sorted {
-                let left = context.signals[$0]?.aestheticScore ?? 0
-                let right = context.signals[$1]?.aestheticScore ?? 0
+                let left = desk?.openingValue($0)
+                    ?? context.signals[$0]?.aestheticScore ?? 0
+                let right = desk?.openingValue($1)
+                    ?? context.signals[$1]?.aestheticScore ?? 0
                 return left == right ? $0 < $1 : left > right
             }
             if alternatives.isEmpty { outcome.refusedFaces += 1 }
@@ -9750,7 +9806,8 @@ public enum FeedRanker {
         dynamicByIndex: [Int: [String: Double]],
         rejectionReasons: [String: Set<String>],
         warnings: [String],
-        mintedIndices: [Int] = []
+        mintedIndices: [Int] = [],
+        arrangedOpening: Int = 0
     ) -> RankingResult {
         let baseByIndex = Dictionary(uniqueKeysWithValues: base.map { ($0.index, $0) })
         let selectedSet = Set(selected)
@@ -9808,7 +9865,8 @@ public enum FeedRanker {
             constraintWarnings: warnings,
             mintedCandidates: published.isEmpty
                 ? nil
-                : published.map { prepared[$0].candidate }
+                : published.map { prepared[$0].candidate },
+            arrangedOpening: arrangedOpening
         )
     }
 
@@ -9867,7 +9925,7 @@ private struct RankedValue {
     var components: [String: Double]
 }
 
-private struct StoryDescriptor {
+struct StoryDescriptor {
     var startDate: Date?
     var endDate: Date?
     var labelWeights: [String: Double]
@@ -10278,7 +10336,181 @@ enum RecurringSubjectBudget {
             }
             if let best { keys[asset.stableID] = best.key }
         }
-        return keys
+        return completedByPrint(keys, assets: assets, signals: signals)
+    }
+
+    /// WHAT THE LABELS MISS, THE PRINTS KNOW.
+    ///
+    /// Vision names the dog in the frames where the dog is large, sharp and
+    /// alone, and says "textile, sofa" about the rest: on one library it named
+    /// 212 frames of one dog and missed 167 more, so a rule that spaces the
+    /// dog apart saw half of it. But the frames it does name confidently are
+    /// examples, and the feature prints around them are not subtle: seen along
+    /// the line from "no animal" to "this one", the two groups sit nine
+    /// standard deviations apart. Everything past the middle of that gap is
+    /// the same subject. Read by eye on three libraries, 186 of the 190 frames
+    /// this added were right, and the others were a meerkat and three rabbits.
+    ///
+    /// It asks the roll for its own examples and stays silent without a dozen
+    /// of them, or when the two groups are not plainly apart, which is what
+    /// keeps "food" and "plant" as the labels left them.
+    ///
+    /// TWO PASSES, for the people who photograph their pet the most. The
+    /// frames Vision left unnamed are the "nothing here" side of the line, and
+    /// in a library that is half cat a good part of them are the cat. Measured
+    /// on a library cut down to that, one pass found none of the missing
+    /// frames and two passes found all of them. So the first pass sets aside
+    /// the unnamed frames that plainly stand with the examples, and the second
+    /// draws the line without them. Setting frames aside makes any two groups
+    /// look further apart, so a subject that needed it has to clear a higher
+    /// bar: "plant" reached 3.9 that way, and its frames were people on a
+    /// coast path.
+    static func completedByPrint(
+        _ keys: [String: String],
+        assets: [AssetRecord],
+        signals: [String: VisionSignals],
+        subject: (String) -> String? = RecurringSubjectBudget.normalizedKey
+    ) -> [String: String] {
+        guard !RuleSwitches.isDisabled("rank.subjectByPrint") else { return keys }
+        var confidence: [String: [String: Double]] = [:]
+        var width = 0
+        for asset in assets {
+            guard let signal = signals[asset.stableID] else { continue }
+            width = max(width, signal.featureVector.count)
+            for label in signal.sceneLabels where label.confidence >= 0.02 {
+                guard let key = subject(label.label) else { continue }
+                confidence[key, default: [:]][asset.stableID] = max(
+                    label.confidence, confidence[key]?[asset.stableID] ?? 0
+                )
+            }
+        }
+        guard width >= 16 else { return keys }
+        let printed = assets.compactMap { asset -> SubjectPrint? in
+            guard let signal = signals[asset.stableID],
+                  signal.featureVector.count == width else { return nil }
+            return SubjectPrint(id: asset.stableID, print: signal.featureVector)
+        }
+        var completed = keys
+        for (key, named) in confidence.sorted(by: { $0.key < $1.key }) {
+            let examples = printed.filter { (named[$0.id] ?? 0) >= 0.5 }
+            let others = printed.filter { named[$0.id] == nil }
+            guard examples.count >= 12, others.count >= 12 else { continue }
+            let first = SubjectLine(from: others, to: examples, width: width)
+            let unnamed = others.map { (row: $0, at: first.along($0.print)) }
+            let middle = 0.5 * (
+                median(examples.map { first.along($0.print) })
+                    + median(unnamed.map(\.at))
+            )
+            let plain = unnamed.filter { $0.at < middle }.map(\.row)
+            guard plain.count >= 12 else { continue }
+            let line = SubjectLine(from: plain, to: examples, width: width)
+            guard first.apart >= 3.5 || line.apart >= 4.5 else { continue }
+            let bar = max((line.near + line.far) / 2, line.far + 4 * line.farSpread)
+            for row in printed
+            where completed[row.id] == nil && line.along(row.print) >= bar {
+                completed[row.id] = key
+            }
+        }
+        return completed
+    }
+
+    private struct SubjectPrint {
+        let id: String
+        let print: [Double]
+    }
+
+    private static func median(_ values: [Double]) -> Double {
+        let sorted = values.sorted()
+        return sorted.isEmpty ? 0 : sorted[sorted.count / 2]
+    }
+
+    /// The direction in print space that tells one group of frames from
+    /// another, and where each group sits along it.
+    private struct SubjectLine {
+        private let axis: [Double]
+        let near: Double
+        let far: Double
+        let farSpread: Double
+        /// How many standard deviations of the looser group lie between them.
+        let apart: Double
+
+        init(from others: [SubjectPrint], to examples: [SubjectPrint], width: Int) {
+            // A few thousand frames say what "everything else" looks like as
+            // well as fifteen thousand do, and the reader is waiting.
+            let others = others.count <= 4_000 ? others : stride(
+                from: 0, to: others.count, by: others.count / 4_000 + 1
+            ).map { others[$0] }
+            let (this, thisSpread) = Self.moments(examples, width: width)
+            let (rest, restSpread) = Self.moments(others, width: width)
+            var axis = [Double](repeating: 0, count: width)
+            for k in 0..<width {
+                let shared: Double = 0.5 * (thisSpread[k] + restSpread[k]) + 1e-4
+                axis[k] = (this[k] - rest[k]) / shared
+            }
+            self.axis = axis
+            let (near, nearSpread) = Self.summary(examples, axis: axis)
+            let (far, farSpread) = Self.summary(others, axis: axis)
+            self.near = near
+            self.far = far
+            self.farSpread = farSpread
+            apart = (near - far) / max(nearSpread, farSpread, .leastNormalMagnitude)
+        }
+
+        func along(_ print: [Double]) -> Double { Self.dot(axis, print) }
+
+        private static func dot(_ a: [Double], _ b: [Double]) -> Double {
+            a.withUnsafeBufferPointer { left in
+                b.withUnsafeBufferPointer { right in
+                    var sum = 0.0
+                    for k in 0..<min(left.count, right.count) { sum += left[k] * right[k] }
+                    return sum
+                }
+            }
+        }
+
+        private static func summary(
+            _ rows: [SubjectPrint], axis: [Double]
+        ) -> (mean: Double, spread: Double) {
+            let values = rows.map { dot(axis, $0.print) }
+            let mean: Double = values.reduce(0, +) / Double(max(1, values.count))
+            var squares = 0.0
+            for value in values { squares += (value - mean) * (value - mean) }
+            return (mean, (squares / Double(max(1, values.count))).squareRoot())
+        }
+
+        private static func moments(
+            _ rows: [SubjectPrint], width: Int
+        ) -> (mean: [Double], spread: [Double]) {
+            var mean = [Double](repeating: 0, count: width)
+            var spread = mean
+            let count = Double(max(1, rows.count))
+            for row in rows { for k in 0..<width { mean[k] += row.print[k] } }
+            for k in 0..<width { mean[k] /= count }
+            for row in rows {
+                for k in 0..<width {
+                    let d = row.print[k] - mean[k]
+                    spread[k] += d * d
+                }
+            }
+            for k in 0..<width { spread[k] /= count }
+            return (mean, spread)
+        }
+    }
+
+    /// The frames with a baby in them. A baby is somebody, so nothing here
+    /// budgets, folds or refuses a post over one, and `normalizedKey` does not
+    /// know the word: this is read by the opening alone, which would rather
+    /// not start with the same small face six times in a row.
+    static func babyFrames(
+        assets: [AssetRecord], signals: [String: VisionSignals]
+    ) -> Set<String> {
+        var named: [String: String] = [:]
+        for asset in assets where signals[asset.stableID]?.sceneLabels.contains(where: {
+            $0.label == "baby" && $0.confidence >= 0.3
+        }) == true { named[asset.stableID] = "baby" }
+        return Set(completedByPrint(named, assets: assets, signals: signals) {
+            $0 == "baby" ? "baby" : nil
+        }.keys)
     }
 
     /// The recurring subject a post is MAJORITY about, or nil.
