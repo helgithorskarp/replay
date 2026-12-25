@@ -982,7 +982,11 @@ extension FeedRanker {
             let top = ids.map { desk.worth[$0] ?? 0.5 }
                 .sorted(by: >).prefix(Int(EditorOverrides.double("BODY", 6)))
             let body = top.reduce(0, +) / Double(max(1, top.count))
-            let people = desk.presence(opener) > 0
+            let presence = desk.presence(opener)
+            let people = presence > 0
+            // How well the first picture is made, against this library's own.
+            let look = ((desk.signals[opener]?.aestheticScore ?? desk.aestheticMedian)
+                - desk.aestheticMedian) / desk.aestheticSpread
             var days: Set<String> = []
             var month = ""
             for (offset, id) in ids.enumerated() {
@@ -997,9 +1001,12 @@ extension FeedRanker {
             }
             return StorefrontCard(
                 appeal: 0.45 * (desk.worth[opener] ?? 0.5) + 0.31 * body
-                    + (frames < 2 ? 0 : EditorOverrides.double("DEPTH", 0.12)
+                    + (frames < 2 ? 0 : EditorOverrides.double("DEPTH", 0.06)
                         * min(1, Double(frames) / EditorOverrides.double("FULL", 3)))
-                    + (people ? EditorOverrides.double("PEOPLE", 0.12) : 0),
+                    + (people ? EditorOverrides.double("PEOPLE", 0.06) : 0)
+                    // Friends together stop a reader more surely than one face.
+                    + EditorOverrides.double("COMPANY", 0.05) * min(2, log2(1 + presence))
+                    + EditorOverrides.double("SHINE", 0.08) * min(1.5, max(-1.5, look)),
                 solo: frames == 1, clip: desk.isClip(opener), peopled: people,
                 pages: pageLaw.pageCount(of: spec),
                 collection: spec.provenance.clusterID.contains("subject:")
@@ -1088,12 +1095,12 @@ extension FeedRanker {
                     : EditorOverrides.double("SUBJECT", 0.6))
             }
             if back == 0 {
-                if card.solo, prior.solo { value -= 0.15 }
+                if card.solo, prior.solo { value -= 0.08 }
                 if card.clip, prior.clip { value -= 0.06 }
                 if !card.peopled, !prior.peopled { value -= 0.10 }
             }
         }
-        if card.solo, (solos + 1) * 3 > min(window, shown.count + 1) { value -= 0.10 }
+        if card.solo, (solos + 1) * 3 > min(window, shown.count + 1) { value -= 0.05 }
         return value
     }
 

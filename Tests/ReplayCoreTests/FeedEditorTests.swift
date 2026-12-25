@@ -878,6 +878,84 @@ struct FeedEditorTests {
         #expect(seated(worth: [0.30, 0.90, 0.40], pet: 5) == [0, 3])
     }
 
+    /// Which of ten lone portraits opens the feed, when the sixth is different.
+    private func opensOnTheSixth(
+        worth: Double = 0.8, look: Double = 0.6, company: Int = 1
+    ) -> Bool {
+        let names = (0..<10).map { "p\($0)" }
+        var signals: [String: VisionSignals] = [:]
+        for (k, name) in names.enumerated() {
+            signals[name] = VisionSignals(
+                assetID: name, aestheticScore: k == 5 ? look : 0.6,
+                faceRects: (0..<(k == 5 ? company : 1)).map {
+                    NormalizedRect(x: 0.05 + Double($0) * 0.3, y: 0.3, width: 0.2, height: 0.2)
+                },
+                featureVector: Frame(id: name, second: 0, worth: 0, axis: k * 3).vector
+            )
+        }
+        let assets = names.enumerated().map { k, name in
+            AssetRecord(
+                stableID: name,
+                creationDate: start.addingTimeInterval(Double(k) * 86_400 * 40)
+            )
+        }
+        let byID = Dictionary(uniqueKeysWithValues: assets.map { ($0.stableID, $0) })
+        var selected = Array(names.indices)
+        _ = FeedRanker.arrangeStorefront(
+            selected: &selected, prepared: names.map { post($0, [$0]) },
+            assetsByID: byID, assetSubjectKeys: [:], pageLaw: PageLaw(assetsByID: byID),
+            context: RankingContext(
+                assets: assets, signals: signals, clusters: [], deviceTimeZone: .gmt,
+                worthByID: Dictionary(uniqueKeysWithValues: names.enumerated().map {
+                    ($1, $0 == 5 ? worth : 0.8)
+                })
+            )
+        )
+        return selected.first == 5
+    }
+
+    @Test("Between equals the better made picture and the fuller table come first")
+    func whatStopsAReader() {
+        #expect(!opensOnTheSixth())
+        #expect(opensOnTheSixth(look: 0.9))
+        #expect(opensOnTheSixth(company: 3))
+        // Neither makes up for a picture nobody would stop at.
+        #expect(!opensOnTheSixth(worth: 0.4, look: 0.9))
+        #expect(!opensOnTheSixth(worth: 0.4, company: 3))
+    }
+
+    @Test("A strong lone picture may follow another one, an equal one waits for a story")
+    func lonePicturesInARow() {
+        let before = [card(0.9, day: "z", solo: true, look: 9)]
+        let story = card(0.70, day: "a", look: 0)
+        #expect(order(
+            [story, card(0.86, day: "b", solo: true, look: 1)], after: before, slots: 1
+        ) == [1])
+        #expect(order(
+            [story, card(0.76, day: "b", solo: true, look: 1)], after: before, slots: 1
+        ) == [0])
+    }
+
+    @Test("A long feed has a longer front, and never more than a reader sees in one go")
+    func theFrontGrowsWithTheFeed() {
+        func front(_ count: Int) -> Int {
+            let roll = library(others: count, pets: 0)
+            let byID = Dictionary(
+                uniqueKeysWithValues: roll.context.assets.map { ($0.stableID, $0) }
+            )
+            var selected = Array(roll.prepared.indices)
+            return FeedRanker.arrangeStorefront(
+                selected: &selected, prepared: roll.prepared, assetsByID: byID,
+                assetSubjectKeys: [:], pageLaw: PageLaw(assetsByID: byID),
+                context: roll.context
+            )
+        }
+        #expect(front(12) == 8)
+        #expect(front(40) == 24)
+        #expect(front(80) == 40)
+        #expect(front(200) == 64)
+    }
+
     @Test("Two posts of one pet are never neighbours")
     func petsKeepTheirDistance() {
         let roll = library(others: 34, pets: 6)
