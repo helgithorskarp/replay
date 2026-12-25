@@ -251,6 +251,8 @@ struct ProvenanceVerdictTests {
             "LibraryIngest.swift",
             "AppModel.swift",
             "AppPersistence.swift",
+            // Invents photographs, and with them what their headers say.
+            "RandomLibrary.swift",
         ]
         // The harness lever that blanks the field to imitate a phone. Allowed by path, since
         // every binary has a `main.swift`.

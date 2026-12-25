@@ -21,6 +21,7 @@ let package = Package(
             targets: ["ReplayFeedRender"]
         ),
         .executable(name: "replay-stream-sim", targets: ["ReplayStreamSim"]),
+        .executable(name: "replay-dice", targets: ["ReplayDice"]),
         .executable(name: "replay-ingest", targets: ["ReplayIngest"]),
         .executable(name: "replay-export", targets: ["ReplayExport"])
     ],
@@ -35,6 +36,10 @@ let package = Package(
         ),
         .executableTarget(
             name: "ReplayStreamSim",
+            dependencies: ["ReplayCore"]
+        ),
+        .executableTarget(
+            name: "ReplayDice",
             dependencies: ["ReplayCore"]
         ),
         .executableTarget(
