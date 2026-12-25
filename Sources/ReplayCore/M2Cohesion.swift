@@ -143,15 +143,14 @@ public enum CohesionJudge {
     ) -> ClusterCandidate {
         let theme = aggregateTheme(assetIDs: assetIDs, signals: signals)
         let maximumThemeWeight = theme.labelWeights.values.max() ?? 0
-        let topThemeLabels = Set(
-            theme.labelWeights
-                .filter { $0.value >= maximumThemeWeight * 0.25 }
-                .sorted {
-                    $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value
-                }
-                .prefix(8)
-                .map(\.key)
-        )
+        // Kept in order: added up in a set's own order, which is another one in every
+        // run, the last digit moves, and with it who is demoted.
+        let topThemeLabels = theme.labelWeights
+            .filter { $0.value >= maximumThemeWeight * 0.25 }
+            .sorted {
+                $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value
+            }
+            .prefix(8)
         let cohesion = assetIDs.map { assetID -> AssetCohesion in
             guard let signal = signals[assetID] else {
                 return AssetCohesion(
@@ -184,12 +183,10 @@ public enum CohesionJudge {
             } else if assetLabels.isEmpty {
                 labelOverlap = 0
             } else {
-                let sharedWeight = assetLabels.intersection(topThemeLabels).reduce(0.0) {
-                    $0 + (theme.labelWeights[$1] ?? 0)
+                let sharedWeight = topThemeLabels.reduce(0.0) {
+                    assetLabels.contains($1.key) ? $0 + $1.value : $0
                 }
-                let availableWeight = topThemeLabels.reduce(0.0) {
-                    $0 + (theme.labelWeights[$1] ?? 0)
-                }
+                let availableWeight = topThemeLabels.reduce(0.0) { $0 + $1.value }
                 labelOverlap = availableWeight > 0 ? min(1, sharedWeight / availableWeight * 2.4) : 1
             }
             let fit = ReplayMath.clamp01(

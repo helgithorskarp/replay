@@ -89,6 +89,36 @@ struct RandomLibraryFindingsTests {
         #expect(MetadataPrefilter.run(assets: zeros).includedAssets.isEmpty)
     }
 
+    /// The weights of a theme were added up in a set's own order, which is
+    /// another one in every run: the last digit moved, and one library could
+    /// give two feeds.
+    @Test func theSameLibraryIsJudgedTheSameEveryTime() {
+        let often = ["sky", "sea", "sand"], seldom = ["boat", "tree", "rock", "sun", "path"]
+        var signals: [String: VisionSignals] = [:]
+        for shot in 0..<9 {
+            signals["\(shot)"] = VisionSignals(
+                assetID: "\(shot)", aestheticScore: 0.5,
+                sceneLabels: shot < 5
+                    ? seldom.enumerated().map {
+                        SceneLabel($0.element, confidence: 0.21 + Double(($0.offset * 7 + shot * 3) % 11) / 110)
+                    }
+                    : often.map { SceneLabel($0, confidence: 0.97) }
+            )
+        }
+        let cluster = ClusterCandidate(
+            id: "c", assetIDs: (0..<9).map(String.init), lens: .outing, confidence: 1,
+            features: ClusterFeatures()
+        )
+        let first = CohesionJudge.judge(cluster: cluster, signals: signals)
+        // A set's order hangs on where it lies in memory, so each one is kept.
+        var held: [Set<String>] = []
+        for _ in 0..<200 {
+            held.append(Set(seldom))
+            #expect(CohesionJudge.judge(cluster: cluster, signals: signals) == first)
+        }
+        #expect(held.count == 200)
+    }
+
     /// The long print of a picture lives in a file of its own. Where it is
     /// missing the short one stands in, and posts that open alike with a long
     /// one first and a short one later ended the app.
