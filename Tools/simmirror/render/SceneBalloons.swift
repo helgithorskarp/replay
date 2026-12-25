@@ -15,7 +15,7 @@ func balloon(_ cloth: Int, _ wicker: Int, _ rope: Int, _ flame: Int, _ dark: Int
     }
     line.append(knots.last!)
     var m = Mesh()
-    m.turned(line, cloth, sides: 24 * 8) { turn, v in 1 + 0.030 * abs(sin(24 * .pi * turn)) * sin(.pi * min(1, v * 1.05)) }
+    m.turned(line, cloth, sides: 24 * 8, swell: { turn, v in 1 + 0.030 * abs(sin(24 * .pi * turn)) * sin(.pi * min(1, v * 1.05)) })
     m.smooth()
     // The seam where the round closes keeps its two rows of points; make them agree.
     let row = 24 * 8 + 1

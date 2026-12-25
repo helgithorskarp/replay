@@ -77,7 +77,7 @@ func cake(_ s: Settings) -> Scene {
     scene.put(top)
     // Piped stars around the edge.
     var star = Mesh()
-    star.turned((0...18).map { n -> V2 in let t = Float(n) / 18; return V2(0.0128 * pow(1 - t, 0.72) * (1 + 0.10 * sin(t * 15)) + 0.0002, 0.018 * t) }, cream, sides: 60) { turn, v in 1 + 0.17 * cos((turn + v * 0.10) * 2 * .pi * 6) }
+    star.turned((0...18).map { n -> V2 in let t = Float(n) / 18; return V2(0.0128 * pow(1 - t, 0.72) * (1 + 0.10 * sin(t * 15)) + 0.0002, 0.018 * t) }, cream, sides: 60, swell: { turn, v in 1 + 0.17 * cos((turn + v * 0.10) * 2 * .pi * 6) })
     star.smooth()
     let one = scene.mesh(star)
     let stars = 22

@@ -62,7 +62,7 @@ func highland(_ name: String, seed: Int, width: Float, top: Float, steep: Float,
 /// A finer piece of ground around the camera, laid over the land and sunk into it at the rim.
 func foreground(_ land: inout Land, at centre: V2, size: Float, cells: Int, _ more: (Float, Float) -> Float) -> Land {
     let old = land
-    var near = Land(n: cells, size: size) { x, z in
+    let near = Land(n: cells, size: size) { x, z in
         let far = max(abs(x), abs(z)) / (size / 2), sink = simd_smoothstep(0.90, 1.0, far)
         return old.smoothAt(x + centre.x, z + centre.y) + more(x + centre.x, z + centre.y) * (1 - sink) - sink * (land.step * 0.8 + 0.5)
     }

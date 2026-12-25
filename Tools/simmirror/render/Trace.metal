@@ -225,8 +225,17 @@ inline float3 stars(float3 dir, constant Frame& f) {
     float4 dust = layered(dir * 5.2f + 3, 6, 0.6f);
     float lane = ramp(dust.x * 1.3f + 0.22f - abs(off + 0.03f + 0.10f * noise(dir * 2.3f)) * 5.0f, -0.25f, 0.55f);
     float grain = 0.75f + 0.55f * noise(dir * 13.0f) + 0.35f * noise(dir * 41.0f);
+    if (f.extra[1].w > 1 && band > 0.02f) { // so many faint stars that they are a mist
+        float3 q = dir * 430, i = floor(q);
+        for (int c = 0; c < 2; c++) for (int b = 0; b < 2; b++) for (int a = 0; a < 2; a++) {
+            float3 cell = i + float3(a, b, c) * sign(fract(q) - 0.5f), h = hash3(cell + 977.0f);
+            if (h.x > 0.30f * band * (1 - 0.6f * lane)) continue;
+            float3 star = normalize(cell + 0.25f + 0.5f * hash3(cell + 71));
+            sum += float3(0.86f, 0.90f, 1.0f) * (0.05f + 0.5f * pow(h.y, 6.0f)) * exp(-2 * (1 - dot(star, dir)) / square(f.extra[2].w));
+        }
+    }
     float cloud = band * (0.55f + 0.9f * noise(dir * 3.1f)) * grain * mix(1.0f, 0.42f, lane);
-    sum += float3(0.75f, 0.80f, 1.0f) * max(cloud, 0.0f) * 0.050f * f.extra[1].w;
+    sum += float3(0.75f, 0.80f, 1.0f) * max(cloud, 0.0f) * 0.034f * f.extra[1].w;
     return sum * bright * ramp(dir.y, 0.0f, 0.35f);
 }
 
