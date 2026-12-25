@@ -1015,6 +1015,19 @@ public struct PageTemplate: Hashable, Sendable {
         self.frameCount = next
         self.hasRail = rows.contains { $0.widthFraction < 0.999 }
     }
+
+    /// The plate left and right of the block. Photographs side by side are
+    /// cards, and a card stands inside the margin that the words and the
+    /// buttons keep; a photograph the whole width of the page runs off the
+    /// glass. A round corner that touches the glass is neither, and looks like
+    /// a mistake. It is the seam, so there is as much around a card as between
+    /// two of them.
+    public var margin: Double {
+        guard rows.contains(where: { $0.columns.count > 1 }),
+              !RuleSwitches.isDisabled("template.cardsKeepTheMargin")
+        else { return 0 }
+        return PageMetrics.seam
+    }
 }
 
 // MARK: - What a solved page is
@@ -1233,10 +1246,11 @@ public enum TemplateSolver {
         return (rects, scale)
     }
 
-    /// The block height this structure needs at scale `s`, on the full page
+    /// The block height this structure needs at scale `s`, on a block of this
     /// width. `nil` when the structure cannot be built at that scale at all.
     static func blockHeight(
         rows: [TemplateRow], aspects: [Double], scale: Double,
+        blockWidth: Double = PageMetrics.width,
         seam: Double = PageMetrics.seam
     ) -> Double? {
         func columnK(_ column: [Int]) -> Double {
@@ -1244,7 +1258,7 @@ public enum TemplateSolver {
         }
         var total = 0.0
         for row in rows {
-            let available = row.widthFraction * PageMetrics.width
+            let available = row.widthFraction * blockWidth
             let count = Double(row.columns.count)
             let denominator = scale * row.columns.reduce(0) { $0 + 1 / columnK($1) }
             guard denominator > 0 else { return nil }
@@ -1264,12 +1278,15 @@ public enum TemplateSolver {
     /// photograph sits on the PAGE.
     static func legal(
         rects: [PageRect], scale: Double, frames: [TemplateFrame],
-        head: Double, foot: Double
+        head: Double, foot: Double, margin: Double = 0
     ) -> (rects: [PageRect], crops: [NormalizedRect], keep: Double)? {
         let keep = min(scale, 1 / scale)
         guard keep >= PageMetrics.cropCap - 1e-9 else { return nil }
         let placed = rects.map {
-            PageRect(x: $0.x, y: $0.y + head, width: $0.width, height: $0.height)
+            PageRect(
+                x: $0.x + margin, y: $0.y + head,
+                width: $0.width, height: $0.height
+            )
         }
         var crops: [NormalizedRect] = []
         crops.reserveCapacity(placed.count)
@@ -1349,24 +1366,31 @@ public enum TemplateSolver {
     ) -> TemplateEvaluation? {
         guard frames.count == template.frameCount, !frames.isEmpty else { return nil }
         let aspects = frames.map(\.aspect)
+        let margin = template.margin
+        let width = PageMetrics.width - 2 * margin
         guard let shortest = blockHeight(
                 rows: template.rows, aspects: aspects,
-                scale: 1 / PageMetrics.cropCap
+                scale: 1 / PageMetrics.cropCap, blockWidth: width
               ),
               let tallest = blockHeight(
-                rows: template.rows, aspects: aspects, scale: PageMetrics.cropCap
+                rows: template.rows, aspects: aspects,
+                scale: PageMetrics.cropCap, blockWidth: width
               ) else { return nil }
         let stage = PageMetrics.stageHeight
         guard shortest <= stage + 1e-6 else { return nil }
         let ceiling = min(tallest, max(stage, shortest))
+        // The page a block of this width is measured against: the same page,
+        // smaller. The margin is not the photographs' to cover, and counted
+        // against them it would be paid for in height, which is a deeper crop.
+        let page = PageMetrics.width * PageMetrics.height
+            * (width / PageMetrics.width) * (width / PageMetrics.width)
         /// How much of the page the photographs cover at this block height.
         func coverage(_ height: Double) -> Double {
             guard let solved = solve(
                 rows: template.rows, aspects: aspects,
-                blockWidth: PageMetrics.width, blockHeight: height
+                blockWidth: width, blockHeight: height
             ) else { return 0 }
-            return solved.rects.reduce(0) { $0 + $1.area }
-                / (PageMetrics.width * PageMetrics.height)
+            return solved.rects.reduce(0) { $0 + $1.area } / page
         }
         let floor = SoloClipPage.fillFloor()
         var block = ceiling
@@ -1385,12 +1409,12 @@ public enum TemplateSolver {
         let foot = PageMetrics.height - head - block
         guard let solved = solve(
             rows: template.rows, aspects: aspects,
-            blockWidth: PageMetrics.width,
+            blockWidth: width,
             blockHeight: block
         ) else { return nil }
         guard let checked = legal(
             rects: solved.rects, scale: solved.scale, frames: frames,
-            head: head, foot: foot
+            head: head, foot: foot, margin: margin
         ) else { return nil }
         if template.hasRail {
             // The rail is the plate BESIDE a narrow row, measured on that row
@@ -1421,7 +1445,7 @@ public enum TemplateSolver {
             keep: checked.keep,
             head: head,
             foot: foot,
-            fill: area / (PageMetrics.width * PageMetrics.height),
+            fill: area / page,
             shade: shadeTotal / max(1e-6, shadeWeight)
         )
     }

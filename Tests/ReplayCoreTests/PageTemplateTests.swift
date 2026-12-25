@@ -69,8 +69,40 @@ struct PageTemplateTests {
         #expect(abs((quad?.fill ?? 0) - SoloClipPage.fillFloor()) < 1e-3)
         let block = (quad?.rects.map { $0.y + $0.height }.max() ?? 0)
             - (quad?.rects.map(\.y).min() ?? 0)
-        #expect(block > PageMetrics.stageHeight * 0.85)
+        // Against the page the cards have: as much smaller as their margin.
+        let share = 1 - 2 * (quad?.template.margin ?? 0) / PageMetrics.width
+        #expect(block > PageMetrics.stageHeight * 0.85 * share)
         #expect(block <= PageMetrics.stageHeight + 1e-6)
+    }
+
+    @Test("photographs side by side stand inside the margin, evenly")
+    func cardsKeepTheMargin() throws {
+        let margin = RuleSwitches.isDisabled("template.cardsKeepTheMargin")
+            ? 0 : PageMetrics.seam
+        for template in PageTemplateLibrary.all {
+            let solved = try #require(TemplateSolver.evaluate(
+                template, frames: portraits(template.frameCount)
+            ))
+            let left = solved.rects.map(\.x).min() ?? -1
+            let right = solved.rects.map { $0.x + $0.width }.max() ?? 0
+            #expect(abs(left - margin) < 1e-6)
+            #expect(abs(PageMetrics.width - right - margin) < 1e-6)
+            // As much between two cards as around them.
+            let first = solved.rects[0], second = solved.rects[1]
+            #expect(
+                abs(second.x - first.x - first.width - PageMetrics.seam) < 1e-6
+            )
+            // Nothing touches the glass, so nothing has a square corner left.
+            if margin > 0, !RuleSwitches.isDisabled("template.roundedSlots") {
+                for rect in solved.rects {
+                    let corners = SlotCorners.of(rect)
+                    #expect(corners.topLeading > 0 && corners.topTrailing > 0)
+                    #expect(corners.bottomLeading > 0 && corners.bottomTrailing > 0)
+                }
+            }
+        }
+        // A photograph the whole width of the page has no margin at all.
+        #expect(PageTemplate("STACK-2", "1 / 1").margin == 0)
     }
 
     @Test("every page is centred on the stage, and there is no second state")

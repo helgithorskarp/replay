@@ -197,7 +197,8 @@ public enum RuleSwitches {
         // page the packer can plan holds both a clip and a neighbour, so a
         // switch about whether the LIBRARY would compose one had nothing to
         // compose.
-        "template.breathingSeam", "template.roundedSlots",
+        "template.breathingSeam", "template.cardsKeepTheMargin",
+        "template.roundedSlots",
         "template.subjectsFitTheSlot", "template.sceneryMaySpanTheSlot",
         // verdict (10) — `pixelTwins` RETIRED 0822 (zero fires on all four
         // rolls, identical feeds ablated); it pays for `gen.photoshootLaw`.
