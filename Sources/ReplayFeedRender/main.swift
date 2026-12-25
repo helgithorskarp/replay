@@ -277,46 +277,40 @@ func write(_ text: String, x: Double, baseline: Double, size: Double, weight: NS
     ]).draw(at: NSPoint(x: x, y: baseline - font.ascender))
 }
 
+/// What a reader sees from the second post on: the words and the buttons at the
+/// foot, and nothing at the top.
 func drawChrome(of post: Post, page index: Int) {
-    let margin = PageMetrics.margin, button = PageMetrics.button
-    write("Replay", x: margin, baseline: phone.wordmarkCentre + 6, size: 17, weight: .heavy)
-    let right = phone.width - margin - button
-    let step = button + PageMetrics.buttonGap
-    let top = phone.wordmarkCentre - button / 2
-    let foot = phone.height - PageMetrics.captionFloor - button
-    for (x, y) in [(right, top), (right - step, top), (right, foot), (right, foot - step)] {
-        NSColor.white.withAlphaComponent(0.16).setFill()
-        NSBezierPath(ovalIn: NSRect(x: x, y: y, width: button, height: button)).fill()
-    }
+    let margin = PageMetrics.margin, height = PageMetrics.button
+    NSColor.white.withAlphaComponent(0.16).setFill()
+    NSBezierPath(
+        roundedRect: NSRect(
+            x: phone.width - margin - PageMetrics.capsule, y: phone.footCentre - height / 2,
+            width: PageMetrics.capsule, height: height
+        ), xRadius: height / 2, yRadius: height / 2
+    ).fill()
     if post.pages.count > 1 {
-        let gap = 4.0, count = Double(post.pages.count)
-        let width = (phone.width - 2 * margin - gap * (count - 1)) / count
         for page in post.pages.indices {
-            NSColor.white.withAlphaComponent(page == index ? 1 : 0.32).setFill()
+            NSColor.white.withAlphaComponent(page == index ? 1 : 0.4).setFill()
             NSBezierPath(roundedRect: NSRect(
-                x: margin + Double(page) * (width + gap),
-                y: phone.headerFoot - PageMetrics.positionBarHeight,
-                width: width, height: PageMetrics.positionBarHeight
+                x: margin + Double(page) * 16, y: phone.marksCentre - 1.5, width: 12, height: 3
             ), xRadius: 1.5, yRadius: 1.5).fill()
         }
     }
     // A post with a place has the date under it; one without is its date.
     let named = !post.subhead.isEmpty
-    let date = phone.height - PageMetrics.captionFloor
-    write(named ? post.subhead : post.headline, x: margin, baseline: date,
-          size: 13, weight: .regular)
+    let step = PageMetrics.copyLine + PageMetrics.copyGap
+    write(named ? post.subhead : post.headline, x: margin,
+          baseline: phone.footCentre + 5 + (named ? step / 2 : 0), size: 13, weight: .regular)
     if named {
-        write(post.headline, x: margin,
-              baseline: date - PageMetrics.copyLine - PageMetrics.copyGap,
+        write(post.headline, x: margin, baseline: phone.footCentre + 5 - step / 2,
               size: 13, weight: .semibold)
     }
 }
 
 @MainActor func draw(_ page: Page, _ index: Int, of post: Post, _ images: [NSImage?]) {
-    rows { y in
-        let paint = page.mount.painted(at: y, pageHeight: phone.height, shade: page.shade)
-        return NSColor(deviceRed: paint.red, green: paint.green, blue: paint.blue, alpha: 1)
-    }
+    let ground = page.mount
+    NSColor(deviceRed: ground.red, green: ground.green, blue: ground.blue, alpha: 1).setFill()
+    NSRect(x: 0, y: 0, width: phone.width, height: phone.height).fill()
     for (image, (rect, crop)) in zip(images, zip(page.rects, page.crops)) {
         let box = NSRect(
             x: rect.x * phone.width, y: rect.y * phone.height,
@@ -338,11 +332,22 @@ func drawChrome(of post: Post, page index: Int) {
         )
         NSGraphicsContext.restoreGraphicsState()
     }
-    rows { y in
-        NSColor(deviceWhite: 0, alpha: PageMetrics.scrimAlpha(
-            at: y, pageHeight: phone.height, shade: page.shade
+    // The shades lie on the pictures. The ground is dark enough by itself.
+    NSGraphicsContext.saveGraphicsState()
+    let pictures = NSBezierPath()
+    page.rects.forEach {
+        pictures.appendRect(NSRect(
+            x: $0.x * phone.width, y: $0.y * phone.height,
+            width: $0.width * phone.width, height: $0.height * phone.height
         ))
     }
+    pictures.setClip()
+    rows { y in
+        NSColor(deviceWhite: 0, alpha: PageMetrics.scrimAlpha(
+            at: y, on: phone, shade: page.shade
+        ))
+    }
+    NSGraphicsContext.restoreGraphicsState()
     if options["--chrome"] != nil { drawChrome(of: post, page: index) }
 }
 

@@ -86,11 +86,12 @@ private func check(
                     words, sourceLocation: sourceLocation)
         }
     }
-    // The outer edges end clear of the words or lie well under all of them.
+    // In the middle of the glass, and the lower edge ends above the words or lies
+    // under all of them.
     let top = boxes.map(\.y).min() ?? 0, foot = boxes.map(\.foot).max() ?? 0
-    #expect(top >= page.headerFoot - 0.01 && foot <= page.captionTop + 0.01
-        || top <= page.wordmarkCentre - PageMetrics.button / 2 + 0.01
-            && foot >= page.captionFoot - 0.01, words, sourceLocation: sourceLocation)
+    #expect(abs(top - (page.height - foot)) < 0.01, words, sourceLocation: sourceLocation)
+    #expect(foot <= page.captionTop + 0.01 || foot >= page.marks.foot - 0.01,
+            words, sourceLocation: sourceLocation)
 }
 
 @Suite("One picture on a page")
@@ -109,7 +110,7 @@ struct OnePictureTests {
         }
     }
 
-    @Test("Else it fills the room between the words, and touches none of them", arguments: phones)
+    @Test("Else it fills the room above the words, and touches none of them", arguments: phones)
     func room(phone: PageSize) throws {
         // The subject is as wide as the picture is where the room cuts it.
         let room = phone.width / phone.roomHeight
@@ -434,24 +435,28 @@ struct SeveralPicturesTests {
 
 @Suite("The room on every phone")
 struct PageSizeTests {
-    @Test("Header, room and caption follow each other with air between", arguments: phones)
+    @Test("The room, the caption and the marks follow each other with air between", arguments: phones)
     func order(phone: PageSize) {
-        #expect(phone.wordmarkCentre < phone.headerFoot)
-        #expect(phone.roomTop - phone.headerFoot == PageMetrics.clearance)
         #expect(phone.captionTop - phone.roomBottom == PageMetrics.clearance)
-        #expect(phone.captionFoot < phone.height)
-        #expect(phone.roomHeight > 0.65 * phone.height)
+        #expect(phone.captionFoot < phone.marks.y && phone.marks.foot < phone.height)
+        #expect(phone.roomHeight > 0.7 * phone.height)
         #expect(phone.coveringHeight > phone.roomHeight && phone.coveringHeight < phone.height)
-        #expect(phone.buttons.allSatisfy { $0.right < phone.width && $0.foot < phone.height })
+        // The buttons stand beside the words, on the same line.
+        let words = phone.caption, buttons = phone.capsule
+        #expect(words.right < buttons.x && buttons.right < phone.width)
+        #expect(abs((words.y + words.foot) - (buttons.y + buttons.foot)) < 1e-9)
+        // As far from the foot of the glass as the wordmark is from its top.
+        #expect(phone.height - phone.footCentre == phone.wordmarkCentre)
     }
 
-    @Test("A block stands in the middle of the room and never leaves the glass", arguments: phones)
+    @Test("A block stands in the middle of the glass and never leaves it", arguments: phones)
     func blocks(phone: PageSize) {
         for height in stride(from: 100, through: phone.height, by: 7) {
             let top = phone.top(ofBlock: height)
             #expect(top >= 0 && top + height <= phone.height + 1e-9)
             if height <= phone.roomHeight {
-                #expect(abs(top - phone.roomTop - (phone.roomBottom - top - height)) < 1e-9)
+                #expect(abs(top - (phone.height - top - height)) < 1e-9)
+                #expect(top + height <= phone.roomBottom + 1e-9)
             }
         }
     }

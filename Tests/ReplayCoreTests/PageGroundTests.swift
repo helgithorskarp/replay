@@ -9,28 +9,13 @@ struct PageGroundTests {
         value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
     }
 
-    @Test("the ground is one flat colour under the shades, on every phone", arguments: phones)
-    func theMountCompositesFlat(phone: PageSize) {
+    @Test("the ground has the pictures' hue and none of their brightness")
+    func theGroundTakesTheHue() {
         // A warm room.
         let mount = PlateColor.derived(from: [[0.20, 0.16, 0.12]])
-        // The shades fade away while the reader holds the page.
-        for (shade, growth) in [
-            (PageShade.full, 0.0), (.none, 0), (PageShade(top: 0.35, bottom: 0.7), 0), (.full, 120),
-        ] {
-            for y in stride(from: 0.0, through: phone.height, by: 7) {
-                let painted = mount.painted(
-                    at: y, pageHeight: phone.height, captionGrowth: growth, shade: shade
-                )
-                let clear = 1 - PageMetrics.scrimAlpha(
-                    at: y, pageHeight: phone.height, captionGrowth: growth, shade: shade
-                )
-                #expect(abs(painted.red * clear - mount.red) < 0.005)
-                #expect(abs(painted.green * clear - mount.green) < 0.005)
-                #expect(abs(painted.blue * clear - mount.blue) < 0.005)
-            }
-        }
-        // The room's hue, with its brightness thrown away.
-        #expect(mount.red > mount.blue)
+        #expect(mount.red > mount.green && mount.green > mount.blue)
+        // White words read on it without any shade.
+        #expect(1.05 / (linear(mount.red) + 0.05) > 12)
     }
 
     @Test("no photograph gives a loud ground", arguments: [
@@ -57,7 +42,8 @@ struct PageGroundTests {
 
     @Test("the shade is as strong as the light under the words, and no more")
     func theShadeFollowsTheLight() {
-        #expect(shade(.made(0.46, light: 0)) == PageShade(top: PageShade.least, bottom: PageShade.least))
+        // None at all where white words read by themselves.
+        for light: UInt8 in [0, 60, 102] { #expect(shade(.made(0.46, light: light)) == .none) }
         let white = shade(.made(0.46, light: 255))
         #expect(white.bottom > 0.95 && white.top > 0.95)
         var last = 0.0
@@ -93,7 +79,7 @@ struct PageGroundTests {
                 frames: [frame], on: .reference
             ).bottom
         }
-        #expect(bottom(box(0, 0, 0.46, 1)) == PageShade.least)
+        #expect(bottom(box(0, 0, 0.46, 1)) == 0)
         #expect(bottom(box(0.54, 0, 0.46, 1)) > 0.95)
     }
 
@@ -104,7 +90,7 @@ struct PageGroundTests {
             let page = PageComposition(name: "", rects: [.full], crops: [.full])
             let shade = PageShade.needed(by: page, frames: [frame], on: phone)
             func contrast(at y: Double) -> Double {
-                let clear = 1 - PageMetrics.scrimAlpha(at: y, pageHeight: phone.height, shade: shade)
+                let clear = 1 - PageMetrics.scrimAlpha(at: y, on: phone, shade: shade)
                 return 1.05 / (linear(Double(light) / 255 * clear) + 0.05)
             }
             // 4.5 to 1 for the caption, 3 to 1 for the wordmark, which is large.
@@ -115,13 +101,18 @@ struct PageGroundTests {
         }
     }
 
+    @Test("the shade is gone a little above the words", arguments: phones)
+    func theShadeStaysAtTheFoot(phone: PageSize) {
+        let onlyTheFoot = PageShade(top: 0, bottom: 1)
+        #expect(PageMetrics.scrimAlpha(at: phone.captionTop - 60, on: phone, shade: onlyTheFoot) == 0)
+        #expect(PageMetrics.scrimAlpha(at: phone.captionTop - 30, on: phone, shade: onlyTheFoot) > 0)
+    }
+
     @Test("larger type keeps its shade", arguments: [0.0, 90.0])
     func theCaptionReadsWhenItGrows(captionGrowth: Double) {
         let page = PageSize.reference
         for y in stride(from: page.captionTop - captionGrowth, through: page.captionFoot, by: 1) {
-            let grey = 1 - PageMetrics.scrimAlpha(
-                at: y, pageHeight: page.height, captionGrowth: captionGrowth
-            )
+            let grey = 1 - PageMetrics.scrimAlpha(at: y, on: page, captionGrowth: captionGrowth)
             #expect(1.05 / (linear(grey) + 0.05) >= 4.5, "\(y)")
         }
     }

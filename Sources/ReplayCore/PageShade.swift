@@ -14,29 +14,26 @@ public struct PageShade: Codable, Hashable, Sendable {
     public static let full = PageShade(top: 1, bottom: 1)
     public static let none = PageShade(top: 0, bottom: 0)
 
-    /// The quiet least under words that stand on a picture.
-    static let least = 0.35
-
     /// Read off the light of the pictures where the words stand. A picture
     /// whose light was never measured is taken for a white one, and so is a
     /// clip, which moves.
     static func needed(
         by composition: PageComposition, frames: [TemplateFrame], on page: PageSize
     ) -> PageShade {
-        // The wordmark is large type and needs 3 to 1, the caption 4.5 to 1:
-        // the brightest grey white type may stand on, as a share of white. Over
-        // a white sky all of the shade is not enough for the wordmark, and it
-        // reads by the shadow it carries.
-        func strength(under words: PageBox, allowed: Double, at y: Double) -> Double {
-            let place = words.inset(by: -8, -12)
-            guard let light = brightest(in: place, composition, frames, page) else { return 0 }
-            guard light > allowed else { return least }
-            let shade = PageMetrics.scrimAlpha(at: y, pageHeight: page.height)
-            return min(1, max(least, (1 - allowed / light) / shade))
+        // None where white type reads by itself, and from there on as much as
+        // keeps the picture behind it that dark. The caption needs 4.5 to 1,
+        // the wordmark, which is large type, 3 to 1. Over a white sky all of
+        // the shade is not enough for the wordmark, and it reads by the shadow
+        // it carries.
+        func strength(under words: PageBox, darkest: Double, at y: Double) -> Double {
+            guard let light = brightest(
+                in: words.inset(by: -8, -12), composition, frames, page
+            ), light > darkest else { return 0 }
+            return min(1, (1 - darkest / light) / PageMetrics.scrimAlpha(at: y, on: page))
         }
         return PageShade(
-            top: strength(under: page.wordmark, allowed: 0.584, at: page.wordmarkCentre),
-            bottom: strength(under: page.caption, allowed: 0.466, at: page.captionTop)
+            top: strength(under: page.wordmark, darkest: 0.5, at: page.wordmarkCentre),
+            bottom: strength(under: page.caption, darkest: 0.4, at: page.captionTop)
         )
     }
 

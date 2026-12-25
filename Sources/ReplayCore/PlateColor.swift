@@ -1,11 +1,7 @@
 import Foundation
 
-/// The colour behind a page's pictures, sRGB 0...1, as the eye sees it under
-/// the shades and not as painted.
-///
-/// It lies where the shades are heaviest, so painting the colour itself there
-/// would give a gradient. The renderer paints `value / (1 - alpha(y))`, which
-/// composites to this colour, flat.
+/// The colour behind a page's pictures, sRGB 0...1. It is dark enough for white
+/// words by itself: the shades lie on the pictures only, and it stays flat.
 public struct PlateColor: Codable, Hashable, Sendable {
     public var red: Double
     public var green: Double
@@ -48,25 +44,5 @@ public struct PlateColor: Codable, Hashable, Sendable {
     static func linearToSRGB(_ value: Double) -> Double {
         let v = min(1, max(0, value))
         return v <= 0.0031308 ? v * 12.92 : 1.055 * pow(v, 1 / 2.4) - 0.055
-    }
-
-    /// What has to be painted at `y` so that the eye sees this colour under as
-    /// much of the shades as is drawn: the page's own, none while the reader
-    /// holds it to see only the photograph, and everything between while they
-    /// fade. The divisor is clamped so that nothing blows out where the shade
-    /// is heaviest.
-    public func painted(
-        at y: Double, pageHeight: Double, captionGrowth: Double = 0,
-        shade: PageShade = .full
-    ) -> PlateColor {
-        let alpha = PageMetrics.scrimAlpha(
-            at: y, pageHeight: pageHeight, captionGrowth: captionGrowth, shade: shade
-        )
-        let gain = 1.0 / min(1.0, max(0.22, 1.0 - alpha))
-        return PlateColor(
-            red: min(1, red * gain),
-            green: min(1, green * gain),
-            blue: min(1, blue * gain)
-        )
     }
 }

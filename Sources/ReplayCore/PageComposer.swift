@@ -29,8 +29,8 @@ public struct PageComposition: Hashable, Sendable {
 /// Where every picture of a page stands, and which part of it is shown.
 ///
 /// The photograph is the page. A picture alone is drawn as large as its
-/// subject allows: it fills the phone, or else the room between the header and
-/// the caption, and stands whole when both would lose something that matters.
+/// subject allows: it fills the phone, or else the room above the caption, and
+/// stands whole when both would lose something that matters.
 /// Several run from edge to edge with a hairline between them, and fill the
 /// phone when each can give up the same small share.
 public enum PageComposer {
@@ -50,7 +50,7 @@ public enum PageComposer {
     /// A crop does not draw a picture with more than this many screen pixels
     /// for one of its own, on a screen of three to the point. One that takes
     /// less than a tenth off the sides enlarges it by no more than that.
-    static let enlargement = 2.4
+    static let enlargement = 3.0
     /// The strongest picture leads. One this much weaker may lead instead when
     /// the page then fills the phone.
     static let nearlyAsStrong = 0.15
@@ -228,12 +228,11 @@ public enum PageComposer {
         return width / window.width * 3 <= enlargement * Double(pixels)
     }
 
-    /// How many faces that matter the words, the buttons or the position bar
-    /// stand on.
+    /// How many faces that matter the words or the buttons stand on.
     static func facesUnderWords(
         _ composition: PageComposition, _ frames: [TemplateFrame], on page: PageSize
     ) -> Int {
-        let words = [page.wordmark, page.caption] + page.buttons
+        let words = [page.caption, page.marks, page.capsule]
         return frames.indices.reduce(0) { sum, index in
             let rect = composition.rects[index], crop = composition.crops[index]
             let across = rect.width * page.width / crop.width
@@ -245,7 +244,6 @@ public enum PageComposer {
                     width: face.width * across, height: face.height * down
                 )
                 return words.map(box.shared).reduce(0, +) > 0.15 * box.area
-                    || box.inset(by: 0, 0.15 * box.height).shared(with: page.positionBar) > 0
             }
         }
     }
