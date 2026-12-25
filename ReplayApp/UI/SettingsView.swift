@@ -132,7 +132,7 @@ private struct HiddenSection: View {
                     HiddenListView()
                 } label: {
                     LabeledContent(
-                        "Hidden photos and stories", value: items.count.formatted()
+                        "Hidden photos and posts", value: items.count.formatted()
                     )
                 }
             } header: {
@@ -214,7 +214,7 @@ private struct HiddenRow: View {
         let contents = AppModel.counted(
             photos: item.assetIDs.count - videos, videos: videos
         )
-        return item.isStory ? "Story, \(contents)" : contents
+        return item.isStory ? "Post, \(contents)" : contents
     }
 
     private var button: some View {

@@ -547,7 +547,7 @@ struct FeedPagerView: UIViewRepresentable {
         //     upward swipe may be undone.
         //  2. Rest on one post for a minute mid-pass. The photograph must not
         //     change under it and the words must not be replaced.
-        //  3. Park on the "more stories on the way" card while the pass runs.
+        //  3. Park on the "More posts on the way" card while the pass runs.
         //     The offset is held, so the first appended story arrives under
         //     the reader and the spinner slides below it. Nothing jumps.
         //  4. Hide the story on screen. The feed lands on its replacement

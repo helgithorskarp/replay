@@ -28,9 +28,9 @@ struct LovedFeedView: View {
             if posts.isEmpty {
                 MessageScreen(
                     title: "Nothing loved yet",
-                    detail: "Double tap a story to keep it here.",
+                    detail: "Double tap a post to keep it here.",
                     // A double tap is how VoiceOver presses anything at all.
-                    spokenDetail: "Like a story to keep it here.",
+                    spokenDetail: "Love a post to keep it here.",
                     safeAreaInsets: safeAreaInsets
                 )
             } else {

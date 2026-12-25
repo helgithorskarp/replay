@@ -9,8 +9,8 @@ struct LoadingMorePageView: View {
 
     var body: some View {
         MessageScreen(
-            title: "More stories on the way",
-            detail: "Replay is still looking through your photos. The next story appears here by itself.",
+            title: "More posts on the way",
+            detail: "Replay is still looking through your photos. The next post appears here by itself.",
             safeAreaInsets: safeAreaInsets
         )
     }
@@ -92,8 +92,8 @@ struct EmptyFeedView: View {
                 )
             case let .tooFewChosen(count):
                 MessageScreen(
-                    title: "Not enough for a story yet",
-                    detail: "Replay found no story in the \(model.librarySays(count)) you picked. Add more photos from the same day or trip.",
+                    title: "Not enough for a post yet",
+                    detail: "Replay couldn’t make a post from the \(model.librarySays(count)) you picked. Add more photos from the same day or trip.",
                     action: .init("Add more photos") {
                         model.presentLimitedLibraryPicker()
                     },
@@ -109,15 +109,15 @@ struct EmptyFeedView: View {
                 )
             case .allHidden:
                 MessageScreen(
-                    title: "Every story is hidden",
-                    detail: "You can show them again in Settings, under Hidden photos and stories.",
+                    title: "Every post is hidden",
+                    detail: "You can show them again in Settings, under Hidden photos and posts.",
                     action: settings,
                     safeAreaInsets: safeAreaInsets
                 )
             case let .nothingUsable(count):
                 MessageScreen(
                     title: "Nothing to show yet",
-                    detail: "Replay looked through \(model.librarySays(count)) and found no story. It leaves out screenshots, saved pictures and photos of documents. Take some photos and come back.",
+                    detail: "Replay looked through \(model.librarySays(count)) and couldn’t make a post from them. It leaves out screenshots, saved pictures and photos of documents. Take some photos and come back.",
                     others: [settings],
                     safeAreaInsets: safeAreaInsets
                 )
@@ -125,7 +125,7 @@ struct EmptyFeedView: View {
                 if let hasWiFi {
                     let found = most
                         ? "They aren’t on this iPhone."
-                        : "Replay found no story in the ones on this iPhone."
+                        : "Replay couldn’t make a post from the ones on this iPhone."
                     let them = most ? "them" : "the rest"
                     MessageScreen(
                         title: most

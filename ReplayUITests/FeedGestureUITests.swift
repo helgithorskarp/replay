@@ -299,7 +299,7 @@ final class FeedGestureUITests: XCTestCase {
             .descendants(matching: .any)
             .matching(NSPredicate(format: "identifier BEGINSWITH 'post-'")).firstMatch
         let hidden = story.label
-        choose("Hide this story")
+        choose("Hide this post")
         let undo = app.buttons["Undo"]
         XCTAssertTrue(undo.waitForExistence(timeout: 2))
         // At once, before anything else is read: it is there for five seconds.
@@ -308,7 +308,7 @@ final class FeedGestureUITests: XCTestCase {
         XCTAssertEqual(story.label, hidden, "it came back to its place")
         XCTAssertFalse(undo.exists)
 
-        choose("Hide this story")
+        choose("Hide this post")
         XCTAssertTrue(undo.waitForExistence(timeout: 2))
         XCTAssertNotEqual(story.label, hidden, "the story went at once")
         XCTAssertTrue(story.label.hasPrefix("Post 2,"), story.label)

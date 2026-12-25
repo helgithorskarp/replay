@@ -40,7 +40,7 @@ struct FeedHeader: View {
             Button("Settings", systemImage: "gearshape", action: showSettings)
             if let story {
                 Divider()
-                Button("Hide this story", systemImage: "eye.slash", action: story.hide)
+                Button("Hide this post", systemImage: "eye.slash", action: story.hide)
                 Button(
                     story.neverShowTitle,
                     systemImage: "hand.raised",

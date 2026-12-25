@@ -148,7 +148,7 @@ public struct LovedPost: Codable, Hashable, Identifiable, Sendable {
 public struct HiddenChoice: Codable, Hashable, Identifiable, Sendable {
     public var post: PostSpec
     public var hiddenAt: Date
-    /// `true` for "Hide this story", `false` for "Never show these photos".
+    /// `true` for "Hide this post", `false` for "Never show these photos".
     public var isStory: Bool
     public var id: String { post.id }
     public var assetIDs: [String] { post.orderedAssetIDs }

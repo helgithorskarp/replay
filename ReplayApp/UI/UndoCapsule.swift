@@ -24,7 +24,7 @@ struct UndoCapsule: View {
     }
 
     private var words: some View {
-        Text("Story hidden").font(ReplayStyle.body)
+        Text("Post hidden").font(ReplayStyle.body)
     }
 
     private var button: some View {
@@ -37,6 +37,6 @@ struct UndoCapsule: View {
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .accessibilityHint("Puts the story back in its place")
+        .accessibilityHint("Puts the post back in its place")
     }
 }

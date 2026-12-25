@@ -50,7 +50,7 @@ struct PostSpeech: ViewModifier {
                     Button("Share all") { model.share(post, page: page, scope: .all) }
                 }
                 if canHide {
-                    Button("Hide this story") { model.hide(post: post) }
+                    Button("Hide this post") { model.hide(post: post) }
                 }
             }
     }

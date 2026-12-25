@@ -147,7 +147,7 @@ struct FeedParityExclusionTests {
         #expect(after.state.queue.count == baseline.state.queue.count)
     }
 
-    /// "Hide this story" is about the story, not about one arrangement of it. A
+    /// "Hide this post" is about the story, not about one arrangement of it. A
     /// day holds enough photographs for several tellings, and none of them may
     /// walk into the slot the reader just emptied.
     @Test

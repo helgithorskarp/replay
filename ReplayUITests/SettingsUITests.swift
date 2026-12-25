@@ -22,7 +22,7 @@ final class SettingsUITests: XCTestCase {
         XCTAssertTrue(menu.waitForExistence(timeout: 240), "feed never became ready")
         for _ in 0..<stories {
             menu.tap()
-            app.buttons["Hide this story"].tap()
+            app.buttons["Hide this post"].tap()
             XCTAssertTrue(app.buttons["Undo"].waitForExistence(timeout: 5))
             sleep(1)
         }
@@ -111,7 +111,7 @@ final class SettingsUITests: XCTestCase {
     func testHiddenThingsCanBeShownAgain() throws {
         openSettings(hiding: 2)
         let row = app.buttons.matching(
-            NSPredicate(format: "label BEGINSWITH 'Hidden photos and stories'")
+            NSPredicate(format: "label BEGINSWITH 'Hidden photos and posts'")
         ).firstMatch
         reach(row)
         row.tap()

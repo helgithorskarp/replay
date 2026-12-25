@@ -2,7 +2,7 @@ import Foundation
 import SwiftUI
 import ReplayCore
 
-/// One line of "Hidden photos and stories" in Settings.
+/// One line of "Hidden photos and posts" in Settings.
 struct HiddenItem: Identifiable, Hashable, Sendable {
     let id: String
     /// The place, or empty when none is known.
@@ -43,7 +43,7 @@ extension AppModel {
         persisted.feedState.queue.removeAll { $0.id == post.id }
         pruneRevealAfterRemoval()
         justHidden = JustHidden(slot: slot, until: .now + undoLifetime)
-        AccessibilityNotification.Announcement("Story hidden. Undo is on the screen.")
+        AccessibilityNotification.Announcement("Post hidden. Undo is on the screen.")
             .post()
         publishPersistedState()
         saveSoon()
