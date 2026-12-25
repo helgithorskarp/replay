@@ -172,6 +172,6 @@
   "shots": [
    {"name": "morning-1", "time": "09:10", "mm": 50, "eye": [0.1, 0.34, 0.4], "look": [0.02, 0.03, -0.02], "aperture": 0.006, "focus": 0.5, "leads": true, "heart": [0.44, 0.45]},
    {"name": "morning-2", "time": "09:12", "mm": 48, "shape": "square", "eye": [0.05, 0.62, 0.05], "look": [0.05, 0, 0.04], "aperture": 0.003, "focus": 0.6, "heart": [0.36, 0.38]},
-   {"name": "morning-3", "time": "09:15", "mm": 70, "eye": [0.16, 0.16, 0.42], "look": [-0.03, 0.06, -0.04], "aperture": 0.007, "focus": 0.42, "heart": [0.45, 0.5]}
+   {"name": "morning-3", "time": "09:15", "mm": 70, "eye": [0.16, 0.16, 0.42], "look": [-0.03, 0.06, -0.04], "aperture": 0.007, "focus": 0.42, "heart": [0.56, 0.5]}
   ]}
 ]}

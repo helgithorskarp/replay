@@ -149,8 +149,8 @@ def main(folder, only_drawn):
             taken = taken.replace(tzinfo=ZoneInfo(occasion["zone"]), second=rng.randint(0, 59))
             # The picture that stands for its occasion is the best of it.
             leads = shot.get("leads", False)
-            look = round(rng.uniform(0.89, 0.92), 3) + 0.03 * leads
-            wanted = 0.90 if leads else rng.uniform(0.62, 0.80)
+            look = round(rng.uniform(0.905, 0.92), 3) + 0.03 * leads
+            wanted = 0.90 if leads else rng.uniform(0.70, 0.80)
             read = signals_of(look, shot["labels"], print_of(journey, number, look, wanted, interest, junk))
             assets.append({
                 "stableID": identifier, "mediaType": "video" if is_clip else "photo",
