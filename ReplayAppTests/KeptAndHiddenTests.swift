@@ -36,13 +36,19 @@ final class KeptAndHiddenTests: XCTestCase {
         }
         edit(&state)
         model.replacePersistedStateForTesting(state)
-        // These models live beside the app under test and must not write its
-        // file.
         addTeardownBlock { @MainActor in
             model.pendingSaveTask?.cancel()
             model.refillTask?.cancel()
         }
         return model
+    }
+
+    /// The tests run inside the installed app, beside a real feed.
+    func testAMadeUpStateIsNeverWrittenOverTheRealOne() async throws {
+        let model = model([post("made-up-for-a-test", ["1"])])
+        _ = await model.savePersisted()
+        let saved = try await model.persistence.load()
+        XCTAssertFalse(saved.feedState.queue.contains { $0.id == "made-up-for-a-test" })
     }
 
     // MARK: Loved

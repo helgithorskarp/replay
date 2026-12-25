@@ -214,6 +214,11 @@ final class AppModel {
     /// Nil while `UnlockSwitch` is off: nothing asks the App Store anything.
     @ObservationIgnored let purchases = UnlockSwitch.makeStore()
     @ObservationIgnored let persistence = AppPersistence.shared
+    #if DEBUG
+    /// A state made up by a test. Tests run inside the installed app, whose
+    /// one file is the reader's real feed, so this is never written.
+    @ObservationIgnored var holdsTestState = false
+    #endif
     @ObservationIgnored var musicLibrary: MusicLibrary?
     /// THE INVALIDATION FOR `posts`, in one line and in the only place that
     /// cannot be forgotten.
@@ -3270,6 +3275,7 @@ final class AppModel {
     /// Test-only seam for verifying that ignored persistence mutations are
     /// published through `persistedStateRevision`.
     func replacePersistedStateForTesting(_ state: PersistedReplayState) {
+        holdsTestState = true
         persisted = state
         clearedAssetIDs = []
         rebuildAssetIndex()

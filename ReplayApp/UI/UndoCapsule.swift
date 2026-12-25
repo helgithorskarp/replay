@@ -14,7 +14,7 @@ struct UndoCapsule: View {
             }
             VStack(spacing: 0) {
                 words.padding(.top, 14)
-                button
+                button.padding(.bottom, 8)
             }
             .padding(.horizontal, 20)
         }
