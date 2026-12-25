@@ -5275,8 +5275,7 @@ public enum PostCandidateGenerator {
     /// The overflow is bounded by one group's kind count and happens at most once per
     /// trip.
     ///
-    /// Ablate with `gen.kindWholePartitionPacing`, which makes this `prefix(cap)`
-    /// (see TUNING.md, "The rule budget").
+    /// Ablate with `gen.kindWholePartitionPacing`, which makes this `prefix(cap)`.
     static func pacedUnits(
         _ units: [KindMintUnit],
         cap: Int,

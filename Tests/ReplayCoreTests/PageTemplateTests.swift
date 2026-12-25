@@ -4,9 +4,8 @@ import Testing
 
 /// The template library's contracts as tests.
 ///
-/// The library was designed in Python
-/// (`Tools/loop/work/run-0806/recon/templates/FINAL/`), which `replay-pagelab`
-/// checks the port against. These are the invariants a rendered sheet cannot
+/// The library was first drawn in Python, and `replay-pagelab` checks the port
+/// against those drawings. These are the invariants a rendered sheet cannot
 /// show: a crop cap that holds by construction, a face that is never cut, a
 /// page that is not dimmed to make room for the wordmark, and a ledger that
 /// gives the same feed the same pages every time.

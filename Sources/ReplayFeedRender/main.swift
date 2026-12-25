@@ -25,8 +25,7 @@ import ReplayCore
 //   --thumbs DIR     take pixels from a local thumbnail folder (NAME.jpg)
 //                    instead of PhotoKit. For machines where Photos access is
 //                    denied; also makes a run reproducible.
-//   --idmap FILE     JSON {feedAssetID: thumbnailName} used with --thumbs
-//                    (Tools/loop/work/arch-0805/dev2lib.json).
+//   --idmap FILE     JSON {feedAssetID: thumbnailName} used with --thumbs.
 //   --page W:H       page aspect. Default 440:956, the reference phone.
 //   --page-height N  how tall one drawn page is, in pixels. Default 480, a
 //                    sheet-sized page. 956 is true phone geometry: the gutter
@@ -454,8 +453,7 @@ if thumbsDirectory == nil {
         print("""
         photos access not granted (status \(status.rawValue)).
         Pass --thumbs <dir> [--idmap <file>] to render from local thumbnails
-        instead — e.g. --thumbs Tools/loop/work/thumbs \
-        --idmap Tools/loop/work/arch-0805/dev2lib.json
+        instead.
         """)
         exit(1)
     }

@@ -4,8 +4,7 @@ import Testing
 
 // The per-page packer. The rules under test are the standing ones, applied to
 // a page instead of a post: packing never crops a photograph, video never
-// tiles, and a collage only takes the class of frame its cells belong to. The
-// fill numbers are the table in Tools/loop/work/newloop/magic/report.md.
+// tiles, and a collage only takes the class of frame its cells belong to.
 
 private let page = PageShape.referencePageAspect
 

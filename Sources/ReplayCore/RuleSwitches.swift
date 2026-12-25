@@ -46,12 +46,11 @@ public enum RuleSwitches {
     ///     )"
     ///
     /// The rule budget rests on this count: adding a switch requires retiring one.
-    /// See `TUNING.md`, "The rule budget".
     public static let knownNames: Set<String> = [
         // editor (11): one question, "would anybody stop on this photograph", asked
         // wherever a frame earns or loses its place: which frames a story draws, what
         // a post keeps, what it opens on, whether it runs, and what the reader meets
-        // first. See `TUNING.md`, "The editor".
+        // first.
         "interest.scenery",
         "rank.editor", "rank.editorCollections", "rank.editorOpener",
         "rank.editorLooksAgain", "rank.editorRepeats", "rank.editorWithdraws", "rank.interestQuality",
@@ -107,8 +106,7 @@ public enum RuleSwitches {
         "plan.finishStartedMoments", "plan.momentComplete",
         // provenance (1)
         "provenance.cameraHeaderPrior",
-        // own life (2): which posts and pictures are not the reader's own. See
-        // `TUNING.md`, "Only their own life".
+        // own life (2): which posts and pictures are not the reader's own.
         "rank.ownLifeFrames", "rank.ownLifePosts",
         // rank (62): `foldFindsRoom` answers one question, "has the target room for
         // these frames?", including the archetype refusal.

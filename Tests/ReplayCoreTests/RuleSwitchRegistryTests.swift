@@ -7,8 +7,7 @@ import Testing
 /// drifts from the source refuses a real switch or accepts a dead name, so it is re-derived
 /// from the source and compared both ways.
 ///
-/// The count is a budget: adding a switch requires retiring one (TUNING.md, "The rule
-/// budget").
+/// The count is a budget: adding a switch requires retiring one.
 @Suite("Rule switch registry")
 struct RuleSwitchRegistryTests {
     /// Every `RuleSwitches.isDisabled("...")` literal in `Sources/`. A switch name is a

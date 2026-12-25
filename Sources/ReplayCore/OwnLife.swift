@@ -94,8 +94,7 @@ extension ProvenanceVerdict {
 /// by a camera, and its shape is one the reader's cameras do not make. A
 /// friend's photograph loses its header the same way, so neither fact
 /// convicts; they only raise the bar, and such a post has to be as worth
-/// stopping for as the middle post of this feed. See `TUNING.md`, "Only their
-/// own life".
+/// stopping for as the middle post of this feed.
 extension FeedRanker {
 
     struct OwnLifeOutcome {
