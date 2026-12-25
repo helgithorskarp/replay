@@ -66,6 +66,7 @@ struct PostTemplate: View {
                 PageView(page: page)
             }
         }
+        .environment(\.captionPlace, post.caption().place)
         .onAppear {
             restoreCarouselPage()
             normalizeSelection()
@@ -162,7 +163,7 @@ struct PageView: View {
                         plays: picture.assetID == clip,
                         opens: pictures.count == 1,
                         shade: page.shade.under(
-                            pictures, captionGrowth: growth.points, on: glass
+                            pictures, captionGrowth: growth.points(on: size.width), on: glass
                         )
                     )
                 }

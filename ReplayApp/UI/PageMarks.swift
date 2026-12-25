@@ -88,6 +88,10 @@ extension View {
 
 struct CaptionPlace: ViewModifier {
     static let largest = DynamicTypeSize.accessibility2
+    /// What is left free at the right of ordinary words: the capsule, and a gap.
+    @MainActor static var besideTheCapsule: CGFloat {
+        ReplayStyle.margin + ReplayStyle.capsule.width + 14
+    }
 
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -105,10 +109,7 @@ struct CaptionPlace: ViewModifier {
             .dynamicTypeSize(...Self.largest)
             .alignmentGuide(.bottom) { Self.top(ofWords: $0.height, isLarge: isLarge) }
             .padding(.leading, ReplayStyle.margin)
-            .padding(
-                .trailing,
-                ReplayStyle.margin + (isLarge ? 0 : ReplayStyle.capsule.width + 14)
-            )
+            .padding(.trailing, isLarge ? ReplayStyle.margin : Self.besideTheCapsule)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
     }
 }

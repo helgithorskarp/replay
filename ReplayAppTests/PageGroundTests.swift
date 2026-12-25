@@ -68,10 +68,11 @@ final class PageGroundTests: XCTestCase {
     /// shadow only adds to it.
     @MainActor
     func testTheCaptionReadsOverAPureWhitePhotograph() async throws {
+        let place = "A place with a rather long name"
         for screen in Self.screens {
             for size in [DynamicTypeSize.large, .xxxLarge, .accessibility5] {
                 let words = try await caption(
-                    place: "A place with a rather long name", date: "January 1, 2024",
+                    place: place, date: "January 1, 2024",
                     screen: screen, textSize: size
                 )
                 let box = try XCTUnwrap(words.rows(brighterThan: 0.6))
@@ -80,6 +81,7 @@ final class PageGroundTests: XCTestCase {
                         Color.white
                         PageShades()
                     }
+                    .environment(\.captionPlace, place)
                     .dynamicTypeSize(size),
                     size: screen
                 )
@@ -90,6 +92,31 @@ final class PageGroundTests: XCTestCase {
                 }
             }
         }
+    }
+
+    /// Nothing darkens the top of a photograph once the name of the app and its
+    /// buttons have left it, nor where they never stood.
+    @MainActor
+    func testTheShadeAtTheTopLeavesWithTheWordsThere() async throws {
+        let look = FeedLook()
+        func top(_ look: FeedLook?) async throws -> Double {
+            let page = try await PageSnapshot.of(
+                ZStack {
+                    Color.white
+                    PageShades()
+                }
+                .environment(look),
+                size: Self.screens[0]
+            )
+            return Self.light(page.colour(x: 40, y: 8))
+        }
+        let before = try await top(look)
+        XCTAssertLessThan(before, 0.4)
+        look.leaveTop()
+        let after = try await top(look)
+        XCTAssertGreaterThan(after, 0.98)
+        let without = try await top(nil)
+        XCTAssertGreaterThan(without, 0.98)
     }
 
     /// The words and the buttons stand where the pages are planned for them.

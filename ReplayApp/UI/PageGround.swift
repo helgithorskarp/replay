@@ -4,25 +4,39 @@ import SwiftUI
 /// What stands behind and over the pictures: the night, the two shades and the
 /// caption. The feed, the intro and the loading screen all draw these.
 
+extension EnvironmentValues {
+    /// The name in the caption over this page. A long one takes two lines, and
+    /// the shade has to reach as far up as it does.
+    @Entry var captionPlace: String?
+}
+
 /// How much higher than two 13pt lines the caption reaches at the reader's own
 /// text size. The dark part of the bottom shade reaches as far up as the words
 /// do.
 struct CaptionGrowth: DynamicProperty {
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.captionPlace) private var place
 
-    @MainActor var points: CGFloat {
-        let line = UIFontMetrics(forTextStyle: .footnote).scaledValue(
-            for: PageMetrics.copyLine,
-            compatibleWith: UITraitCollection(
-                preferredContentSizeCategory: .init(min(typeSize, CaptionPlace.largest))
-            )
+    @MainActor func points(on pageWidth: CGFloat) -> CGFloat {
+        let type = UITraitCollection(
+            preferredContentSizeCategory: .init(min(typeSize, CaptionPlace.largest))
         )
+        let line = UIFontMetrics(forTextStyle: .footnote)
+            .scaledValue(for: PageMetrics.copyLine, compatibleWith: type)
         // The accessibility sizes let the place and the date take two lines each.
-        let lines: CGFloat = typeSize.isAccessibilitySize ? 4 : 2
-        let top = CaptionPlace.top(
-            ofWords: lines * line + PageMetrics.copyGap, isLarge: typeSize.isAccessibilitySize
-        )
+        let isLarge = typeSize.isAccessibilitySize
+        let lines: CGFloat = isLarge ? 4 : takesTwoLines(type, on: pageWidth) ? 3 : 2
+        let top = CaptionPlace.top(ofWords: lines * line + PageMetrics.copyGap, isLarge: isLarge)
         return max(0, top - (ReplayStyle.glass.height - ReplayStyle.glass.captionTop))
+    }
+
+    @MainActor private func takesTwoLines(_ type: UITraitCollection, on pageWidth: CGFloat) -> Bool {
+        guard let place else { return false }
+        let size = UIFont.preferredFont(forTextStyle: .footnote, compatibleWith: type).pointSize
+        let name = (place as NSString).size(
+            withAttributes: [.font: UIFont.systemFont(ofSize: size, weight: .semibold)]
+        )
+        return name.width > pageWidth - ReplayStyle.margin - CaptionPlace.besideTheCapsule
     }
 }
 
@@ -61,6 +75,7 @@ extension PageShade {
 /// the page and as strong as the page asks for. `PageMetrics` holds the numbers
 /// of the full ones.
 struct PageShades: View {
+    @Environment(FeedLook.self) private var look: FeedLook?
     var shade = PageShade.full
     /// How far above its place in the feed the caption stands. The welcome lifts
     /// it clear of its button.
@@ -68,26 +83,33 @@ struct PageShades: View {
     private let growth = CaptionGrowth()
 
     var body: some View {
-        // Each hangs from its own edge and neither takes any room: on a small
-        // phone at the largest text the two together are taller than the page.
-        Color.clear
-            .overlay(alignment: .top) {
-                gradient(
-                    PageMetrics.topScrim, strength: shade.top, from: .top, to: .bottom
-                )
-            }
-            .overlay(alignment: .bottom) {
-                gradient(
-                    PageMetrics.bottomScrim(
-                        line: ReplayStyle.footCentre + captionLift,
-                        captionGrowth: growth.points
-                    ),
-                    strength: shade.bottom, from: .bottom, to: .top
-                )
-            }
-            .clipped()
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
+        // Belongs to the name of the app and the buttons beside it, and is
+        // there as long as they are.
+        let hasTop = look?.showsTop == true
+        GeometryReader { page in
+            // Each hangs from its own edge and neither takes any room: on a small
+            // phone at the largest text the two together are taller than the page.
+            Color.clear
+                .overlay(alignment: .top) {
+                    gradient(
+                        PageMetrics.topScrim, strength: shade.top, from: .top, to: .bottom
+                    )
+                    .opacity(hasTop ? 1 : 0)
+                    .animation(look?.pace, value: hasTop)
+                }
+                .overlay(alignment: .bottom) {
+                    gradient(
+                        PageMetrics.bottomScrim(
+                            line: ReplayStyle.footCentre + captionLift,
+                            captionGrowth: growth.points(on: page.size.width)
+                        ),
+                        strength: shade.bottom, from: .bottom, to: .top
+                    )
+                }
+        }
+        .clipped()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 
     @ViewBuilder

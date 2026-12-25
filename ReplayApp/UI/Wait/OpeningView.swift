@@ -43,7 +43,9 @@ struct OpeningView: View {
 
             ForEach(opening.shown) { picture in
                 Iris(role: .window, isOpen: picture.isOpen, centre: centre, fades: reduceMotion) {
-                    PageView(page: picture.page).environment(model)
+                    PageView(page: picture.page)
+                        .environment(\.captionPlace, picture.caption.place)
+                        .environment(model)
                 }
                 FeedPostCopy(place: picture.caption.place, date: picture.caption.date)
                     .onTheFootLine()

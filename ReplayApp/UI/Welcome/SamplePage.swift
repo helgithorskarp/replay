@@ -89,6 +89,7 @@ struct SamplePage: View {
         .scrollIndicators(.hidden)
         .scrollPosition(id: $frame)
         .scrollDisabled(post.frames.count == 1)
+        .environment(\.captionPlace, post.place)
         .overlay {
             if !isFirst {
                 ZStack {
