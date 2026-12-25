@@ -2182,7 +2182,7 @@ final class AppModel {
         var attempts = 0
         while attempts < Self.cameraHeaderBackfillBudget,
               attempts < unresolved.count {
-            if Task.isCancelled { break }
+            if Task.isCancelled || oldReadingsShouldYield { break }
             let record = unresolved[index]
             index = (index + 1) % unresolved.count
             attempts += 1

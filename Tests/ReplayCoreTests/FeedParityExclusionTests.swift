@@ -129,6 +129,23 @@ struct FeedParityExclusionTests {
         for post in second.state.queue.dropFirst(shown.count) {
             #expect(!known.isSuperset(of: post.orderedAssetIDs))
         }
+
+        // Unless one of them turns out to be somebody's papers.
+        var read = signals
+        let paper = shown[2].orderedAssetIDs[0]
+        read[paper]?.recognizedText = [RecognizedTextLine(
+            text: "P<UTOEXAMPLE<<SAMPLE<<<<<<<<<<<<<<<<", confidence: 0.9
+        )]
+        let third = ReplayPipeline.run(input(
+            assets: assets, signals: read, feedState: state,
+            locked: true, finished: true
+        ))
+        let left = shown.filter { !$0.orderedAssetIDs.contains(paper) }
+        #expect(left.count < shown.count)
+        #expect(Array(third.state.queue.prefix(left.count)) == left)
+        #expect(!third.state.queue.contains {
+            $0.orderedAssetIDs.contains(paper)
+        })
     }
 
     /// THE ONE THE SECOND RANKING PASS USED TO BUY. Hiding a post must cost

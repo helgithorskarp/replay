@@ -26,7 +26,7 @@ import Foundation
 /// Checked over five libraries of 300 to 15,000 items: beyond what the other
 /// walls already catch, the picture arm takes a handful of frames, and every
 /// one looked at was paper, a card, a slide, a menu or a shop shelf.
-enum PersonalDocument {
+public enum PersonalDocument {
     static func isPresent(in signal: VisionSignals) -> Bool {
         if (signal.recognizedText ?? []).contains(where: {
             isMachineReadable($0.text) || isPaymentCard($0.text)
@@ -35,6 +35,24 @@ enum PersonalDocument {
         return signal.sceneLabels.reduce(0) { sum, label in
             paper.contains(label.label) ? sum + label.confidence : sum
         } >= paperShare
+    }
+
+    /// These posts without the ones that show somebody's papers.
+    ///
+    /// A finished feed keeps its stories whatever is learned later, with this
+    /// one exception: the writing on a frame may be read long after its post
+    /// was made, when the original comes down from iCloud.
+    public static func removed(
+        from queue: [PostSpec], signals: [String: VisionSignals]
+    ) -> [PostSpec] {
+        guard !RuleSwitches.isDisabled("wall.personalDocument") else {
+            return queue
+        }
+        return queue.filter { post in
+            !post.orderedAssetIDs.contains {
+                signals[$0].map(isPresent) ?? false
+            }
+        }
     }
 
     private static let paper: Set<String> = [

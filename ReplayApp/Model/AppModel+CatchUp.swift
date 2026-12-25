@@ -103,8 +103,16 @@ extension AppModel {
 
     /// The page was turned away from a post whose photographs may be gone.
     func letGoOfDeletedPost(_ id: String?) {
-        guard let post = persisted.feedState.queue.first(where: { $0.id == id }),
-              post.orderedAssetIDs.contains(where: { assetsByStableID[$0] == nil })
+        guard let post = persisted.feedState.queue.first(where: { $0.id == id })
+        else { return }
+        if PersonalDocument.removed(
+            from: [post], signals: persisted.signals
+        ).isEmpty {
+            removePapers()
+            saveSoon()
+            return
+        }
+        guard post.orderedAssetIDs.contains(where: { assetsByStableID[$0] == nil })
         else { return }
         trimDeletedPhotographs()
         publishPersistedState()
@@ -170,6 +178,37 @@ extension AppModel {
         ]
         await FirstOpenTrace.shared.mark("catchup.done", values)
         await savePersisted()
+        await finishOldReadings(passGen: passGen)
+    }
+
+    /// Facts older photographs still lack because their originals were in
+    /// iCloud when they were read. The feed does not wait for them: they count
+    /// the next time it is ranked, except that somebody's papers go now.
+    private func finishOldReadings(passGen: Int) async {
+        var headers: [String: Bool] = [:]
+        await backfillCameraHeaders(into: &headers)
+        applyCameraMetadataUpdates(&headers)
+        await backfillTextReads()
+        if await passShouldLeave(passGen: passGen, at: "catchUp.old") { return }
+        removePapers()
+        await savePersisted()
+    }
+
+    /// Takes out every post that turned out to show somebody's papers, except
+    /// one that is on screen, which goes when the page is turned.
+    private func removePapers() {
+        let queue = persisted.feedState.queue
+        let kept = Set(PersonalDocument.removed(
+            from: queue, signals: persisted.signals
+        ).map(\.id)).union([heldDeletedPostID].compactMap { $0 })
+        guard kept.count < queue.count else { return }
+        setQueue(queue.filter { kept.contains($0.id) })
+        publishPersistedState()
+    }
+
+    /// A finished feed's old readings give way to whatever is asked for next.
+    var oldReadingsShouldYield: Bool {
+        persisted.checkpoint.lastCompletedAt != nil && pendingIndexReason != nil
     }
 
     /// Unread photographs worth reading, newest first.
@@ -266,12 +305,6 @@ extension AppModel {
         }
         guard finished else {
             await savePersisted()
-            return false
-        }
-        await backfillCameraHeaders(into: &headers)
-        applyCameraMetadataUpdates(&headers)
-        await backfillTextReads()
-        if await passShouldLeave(passGen: passGen, at: "catchUp.rank") {
             return false
         }
         let output = await runPipeline()
