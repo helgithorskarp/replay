@@ -168,50 +168,25 @@ public enum BackgroundPassPolicy {
 
     // MARK: - whether a window may be spent at all
 
-    /// WHETHER A GRANTED WINDOW MAY BE SPENT ON A FIRST PASS NOBODY FINISHED.
+    /// WHETHER A GRANTED WINDOW MAY BE SPENT ON A SCAN NOBODY FINISHED.
     ///
-    /// `prepareForBackgroundPass` refuses a window unless the reader has been
-    /// shown a feed, and the reason is good: a FIRST index belongs in front of
-    /// them, where the loading screen explains what the phone is doing. It was
-    /// written as `lastCompletedAt != nil`, that was found to refuse every
-    /// window on exactly the phones with the most work left — the owner's had
-    /// scored 1,768 of 5,040 and had never once finished — and it was widened
-    /// to "or the reveal has opened", which was the correct reading of the
-    /// intent at the time.
+    /// The first look at a library belongs in front of its owner, where the
+    /// wait explains what the phone is doing, so a library nothing has been
+    /// done to is refused. Once there is progress it is unfinished work like
+    /// any other, and a big roll that cannot finish in one sitting has to be
+    /// let in or it never finishes.
     ///
-    /// Then the first-pass hold welded the reveal shut for the whole of every
-    /// first pass, and that widening silently became the original bug again:
-    /// an interrupted first pass is, by construction, one where
-    /// `lastCompletedAt == nil` AND `isOpen == false`, so a big roll that
-    /// cannot finish in one sitting is refused background windows FOR EVER.
-    /// The overnight pass this whole file exists for could never run on the
-    /// only phone that needed it.
-    ///
-    /// The third clause is what the other two were always trying to say. A
-    /// pass that has scored enough to have cleared the reveal's own
-    /// eligibility arithmetic is no longer a cold start being explained by a
-    /// loading screen: it is a long tail, and a long tail is work that should
-    /// stop being the user's wait. The threshold is DERIVED — it is the gate's
-    /// own target, the same number the loading bar is drawn against — rather
-    /// than a count somebody picked, so it moves with the roll instead of
-    /// fitting one.
-    ///
-    /// `REPLAY_DISABLE=bg.finishesAnInterruptedFirstPass` restores the shipped
-    /// refusal.
+    /// `REPLAY_DISABLE=bg.finishesAnInterruptedFirstPass` waits for the feed
+    /// to have opened instead.
     public static func admitsWindow(
         firstPassComplete: Bool,
         revealIsOpen: Bool,
-        scoredAssetCount: Int,
-        revealEligibilityTarget: Int
+        scoredAssetCount: Int
     ) -> Bool {
         if firstPassComplete || revealIsOpen { return true }
         guard !RuleSwitches.isDisabled("bg.finishesAnInterruptedFirstPass")
         else { return false }
-        // A target of zero means the plan is not known — a cold process that
-        // has never held a library. Nothing has been scored against it either,
-        // so this is a refusal by arithmetic rather than a special case.
-        guard revealEligibilityTarget > 0 else { return false }
-        return scoredAssetCount >= revealEligibilityTarget
+        return scoredAssetCount > 0
     }
 
     // MARK: - replacing a pending request

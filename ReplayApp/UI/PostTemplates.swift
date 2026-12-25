@@ -1191,9 +1191,11 @@ private struct AssetImageView: View {
             // solved for the frame it stood in for.
             drawsSubstituteFrame = delivery.usedSiblingFallback
                 || delivery.deliveredAssetID != assetID
+            if !delivery.isDegraded { model.photographWasDrawn(assetID) }
         } unavailable: {
             guard generation == requestGeneration else { return }
             isUnavailable = true
+            model.photographWasDrawn(assetID)
             model.localMediaBecameUnavailable(assetID: assetID)
         }
     }

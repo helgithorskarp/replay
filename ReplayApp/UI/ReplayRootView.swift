@@ -5,24 +5,26 @@ import SwiftUI
 
 struct ReplayRootView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        Group {
-            switch model.phase {
-            case .restoring:
-                LaunchPlaceholder()
-            case .needsPermission:
-                PhotoPermissionView()
-            case .permissionDenied:
-                PermissionDeniedView()
-            case .indexing:
+        ZStack {
+            screen
+                .allowsHitTesting(!model.isArriving)
+                .accessibilityHidden(model.isArriving)
+            // On top of the first post until its photographs are drawn, and
+            // then it dissolves into them.
+            if model.isWaiting {
                 IndexingView()
-            case .ready, .emptyLibrary:
-                FeedView()
-            case let .failed(message):
-                FailureView(message: message)
+                    .transition(.asymmetric(insertion: .identity, removal: .opacity))
+                    .zIndex(1)
             }
         }
+        .animation(
+            reduceMotion ? ReplayStyle.reducedMotion : ReplayStyle.arrival,
+            value: model.isWaiting
+        )
+        .sensoryFeedback(.success, trigger: model.isArriving) { was, now in was && !now }
         .preferredColorScheme(.dark)
         .alert(
             "Replay couldn’t finish that",
@@ -37,6 +39,25 @@ struct ReplayRootView: View {
                 Text(model.presentedError ?? "")
             }
         )
+    }
+
+    private var screen: some View {
+        Group {
+            switch model.phase {
+            case .restoring:
+                LaunchPlaceholder()
+            case .needsPermission:
+                PhotoPermissionView()
+            case .permissionDenied:
+                PermissionDeniedView()
+            case .indexing:
+                Color.black.ignoresSafeArea()
+            case .ready, .emptyLibrary:
+                FeedView()
+            case let .failed(message):
+                FailureView(message: message)
+            }
+        }
     }
 }
 
@@ -964,7 +985,7 @@ private enum Sky {
 /// report), and the POINTS on it are the stories found, each sitting at its
 /// own date in the library's span — the same time axis as the sky above it.
 private enum Horizon {
-    static let inset: CGFloat = ReplayStyle.margin
+    static let inset = ReplayStyle.margin
     static let rise: CGFloat = 21
     /// The band the arc is drawn into, so its `Canvas` backing store stays
     /// a sliver instead of a screen.
@@ -994,8 +1015,9 @@ private enum Horizon {
     }
 }
 
-/// Holds the user until the first feed is worth entering. A first pass opens
-/// it when the whole roll has been read (`AppModel.completePass`).
+/// The wait before a first feed: the globe, the number of photographs, and one
+/// line that says how long it still takes. It goes when the first chapter is
+/// ready (`AppModel.makeFirstChapter`).
 private struct IndexingView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1023,7 +1045,6 @@ private struct IndexingView: View {
     @State private var converged = false
     @State private var ignited = false
     @State private var flareDecay = false
-    @State private var labelIn = false
     @State private var heroAsset: String?
     @State private var heroUp = false
     @State private var heroPush = false
@@ -1069,7 +1090,6 @@ private struct IndexingView: View {
         let centre: CGPoint
         /// Where this story sits in the library's timeline.
         let time: CGFloat
-        let words: [String]
         let hero: String?
         /// The place this story happened, when the globe is the stage and
         /// its located frames agree on one. The camera flies here. Held BY
@@ -1116,6 +1136,7 @@ private struct IndexingView: View {
         }
         #endif
         if model.assetRecord(for: id)?.isScreenshot == true { return false }
+        guard model.isReadAndClear(id) else { return false }
         guard let signal = model.visionSignals[id] else { return false }
         if signal.isUtility { return false }
         // Text covering the frame is how Core already recognises a screen, a
@@ -1149,31 +1170,6 @@ private struct IndexingView: View {
 
     // MARK: Readout
 
-    /// The screen's own vocabulary, derived from state it can verify.
-    ///
-    /// `model.indexingStatus` is not printed here: it carries a percentage,
-    /// and the horizon's lit line already draws that.
-    private var phaseWord: String {
-        // A BAR THAT STARTS AGAIN IS NOT A LIBRARY BEING SEEN FOR THE FIRST
-        // TIME. When a migration arm hands already-scored assets back to the
-        // plan — new text geometry, a sidecar the index predates — a phone
-        // that has been showing a feed for a week counts to two and a half
-        // thousand a second time, with this screen calling it "Looking at
-        // every photograph". The denominator was honest and the REASON was
-        // missing. It is not a first pass and it does not happen twice, so it
-        // says so, and it says ONCE: the count is zero on a first pass by
-        // construction (`AppModel.libraryUpgradeAssetCount`).
-        if model.libraryUpgradeAssetCount > 0 {
-            return "Upgrading your library once"
-        }
-        if field.total == 0 { return "Reading your library" }
-        let looked = model.visionSignals.count
-        if looked >= field.total { return "Putting them in order" }
-        return model.formingPosts.isEmpty
-            ? "Looking at every photograph"
-            : "Finding your stories"
-    }
-
     private var spanYears: (first: String, last: String)? {
         guard let first = field.first, let last = field.last else { return nil }
         let style = Date.FormatStyle.dateTime.year()
@@ -1181,10 +1177,16 @@ private struct IndexingView: View {
     }
 
     var body: some View {
+        // Measured inside the safe area and drawn over all of it, so that the
+        // clock and the home bar are known and not guessed at.
         GeometryReader { proxy in
-            let size = proxy.size
+            let safe = proxy.safeAreaInsets
+            let size = CGSize(
+                width: proxy.size.width + safe.leading + safe.trailing,
+                height: proxy.size.height + safe.top + safe.bottom
+            )
             let bandHeight = size.height * Sky.band
-            let safeBottom = max(proxy.safeAreaInsets.bottom, 20)
+            let safeBottom = max(safe.bottom, 20)
             let baseline = size.height - (safeBottom + 34)
 
             ZStack {
@@ -1270,19 +1272,29 @@ private struct IndexingView: View {
 
                 horizon(size: size, baseline: baseline)
 
-                topChrome(proxy: proxy)
+                topChrome(safeTop: safe.top)
 
                 readout(safeBottom: safeBottom)
             }
             .frame(width: size.width, height: size.height)
+            .ignoresSafeArea()
         }
-        .ignoresSafeArea()
         .task { await keepSkyCurrent() }
         .task { await run() }
-        .accessibilityElement(children: .combine)
+        .onChange(of: model.isArriving) {
+            // A small library is ready before the number has counted up to it.
+            withAnimation(.smooth(duration: 0.3)) {
+                skyIn = true
+                rollCount = max(rollCount, field.total)
+            }
+        }
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel(
-            "Building your feed. \(phaseWord). \(model.formingPosts.count) stories found so far."
+            field.total > 0
+                ? "\(field.total.formatted()) photos. \(model.waitLine.text)"
+                : model.waitLine.text
         )
+        .accessibilityAddTraits(.updatesFrequently)
     }
 
     // MARK: The ignition
@@ -1425,10 +1437,10 @@ private struct IndexingView: View {
                     Spacer()
                     Text(spanYears.last)
                 }
-                .font(.system(size: 9, weight: .semibold))
-                .tracking(1.2)
-                .foregroundStyle(.white.opacity(0.3))
-                .padding(.horizontal, Horizon.inset)
+                .font(ReplayStyle.small)
+                .monospacedDigit()
+                .foregroundStyle(ReplayStyle.quietInk)
+                .padding(.horizontal, ReplayStyle.margin)
                 .padding(.bottom, safeYearInset)
                 .opacity(skyIn ? 1 : 0)
             }
@@ -1443,65 +1455,32 @@ private struct IndexingView: View {
     // MARK: Chrome
 
     @ViewBuilder
-    private func topChrome(proxy: GeometryProxy) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Wordmark(safeTop: proxy.safeAreaInsets.top)
-
-            HStack(spacing: 7) {
-                Text(phaseWord.uppercased())
-                    .lineLimit(1)
-                    .contentTransition(.opacity)
-                if model.formingPosts.count > 0 {
-                    Text("·").foregroundStyle(.white.opacity(0.25))
-                    Text("\(model.formingPosts.count)")
-                        .monospacedDigit()
-                        .contentTransition(
-                            .numericText(value: Double(model.formingPosts.count))
-                        )
-                    Text(model.formingPosts.count == 1 ? "STORY" : "STORIES")
-                }
-            }
-            .font(.system(size: 10.5, weight: .semibold))
-            .tracking(1.4)
-            .foregroundStyle(.white.opacity(0.55))
-            .shadow(color: .black.opacity(0.5), radius: 3)
-            .animation(.smooth(duration: 0.45), value: phaseWord)
-            .animation(.smooth(duration: 0.4), value: model.formingPosts.count)
-            .padding(.horizontal, ReplayStyle.margin)
-        }
-        .opacity(wordmarkIn ? 1 : 0)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    private func topChrome(safeTop: CGFloat) -> some View {
+        Wordmark(safeTop: safeTop)
+            .opacity(wordmarkIn ? 1 : 0)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
-    /// One bold element and one quiet line under it, in one slot, for the
-    /// whole wait.
-    ///
-    /// The numeral is the thesis of a camera-roll app stated in one breath —
-    /// a large, specific, HIS number — set COMPRESSED against an EXPANDED
-    /// caps line. That width contrast is the whole typographic idea and it
-    /// costs zero GPU; the alternative escape from black-plus-one-accent
-    /// would have been a hue, which the brief rightly pins shut.
-    @ViewBuilder
+    /// How many photographs there are, and under it one line about the wait.
     private func readout(safeBottom: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: 4) {
             Text(rollCount.formatted())
                 .font(.system(size: 66, weight: .semibold).width(.compressed))
                 .monospacedDigit()
                 .tracking(-1.4)
-                .foregroundStyle(.white.opacity(0.97))
+                .foregroundStyle(ReplayStyle.ink)
                 .contentTransition(.numericText(value: Double(rollCount)))
                 .shadow(color: .black.opacity(0.5), radius: 8, y: 2)
                 .opacity(skyIn ? 1 : 0)
 
-            ZStack(alignment: .leading) {
-                AmbientLine(looked: model.visionSignals.count)
-                    .opacity(skyIn && story == nil ? 1 : 0)
-                if let story {
-                    WrittenLine(words: story.words, shown: labelIn, still: reduceMotion)
-                }
-            }
-            .animation(.smooth(duration: 0.4), value: story?.postID)
-            .frame(height: 15, alignment: .leading)
+            Text(model.waitLine.text)
+                .font(ReplayStyle.body)
+                .foregroundStyle(ReplayStyle.secondInk)
+                .fixedSize(horizontal: false, vertical: true)
+                .shadow(color: .black.opacity(0.6), radius: 4)
+                .contentTransition(.opacity)
+                .animation(ReplayStyle.reducedMotion, value: model.waitLine)
+                .opacity(wordmarkIn ? 1 : 0)
         }
         .padding(.horizontal, ReplayStyle.margin)
         .padding(.bottom, safeBottom + 34 + Horizon.rise + 34)
@@ -1746,7 +1725,6 @@ private struct IndexingView: View {
             figure: figure,
             centre: centre,
             time: Sky.position(of: anchor.creationDate, in: field),
-            words: words(for: post, anchor: anchor),
             hero: hero,
             place: nil
         )
@@ -1814,36 +1792,9 @@ private struct IndexingView: View {
             figure: [],
             centre: centre,
             time: time,
-            words: words(for: post, anchor: anchor),
             hero: hero,
             place: place
         )
-    }
-
-    /// Plain facts, in the order that makes them worth reading: where, when,
-    /// how much. The place name comes from the post's own caption facts, the
-    /// month off the capture date in the zone it was captured in, the count
-    /// off the post itself.
-    private func words(for post: PostSpec, anchor: AssetRecord) -> [String] {
-        var parts: [String] = []
-        if let place = post.captionInputs?.placeName?
-            .trimmingCharacters(in: .whitespacesAndNewlines),
-            !place.isEmpty, place.count <= 18 {
-            parts.append(place.uppercased())
-        }
-        var style = Date.FormatStyle.dateTime.month(.wide).year()
-        style.timeZone =
-            anchor.timeZoneIdentifier.flatMap(TimeZone.init(identifier:)) ?? .current
-        parts.append(anchor.creationDate.formatted(style).uppercased())
-        parts.append(
-            post.orderedAssetIDs.count == 1
-                ? "1 FRAME"
-                : "\(post.orderedAssetIDs.count) FRAMES"
-        )
-        return parts
-            .joined(separator: " · ")
-            .split(separator: " ")
-            .map(String.init)
     }
 
     private func present(_ next: Story) async {
@@ -1857,7 +1808,6 @@ private struct IndexingView: View {
         converged = false
         ignited = false
         flareDecay = false
-        labelIn = false
         lightFell = false
         heroUp = false
         heroPush = false
@@ -1868,11 +1818,8 @@ private struct IndexingView: View {
         guard !Task.isCancelled else { return }
 
         // The frames lift out of the sky and the figure is traced through
-        // them, in the order they were taken. The label writes itself on at
-        // the same moment: the facts are known the instant the story is, and
-        // holding them back left a hole under the numeral for four seconds.
+        // them, in the order they were taken.
         figureDrawn = true
-        withAnimation(.smooth(duration: 0.5)) { labelIn = true }
         try? await Task.sleep(for: .milliseconds(reduceMotion ? 500 : 1900))
         guard !Task.isCancelled else { return }
 
@@ -1895,6 +1842,7 @@ private struct IndexingView: View {
         if let hero = next.hero {
             heroAsset = hero
             shownFrames.insert(hero)
+            model.noteOnTheGlobe(hero)
             // Linear-ish crossfade, no spring: a spring makes the opacity
             // overshoot and reads as a flicker at the swap.
             withAnimation(.easeInOut(duration: 0.9)) { heroUp = true }
@@ -1909,7 +1857,6 @@ private struct IndexingView: View {
         // The photograph goes, and the story's light falls to its own date on
         // the horizon — which is where it stays for the rest of the wait.
         withAnimation(.easeInOut(duration: 0.8)) { heroUp = false }
-        withAnimation(.smooth(duration: 0.45)) { labelIn = false }
         withAnimation(
             reduceMotion ? .easeOut(duration: 0.4) : .spring(duration: 1.05, bounce: 0.2)
         ) { lightFell = true }
@@ -1939,7 +1886,6 @@ private struct IndexingView: View {
         converged = false
         ignited = false
         flareDecay = false
-        labelIn = false
         lightFell = false
         heroUp = false
         heroPush = false
@@ -1972,8 +1918,6 @@ private struct IndexingView: View {
             guard !Task.isCancelled else { return }
         }
 
-        withAnimation(.smooth(duration: 0.5)) { labelIn = true }
-
         // NO FLIGHT, NO PHOTOGRAPH. A placeless story used to raise its hero
         // out of nowhere — no landing, no iris origin, just a picture
         // appearing ("I'm still seeing photos appear without zooming in").
@@ -1983,6 +1927,7 @@ private struct IndexingView: View {
         if let hero = showsHero {
             heroAsset = hero
             shownFrames.insert(hero)
+            model.noteOnTheGlobe(hero)
             withAnimation(.easeInOut(duration: 0.9)) { heroUp = true }
             if !reduceMotion {
                 withAnimation(.easeOut(duration: 5.6)) { heroPush = true }
@@ -1993,7 +1938,6 @@ private struct IndexingView: View {
         guard !Task.isCancelled else { return }
 
         withAnimation(.easeInOut(duration: 0.9)) { heroUp = false }
-        withAnimation(.smooth(duration: 0.45)) { labelIn = false }
         if showsHero != nil {
             // Let the iris settle back into its dot before the light falls.
             try? await Task.sleep(for: .milliseconds(650))
@@ -2314,71 +2258,6 @@ private struct MarkerLayer: View, Equatable {
             }
         }
         .allowsHitTesting(false)
-    }
-}
-
-// MARK: - Type
-
-/// What the screen says between stories. The unit label for the numeral
-/// above it, and then — the moment there is one — a real count of the
-/// photographs the phone has actually looked at, rolling rather than
-/// swapping, which is the labor illusion compressed into a glyph.
-private struct AmbientLine: View {
-    let looked: Int
-
-    var body: some View {
-        HStack(spacing: 0) {
-            Text("FRAMES")
-            if looked > 0 {
-                Text("  ·  ").foregroundStyle(.white.opacity(0.3))
-                Text(looked.formatted())
-                    .monospacedDigit()
-                    .contentTransition(.numericText(value: Double(looked)))
-                Text(" LOOKED AT")
-            } else {
-                Text(" IN YOUR LIBRARY")
-            }
-        }
-        .font(.system(size: 10.5, weight: .semibold).width(.expanded))
-        .tracking(1.5)
-        .foregroundStyle(.white.opacity(0.62))
-        .lineLimit(1)
-        .shadow(color: .black.opacity(0.5), radius: 3)
-        .animation(.smooth(duration: 0.6), value: looked)
-    }
-}
-
-/// A line of facts that writes itself, word by word.
-///
-/// This is the `TextRenderer` per-glyph idea, done with stacked per-element
-/// `.animation(_:value:)` and a staggered delay instead. It reads the same
-/// at 10.5 pt — a word landing every 55 ms — and unlike a `TextRenderer`
-/// conforming to `Animatable` it does not run a view body every frame while
-/// the ANE is saturated, which is the budget this screen is held to.
-private struct WrittenLine: View {
-    let words: [String]
-    let shown: Bool
-    let still: Bool
-
-    var body: some View {
-        HStack(spacing: 0) {
-            ForEach(Array(words.enumerated()), id: \.offset) { index, word in
-                Text(index == words.count - 1 ? word : word + " ")
-                    .foregroundStyle(.white.opacity(word == "·" ? 0.32 : 0.72))
-                    .opacity(shown ? 1 : 0)
-                    .offset(y: shown || still ? 0 : 6)
-                    .animation(
-                        still
-                            ? .easeOut(duration: 0.35)
-                            : .smooth(duration: 0.55).delay(Double(index) * 0.055),
-                        value: shown
-                    )
-            }
-        }
-        .font(.system(size: 10.5, weight: .semibold).width(.expanded))
-        .tracking(1.5)
-        .lineLimit(1)
-        .shadow(color: .black.opacity(0.5), radius: 3)
     }
 }
 

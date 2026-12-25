@@ -237,16 +237,6 @@ public struct ReplayPipelineOutput: Sendable {
     public var candidates: [PostCandidate]
     public var decisions: [AssetDecision]
     public var promisePlan: VisionPromisePlan
-    /// The pause that ends a moment, as the PLAN measured it on this pass.
-    ///
-    /// Exported because the reveal gate's completeness term needs the plan's
-    /// own moment partition (`RevealMomentCensus`), and the gap is a
-    /// percentile over the plan's asset universe — the prefiltered library,
-    /// not the raw roll. An App that re-estimated it from `persisted.assets`
-    /// would be running a second definition of "moment" beside the plan's,
-    /// which is the divergence class this project keeps paying for. One
-    /// statistic, computed once, carried out.
-    public var promiseMomentGap: TimeInterval = 0
     /// The subset the App still needs to score, in Core-selected order.
     public var pendingVisionAssetIDs: [String]
     /// Clusters with enough actual signals to generate at least one candidate.
@@ -276,7 +266,6 @@ public struct ReplayPipelineOutput: Sendable {
         candidates: [PostCandidate],
         decisions: [AssetDecision],
         promisePlan: VisionPromisePlan,
-        promiseMomentGap: TimeInterval = 0,
         pendingVisionAssetIDs: [String],
         readyClusterIDs: [String],
         generationClusterIDs: [String] = [],
@@ -294,7 +283,6 @@ public struct ReplayPipelineOutput: Sendable {
         self.candidates = candidates
         self.decisions = decisions
         self.promisePlan = promisePlan
-        self.promiseMomentGap = promiseMomentGap
         self.pendingVisionAssetIDs = pendingVisionAssetIDs
         self.readyClusterIDs = readyClusterIDs
         self.generationClusterIDs = generationClusterIDs
@@ -604,8 +592,29 @@ public enum ReplayPipeline {
                 }
             }
         )
+        // A TWIN THAT ARRIVES LATE DOES NOT TAKE A POST AWAY.
+        //
+        // Dedupe keeps one of two near-identical frames, and on a scan that is
+        // still running the better one can turn up after the other has been
+        // shown. The post that was shown keeps its photograph. The newcomer is
+        // the same shot, so it is the one that stays out of the feed.
+        let shownPostIDs = RuleSwitches.isDisabled("stream.shownOutlivesTwin")
+            ? [] : repairProtectedIDs
+        let shownAssetIDs = Set(
+            workingFeedState.queue
+                .filter { shownPostIDs.contains($0.id) }
+                .flatMap(\.orderedAssetIDs)
+        )
+        var shownTwinIDs: Set<String> = []
+        var alreadyShownShotIDs: Set<String> = []
+        for decision in dedupe.decisions where shownAssetIDs.contains(decision.assetID) {
+            guard case .deduped(let keeper) = decision.disposition else { continue }
+            shownTwinIDs.insert(decision.assetID)
+            if !shownAssetIDs.contains(keeper) { alreadyShownShotIDs.insert(keeper) }
+        }
         let eventAssets = prefilter.includedAssets.filter {
             !rejectedAssetIDs.contains($0.stableID)
+                && !alreadyShownShotIDs.contains($0.stableID)
         }
         // The generation/hero anchors' real population is the dedupe
         // survivors, so the calibration slice follows the same cut. Sample
@@ -667,24 +676,19 @@ public enum ReplayPipeline {
             frontloadAssetIDs: input.calibrationFrontloadAssetIDs
         )
         let pendingVisionAssetIDs = promisePlan.orderedAssetIDs
-        // The same call `plan(...)` makes internally, over the same assets, so
-        // the reveal's moment census and the scoring plan cannot disagree
-        // about where one moment stops. It is one sort of the roll's capture
-        // dates — microseconds beside the stage it sits in — and re-deriving
-        // it here is the price of not returning a second copy from `plan`.
-        let promiseMomentGap = VisionPromisePrioritizer.learnedMomentGap(
-            assets: prefilter.includedAssets,
-            configuration: input.configuration
-        )
         finishStage("promisePrioritization", since: promiseStart)
 
         let visionAvailableIDs = Set(dedupe.availableAssetIDs)
+            .subtracting(alreadyShownShotIDs)
         // On an incremental pass, a former recipe may become utility/sub-floor
         // junk or a collapsed sibling once more signals arrive. Conservatively
         // remove that recipe; regeneration can use the keeper without silently
         // rewriting a frozen recipe or creating a new cooldown collision.
         workingFeedState.queue = workingFeedState.queue.filter { post in
-            post.orderedAssetIDs.allSatisfy { visionAvailableIDs.contains($0) }
+            post.orderedAssetIDs.allSatisfy {
+                visionAvailableIDs.contains($0)
+                    || (shownPostIDs.contains(post.id) && shownTwinIDs.contains($0))
+            }
         }
         workingFeedState.queue = repairRetainedQueue(
             workingFeedState.queue,
@@ -1189,7 +1193,6 @@ public enum ReplayPipeline {
             candidates: candidates,
             decisions: decisions,
             promisePlan: promisePlan,
-            promiseMomentGap: promiseMomentGap,
             pendingVisionAssetIDs: pendingVisionAssetIDs,
             readyClusterIDs: readyClusterIDs,
             generationClusterIDs: generationClusters.map(\.id),

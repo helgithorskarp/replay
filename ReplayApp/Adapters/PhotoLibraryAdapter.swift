@@ -536,11 +536,15 @@ final class PhotoLibraryAdapter: NSObject {
     /// resource's UTI, which lives in the Photos database and therefore
     /// ALWAYS resolves — the half that must be deterministic on first
     /// attempt is the half that cannot fail).
+    ///
+    /// The header is the dear half, tens of milliseconds an original, so a
+    /// caller somebody is waiting for can ask for the cheap half alone.
     nonisolated func provenanceProbe(
-        assetID: String
+        assetID: String, readingHeader: Bool = true
     ) async -> (hasMake: Bool?, origin: SourceHint?) {
         guard let asset = fetchAsset(id: assetID) else { return (nil, nil) }
         if asset.mediaType == .video {
+            guard readingHeader else { return (nil, nil) }
             return (await videoHasCameraMake(assetID: assetID), nil)
         }
         guard asset.mediaType == .image else { return (nil, nil) }
@@ -560,6 +564,7 @@ final class PhotoLibraryAdapter: NSObject {
                 origin = .savedFromWeb
             }
         }
+        guard readingHeader else { return (nil, origin) }
         let header = await stillHeader(asset: asset, resources: resources)
         let name = resources.first { $0.type == .photo }?.originalFilename ?? ""
         if header?.madeByReplay == true

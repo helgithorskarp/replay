@@ -1,0 +1,42 @@
+import Foundation
+
+/// NO PHOTOGRAPH IS SHOWN BEFORE ITS WORDS HAVE BEEN READ.
+///
+/// Reading words costs more than everything else the scan does to a
+/// photograph put together, and the only thing in the app that cannot do
+/// without them is the wall that keeps passports and payment cards out of the
+/// feed. So the scan does not read. It notes where writing is, and the few
+/// photographs that are about to be shown are read just before they are.
+///
+/// That makes the order a promise: a post joins the feed only once every
+/// photograph in it has been read and none of them is somebody's papers.
+/// Everything here is a question about signals, so nothing can publish a post
+/// by forgetting to ask.
+public enum ReadBeforeShow {
+    /// Read, and not a document.
+    public static func isCleared(_ signal: VisionSignals?) -> Bool {
+        guard let signal, signal.textReadLongestSide != nil else { return false }
+        return !PersonalDocument.isPresent(in: signal)
+    }
+
+    /// How much of the queue a reader may reach: the posts before the first
+    /// one that still holds an unread or a refused photograph.
+    public static func clearedDepth(
+        of queue: [PostSpec], signals: [String: VisionSignals]
+    ) -> Int {
+        queue.firstIndex { post in
+            !post.orderedAssetIDs.allSatisfy { isCleared(signals[$0]) }
+        } ?? queue.count
+    }
+
+    /// The photographs in the first `depth` posts that nobody has read yet, in
+    /// the order the reader would meet them.
+    public static func unread(
+        in queue: [PostSpec], through depth: Int, signals: [String: VisionSignals]
+    ) -> [String] {
+        var seen: Set<String> = []
+        return queue.prefix(max(0, depth)).flatMap(\.orderedAssetIDs).filter {
+            signals[$0]?.textReadLongestSide == nil && seen.insert($0).inserted
+        }
+    }
+}

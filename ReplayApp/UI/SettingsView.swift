@@ -272,9 +272,10 @@ private struct PrivacySection: View {
             )
             Label("No account, no tracking, no analytics.", systemImage: "hand.raised")
             // `PhotoLibraryAdapter.requestCandidate` for the photo on screen,
+            // its `ShareSource` half for a file somebody shares,
             // `AppModel.passMayFetch` for the rest.
             Label(
-                "Photos you keep in iCloud come from there as you reach them, and on Wi-Fi to join your feed.",
+                "Photos you keep in iCloud come from there when you reach or share them, and on Wi-Fi to join your feed.",
                 systemImage: "icloud.and.arrow.down"
             )
             // `TimePlaceCaption`, with names from the bundled gazetteer.

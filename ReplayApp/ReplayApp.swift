@@ -48,26 +48,11 @@ struct ReplayApplication: App {
                 .task {
                     await model.start()
                 }
-                // A foreground index used to die at auto-lock. The screen
-                // going dark is not the user leaving — they put the phone
-                // down while it works, which is the posture the loading
-                // screen invites — and losing the pass there is the one
-                // failure the checkpoint cannot soften, because the next
-                // launch restarts on a cold prefetch window. Held only while
-                // a pass is actually running.
-                // AND ONLY WHILE THEY ARE ACTUALLY WAITING. Most of a pass is
-                // no longer spent on the loading screen — the feed now opens
-                // from disk and the rest of the roll is indexed behind a reader
-                // who is holding a finished feed. Keying the assertion on
-                // `isIndexing` alone would hold their screen awake for the
-                // whole of that, which is not what the posture above describes.
-                .onChange(of: model.isIndexing) { _, indexing in
-                    UIApplication.shared.isIdleTimerDisabled =
-                        indexing && !model.firstPassComplete
-                }
-                .onChange(of: model.phase) { _, phase in
-                    UIApplication.shared.isIdleTimerDisabled =
-                        model.isIndexing && !model.firstPassComplete
+                // The wait ends when the phone locks itself, so it does not
+                // while the wait screen is up. Afterwards the scan runs behind
+                // a reader, and the screen may sleep when they stop reading.
+                .onChange(of: model.isWaiting, initial: true) { _, waiting in
+                    UIApplication.shared.isIdleTimerDisabled = waiting
                 }
         }
         .onChange(of: scenePhase) { _, phase in
@@ -82,16 +67,9 @@ struct ReplayApplication: App {
                 model.ensurePassAlive()
                 model.playback.enter()
                 BackgroundIndexing.shared.scheduleNextPass()
-                // AND PUT IT BACK. Leaving the app clears the assertion below,
-                // but `onChange(of: model.isIndexing)` only fires when the flag
-                // MOVES — and it does not move across a leave-and-return. So a
-                // reader who checked a message mid-pass came back to a phone
-                // that would auto-lock and kill the very pass the assertion
-                // exists to protect, and the comment above it described a
-                // guarantee the app stopped providing the moment it was
-                // backgrounded once.
-                UIApplication.shared.isIdleTimerDisabled =
-                    model.isIndexing && !model.firstPassComplete
+                // Leaving the app let go of the screen; coming back to a wait
+                // takes hold of it again.
+                UIApplication.shared.isIdleTimerDisabled = model.isWaiting
             case .inactive, .background:
                 // Makes an interrupted run legible instead of an unexplained
                 // gap between two timestamps — and .inactive is not

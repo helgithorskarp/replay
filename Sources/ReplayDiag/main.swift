@@ -575,7 +575,35 @@ if let fraction = fractionLever("REPLAY_SIGNAL_FRACTION"), !stripSignals {
             + " \(snap.assets.count) assets scored (newest first)"
     )
 }
-let input = ReplayPipelineInput(
+// THE FIRST CHAPTER, AS A STRANGER GETS IT.
+//
+//   REPLAY_OPENING=800        only the first 800 frames of the opening plan
+//                             have been looked at, and the feed is built from
+//                             them by the same final passes as a whole roll.
+//   REPLAY_OPENING_SHOWN=20   the first 20 of those posts have been shown; the
+//                             rest of the roll then arrives, and the feed that
+//                             comes out is the one the scan ends with.
+//
+// The plan is drawn over the frames this snapshot has pixels for: the others
+// were never on the phone it came from.
+let openingFrames = environment["REPLAY_OPENING"].flatMap(Int.init)
+let wholeRollSignals = leveredSignals
+let wholeRollEmbeddings = leveredEmbeddings
+if let openingFrames {
+    let chapter = Set(OpeningScanPlan.order(
+        assets: MetadataPrefilter.run(
+            assets: leveredAssets, configuration: configuration
+        ).includedAssets.filter { wholeRollSignals[$0.stableID] != nil },
+        limit: openingFrames
+    ))
+    leveredSignals = leveredSignals.filter { chapter.contains($0.key) }
+    leveredEmbeddings = leveredEmbeddings.filter { chapter.contains($0.key) }
+    let clips = leveredAssets.count {
+        chapter.contains($0.stableID) && $0.mediaType == .video
+    }
+    print("opening: \(chapter.count) frames looked at, \(clips) of them clips")
+}
+var input = ReplayPipelineInput(
     assets: leveredAssets,
     signals: leveredSignals,
     fullEmbeddings: leveredEmbeddings,
@@ -596,10 +624,32 @@ let input = ReplayPipelineInput(
     // this was written for had 2,771 of 15,445 assets scored — so
     // REPLAY_VISION_INCOMPLETE exists to say so.
     visionScoringComplete: !stripSignals && !visionIncomplete,
-    calibration: calibration,
+    calibration: openingFrames == nil ? calibration : nil,
     placeNames: placeNames
 )
-let out = ReplayPipeline.run(input)
+var out = ReplayPipeline.run(input)
+if openingFrames != nil,
+   let shown = environment["REPLAY_OPENING_SHOWN"].flatMap(Int.init) {
+    var state = out.state
+    state.queue = Array(state.queue.prefix(shown))
+    var reveal = StreamingRevealState()
+    reveal.isOpen = true
+    reveal.revealedPostIDs = state.queue.map(\.id)
+    reveal.seenDepth = state.queue.count
+    state.streamingReveal = reveal
+    input.feedState = state
+    input.signals = wholeRollSignals
+    input.fullEmbeddings = wholeRollEmbeddings
+    input.calibration = calibration
+    input.retainedQueueIsLocked = true
+    out = ReplayPipeline.run(input)
+    let held = zip(state.queue, out.state.queue).prefix {
+        $0.id == $1.id && $0.orderedAssetIDs == $1.orderedAssetIDs
+    }.count
+    print("opening: \(held) of \(state.queue.count) shown posts kept their"
+        + " photographs and their place through the rest of the scan")
+    out.rankingResult.posts = out.state.queue
+}
 // Per-stage cost, largest first — recorded since forever, surfaced never,
 // which is why perf claims about this pipeline kept being measured with a
 // wall clock and a prayer.

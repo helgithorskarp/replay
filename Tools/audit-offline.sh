@@ -62,6 +62,9 @@ OPENERS = {
     'ReplayApp/UI/ReplayRootView.swift',    # this app's page in iPhone Settings
 }
 
+# Who may ask for the original files, and who fetches them.
+SHARING = ('ReplayApp/Media/ExportService.swift', 'ReplayApp/Adapters/PhotoLibraryAdapter.swift')
+
 # APIs Apple wants a reason for, and the category that states it.
 REASONS = {
     'NSPrivacyAccessedAPICategoryUserDefaults': r'\bUserDefaults\b|@AppStorage\b',
@@ -120,7 +123,15 @@ def audit_source(root):
                     fault(path, code, match, why)
         for match in TRACKING.finditer(code):
             fault(path, code, match, 'tracks or measures the reader')
-        for match in re.finditer(r'isNetworkAccessAllowed\s*=\s*true', code):
+        # Sharing may always download: somebody asked for that file. It is one
+        # extension, and only the sharing code may call it.
+        if path != SHARING[0]:
+            for match in re.finditer(r'\.shared(?:Photo|Clip|Picture)\s*\(', code):
+                fault(path, code, match, 'fetches a file nobody asked to share')
+        reading = re.sub(r'(?m)^extension PhotoLibraryAdapter: ShareSource \{.*?^\}',
+                         lambda found: re.sub(r'[^\n]', ' ', found.group(0)), code,
+                         flags=re.S) if path == SHARING[1] else code
+        for match in re.finditer(r'isNetworkAccessAllowed\s*=\s*true', reading):
             fault(path, code, match, 'downloads without asking a condition')
         if path == 'ReplayApp/AppModel.swift':
             # Reading the library asks `passMayFetch` first, every time.
@@ -211,6 +222,8 @@ def self_test(root):
         ('ReplayApp/Adapters/PhotoLibraryAdapter.swift',
          'let o = PHImageRequestOptions(); o.isNetworkAccessAllowed = true', 'without asking'),
         ('ReplayApp/AppModel.swift', 'let x = fetch(id, allowNetwork: true)', 'without asking'),
+        ('ReplayApp/AppModel.swift', 'let y = photoLibrary.sharedPhoto(assetID: id)',
+         'nobody asked to share'),
         ('ReplayApp/UI/FeedView.swift', 'Link("x", destination: u)', 'opens an address'),
         ('Sources/ReplayCore/Models.swift', 'let k = UITextInputMode.activeInputModes',
          'no reason for'),

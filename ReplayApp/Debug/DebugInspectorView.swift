@@ -29,8 +29,8 @@ struct DebugInspectorView: View {
                         value: "\(model.cameraHeaderCoverage.known)/\(model.cameraHeaderCoverage.total)"
                     )
                     LabeledContent(
-                        "Text read ≥1024px",
-                        value: "\(model.highResolutionTextCoverage.read)/\(model.highResolutionTextCoverage.total)"
+                        "Read for words",
+                        value: "\(model.readPhotographCount)"
                     )
                 }
 
@@ -46,8 +46,8 @@ struct DebugInspectorView: View {
                             value: reveal.isOpen ? "open" : "closed"
                         )
                         LabeledContent(
-                            "Opens at",
-                            value: "\(model.revealTargetAssetCount) assets scored"
+                            "First chapter",
+                            value: "\(model.chapterFrames) photographs"
                         )
                         LabeledContent(
                             "Published depth",

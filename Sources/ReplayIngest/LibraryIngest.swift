@@ -35,13 +35,11 @@ enum LibraryIngest {
     static let visionLongestSide: CGFloat =
         environmentValue("REPLAY_INGEST_SIDE").map { CGFloat($0) } ?? 512
     static let featureDimensions = 64
-    /// Matches `VisionAdapter.maximumVideoSamples` — the device samples the
-    /// same frames, so the hero frame and per-frame signals agree. Twelve
-    /// frames per clip is the single largest block of Vision work in the
-    /// pass (393 clips ≈ 4,700 analyses, more than the 4,585 photographs),
-    /// so `REPLAY_INGEST_VIDEO_SAMPLES` lets the loop price it.
+    /// The device samples the same frames, so the hero frame and per-frame
+    /// signals agree. `REPLAY_INGEST_VIDEO_SAMPLES` prices the alternative.
     static let maximumVideoSamples =
-        environmentValue("REPLAY_INGEST_VIDEO_SAMPLES").map { Int($0) } ?? 12
+        environmentValue("REPLAY_INGEST_VIDEO_SAMPLES").map { Int($0) }
+            ?? DeviceFeedDefaults.clipSamples
     /// Emulates an iCloud-served derivative: the original is first reduced to
     /// this longest side and re-encoded as JPEG at
     /// `REPLAY_INGEST_DERIVATIVE_QUALITY`, and only that image reaches Vision.
@@ -304,7 +302,7 @@ enum LibraryIngest {
             recognizedText: readings.isEmpty ? nil : readings,
             // Video frames are generated at `visionLongestSide` and stay
             // there, exactly as on the device: a clip's text is read across
-            // twelve samples rather than once.
+            // its samples rather than once.
             textReadLongestSide: Double(visionLongestSide)
         )
         return (signals, best.full)

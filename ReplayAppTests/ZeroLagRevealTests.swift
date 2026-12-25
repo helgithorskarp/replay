@@ -6,17 +6,17 @@ import XCTest
 
 /// THE STEP FROM THE LOADING SCREEN INTO THE FEED.
 ///
-/// A first feed is shown whole: nothing is published while the scan runs, and
-/// the end of the pass opens all of it at once. The gate and depth arithmetic
-/// is Core's and is tested there; what is tested here is that `AppModel` has
-/// opened the feed by the time `completePass` returns, and that the views are
-/// told. `completePass` is synchronous, so these tests are too — a wait put
-/// into that step would stop them compiling.
+/// Nothing is published while the first chapter is being made, and nothing
+/// ever is that has not been read. The depth arithmetic is Core's and is
+/// tested there; what is tested here is that `AppModel` has opened the feed by
+/// the time `openFeed` or `completePass` returns, and that the views are told.
+/// Both are synchronous, so these tests are too: a wait put into either step
+/// would stop them compiling.
 final class ZeroLagRevealTests: XCTestCase {
 
     @MainActor
     private func modelAtTheEndOfAPass(
-        posts: Int, deferred: Int = 0
+        posts: Int, deferred: Int = 0, unread: Set<Int> = []
     ) -> AppModel {
         let model = AppModel(photoLibrary: PhotoLibraryAdapter())
         var state = PersistedReplayState()
@@ -39,6 +39,12 @@ final class ZeroLagRevealTests: XCTestCase {
             )
         }
         state.checkpoint.scoredAssetIDs = Set((0..<posts).map { "asset-\($0)" })
+        for index in 0..<posts {
+            state.signals["asset-\(index)"] = VisionSignals(
+                assetID: "asset-\(index)", aestheticScore: 0.5,
+                textReadLongestSide: unread.contains(index) ? nil : 1_024
+            )
+        }
         for index in 0..<deferred {
             state.ioFailureReasons["icloud-\(index)"] = AppModel.deferredFetchReason
         }
@@ -51,10 +57,57 @@ final class ZeroLagRevealTests: XCTestCase {
         let model = modelAtTheEndOfAPass(posts: 30)
         XCTAssertTrue(model.posts.isEmpty)
         XCTAssertFalse(model.firstPassComplete)
+    }
+
+    @MainActor
+    func testTheFirstChapterOpensWithWhatHasBeenRead() {
+        let model = modelAtTheEndOfAPass(posts: 30, unread: [24])
+        model.phase = .indexing
+        model.openFeed()
+        XCTAssertEqual(model.phase, .ready)
+        XCTAssertTrue(model.isArriving, "the wait screen stays until post one is drawn")
+        XCTAssertTrue(model.isWaiting)
+        XCTAssertEqual(model.posts.map(\.id), (0..<24).map { "post-\($0)" })
+        XCTAssertFalse(model.firstPassComplete)
         XCTAssertEqual(
-            model.formingPosts.count, 30,
-            "the loading screen can still show the feed forming"
+            model.streamingRevealState?.revealedPostIDs,
+            (0..<20).map { "post-\($0)" },
+            "the posts it opens with are promised"
         )
+    }
+
+    /// The dissolve starts once the first page is on the screen at full
+    /// quality, and not before.
+    @MainActor
+    func testTheWaitEndsWhenTheFirstPhotographIsDrawn() async throws {
+        let model = modelAtTheEndOfAPass(posts: 30)
+        model.phase = .indexing
+        model.openFeed()
+        model.photographWasDrawn("asset-7")
+        try await Task.sleep(for: .milliseconds(700))
+        XCTAssertTrue(model.isArriving, "another post's photograph is no reason to go")
+        model.photographWasDrawn("asset-0")
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertFalse(model.isWaiting)
+    }
+
+    /// A photograph that will not load does not lock anybody out.
+    @MainActor
+    func testTheWaitEndsWithoutThePhotographInTheEnd() async throws {
+        let model = modelAtTheEndOfAPass(posts: 30)
+        model.phase = .indexing
+        model.openFeed()
+        try await Task.sleep(for: .seconds(3))
+        XCTAssertFalse(model.isWaiting)
+    }
+
+    @MainActor
+    func testWithoutASinglePostThereIsNoArrival() {
+        let model = modelAtTheEndOfAPass(posts: 0)
+        model.phase = .indexing
+        model.completePassForTesting()
+        XCTAssertEqual(model.phase, .emptyLibrary)
+        XCTAssertFalse(model.isArriving)
     }
 
     @MainActor

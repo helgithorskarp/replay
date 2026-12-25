@@ -172,7 +172,7 @@ struct TuningOverlayTests {
         // the knobs the table forgot are in it, is.
         #expect(names.count > 150)
         #expect(names.contains("occasionClaimSpanDays"))
-        #expect(names.contains("streamingRevealMinimumScoredFraction"))
+        #expect(names.contains("streamingRevealReaderMargin"))
         #expect(names.contains("maximumFramesPerSceneGroup"))
     }
 }

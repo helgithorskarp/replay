@@ -25,7 +25,6 @@ struct VisionAnalysis: Sendable {
 /// All expensive work runs on this actor, never the main actor. One decoded
 /// 512px image is reused across all requests before being released.
 actor VisionAdapter {
-    private let maximumVideoSamples = 12
     private let featureDimensions = 64
     /// A frame that reads out more lines than this is a document or a screen,
     /// and the gate refuses it anyway (`RecognizedTextGate.documentLineCount`);
@@ -38,13 +37,6 @@ actor VisionAdapter {
     /// how the seed and the timezone drifted.
     private static let maximumRecognizedLines =
         RecognizedTextReadings.maximumLinesPerFrame
-    /// Set the first time the seven-way batched perform in
-    /// `analyzeWithVision` refuses, after which every frame takes the old
-    /// six-plus-one shape. One wasted attempt per process, not one per asset:
-    /// the simulator, where the learned models throw for every image, would
-    /// otherwise pay a doomed seven-way attempt 15,000 times.
-    private var sevenWayBatchUnavailable = false
-
     func scoreImage(
         assetID: String,
         image: CGImage,
@@ -67,14 +59,6 @@ actor VisionAdapter {
                 featureVector: raw.featureVector,
                 textRegionCount: raw.textRegionCount,
                 textRegionCoverage: raw.textRegionCoverage,
-                recognizedText: raw.recognizedText.isEmpty
-                    ? nil
-                    : raw.recognizedText,
-                // What the read was actually asked at — the derivative's own
-                // size, not the original's. This is the honest 512 px
-                // baseline that `AppModel.upgradeTextRead` improves on when
-                // the original is local.
-                textReadLongestSide: Double(max(image.width, image.height)),
                 // The colour the frame averages to, in linear light. Read here
                 // because the pixels are already decoded and in hand; the plate
                 // a multi-photograph page is laid on is derived from it.
@@ -91,29 +75,72 @@ actor VisionAdapter {
         )
     }
 
-    /// READ THE TEXT AGAIN, PROPERLY.
+    /// THE WORDS IN A PHOTOGRAPH, read when it is about to be shown.
     ///
-    /// Everything else here scores from a 512 px derivative, which is the
-    /// right size for aesthetics, faces, labels and a feature print — and the
-    /// wrong size for reading. Measured over the owner's 4,978 originals, the
-    /// identical Vision read at 512 px keeps 52% of the lines the 2048 px read
-    /// finds and 25% of them verbatim; 306 frames go from having text to
-    /// having none. Every OCR caption this project has reported was measured
-    /// at 2048.
+    /// Not part of the scan: on the same frames this one request costs several
+    /// times what all the others cost together. And not at the scan's 512
+    /// pixels, where half the lines a full-size read finds are already gone.
     ///
-    /// So text — and only text — gets a second pass over a larger image when
-    /// one is available locally. No feature print, no aesthetics, no faces:
-    /// those are already computed and re-running them at 2048 would change
-    /// stored vectors for nothing.
-    func recognizeText(in image: CGImage) async -> [RecognizedTextLine] {
-        let handler = ImageRequestHandler(image)
-        var request = RecognizeTextRequest()
-        request.recognitionLevel = .accurate
-        request.usesLanguageCorrection = true
-        guard let recognized = try? await handler.perform(request) else {
-            return []
+    /// The quick reader is the second opinion for a frame the careful one
+    /// refuses, because `nil` (nobody could read it) keeps the photograph out
+    /// of the feed and an empty answer does not.
+    func readWords(in image: CGImage) async -> [RecognizedTextLine]? {
+        for level in [RecognizeTextRequest.RecognitionLevel.accurate, .fast] {
+            if Task.isCancelled { return nil }
+            var request = RecognizeTextRequest()
+            request.recognitionLevel = level
+            request.usesLanguageCorrection = level == .accurate
+            if let found = try? await ImageRequestHandler(image).perform(request) {
+                return Self.lines(from: found)
+            }
         }
-        return Self.lines(from: recognized)
+        #if targetEnvironment(simulator)
+        // The text model does not run here at all, and a feed that waited for
+        // it would never open.
+        return []
+        #else
+        return nil
+        #endif
+    }
+
+    /// The words in a clip: every moment the scan looked at, folded together,
+    /// because the same sign read twice is worth more than one read once.
+    func readWords(in asset: AVAsset) async -> (lines: [RecognizedTextLine], longestSide: Double)? {
+        guard let times = try? await Self.sampleTimes(of: asset) else { return nil }
+        let generator = Self.frameGenerator(for: asset, longestSide: 1_024)
+        var readings: [[RecognizedTextLine]] = []
+        var longestSide = 0.0
+        for time in times {
+            guard let (image, _) = try? await generator.image(at: time) else { continue }
+            guard let lines = await readWords(in: image) else { return nil }
+            readings.append(lines)
+            longestSide = max(longestSide, Double(max(image.width, image.height)))
+        }
+        guard !readings.isEmpty else { return nil }
+        return (RecognizedTextReadings.acrossVideoSamples(readings), longestSide)
+    }
+
+    private static func sampleTimes(of asset: AVAsset) async throws -> [CMTime] {
+        let seconds = max(0, CMTimeGetSeconds(try await asset.load(.duration)))
+        guard seconds.isFinite, seconds > 0 else {
+            throw VisionAdapterError.noVideoFrames
+        }
+        let count = min(DeviceFeedDefaults.clipSamples, max(1, Int(ceil(seconds))))
+        let step = max(1, seconds / Double(count))
+        return (0..<count).map {
+            CMTime(seconds: min(seconds - 0.001, Double($0) * step), preferredTimescale: 600)
+        }
+    }
+
+    private static func frameGenerator(
+        for asset: AVAsset, longestSide: CGFloat
+    ) -> AVAssetImageGenerator {
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: longestSide, height: longestSide)
+        generator.requestedTimeToleranceBefore = CMTime(seconds: 0.15, preferredTimescale: 600)
+        generator.requestedTimeToleranceAfter = CMTime(seconds: 0.15, preferredTimescale: 600)
+        return generator
     }
 
     func scoreVideo(
@@ -121,23 +148,8 @@ actor VisionAdapter {
         asset: AVAsset,
         frame: FrameKind = .fullBleed9x16
     ) async throws -> VisionAnalysis {
-        let duration = try await asset.load(.duration)
-        let seconds = max(0, CMTimeGetSeconds(duration))
-        guard seconds.isFinite, seconds > 0 else {
-            throw VisionAdapterError.noVideoFrames
-        }
-
-        let sampleCount = min(maximumVideoSamples, max(1, Int(ceil(seconds))))
-        let step = max(1, seconds / Double(sampleCount))
-        let times = (0..<sampleCount).map {
-            CMTime(seconds: min(seconds - 0.001, Double($0) * step), preferredTimescale: 600)
-        }
-
-        let generator = AVAssetImageGenerator(asset: asset)
-        generator.appliesPreferredTrackTransform = true
-        generator.maximumSize = CGSize(width: 512, height: 512)
-        generator.requestedTimeToleranceBefore = CMTime(seconds: 0.15, preferredTimescale: 600)
-        generator.requestedTimeToleranceAfter = CMTime(seconds: 0.15, preferredTimescale: 600)
+        let times = try await Self.sampleTimes(of: asset)
+        let generator = Self.frameGenerator(for: asset, longestSide: 512)
 
         var frames: [(image: CGImage, time: Double, analysis: RawVisionAnalysis)] = []
         frames.reserveCapacity(times.count)
@@ -181,36 +193,6 @@ actor VisionAdapter {
                 videoFrames: videoFrames,
                 textRegionCount: best.analysis.textRegionCount,
                 textRegionCoverage: best.analysis.textRegionCoverage,
-                // Every sampled frame's reading, not just the best one's: a
-                // sign can be legible in the second one and gone by the sixth,
-                // and the gate's whole argument is that the same characters
-                // turn up twice.
-                //
-                // WHICH IS EXACTLY WHAT THIS USED TO THROW AWAY. The fold was
-                // `filter { seen.insert($0.text).inserted }` — keep the first
-                // read of each string, delete the other eleven — so a clip
-                // reached `RecognizedTextGate` with one uncorroborated read of
-                // every line and was refused on principle, by the rule this
-                // comment cites as the reason for gathering them. The fold now
-                // lives in Core (`RecognizedTextReadings.acrossVideoSamples`),
-                // is shared with the Mac ingest so the two worlds read alike,
-                // keeps the repeats at corroborating rather than speaking
-                // confidence, and stops at the gate's own document bar.
-                // `REPLAY_DISABLE=vision.textReadRepeatsCorroborate` restores
-                // the old dedupe byte for byte.
-                recognizedText: {
-                    let all = RecognizedTextReadings.acrossVideoSamples(
-                        frames.map { $0.analysis.recognizedText }
-                    )
-                    return all.isEmpty ? nil : all
-                }(),
-                // Video frames are generated at 512 px (`maximumSize` above)
-                // and stay there: a clip's text is read across twelve samples
-                // rather than once, and re-decoding all twelve at 2048 is a
-                // different budget question from a still's single frame.
-                textReadLongestSide: Double(
-                    max(best.image.width, best.image.height)
-                ),
                 // The poster's boxes, off the same sampled frame the poster
                 // itself and its crop hint come from. A clip in a cell is that
                 // one still, so its subject geometry is that one still's.
@@ -221,8 +203,7 @@ actor VisionAdapter {
         )
     }
 
-    /// One definition of "which readings are worth keeping", shared by the
-    /// 512 px scoring pass and the high-resolution second read.
+    /// Which readings are worth keeping.
     private static func lines(
         from observations: [RecognizedTextObservation]
     ) -> [RecognizedTextLine] {
@@ -262,15 +243,6 @@ actor VisionAdapter {
         // screen. nil means the question was never asked.
         let textRegionCount: Int?
         let textRegionCoverage: Double?
-        /// What the frame actually SAYS, when it says anything.
-        ///
-        /// `DetectTextRectangles` above is geometry and stays geometry — it
-        /// answers "is this a screen" and nothing else. This is the second
-        /// reader `RecognizedTextGate` needs to let a caption name Old
-        /// Trafford off its own ring boards. It is stored, never printed; the
-        /// gate in Core decides what, if anything, may be spoken, and refuses
-        /// almost all of it.
-        let recognizedText: [RecognizedTextLine]
     }
 
     private func analyze(_ image: CGImage) async throws -> RawVisionAnalysis {
@@ -303,116 +275,27 @@ actor VisionAdapter {
         // 86-94 MB batched vs 84-85 sequential — memory was never the
         // constraint the old comment worried about.
         //
-        // DetectTextRectangles is geometry only: Replay never recognizes or
-        // stores the user's text. Dense text is nevertheless a strong,
-        // testable signal for photographed screens, document scans,
-        // receipts, and text-heavy saved memes.
-        //
-        // THE READ IS THE SEVENTH MEMBER OF THAT BATCH, not a perform after
-        // it — see `recognizeText` below for what that costs and why the
-        // fallback shape exists.
+        // DetectTextRectangles is geometry only, and geometry is all the scan
+        // asks of writing: dense text is a strong sign of a photographed
+        // screen, a scan or a receipt. Reading it is `readWords`, later, for
+        // the few frames that are about to be shown.
         try Task.checkCancellation()
         let handler = ImageRequestHandler(image)
 
-        // READING the text, IN the batch, on the same handler.
-        //
-        // Same handler and not `Request().perform(on: image)`: the image is
-        // already ingested, and a fresh handler would re-ingest it — the exact
-        // cost the batched shape exists to avoid.
-        //
-        // It USED to be a separate perform after the batch, for one good
-        // reason: a text model failure must never take the aesthetics, faces
-        // and feature print down with it, and `try?` makes an unreadable frame
-        // an empty read, which is the same fact as a frame with nothing
-        // written in it. But a separate perform is also a SERIAL perform —
-        // the batch's wall time is its dearest request (ClassifyImage) rather
-        // than the sum, and this one was paying its 0.15 s/frame (measured
-        // over 752 frames on an M3) end to end on top, on every asset, on a
-        // pass whose coverage ceiling is per-asset time. Inside the batch it
-        // overlaps instead.
-        //
-        // The failure isolation is kept rather than traded away: if the
-        // seven-way perform refuses for any reason, this falls back to
-        // exactly the old shape — six batched, then the read under `try?` —
-        // and latches so the whole library is not charged for a doomed
-        // attempt per frame. Same requests, same handler, same image, so the
-        // observations are the same observations; only the scheduling moved —
-        // the offline feed is byte-identical with the switch on and off.
-        //
-        // WHAT THE SAVING IS WORTH IS NOT MEASURED YET. The ceiling is the
-        // serial 0.15 s the read used to add to each frame; the floor is zero,
-        // if the recognizer is queued behind ClassifyImage on the same neural
-        // engine rather than overlapping it. This project's own numbers say to
-        // expect somewhere in between — four concurrent scoring lanes buy 2.3x
-        // rather than 4x because each concurrent OCR call runs ~1.6x its solo
-        // latency (`DeviceFeedDefaults.visionScoringWidth`). Nothing here may
-        // be quoted as a per-asset win until a device trace says so;
-        // `REPLAY_DISABLE=vision.batchedTextRead` is how the two shapes are
-        // timed against each other on the phone.
-        var recognizeText = RecognizeTextRequest()
-        recognizeText.recognitionLevel = .accurate
-        recognizeText.usesLanguageCorrection = true
-
-        let aesthetics: CalculateImageAestheticsScoresRequest.Result
-        let faceObservations: DetectFaceRectanglesRequest.Result
-        let classifications: ClassifyImageRequest.Result
-        let featurePrint: GenerateImageFeaturePrintRequest.Result
-        let saliency: GenerateAttentionBasedSaliencyImageRequest.Result
-        let textObservations: DetectTextRectanglesRequest.Result
-        let recognized: RecognizeTextRequest.Result
-
-        let batchTheRead = !sevenWayBatchUnavailable
-            && !RuleSwitches.isDisabled("vision.batchedTextRead")
-        if batchTheRead,
-            let batched = try? await handler.perform(
-                CalculateImageAestheticsScoresRequest(),
-                DetectFaceRectanglesRequest(),
-                ClassifyImageRequest(),
-                // PINNED. See `FeaturePrintPin`: the OS's current revision is a
-                // version number Apple owns, and every fitted distance and every
-                // `JunkProbe` coefficient in this project lives in this exact space.
-                GenerateImageFeaturePrintRequest(.revision2),
-                GenerateAttentionBasedSaliencyImageRequest(),
-                DetectTextRectanglesRequest(),
-                recognizeText
-            )
-        {
-            (
-                aesthetics,
-                faceObservations,
-                classifications,
-                featurePrint,
-                saliency,
-                textObservations,
-                recognized
-            ) = batched
-        } else {
-            // Either the seventh member is unavailable on this OS or this
-            // frame broke it. Charge the library one attempt, not one per
-            // asset; a cancelled task lands here too and rethrows below.
-            if batchTheRead { sevenWayBatchUnavailable = true }
-            (
-                aesthetics,
-                faceObservations,
-                classifications,
-                featurePrint,
-                saliency,
-                textObservations
-            ) = try await handler.perform(
-                CalculateImageAestheticsScoresRequest(),
-                DetectFaceRectanglesRequest(),
-                ClassifyImageRequest(),
-                GenerateImageFeaturePrintRequest(.revision2),
-                GenerateAttentionBasedSaliencyImageRequest(),
-                DetectTextRectanglesRequest()
-            )
-            // Where the old shape's second cancellation check was, and it has
-            // to stay HERE rather than after the branch: this is the one seam
-            // in the fallback path where a cancelled pass can decline to pay
-            // for the read at all.
-            try Task.checkCancellation()
-            recognized = (try? await handler.perform(recognizeText)) ?? []
-        }
+        let (
+            aesthetics, faceObservations, classifications,
+            featurePrint, saliency, textObservations
+        ) = try await handler.perform(
+            CalculateImageAestheticsScoresRequest(),
+            DetectFaceRectanglesRequest(),
+            ClassifyImageRequest(),
+            // PINNED. See `FeaturePrintPin`: the OS's current revision is a
+            // version number Apple owns, and every fitted distance and every
+            // `JunkProbe` coefficient in this project lives in this exact space.
+            GenerateImageFeaturePrintRequest(.revision2),
+            GenerateAttentionBasedSaliencyImageRequest(),
+            DetectTextRectanglesRequest()
+        )
         try Task.checkCancellation()
 
         let faces = faceObservations.map { coreRect($0.boundingBox) }
@@ -430,24 +313,6 @@ actor VisionAdapter {
             }
         )
 
-        // WHY THE READ IS NOT GATED ON `textObservations` BEING NON-EMPTY.
-        //
-        // It is the obvious saving and it was proposed as a free one: no text
-        // rectangles, no words, so skip the recognition and record an empty
-        // read — identical semantics for a textless frame. It is not free and
-        // the frames are not textless. Measured on the owner's own device
-        // index (2,771 scored signals, re-measured on a later one of 3,266):
-        // 760 signals have `textRegionCount == 0` and a non-empty reading
-        // anyway — 629 of them read at the same 512 px the rectangle detector
-        // ran at, so this is recall, not resolution. `DetectTextRectangles`
-        // finds 755 of the 1,515 frames that turn out to have words.
-        //
-        // And the loss would be permanent, not just local: the reading is what
-        // admits a frame to `VisionSignals.hasTextEvidence`, which is the only
-        // gate to the 2048 px re-read. A frame skipped here is never asked
-        // again by anything.
-        let lines = Self.lines(from: recognized)
-
         let values = featurePrintValues(featurePrint)
         return RawVisionAnalysis(
             overallScore: aesthetics.overallScore,
@@ -458,8 +323,7 @@ actor VisionAdapter {
             fullFeatureVector: normalizedFullVector(values),
             salientRects: salientRects,
             textRegionCount: textObservations.count,
-            textRegionCoverage: textCoverage,
-            recognizedText: lines
+            textRegionCoverage: textCoverage
         )
     }
 
@@ -521,11 +385,7 @@ actor VisionAdapter {
             fullFeatureVector: vector.map(Float.init),
             salientRects: [],
             textRegionCount: nil,
-            textRegionCoverage: nil,
-            // The simulator has no text model either, and INVENTING a read is
-            // how the fabricated-label class of bug got made. Empty means the
-            // question was never asked; the gate then has nothing to admit.
-            recognizedText: []
+            textRegionCoverage: nil
         )
     }
     #endif

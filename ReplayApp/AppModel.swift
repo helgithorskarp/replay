@@ -95,7 +95,7 @@ struct LibraryChangeCoalescer {
 @MainActor
 @Observable
 final class AppModel {
-    private(set) var phase: AppPhase = .restoring {
+    var phase: AppPhase = .restoring {
         // THE PASS-STARTER FIRES WHEN ITS FACTS ARRIVE, IN ANY ORDER. Cold
         // launch is a race between the scene going active, authorization
         // loading, and the 13 MB state decode setting this phase — and
@@ -111,20 +111,29 @@ final class AppModel {
     }
     private(set) var photoAuthorization: PHAuthorizationStatus = .notDetermined
     private(set) var isIndexing = false
-    private(set) var indexingStatus = "Reading photo metadata"
-    /// Fractional first-index progress for the loading screen; nil once the
-    /// first complete pass has finished.
-    private(set) var indexingProgress: Double?
-    /// How many already-scored assets this pass put back into the plan for a
-    /// MAINTENANCE reason — a migration arm, not a new library.
-    ///
-    /// The loading screen owes the reader the difference. The bar's
-    /// denominator has been honest since 0819, but a phone that has shown a
-    /// feed for a week and is suddenly counting to 2,564 again is not having
-    /// its library read for the first time, and saying so is the whole of the
-    /// repair (`ReplayRootView.phaseWord`). Zero on a first pass, always:
-    /// there is nothing to upgrade.
-    private(set) var libraryUpgradeAssetCount = 0
+    /// What the scan is doing, in words a reader may be shown.
+    var indexingStatus: String { waitLine.text }
+    /// How much of the first chapter has been looked at, for the wait screen;
+    /// nil whenever nobody is waiting.
+    var indexingProgress: Double?
+    /// The one line under the number on the wait screen. See `AppModel+Wait`.
+    var waitLine: WaitLine = .reading
+    @ObservationIgnored var waitEstimate = WaitEstimate()
+    @ObservationIgnored var waitIsFinishing = false
+    @ObservationIgnored var waitResumedUntil: ContinuousClock.Instant?
+    @ObservationIgnored var waitLeftAt: ContinuousClock.Instant?
+    /// How long the last rebuild took on this phone.
+    @ObservationIgnored var rebuildSeconds = 5.0
+    /// The stories the globe may tell while the first feed is being made.
+    @ObservationIgnored var waitStories: [PostSpec] = []
+    /// The feed is in place behind the wait screen, whose photographs are
+    /// still on their way. See `AppModel.arrive`.
+    var isArriving = false
+    /// Whether the wait screen is up.
+    var isWaiting: Bool { phase == .indexing || isArriving }
+    @ObservationIgnored var arrivedAt = ContinuousClock.now
+    @ObservationIgnored var photographsOnTheGlobe: Set<String> = []
+    @ObservationIgnored var drawnPhotographs: Set<String> = []
     /// The share being prepared, if any. See `AppModel+Share`.
     var sharing: ActiveShare?
     var presentedError: String?
@@ -249,15 +258,6 @@ final class AppModel {
     /// visible queue is append-only: reruns may add posts and hard exclusions
     /// may remove them, but provisional wholesale rebuilds stop.
     @ObservationIgnored var hasStableFirstFeed = false
-    /// THE NEXT PASS IS THIS PASS, CONTINUED — set only by the reveal
-    /// demotion (`indexing.demoteAfterReveal`) and consumed by the pass it
-    /// launches. A `Task`'s priority cannot be lowered once it exists, so the
-    /// only way to hand the phone back to a reader who has just been let into
-    /// the feed is to end the `.userInitiated` pass at a commit boundary and
-    /// re-enter `launchIndex` with `phase == .ready`, which picks `.utility`.
-    /// The relaunched pass must not behave like a NEW pass in the one place
-    /// that would show: see the `phase` guard in `indexLibrary`.
-    @ObservationIgnored var passDemotionRelaunch = false
     @ObservationIgnored var pendingSaveTask: Task<Void, Never>?
     /// The running indexing pass, retained so Start Over can cancel it and
     /// WAIT for it to unwind before wiping state — a fire-and-forget pass
@@ -283,15 +283,13 @@ final class AppModel {
     /// The sample members the plan actually schedules (metadata-prefiltered
     /// members never score and must not hold calibration readiness hostage).
     @ObservationIgnored var calibrationPlannedIDs: Set<String> = []
-    /// How many assets this pass set out to score, for honest fractions.
-    @ObservationIgnored var passPlannedCount = 0
-    /// The moments this pass set out to score, for the reveal's completeness
-    /// term. Built once, from the same plan that fixes the scoring order —
-    /// the plan does not change mid-pass, so neither does this, and each
-    /// rerun's check is set arithmetic over it (see `RevealMomentCensus`).
-    /// `nil` before the pass reaches its plan, which is the state where the
-    /// term stands down and the window term is doing the waiting anyway.
-    @ObservationIgnored var revealMomentCensus: RevealMomentCensus?
+    /// How many readable photographs make a first chapter. Grows only when a
+    /// roll is so full of things nobody would post that the first ones do not
+    /// make a feed. See `AppModel+FirstChapter`.
+    @ObservationIgnored var chapterFrames = DeviceFeedDefaults.openingFrames
+    /// Photographs known to have been read and to be nobody's papers, so the
+    /// question is not asked again on every page turn.
+    @ObservationIgnored var clearedAssetIDs: Set<String> = []
     /// Spec copies of every revealed post, so a late assembly upset can pin
     /// the shown posts in place instead of yanking them.
     @ObservationIgnored var revealedSpecsByID: [String: PostSpec] = [:]
@@ -323,14 +321,6 @@ final class AppModel {
     /// for ever. Cleared by the first save that succeeds, because room comes
     /// back. See `savePersisted`.
     private(set) var storageIsFull = false
-
-    /// The loading bar's denominator for this pass. See `FirstPassRevealHold`.
-    @ObservationIgnored var revealBarDenominator = 1
-
-    /// The last whole percent actually published to the loading screen.
-    /// `@ObservationIgnored` on purpose: it exists to SUPPRESS observation, so
-    /// it must not itself be observed. -1 so the first commit always publishes.
-    @ObservationIgnored var lastPublishedProgressStep = -1
 
     init(photoLibrary: PhotoLibraryAdapter) {
         self.photoLibrary = photoLibrary
@@ -396,8 +386,8 @@ final class AppModel {
 
     /// The published prefix, held rather than rebuilt.
     ///
-    /// `posts` IS NOT A STORED ARRAY and never was: every read ran
-    /// `publishedDepth` and then copied that prefix out of the queue. One
+    /// `posts` IS NOT A STORED ARRAY and never was: every read asks how far the
+    /// queue has been read and copies that prefix out of it. One
     /// `FeedView` body pass asks for it several times over (the pager, the
     /// pinned chrome resolving the visible post, `onAppear`), `didShowPost`
     /// asks twice more per page turn, and the body runs on every page turn
@@ -405,16 +395,9 @@ final class AppModel {
     /// between two reads inside one turn of the main actor, so the second read
     /// is arithmetic and an allocation for an answer already in hand.
     ///
-    /// Everything the answer depends on is either inside `persisted` — whose
-    /// `didSet` drops this — or one of the two pass counters below, which are
-    /// in the key.
+    /// Everything the answer depends on is inside `persisted`, whose `didSet`
+    /// drops this.
     @ObservationIgnored var cachedPosts: [PostSpec]?
-    @ObservationIgnored var cachedPostsKey: PostsCacheKey?
-
-    struct PostsCacheKey: Equatable {
-        let plannedAssetCount: Int
-        let visionPassComplete: Bool
-    }
 
     /// A second consequence, and the one the pager reads: two reads that were
     /// not separated by a mutation return the SAME array — the same buffer, not
@@ -423,74 +406,21 @@ final class AppModel {
     /// whole feed field by field.
     var posts: [PostSpec] {
         _ = persistedStateRevision
-        let key = PostsCacheKey(
-            plannedAssetCount: revealPlannedAssetCount,
-            visionPassComplete: revealVisionPassComplete
-        )
-        if let cachedPosts, cachedPostsKey == key { return cachedPosts }
+        if let cachedPosts { return cachedPosts }
         let computed = computedPosts
         cachedPosts = computed
-        cachedPostsKey = key
         return computed
     }
 
+    /// What a reader can reach: nothing until the first chapter is ready, then
+    /// every post up to the first one that holds a photograph nobody has read
+    /// (`ReadBeforeShow`). The rest of the queue is still being read, and the
+    /// foot of the feed says so.
     var computedPosts: [PostSpec] {
-        // Mid-first-pass the feed shows its FULL current depth once the gate
-        // has opened. Only the part the reader has actually reached is
-        // locked (StreamingRevealPolicy); everything past it is free to be
-        // reranked by later assemblies, which nobody can perceive because
-        // nobody has looked at it yet. Before the gate opens there is no
-        // feed — the loading screen is up.
-        if persisted.checkpoint.lastCompletedAt == nil,
-           persisted.feedState.streamingReveal?.isOpen != true {
-            return []
-        }
-        // ...and it shows only as much of that depth as the index has earned.
-        // The gate now opens on a bounded window of assets instead of a
-        // fraction of the whole roll, so it opens while a large library is
-        // still mostly unscored; publishing the assembly's full depth there
-        // would let a reader who swipes to the tail freeze a whole feed built
-        // off a quarter of their photographs. The withheld posts are not lost,
-        // they are still being made — the feed's footer says exactly that.
-        //
-        // `visionPassComplete` is what stops this being a trap: once the pass
-        // has attempted every asset the cap lifts whether or not the scored
-        // count ever reached its fraction, which it cannot for a reader whose
-        // originals are stuck in iCloud.
-        return Array(persisted.feedState.queue.prefix(
-            StreamingRevealPolicy.publishedDepth(
-                assembledCount: persisted.feedState.queue.count,
-                scoredAssetCount: persisted.checkpoint.scoredAssetIDs.count,
-                plannedAssetCount: revealPlannedAssetCount,
-                visionPassComplete: revealVisionPassComplete,
-                seenDepth: persisted.feedState.streamingReveal?.seenDepth ?? 0,
-                configuration: Self.pipelineConfiguration
-            )
-        ))
-    }
-
-    /// How many assets this pass set out to score.
-    ///
-    /// `passPlannedCount` is in-memory state that only `runIndexing` fills in,
-    /// so it is ZERO for the first seconds after a relaunch — and a relaunch
-    /// in the middle of a streamed first pass lands the reader straight back
-    /// in an already-open feed. Falling back to the library's own size keeps
-    /// the published-depth cap switched on across that window; without it the
-    /// whole assembly is publishable for exactly as long as it takes the pass
-    /// to restart, which is the one moment a reader is holding the phone.
-    var revealPlannedAssetCount: Int {
-        passPlannedCount > 0 ? passPlannedCount : persisted.assets.count
-    }
-
-    /// The published-depth cap's escape hatch, and deliberately the SAME
-    /// expression `apply()` already uses for `evidenceFraction`: the pass has
-    /// attempted everything, or a complete pass exists on disk.
-    ///
-    /// It says "no more evidence is coming", not "every asset succeeded" —
-    /// which is the distinction the cap's own release condition gets wrong,
-    /// because deferred and corrupt assets never enter `scoredAssetIDs`.
-    var revealVisionPassComplete: Bool {
-        visionPassAttemptedAll || persisted.checkpoint.lastCompletedAt != nil
+        guard persisted.checkpoint.lastCompletedAt != nil
+            || persisted.feedState.streamingReveal?.isOpen == true
+        else { return [] }
+        return Array(persisted.feedState.queue.prefix(clearedDepth))
     }
 
     /// True once a complete pass exists — the feed footer distinguishes
@@ -592,15 +522,6 @@ final class AppModel {
         return posts.isEmpty && deferredAssetCount > 0
     }
 
-    /// The full assembled queue, for the LOADING SCREEN only. Mid-first-pass
-    /// `posts` is the revealed prefix — empty until the gate opens — but the
-    /// showcase and the story counter should show the feed FORMING, which is
-    /// the whole point of that screen.
-    var formingPosts: [PostSpec] {
-        _ = persistedStateRevision
-        return persisted.feedState.queue
-    }
-
     var excludedDateRanges: [DateRange] {
         _ = persistedStateRevision
         return persisted.feedState.excludedDateRanges
@@ -652,25 +573,6 @@ final class AppModel {
     var streamingRevealState: StreamingRevealState? {
         _ = persistedStateRevision
         return persisted.feedState.streamingReveal
-    }
-
-    /// How many assets must be scored before the feed opens, for THIS pass.
-    /// A count, not a fraction: the gate is a bounded window now, so that the
-    /// wait stops growing with the camera roll. Core owns the arithmetic.
-    ///
-    /// Reports the gate's WHOLE eligibility point, not the window alone. The
-    /// window is one of three terms and since the completeness bar it is
-    /// routinely not the binding one — an inspector showing 1,200 beside a
-    /// feed that opens at 3,700 would be describing a gate that does not
-    /// exist.
-    var revealTargetAssetCount: Int {
-        _ = persistedStateRevision
-        return StreamingRevealPolicy.revealEligibilityTarget(
-            plannedAssetCount: revealPlannedAssetCount,
-            calibrationPlannedCount: calibrationPlannedIDs.count,
-            configuration: Self.pipelineConfiguration,
-            momentCensus: revealMomentCensus
-        )
     }
 
     /// How many posts of the current assembly are published to the reader.
@@ -786,39 +688,11 @@ final class AppModel {
         // user is looking at the feed" guard reads the launch default of
         // `true` and defers the pass to a next launch that will do the same.
         isSceneActive = false
-        // Nothing to catch up on unless the user has already been shown a feed:
-        // a first index belongs in front of them, where the loading screen
-        // explains it.
-        //
-        // "Already been shown a feed" is the real intent, and it is not the
-        // same as "a pass completed". A roll large enough to be interrupted
-        // never completes a pass, so this refused every background window on
-        // exactly the phones with the most work left — his had scored 1,768 of
-        // 5,040 and had never finished once. Once the reveal has opened, the
-        // loading screen is no longer explaining anything, and the rest of the
-        // roll is work that should stop being the user's wait.
-        //
-        // THEN THE HOLD MADE THAT WIDENING INTO THE ORIGINAL BUG AGAIN. The
-        // reveal cannot open during a first pass any more, so an interrupted
-        // first pass fails both clauses by construction and is refused for
-        // ever — the exact phone this file was written for. The third clause
-        // is what the other two were always reaching for, and it is derived
-        // rather than picked: a pass that has scored past the reveal's own
-        // eligibility target is no longer a cold start being explained by a
-        // loading screen. See `BackgroundPassPolicy.admitsWindow`.
+        // See `BackgroundPassPolicy.admitsWindow`.
         guard BackgroundPassPolicy.admitsWindow(
             firstPassComplete: persisted.checkpoint.lastCompletedAt != nil,
             revealIsOpen: persisted.feedState.streamingReveal?.isOpen == true,
-            scoredAssetCount: persisted.checkpoint.scoredAssetIDs.count,
-            // Asked of the LAST KNOWN library, because this process may never
-            // have touched PhotoKit: the plan the pass was drawn against is
-            // the assets the snapshot carries, and a cold process that has
-            // never held a library answers 0, which refuses by arithmetic.
-            revealEligibilityTarget: StreamingRevealPolicy.revealEligibilityTarget(
-                plannedAssetCount: persisted.assets.count,
-                calibrationPlannedCount: 0,
-                configuration: Self.pipelineConfiguration
-            )
+            scoredAssetCount: persisted.checkpoint.scoredAssetIDs.count
         ) else { return false }
         if !persisted.feedState.queue.isEmpty { hasStableFirstFeed = true }
         return true
@@ -1106,11 +980,6 @@ final class AppModel {
         passesEnteredThisProcess += 1
         passRunningReason = reason
         passHasReadTheLibrary = false
-        // Read and cleared HERE, past both early returns above: a flag left
-        // standing by a pass that never ran would suppress the loading screen
-        // on some unrelated launch weeks later.
-        let isDemotionRelaunch = passDemotionRelaunch
-        passDemotionRelaunch = false
         passGeneration &+= 1
         let passGen = passGeneration
         notePassHeartbeat()
@@ -1179,25 +1048,7 @@ final class AppModel {
             persisted.feedState.streamingReveal = nil
             revealedSpecsByID.removeAll()
         }
-        // A DEMOTION RELAUNCH MUST NOT PUT THE READER BACK ON THE LOADING
-        // SCREEN. At the reveal `hasStableFirstFeed` is still false — the gate
-        // opened, but the full-pass feed does not exist yet — so this line
-        // would read the continued pass as "no feed" and flip `phase` back to
-        // `.indexing` under a thumb that is already scrolling. The relaunched
-        // pass's first rerun sets `hasStableFirstFeed` itself (see `apply`),
-        // and this suppression lasts only until then.
-        //
-        // The flag is not trusted on its own. A pass the watchdog abandoned
-        // could leave it standing, and a stale flag here would hide the
-        // loading screen on some unrelated launch — the one visible thing
-        // this whole change is not allowed to do. So the suppression also
-        // demands the state that made it correct: an OPEN reveal with posts
-        // behind it, which is a reader who is already in the feed and for
-        // whom `.indexing` would be a regression however we got here.
-        let readerIsAlreadyIn = !posts.isEmpty
-            && persisted.feedState.streamingReveal?.isOpen == true
-        if !(isDemotionRelaunch && readerIsAlreadyIn),
-           posts.isEmpty || !hasStableFirstFeed {
+        if posts.isEmpty || !hasStableFirstFeed {
             phase = .indexing
         }
         defer {
@@ -1217,7 +1068,6 @@ final class AppModel {
         }
 
         let metadataStart = ContinuousClock.now
-        indexingStatus = "Reading photo metadata"
         let assets = await photoLibrary.fetchMetadata()
         await StageProfiler.shared.record(
             "app.metadata",
@@ -1265,7 +1115,6 @@ final class AppModel {
             persisted.feedState.streamingReveal = priorReveal
             hasStableFirstFeed = priorHasStableFirstFeed
             isIndexing = false
-            indexingStatus = ""
             phase = posts.isEmpty ? .emptyLibrary : .ready
             saveSoon()
             return
@@ -1293,10 +1142,7 @@ final class AppModel {
         // plan pending 2,564 four seconds later, and nothing whatsoever in
         // between — so the only way to answer "which subtraction was that?"
         // was to read this function and guess. `noteMigrationRescore` gives
-        // each arm its name and its count on the way past, and tells the
-        // loading screen when the wait it is drawing is maintenance rather
-        // than a new library.
-        let scoredBeforeMigrations = persisted.checkpoint.scoredAssetIDs.count
+        // each arm its name and its count on the way past.
         if indexingAllowsNetworkFetch {
             var released = 0
             for (assetID, failure) in persisted.ioFailureReasons
@@ -1341,28 +1187,6 @@ final class AppModel {
             noteMigrationRescore(.ioRetryTrickle, count: retried)
         }
         reconcile(with: assets)
-        // VisionSignals gained text geometry in the quality-ranking update.
-        // Legacy checkpoints decode successfully (the fields are optional),
-        // then enter this one-time rescore path so old "completed" assets do
-        // not bypass the new screen/document/meme policy forever.
-        let legacyVisionAssetIDs = Set(
-            persisted.signals.compactMap { entry in
-                entry.value.textRegionCount == nil
-                    || entry.value.textRegionCoverage == nil
-                    ? entry.key : nil
-            }
-        )
-        if !legacyVisionAssetIDs.isEmpty {
-            let rescored = persisted.checkpoint.scoredAssetIDs
-                .intersection(legacyVisionAssetIDs).count
-            persisted.checkpoint.scoredAssetIDs.subtract(
-                legacyVisionAssetIDs
-            )
-            for assetID in legacyVisionAssetIDs {
-                persisted.signals.removeValue(forKey: assetID)
-            }
-            noteMigrationRescore(.legacyVisionGeometry, count: rescored)
-        }
         // v4 migration: signals scored before the embedding sidecar carry
         // only the 64-d compact vector. Rescore those once so segmentation,
         // cohesion, and dedupe get real feature prints. A failure lands in
@@ -1402,779 +1226,87 @@ final class AppModel {
                 "loaded": Double(fullEmbeddings.count),
             ])
         }
-        // What the arms above cost, as one number the loading screen can
-        // speak: work that is maintenance on a library that already has a
-        // feed, not the first sight of a new one.
-        libraryUpgradeAssetCount = persisted.checkpoint.lastCompletedAt != nil
-            ? max(0, scoredBeforeMigrations
-                - persisted.checkpoint.scoredAssetIDs.count)
-            : 0
         publishPersistedState()
         persisted.checkpoint.libraryFingerprint = libraryFingerprint(assets)
         persisted.checkpoint.metadataComplete = true
 
-        // The calibration sample is drawn from the full metadata before any
-        // scoring: its members ride the front of the Vision plan, and every
-        // pinned statistical threshold is computed from them once they are
-        // done (see CalibrationPopulation). Their camera-make headers are
-        // read up front too — local EXIF head-reads, milliseconds each — so
-        // the sample's junk verdicts are complete from their first rerun.
-        calibrationSampleIDs = CalibrationSampler.sample(
-            assets: persisted.assets, size: 1_000, seed: 42
-        ).map(\.stableID)
-        // THE CALIBRATION CAMERA SWEEP IS GONE — 56-67 measured seconds of
-        // serial header reads before the progress bar could move, and every
-        // one of them redundant: the sample rides the FRONT of the scoring
-        // plan, the per-asset loop performs the identical read at each
-        // member's scoring moment, and `CalibrationPopulation` is only ever
-        // constructed after every plannable member has been attempted — so
-        // the population sees post-apply records either way, byte-identical.
-        // The one genuine gap the sweep papered over (force-quit between a
-        // member's scoring and the next rerun save) is closed properly now:
-        // provenance rides the per-asset journal and replays with the signal.
-        // Measured basis and the full argument: deepfix/R2-dead-time.md §3.
-
-        var output = await runPipeline()
-        // THE REVEAL'S QUALITY TERM, BUILT ONCE PER PASS — and built BEFORE the
-        // first `apply`, because `apply` folds its assembly into the reveal
-        // gate and a fold with no census is a fold the completeness term
-        // cannot judge. Two of those in a row would open the feed on exactly
-        // the evidence the term exists to refuse; the two-assembly streak
-        // makes that unreachable, and building it here makes it moot.
-        //
-        // From the same plan that fixes `priority` below, over the clusters it
-        // was drawn on, with the moment gap the plan itself measured — no
-        // second definition of "moment" and no second scan of the library.
-        // Every rerun then asks it one question over the scored set.
-        revealMomentCensus = RevealMomentCensus.from(
-            plan: output.promisePlan,
-            clusters: output.lensClusters,
-            assets: persisted.assets,
-            momentGap: output.promiseMomentGap,
-            alreadyScoredAssetIDs: persisted.checkpoint.scoredAssetIDs
-        )
-        apply(output)
-        await savePersisted()
         guard !assets.isEmpty else {
             phase = .emptyLibrary
+            await savePersisted()
             return
         }
 
-        let recordsByID = Dictionary(uniqueKeysWithValues: assets.map { ($0.stableID, $0) })
-        let priority = output.promisePlan.orderedAssetIDs
-        let pendingAtStart = priority.reduce(into: 0) {
-            if !persisted.checkpoint.scoredAssetIDs.contains($1) { $0 += 1 }
+        // The sample every pinned threshold is measured over, drawn from the
+        // metadata alone. It is looked at first of all, once somebody has a
+        // feed to read meanwhile.
+        await drawCalibrationSample()
+
+        if isMakingFirstChapter,
+           let stop = await makeFirstChapter(
+               resumes: priorCompletedAt == nil, passGen: passGen
+           ) {
+            await leave(stop, passGen: passGen)
+            return
         }
-        // Calibration readiness tracks only the sample members the plan can
-        // actually score; metadata-prefiltered members stay denominator-only.
-        let prioritySet = Set(priority)
-        calibrationPlannedIDs = Set(calibrationSampleIDs.filter {
-            prioritySet.contains($0)
-                || persisted.checkpoint.scoredAssetIDs.contains($0)
-        })
-        passPlannedCount = persisted.checkpoint.scoredAssetIDs.count + pendingAtStart
-        var scoredThisPass = 0
-        // The next geometric rerun point (see the schedule note below).
-        var nextRerunAt = 288
-        // The published depth the feed has already been told about. Seeded from
-        // the current one so a relaunch mid-pass does not republish what is
-        // already on screen.
-        lastPublishedDepth = posts.count
-        // EXIF-head verdicts earned this pass, applied in one sweep before
-        // each pipeline rerun (mutating the records array per asset would be
-        // an O(n) search inside the per-asset loop).
-        var cameraMetadataUpdates: [String: Bool] = [:]
-        // Media fetches (which may download from the user's iCloud) run ahead
-        // of Vision instead of alternating with it. A three-deep window keeps
-        // memory bounded to a few 512 px images while the network and the
-        // neural engine work at the same time — on an Optimize-Storage
-        // library the fetch is the dominant cost, so serial fetch→score
-        // roughly doubled the total indexing time.
-        let pendingIDs = priority.filter {
+
+        let plan: [String]
+        if persisted.checkpoint.lastCompletedAt == nil {
+            // Just opened, unless the app was closed on a scan further along.
+            await lengthenFeed(
+                asWholeFeed: posts.count <= DeviceFeedDefaults.openingPosts,
+                passGen: passGen
+            )
+            // The reader keeps the feed they have. This is only asked in which
+            // order the rest is worth looking at.
+            plan = await runPipeline().promisePlan.orderedAssetIDs
+        } else {
+            guard let output = await rebuiltFeed(readingThrough: .max, passGen: passGen)
+            else {
+                await leave(.atBoundary, passGen: passGen)
+                return
+            }
+            apply(output)
+            await savePersisted()
+            plan = output.promisePlan.orderedAssetIDs
+        }
+        if await passShouldLeave(passGen: passGen, at: "plan") { return }
+        let pendingIDs = plan.filter {
             !persisted.checkpoint.scoredAssetIDs.contains($0)
-                && recordsByID[$0] != nil
         }
-        var prefetched: [String: Task<(String, CGImage)?, Never>] = [:]
-        // FOUR LANES WHILE THE LOADING SCREEN OWNS THE PHONE, TWO ONCE THE
-        // READER DOES — the same argument `runPipeline` already makes for QoS.
-        // Before the gate opens every core is the user's, because they are
-        // sitting in front of a bar watching it; after it the scroll owns the
-        // main thread and the thermal budget, and an indexer racing to idle
-        // under a thumb drops frames.
-        //
-        // Read at each dispatch rather than captured once, so the pass narrows
-        // itself the instant the gate opens.
-        @MainActor func scoringWidth() -> Int {
-            phase == .indexing
-                && persisted.feedState.streamingReveal?.isOpen != true
-                ? DeviceFeedDefaults.visionScoringWidth
-                : DeviceFeedDefaults.visionScoringWidthSettled
-        }
-        // Eight in flight keeps the neural engine fed while the previous
-        // images decode. It used to be eight FULL-RESOLUTION ICLOUD MASTERS
-        // in flight — the same depth, over the network, on whatever
-        // connection the phone was holding.
-        //
-        // WIDTH + 8 now, because the window has four consumers rather than
-        // one; eight deep behind four lanes is two assets of lead each.
-        //
-        // THIS IS ALSO THE MEMORY BUDGET, and it is the only place decoded
-        // pixels accumulate. At most `width + prefetch` 512 px CGImages exist
-        // at once — 4 + 12 = 16 while indexing, 2 + 10 = 12 after — at 1-3 MB
-        // decoded each, so under 50 MB of image data. Results waiting in the
-        // reorder buffer hold signals and a feature vector, never pixels, so a
-        // stalled fold cannot grow it.
-        @MainActor func prefetchDepth() -> Int { scoringWidth() + 8 }
-        let allowNetworkFetch = indexingAllowsNetworkFetch
-        @MainActor func ensurePrefetch(from index: Int) {
-            let depth = prefetchDepth()
-            for ahead in index..<min(index + depth, pendingIDs.count) {
-                let id = pendingIDs[ahead]
-                guard prefetched[id] == nil,
-                      recordsByID[id]?.mediaType != .video else { continue }
-                let library = photoLibrary
-                prefetched[id] = Task.detached(priority: .utility) {
-                    await library.localCGImage(
-                        assetID: id,
-                        allowNetwork: allowNetworkFetch
-                    )
-                }
-            }
-        }
-        // The loading bar measures progress toward the REVEAL, not the full
-        // pass: it fills to 100% as the feed opens, and everything after
-        // arrives silently behind the footer. The estimate is the reveal
-        // gate's own arithmetic — calibration done and the minimum scored
-        // fraction reached — plus the two confirmation assemblies the
-        // dense post-eligibility cadence below guarantees.
-        //
-        // CORE OWNS THIS NUMBER. It used to be recomputed here from
-        // `passPlannedCount × streamingRevealMinimumScoredFraction`, a second
-        // copy of an arithmetic that has since moved: under a bounded reveal
-        // window the gate opens at ~1,200 assets while this copy still says
-        // 12,750 on a 15k roll, so `awaitingFirstReveal` below was false for
-        // the entire pre-reveal period — the 48-asset confirmation cadence
-        // that exists to land the gate's two consecutive assemblies promptly
-        // never fired — and the loading bar counted toward a denominator an
-        // order of magnitude too large, so it read 9% at the moment the feed
-        // opened.
-        // The census rides in because the gate reads it: the bar's own
-        // eligibility point is projected from the plan's order, so the
-        // denominator below still names the moment the feed can open. Without
-        // it the loading bar would fill to 100% at the window and then sit
-        // there for the whole of the completeness wait.
-        let eligibilityTarget = StreamingRevealPolicy.revealEligibilityTarget(
-            plannedAssetCount: passPlannedCount,
-            calibrationPlannedCount: calibrationPlannedIDs.count,
-            configuration: Self.pipelineConfiguration,
-            momentCensus: revealMomentCensus
-        )
-        // THE DENOMINATOR IS WHATEVER THE READER IS ACTUALLY WAITING FOR.
-        //
-        // Under the first-pass hold that is the WHOLE PASS, not the gate's
-        // eligibility point: the feed opens at completion, so counting toward
-        // eligibility meant the bar reached 100% roughly a fifth of the way in
-        // and sat there for the remaining three quarters of an 11.7-minute
-        // scan. See `FirstPassRevealHold.barDenominator` for the measurement
-        // and for why the confirmation term goes to zero with it.
-        let holdIsActive = FirstPassRevealHold.isActive(
-            firstPassComplete: persisted.checkpoint.lastCompletedAt != nil
-        )
-        let revealTarget = FirstPassRevealHold.barDenominator(
-            plannedAssetCount: passPlannedCount,
-            eligibilityTarget: eligibilityTarget,
-            confirmationAssets: FirstPassRevealHold.confirmationCadenceApplies(
-                holdIsActive: holdIsActive
-            ) ? 144 : 0,
-            bloomAllowanceAssets: 0,
-            holdIsActive: holdIsActive
-        )
-        revealBarDenominator = revealTarget
         await FirstOpenTrace.shared.mark("plan.ready", [
-            "planned": Double(passPlannedCount),
             "pending": Double(pendingIDs.count),
-            "eligibility": Double(eligibilityTarget),
+            "scored": Double(persisted.checkpoint.scoredAssetIDs.count),
             "calibPlanned": Double(calibrationPlannedIDs.count),
-            // The two numbers that would have named the 99% stall in one
-            // line: whether the gate is welded shut for this pass, and what
-            // the bar is therefore counting toward.
-            "hold": holdIsActive ? 1 : 0,
-            "barTarget": Double(revealTarget),
         ])
-        // WHETHER THE SECOND, HIGH-RESOLUTION TEXT READ RIDES INSIDE THE LOOP.
-        //
-        // On a first pass it does not, and that single guard is 40% of the
-        // per-asset cost. Measured on his own originals: the 2048 px re-read
-        // costs 275 ms on the 66% of stills that pay it, against 14.5 ms for
-        // the entire six-request Vision battery. Measured on the gate library,
-        // deferring every one of them moved no post in or out of the feed and
-        // changed no order (deepfix/R3-ocr-deferral.md §3.2).
-        //
-        // Deferred is not skipped: `backfillTextReads` makes the reads after
-        // the loop and before the last rebuild, up to its budget, so the feed
-        // a first pass reveals has had them.
-        //
-        // On a COMPLETED index the read still rides inline. Those passes score
-        // a handful of new photographs at a time, so the cost is invisible and
-        // the index converges to the same bytes the Mac gate library models.
-        let upgradeTextInline = persisted.checkpoint.lastCompletedAt != nil
-
-        // THE PASS RUNS WIDE AND COMMITS NARROW.
-        //
-        // Everything from pixels to verdicts — the fetch, the Vision battery,
-        // the text upgrade, the provenance probe — is a pure function of one
-        // asset, so `scoringWidth()` of them run at once off the main actor.
-        // Everything that TOUCHES STATE runs here, on the main actor, strictly
-        // in the order the plan asked for it, out of a reorder buffer. At every
-        // commit the persisted state is what the serial loop would have left
-        // after the same asset: the same `scoredAssetIDs` insertion order, the
-        // same journal record order (so crash-replay still reconstructs a
-        // serial prefix), the same signals at every rerun boundary, and
-        // therefore the same assemblies, the same gate opening at the same
-        // scored count, the same published prefix at every revision.
-        //
-        // Order preservation is by construction; it was also proved, four ways,
-        // on his own 4,978 originals before a line of this was written
-        // (deepfix/R1-parallel-scoring.md §4.4): one SHA-256 over every
-        // JSON-encoded signal and every embedding bit, identical at widths 1,
-        // 2, 4 and 6; the emitted snapshot and embeddings sidecar
-        // byte-identical w1 vs w4; and `postdiff` on the feeds built from them
-        // identical in membership AND order.
-        //
-        // Head-of-line honesty: one slow asset — a twelve-frame video — stalls
-        // the COMMITS, not the workers. The buffer absorbs it and the fold
-        // catches up in a burst.
-        var buffer = PlanOrderBuffer<ScoredAsset>()
-        var dispatchedCount = 0
-        var planCursor = 0
-        enum PassInterruption { case atBoundary, workerCancelled, demoteAfterReveal }
-        var interruption: PassInterruption?
-        /// What the interruption threw away: lanes in flight plus results the
-        /// buffer was holding. Traced, because it is the whole per-event price
-        /// of the reveal demotion and a claim about that price should be read
-        /// off the device rather than reasoned about.
-        var abandonedAtInterruption = 0
-
-        await withTaskGroup(of: ScoredAsset.self) { group in
-            var inFlight = 0
-
-            /// Hands the next scorable asset to a worker. False once the plan
-            /// is exhausted.
-            @MainActor func dispatchNext() -> Bool {
-                while planCursor < pendingIDs.count {
-                    let planIndex = planCursor
-                    planCursor += 1
-                    let assetID = pendingIDs[planIndex]
-                    // The serial loop's own guard, at the same point in the
-                    // same order: an asset already scored is skipped without
-                    // being counted, and skipping it here means no result ever
-                    // reaches the fold — precisely the nothing `continue` did.
-                    guard !persisted.checkpoint.scoredAssetIDs.contains(assetID),
-                          let record = recordsByID[assetID]
-                    else { continue }
-                    ensurePrefetch(from: planIndex)
-                    // The buffer keys on DISPATCH order, not plan position:
-                    // the guard above puts holes in plan positions, and a hole
-                    // is a cursor the fold could never cross.
-                    let sequence = dispatchedCount
-                    dispatchedCount += 1
-                    // PROVENANCE RESOLVES BEFORE THE SIGNALS EXIST — the
-                    // invariant that makes deferring the metadata-pass sniff
-                    // safe. Junk verdicts, the probe and dedupe all key off
-                    // `signals[id]` being present; with the read completing
-                    // strictly before the signal write, no consumer anywhere
-                    // can observe an asset that has pixels-derived signals but
-                    // unknown provenance. The worker makes the one
-                    // `assetResources` round-trip that yields both facts and
-                    // carries them home; the fold below writes them BEFORE it
-                    // writes the signal, which is where the invariant actually
-                    // lives now.
-                    let probeProvenance =
-                        assetsByStableID[assetID]?.hasCameraMetadata == nil
-                        && cameraMetadataUpdates[assetID] == nil
-                    let pixels = record.mediaType == .video
-                        ? nil
-                        : prefetched.removeValue(forKey: assetID)
-                    let library = photoLibrary
-                    let scorer = vision
-                    let network = allowNetworkFetch
-                    let inlineUpgrade = upgradeTextInline
-                    group.addTask {
-                        await AppModel.scoreAsset(
-                            sequence: sequence,
-                            record: record,
-                            prefetched: pixels,
-                            photoLibrary: library,
-                            vision: scorer,
-                            allowNetworkFetch: network,
-                            probeProvenance: probeProvenance,
-                            upgradeTextInline: inlineUpgrade
-                        )
-                    }
-                    inFlight += 1
-                    return true
-                }
-                return false
-            }
-
-            /// Commits one worker's result: everything the serial loop did
-            /// between reading an asset's pixels and reaching the next asset.
-            /// Non-nil means the pass stops here.
-            @MainActor func commit(_ result: ScoredAsset) async -> PassInterruption? {
-                if Task.isCancelled || passGen != passGeneration {
-                    return .atBoundary
-                }
-                let assetID = result.assetID
-                guard !persisted.checkpoint.scoredAssetIDs.contains(assetID)
-                else { return nil }
-
-                scoredThisPass += 1
-                if result.probedProvenance {
-                    if let hasMake = result.hasCameraMake {
-                        cameraMetadataUpdates[assetID] = hasMake
-                    }
-                    if let origin = result.origin {
-                        stagedOrigins[assetID] = origin
-                    }
-                }
-                // ONE OBSERVATION PER VISIBLE STEP, NOT ONE PER ASSET.
-                //
-                // These are `@Observable` stored properties, so every write
-                // notifies the registrar whether or not the value changed —
-                // and this runs once per scored asset, 13,634 times. The whole
-                // of `IndexingView.body` reads `indexingProgress`, so the
-                // entire loading screen — GeometryReader, globe or
-                // constellation branch, showcase image, scrims, horizon,
-                // chrome, readout — was being re-evaluated about five times a
-                // second for the length of the pass. `HorizonLine` is
-                // `Equatable` on `progress`, so it failed `==` every single
-                // time and rebuilt a 64-segment `Path` up to four times per
-                // evaluation, each carrying a 0.7 s trim animation that was
-                // therefore never allowed to finish — a permanently in-flight
-                // animation re-tessellating three stroked copies of that path
-                // on the main thread, next to a `@MainActor` Metal globe
-                // sharing the same run loop.
-                //
-                // The bar shows whole percent. Writing it at a finer grain
-                // than it can display is pure invalidation, so only a real
-                // step is published: ~100 notifications where there were
-                // 13,634, and the horizon's animation is allowed to run to
-                // completion between them.
-                if persisted.checkpoint.lastCompletedAt == nil {
-                    publishRevealProgress(
-                        scoredAssetCount:
-                            persisted.checkpoint.scoredAssetIDs.count + 1
-                    )
-                } else {
-                    let passFraction = Double(scoredThisPass) / Double(max(1, pendingAtStart))
-                    let step = Int(passFraction * 100)
-                    if step != lastPublishedProgressStep {
-                        lastPublishedProgressStep = step
-                        indexingStatus = "Loading your feed · \(step)%"
-                    }
-                }
-                // Vision came back cancelled. The serial loop saved and
-                // returned from exactly here, having counted the asset and
-                // written nothing; so does this.
-                if result.wasCancelled { return .workerCancelled }
-                if let signals = result.signals {
-                    persisted.signals[assetID] = signals
-                    // 512 px is what Vision scores from and it is not a
-                    // reading resolution. Where the original was on the phone
-                    // AND this pass reads text inline, the worker already read
-                    // it again off a real rendition; where it is evicted — or
-                    // this is a first pass, which defers every one of them —
-                    // the 512 px read stands and the frame is owed a re-read
-                    // (see `backfillTextReads`).
-                    if let longestSide = result.textReadLongestSide {
-                        persisted.signals[assetID]?.recognizedText =
-                            (result.recognizedText?.isEmpty ?? true)
-                                ? nil : result.recognizedText
-                        persisted.signals[assetID]?.textReadLongestSide = longestSide
-                    }
-                    persisted.cropHints[assetID] = result.cropHint
-                    persisted.ioFailureReasons.removeValue(forKey: assetID)
-                    if !result.fullFeatureVector.isEmpty {
-                        fullEmbeddings[assetID] = result.fullFeatureVector
-                        try? await persistence.appendEmbedding(
-                            assetID: assetID,
-                            vector: result.fullFeatureVector
-                        )
-                    }
-                } else {
-                    persisted.signals.removeValue(forKey: assetID)
-                    persisted.cropHints.removeValue(forKey: assetID)
-                    fullEmbeddings.removeValue(forKey: assetID)
-                    // WHY it could not be read decides HOW it heals — the
-                    // worker decided it, on the same two facts the serial loop
-                    // used. On a pass that was allowed the network and still
-                    // came back empty, something went wrong and a bounded
-                    // retry is right. On a local-only pass, nothing went wrong
-                    // at all: the pixels are in iCloud and this asset is
-                    // simply owed a trip to the deferred queue.
-                    persisted.ioFailureReasons[assetID] =
-                        result.failureReason ?? Self.deferredFetchReason
-                }
-                persisted.checkpoint.scoredAssetIDs.insert(assetID)
-                notePassHeartbeat()
-                try? await persistence.appendVisionCheckpoint(
-                    assetID: assetID,
-                    signal: persisted.signals[assetID],
-                    cropHint: persisted.cropHints[assetID],
-                    failureReason: persisted.ioFailureReasons[assetID],
-                    hasCameraMake: cameraMetadataUpdates[assetID],
-                    origin: stagedOrigins[assetID]
-                )
-                // WORKER-seconds, not wall-clock. Recorded here so the totals
-                // stay in plan order, but measured inside the worker — so
-                // `app.vision` legitimately exceeds the elapsed time of the
-                // pass now, and the ratio between them is the width the phone
-                // actually achieved. That ratio is what the device trace should
-                // be read for.
-                await StageProfiler.shared.record(
-                    "app.vision",
-                    duration: result.visionDuration,
-                    itemCount: 1
-                )
-                // Every 64 assets: about twenty lines before the gate opens, which
-                // is enough to see the RATE and whether it decays as the phone
-                // heats up — the term no Mac measurement can contain.
-                if scoredThisPass.isMultiple(of: 64) {
-                    await FirstOpenTrace.shared.mark("asset.progress", [
-                        "completed": Double(scoredThisPass),
-                        "scored": Double(persisted.checkpoint.scoredAssetIDs.count),
-                        "planned": Double(passPlannedCount),
-                    ])
-                }
-
-                // Stream the first usable feed aggressively, then progressively
-                // amortize full Core reruns and atomic snapshots. Per-asset Vision
-                // progress is already protected by the append-only journal. Once
-                // the user is inside the feed, only the coarse stride remains:
-                // every rerun there is a visible append, not a rebuild.
-                let completed = scoredThisPass
-
-                // PUBLISH BETWEEN RERUNS, NOT ONLY AT THEM.
-                //
-                // `posts` is `queue.prefix(publishedDepth(...))` and
-                // `publishedDepth` grows continuously with `scoredAssetIDs.count` —
-                // but the feed only re-reads it when `persistedStateRevision`
-                // changes, and on the indexing path that happens only inside
-                // `apply(_:)`. So the screen sampled a continuously-growing number
-                // about six times across the whole pass, and he sat at the same
-                // bottom for hundreds of assets of work with posts already built
-                // and waiting in the queue behind it.
-                //
-                // Nothing is assembled here and the array is not touched, so this
-                // cannot move a locked post and cannot shorten the feed: the cap is
-                // monotone in `scoredAssetCount`. It only lets the reader see depth
-                // the policy had already granted them.
-                if persisted.feedState.streamingReveal?.isOpen == true {
-                    let depth = StreamingRevealPolicy.publishedDepth(
-                        assembledCount: persisted.feedState.queue.count,
-                        scoredAssetCount: persisted.checkpoint.scoredAssetIDs.count,
-                        plannedAssetCount: revealPlannedAssetCount,
-                        visionPassComplete: revealVisionPassComplete,
-                        seenDepth: persisted.feedState.streamingReveal?.seenDepth ?? 0,
-                        configuration: Self.pipelineConfiguration
-                    )
-                    if depth > lastPublishedDepth {
-                        lastPublishedDepth = depth
-                        // A DEEPER PREFIX IS NOT A DIFFERENT PAGE. Nothing is
-                        // assembled here and the queue is not touched — this
-                        // publish exists only so the screen re-reads a cap that
-                        // grew — so every page already planned is planned
-                        // correctly, and throwing the whole-feed plan away to
-                        // rebuild it identically is a cost paid inside `body`
-                        // while he is scrolling. The sibling site on the page
-                        // turn (`didShowPost`) has said this since the runway
-                        // was added; this one, which fires several times a
-                        // second through the whole first pass, had not.
-                        // `plannedPages` rebuilds on its own when it is asked
-                        // for a post the plan does not know, which is exactly
-                        // what a deeper prefix produces.
-                        publishPersistedState(pageGeometryChanged: false)
-                    }
-                }
-                // Rerun points grow GEOMETRICALLY past the opening cadence. The
-                // pipeline is O(n²), so evenly spaced reruns spend most of their
-                // total cost near the end where each pass is dearest; a ×1.3
-                // schedule covers the same ground for roughly a third of the
-                // redundant CPU, and the final full rerun after the loop is
-                // unchanged — the finished feed is identical.
-                // Once the reveal gate is eligible but hasn't opened, reruns
-                // tighten to every 48 assets: the gate needs two consecutive
-                // assemblies, and on the geometric schedule those could sit
-                // hundreds of assets apart — the user would wait at a full bar.
-                //
-                // AND IT ONLY MEANS ANYTHING IF THE GATE CAN OPEN.
-                //
-                // Every term below was written for a pass that reveals
-                // mid-scan. Under the hold the gate opens at COMPLETION, so
-                // "eligible but not yet open" — once true — stayed true for
-                // the entire rest of the pass, and the 48-asset cadence it
-                // guards became the schedule. Counted in his own 0819 trace:
-                // 253 `rerun.start` marks in the full-roll session, stepping
-                // by 48 from asset 3,552 to 13,632, each one a full-library
-                // pipeline run and a 34 MB atomic rewrite of the index,
-                // against the ~18 the geometric schedule asks for. It is not
-                // a slow scan with a bug in it; it IS the bug in the scan.
-                let awaitingFirstReveal = FirstPassRevealHold
-                    .confirmationCadenceApplies(holdIsActive: holdIsActive)
-                    && completed > 240
-                    && persisted.checkpoint.lastCompletedAt == nil
-                    && persisted.feedState.streamingReveal?.isOpen != true
-                    && calibrationReady
-                    && persisted.checkpoint.scoredAssetIDs.count >= eligibilityTarget
-                // THE OPENING CADENCE ONLY PAYS WHEN THE GATE CAN ACTUALLY OPEN.
-                //
-                // Fifteen wholesale rebuilds fire below `completed = 240` — at 4, 8,
-                // 12, 16, 20, 24, then every 24 up to 240. Each re-runs every
-                // pipeline stage over the WHOLE library from scratch (a provisional
-                // index discards the retained queue outright) and is followed by an
-                // atomic rewrite of the entire index, which is 34 MB on his roll.
-                // On a first pass the reveal gate cannot open below
-                // `eligibilityTarget` — 1,200 scored — so all fifteen are rebuilds
-                // whose result is thrown away, paid for out of the eighteen-minute
-                // wait he actually complained about.
-                //
-                // They are NOT dead in general, and that is why this is a condition
-                // rather than a deletion: on a RELAUNCH mid-pass `scoredThisPass`
-                // restarts at 0 while `scoredAssetIDs.count` is already high, and
-                // then this same dense cadence is exactly what re-opens his feed in
-                // seconds instead of minutes. The arithmetic, not the schedule,
-                // decides.
-                //
-                // When the gate is out of reach the cadence thins to every 96
-                // rather than stopping: the loading screen's story counter is fed
-                // by these reruns, and a counter frozen for four minutes reads as a
-                // hang. The progress hairline is per-asset and unaffected.
-                let revealWithinReach =
-                    persisted.checkpoint.scoredAssetIDs.count + 240
-                        >= eligibilityTarget
-                // The reader outrunning the feed overrides every backoff:
-                // one forced rerun per starvation event (the flag is a
-                // timestamp compared against the last rerun start, so a
-                // parked thumb cannot spin the scheduler).
-                let readerPressure = readerStarvedAt > lastRerunStartedAt
-                // Armed by the reveal below, read at this function's single
-                // exit — so the asset that opened the gate is COMMITTED (its
-                // signals, its checkpoint line, its embedding) before the pass
-                // stands down. Ending the pass before that commit would make
-                // the reveal cost an asset every time.
-                var demoteAfterReveal = false
-                // CORE OWNS THIS SCHEDULE NOW, for the same reason it owns the
-                // eligibility target: every branch below costs a full-library
-                // pipeline run and a 34 MB atomic rewrite, and while the
-                // expression lived here nothing on the Mac could count how
-                // many of them a 15,000-asset pass actually performs. The
-                // 0819 trace could — 253 of them — which is a late and
-                // expensive place to learn it.
-                let shouldRerun = PassRerunSchedule.shouldRerun(
-                    PassRerunSchedule.Inputs(
-                        completed: completed,
-                        nextRerunAt: nextRerunAt,
-                        hasStableFirstFeed: hasStableFirstFeed,
-                        revealWithinReach: revealWithinReach,
-                        readerPressure: readerPressure,
-                        awaitingFirstReveal: awaitingFirstReveal
-                    )
-                )
-                if shouldRerun {
-                    nextRerunAt = PassRerunSchedule.advanced(
-                        nextRerunAt: nextRerunAt,
-                        completed: completed
-                    )
-                    lastRerunStartedAt = .now
-                    notePassHeartbeat()
-                    await FirstOpenTrace.shared.mark("rerun.start", [
-                        "completed": Double(completed),
-                        "scored": Double(persisted.checkpoint.scoredAssetIDs.count),
-                    ])
-                    applyCameraMetadataUpdates(&cameraMetadataUpdates)
-                    // THE OPENING BUYS ITS TEXT BACK, BEFORE THE ASSEMBLY THAT
-                    // WILL SPEAK IT. This is the rerun that can open the gate,
-                    // and the words are minted by the PIPELINE — the text gate
-                    // reads at post generation — so a full-resolution read that
-                    // lands afterwards cannot reach this assembly's captions.
-                    // Bounded to the queue's own opening; see
-                    // `upgradeOpeningTextReads`.
-                    if awaitingFirstReveal {
-                        await upgradeOpeningTextReads(count: 8)
-                    }
-                    output = await runPipeline()
-                    apply(output)
-                    await savePersisted()
-                    notePassHeartbeat()
-                    // The refusal reason the last trace could only guess at:
-                    // whether the gate stayed shut for calibration, evidence, or
-                    // confirmation is now one line per rerun.
-                    await FirstOpenTrace.shared.mark("rerun.done", [
-                        "scored": Double(persisted.checkpoint.scoredAssetIDs.count),
-                        "queue": Double(persisted.feedState.queue.count),
-                        // See `queueGeneration`: did this rerun rebuild the
-                        // feed, or only deepen it?
-                        "gen": Double(queueGeneration),
-                        "published": Double(posts.count),
-                        "open": persisted.feedState.streamingReveal?.isOpen == true ? 1 : 0,
-                        "calibReady": calibrationReady ? 1 : 0,
-                        "eligibility": Double(eligibilityTarget),
-                        "streak": Double(persisted.feedState.streamingReveal?.eligibleStreak ?? 0),
-                    ])
-                    // The reveal gate opened mid-pass: the bar completes and
-                    // the user lands in the feed. Indexing continues behind
-                    // it; the footer says so.
-                    if phase == .indexing,
-                       persisted.feedState.streamingReveal?.isOpen == true {
-                        indexingProgress = 1.0
-                        // THE HEADLINE NUMBER. `up` here minus `up` at `launch`
-                        // is first-open wall-clock on the device — the figure this
-                        // project has quoted for months and never once measured.
-                        await FirstOpenTrace.shared.mark("reveal.open", [
-                            "scored": Double(persisted.checkpoint.scoredAssetIDs.count),
-                            "planned": Double(revealPlannedAssetCount),
-                            "queue": Double(persisted.feedState.queue.count),
-                            "published": Double(posts.count),
-                        ])
-                        await FirstOpenTrace.shared.markStageTotals(
-                            "stage.totals.reveal",
-                            totals: await StageProfiler.shared.totalsSnapshot()
-                        )
-                        // Heroes that changed between the last awaiting rerun
-                        // and this one: their full-resolution text lands now,
-                        // so the next rerun's assembly reads it. Free when
-                        // nothing changed — an already-upgraded frame is a
-                        // no-op.
-                        await upgradeOpeningTextReads(count: 8)
-                        phase = .ready
-                        await FirstOpenTrace.shared.mark("phase.ready")
-                        indexingProgress = nil
-                        // AND THE PHONE GOES BACK TO THE READER.
-                        //
-                        // `launchIndex` gives the WHOLE pass one priority, and
-                        // awaiting a detached task escalates it to the awaiting
-                        // task's — so the `.utility` choice `runPipeline` makes
-                        // for a reader who has their feed is inert while the
-                        // pass around it is `.userInitiated`. A `Task`'s
-                        // priority cannot be lowered after the fact, so the
-                        // only lever is to END this pass at the next commit
-                        // boundary and let the defer's `pendingIndexReason`
-                        // re-enter `launchIndex`, which now sees
-                        // `phase == .ready` and asks for `.utility`. Same
-                        // reason, same checkpoint, same remaining plan — a
-                        // continuation, not a restart.
-                        //
-                        // Not while cancelled or backgrounded: relaunching into
-                        // a suspending process is how this file gets jettisoned
-                        // (see the `isSceneActive` guard in the defer).
-                        if !RuleSwitches.isDisabled("indexing.demoteAfterReveal"),
-                           !Task.isCancelled, passGen == passGeneration,
-                           isSceneActive {
-                            demoteAfterReveal = true
-                        }
-                    }
-                }
-                return demoteAfterReveal ? .demoteAfterReveal : nil
-            }
-
-            // Fill the lanes, then keep them full: one completion in, one
-            // dispatch out, with everything the buffer can release committed
-            // in between. The buffer bound is what stops a stalled head — a
-            // twelve-frame video, a rerun that runs the whole pipeline — from
-            // letting the plan run ahead of the fold into memory.
-            while inFlight < scoringWidth(), dispatchNext() {}
-            while inFlight > 0 {
-                guard let finished = await group.next() else { break }
-                inFlight -= 1
-                buffer.insert(finished, at: finished.sequence)
-                while let ready = buffer.nextReady() {
-                    if let stop = await commit(ready) {
-                        interruption = stop
-                        break
-                    }
-                }
-                if interruption != nil {
-                    // Commit nothing further, and stop the lanes. The assets
-                    // thrown away here are simply not in `scoredAssetIDs`,
-                    // which is the same state the serial loop left when it
-                    // returned mid-iteration: the next pass scores them again.
-                    abandonedAtInterruption = inFlight + buffer.count
-                    buffer.abandon()
-                    group.cancelAll()
-                    break
-                }
-                while inFlight < scoringWidth(),
-                      buffer.count < 2 * scoringWidth(),
-                      dispatchNext() {}
-            }
-        }
-
-        switch interruption {
-        case .atBoundary:
-            prefetched.values.forEach { $0.cancel() }
-            await FirstOpenTrace.shared.mark("pass.cancelled", [
-                "scored": Double(persisted.checkpoint.scoredAssetIDs.count),
-                "abandoned": passGen != passGeneration ? 1 : 0,
-            ])
-            // A zombie must not write the snapshot over its replacement's.
-            if passGen == passGeneration {
-                await savePersisted()
-            }
+        if let stop = await lookAtTheRest(pendingIDs, passGen: passGen) {
+            await leave(stop, passGen: passGen)
             return
-        case .workerCancelled:
-            await savePersisted()
-            return
-        case .demoteAfterReveal:
-            // The pass is not over — it is changing gear. Everything scored so
-            // far is in the checkpoint, so the relaunch resumes from exactly
-            // here; the prefetches belong to a plan cursor that is about to be
-            // rebuilt, so they are cancelled like any other early return.
-            prefetched.values.forEach { $0.cancel() }
-            await savePersisted()
-            // The defer below is what actually relaunches, and only for the
-            // generation's current owner — the same route a library change
-            // already takes. `retainPendingIndexReason` so a HIGHER reason
-            // raised while this pass ran (a manual rebuild) still wins.
-            retainPendingIndexReason(reason)
-            passDemotionRelaunch = true
-            await FirstOpenTrace.shared.mark("pass.demote", [
-                "scored": Double(persisted.checkpoint.scoredAssetIDs.count),
-                "planned": Double(passPlannedCount),
-                "abandoned": Double(abandonedAtInterruption),
-            ])
-            return
-        case nil:
-            break
         }
 
         // THE TAIL IS A PASS TOO, so it asks between stages whether it has been
         // abandoned, the way the scoring loop asks at every commit. A cancelled
         // pass that ran on would stamp `lastCompletedAt` for a feed its
         // replacement is already rebuilding.
-        //
-        // Between stages only, which is all cooperative cancellation needs to
-        // be: a backfill loop already breaks on `Task.isCancelled` at each
-        // frame, so the longest a cancelled pass now runs is one Core rebuild
-        // — bounded, harmless, and paid for once.
         if await passShouldLeave(passGen: passGen, at: "cameraHeaders") { return }
-        await backfillCameraHeaders(into: &cameraMetadataUpdates)
-        applyCameraMetadataUpdates(&cameraMetadataUpdates)
-        if await passShouldLeave(passGen: passGen, at: "textReads") { return }
-        await backfillTextReads()
+        var headers = stagedCameraHeaders
+        await backfillCameraHeaders(into: &headers)
+        stagedCameraHeaders = headers
+        applyCameraMetadataUpdates(&stagedCameraHeaders)
 
         if await passShouldLeave(passGen: passGen, at: "finalRebuild") { return }
         visionPassAttemptedAll = true
-        output = await runPipeline()
+        // The whole feed is read before any of it takes the old one's place.
+        guard let output = await rebuiltFeed(readingThrough: .max, passGen: passGen)
+        else {
+            _ = await passShouldLeave(passGen: passGen, at: "finalRebuild")
+            return
+        }
         apply(output)
         // The last door before the completion stamp, which is the one write
         // in this function a zombie must never make: `lastCompletedAt` is how
         // every other mechanism in the app decides the first pass is over.
         if await passShouldLeave(passGen: passGen, at: "completion") { return }
-        let readerIsWaiting = phase == .indexing
         completePass()
-        if readerIsWaiting, phase == .ready {
-            await FirstOpenTrace.shared.mark("phase.ready")
-        }
         await FirstOpenTrace.shared.mark("pass.complete", [
             "scored": Double(persisted.checkpoint.scoredAssetIDs.count),
             "assets": Double(persisted.assets.count),
@@ -2191,6 +1323,23 @@ final class AppModel {
         await refreshTimings()
     }
 
+    private func drawCalibrationSample() async {
+        let records = persisted.assets
+        let exclusions = MetadataExclusions(feedState: persisted.feedState)
+        let configuration = Self.pipelineConfiguration
+        (calibrationSampleIDs, calibrationPlannedIDs) = await Task.detached {
+            let sample = CalibrationSampler.sample(
+                assets: records,
+                size: DeviceFeedDefaults.calibrationSampleSize,
+                seed: DeviceFeedDefaults.calibrationSampleSeed
+            ).map(\.stableID)
+            let readable = MetadataPrefilter.run(
+                assets: records, exclusions: exclusions, configuration: configuration
+            ).includedAssets.map(\.stableID)
+            return (sample, Set(readable).intersection(sample))
+        }.value
+    }
+
     /// Stamps the finished pass and shows its feed.
     ///
     /// Synchronous on purpose. The last rebuild is already applied when this
@@ -2198,8 +1347,6 @@ final class AppModel {
     /// `await` in here nothing can be put between them and the feed.
     func completePass() {
         persisted.checkpoint.lastCompletedAt = .now
-        // The upgrade this pass was carrying is paid for.
-        libraryUpgradeAssetCount = 0
         // Before anything reads `feedIsProvisional`: this pass is the only
         // place the deferred count can have moved, and whether it moved decides
         // if the draft is still live.
@@ -2214,24 +1361,17 @@ final class AppModel {
             persisted.feedState.streamingReveal = nil
             revealedSpecsByID.removeAll()
         } else if persisted.feedState.streamingReveal?.isOpen != true {
-            // A first pass never opens the gate while it runs, and an open
-            // lock with seenDepth 0 locks nothing.
+            // An open lock with nothing seen locks nothing.
             var reveal = persisted.feedState.streamingReveal
                 ?? StreamingRevealState()
             reveal.isOpen = true
             persisted.feedState.streamingReveal = reveal
         }
-        indexingProgress = nil
         // The stamp is what `posts` and `firstPassComplete` read, and
         // `persisted` is not observed. Without this a reader already in the
         // feed keeps the old depth and the "still building" footer.
         publishPersistedState()
-        if posts.isEmpty {
-            phase = .emptyLibrary
-        } else {
-            hasStableFirstFeed = true
-            phase = .ready
-        }
+        arrive()
     }
 
     func checkpointNow() async {
@@ -2299,6 +1439,7 @@ final class AppModel {
         // session ENDED. Written on `.inactive` as well as `.background`, so a
         // control-centre swipe leaves the same mark a real exit does — both are
         // the last moment the reader was looking at the feed.
+        noteWaitSceneActive(active)
         if !active {
             UserDefaults.standard.set(
                 Date().timeIntervalSince1970,
@@ -2713,9 +1854,6 @@ final class AppModel {
         // wipe itself moves photos out from under PhotoKit's observer, so
         // there is always one armed.
         cancelPendingLibraryChange()
-        // Nothing about the pass being wiped may describe the pass that
-        // replaces it — least of all "the reader is already in the feed".
-        passDemotionRelaunch = false
         pendingSaveTask?.cancel()
         pendingSaveTask = nil
         // A WATCHDOG HANDOFF IS A RELAUNCH THAT HAS NOT HAPPENED YET, and it
@@ -2772,10 +1910,13 @@ final class AppModel {
         visionPassAttemptedAll = false
         calibrationSampleIDs = []
         calibrationPlannedIDs = []
-        passPlannedCount = 0
         revealedSpecsByID.removeAll()
         indexingProgress = nil
-        indexingStatus = "Reading photo metadata"
+        waitStories = []
+        photographsOnTheGlobe = []
+        clearedAssetIDs = []
+        stagedCameraHeaders = [:]
+        isArriving = false
         clearVisiblePostRequest()
         publishPersistedState()
 
@@ -2815,24 +1956,18 @@ final class AppModel {
         activation: PostActivation = .readerTurn
     ) {
         cancelShare(unlessShowing: id)
-        // `posts` IS NOT A STORED ARRAY. Every read of it runs
-        // `StreamingRevealPolicy.publishedDepth` and then copies that prefix
-        // out of the queue, and this function — which runs on every page turn,
-        // under his thumb — read it a dozen times. Two locals, because the
-        // published depth is not constant across the body: everything before
-        // `lockRevealThroughSeenPost` sees the depth the turn arrived with,
-        // and the lock can GROW it.
-        let postsOnArrival = posts
-        guard let index = postsOnArrival.firstIndex(where: { $0.id == id })
+        // `posts` is not a stored array, and this runs on every page turn.
+        let posts = self.posts
+        guard let index = posts.firstIndex(where: { $0.id == id })
         else { return }
         // Within a handful of posts of the tail, the reader is about to
         // starve — that is rerun pressure NOW, not at the next scheduled
         // backoff point.
-        if activation == .readerTurn, index + 6 >= postsOnArrival.count,
+        if activation == .readerTurn, index + 6 >= posts.count,
            !firstPassComplete {
             readerStarvedAt = Date()
         }
-        for assetID in postsOnArrival[index].orderedAssetIDs {
+        for assetID in posts[index].orderedAssetIDs {
             persisted.feedState.lastShownPositions[assetID] = index
         }
         // OPENING THE APP IS NOT READING IT. While the feed is still a draft
@@ -2860,23 +1995,6 @@ final class AppModel {
             )
         }
         lockRevealThroughSeenPost(at: index, activation: activation)
-        // RE-READ, deliberately. The lock above can advance
-        // `streamingReveal.seenDepth`, which is an input to
-        // `publishedDepth` — so the feed the rest of this turn works against
-        // is a different (never shorter) array than the one it arrived with,
-        // and `depthNow` below exists precisely to notice that.
-        let posts = self.posts
-        // THE RUNWAY RE-ARMS ON THE PAGE TURN ITSELF. The reader-margin floor
-        // grows with `seenDepth`, and while the indexing loop runs it
-        // republishes within ~half a second anyway — but with the pass paused
-        // (backgrounded and resumed, or finished-for-the-session) the loop is
-        // not there to notice, and the reader would walk to the end of a
-        // frozen floor. One revision bump, only when the floor actually moved.
-        let depthNow = posts.count
-        if depthNow > lastPublishedDepth {
-            lastPublishedDepth = depthNow
-            publishPersistedState(pageGeometryChanged: false)
-        }
         let previousIndex = previousID.flatMap { previous in
             posts.firstIndex(where: { $0.id == previous })
         }
@@ -3375,130 +2493,6 @@ final class AppModel {
         rebuildAssetIndex()
     }
 
-    /// The longest side asked of a local original when reading its text.
-    /// 2048 is the resolution every OCR caption this project has reported was
-    /// measured at.
-    nonisolated static let textReadLongestSide: CGFloat = 2048
-    /// Below this, a second decode is not an upgrade worth having: the
-    /// scoring pass already read at 512.
-    nonisolated private static let textReadMinimumUpgrade: Double = 1024
-    /// Frames re-read per pass, when their original was not local the first
-    /// time. Each is a local fetch plus one recognition request.
-    static let textReadBackfillBudget = 400
-
-    /// Read the text off a real rendition of the original, when the original
-    /// is on the phone.
-    ///
-    /// Measured over his 4,978 originals: the identical Vision read at 512 px
-    /// (the device's scoring resolution) keeps 52% of the lines the 2048 px
-    /// read finds and 25% of them verbatim, and 306 frames go from having
-    /// text to having none. Regenerating with the 512 px read changes the copy
-    /// on 28 of 150 posts built from identical frames — 'Summer Session,
-    /// documented' becomes 'kept, deliberately'. Coverage does not move; the
-    /// captions that make a page feel like it knows what it is a picture of
-    /// do.
-    ///
-    /// Only frames that showed some text at 512 pay for this. A frame with no
-    /// text geometry and no reading has nothing to upgrade, and a second
-    /// decode of every photograph in the library is a budget nobody agreed to.
-    /// The honest limit of that rule is that a frame whose text was too small
-    /// to see AT ALL at 512 is never revisited — the cost of finding those is
-    /// the whole library, twice.
-    func upgradeTextRead(for assetID: String, record: AssetRecord) async {
-        guard let signal = persisted.signals[assetID] else { return }
-        guard let upgrade = await Self.upgradedTextRead(
-            signal: signal,
-            record: record,
-            photoLibrary: photoLibrary,
-            vision: vision
-        ) else { return }
-        persisted.signals[assetID]?.recognizedText =
-            upgrade.lines.isEmpty ? nil : upgrade.lines
-        persisted.signals[assetID]?.textReadLongestSide = upgrade.longestSide
-    }
-
-    /// The same read, as a pure function of one analysis — the form the
-    /// scoring workers use.
-    ///
-    /// It used to read the signal back out of `persisted.signals` two lines
-    /// after writing it there: a main-actor round trip for a value the caller
-    /// was already holding. Every guard depends only on the fresh signal and
-    /// the asset record, so a worker can evaluate all of them where the pixels
-    /// already are and hand the fold nothing but the answer. Exactly one
-    /// implementation, so the backfill and the loop can never disagree about
-    /// what an upgrade is.
-    nonisolated static func upgradedTextRead(
-        signal: VisionSignals,
-        record: AssetRecord,
-        photoLibrary: PhotoLibraryAdapter,
-        vision: VisionAdapter
-    ) async -> (lines: [RecognizedTextLine], longestSide: Double)? {
-        // One definition, in ReplayCore, for all three places that ask this —
-        // and its documentation carries the measurement that says why the
-        // reading half of the union cannot be dropped.
-        guard signal.hasTextEvidence else { return nil }
-        let originalLongSide = Double(max(record.pixelWidth, record.pixelHeight))
-        let alreadyRead = signal.textReadLongestSide ?? 0
-        // Nothing to gain: either the frame was already read at the best
-        // resolution it has, or its original is not much bigger than the
-        // derivative Vision scored.
-        guard alreadyRead < textReadMinimumUpgrade,
-              originalLongSide >= textReadMinimumUpgrade
-        else { return nil }
-        guard let image = await photoLibrary.localHighResolutionCGImage(
-            assetID: record.stableID,
-            longestSide: textReadLongestSide
-        ) else { return nil }
-        let deliveredLongSide = Double(max(image.width, image.height))
-        // PhotoKit can hand back a smaller local rendition than it was asked
-        // for. A read is only an upgrade if the pixels actually arrived; if
-        // they did not, the field stays where it is and the frame is picked
-        // up again by `backfillTextReads` on a later pass.
-        guard deliveredLongSide > max(alreadyRead, textReadMinimumUpgrade - 1)
-        else { return nil }
-        let start = ContinuousClock.now
-        let lines = await vision.recognizeText(in: image)
-        await StageProfiler.shared.record(
-            "app.text-read",
-            duration: start.duration(to: .now),
-            itemCount: 1
-        )
-        return (lines, deliveredLongSide)
-    }
-
-    /// The opening posts' hero frames, read at full resolution before the
-    /// assembly that can open the feed mid-pass.
-    ///
-    /// The loop defers the second read, so without this the opening would be
-    /// assembled on 512 px text, and a sign only legible at 2048 px is a place
-    /// name those posts could have had. Bounded: at most `count` reads, hero
-    /// frames only, about three seconds, inside a wait the user is already
-    /// sitting in. Everything further down gets its read from
-    /// `backfillTextReads`.
-    ///
-    /// THE QUEUE, NOT `posts` — before the gate opens the published prefix is
-    /// empty, and this has to run BEFORE the assembly that uses the text: it
-    /// is read at post generation, so a read landing afterwards reaches the
-    /// next rerun, not this one. Repeats are free — an already-upgraded frame
-    /// fails the `textReadLongestSide` guard and costs nothing.
-    func upgradeOpeningTextReads(count: Int) async {
-        // Only when the loop deferred. On a completed index every one of these
-        // was read inline at its scoring moment.
-        guard persisted.checkpoint.lastCompletedAt == nil else { return }
-        var heroes: Set<String> = []
-        for post in persisted.feedState.queue.prefix(count) {
-            if Task.isCancelled { return }
-            guard let heroID = post.orderedAssetIDs.first,
-                  heroes.insert(heroID).inserted,
-                  let record = assetRecord(for: heroID)
-            else { continue }
-            // The same read as `backfillTextReads`, on the same clock, inside
-            // a rerun rather than the tail — and it beats for the same reason.
-            notePassHeartbeat()
-            await upgradeTextRead(for: heroID, record: record)
-        }
-    }
-
     /// One asset's worth of pixels-to-verdicts work, computed off the main
     /// actor and carried home for the fold to commit.
     ///
@@ -3516,12 +2510,6 @@ final class AppModel {
         let signals: VisionSignals?
         let cropHint: CropHint?
         let fullFeatureVector: [Float]
-        /// The high-resolution re-read, when this worker made one. A nil
-        /// `textReadLongestSide` means "no upgrade landed", which is a
-        /// different thing from "upgraded and found no words" — that is a
-        /// non-nil side with empty lines.
-        let recognizedText: [RecognizedTextLine]?
-        let textReadLongestSide: Double?
         let failureReason: String?
         /// Vision came back cancelled rather than failed.
         let wasCancelled: Bool
@@ -3532,6 +2520,12 @@ final class AppModel {
         let visionDuration: Duration
     }
 
+    /// Whether looking at this photograph should also find out if a camera
+    /// wrote it.
+    static func headerIsUnread(_ record: AssetRecord) -> Bool {
+        record.hasCameraMetadata == nil
+    }
+
     nonisolated static func scoreAsset(
         sequence: Int,
         record: AssetRecord,
@@ -3540,13 +2534,15 @@ final class AppModel {
         vision: VisionAdapter,
         allowNetworkFetch: Bool,
         probeProvenance: Bool,
-        upgradeTextInline: Bool
+        readsHeader: Bool = true
     ) async -> ScoredAsset {
         let assetID = record.stableID
         var hasCameraMake: Bool?
         var origin: SourceHint?
         if probeProvenance {
-            let probe = await photoLibrary.provenanceProbe(assetID: assetID)
+            let probe = await photoLibrary.provenanceProbe(
+                assetID: assetID, readingHeader: readsHeader
+            )
             hasCameraMake = probe.hasMake
             origin = probe.origin
         }
@@ -3554,8 +2550,6 @@ final class AppModel {
             signals: VisionSignals? = nil,
             cropHint: CropHint? = nil,
             fullFeatureVector: [Float] = [],
-            recognizedText: [RecognizedTextLine]? = nil,
-            textReadLongestSide: Double? = nil,
             failureReason: String? = nil,
             wasCancelled: Bool = false,
             visionDuration: Duration
@@ -3566,8 +2560,6 @@ final class AppModel {
                 signals: signals,
                 cropHint: cropHint,
                 fullFeatureVector: fullFeatureVector,
-                recognizedText: recognizedText,
-                textReadLongestSide: textReadLongestSide,
                 failureReason: failureReason,
                 wasCancelled: wasCancelled,
                 probedProvenance: probeProvenance,
@@ -3637,25 +2629,10 @@ final class AppModel {
                 }
                 analysis = try await vision.scoreImage(assetID: assetID, image: local.1)
             }
-            var recognizedText: [RecognizedTextLine]?
-            var textReadLongestSide: Double?
-            if upgradeTextInline,
-               record.mediaType != .video,
-               let upgrade = await upgradedTextRead(
-                   signal: analysis.signals,
-                   record: record,
-                   photoLibrary: photoLibrary,
-                   vision: vision
-               ) {
-                recognizedText = upgrade.lines
-                textReadLongestSide = upgrade.longestSide
-            }
             return outcome(
                 signals: analysis.signals,
                 cropHint: analysis.cropHint,
                 fullFeatureVector: analysis.fullFeatureVector,
-                recognizedText: recognizedText,
-                textReadLongestSide: textReadLongestSide,
                 visionDuration: visionStart.duration(to: .now)
             )
         } catch is CancellationError {
@@ -3673,46 +2650,6 @@ final class AppModel {
         }
     }
 
-    /// Frames whose original was in iCloud when they were scored, re-read
-    /// once it is not.
-    ///
-    /// Same rotation as the camera headers and for the same reason: an
-    /// evicted original refuses every time it is asked, so a pass that always
-    /// starts at the front of the roll would spend its whole budget on the
-    /// same refusals.
-    func backfillTextReads() async {
-        let pending = persisted.assets.filter { record in
-            guard record.mediaType != .video,
-                  persisted.checkpoint.scoredAssetIDs.contains(record.stableID),
-                  let signal = persisted.signals[record.stableID]
-            else { return false }
-            return signal.hasTextEvidence
-                && (signal.textReadLongestSide ?? 0) < Self.textReadMinimumUpgrade
-                && Double(max(record.pixelWidth, record.pixelHeight))
-                    >= Self.textReadMinimumUpgrade
-        }
-        guard !pending.isEmpty else {
-            persisted.checkpoint.textReadCursor = 0
-            return
-        }
-        var index = (persisted.checkpoint.textReadCursor ?? 0) % pending.count
-        var attempts = 0
-        while attempts < Self.textReadBackfillBudget, attempts < pending.count {
-            if Task.isCancelled { break }
-            let record = pending[index]
-            index = (index + 1) % pending.count
-            attempts += 1
-            // THE LONGEST SILENT STAGE IN THE WHOLE PASS, until this line.
-            // Four hundred full-resolution reads at the ~400 ms each the 0819
-            // device trace measured is up to two and a half minutes — past the
-            // watchdog's two-minute bar on its own, from a loop that was doing
-            // exactly what it was asked to. See `notePassHeartbeat`.
-            notePassHeartbeat()
-            await upgradeTextRead(for: record.stableID, record: record)
-        }
-        persisted.checkpoint.textReadCursor = index
-    }
-
     /// How much of the roll has an answer for the two facts the device has to
     /// earn for itself. Diagnostic — the failure this reports was invisible
     /// for the whole life of the project.
@@ -3724,18 +2661,11 @@ final class AppModel {
         return (known, persisted.assets.count)
     }
 
-    var highResolutionTextCoverage: (read: Int, total: Int) {
+    /// How many photographs have been read for words, which only the ones in
+    /// the feed are.
+    var readPhotographCount: Int {
         _ = persistedStateRevision
-        var read = 0
-        var total = 0
-        for signal in persisted.signals.values {
-            guard signal.hasTextEvidence else { continue }
-            total += 1
-            if (signal.textReadLongestSide ?? 0) >= Self.textReadMinimumUpgrade {
-                read += 1
-            }
-        }
-        return (read, total)
+        return persisted.signals.values.count { $0.textReadLongestSide != nil }
     }
 
     func applyCameraMetadataUpdates(_ updates: inout [String: Bool]) {
@@ -3800,8 +2730,12 @@ final class AppModel {
         enforceHardExclusions()
     }
 
-    func runPipeline() async -> ReplayPipelineOutput {
-        let input = makePipelineInput()
+    /// - Parameter asWholeFeed: arrange what has been looked at as if that
+    ///   were the whole library, which to a first chapter it is.
+    func runPipeline(asWholeFeed: Bool = false) async -> ReplayPipelineOutput {
+        var given = makePipelineInput()
+        if asWholeFeed { given.visionScoringComplete = true }
+        let input = given
         // THE QUEUE VANISHING IS AN EVENT, and until now it was an invisible
         // one. An epoch bump empties the whole retained queue inside
         // `ReplayPipeline.run` (see the note at `PipelineRules.epoch`) — the
@@ -3874,9 +2808,12 @@ final class AppModel {
             ReplayPipeline.run(input) { _ in beat() }
         }.value
         notePassHeartbeat()
+        let took = start.duration(to: .now)
+        rebuildSeconds = Double(took.components.seconds)
+            + Double(took.components.attoseconds) / 1e18
         await StageProfiler.shared.record(
             "app.core-pipeline",
-            duration: start.duration(to: .now),
+            duration: took,
             itemCount: input.assets.count
         )
         return output
@@ -4093,7 +3030,7 @@ final class AppModel {
         persisted.rankingExplanations = output.ranking
         persisted.decisions = mergedDecisions(output.decisions)
         applyCropHintsAndHardFilters()
-        let revealJustOpened = advanceStreamingReveal()
+        advanceStreamingReveal()
         publishPersistedState()
 
         var siblings: [String: [String]] = [:]
@@ -4103,14 +3040,10 @@ final class AppModel {
             }
         }
         photoLibrary.setSiblingFallbacks(siblings)
+        // A feed that was already open is shown at once. A first chapter opens
+        // through `openFeed`, once its photographs are ready to be drawn.
         if phase != .ready {
-            // THE LOOP OWNS THE FIRST TRANSITION. When THIS apply is the one
-            // that just opened the reveal, the indexing loop still has its
-            // post-open block to run — the `reveal.open` mark, the opening's
-            // text reads — and that block keys on `phase == .indexing`, so
-            // flipping here would skip it. A reveal that was ALREADY open, the
-            // resume-from-disk path, has no such block to wait for.
-            if firstFeedGateSatisfied && !revealJustOpened {
+            if firstFeedGateSatisfied {
                 hasStableFirstFeed = true
                 phase = .ready
             } else {
@@ -4143,7 +3076,8 @@ final class AppModel {
               let reveal = persisted.feedState.streamingReveal, reveal.isOpen
         else { return }
         let queueIDs = persisted.feedState.queue.map(\.id)
-        let libraryIsComplete = deferredAssetCount == 0
+        let publishedDepth = clearedDepth
+        let libraryIsComplete = libraryIsSettled
         let advanced: StreamingRevealState
         switch activation {
         case .readerTurn:
@@ -4151,9 +3085,7 @@ final class AppModel {
                 state: reveal,
                 depth: index + 1,
                 assembledQueueIDs: queueIDs,
-                scoredAssetCount: persisted.checkpoint.scoredAssetIDs.count,
-                plannedAssetCount: revealPlannedAssetCount,
-                visionPassComplete: revealVisionPassComplete,
+                publishedDepth: publishedDepth,
                 configuration: Self.pipelineConfiguration,
                 libraryIsComplete: libraryIsComplete
             )
@@ -4162,60 +3094,44 @@ final class AppModel {
                 state: reveal,
                 depth: index + 1,
                 assembledQueueIDs: queueIDs,
-                scoredAssetCount: persisted.checkpoint.scoredAssetIDs.count,
-                plannedAssetCount: revealPlannedAssetCount,
-                visionPassComplete: revealVisionPassComplete,
+                publishedDepth: publishedDepth,
                 configuration: Self.pipelineConfiguration,
                 libraryIsComplete: libraryIsComplete
             )
         }
         guard advanced != reveal else { return }
         persisted.feedState.streamingReveal = advanced
-        for id in advanced.revealedPostIDs where revealedSpecsByID[id] == nil {
+        rememberLockedPosts(advanced)
+    }
+
+    /// Nothing is still being looked at, and nothing is waiting in iCloud.
+    var libraryIsSettled: Bool {
+        persisted.checkpoint.lastCompletedAt != nil && deferredAssetCount == 0
+    }
+
+    /// Keeps a copy of every promised post, so a rebuild that loses one cannot
+    /// take it from the reader.
+    func rememberLockedPosts(_ reveal: StreamingRevealState) {
+        for id in reveal.revealedPostIDs where revealedSpecsByID[id] == nil {
             revealedSpecsByID[id] = persisted.feedState.queue.first { $0.id == id }
         }
     }
 
-    /// Folds the fresh assembly into the reveal gate during the first pass.
+    /// Folds a rebuild into what the reader has been promised.
     ///
-    /// Assemblies stay provisional to the end; the user sees only the
-    /// revealed prefix (`posts`), which extends when StreamingRevealPolicy
-    /// certifies stability. If an assembly ever disagrees with a revealed
-    /// position anyway, the shown posts are pinned back in front — the user
-    /// never watches their feed reorder — and the violation is counted.
-    /// Returns whether THIS call transitioned the reveal from closed to open —
-    /// the one moment `apply(_:)` must leave the phase alone so the indexing
-    /// loop can run its post-open block before the reader is let in.
-    @discardableResult
-    func advanceStreamingReveal() -> Bool {
-        guard feedIsProvisional, isIndexing else { return false }
-        // A FIRST FEED IS SHOWN WHOLE. An assembly made halfway through the
-        // scan is the feed at its worst: it has not met most of the roll. So on
-        // a first pass the gate stays shut and `completePass` opens the feed.
-        // Later passes still stream, because the reader is already in one.
-        //
-        // Asked through `FirstPassRevealHold` because the loading bar's
-        // denominator and the scoring loop's confirmation cadence turn on the
-        // same answer, and a second copy of the condition is how the three
-        // would come to disagree.
-        if FirstPassRevealHold.isActive(
-            firstPassComplete: persisted.checkpoint.lastCompletedAt != nil
-        ) {
-            return false
-        }
-        let wasOpen = persisted.feedState.streamingReveal?.isOpen == true
-        var reveal = persisted.feedState.streamingReveal ?? StreamingRevealState()
+    /// Everything past the promise is free to change, because nobody has
+    /// looked at it. If a rebuild disagrees with a promised position anyway,
+    /// the promised posts are put back in front and the violation is counted.
+    func advanceStreamingReveal() {
+        guard feedIsProvisional, isIndexing,
+              var reveal = persisted.feedState.streamingReveal
+        else { return }
         reveal = StreamingRevealPolicy.advance(
             state: reveal,
             assembledQueueIDs: persisted.feedState.queue.map(\.id),
-            calibrationComplete: calibrationReady,
-            scoredAssetCount: persisted.checkpoint.scoredAssetIDs.count,
-            plannedAssetCount: revealPlannedAssetCount,
-            visionPassComplete: revealVisionPassComplete,
-            scoredAssetIDs: persisted.checkpoint.scoredAssetIDs,
-            momentCensus: revealMomentCensus,
+            publishedDepth: clearedDepth,
             configuration: Self.pipelineConfiguration,
-            libraryIsComplete: deferredAssetCount == 0
+            libraryIsComplete: libraryIsSettled
         )
         if !reveal.revealedPostIDs.isEmpty {
             // Pin the shown posts back in front, in their shown order — the
@@ -4238,13 +3154,9 @@ final class AppModel {
                     }
                 }
             }
-            for id in reveal.revealedPostIDs where revealedSpecsByID[id] == nil {
-                revealedSpecsByID[id] = persisted.feedState.queue
-                    .first { $0.id == id }
-            }
+            rememberLockedPosts(reveal)
         }
         persisted.feedState.streamingReveal = reveal
-        return reveal.isOpen && !wasOpen
     }
 
     func mergedDecisions(_ decisions: [AssetDecision]) -> [AssetDecision] {
@@ -4375,23 +3287,11 @@ final class AppModel {
         }
     }
 
-    /// The loading bar: scored assets over the pass plan
-    /// (`FirstPassRevealHold.barDenominator`). It stops at 99% because the last
-    /// rebuild still has to run when the last asset is scored.
-    func publishRevealProgress(scoredAssetCount: Int) {
-        let fraction = min(
-            0.99, Double(scoredAssetCount) / Double(max(1, revealBarDenominator))
-        )
-        let step = Int(fraction * 100)
-        guard step != lastPublishedProgressStep else { return }
-        lastPublishedProgressStep = step
-        indexingStatus = "Loading your feed · \(step)%"
-        indexingProgress = fraction
-    }
-
     /// Saved-from-web verdicts earned at scoring moments, awaiting the next
     /// batched record rewrite (same rhythm as `cameraMetadataUpdates`).
     @ObservationIgnored var stagedOrigins: [String: SourceHint] = [:]
+    /// Camera headers read since the records were last rewritten.
+    @ObservationIgnored var stagedCameraHeaders: [String: Bool] = [:]
 
     /// R7-1 — THE PASS CAN DIE WITHOUT A DEATH CERTIFICATE, so something has
     /// to notice. A charger-window BG pass killed by the user opening the app
@@ -4411,13 +3311,6 @@ final class AppModel {
     /// Whether Start Over has emptied the index under this process. The single
     /// fact that makes a whole-roll re-plan legible instead of alarming.
     @ObservationIgnored var wipedThisProcess = false
-    /// The published depth the feed has last been told about. A property and
-    /// not a loop local because TWO things extend the floor now: scoring
-    /// progress (the indexing loop) and the reader's own page turns (the
-    /// margin publishes ahead of the thumb) — and the page-turn path must
-    /// work while the loop is paused, which is exactly the backgrounded-and-
-    /// resumed state his morning froze in.
-    @ObservationIgnored var lastPublishedDepth = 0
     @ObservationIgnored var lastPassHeartbeat: ContinuousClock.Instant?
     @ObservationIgnored var passWatchdogTask: Task<Void, Never>?
     /// A watchdog relaunch in progress: the abandoned pass has been cancelled
@@ -4540,6 +3433,7 @@ final class AppModel {
     /// published through `persistedStateRevision`.
     func replacePersistedStateForTesting(_ state: PersistedReplayState) {
         persisted = state
+        clearedAssetIDs = []
         rebuildAssetIndex()
         publishPersistedState()
     }

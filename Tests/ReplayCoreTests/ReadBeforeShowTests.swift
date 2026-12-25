@@ -1,0 +1,100 @@
+import Foundation
+import Testing
+
+@testable import ReplayCore
+
+/// The scan does not read words, so these walk the path that keeps paperwork
+/// out all the same: scan without words, read what is about to be shown,
+/// rebuild, and only then let a reader near it. Everything here is invented.
+@Suite("Read before shown")
+struct ReadBeforeShowTests {
+    /// The check strip of a specimen document from the published standard.
+    private static let strip = "P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<"
+
+    private static func post(_ id: String, _ assetIDs: [String]) -> PostSpec {
+        PostSpec(
+            id: id, archetype: .montage, orderedAssetIDs: assetIDs, cropRects: [:],
+            headline: id, subhead: id, trackID: "t", seed: 1,
+            provenance: PostProvenance(
+                lens: .day, clusterID: "cluster-\(id)", candidateID: "candidate-\(id)"
+            ),
+            cohesionScore: 1
+        )
+    }
+
+    private static func read(_ id: String, lines: [String] = []) -> VisionSignals {
+        VisionSignals(
+            assetID: id, aestheticScore: 0.7,
+            recognizedText: lines.map { RecognizedTextLine(text: $0, confidence: 1) },
+            textReadLongestSide: 2_048
+        )
+    }
+
+    @Test("a photograph nobody has read is not cleared")
+    func unreadIsNotCleared() {
+        #expect(!ReadBeforeShow.isCleared(nil))
+        #expect(!ReadBeforeShow.isCleared(VisionSignals(assetID: "a", aestheticScore: 1)))
+        #expect(ReadBeforeShow.isCleared(Self.read("a")))
+        #expect(ReadBeforeShow.isCleared(Self.read("a", lines: ["OPEN ALL DAY"])))
+        #expect(!ReadBeforeShow.isCleared(Self.read("a", lines: [Self.strip])))
+    }
+
+    @Test("the reader reaches no further than the first unread photograph")
+    func depthStopsAtTheFirstUnread() {
+        let queue = [
+            Self.post("one", ["a", "b"]), Self.post("two", ["c"]),
+            Self.post("three", ["d", "e"]), Self.post("four", ["f"])
+        ]
+        var signals = Dictionary(uniqueKeysWithValues:
+            ["a", "b", "c", "d", "f"].map { ($0, Self.read($0)) })
+        #expect(ReadBeforeShow.clearedDepth(of: queue, signals: signals) == 2)
+        #expect(ReadBeforeShow.unread(in: queue, through: 4, signals: signals) == ["e"])
+        #expect(ReadBeforeShow.unread(in: queue, through: 2, signals: signals).isEmpty)
+        signals["e"] = Self.read("e")
+        #expect(ReadBeforeShow.clearedDepth(of: queue, signals: signals) == 4)
+        signals["c"] = Self.read("c", lines: [Self.strip])
+        #expect(ReadBeforeShow.clearedDepth(of: queue, signals: signals) == 1)
+    }
+
+    /// The whole path. A sharp, well lit portrait page that no label and no
+    /// aesthetic score objects to makes it into a post, because nothing in the
+    /// scan has read it. The read before the reveal finds the strip, the post
+    /// is not published, and the rebuild leaves the photograph out for good.
+    @Test("an identity document without scan-time words is refused before the reveal")
+    func photographedDocumentIsRefused() throws {
+        let (assets, scanned) = InventedRoll.days(12, framesPerDay: 4)
+        let papers = "roll-3-1"
+        var signals = scanned
+        signals[papers]?.sceneLabels = [
+            SceneLabel("people", confidence: 0.8), SceneLabel("adult", confidence: 0.8)
+        ]
+        signals[papers]?.faceRects = [
+            NormalizedRect(x: 0.2, y: 0.3, width: 0.13, height: 0.2)
+        ]
+        let input = InventedRoll.input(assets: assets, signals: signals)
+        let first = ReplayPipeline.run(input).state.queue
+        let depth = first.count
+        // Nothing in the scan objected: this is the case the read exists for.
+        try #require(first.contains { $0.orderedAssetIDs.contains(papers) })
+        // And nothing at all is published while nobody has read a word.
+        #expect(ReadBeforeShow.clearedDepth(of: first, signals: signals) == 0)
+
+        let toRead = ReadBeforeShow.unread(in: first, through: depth, signals: signals)
+        #expect(toRead.contains(papers))
+        for id in toRead {
+            signals[id]?.recognizedText = id == papers
+                ? [RecognizedTextLine(text: Self.strip, confidence: 1)] : []
+            signals[id]?.textReadLongestSide = 2_048
+        }
+        let reachable = first.prefix(
+            ReadBeforeShow.clearedDepth(of: first, signals: signals)
+        )
+        #expect(!reachable.contains { $0.orderedAssetIDs.contains(papers) })
+
+        var again = input
+        again.signals = signals
+        let second = ReplayPipeline.run(again).state.queue
+        #expect(!second.isEmpty)
+        #expect(!second.contains { $0.orderedAssetIDs.contains(papers) })
+    }
+}

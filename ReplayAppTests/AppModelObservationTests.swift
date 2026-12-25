@@ -37,6 +37,10 @@ final class AppModelObservationTests: XCTestCase {
         // A feed is published only once a pass has completed.
         state.checkpoint.lastCompletedAt = .now
         state.feedState.queue = [post]
+        // And only what has been read for words.
+        state.signals["observation-asset"] = VisionSignals(
+            assetID: "observation-asset", aestheticScore: 0.5, textReadLongestSide: 1_024
+        )
 
         model.replacePersistedStateForTesting(state)
 

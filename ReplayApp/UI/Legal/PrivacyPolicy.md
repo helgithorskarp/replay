@@ -1,4 +1,4 @@
-Last updated December 24, 2026
+Last updated December 25, 2026
 
 ## In short
 
@@ -26,7 +26,7 @@ Replay never contacts anybody but Apple.
 
 ## When you share
 
-You choose what to share and where it goes. Replay leaves the location out of the copy it hands over. After that, the app or person you sent it to decides what happens to it.
+You choose what to share and where it goes. Replay leaves the location out of the copy it hands over. A page with several photos goes out as one new picture, and its file says it was made with Replay. After that, the app or person you sent it to decides what happens to it.
 
 ## How to delete it all
 

@@ -34,11 +34,17 @@ final class PhotoLibraryAdapter: NSObject {
     nonisolated static let folder = URL(fileURLWithPath: "__REPLAY_LIBRARY__")
 
     nonisolated private static let records: [AssetRecord] = {
+        // The unit the app writes its own index in.
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .millisecondsSince1970
         guard let data = try? Data(
             contentsOf: folder.appendingPathComponent("index.json")
-        ), let index = try? JSONDecoder().decode(FolderIndex.self, from: data)
+        ), let index = try? decoder.decode(FolderIndex.self, from: data)
         else { return [] }
-        return index.assets
+        // `REPLAY_ROLL=30` is somebody with thirty photographs, `0` with none.
+        guard let size = ProcessInfo.processInfo.environment["REPLAY_ROLL"].flatMap(Int.init)
+        else { return index.assets }
+        return Array(index.assets.prefix(size))
     }()
 
     private var pending: Set<UUID> = []
@@ -173,8 +179,8 @@ final class PhotoLibraryAdapter: NSObject {
         assetID: String, allowNetwork: Bool = false
     ) async -> AVAsset? { Self.clip(for: assetID).map { AVURLAsset(url: $0) } }
     nonisolated func provenanceProbe(
-        assetID: String
-    ) async -> (hasMake: Bool?, savedFromWeb: Bool?) { (nil, nil) }
+        assetID: String, readingHeader: Bool = true
+    ) async -> (hasMake: Bool?, origin: SourceHint?) { (nil, nil) }
     nonisolated func hasCameraMake(assetID: String) async -> Bool? { nil }
     nonisolated func videoHasCameraMake(assetID: String) async -> Bool? { nil }
     nonisolated func invalidateAssetCache() {}

@@ -34,9 +34,6 @@ struct IndexCheckpoint: Codable, Hashable, Sendable {
     /// Optional for the same decoder reason as the cursor above; a missing key
     /// reads as nil, which correctly means "written before this existed".
     var cameraHeaderReaderVersion: Int?
-    /// The same, for frames still owed a full-resolution text read because
-    /// their original was in iCloud when they were scored.
-    var textReadCursor: Int?
     /// When the feed last became a DRAFT waiting on deferred assets, and how
     /// many it was waiting on then.
     ///
@@ -88,9 +85,6 @@ struct IndexCheckpoint: Codable, Hashable, Sendable {
         )
         cameraHeaderReaderVersion = try container.decodeIfPresent(
             Int.self, forKey: .cameraHeaderReaderVersion
-        )
-        textReadCursor = try container.decodeIfPresent(
-            Int.self, forKey: .textReadCursor
         )
         deferredDraftStartedAt = try container.decodeIfPresent(
             Date.self, forKey: .deferredDraftStartedAt

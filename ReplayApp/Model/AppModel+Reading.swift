@@ -1,0 +1,203 @@
+import AVFoundation
+import Foundation
+import ReplayCore
+
+/// Reading the photographs that are about to be shown.
+///
+/// The scan never reads words: that one request costs more than all the others
+/// together, and it is needed for a few hundred photographs, not for the roll.
+/// So a post is read just before it joins the feed, and `posts` stops at the
+/// first photograph nobody has read (`ReadBeforeShow`).
+extension AppModel {
+    /// How much of the queue a reader may reach.
+    var clearedDepth: Int { clearedDepth(of: persisted.feedState.queue) }
+
+    func clearedDepth(of queue: [PostSpec]) -> Int {
+        queue.firstIndex { !isCleared($0) } ?? queue.count
+    }
+
+    private func isCleared(_ post: PostSpec) -> Bool {
+        post.orderedAssetIDs.allSatisfy { id in
+            if clearedAssetIDs.contains(id) { return true }
+            guard ReadBeforeShow.isCleared(persisted.signals[id]) else { return false }
+            clearedAssetIDs.insert(id)
+            return true
+        }
+    }
+
+    /// Arranges the feed, and reads what its first `depth` posts want to show
+    /// before anybody can see them.
+    ///
+    /// Reading can take a photograph out (it was somebody's papers, or came
+    /// off the web) and can put a name to a place, so the feed is arranged
+    /// again when it taught the app something. New posts can move up when it
+    /// does, and they are read too. A post still unread after that is left out
+    /// rather than waited for.
+    ///
+    /// - Returns: nil when the pass was called off half way.
+    func rebuiltFeed(
+        readingThrough depth: Int, asWholeFeed: Bool = false, passGen: Int
+    ) async -> ReplayPipelineOutput? {
+        var output = await runPipeline(asWholeFeed: asWholeFeed)
+        for round in 0..<4 {
+            guard !Task.isCancelled, passGen == passGeneration else { return nil }
+            output.state.queue.removeAll { wasRefused($0) }
+            let unread = ReadBeforeShow.unread(
+                in: output.state.queue, through: depth, signals: persisted.signals
+            )
+            guard !unread.isEmpty else { return output }
+            let lesson = await read(
+                unread,
+                width: phase == .indexing
+                    ? DeviceFeedDefaults.visionScoringWidth
+                    : DeviceFeedDefaults.visionScoringWidthSettled,
+                passGen: passGen
+            )
+            // A name for a place is worth one more arrangement, not four.
+            if lesson == .refused || (round == 0 && lesson == .learned) {
+                output = await runPipeline(asWholeFeed: asWholeFeed)
+            }
+        }
+        guard !Task.isCancelled, passGen == passGeneration else { return nil }
+        var position = 0
+        output.state.queue.removeAll { post in
+            defer { position += 1 }
+            return position < depth && !isCleared(post)
+        }
+        return output
+    }
+
+    /// Whether a post holds a photograph that was read and may not be shown,
+    /// or that nobody could read.
+    private func wasRefused(_ post: PostSpec) -> Bool {
+        post.orderedAssetIDs.contains { id in
+            guard let signal = persisted.signals[id] else { return true }
+            return signal.textReadLongestSide != nil && !ReadBeforeShow.isCleared(signal)
+        }
+    }
+
+    /// What reading a batch of photographs changed.
+    enum Lesson: Equatable { case nothing, learned, refused }
+
+    /// Reads photographs, a few at a time, and says what came of it.
+    func read(_ ids: [String], width: Int, passGen: Int) async -> Lesson {
+        var waiting = ids.compactMap { assetsByStableID[$0] }.makeIterator()
+        var lesson = Lesson.nothing
+        var headers: [String: Bool] = [:]
+        await withTaskGroup(of: ReadPhotograph.self) { group in
+            @MainActor func dispatch() -> Bool {
+                guard let record = waiting.next() else { return false }
+                let library = photoLibrary
+                let reader = vision
+                let probes = Self.headerIsUnread(record)
+                group.addTask {
+                    await Self.read(record, probes: probes, library: library, vision: reader)
+                }
+                return true
+            }
+            for _ in 0..<width where !dispatch() { break }
+            while let result = await group.next() {
+                guard !Task.isCancelled, passGen == passGeneration else {
+                    group.cancelAll()
+                    return
+                }
+                let change = await keep(result, headers: &headers)
+                if change == .refused || lesson == .nothing { lesson = change }
+                _ = dispatch()
+            }
+        }
+        applyCameraMetadataUpdates(&headers)
+        return lesson
+    }
+
+    /// Writes down what was read, in memory and in the journal a killed app
+    /// carries on from.
+    private func keep(
+        _ result: ReadPhotograph, headers: inout [String: Bool]
+    ) async -> Lesson {
+        let id = result.assetID
+        var lesson = Lesson.nothing
+        if let hasMake = result.hasCameraMake {
+            headers[id] = hasMake
+            lesson = .learned
+        }
+        if let origin = result.origin {
+            stagedOrigins[id] = origin
+            lesson = .refused
+        }
+        if let words = result.words {
+            persisted.signals[id]?.recognizedText = words.lines.isEmpty ? nil : words.lines
+            persisted.signals[id]?.textReadLongestSide = words.longestSide
+            if !ReadBeforeShow.isCleared(persisted.signals[id]) {
+                lesson = .refused
+            } else if !words.lines.isEmpty, lesson == .nothing {
+                lesson = .learned
+            }
+        } else {
+            // Nobody could read it, so it cannot be shown. It goes back to the
+            // photographs that could not be looked at, and is tried again with
+            // them.
+            persisted.signals.removeValue(forKey: id)
+            persisted.cropHints.removeValue(forKey: id)
+            persisted.ioFailureReasons[id] = "could-not-be-read"
+            lesson = .refused
+        }
+        notePassHeartbeat()
+        try? await persistence.appendVisionCheckpoint(
+            assetID: id,
+            signal: persisted.signals[id],
+            cropHint: persisted.cropHints[id],
+            failureReason: persisted.ioFailureReasons[id],
+            hasCameraMake: headers[id],
+            origin: stagedOrigins[id]
+        )
+        return lesson
+    }
+
+    /// One photograph read off the main actor.
+    struct ReadPhotograph: Sendable {
+        let assetID: String
+        /// nil when nobody could read it, which is not the same as no words.
+        let words: (lines: [RecognizedTextLine], longestSide: Double)?
+        let hasCameraMake: Bool?
+        let origin: SourceHint?
+    }
+
+    /// Enough pixels for a sign across a street and for the strip at the foot
+    /// of a passport. Twice this reads little more and takes far longer.
+    nonisolated private static let readingLongestSide: CGFloat = 1_024
+
+    nonisolated private static func read(
+        _ record: AssetRecord,
+        probes: Bool,
+        library: PhotoLibraryAdapter,
+        vision: VisionAdapter
+    ) async -> ReadPhotograph {
+        let id = record.stableID
+        let start = ContinuousClock.now
+        var words: (lines: [RecognizedTextLine], longestSide: Double)?
+        if record.mediaType == .video {
+            if let clip = await library.localAVAsset(assetID: id, allowNetwork: false) {
+                words = await vision.readWords(in: clip)
+            }
+        } else {
+            // The original when it is on the phone, else the copy that was
+            // looked at.
+            var image = await library.localHighResolutionCGImage(
+                assetID: id, longestSide: readingLongestSide
+            )
+            if image == nil { image = await library.localCGImage(assetID: id)?.image }
+            if let image, let lines = await vision.readWords(in: image) {
+                words = (lines, Double(max(image.width, image.height)))
+            }
+        }
+        let probe = probes ? await library.provenanceProbe(assetID: id) : (nil, nil)
+        await StageProfiler.shared.record(
+            "app.text-read", duration: start.duration(to: .now), itemCount: 1
+        )
+        return ReadPhotograph(
+            assetID: id, words: words,
+            hasCameraMake: probe.0, origin: probe.1
+        )
+    }
+}

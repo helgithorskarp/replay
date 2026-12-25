@@ -61,6 +61,26 @@ public enum DeviceFeedDefaults {
         TimeZone(identifier: homeTimeZoneIdentifier) ?? TimeZone(secondsFromGMT: 0)!
     }
 
+    /// THE FIRST CHAPTER, in photographs looked at and in posts promised.
+    ///
+    /// A first open shows a feed once this many photographs have been looked
+    /// at, whatever the size of the roll (`OpeningScanPlan` decides which).
+    ///
+    /// Chosen by comparing the first 20 posts of a chapter with the first 20 of
+    /// the whole roll, on five rolls, in ratings made by eye from 1 to 3. The
+    /// photographs posts open with are at most 0.09 worse at 800, 0.17 at 600
+    /// and 0.29 at 400. A thousand is hardly better and costs seconds.
+    public static let openingFrames = 800
+
+    /// The feed opens on at least this many posts, read for paperwork and
+    /// promised to stay as they are. Fewer only when the roll has fewer.
+    public static let openingPosts = 20
+
+    /// Moments looked at in one clip, spread over its length. Each costs as
+    /// much as a photograph, so twelve of them made a clip the price of twelve
+    /// pictures; on five libraries four chose the same posts, give or take one.
+    public static let clipSamples = 4
+
     /// How many assets the Vision scoring pass has in flight at once while the
     /// user is still on the loading screen.
     ///

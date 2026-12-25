@@ -190,12 +190,9 @@ public enum RuleSwitches {
         "rank.tripIsOccasion", "rank.verdictAtTheMint",
         // reader (2)
         "reader.navigationChain", "reader.theBillIsNotTheVenue",
-        // reveal (2) — `holdForFinishing` keeps its name because sweeps type
-        // it: ablated, the feed opens before the first pass has finished.
-        "reveal.holdForFinishing", "reveal.momentQuality",
-        // stream (3)
+        // stream (4)
         "stream.lockIsAPromise", "stream.retirementResetsTheReader",
-        "stream.rulesEpoch",
+        "stream.rulesEpoch", "stream.shownOutlivesTwin",
         // template (3) — `template.videoSlots` retired 0822 with the reel: no
         // page the packer can plan holds both a clip and a neighbour, so a
         // switch about whether the LIBRARY would compose one had nothing to

@@ -175,6 +175,12 @@ final class PagePlacementTests: XCTestCase {
                 pixelWidth: Self.sizes[id]!.width, pixelHeight: Self.sizes[id]!.height
             )
         }
+        // Nothing is shown before its words have been read.
+        for id in ids {
+            state.signals[id] = VisionSignals(
+                assetID: id, aestheticScore: 0.5, textReadLongestSide: 1_024
+            )
+        }
         state.feedState.queue = [PostSpec(
             id: "placement-post", archetype: .photoDump, orderedAssetIDs: ids,
             cropRects: [:], headline: "Kitchen", subhead: "May 2, 2024",

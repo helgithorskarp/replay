@@ -873,133 +873,6 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
     /// quarter residue). `REPLAY_DISABLE=rank.occasionClaimSpan` restores the
     /// old behaviour.
     public var occasionClaimSpanDays: Int
-    /// Consecutive qualifying assemblies before the first lock lands (see
-    /// StreamingRevealPolicy) — the pipeline must be warm, not lucky.
-    public var streamingRevealStabilityRuns: Int
-    /// No lock before this fraction of the plan is scored — a prefix locked
-    /// from a sliver of the library is a bet, not a miniature.
-    ///
-    /// The old 0.25 opened the feed on a quarter of the roll and then froze
-    /// whatever it had built there. Measured on the owner's library with a
-    /// reader who scrolls straight to the end: 0.25 gives must 86%, mean 3.50
-    /// frames a page and 39% single-photo pages; 0.85 gives must 93%, mean
-    /// 5.22 and 28%, against a complete pass's 91% / 5.61 / 25%. The trade is
-    /// entirely the wait — the loading bar tracks THIS fraction, so it is a
-    /// longer bar, not a stalled one — and the direction is his: match the
-    /// Mac feed rather than open sooner.
-    public var streamingRevealMinimumScoredFraction: Double
-    /// The bounded reveal window, in ASSETS: the feed opens once this many
-    /// assets are scored, whatever the roll's size. 0 disables the window and
-    /// restores the whole-roll fraction above as the only gate.
-    ///
-    /// The fraction is a proxy. What it actually protects is that the assembly
-    /// the reader opens is a MINIATURE of their roll rather than a portrait of
-    /// whichever era the index happened to reach — the failure that killed the
-    /// old "open at ~20 posts" experiment, where the index walked the roll
-    /// chronologically and one dense year owned the openers. That property is
-    /// now bought by a different object at CONSTANT cost: `CalibrationSampler`
-    /// draws a 1,000-asset sample stratified by year-quarter with
-    /// largest-remainder proportional allocation, and the Vision plan
-    /// frontloads it, so the first ~1,000 assets scored on ANY roll are already
-    /// era-spread by construction. Waiting for 85% of the whole roll on top of
-    /// that buys nothing but time, and the time is proportional to the roll:
-    /// measured, ~5 min at 5,000 assets and ~16 min at 15,000.
-    ///
-    /// 1,200 is the sample plus a margin: the sample itself is 1,000, some of
-    /// its members are unscorable (offline originals), and the calibration must
-    /// be COMPLETE before the gate even looks at this number.
-    ///
-    /// The gate takes whichever of the two targets comes first, so a roll small
-    /// enough that 85% of it is under the window is completely unaffected —
-    /// this only ever opens the feed sooner, never later.
-    public var streamingRevealWindowAssets: Int
-    /// THE REVEAL'S QUALITY TERM. Of the moments this pass has TOUCHED, the
-    /// share that must be COMPLETE before the feed may open. 0 disables it.
-    ///
-    /// The window above is a claim about WORK DONE; this is the claim about
-    /// what the work bought, and the two are not the same claim. Measured on
-    /// the owner's 15,445-asset roll, at the window's own opening — 1,248
-    /// assets scored — the pass had touched 626 moments and finished 24 of
-    /// them: **3.8%**. That is the fragment feed in one number. Every occasion
-    /// in the opening exists in the index as a couple of frames out of six,
-    /// and the posts written from them are what the lock freezes.
-    ///
-    /// **0.35 is the measured knee, and it was picked on the reader's
-    /// quantity rather than on this one.** Swept on the fully-scored 4,978
-    /// roll, opening the feed at each bar and asking what share of each
-    /// PUBLISHED post's own occasion actually existed when it was written
-    /// ("occasion-frames-present"), against the wait at 0.5 s/asset:
-    ///
-    ///     bar    off   0.15  0.25  0.35  0.40  0.50  0.60  0.80
-    ///     frames .614  .669  .806  .886  .868  .894  .929  .955
-    ///     minutes 10.4 13.2  16.4  19.2  20.4  22.8  25.4  31.2
-    ///     half-told 68%  67%   59%   44%   46%   40%   31%   25%
-    ///
-    /// The return collapses after 0.35: ~0.03 of occasion-frames per minute
-    /// waited up to it, ~0.01 after. The input curve agrees — on the 15k roll
-    /// the completeness share climbs fastest between 2,400 and 3,600 assets
-    /// scored and decelerates monotonically from there.
-    ///
-    /// The 15k roll shows the same feed on the other side of the bar, in the
-    /// terms he actually complains in — though its export carries signals for
-    /// only 2,771 of its assets, so these are floors and not his phone's
-    /// numbers:
-    ///
-    ///     opening at 1,248: 24 posts, 2.75 frames/page, 33% single-frame,
-    ///                       86% of them on a half-told occasion
-    ///     opening at 3,696: 73 posts, 3.90 frames/page, 21% single-frame,
-    ///                       49% of them on a half-told occasion
-    ///
-    /// The wait it buys, on his own two rolls:
-    ///
-    ///     15,445 assets: 1,248 -> 3,696 scored (10.4 -> 30.8 min, 2.96x)
-    ///      4,978 assets: 1,248 -> 2,304 scored (10.4 -> 19.2 min, 1.85x)
-    ///        300 assets: 300   -> 300   scored (unchanged, 1.00x)
-    ///
-    /// A small roll is untouched because the 85% fraction and the calibration
-    /// sample already rule there — at 300 assets the sample IS the roll, so
-    /// the gate waits for all of it either way and the share reads 1.000 when
-    /// it arrives. This term can only ever bind on a library big enough for
-    /// the bounded window to be the thing that opened the feed early.
-    ///
-    /// Ablate with `REPLAY_DISABLE=reveal.momentQuality`.
-    public var streamingRevealCompleteMomentShare: Double
-    /// The published-depth cap, in posts per SCORED asset. 0 disables it.
-    ///
-    /// This is what makes the bounded window above safe, and it must ship with
-    /// it. A reader who swipes to the tail of the feed on every rerun locks
-    /// everything they touch, and the lock is a promise — those posts can never
-    /// be re-ranked afterwards. Opening at a bounded window without this cap
-    /// lets such a reader freeze a whole feed built off a fraction of their
-    /// library: measured on the owner's roll, 211 posts locked off a 26%-scored
-    /// index, and `must` coverage of what they end up with falls from 338 to
-    /// 318 clusters.
-    ///
-    /// So the feed publishes at most `k × scored` posts until the point where
-    /// the old whole-roll gate would have opened it anyway. A reader who
-    /// outruns the index reaches a tail that is still gathering (the feed
-    /// footer already says so) instead of locking in a thin feed, and the lock
-    /// grows at the speed the index actually learns things.
-    ///
-    /// The cap is deliberately expressed against SCORED assets, not against the
-    /// assembly's own length: the assembly's length is itself inflated by the
-    /// locked posts a greedy reader has already frozen, so capping against it
-    /// would be capping against the symptom.
-    ///
-    /// 0.02 is the measured knee, not a taste. Swept in `replay-stream-sim`
-    /// against the pathological reader (swipes to the tail on every rerun) on
-    /// the 4,978-asset roll, opening at the 1,200-asset window each time —
-    /// `must` clusters in the feed they end up holding:
-    ///
-    ///     k = 0.08 → 318   k = 0.05 → 321   k = 0.03 → 327
-    ///     k = 0.02 → 334   k = 0.01 → 334   (whole-roll gate: 338)
-    ///
-    /// It stops paying below 0.02 and it publishes 25 posts at the open, so
-    /// this is the smallest cap that still opens on a feed rather than on a
-    /// sliver. Widening the reveal window instead does NOT buy the same thing:
-    /// at a 2,400-asset window the same reader scores 333 at k = 0.02 and 320
-    /// at k = 0.05 — the cap is the lever, the window is not.
-    public var streamingPublishedPostsPerScoredAsset: Double
     /// Whether a locked (already-read) retained queue is exempt from the
     /// discretionary repairs — adjacency, cooldown, hero share, telling
     /// limits — that exist to keep an unread queue well-shaped.
@@ -1007,8 +880,9 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
     /// On by default and the reason the locked prefix now holds. Off restores
     /// the shipped behaviour, for ablation only.
     public var streamingLockIsAPromise: Bool
-    /// The feed does not open at all until the assembly offers this many
-    /// posts — a two-post feed is a worse first impression than a spinner.
+    /// How many posts a rebuild should be able to offer while the scan is still
+    /// running. Under it, single pictures held back for the rest of their day
+    /// are let go.
     public var streamingRevealMinimumPosts: Int
     /// How many scored assets one feed slot costs while evidence is partial.
     /// The cap used to scale with scored/LIBRARY, which throttled a 13.6k
@@ -1017,93 +891,11 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
     /// ~11. This knob IS that measured-good density: the cap grows with work
     /// done, and roll size never enters the formula.
     public var streamingEvidenceAssetsPerPost: Double
-    /// How much finished feed must always sit ahead of where the reader
-    /// actually is. **This is the floor that stops a reader outrunning the
-    /// feed**, and it is the answer to the defect he reported on 2026-08-07:
-    /// scrolling slowly, he reached the bottom at about 38 posts.
-    ///
-    /// He was right and the number was exact. The device index pulled off his
-    /// phone the next night held 83 assembled posts and had revealed 34, with
-    /// 1,768 assets scored — and `floor(1,768 × 0.02)` is 35. The evidence cap
-    /// above is a function of scored assets and NOTHING ELSE; it never looks at
-    /// the reader, so a thumb moving faster than a Vision pass meets a wall
-    /// with 48 finished posts sitting behind it.
-    ///
-    /// ## WHY THIS DOES NOT SPEND WHAT THE EVIDENCE CAP PROTECTS
-    ///
-    /// The cap exists so that a reader cannot freeze a deep feed built off a
-    /// thin index. But freezing is not publication's job — the LOCK has its own
-    /// governor, `min(assembled, published, seenDepth + lookahead)`, and on a
-    /// knowingly-incomplete library `streamingRevealIncompleteLibraryLookahead`
-    /// is 0. So publishing `seenDepth + margin` adds EXACTLY ZERO to the locked
-    /// prefix: the reader still freezes only what they have actually read,
-    /// which is what the promise says. What changes is that there is always
-    /// something in front of them to read.
-    ///
-    /// The honest cost: a reader who keeps swiping converts margin into reading,
-    /// and reading is what locks. That is strictly better than raising
-    /// `streamingPublishedPostsPerScoredAsset`, which was measured to cost
-    /// coverage (0.02 → 334 must, 0.05 → 321) and charges every user for it
-    /// including the one who reads three posts and closes the app. This charges
-    /// only the reader who actually got there.
-    ///
-    /// ## IT WAS ZERO FOR A NIGHT, AND THE REFUSAL WAS A MEASUREMENT ARTIFACT
-    ///
-    /// The knob shipped defaulted OFF on the strength of the sweep below —
-    /// and the sweep was honest, reproducible, and run in the wrong regime.
-    /// Every row was measured with the COMPLETE-library lookahead of 12, so
-    /// raising publication let the lock pre-freeze a dozen unread posts off a
-    /// thin index; that pre-freeze was the entire cost. A first pass on a real
-    /// phone runs the incomplete-library lookahead of 0, and re-measured there
-    /// the same margins are BYTE-IDENTICAL to margin 0 at his reading rate
-    /// (deepfix R4, runs in `Tools/loop/work/run-0808/deepfix/`). The owner
-    /// spent 24.6 of his 35.6-minute first session pinned at the bottom by a
-    /// knob that was free to turn.
-    ///
-    /// `publicationCapActive` (StreamingReveal.swift) now suppresses the
-    /// lookahead in EVERY regime while the cap binds, which removes the
-    /// mechanism the sweep measured rather than arguing with its numbers. The
-    /// residue is honest and bounded: a sustained 2x-speed reader pays −4..−7
-    /// must (they read deeper into a thin index and what they read is
-    /// promised), and the pathological consume-everything reader measures 326
-    /// against 323 in the old refused configuration — the worst case improved.
-    ///
-    /// The table below stands as measured, labelled with its regime
-    /// (lookahead 12), so the refusal is not re-bought:
-    ///
-    /// | reader | margin | locked depth | must | overall |
-    /// |---|---|---|---|---|
-    /// | 0.02 posts/scored | 0 | 111 | **337** | 573 |
-    /// | 0.02 | 12 | 111 | 332 | 567 |
-    /// | 0.02 | 24 | 111 | 333 | 566 |
-    /// | 0.04 | 0 | 116 | **337** | 573 |
-    /// | 0.04 | 12 | 171 | 327 | 557 |
-    /// | fast | 24 | 231 | 323 | 551 |
-    ///
-    /// `must ≥ 337` is a hard gate floor and every positive margin breaches it.
-    /// The cause is not publication itself — it is that the lock is
-    /// `min(assembled, published, seenDepth + lookahead)`, so raising
-    /// publication stops `published` being the binding term and lets the
-    /// lookahead finally reach its full 12. Deeper reading freezes deeper, off
-    /// a thinner index. The promise and the runway are in genuine tension and
-    /// the price is real.
-    ///
-    /// ## WHY THE FEED STILL STOPS ENDING TOO EARLY WITHOUT IT
-    ///
-    /// The wall is a FIRST-PASS phenomenon. `publishedDepth` returns the whole
-    /// assembly the moment `visionPassComplete` is true, so a roll that is
-    /// actually finished has no cap at all. What kept his phone permanently in
-    /// the first pass was that scoring only advanced while he watched, and the
-    /// background pass was told to wait a day — both fixed in this run, along
-    /// with opening the feed from disk instead of re-earning it every launch.
-    /// A completed pass publishes all ~181 posts, which is a bigger answer to
-    /// "it ends too easily" than 24 posts of runway, and it costs no coverage.
-    ///
-    /// 24 because the evidence cap at the open is 24-25 anyway, so this is
-    /// two-to-three flicks of real runway without doubling the fast reader's
-    /// depth into a thin index; 12 measured identical at 1x, 48 buys nothing
-    /// further at 1x and widens the burst exposure. Below about 10 the wall
-    /// is back within one flick, so the honest choices remain 0 or >=12.
+    /// How many posts are read for paperwork, and so can be reached, ahead of
+    /// where the reader actually is. This is what keeps somebody who swipes
+    /// quickly from arriving at the end of a feed that is still being made.
+    /// It costs the feed nothing: only what they reach is locked, so posts
+    /// further on can still be replaced by better ones.
     public var streamingRevealReaderMargin: Int
     /// How far ahead of the reader the lock runs. The feed shows its whole
     /// depth; this margin is what gets frozen, so the next several swipes
@@ -1549,11 +1341,6 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
         subjectOpenerMinimumMonths: Int = 3,
         occasionUnionByCaptureDay: Bool = true,
         occasionClaimSpanDays: Int = 8,
-        streamingRevealStabilityRuns: Int = 2,
-        streamingRevealMinimumScoredFraction: Double = 0.85,
-        streamingRevealWindowAssets: Int = 1_200,
-        streamingRevealCompleteMomentShare: Double = 0.35,
-        streamingPublishedPostsPerScoredAsset: Double = 0.02,
         streamingLockIsAPromise: Bool = true,
         streamingRevealMinimumPosts: Int = 12,
         streamingEvidenceAssetsPerPost: Double = 11,
@@ -1741,12 +1528,6 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
         self.subjectOpenerMinimumMonths = subjectOpenerMinimumMonths
         self.occasionUnionByCaptureDay = occasionUnionByCaptureDay
         self.occasionClaimSpanDays = occasionClaimSpanDays
-        self.streamingRevealStabilityRuns = streamingRevealStabilityRuns
-        self.streamingRevealMinimumScoredFraction = streamingRevealMinimumScoredFraction
-        self.streamingRevealWindowAssets = streamingRevealWindowAssets
-        self.streamingRevealCompleteMomentShare =
-            streamingRevealCompleteMomentShare
-        self.streamingPublishedPostsPerScoredAsset = streamingPublishedPostsPerScoredAsset
         self.streamingLockIsAPromise = streamingLockIsAPromise
         self.streamingRevealMinimumPosts = streamingRevealMinimumPosts
         self.streamingEvidenceAssetsPerPost = streamingEvidenceAssetsPerPost

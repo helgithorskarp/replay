@@ -75,26 +75,12 @@ func doubleKnob(_ name: String, _ apply: (Double) -> Void) {
 }
 // The knobs that matter for the invariant experiment; generation knobs ride
 // in via the same REPLAY_CFG_ convention when the tuned profile is exported.
-intKnob("streamingRevealStabilityRuns") { configuration.streamingRevealStabilityRuns = $0 }
-doubleKnob("streamingRevealMinimumScoredFraction") {
-    configuration.streamingRevealMinimumScoredFraction = $0
-}
-// The two halves of the constant-time reveal. Both are shipping defaults on
-// this branch; these exist so a run can turn them OFF (0) and reproduce the
-// whole-roll gate the app used to have, which is the only honest A/B.
-intKnob("streamingRevealWindowAssets") { configuration.streamingRevealWindowAssets = $0 }
-doubleKnob("streamingPublishedPostsPerScoredAsset") {
-    configuration.streamingPublishedPostsPerScoredAsset = $0
-}
 intKnob("streamingRevealMinimumPosts") { configuration.streamingRevealMinimumPosts = $0 }
 // Sweepable so the density is measured, not asserted. `0` restores the
 // scored/library ratio cap that starved his full roll at the tail.
 doubleKnob("streamingEvidenceAssetsPerPost") {
     configuration.streamingEvidenceAssetsPerPost = $0
 }
-// Sweepable so the reader floor is measured rather than asserted. `0` restores
-// the shipped-before-this-run behaviour: publication as a function of scored
-// assets alone, which is the wall he hit at 35 posts.
 intKnob("streamingRevealReaderMargin") { configuration.streamingRevealReaderMargin = $0 }
 intKnob("maximumAssetUsesPerFeed") { configuration.maximumAssetUsesPerFeed = $0 }
 intKnob("assetCooldownPositions") { configuration.assetCooldownPositions = $0 }
@@ -289,8 +275,17 @@ let sampleIDs = Set(sample.map(\.stableID))
 let bootstrap = ReplayPipeline.run(input(
     signals: [:], embeddings: [:], complete: false, calibration: nil
 ))
-// The app frontloads the sample through plan(frontloadAssetIDs:); the
-// bootstrap plan here is recomputed the same way.
+// The first chapter comes first, then the calibration sample, then the rest of
+// the promise plan: the app's own order.
+let openingFrames = Int(environment["REPLAY_SIM_OPENING"] ?? "")
+    ?? DeviceFeedDefaults.openingFrames
+let chapter = OpeningScanPlan.order(
+    assets: MetadataPrefilter.run(
+        assets: snap.assets, configuration: configuration
+    ).includedAssets.filter { snap.signals[$0.stableID] != nil },
+    limit: openingFrames
+)
+let chapterIDs = Set(chapter)
 let plan = VisionPromisePrioritizer.plan(
     clusters: bootstrap.lensClusters,
     assets: snap.assets,
@@ -298,32 +293,9 @@ let plan = VisionPromisePrioritizer.plan(
     configuration: configuration,
     frontloadAssetIDs: sample.map(\.stableID)
 )
-let order = plan.orderedAssetIDs
-print("plan: \(order.count) assets, sample \(sample.count) frontloaded")
-
-// THE REVEAL'S QUALITY TERM — built once per pass, from the plan the pass
-// already owns, exactly where and how `AppModel` builds it (AppModel:1988,
-// before the first `apply`).
-//
-// The sim omitted it, and an omitted census is not a neutral simplification:
-// `momentQualityCleared` stands down entirely when it is handed `nil`, so
-// every gate this binary has ever opened was the gate MINUS the term that
-// asks whether the moments the pass has touched are whole. On the owner's 15k
-// roll that share is 3.8% at the window's own opening — a feed of half-scored
-// occasions — which is the difference between the reveal the sim proved and
-// the reveal the reader gets. `scoredAssetIDs` is the other half of the same
-// omission: the census answers its question over that set, and passing the
-// COUNT alone (which is all `advance` used to get) cannot name which moments
-// are whole.
-let momentCensus = RevealMomentCensus.from(
-    plan: plan,
-    clusters: bootstrap.lensClusters,
-    assets: snap.assets,
-    momentGap: bootstrap.promiseMomentGap,
-    alreadyScoredAssetIDs: []
-)
-print("census: \(momentCensus.moments.count) planned moments "
-      + "(bar \(StreamingRevealPolicy.momentQualityBar(configuration: configuration)))")
+let order = chapter + plan.orderedAssetIDs.filter { !chapterIDs.contains($0) }
+print("plan: \(order.count) assets, a first chapter of \(chapter.count),"
+    + " then the calibration sample")
 
 // 2. Walk the order on the app's rerun cadence.
 struct Checkpoint: Codable {
@@ -360,10 +332,7 @@ enum ReaderModel {
     ///
     /// This model reads at a rate the pass can be compared against. The
     /// owner's own session is the calibration: he reached 34 posts by the time
-    /// 1,768 assets had been scored, so his rate is **0.019** — which is the
-    /// shipped cap `streamingPublishedPostsPerScoredAsset = 0.02` almost
-    /// exactly. That is the whole defect in one number: he reads at the speed
-    /// the feed is allowed to grow, so he is permanently AT the bottom.
+    /// 1,768 assets had been scored, so his rate is **0.019**.
     case postsPerScoredAsset(Double)
 }
 let readerModel: ReaderModel = {
@@ -421,44 +390,21 @@ var finalOutput: ReplayPipelineOutput?
 /// (scored, assembled, published, locked, read) per rerun — question 4.
 var readerTrace: [[Int]] = []
 var previousQueueIDs: [String]?
-var nextRerunAt = 288
+var nextRerunAt = PassRerunSchedule.first
 var scheduled: [Int] = []
-// Mirrors the app: once the reveal gate is eligible, reruns tighten to
-// every 48 assets so the two confirmation assemblies land promptly.
-//
-// AND THE TARGET COMES FROM CORE, CENSUS INCLUDED. This used to be a hand-made
-// `max(sample.count, revealTargetAssets(...))` — the same arithmetic Core
-// already owns in `revealEligibilityTarget`, minus the completeness term. A
-// second copy of a moving stage with no mechanism to notice the stage move is
-// the exact defect `revealEligibilityTarget` was written to retire on the App
-// side; the sim was still carrying it, so its confirmation cadence tightened
-// at a number the gate no longer opens at, and every "reveal target" line this
-// binary has printed named an asset count the phone does not use.
-let eligibilityThreshold = StreamingRevealPolicy.revealEligibilityTarget(
-    plannedAssetCount: order.count,
-    calibrationPlannedCount: sample.count,
-    configuration: configuration,
-    momentCensus: momentCensus
-)
-print("reveal target: \(eligibilityThreshold) assets of \(order.count)")
-var cursor = 0
-while cursor < order.count {
-    cursor += 1
-    let awaitingReveal = cursor > 240 && cursor >= eligibilityThreshold
-        && cursor <= eligibilityThreshold + 192
-    let shouldRerun =
-        (cursor <= 24 && cursor.isMultiple(of: 4))
-        || (cursor > 24 && cursor <= 240 && cursor.isMultiple(of: 24))
-        || (cursor > 240 && cursor >= nextRerunAt)
-        || (awaitingReveal && cursor.isMultiple(of: 48))
-    if shouldRerun {
-        if cursor >= nextRerunAt {
-            nextRerunAt = max(cursor + 48, Int(Double(cursor) * 1.3))
-        }
-        scheduled.append(cursor)
-    }
+// The app's own schedule: one rebuild when the first chapter is complete, which
+// is the one that opens the feed, then the geometric ones behind the reader.
+scheduled.append(chapter.count)
+for completed in 1...max(1, order.count - chapter.count) {
+    guard PassRerunSchedule.shouldRerun(
+        completed: completed, nextRerunAt: nextRerunAt, readerPressure: false
+    ) else { continue }
+    nextRerunAt = PassRerunSchedule.advanced(
+        nextRerunAt: nextRerunAt, completed: completed
+    )
+    scheduled.append(chapter.count + completed)
 }
-scheduled.append(order.count)
+if scheduled.last != order.count { scheduled.append(order.count) }
 
 /// One rerun point. `deferred` is how many of the deferred assets have
 /// arrived by then; it is 0 for the whole of phase 1.
@@ -529,7 +475,8 @@ for (stopIndex, stop) in stops.enumerated() {
     let calibration = calibrationComplete
         ? CalibrationPopulation(assets: sample, allSignals: partialSignals)
         : nil
-    let complete = stop.visionComplete
+    // The chapter goes through the finished feed's own final passes.
+    let complete = stop.visionComplete || stopIndex == 0
     if stopIndex == stops.count - 1 {
         retainedForFinalAssembly = revealedSpecs
         historyForFinalAssembly = carriedHistory
@@ -571,25 +518,32 @@ for (stopIndex, stop) in stops.enumerated() {
               + "\tfirstReorder \(reordered.first.map { "\($0.0) \($0.1)->\($0.2)" } ?? "-")")
     }
     let fraction = Double(stop.scored) / Double(order.count)
-    let wasOpen = revealState.isOpen
+    let assembledIDs = streamedState.queue.map(\.id)
+    // What the app has read for paperwork, and so lets a reader reach: the
+    // opening posts, then a margin ahead of wherever they are, and everything
+    // once the scan is over.
+    func publishedDepth() -> Int {
+        stop.visionComplete ? assembledIDs.count : min(
+            assembledIDs.count,
+            max(
+                DeviceFeedDefaults.openingPosts,
+                revealState.seenDepth + configuration.streamingRevealReaderMargin
+            )
+        )
+    }
+    if stopIndex == 0 {
+        revealState = StreamingRevealPolicy.open(
+            revealState, assembledQueueIDs: assembledIDs,
+            publishedDepth: publishedDepth()
+        )
+    }
+    let libraryIsComplete = stop.visionComplete && stop.libraryComplete
     revealState = StreamingRevealPolicy.advance(
         state: revealState,
-        assembledQueueIDs: streamedState.queue.map(\.id),
-        calibrationComplete: calibrationComplete,
-        scoredAssetCount: stop.scored,
-        plannedAssetCount: order.count,
-        visionPassComplete: stop.visionComplete,
-        // The completeness term, by name. `advance` defaults both of these so
-        // that a caller reasoning about the gate without a plan in hand gets
-        // the gate as it was before the term existed — and this caller HAS a
-        // plan, walks it, and knows every id it has touched. Omitting them
-        // here made the simulator's whole verdict a verdict on a gate the
-        // phone does not run, which is the failure `PARITY IS PERMANENT`
-        // records and the reason the sim exists at all.
-        scoredAssetIDs: scoredIDs,
-        momentCensus: momentCensus,
+        assembledQueueIDs: assembledIDs,
+        publishedDepth: publishedDepth(),
         configuration: configuration,
-        libraryIsComplete: stop.libraryComplete
+        libraryIsComplete: libraryIsComplete
     )
     // The app pins the locked prefix back in front before anybody sees the
     // assembly (AppModel.advanceStreamingReveal, immediately after advance).
@@ -610,26 +564,7 @@ for (stopIndex, stop) in stops.enumerated() {
     lastRawAssemblyIDs = output.state.queue.map(\.id)
     lastAssembly = streamedState.queue
     let queueIDs = streamedState.queue.map(\.id)
-    // What the app would actually PUBLISH out of that assembly. The
-    // published-depth cap is the other half of the bounded reveal window, so a
-    // sim that let its reader swipe the whole assembly would be measuring a
-    // feed the app does not ship.
-    let publishedCount = StreamingRevealPolicy.publishedDepth(
-        assembledCount: queueIDs.count,
-        scoredAssetCount: stop.scored,
-        plannedAssetCount: order.count,
-        // The app lifts the cap when the PASS is over, not when every asset
-        // succeeded. Inert in these runs — every stop with `visionComplete`
-        // also has `scored == order.count`, which lifts the cap by the
-        // fraction rule anyway — but the sim should model the app, not a
-        // simplification of it.
-        visionPassComplete: stop.visionComplete,
-        // The reader-aware floor is half of what publication now means, so a
-        // sim that omitted it would once again be measuring a feed the app
-        // does not ship — the exact failure `PARITY IS PERMANENT` records.
-        seenDepth: revealState.seenDepth,
-        configuration: configuration
-    )
+    let publishedCount = publishedDepth()
     // The reader. The lock now follows whoever is scrolling, so the reader
     // IS a parameter of the experiment: `fast` is the worst case this
     // redesign exists to serve — someone who swipes straight to the tail
@@ -649,21 +584,17 @@ for (stopIndex, stop) in stops.enumerated() {
                 state: revealState,
                 depth: 1,
                 assembledQueueIDs: queueIDs,
-                scoredAssetCount: stop.scored,
-                plannedAssetCount: order.count,
-                visionPassComplete: stop.visionComplete,
+                publishedDepth: publishedCount,
                 configuration: configuration,
-                libraryIsComplete: stop.libraryComplete
+                libraryIsComplete: libraryIsComplete
             )
             : StreamingRevealPolicy.recordActivated(
                 state: revealState,
                 depth: 1,
                 assembledQueueIDs: queueIDs,
-                scoredAssetCount: stop.scored,
-                plannedAssetCount: order.count,
-                visionPassComplete: stop.visionComplete,
+                publishedDepth: publishedCount,
                 configuration: configuration,
-                libraryIsComplete: stop.libraryComplete
+                libraryIsComplete: libraryIsComplete
             )
         let depth: Int
         switch readerModel {
@@ -682,11 +613,9 @@ for (stopIndex, stop) in stops.enumerated() {
             state: revealState,
             depth: depth,
             assembledQueueIDs: queueIDs,
-            scoredAssetCount: stop.scored,
-            plannedAssetCount: order.count,
-            visionPassComplete: stop.visionComplete,
+            publishedDepth: publishedCount,
             configuration: configuration,
-            libraryIsComplete: stop.libraryComplete
+            libraryIsComplete: libraryIsComplete
         )
         // The app does this on every page turn (AppModel.didShowPost). It is
         // what makes a telling count as told, so a sim that skipped it would
@@ -698,7 +627,6 @@ for (stopIndex, stop) in stops.enumerated() {
     }
     carriedHistory = streamedState.tellingHistory
     lastStreamedState = streamedState
-    let before = wasOpen ? 1 : 0
     // The locked prefix becomes the next assembly's retained queue.
     var specsByID: [String: PostSpec] = [:]
     for post in output.state.queue { specsByID[post.id] = post }
@@ -1257,7 +1185,7 @@ if let reportPath {
     let report = Report(
         planAssets: order.count,
         sampleSize: sample.count,
-        revealTargetAssets: eligibilityThreshold,
+        revealTargetAssets: chapter.count,
         firstOpenScoredAssets: firstOpenScored,
         firstOpenPublishedPosts: firstOpenPublished,
         preRevealReruns: firstOpenRerunIndex,
