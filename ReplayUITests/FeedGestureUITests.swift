@@ -405,4 +405,27 @@ final class FeedGestureUITests: XCTestCase {
         app.swipeUp()
         assertSettledPage(1, "the feed still pages after Loved")
     }
+
+    /// Four hearts make a wall. A tile grows into its post, and closing the
+    /// post leads back to the wall, not to the feed.
+    func testFourLovedPostsAreAWall() {
+        for page in 0..<4 {
+            assertSettledPage(page)
+            let love = app.buttons["Love"].firstMatch
+            if love.exists, love.isHittable { middle.doubleTap() }
+            XCTAssertTrue(app.buttons["Remove from Loved"].firstMatch.waitForExistence(timeout: 3))
+            app.swipeUp()
+        }
+        choose("Loved")
+        let tiles = app.buttons.matching(NSPredicate(format: "label ENDSWITH 'photo' OR label ENDSWITH 'photos' OR label ENDSWITH 'video' OR label ENDSWITH 'videos'"))
+        XCTAssertTrue(tiles.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertGreaterThanOrEqual(tiles.count, 4)
+        XCTAssertFalse(app.buttons["Share"].exists, "a wall has no post in front")
+        tiles.element(boundBy: 1).tap()
+        XCTAssertTrue(app.buttons["Remove from Loved"].firstMatch.waitForExistence(timeout: 5))
+        app.buttons["Close"].firstMatch.tap()
+        XCTAssertTrue(tiles.firstMatch.waitForExistence(timeout: 5), "back at the wall")
+        app.buttons["Close"].firstMatch.tap()
+        assertSettledPage(4, "the feed is where it was")
+    }
 }

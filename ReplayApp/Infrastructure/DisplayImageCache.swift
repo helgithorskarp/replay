@@ -42,8 +42,10 @@ final class DisplayImageCache: @unchecked Sendable {
         entries.totalCostLimit = Self.costLimit()
         // A second bound, in objects. The cost estimate below is arithmetic on
         // a UIImage's own dimensions and cannot see a format that decodes
-        // larger than it measures; a count keeps a wrong estimate bounded.
-        entries.countLimit = 64
+        // larger than it measures; a count keeps a wrong estimate bounded. It
+        // has room for a few screens of small tiles on the wall of loved posts
+        // without the feed's own pages falling out.
+        entries.countLimit = 160
     }
 
     /// A twentieth of the device's physical memory, floored and capped. See the
