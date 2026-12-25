@@ -1,25 +1,20 @@
+import ReplayCore
 import SwiftUI
 
-/// The one page that asks for money: after the tenth post, in the feed's own
-/// black, and it moves like any other page. Nothing opens by itself.
+/// The one page that asks for money, after the tenth post. It shows what waits,
+/// clear and undimmed, because it is the reader's own, and says the price under
+/// it. It moves like any other page and nothing opens by itself.
 struct UnlockPageView: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let store: PurchaseStore
-    let waiting: Int
+    let waiting: [PostSpec]
     let feedComplete: Bool
-    let safeAreaInsets: EdgeInsets
     @State private var document: LegalDocument?
 
     var body: some View {
         ZStack {
-            Color.black
-            // The largest text sizes need more than one screen.
-            ViewThatFits(in: .vertical) {
-                content
-                ScrollView { content }
-                    .scrollBounceBehavior(.basedOnSize)
-            }
-            .padding(.top, ReplayStyle.headerFloor + 14)
-            .padding(.bottom, max(safeAreaInsets.bottom, 20) + 12)
+            PageGround(color: .neutral)
+            if typeSize.isAccessibilitySize { scrollingPage } else { page }
         }
         .task { await store.loadOffer() }
         .onChange(of: store.activity) { _, activity in
@@ -39,99 +34,146 @@ struct UnlockPageView: View {
         }
     }
 
-    private var content: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 12) {
-                Text(title)
-                    .font(ReplayStyle.title)
-                    .tracking(ReplayStyle.titleTracking)
-                    .foregroundStyle(ReplayStyle.ink)
-                    .accessibilityAddTraits(.isHeader)
-                Text("One payment opens your whole feed, now and later. It is not a subscription. The first ten posts stay yours to read.")
-                    .font(ReplayStyle.body)
-                    .foregroundStyle(ReplayStyle.secondInk)
+    private var page: some View {
+        VStack(spacing: 0) {
+            GeometryReader { room in
+                WaitingWall(posts: waiting, room: room.size)
             }
-            .fixedSize(horizontal: false, vertical: true)
-
-            offer
-                .padding(.top, 28)
-
-            // Under every offer: Restore works without a price, and has to answer.
-            if let note = store.activity.note {
-                Text(note)
-                    .font(ReplayStyle.small)
-                    .foregroundStyle(ReplayStyle.secondInk)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 14)
-            }
-
+            words
+                .padding(.vertical, ReplayStyle.pageWordsGap)
+                .padding(.horizontal, ReplayStyle.margin)
+            button
+                .padding(.horizontal, ReplayStyle.margin)
             links
-                .padding(.top, 12)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, ReplayStyle.margin)
+        .padding(.bottom, ReplayStyle.pageButtonFloor - ReplayStyle.button)
     }
 
-    private var title: String {
-        let posts = waiting == 1 ? "1 more post" : "\(waiting.formatted()) more posts"
-        guard feedComplete else { return "\(posts) so far, and more on the way" }
-        return waiting == 1 ? "\(posts) is waiting" : "\(posts) are waiting"
+    /// At the largest text sizes the words are longer than the phone. They
+    /// scroll with one row of the wall, and the button stays.
+    private var scrollingPage: some View {
+        GeometryReader { room in
+            let side = PictureWall.side(across: 2, in: room.size.width)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    WaitingWall(
+                        posts: waiting,
+                        room: CGSize(width: room.size.width, height: side * 4 / 3),
+                        mostAcross: 2
+                    )
+                    Group {
+                        words.padding(.top, ReplayStyle.pageWordsGap)
+                        links.padding(.top, 14)
+                    }
+                    .padding(.horizontal, ReplayStyle.margin)
+                }
+                .padding(.bottom, 40)
+            }
+            .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.basedOnSize)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                button
+                    .padding(.horizontal, ReplayStyle.margin)
+                    .padding(.top, 28)
+                    .padding(.bottom, ReplayStyle.pageButtonFloor - ReplayStyle.button)
+                    .background {
+                        PageGround(color: .neutral).mask {
+                            LinearGradient(
+                                stops: [
+                                    .init(color: .clear, location: 0),
+                                    .init(color: .black, location: 0.25),
+                                ],
+                                startPoint: .top, endPoint: .bottom
+                            )
+                        }
+                    }
+            }
+        }
     }
 
-    @ViewBuilder
-    private var offer: some View {
-        switch store.offer {
-        case .loading:
-            HStack(spacing: 10) {
-                ProgressView()
-                Text("Asking the App Store for the price")
-                    .foregroundStyle(ReplayStyle.secondInk)
+    // MARK: Words
+
+    private var words: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(ReplayStyle.title)
+                .tracking(ReplayStyle.titleTracking)
+                .foregroundStyle(ReplayStyle.ink)
+                .accessibilityAddTraits(.isHeader)
+            // What the App Store has to say takes the sentence's place. The
+            // room never shrinks, so nothing above it moves.
+            ZStack(alignment: .topLeading) {
+                Text(Self.promise).hidden().accessibilityHidden(true)
+                Text(store.activity.note ?? (isUnreachable ? Self.unreachable : Self.promise))
             }
             .font(ReplayStyle.body)
-            .frame(minHeight: ReplayStyle.button)
-        case .unreachable:
-            VStack(alignment: .leading, spacing: 14) {
-                Text("The App Store can’t be reached right now.")
-                    .font(ReplayStyle.body)
-                    .foregroundStyle(ReplayStyle.ink)
-                Button("Try again") { Task { await store.loadOffer() } }
-                    .buttonStyle(.glass)
-                    .controlSize(.large)
+            .foregroundStyle(ReplayStyle.secondInk)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private static let promise = "One payment, not a subscription. The first ten stay yours."
+    private static let unreachable = "The App Store can’t be reached right now."
+
+    private var title: String {
+        let count = waiting.count
+        let posts = count == 1 ? "1 more post" : "\(count.formatted()) more posts"
+        guard feedComplete else { return "\(posts) so far, and more on the way" }
+        return count == 1 ? "\(posts) is waiting" : "\(posts) are waiting"
+    }
+
+    // MARK: The button
+
+    private var isUnreachable: Bool { store.offer == .unreachable }
+
+    /// One button in one place. It waits as itself, so the page never changes
+    /// its shape while the price is on its way.
+    private var button: some View {
+        Button {
+            Task { isUnreachable ? await store.loadOffer() : await store.buy() }
+        } label: {
+            if let label {
+                Text(label)
+            } else {
+                ProgressView()
+                    .tint(.black)
+                    .accessibilityLabel(
+                        store.activity == .buying
+                            ? "One moment" : "Asking the App Store for the price"
+                    )
             }
+        }
+        .buttonStyle(PageButtonStyle())
+        .disabled(label == nil || store.isBusy || store.activity == .waitingForApproval)
+        .opacity(store.activity == .waitingForApproval ? 0.5 : 1)
+    }
+
+    /// Nil while there is nothing to say yet.
+    private var label: String? {
+        switch store.offer {
+        case .loading: nil
+        case .unreachable: "Try again"
         case let .ready(price):
-            Button {
-                Task { await store.buy() }
-            } label: {
-                Text(store.activity == .buying ? "One moment" : "Open everything for \(price)")
-                    .font(ReplayStyle.buttonLabel)
-                    .foregroundStyle(.black)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
-            }
-            .buttonStyle(.glassProminent)
-            .controlSize(.large)
-            .tint(.white)
-            .disabled(store.isBusy || store.activity == .waitingForApproval)
+            store.activity == .buying ? nil : "Open everything for \(price)"
         }
     }
 
+    // MARK: Under it
+
     private var links: some View {
-        // Side by side while they fit, under each other when the text is large.
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 22) { linkButtons }
-            VStack(alignment: .leading, spacing: 0) { linkButtons }
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+            : AnyLayout(HStackLayout(spacing: 24))
+        return layout {
+            Button { Task { await store.restore() } } label: { link("Restore purchase") }
+                .disabled(store.isBusy)
+            Button { document = .terms } label: { link("Terms") }
+            Button { document = .privacy } label: { link("Privacy") }
         }
         .font(ReplayStyle.small)
         .buttonStyle(.plain)
         .foregroundStyle(ReplayStyle.secondInk)
-    }
-
-    @ViewBuilder
-    private var linkButtons: some View {
-        Button { Task { await store.restore() } } label: { link("Restore purchase") }
-            .disabled(store.isBusy)
-        Button { document = .terms } label: { link("Terms") }
-        Button { document = .privacy } label: { link("Privacy") }
     }
 
     private func link(_ title: String) -> some View {
@@ -139,6 +181,54 @@ struct UnlockPageView: View {
             .wordsAsButton()
             .frame(minHeight: ReplayStyle.button)
             .contentShape(Rectangle())
+    }
+}
+
+/// The first pictures of the posts behind the page. They fill their room to the
+/// last point and are only there to be seen.
+private struct WaitingWall: View {
+    let posts: [PostSpec]
+    let room: CGSize
+    var mostAcross = 4
+
+    var body: some View {
+        let filling = PictureWall.Filling(
+            room: room, posts: posts.count, mostAcross: mostAcross
+        )
+        VStack(spacing: PictureWall.line) {
+            ForEach(0..<filling.rows, id: \.self) { row in
+                HStack(spacing: PictureWall.line) {
+                    ForEach(
+                        posts.dropFirst(row * filling.across).prefix(filling.across)
+                    ) { post in
+                        WallTile(post: post, size: filling.tile)
+                    }
+                }
+            }
+        }
+        .frame(width: room.width, height: room.height, alignment: .top)
+        .clipped()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// The white button of a page of words.
+private struct PageButtonStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(ReplayStyle.buttonLabel)
+            .foregroundStyle(.black)
+            .multilineTextAlignment(.center)
+            .padding(.vertical, 6)
+            .padding(.horizontal, ReplayStyle.margin)
+            .frame(maxWidth: .infinity, minHeight: ReplayStyle.pageButton)
+            .background(.white.opacity(configuration.isPressed ? 0.88 : 1), in: .capsule)
+            .contentShape(.capsule)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }
 

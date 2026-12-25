@@ -1,0 +1,66 @@
+import Testing
+@testable import ReplayCore
+
+/// A small tile is always filled, and nobody on it is cut in half.
+@Suite struct TileWindowTests {
+    private let threeByFour = 0.75
+
+    private func wide(faces: [NormalizedRect] = [], animals: [NormalizedRect] = []) -> TemplateFrame {
+        TemplateFrame(aspect: 1.5, framing: PhotoFraming(faces: faces, animals: animals))
+    }
+
+    private func face(at x: Double, width: Double = 0.1) -> NormalizedRect {
+        NormalizedRect(x: x, y: 0.4, width: width, height: 0.2)
+    }
+
+    private func cuts(_ box: NormalizedRect, _ window: NormalizedRect) -> Bool {
+        let left = max(box.x, window.x), right = min(box.x + box.width, window.x + window.width)
+        return right > left && right - left < box.width - 1e-9
+    }
+
+    @Test func thePageRuleDecidesWhereverItCan() throws {
+        let frame = wide(faces: [face(at: 0.75)])
+        let window = TileWindow(of: frame, aspect: threeByFour)
+        let page = try #require(CropWindow.solve(frame, aspect: threeByFour, keeping: 0))
+        #expect(window.rect == page.rect)
+        #expect(window.keepsEverybody)
+    }
+
+    @Test func theWindowHasTheShapeOfTheTile() {
+        for aspect in [0.4, 0.56, 0.75, 1.0, 1.5, 3.0] {
+            let rect = TileWindow(of: TemplateFrame(aspect: aspect), aspect: threeByFour).rect
+            #expect(abs(rect.width * aspect / rect.height - threeByFour) < 1e-9)
+            #expect(rect.x >= 0 && rect.y >= 0)
+            #expect(rect.x + rect.width <= 1 + 1e-9 && rect.y + rect.height <= 1 + 1e-9)
+        }
+    }
+
+    @Test func aRowTooLongForTheTileLosesWholePeopleAndNeverHalfOfOne() {
+        let row = stride(from: 0.02, to: 0.95, by: 0.16).map { face(at: $0) }
+        let window = TileWindow(of: wide(faces: row), aspect: threeByFour)
+        #expect(!window.keepsEverybody)
+        #expect(!row.contains { cuts($0, window.rect) })
+        #expect(row.contains { $0.x >= window.rect.x && $0.x + $0.width <= window.rect.x + window.rect.width })
+    }
+
+    @Test func somebodyWiderThanTheTileStandsInItsMiddle() {
+        let dog = NormalizedRect(x: 0.3, y: 0.1, width: 0.7, height: 0.8)
+        let window = TileWindow(of: wide(animals: [dog]), aspect: threeByFour)
+        #expect(!window.keepsEverybody)
+        #expect(abs(window.rect.x + window.rect.width / 2 - 0.65) < 0.01)
+    }
+
+    /// Posts that nobody has opened yet have not been measured.
+    @Test func withoutMeasurementsTheFacesTheScanFoundAreEnough() {
+        var hint = TemplateCropHint()
+        hint.faceRects = [face(at: 0.8)]
+        let window = TileWindow(of: TemplateFrame(aspect: 1.5, hint: hint), aspect: threeByFour)
+        #expect(window.keepsEverybody)
+        #expect(window.rect.x + window.rect.width >= 0.9)
+    }
+
+    @Test func aPictureNobodyKnowsAnythingAboutIsCutAroundItsMiddle() {
+        let window = TileWindow(of: TemplateFrame(aspect: 1.5), aspect: threeByFour)
+        #expect(abs(window.rect.x - 0.25) < 0.01)
+    }
+}

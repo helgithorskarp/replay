@@ -38,6 +38,13 @@ extension AppModel {
         return waiting
     }
 
+    /// The posts behind the page, in the order they will be read.
+    var waitingPosts: [PostSpec] {
+        guard case let .closed(readable, _) = unlockGate else { return [] }
+        let allowed = Set(readable)
+        return posts.filter { !allowed.contains($0.id) }
+    }
+
     /// Fixes which ten stay readable, once they have been on offer.
     func rememberFreePosts() {
         guard purchases != nil else { return }

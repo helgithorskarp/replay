@@ -337,14 +337,15 @@ public struct DisplayCaption: Hashable, Sendable {
     }
 
     /// The whole post in one sentence, for a reader who cannot see it:
-    /// "Post 3, Lisbon, January 1, 2024, 9 photos".
-    public func sentence(position: Int, photos: Int, videos: Int) -> String {
+    /// "Post 3, Lisbon, January 1, 2024, 9 photos". Without the number where
+    /// posts stand side by side.
+    public func sentence(position: Int? = nil, photos: Int, videos: Int) -> String {
         func counted(_ count: Int, _ noun: String) -> String? {
             count > 0 ? "\(count) \(noun)\(count == 1 ? "" : "s")" : nil
         }
         let contents = [counted(photos, "photo"), counted(videos, "video")]
             .compactMap(\.self).joined(separator: " and ")
-        return ["Post \(position)", place, date, contents]
+        return [position.map { "Post \($0)" }, place, date, contents]
             .compactMap(\.self).filter { !$0.isEmpty }
             .joined(separator: ", ")
     }

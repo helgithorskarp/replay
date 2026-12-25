@@ -1172,9 +1172,8 @@ private struct FeedPageCellView: View {
             if let store = model.purchases {
                 UnlockPageView(
                     store: store,
-                    waiting: model.waitingPostCount ?? 0,
-                    feedComplete: model.feedIsWhole,
-                    safeAreaInsets: safeAreaInsets
+                    waiting: model.waitingPosts,
+                    feedComplete: model.feedIsWhole
                 )
                 .accessibilityIdentifier("feed-page-unlock")
             }
