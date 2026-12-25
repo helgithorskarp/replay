@@ -63,6 +63,8 @@ struct FirstMinute {
         var isNamed = false
         /// What it was made of, and what is missing of the days it opens with.
         var known: Set<String>
+        /// The posts it was arranged around.
+        var promised: Set<String>
         var missing = Set<String>()
     }
 
@@ -128,7 +130,7 @@ struct FirstMinute {
             making = Making(
                 ready: now + took, looked: known.count,
                 posts: self.arrange(known, promised).state.queue, startedAt: now,
-                known: Set(known.keys)
+                known: Set(known.keys), promised: Set(promised.map(\.id))
             )
             arrangedPosts = making?.posts.count ?? 0
             arrangedAt = known.count
@@ -245,11 +247,14 @@ struct FirstMinute {
                         }
                     }
                 } else {
-                    let next = StreamingRevealPolicy.pinned(
-                        assembled: made.posts, state: reveal,
-                        fallback: Dictionary(
-                            queue.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }
-                        )
+                    // What the reader got to meanwhile stays, and what this one made
+                    // of the same photographs gives way.
+                    let promised = Set(reveal.revealedPostIDs)
+                    let next = StreamingRevealPolicy.keeping(
+                        reached: queue.filter {
+                            promised.contains($0.id) && !made.promised.contains($0.id)
+                        },
+                        in: made.posts, state: reveal
                     )
                     if next.count < published {
                         making = nil
