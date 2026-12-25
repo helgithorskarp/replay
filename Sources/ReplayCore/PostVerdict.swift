@@ -111,15 +111,13 @@ public enum PostVerdict {
         Arm(id: "namelessSolo", control: "verdict.namelessSolo"),
         Arm(id: "acquiredSolo", control: "verdict.acquiredSolo"),
         Arm(id: "utilitySolo", control: "verdict.utilitySolo"),
-        Arm(id: "intimateSolo", control: "verdict.intimateSoloStandsDown"),
         Arm(id: "singleMomentPost", control: "verdict.singleMomentPost"),
         Arm(id: "sittingTwinPost", control: "verdict.sittingTwinPosts"),
         Arm(id: "worstFrame", control: "verdict.worstFrame"),
     ]
 
-    /// Per-arm firing counters. An arm is counted when its own test passes, before
-    /// any mercy (a favourite spares a frame, or a frame is only trimmed), so a
-    /// word list that has stopped matching the classifier shows as zero.
+    /// Per-arm firing counters. An arm is counted when its own test passes, also when
+    /// it only trims a frame, so a rule that has stopped matching shows as zero.
     public struct ArmTally: Sendable, Equatable {
         public private(set) var firings: [String: Int] = [:]
 
@@ -314,21 +312,6 @@ public enum PostVerdict {
             ) {
                 tally.fire("utilitySolo")
                 return .decline(check: "utilitySolo")
-            }
-            // A frame labelled as intimate clothing does not get a page to itself. Inside
-            // a multi-frame telling the same photograph reads as context, so only the solo
-            // seat is withdrawn and the frame stays groupable. The garment's name is the
-            // whole test, and a favourite is spared. The arm is counted before the mercy,
-            // so a favourite overruling it is distinguishable from a word list that never
-            // matches.
-            if !RuleSwitches.isDisabled("verdict.intimateSoloStandsDown"),
-               labelsSpeakIntimateClothing(
-                   (signals[frames[0]]?.sceneLabels ?? []).map(\.label)
-               ) {
-                tally.fire("intimateSolo")
-                if assetsByID[frames[0]]?.isFavorite != true {
-                    return .decline(check: "intimateSolo")
-                }
             }
             return .publish
         }
@@ -535,7 +518,7 @@ public enum PostVerdict {
                 + (bars.topLabelConfidenceMedian
                     .map { String(format: " %.3f", $0) } ?? " unmeasurable")
             // The decline breakdown counts posts refused; the tally counts arms that
-            // fired, including ones a favourite overruled.
+            // fired, trims included.
             let armNote = tally.isEmpty
                 ? " No arm fired."
                 : " Arms fired: \(tally.report)."
@@ -593,13 +576,6 @@ public enum PostVerdict {
         else { return false }
         return top < bar
     }
-
-    /// The ablation names of the two solo arms, so the loop and the tests read one
-    /// list.
-    public static let soloArmSwitchNames = [
-        "verdict.acquiredSolo", "verdict.utilitySolo",
-        "verdict.intimateSoloStandsDown",
-    ]
 
     // MARK: - checks 1b/1c: the two solo arms
 
@@ -730,21 +706,6 @@ public enum PostVerdict {
         case .thenAndNow: return 2
         default: return max(2, configuration.minimumStoryAssets)
         }
-    }
-
-    // MARK: - the intimate-clothing labels
-
-    /// The classifier in use offers none of these words; the list is for one that
-    /// does.
-    static let intimateClothingLabels: Set<String> = [
-        "underwear", "underpants", "undergarment", "undergarments",
-        "briefs", "thong", "thongs", "lingerie", "panties", "knickers",
-        "bra", "bras",
-    ]
-
-    /// A vision label convicts only when it IS one of the words above.
-    static func labelsSpeakIntimateClothing(_ labels: [String]) -> Bool {
-        labels.contains { intimateClothingLabels.contains($0.lowercased()) }
     }
 
     // MARK: - reading a signal

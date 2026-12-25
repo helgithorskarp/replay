@@ -10,8 +10,8 @@ import Testing
 /// decline is never lifted and its frames stay with the anchor.
 ///
 /// Both ends must ask the same question with one shared `PostVerdict.Context`. With the
-/// bare gate the library is empty: `isFavorite` reads nil, so a starred frame is refused
-/// at the mint, and `acquiredSolo` (camera shapes) and `singleMomentPost` (clock) are inert.
+/// bare gate the library is empty, and `acquiredSolo` (camera shapes) and
+/// `singleMomentPost` (clock) are inert.
 @Suite("Mint verdict agreement")
 struct MintVerdictAgreementTests {
 
@@ -242,24 +242,6 @@ struct MintVerdictAgreementTests {
             .decline(check: "acquiredSolo")
         )
 
-        let garment = [
-            SceneLabel("people", confidence: 0.84),
-            SceneLabel("underwear", confidence: 0.61),
-        ]
-        library.add("undressed", at: date(5, hour: 3), labels: garment)
-        exhibit(
-            "intimate", ["undressed"], arm: "intimateSolo",
-            .decline(check: "intimateSolo")
-        )
-        // The same photograph, starred.
-        library.add(
-            "undressed-starred", at: date(6, hour: 3), labels: garment,
-            starred: true
-        )
-        exhibit(
-            "starred", ["undressed-starred"], arm: "intimateSolo", .publish
-        )
-
         // Forty seconds apart and maximally unalike: the clock decides alone.
         library.add("pair-a", at: date(7, hour: 3), vectorAxis: 1)
         library.add("pair-b", at: date(7, hour: 3, second: 40), vectorAxis: 2)
@@ -368,50 +350,39 @@ struct MintVerdictAgreementTests {
         #expect(ruling.arms.firings == ["sittingTwinPost": 1])
     }
 
-    // MARK: - the inverted mercy
+    // MARK: - the mercy
 
-    /// Without a library the gate refuses a starred frame; with it, the frame is spared.
+    /// Two frames of one moment are refused, unless one of them is starred.
     @Test("A favourited frame the exit spares is not refused at the mint")
-    func theFavouriteMercyIsNotInverted() {
+    func theFavouriteMercyHoldsAtBothEnds() {
         guard !RuleSwitches.isDisabled("verdict"),
-              !RuleSwitches.isDisabled("verdict.intimateSoloStandsDown")
+              !RuleSwitches.isDisabled("verdict.singleMomentPost")
         else { return }
-        var library = Self.roll()
-        library.add(
-            "hotel", at: Self.date(5, hour: 3),
-            labels: [
-                SceneLabel("people", confidence: 0.84),
-                SceneLabel("underwear", confidence: 0.61),
-            ],
-            starred: true
-        )
-        let post = Self.post("starred", frames: ["hotel"])
+        for starred in [false, true] {
+            var library = Self.roll()
+            library.add("a", at: Self.date(5, hour: 3), vectorAxis: 1, starred: starred)
+            library.add("b", at: Self.date(5, hour: 3, second: 40), vectorAxis: 2)
+            let post = Self.post("pair", frames: ["a", "b"])
 
-        // The three-argument gate has no library, so the mercy cannot apply.
-        #expect(
-            PostVerdict.assess(
-                post: post, signals: library.signals, configuration: .default
-            ) == .decline(check: "intimateSolo")
-        )
+            // The context both ends share.
+            let context = PostVerdict.Context(
+                signals: library.signals, assets: library.assets
+            )
+            var arms = PostVerdict.ArmTally()
+            let atTheMint = Self.atTheMint(
+                post, signals: library.signals, context: context, tally: &arms
+            )
+            #expect(
+                atTheMint == (starred ? .publish : .decline(check: "singleMomentPost"))
+            )
 
-        // The context both ends share.
-        let context = PostVerdict.Context(
-            signals: library.signals, assets: library.assets
-        )
-        var arms = PostVerdict.ArmTally()
-        let atTheMint = Self.atTheMint(
-            post, signals: library.signals, context: context, tally: &arms
-        )
-        #expect(atTheMint == .publish, "the owner's star was overruled")
-        // Spared by the star, not inert: the arm is counted before mercy.
-        #expect(arms.firings["intimateSolo"] == 1)
-
-        // And the exit agrees with the mint, which is the whole property.
-        let ruling = PostVerdict.rule(
-            on: [post], signals: library.signals,
-            configuration: .default, assets: library.assets
-        )
-        #expect(ruling.verdicts == [atTheMint])
+            // And the exit agrees with the mint, which is the whole property.
+            let ruling = PostVerdict.rule(
+                on: [post], signals: library.signals,
+                configuration: .default, assets: library.assets
+            )
+            #expect(ruling.verdicts == [atTheMint])
+        }
     }
 
     // MARK: - the arms a missing library puts to sleep

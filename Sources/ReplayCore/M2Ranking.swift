@@ -5255,9 +5255,8 @@ public enum FeedRanker {
         /// Parts the publication verdict would have declined, judged at the mint and
         /// not lifted.
         var refusedAtMint = 0
-        /// Which arm of the verdict decided, and how often, including arms that a
-        /// mercy then overruled. The exit publishes the same tally, so the two show
-        /// whether mint and exit agree.
+        /// Which arm of the verdict decided, and how often. The exit publishes the
+        /// same tally, so the two show whether mint and exit agree.
         var mintArms = PostVerdict.ArmTally()
         var mintedIndices: [Int] = []
     }

@@ -157,10 +157,9 @@ public enum RuleSwitches {
         "template.breathingSeam", "template.cardsKeepTheMargin",
         "template.roundedSlots",
         "template.subjectsFitTheSlot", "template.sceneryMaySpanTheSlot",
-        // verdict (9): repeats inside one post are handled by the draw, the page cap
+        // verdict (8): repeats inside one post are handled by the draw, the page cap
         // and the last look.
-        "verdict", "verdict.acquiredSolo",
-        "verdict.intimateSoloStandsDown", "verdict.namelessSolo",
+        "verdict", "verdict.acquiredSolo", "verdict.namelessSolo",
         "verdict.singleMomentPost",
         "verdict.sittingTwinPosts",
         "verdict.trimKeepsTheLastTelling",
