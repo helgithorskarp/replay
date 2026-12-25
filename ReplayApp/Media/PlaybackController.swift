@@ -260,10 +260,9 @@ final class PlaybackController {
             await session.release()
             desk.sessionBecame(.none)
         case .take(let wanted):
-            if wanted == .ambient {
-                desk.anotherApp(isPlaying: await session.isAnotherAppPlaying())
-                guard desk.sessionStep == step else { return }
-            }
+            // Nobody says so to an app that holds no session.
+            desk.anotherApp(isPlaying: await session.isAnotherAppPlaying())
+            guard desk.sessionStep == step else { return }
             if await session.take(wanted) {
                 desk.sessionBecame(wanted)
             } else {

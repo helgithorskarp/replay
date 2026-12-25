@@ -15,6 +15,9 @@ struct SoundDesk {
         case none
         /// The feed's own music: the side switch silences it.
         case ambient
+        /// The reader asked to hear a clip while another app plays: that one is
+        /// turned down for as long as the clip can be heard, and comes back.
+        case overOthers
         /// The reader asked to hear something: heard even on silent.
         case playback
     }
@@ -71,9 +74,11 @@ struct SoundDesk {
     /// be taken back whole.
     private struct Choices {
         var isMuted = false
-        /// Sound was turned on by hand, so it is heard over the side switch
-        /// and over other apps.
+        /// Sound was turned on by hand, so it is heard over the side switch.
         var isLoud = false
+        /// It was the speaker that was tapped: Replay plays instead of the other
+        /// app. A tap on a clip asks for that clip only.
+        var takesOver = false
         /// Headphones came out. Nothing plays aloud until a tap says so.
         var waitsForTap = false
     }
@@ -123,7 +128,7 @@ struct SoundDesk {
     /// reader or by the world, so that one tap always means "let me hear it".
     var isSpeakerOff: Bool {
         isMuted || choices.waitsForTap || isInterrupted
-            || (isAnotherAppPlaying && !choices.isLoud)
+            || (isAnotherAppPlaying && !choices.takesOver && !isClipHeard)
     }
 
     private var mayPlay: Bool {
@@ -148,7 +153,7 @@ struct SoundDesk {
 
     private var isMusicWanted: Bool {
         mayPlay && !isClipHeard && song != nil
-            && (choices.isLoud || !isAnotherAppPlaying)
+            && (choices.takesOver || !isAnotherAppPlaying)
     }
 
     private var isClipStill: Bool { isClipHeldByReader || isClipPaused || isClipWaiting }
@@ -172,6 +177,9 @@ struct SoundDesk {
         case .here: break
         }
         guard mayPlay, isClipHeard || song != nil else { return .none }
+        if isAnotherAppPlaying, !choices.takesOver {
+            return isClipHeard ? .overOthers : .ambient
+        }
         return choices.isLoud ? .playback : .ambient
     }
 
@@ -180,7 +188,11 @@ struct SoundDesk {
     var sessionStep: SessionStep? {
         let wanted = wantedSession
         guard wanted != held else { return nil }
-        if held == .ambient, wanted == .playback { return .take(.playback) }
+        switch (held, wanted) {
+        case (.ambient, .overOthers), (.ambient, .playback), (.overOthers, .playback):
+            return .take(wanted)
+        default: break
+        }
         if held == .none {
             return wanted == .ambient && handoverLeft > 0 ? nil : .take(wanted)
         }
@@ -341,8 +353,10 @@ struct SoundDesk {
 
     /// The speaker was tapped, or the switch in Settings was turned: play, and
     /// be heard.
-    mutating func turnOn() {
-        choices = Choices(isMuted: false, isLoud: true, waitsForTap: false)
+    mutating func turnOn() { turnOn(takingOver: true) }
+
+    private mutating func turnOn(takingOver: Bool) {
+        choices = Choices(isLoud: true, takesOver: takingOver)
         beforeClipTap = nil
         isInterrupted = false
         isClipPaused = false
@@ -375,7 +389,7 @@ struct SoundDesk {
         }
         guard isClipHeard else {
             let found = choices
-            turnOn()
+            turnOn(takingOver: found.takesOver)
             wantsClipSound = true
             beforeClipTap = (clipID, found)
             return
@@ -403,7 +417,9 @@ struct SoundDesk {
     // MARK: The world
 
     mutating func sessionBecame(_ session: Session) {
-        if held == .playback, session == .none { handoverLeft = Timing.handover }
+        if held == .playback || held == .overOthers, session == .none {
+            handoverLeft = Timing.handover
+        }
         held = session
     }
 
@@ -473,6 +489,7 @@ struct SoundDesk {
 
     private mutating func quieten() {
         choices.isLoud = false
+        choices.takesOver = false
         wantsClipSound = false
         beforeClipTap = nil
     }

@@ -193,6 +193,19 @@ final class PlaybackSoundTests: XCTestCase {
         XCTAssertEqual(log.last, "take playback")
     }
 
+    func testTheSpeakerIsHeardInsteadOfWhateverElsePlays() async {
+        await session.setBusy(true)
+        let playback = makeController()
+        playback.transitionMusic(to: first)
+        await wait(600)
+        XCTAssertTrue(opened.isEmpty, "what they put on themselves goes first")
+        playback.toggleSpeaker()
+        await wait(600)
+        XCTAssertEqual(opened.last?.song.isPlaying, true)
+        let log = await session.log
+        XCTAssertEqual(log, ["take ambient", "take playback"])
+    }
+
     func testComingBackAsksWhoIsPlayingFirst() async {
         let playback = makeController()
         playback.setMuted(false)
@@ -267,6 +280,13 @@ final class PlaybackSoundTests: XCTestCase {
         let isQuiet = await system.take(.ambient)
         XCTAssertTrue(isQuiet)
         XCTAssertEqual(shared.category, .ambient)
+
+        let isOver = await system.take(.overOthers)
+        XCTAssertTrue(isOver)
+        XCTAssertEqual(shared.category, .playback)
+        XCTAssertTrue(shared.categoryOptions.contains(.duckOthers), "theirs plays on, quieter")
+        _ = await system.take(.playback)
+        XCTAssertFalse(shared.categoryOptions.contains(.duckOthers))
         await system.release()
 
         _ = await system.take(.playback)

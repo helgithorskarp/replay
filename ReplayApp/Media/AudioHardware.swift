@@ -29,6 +29,11 @@ actor SystemAudioSession: AudioSessionHolding {
                 return true
             case .ambient:
                 try shared.setCategory(.ambient, mode: .default)
+            case .overOthers:
+                // The other app is turned down when a session begins, not when
+                // one that is running changes its mind.
+                if isHeld { try? shared.setActive(false) }
+                try shared.setCategory(.playback, mode: .default, options: .duckOthers)
             case .playback:
                 try shared.setCategory(.playback, mode: .default)
             }

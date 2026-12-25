@@ -340,6 +340,44 @@ final class SoundDeskTests: XCTestCase {
         XCTAssertEqual(desk.sessionStep, .release)
     }
 
+    func testAClipIsHeardOverAnotherAppWhichComesBack() {
+        var desk = onClip(over: first)
+        desk.anotherApp(isPlaying: true)
+        run(&desk, 1)
+        XCTAssertTrue(desk.voices.isEmpty)
+
+        desk.tapClip()
+        run(&desk, 1)
+        XCTAssertEqual(desk.held, .overOthers)
+        XCTAssertEqual(desk.gain(of: .clip("clip")), 1)
+        XCTAssertFalse(desk.isSpeakerOff)
+
+        // The photograph after it has no sound of its own, and the feed's song
+        // does not step in front of theirs.
+        desk.showClip(nil)
+        run(&desk, 2)
+        XCTAssertEqual(desk.held, .ambient)
+        XCTAssertTrue(desk.voices.isEmpty)
+        XCTAssertTrue(desk.isSpeakerOff)
+
+        desk.showClip("next")
+        desk.clipLoaded("next", hasSound: true)
+        run(&desk, 1)
+        XCTAssertEqual(desk.held, .overOthers)
+        XCTAssertEqual(desk.gain(of: .clip("next")), 1)
+    }
+
+    func testAClipPlaysOnWhenTheOtherAppStops() {
+        var desk = onClip(over: first)
+        desk.anotherApp(isPlaying: true)
+        desk.tapClip()
+        run(&desk, 1)
+        desk.anotherApp(isPlaying: false)
+        run(&desk, 0.04)
+        XCTAssertEqual(desk.held, .playback)
+        XCTAssertEqual(desk.gain(of: .clip("clip")), 1, "without a dip")
+    }
+
     func testAfterAClipTheOtherAppIsGivenTimeToComeBack() {
         var desk = onClip(over: first)
         desk.tapClip()
