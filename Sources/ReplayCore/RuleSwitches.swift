@@ -194,9 +194,9 @@ public enum RuleSwitches {
         "rank.tripIsOccasion", "rank.verdictAtTheMint",
         // reader (2)
         "reader.navigationChain", "reader.theBillIsNotTheVenue",
-        // shot (3) — the two witnesses `SameShot` added to clock and print, and
-        // the camera whose clock was set to another time zone.
-        "shot.plates", "shot.sitting", "shot.twoCameraClocks",
+        // shot (4) — the three witnesses `SameShot` added to clock and print,
+        // and the camera whose clock was set to another time zone.
+        "shot.plates", "shot.sitting", "shot.still", "shot.twoCameraClocks",
         // stream (4)
         "stream.lockIsAPromise", "stream.retirementResetsTheReader",
         "stream.rulesEpoch", "stream.shownOutlivesTwin",

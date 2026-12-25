@@ -55,11 +55,29 @@ struct SameShotTests {
         roll.add("group", at: 1_000, print: 2, faces: 5)
         roll.add("group moved", at: 1_090, print: 2, off: 0.42, faces: 5)
         roll.add("group again", at: 1_095, print: 2, off: 0.30, faces: 5)
-        roll.add("next sitting", at: 400, print: 1, off: 0.10)
+        roll.add("next sitting", at: 1_400, print: 2, off: 0.10, faces: 5)
         #expect(SameShot.isSame("view", "view again", in: roll.context))
         #expect(!SameShot.isSame("group", "group moved", in: roll.context))
         #expect(SameShot.isSame("group", "group again", in: roll.context))
-        #expect(!SameShot.isSame("view", "next sitting", in: roll.context))
+        #expect(!SameShot.isSame("group", "next sitting", in: roll.context))
+    }
+
+    @Test("A dog asleep is one picture for an hour, two boys in one shirt are two")
+    func nobodyInIt() {
+        var roll = Roll()
+        roll.add("asleep", at: 0, print: 1)
+        roll.add("still asleep", at: 600, print: 1, off: 0.36)
+        roll.add("sat up", at: 900, print: 1, off: 0.48)
+        roll.add("in the evening", at: 8_000, print: 1, off: 0.20)
+        roll.add("one boy", at: 20_000, print: 2, faces: 1)
+        roll.add("his friend", at: 20_300, print: 2, off: 0.36, faces: 1)
+        #expect(
+            SameShot.isSame("asleep", "still asleep", in: roll.context)
+                != RuleSwitches.isDisabled("shot.still")
+        )
+        #expect(!SameShot.isSame("asleep", "sat up", in: roll.context))
+        #expect(!SameShot.isSame("asleep", "in the evening", in: roll.context))
+        #expect(!SameShot.isSame("one boy", "his friend", in: roll.context))
     }
 
     /// A shoot's set-ups are what the shoot is: the couple, then the couple and

@@ -9,7 +9,7 @@ import Foundation
 /// with its own window and its own radius, and what one door refused the next
 /// let in. They all call `isSame` now.
 ///
-/// Four witnesses, any of which is enough:
+/// Five witnesses, any of which is enough:
 ///
 /// * **the clock** — about a second apart, unless the prints have nothing to do
 ///   with each other. A turned head moves a print a long way, and the reader
@@ -18,6 +18,9 @@ import Foundation
 /// * **clock, print and cast** — the same sitting, a closer print, and the
 ///   same number of people. A changed cast is a new picture however alike the
 ///   room looks: a shoot's set-ups are what the shoot is;
+/// * **print, and nobody in it** — a dog asleep on a sofa is the same picture
+///   ten minutes later. With people in it, it is not: the prints of two boys
+///   in one shirt are as close as two of one boy;
 /// * **the plates** — the pixels themselves line up. The only witness that
 ///   knows a file saved again with a new date.
 ///
@@ -42,6 +45,11 @@ public enum SameShot {
     static let sceneWindow: TimeInterval = 30
     static let sceneDetail: Float = 0.18
     static let sceneFrame: Float = 0.80
+    /// Later than one sitting, with no face in either. Every pair within an
+    /// hour below this bar showed one thing twice, and the closest pair above
+    /// it, at .41, was one lake seen from two places.
+    static let stillWindow: TimeInterval = 3_600
+    static let stillDistance = 0.39
     /// Detail and whole-frame correlation of two files of one picture, at any
     /// distance in time. Slides of one lecture reach .54, so this may not drop.
     static let copyDetail: Float = 0.55
@@ -102,7 +110,8 @@ public enum SameShot {
         let a = left.stableID, b = right.stableID
         let gap = abs(left.creationDate.timeIntervalSince(right.creationDate))
         guard gap <= PostCandidateGenerator.sittingChainGap else {
-            return isCopy(left, right, in: context)
+            return isStillThere(a, b, after: gap, in: context)
+                || isCopy(left, right, in: context)
         }
         guard a != b else { return true }
         let one = context.signals[a], two = context.signals[b]
@@ -135,6 +144,16 @@ public enum SameShot {
         return isCopy(match) || ((quick || !newCast) && match.fine >= takeDetail)
             || (gap <= sceneWindow && !newCast && match.coarse >= sceneFrame
                 && match.fine >= sceneDetail)
+    }
+
+    private static func isStillThere(
+        _ a: String, _ b: String, after gap: TimeInterval, in context: Context
+    ) -> Bool {
+        guard gap <= stillWindow, !RuleSwitches.isDisabled("shot.still"),
+              let one = context.signals[a], let two = context.signals[b],
+              one.faceCount == 0, two.faceCount == 0
+        else { return false }
+        return isWithin(stillDistance, one.featureVector, two.featureVector)
     }
 
     /// Two files of one picture: saved again later, or with the same date to
