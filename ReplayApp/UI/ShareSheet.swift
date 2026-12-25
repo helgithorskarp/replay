@@ -104,8 +104,6 @@ extension ShareSheet {
         return head
     }
 
-    /// Drawn as the small square the sheet shows, in plain colours. Left to cut
-    /// a tall photograph itself, the sheet can show it grey with a black edge.
     private nonisolated static func picture(of file: URL) async -> UIImage? {
         let side = 480
         let found: CGImage?
@@ -122,21 +120,7 @@ extension ShareSheet {
             clip.maximumSize = CGSize(width: side, height: side)
             found = try? await clip.image(at: .zero).image
         }
-        guard let found else { return nil }
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        format.preferredRange = .standard
-        let square = CGSize(width: 240, height: 240)
-        let scale = square.width / CGFloat(min(found.width, found.height))
-        let size = CGSize(
-            width: CGFloat(found.width) * scale, height: CGFloat(found.height) * scale
-        )
-        return UIGraphicsImageRenderer(size: square, format: format).image { _ in
-            UIImage(cgImage: found).draw(in: CGRect(
-                x: (square.width - size.width) / 2, y: (square.height - size.height) / 2,
-                width: size.width, height: size.height
-            ))
-        }
+        return found.map(UIImage.init(cgImage:))
     }
 }
 

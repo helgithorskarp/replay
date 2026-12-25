@@ -125,6 +125,15 @@ final class ShareExportTests: XCTestCase {
                     Self.headroom(of: copy.data), before, accuracy: 0.05,
                     "\(type) \(gainMap)"
                 )
+                // Bright, and still in colour.
+                let source = try XCTUnwrap(
+                    CGImageSourceCreateWithData(copy.data as CFData, nil)
+                )
+                let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
+                XCTAssertTrue(
+                    Bitmap(image).isClose(to: (51, 128, 179), x: 700, y: 500, within: 12),
+                    "\(type) \(gainMap)"
+                )
                 for word in Self.privateWords {
                     XCTAssertNil(copy.data.range(of: Data(word.utf8)), word)
                 }
@@ -584,11 +593,13 @@ private struct Bitmap {
             + 0.11 * Double(bytes[at + 2])
     }
 
-    func isClose(to colour: (Int, Int, Int), x: Int, y: Int) -> Bool {
+    func isClose(
+        to colour: (Int, Int, Int), x: Int, y: Int, within reach: Int = 110
+    ) -> Bool {
         let at = (y * width + x) * 4
-        return abs(Int(bytes[at]) - colour.0) < 110
-            && abs(Int(bytes[at + 1]) - colour.1) < 110
-            && abs(Int(bytes[at + 2]) - colour.2) < 110
+        return abs(Int(bytes[at]) - colour.0) < reach
+            && abs(Int(bytes[at + 1]) - colour.1) < reach
+            && abs(Int(bytes[at + 2]) - colour.2) < reach
     }
 }
 

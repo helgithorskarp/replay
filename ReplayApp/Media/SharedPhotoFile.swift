@@ -245,9 +245,10 @@ enum SharedPhotoFile {
             ] as CFDictionary)
         }
         for index in indices {
-            guard let image = CGImageSourceCreateImageAtIndex(source, index, [
+            guard var image = CGImageSourceCreateImageAtIndex(source, index, [
                 kCGImageSourceShouldCacheImmediately: true,
             ] as CFDictionary) else { return nil }
+            if type == .jpeg, !gainMaps.isEmpty { image = drawn(image) }
             let properties = CGImageSourceCopyPropertiesAtIndex(
                 source, index, nil
             ) as? [CFString: Any] ?? [:]
@@ -279,6 +280,20 @@ enum SharedPhotoFile {
         }
         guard CGImageDestinationFinalize(destination) else { return nil }
         return Copy(data: output as Data, type: outputType)
+    }
+
+    /// Handed a JPEG as it was decoded, together with its gain map, ImageIO can
+    /// write the photograph grey and too narrow. Drawn once, it stays itself.
+    private static func drawn(_ image: CGImage) -> CGImage {
+        guard let space = image.colorSpace, let context = CGContext(
+            data: nil, width: image.width, height: image.height,
+            bitsPerComponent: 8, bytesPerRow: 0, space: space,
+            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+        ) else { return image }
+        context.draw(image, in: CGRect(
+            x: 0, y: 0, width: image.width, height: image.height
+        ))
+        return context.makeImage() ?? image
     }
 
     // MARK: HDR
