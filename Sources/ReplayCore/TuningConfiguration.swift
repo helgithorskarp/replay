@@ -552,6 +552,10 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
     /// end to end the change cost +4.8% and +3.4% wall clock.
     public var postGenerationClusterCeiling: Int
     public var minimumFeedPosts: Int
+    /// Under this many posts a finished feed goes on with its best lone
+    /// photographs instead of ending where its stories do. See
+    /// `RankingPolicy.shortestFeedWithoutLonePhotographs`.
+    public var shortFeedPosts: Int
     public var maximumRankingCandidates: Int
     public var maximumFeedPosts: Int
     public var maximumAssetUsesPerFeed: Int
@@ -1467,6 +1471,7 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
         postGenerationMaximumClusters: Int = 480,
         postGenerationClusterCeiling: Int = 4_000,
         minimumFeedPosts: Int = 8,
+        shortFeedPosts: Int = 40,
         maximumRankingCandidates: Int = 2_500,
         maximumFeedPosts: Int = 400,
         // Seeing the same photo twice reads as a bug, not a callback
@@ -1669,6 +1674,7 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
         self.postGenerationMaximumClusters = postGenerationMaximumClusters
         self.postGenerationClusterCeiling = postGenerationClusterCeiling
         self.minimumFeedPosts = minimumFeedPosts
+        self.shortFeedPosts = shortFeedPosts
         self.maximumRankingCandidates = maximumRankingCandidates
         self.maximumFeedPosts = maximumFeedPosts
         self.maximumAssetUsesPerFeed = maximumAssetUsesPerFeed

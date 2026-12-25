@@ -177,6 +177,34 @@ struct PostVerdictTests {
         #expect(verdict == .decline(check: "namelessSolo"))
     }
 
+    @Test("A frame nothing can name publishes when the interest head is sure of it")
+    func theHeadAnswersForANamelessFrame() {
+        var signals = Self.backgroundRoll()
+        // A pale dog on a pale sofa, as the classifier tells it.
+        signals["sofa"] = VisionSignals(
+            assetID: "sofa",
+            aestheticScore: 0.80,
+            sceneLabels: [SceneLabel("textile", confidence: 0.46)]
+        )
+        func verdict(_ worth: Double) -> PostVerdict.Verdict {
+            PostVerdict.assess(
+                post: Self.post(
+                    "sofa", archetype: .heroShot, frames: ["sofa"],
+                    inputs: Self.inputs()
+                ),
+                signals: signals,
+                context: PostVerdict.Context(
+                    signals: signals,
+                    assets: [AssetRecord(stableID: "sofa", creationDate: .distantPast)],
+                    worthByID: ["sofa": worth]
+                ),
+                configuration: .default
+            )
+        }
+        #expect(verdict(0.50) == .decline(check: "namelessSolo"))
+        #expect(verdict(0.85) == .publish)
+    }
+
     @Test("The same ceiling frame survives on a roll whose labels are all weak")
     func theBarIsRelativeToTheRollAndNotAbsolute() {
         // Everything here reads 0.50; the median top label IS 0.50, so a 0.50

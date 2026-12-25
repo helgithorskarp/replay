@@ -112,6 +112,11 @@ extension FeedRanker {
             } ?? false
         }
 
+        /// The interest head's word for this frame; a favourite needs none.
+        func appeal(_ id: String) -> Double {
+            assetsByID[id]?.isFavorite == true ? 1 : (worth[id] ?? 0)
+        }
+
         func isClip(_ id: String) -> Bool {
             assetsByID[id]?.mediaType == .video
         }
@@ -125,6 +130,81 @@ extension FeedRanker {
                 + EditorOverrides.double("WORTH", 1) * log(p / (1 - p))
                 + EditorOverrides.double("LOOK", 0.75) * look
         }
+    }
+
+    // MARK: - What a page of loose ends is about
+
+    /// What a photograph needs to have a post to itself when no story claims
+    /// it. Of the stills rated by eye that the head, never having seen that
+    /// person's library, scored under 0.40, seven in ten were dull; from 0.62
+    /// up it was one in eight, from 0.70 one in fifty.
+    static var loneLeftoverBar: Double { EditorOverrides.double("STRAY", 0.62) }
+
+    /// The interest head vouches for this photograph on its own.
+    ///
+    /// Three older rules decide whether a frame may be a whole page by what
+    /// the classifier calls it, or by the junk probe's lower bar. They were
+    /// written before anything could look at the picture itself, and a pale
+    /// dog on a pale sofa comes back as `textile`, `pillow`, `sofa`. Above
+    /// this bar the head has seen enough to answer for them. It does not
+    /// answer for where a file came from: a frame whose origin is doubted
+    /// stays doubted unless the owner's camera signed it.
+    static func standsAlone(_ asset: AssetRecord, worth: Double?) -> Bool {
+        asset.mediaType != .video
+            && (worth ?? 0) >= loneLeftoverBar
+            && !RuleSwitches.isDisabled("gen.worthVouches")
+    }
+
+    /// The things these frames are about, strongest first.
+    ///
+    /// Loose ends are what the lenses could not attach to an occasion, so
+    /// nothing ever asked whether they belong together, and a page of them was
+    /// free to put a concert beside a dog's nose. Two frames are about one
+    /// thing when they were taken within an hour and a half of each other,
+    /// when somebody is in both of them inside one month, when both show the
+    /// same recurring subject, or when they look alike by this library's own
+    /// bar. A dog across a whole quarter is a post; a painting on a wall and
+    /// two friends on a roof are not.
+    static func looseEndThings(
+        _ ids: [String], desk: EditorDesk, assetSubjectKeys: [String: String],
+        lookBar: Double
+    ) -> [[Int]] {
+        var parent = Array(ids.indices)
+        func root(_ item: Int) -> Int {
+            var item = item
+            while parent[item] != item { item = parent[item] }
+            return item
+        }
+        func looksAlike(_ left: String, _ right: String) -> Bool {
+            guard let a = desk.signals[left]?.featureVector,
+                  let b = desk.signals[right]?.featureVector,
+                  let distance = ReplayMath.vectorDistance(a, b) else { return false }
+            return distance <= lookBar
+        }
+        let peopled = ids.map { desk.presence($0) > 0 }
+        for left in ids.indices {
+            for right in ids.indices.dropFirst(left + 1) {
+                guard let a = desk.assetsByID[ids[left]],
+                      let b = desk.assetsByID[ids[right]] else { continue }
+                let apart = abs(a.creationDate.timeIntervalSince(b.creationDate))
+                let subject = assetSubjectKeys[ids[left]]
+                guard apart <= 90 * 60
+                        || (peopled[left] && peopled[right] && apart <= 31 * 86_400)
+                        || (subject != nil && subject == assetSubjectKeys[ids[right]])
+                        || looksAlike(ids[left], ids[right])
+                else { continue }
+                parent[root(right)] = root(left)
+            }
+        }
+        func best(_ thing: [Int]) -> Double {
+            thing.map { desk.appeal(ids[$0]) }.max() ?? 0
+        }
+        return Dictionary(grouping: ids.indices, by: root).values
+            .map { $0.sorted() }
+            .sorted {
+                let a = best($0), b = best($1)
+                return a == b ? $0[0] < $1[0] : a > b
+            }
     }
 
     // MARK: - What a post keeps, and what it opens on
@@ -283,7 +363,15 @@ extension FeedRanker {
         let share = ranked.isEmpty ? 0 : ranked[
             Int(Double(ranked.count - 1) * EditorOverrides.double("POSTQ", 0.40))
         ]
-        let postBar = min(EditorOverrides.double("POST", 0.52), share)
+        let longFeedBar = min(EditorOverrides.double("POST", 0.52), share)
+        // A short feed is not made better by being shorter. Under forty posts
+        // the bar slides down towards the one a single frame has to clear, so
+        // a small library keeps its plain posts and still never runs one that
+        // is nothing but filler.
+        let length = min(1, Double(ranked.count) / 40)
+        let postBar = longFeedBar <= outcome.fillerBar
+            ? longFeedBar
+            : outcome.fillerBar + (longFeedBar - outcome.fillerBar) * length
         outcome.postBar = postBar
         // A clip alone on its page has to hold the reader without a second
         // picture: of the lone clips two people's feeds ever showed, 7 in 10
@@ -291,8 +379,12 @@ extension FeedRanker {
         let clipBar = min(0.60, postBar + EditorOverrides.double("LONECLIP", 0.12))
         outcome.withdrawn = zip(selected, best).filter { index, value in
             let ids = prepared[index].spec.orderedAssetIDs
-            let loneClip = ids.count == 1 && ids.first.map(desk.isClip) == true
-            return value < (loneClip ? clipBar : postBar)
+            guard ids.count == 1 else { return value < postBar }
+            if ids.first.map(desk.isClip) == true { return value < clipBar }
+            // A leftover standing alone was nobody's story to begin with.
+            return value < (PostCandidateGenerator.isAggregateCluster(
+                prepared[index].spec.provenance.clusterID
+            ) ? min(loneLeftoverBar, postBar + 0.10) : postBar)
         }.map(\.0)
         let gone = Set(outcome.withdrawn)
         selected.removeAll { gone.contains($0) }
@@ -310,7 +402,8 @@ extension FeedRanker {
             guard let asset = desk.assetsByID[id], let signal = desk.signals[id]
             else { return false }
             guard PostCandidateGenerator.pageAnchorVerdict(
-                asset: asset, signal: signal, configuration: desk.configuration
+                asset: asset, signal: signal, configuration: desk.configuration,
+                worth: desk.worth[id]
             ).eligible else { return false }
             return !clean || PostCandidateGenerator.coverIsClean(
                 asset, signal: signal, configuration: desk.configuration
@@ -467,6 +560,32 @@ extension FeedRanker {
 
     // MARK: - What the reader meets first
 
+    /// Takes the posts the publication verdict will refuse out of `selected`,
+    /// and returns them.
+    ///
+    /// The verdict runs after the order is settled, and it used to take its
+    /// posts out of a finished one. The feed closed over each gap, and two
+    /// posts the search had kept a screenful apart were neighbours: on one
+    /// library nine posts left that way, and five posts of the same dog ended
+    /// up inside six slots.
+    static func refusedStepAside(
+        selected: inout [Int], prepared: [PreparedPost], context: RankingContext
+    ) -> [Int] {
+        guard !RuleSwitches.isDisabled("rank.refusedStepAside") else { return [] }
+        let ruling = PostVerdict.rule(
+            on: selected.map { prepared[$0] }, signals: context.signals,
+            configuration: context.configuration, assets: context.assets,
+            faceAreaBar: context.faceAreaBar, worthByID: context.worthByID
+        )
+        var refused: [Int] = []
+        for (index, verdict) in zip(selected, ruling.verdicts) {
+            if case .decline = verdict { refused.append(index) }
+        }
+        let aside = Set(refused)
+        selected.removeAll { aside.contains($0) }
+        return refused
+    }
+
     /// Strongest posts first, chosen one at a time so that no two near each
     /// other are the same day, the same place, the same subject, the same
     /// picture or the same shape. A post is weaker the closer it stands to one
@@ -550,19 +669,9 @@ extension FeedRanker {
             )
         }
 
-        // A post the exit verdict is about to refuse cannot hold a slot: it
-        // would leave a hole that whatever stands behind it falls into.
-        let ruling = PostVerdict.rule(
-            on: selected.map { prepared[$0] }, signals: context.signals,
-            configuration: context.configuration, assets: context.assets,
-            faceAreaBar: context.faceAreaBar
-        )
-        var cards = selected.map { card(prepared[$0].spec) }
-        for (position, verdict) in ruling.verdicts.enumerated() {
-            if case .decline = verdict { cards[position].refused = true }
-        }
         let order = storefrontOrder(
-            cards, after: context.feedState.queue.suffix(window).map(card),
+            selected.map { card(prepared[$0].spec) },
+            after: context.feedState.queue.suffix(window).map(card),
             slots: target, window: window, lookBar: lookBar
         )
         let placed = Set(order)
@@ -584,7 +693,6 @@ extension FeedRanker {
             var best: (position: Int, value: Double)?
             for (position, index) in remaining.enumerated() {
                 let card = cards[index]
-                if card.refused { continue }
                 // The very first post is one occasion, with somebody in it,
                 // told in a few swipes.
                 if shown.isEmpty, card.solo || card.clip || !card.peopled
@@ -597,7 +705,6 @@ extension FeedRanker {
             if best == nil, chosen.isEmpty {
                 // Nobody in the whole library: the strongest post opens.
                 best = remaining.enumerated()
-                    .filter { !cards[$0.element].refused }
                     .map { (position: $0.offset, value: cards[$0.element].appeal) }
                     .max { $0.value < $1.value }
             }
@@ -655,8 +762,6 @@ extension FeedRanker {
         var peopled: Bool
         var pages = 1
         var collection = false
-        /// The exit verdict will not let this one run.
-        var refused = false
         var days: Set<String>
         var events: Set<String>
         var month: String

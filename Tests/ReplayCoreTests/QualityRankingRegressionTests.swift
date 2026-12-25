@@ -256,6 +256,10 @@ struct QualityRankingRegressionTests {
         )
         var configuration = TuningConfiguration.default
         configuration.maximumFeedPosts = 30
+        // The cap is what a feed owes its stories. A finished feed too short to
+        // have any to spare follows another rule, pinned in
+        // `heroFractionTracksSelectedStoriesAndRelaxesOnlyForAShortFeed`.
+        configuration.shortFeedPosts = 0
         let result = FeedRanker.rank(
             prepared,
             context: RankingContext(
@@ -520,7 +524,7 @@ struct QualityRankingRegressionTests {
     }
 
     @Test
-    func heroFractionTracksSelectedStoriesAndRelaxesOnlyForMinimumFeed() throws {
+    func heroFractionTracksSelectedStoriesAndRelaxesOnlyForAShortFeed() throws {
         var assets: [AssetRecord] = []
         var signals: [String: VisionSignals] = [:]
         var clusters: [ClusterCandidate] = []
@@ -589,18 +593,24 @@ struct QualityRankingRegressionTests {
         var configuration = TuningConfiguration.default
         configuration.maximumFeedPosts = 20
         configuration.minimumFeedPosts = 8
-        let ranked = FeedRanker.rank(
-            try PostMaterializer.prepare(
-                candidates: candidates,
-                tracks: [qrTrack()]
-            ),
-            context: RankingContext(
-                assets: assets,
-                signals: signals,
-                clusters: clusters,
-                configuration: configuration
+        func rank(evidence: Double) throws -> RankingResult {
+            FeedRanker.rank(
+                try PostMaterializer.prepare(
+                    candidates: candidates,
+                    tracks: [qrTrack()]
+                ),
+                context: RankingContext(
+                    assets: assets,
+                    signals: signals,
+                    clusters: clusters,
+                    configuration: configuration,
+                    evidenceFraction: evidence
+                )
             )
-        )
+        }
+        // While the library is still being read, stories may yet arrive, so
+        // the fraction is the whole law.
+        let ranked = try rank(evidence: 0.99)
         let heroCount = ranked.posts.filter {
             $0.archetype == .heroShot
         }.count
@@ -622,6 +632,16 @@ struct QualityRankingRegressionTests {
                 $0.contains("Hero fraction relaxed")
             }
         )
+
+        // Once everything is read, this feed is as long as its library makes
+        // it, so the lone pictures the fraction held back follow the stories.
+        let whole = try rank(evidence: 1)
+        #expect(whole.posts.filter { $0.archetype == .heroShot }.count == 8)
+        #expect(whole.posts.count > ranked.posts.count)
+        #expect(
+            whole.posts.prefix(5).filter { $0.archetype == .heroShot }.count <= 1
+        )
+        #expect(whole.constraintWarnings.contains { $0.contains("Hero fraction relaxed") })
 
         let heroOnlyCandidates = candidates.filter {
             $0.archetype == .heroShot
@@ -645,11 +665,10 @@ struct QualityRankingRegressionTests {
             )
         )
 
-        // A library that offers nothing but heroes gets a shorter feed, not a
-        // run of identical-looking single frames: the hero *fraction* relaxes
-        // to reach a viable feed, adjacency never does.
+        // A library that offers nothing but lone pictures is shown its lone
+        // pictures: the hero *fraction* relaxes, adjacency never does.
         #expect(heroOnly.posts.count >= 2)
-        #expect(heroOnly.posts.count <= configuration.minimumFeedPosts)
+        #expect(heroOnly.posts.count <= heroOnlyCandidates.count)
         for index in heroOnly.posts.indices.dropFirst() {
             #expect(
                 heroOnly.posts[index - 1].provenance.lens

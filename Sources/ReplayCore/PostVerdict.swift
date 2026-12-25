@@ -294,6 +294,8 @@ public enum PostVerdict {
         public let assetsByID: [String: AssetRecord]
         public let shapes: SavedContentProvenance.CameraShapes?
         public let faceAreaBar: Double
+        /// The interest head's score per frame; empty where there is none.
+        public let worthByID: [String: Double]
 
         /// `assets` is the whole library, not the feed's frames: the solo
         /// acquisition arm reads the roll's own camera SHAPES, which is a
@@ -303,8 +305,10 @@ public enum PostVerdict {
         public init(
             signals: [String: VisionSignals],
             assets: [AssetRecord] = [],
-            faceAreaBar: Double = CoreDedupePolicy.companyFaceMinimumArea
+            faceAreaBar: Double = CoreDedupePolicy.companyFaceMinimumArea,
+            worthByID: [String: Double] = [:]
         ) {
+            self.worthByID = worthByID
             self.bars = RollBars.measure(signals: signals)
             self.assetsByID = Dictionary(
                 assets.map { ($0.stableID, $0) },
@@ -331,7 +335,8 @@ public enum PostVerdict {
             configuration: configuration,
             assetsByID: context.assetsByID,
             shapes: context.shapes,
-            faceAreaBar: context.faceAreaBar
+            faceAreaBar: context.faceAreaBar,
+            worthByID: context.worthByID
         )
     }
 
@@ -364,7 +369,8 @@ public enum PostVerdict {
         /// See `RankingContext.faceAreaBar`; the default is the ceiling that
         /// bar is capped at, so an un-threaded caller asks the strictest form
         /// of the same question rather than a different one.
-        faceAreaBar: Double = CoreDedupePolicy.companyFaceMinimumArea
+        faceAreaBar: Double = CoreDedupePolicy.companyFaceMinimumArea,
+        worthByID: [String: Double] = [:]
     ) -> Verdict {
         // The counting overload, with the counts thrown away. `inout` cannot
         // carry a default, and every existing caller wants the verdict alone.
@@ -373,7 +379,7 @@ public enum PostVerdict {
             post: post, signals: signals, bars: bars,
             configuration: configuration, assetsByID: assetsByID,
             shapes: shapes,
-            faceAreaBar: faceAreaBar, tally: &tally
+            faceAreaBar: faceAreaBar, worthByID: worthByID, tally: &tally
         )
     }
 
@@ -387,6 +393,7 @@ public enum PostVerdict {
         assetsByID: [String: AssetRecord] = [:],
         shapes: SavedContentProvenance.CameraShapes? = nil,
         faceAreaBar: Double = CoreDedupePolicy.companyFaceMinimumArea,
+        worthByID: [String: Double] = [:],
         tally: inout ArmTally
     ) -> Verdict {
         guard !RuleSwitches.isDisabled("verdict") else { return .publish }
@@ -398,9 +405,10 @@ public enum PostVerdict {
         guard !frames.isEmpty else { return .publish }
 
         if frames.count == 1 {
-            if declinesAsNamelessSolo(
-                post: post, frame: frames[0], signals: signals, bars: bars
-            ) {
+            if !standsAlone(frames[0], assetsByID: assetsByID, worthByID: worthByID),
+               declinesAsNamelessSolo(
+                   post: post, frame: frames[0], signals: signals, bars: bars
+               ) {
                 tally.fire("namelessSolo")
                 return .decline(check: "namelessSolo")
             }
@@ -562,10 +570,12 @@ public enum PostVerdict {
         assets: [AssetRecord] = [],
         /// See `assess`. Handed over from generation through the ranker so
         /// every stage asks "is somebody in this" at one bar.
-        faceAreaBar: Double = CoreDedupePolicy.companyFaceMinimumArea
+        faceAreaBar: Double = CoreDedupePolicy.companyFaceMinimumArea,
+        worthByID: [String: Double] = [:]
     ) -> Ruling {
         let context = Context(
-            signals: signals, assets: assets, faceAreaBar: faceAreaBar
+            signals: signals, assets: assets, faceAreaBar: faceAreaBar,
+            worthByID: worthByID
         )
         let bars = context.bars
         let assetsByID = context.assetsByID
@@ -660,6 +670,7 @@ public enum PostVerdict {
                 configuration: configuration,
                 assetsByID: assetsByID, shapes: shapes,
                 faceAreaBar: faceAreaBar,
+                worthByID: worthByID,
                 tally: &tally
             )
             switch verdict {
@@ -719,6 +730,15 @@ public enum PostVerdict {
         )
     }
 
+    /// See `FeedRanker.standsAlone`.
+    private static func standsAlone(
+        _ id: String, assetsByID: [String: AssetRecord], worthByID: [String: Double]
+    ) -> Bool {
+        assetsByID[id].map {
+            FeedRanker.standsAlone($0, worth: worthByID[id])
+        } ?? false
+    }
+
     // MARK: - check 1: namelessSolo
 
     /// A whole full-bleed page given to a photograph nothing can name.
@@ -748,6 +768,10 @@ public enum PostVerdict {
     /// nameless pages against two moments that were only ever one frame of a
     /// moment: that is the whole trade, and it is his own standing complaint
     /// about single-frame posts on the winning side of it.
+    ///
+    /// The interest head overrules it. A caption is a day and a place now, so
+    /// a frame nothing can name says as much as any other, and the head has
+    /// looked at the picture where this reads four words about it.
     private static func declinesAsNamelessSolo(
         post: PreparedPost,
         frame: String,

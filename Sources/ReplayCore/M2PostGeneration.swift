@@ -111,6 +111,9 @@ public struct PostGenerationContext: Sendable {
     /// * a face, of any size — somebody is in the picture;
     /// * or scene-worthiness: it names something to look at rather than an
     ///   object on a surface. See `namesSomethingToLookAt`.
+    ///
+    /// The interest head answers for the last two when it is sure of the
+    /// picture. See `FeedRanker.standsAlone`.
     public var pageAnchorEligible: Set<String>
     /// The third way, recomputed here from the same pure function the junk
     /// wall used: frames the learned probe convicted with no provenance
@@ -345,7 +348,8 @@ public struct PostGenerationContext: Sendable {
                 continue
             }
             let verdict = PostCandidateGenerator.pageAnchorVerdict(
-                asset: asset, signal: signal, configuration: configuration
+                asset: asset, signal: signal, configuration: configuration,
+                worth: worthinessByID[asset.stableID]
             )
             if verdict.unsure { unsure.insert(asset.stableID) }
             if floorOff || verdict.eligible { eligible.insert(asset.stableID) }
@@ -849,6 +853,22 @@ public enum PostCandidateGenerator {
                 .map(\.stableID)
         )
         return kept.filter { best.contains($0.stableID) }
+    }
+
+    /// May this photograph, which no story claims, have a post of its own?
+    ///
+    /// The bar is the interest head's, a little above the one a whole post has
+    /// to clear (`FeedRanker.editPosts`), because a card with one picture on it
+    /// has nothing else to offer. A clip does not qualify: alone on a page it
+    /// has to hold the reader by itself, and seven in ten did not.
+    static func strayIsAPost(
+        _ asset: AssetRecord, context: PostGenerationContext
+    ) -> Bool {
+        guard !RuleSwitches.isDisabled("gen.strayPosts"),
+              asset.mediaType != .video,
+              let worth = context.worthinessByID[asset.stableID]
+        else { return false }
+        return worth >= FeedRanker.loneLeftoverBar
     }
 
     /// Which arm of the G8 bar refused, under `REPLAY_TRACE_FOOTNOTES`. A bar
@@ -1833,6 +1853,40 @@ public enum PostCandidateGenerator {
                 let demoted = isPresentationDemoted(asset, context: context)
                 trace(key, "lone \(asset.stableID.prefix(8)) vouched=\(vouched) "
                            + "demoted=\(demoted)")
+                // A LONE PHOTOGRAPH SOMEBODY WOULD STOP FOR IS A POST.
+                //
+                // Everything below was written when nothing could tell the one
+                // good picture of a quiet month from the forty that were not,
+                // and it was right not to try: giving every stray a card
+                // crowded better posts out. The interest head can tell. Two
+                // brothers grinning in the rain, a family in matching pyjamas
+                // and the only photograph somebody took that fortnight were all
+                // waiting here for a page of loose ends that needs three.
+                if strayIsAPost(asset, context: context) {
+                    // Minted under the hero lens's own name, because it is the
+                    // same claim, one frame for one moment, made by a better
+                    // judge. It is nobody's loose end.
+                    let cluster = ClusterCandidate(
+                        id: "hero:\(asset.stableID)",
+                        assetIDs: [asset.stableID],
+                        lens: .hero,
+                        confidence: 0.5,
+                        features: ClusterFeatures(),
+                        sourceSessionIDs: []
+                    )
+                    let cards = generateInternal(
+                        cluster: cluster,
+                        requestedArchetype: .heroShot,
+                        context: context,
+                        skipWorthiness: true,
+                        chaptersDisabled: true
+                    )
+                    trace(key, "lone \(asset.stableID.prefix(8)) cards=\(cards.count)")
+                    if !cards.isEmpty {
+                        extra.append(contentsOf: cards)
+                        continue
+                    }
+                }
                 guard vouched || demoted else { continue }
                 // A lone vouched frame joins its month's loose ends rather
                 // than fighting for a hero slot. Hero-hero adjacency is
@@ -2714,6 +2768,12 @@ public enum PostCandidateGenerator {
                 embedding: signal.featureVector, scalars: scalars
             ) else { return true }
             guard score >= bar else { return true }
+            // The probe leans; the interest head is sure. Read by eye on five
+            // libraries, every still where the two disagree is a real picture.
+            if context.pageAnchorEligible.contains(asset.stableID),
+               FeedRanker.standsAlone(
+                   asset, worth: context.worthinessByID[asset.stableID]
+               ) { return true }
             // …AND A CONVICTION A MISSING HEADER BOUGHT IS NOT A CONVICTION.
             //
             // The wall three hundred lines up was re-founded so that a clip
@@ -2943,7 +3003,9 @@ public enum PostCandidateGenerator {
             embedding: signal.featureVector,
             scalars: JunkProbe.assetScalars(asset: asset, signal: signal)
         ) else { return true }
-        return score < bar
+        return score < bar || FeedRanker.standsAlone(
+            asset, worth: context.worthinessByID[asset.stableID]
+        )
     }
 
     private static func makeCandidate(
@@ -4678,15 +4740,19 @@ public enum PostCandidateGenerator {
     static func pageAnchorVerdict(
         asset: AssetRecord,
         signal: VisionSignals,
-        configuration: TuningConfiguration
+        configuration: TuningConfiguration,
+        worth: Double?
     ) -> (eligible: Bool, unsure: Bool) {
+        let vouched = FeedRanker.standsAlone(asset, worth: worth)
+        // A doubt about where a file came from is not settled by how good it
+        // looks. The camera's own signature on it settles it.
         let unsure = CoreDedupePolicy.acquisitionVerdict(
             for: asset,
             signal: signal,
             configuration: configuration
-        ) == .unsure
+        ) == .unsure && !(vouched && asset.provenance.standing == .attested)
         let eligible = !unsure
-            && (signal.faceCount >= 1 || namesSomethingToLookAt(signal))
+            && (vouched || signal.faceCount >= 1 || namesSomethingToLookAt(signal))
         return (eligible, unsure)
     }
 

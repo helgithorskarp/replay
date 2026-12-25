@@ -393,17 +393,19 @@ public enum FeedRanker {
             configuration: context.configuration,
             signals: context.signals
         )
+        let assetSubjectKeys = RecurringSubjectBudget.assetSubjectKeys(
+            assets: context.assets,
+            signals: context.signals
+        )
         let subjectStamps = RecurringSubjectBudget.stamps(
             retained: context.feedState.queue,
             prepared: prepared,
             assets: context.assets,
             signals: context.signals,
+            subjectKeys: RuleSwitches.isDisabled("rank.budgetByPrint")
+                ? [:] : assetSubjectKeys,
             timeZone: context.deviceTimeZone,
             configuration: context.configuration
-        )
-        let assetSubjectKeys = RecurringSubjectBudget.assetSubjectKeys(
-            assets: context.assets,
-            signals: context.signals
         )
         var rejectionReasons: [String: Set<String>] = [:]
         // THE PARTITION LEDGER — which candidates are kinds of one occasion,
@@ -915,6 +917,11 @@ public enum FeedRanker {
             ] >= clusterCeiling { return true }
             return constraintState.recipeSignatures.contains(candidateRecipes[index])
         }
+        // True only while a short feed is asking for the last time: every story
+        // is spent and every lone photograph that could stand after one has
+        // been placed, so the choice is a third single picture in a row or the
+        // end of the feed.
+        var loneRunsAllowed = false
         func evaluateCandidate(
             _ value: RankedValue,
             allowingMinimumFeedHeroRelaxation: Bool
@@ -960,7 +967,8 @@ public enum FeedRanker {
                     // single-frame heroes in a row is the feed giving up, so
                     // heroes only yield adjacency when nothing else exists.
                     if prepared[value.index].candidate.archetype != .heroShot
-                        || eligibleNonHeroCount == 0 {
+                        || eligibleNonHeroCount == 0
+                        || loneRunsAllowed {
                         relaxable.insert("adjacent-same-lens")
                     }
                     guard allowingMinimumFeedHeroRelaxation,
@@ -1403,12 +1411,19 @@ public enum FeedRanker {
             )
             if winner == nil,
                constraintState.postCount
-                    < max(0, context.configuration.minimumFeedPosts) {
+                    < RankingPolicy.shortestFeedWithoutLonePhotographs(context: context) {
                 winner = chooseWinner(
                     allowingMinimumFeedHeroRelaxation: true
                 )
+                if winner == nil, context.evidenceFraction >= 1 {
+                    loneRunsAllowed = true
+                    winner = chooseWinner(
+                        allowingMinimumFeedHeroRelaxation: true
+                    )
+                    loneRunsAllowed = false
+                }
                 let warning =
-                    "Hero fraction relaxed only to reach the minimum viable feed; all media reuse and semantic-event constraints remained enforced."
+                    "Hero fraction relaxed only because the feed was short; all media reuse and semantic-event constraints remained enforced."
                 if winner != nil, !warnings.contains(warning) {
                     warnings.append(warning)
                 }
@@ -1584,8 +1599,18 @@ public enum FeedRanker {
             likedPosts: likedPosts,
             depthScale: depthScale,
             attachBar: attachBar ?? context.configuration.coherenceAttachDistance,
+            assetSubjectKeys: assetSubjectKeys,
             context: context
         )
+        if coherence.mixedPages > 0 {
+            warnings.append(
+                "loose ends: \(coherence.mixedPages) pages of loose ends were about "
+                    + "more than one thing. Each kept the strongest; "
+                    + "\(coherence.strangersPosted) of the others were good enough "
+                    + "for a post of their own and \(coherence.strangersGone) frames "
+                    + "were not, and stay in the library."
+            )
+        }
         if coherence.flagged > 0 {
             warnings.append(
                 "coherence: \(coherence.flagged) of \(coherence.examined) posts "
@@ -1628,6 +1653,11 @@ public enum FeedRanker {
             rejectionReasons[prepared[index].candidate.id, default: []]
                 .insert("editor-nothing-to-stop-for")
         }
+        // Posts the exit will refuse step aside while the rest is put in order,
+        // and come back below to be refused and counted where they always were.
+        let refusedLater = refusedStepAside(
+            selected: &selected, prepared: prepared, context: context
+        )
         let storefront = arrangeStorefront(
             selected: &selected,
             prepared: prepared,
@@ -1671,6 +1701,7 @@ public enum FeedRanker {
             selected: &selected,
             prepared: prepared,
             descriptors: descriptors,
+            assetSubjectKeys: assetSubjectKeys,
             assetsByID: assetsByID,
             pageLaw: pageLaw,
             context: arranged
@@ -1723,6 +1754,8 @@ public enum FeedRanker {
                     + "\(covers.spacingAfter), which this pass may never raise."
             )
         }
+
+        selected.append(contentsOf: refusedLater)
 
         for value in eligible where !selected.contains(value.index) {
             let id = prepared[value.index].candidate.id
@@ -1828,7 +1861,8 @@ public enum FeedRanker {
             // a frame's pixel shape is one this roll's own cameras ever wrote,
             // and that vocabulary is a fact about every attested file.
             assets: context.assets,
-            faceAreaBar: context.faceAreaBar
+            faceAreaBar: context.faceAreaBar,
+            worthByID: context.worthByID
         )
         if ruling.declined > 0 || ruling.trimmedPosts > 0 {
             // THE EXIT MAY TRIM A FRAME. IT MAY NOT TRIM AN OCCASION.
@@ -2005,7 +2039,8 @@ public enum FeedRanker {
                 signals: context.signals,
                 configuration: context.configuration,
                 assets: context.assets,
-                faceAreaBar: context.faceAreaBar
+                faceAreaBar: context.faceAreaBar,
+                worthByID: context.worthByID
             )
             var refused: Set<Int> = []
             for (position, index) in partitionContract.insertedIndices.enumerated() {
@@ -4145,7 +4180,8 @@ public enum FeedRanker {
             guard vector.count >= 16 else { continue }
             guard asset.mediaType != .video || offeredTrims[id] != nil else { continue }
             guard PostCandidateGenerator.pageAnchorVerdict(
-                asset: asset, signal: signal, configuration: context.configuration
+                asset: asset, signal: signal, configuration: context.configuration,
+                worth: context.worthByID[id]
             ).eligible else { continue }
             guard unspent(asset, vector) else { continue }
             strays.append(asset)
@@ -6568,6 +6604,11 @@ public enum FeedRanker {
         var framesMoved = 0
         var strandedSingletons = 0
         var unsplittable = 0
+        /// Pages of loose ends that were about more than one thing, and what
+        /// became of the frames that did not belong. See `looseEndThings`.
+        var mixedPages = 0
+        var strangersPosted = 0
+        var strangersGone = 0
         /// Posts the proportion test PASSED and the day-disjointness test
         /// convicted — the "Great America" class, one occasion wearing another
         /// occasion's frames at a share too large to trip `dominantShare`.
@@ -6645,6 +6686,7 @@ public enum FeedRanker {
         likedPosts: [PostSpec],
         depthScale: DepthScale,
         attachBar: Double,
+        assetSubjectKeys: [String: String],
         context: RankingContext
     ) -> CoherenceSplitOutcome {
         var outcome = CoherenceSplitOutcome()
@@ -6672,7 +6714,8 @@ public enum FeedRanker {
             let built = PostVerdict.Context(
                 signals: context.signals,
                 assets: context.assets,
-                faceAreaBar: context.faceAreaBar
+                faceAreaBar: context.faceAreaBar,
+                worthByID: context.worthByID
             )
             builtVerdictContext = built
             return built
@@ -6803,6 +6846,41 @@ public enum FeedRanker {
             return (attach, day)
         }
 
+        var builtDesk: EditorDesk?
+        /// What a page of loose ends that is about several things is split
+        /// into: the parts that may stand alone, and the frames that may not.
+        /// Nil for a page about one thing and for every post that is not a
+        /// page of loose ends; both go on to the relation below.
+        func mixedLooseEnds(
+            _ index: Int, ids: [String]
+        ) -> (parts: [[Int]], gone: Set<Int>)? {
+            let cluster = prepared[index].spec.provenance.clusterID
+            guard !context.worthByID.isEmpty,
+                  !RuleSwitches.isDisabled("rank.looseEndsAreOneThing"),
+                  PostCandidateGenerator.isAggregateCluster(cluster),
+                  !cluster.hasPrefix("subject:") else { return nil }
+            let desk = builtDesk
+                ?? EditorDesk(context: context, assetsByID: assetsByID)
+            builtDesk = desk
+            let things = looseEndThings(
+                ids, desk: desk, assetSubjectKeys: assetSubjectKeys,
+                lookBar: attachBar
+            )
+            guard things.count > 1 else { return nil }
+            var parts: [[Int]] = []
+            var gone: Set<Int> = []
+            for thing in things.dropFirst() {
+                let best = thing.map { desk.appeal(ids[$0]) }.max() ?? 0
+                let loneClip = thing.count == 1 && desk.isClip(ids[thing[0]])
+                if best >= loneLeftoverBar, !loneClip {
+                    parts.append(thing)
+                } else {
+                    gone.formUnion(thing)
+                }
+            }
+            return (parts, gone)
+        }
+
         var position = 0
         while position < selected.count {
             let index = selected[position]
@@ -6855,7 +6933,13 @@ public enum FeedRanker {
             // in the measured feed were month or season parts like it.
             // Splitting a recap into its members does not produce recaps; it
             // produces the exact card the recap existed to avoid.
-            if prepared[index].spec.provenance.clusterID.contains(":merged"),
+            //
+            // What a month telling may not do is mix KINDS: a raccoon and a
+            // game of pool are not "July". That question is asked first, of it
+            // and of every other page of loose ends.
+            let mixed = mixedLooseEnds(index, ids: ids)
+            if mixed == nil,
+               prepared[index].spec.provenance.clusterID.contains(":merged"),
                !RuleSwitches.isDisabled("rank.monthTellingSurvivesCoherence") {
                 position += 1
                 continue
@@ -6866,6 +6950,14 @@ public enum FeedRanker {
                 continue
             }
             outcome.examined += 1
+            var parts: [[Int]]
+            var lifted: Set<Int>
+            if let mixed {
+                outcome.mixedPages += 1
+                outcome.strangersGone += mixed.gone.count
+                parts = mixed.parts
+                lifted = mixed.gone.union(parts.flatMap { $0 })
+            } else {
             // A chapter of a telling family was already cut on this clock;
             // see `frame(_:occasionAware:)`.
             let cutIntoBeats = prepared[index].spec.provenance.clusterID
@@ -6906,7 +6998,7 @@ public enum FeedRanker {
             // exactly the components it convicted, and a post it convicted on
             // its own has no residue arm to run. When BOTH arms fire the union
             // arm's remedy is a superset, so the two agree by construction.
-            var parts = union
+            parts = union
                 ? strangers.filter { $0.count >= minimumPart }
                 : dayDisjoint
             // STEP 4: THE STRANGER THAT HAS NOBODY TO LEAVE WITH.
@@ -7008,10 +7100,11 @@ public enum FeedRanker {
                 position += 1
                 continue
             }
-            var lifted = Set(parts.flatMap { $0 })
+            lifted = Set(parts.flatMap { $0 })
             outcome.strandedSingletons += strangers
                 .filter { component in !component.allSatisfy(lifted.contains) }
                 .reduce(0) { $0 + $1.count }
+            }
             let baseCluster = prepared[index].spec.provenance.clusterID
             let baseCandidateID = prepared[index].candidate.id
             // A part id is positional, and on a streamed pass the bag's
@@ -7126,10 +7219,18 @@ public enum FeedRanker {
                         assetsByID: judged.assetsByID,
                         shapes: judged.shapes,
                         faceAreaBar: judged.faceAreaBar,
+                        worthByID: judged.worthByID,
                         tally: &outcome.mintArms
                     )
                     if case .decline = verdict {
-                        lifted.subtract(part)
+                        // A stranger the verdict refuses goes back to the bag
+                        // it was lifted from, except where going back would
+                        // mix two kinds again. There it leaves.
+                        if mixed == nil {
+                            lifted.subtract(part)
+                        } else {
+                            outcome.strangersGone += part.count
+                        }
                         outcome.refusedAtMint += 1
                         continue
                     }
@@ -7166,6 +7267,7 @@ public enum FeedRanker {
                 )
                 inserted.append(childIndex)
                 outcome.mintedIndices.append(childIndex)
+                if mixed != nil { outcome.strangersPosted += 1 }
                 outcome.parts += 1
                 outcome.framesMoved += partIDs.count
             }
@@ -8017,34 +8119,10 @@ public enum FeedRanker {
             ? 0
             : occasionSpacing
 
-        /// The recurring subject of the page a post ARRIVES on.
-        ///
-        /// Not `orderedAssetIDs.first`. A `single` and a `carousel` do arrive
-        /// on one frame, but a `mosaic` arrives on a GRID — two to four
-        /// photographs at once — and the reader who says "that is the dog
-        /// again" is reading all of them. Judging a mosaic by its top-left
-        /// tile let a four-tile sheet of the dog sit directly beside a dog
-        /// hero, because the tile that happened to be first was labelled
-        /// `textile`.
         func subject(_ spec: PostSpec) -> String? {
-            // An era catalogue IS the subject, whatever its tiles happen to be
-            // labelled — it is a grid of nothing but that subject, and two of
-            // them in a screenful is the metronome the wall just removed.
-            if spec.provenance.clusterID.hasPrefix("subject:") {
-                let body = String(
-                    spec.provenance.clusterID.dropFirst("subject:".count)
-                )
-                let trimmed = body.range(of: ":part", options: .backwards)
-                    .map { String(body[body.startIndex..<$0.lowerBound]) } ?? body
-                let key = RecurringSubjectBudget.subjectKey(
-                    fromCollectionBody: trimmed
-                )
-                if !key.isEmpty { return key }
-            }
-            for id in pageLaw.arrivingPage(of: spec) {
-                if let key = assetSubjectKeys[id] { return key }
-            }
-            return nil
+            RankingPolicy.arrivingSubject(
+                spec, keys: assetSubjectKeys, law: pageLaw
+            )
         }
         /// THE SHAPE OF THE PAGE HE ARRIVES ON — see `pageShapeKey`, which is
         /// where the reasoning lives. Free when the wall is off, because the
@@ -8553,6 +8631,7 @@ public enum FeedRanker {
         selected: inout [Int],
         prepared: [PreparedPost],
         descriptors: [StoryDescriptor],
+        assetSubjectKeys: [String: String],
         assetsByID: [String: AssetRecord],
         pageLaw: PageLaw,
         context: RankingContext
@@ -8763,6 +8842,19 @@ public enum FeedRanker {
                 RankingPolicy.pageShapeKey(prepared[$0].spec, law: pageLaw)
             }
             : []
+        // THE SAME ANIMAL IS ONE FAMILY, HOWEVER IT IS LIT.
+        //
+        // The visual families are cut at the roll's own radius, and a dog on a
+        // sofa at night is further than that from the same dog in the snow. So
+        // this search could not see them as one thing, and spent the spacing the
+        // delay pass had bought.
+        let subjects: [String?] = RuleSwitches.isDisabled("rank.sequenceBySubject")
+            ? [String?](repeating: nil, count: count)
+            : movable.map {
+                RankingPolicy.arrivingSubject(
+                    prepared[$0].spec, keys: assetSubjectKeys, law: pageLaw
+                ).flatMap(RecurringSubjectBudget.pet)
+            }
         let driftWeight = SequenceOverrides.double(
             "DRIFT", context.configuration.sequenceDriftWeight)
         let iterations = max(0, SequenceOverrides.int(
@@ -8782,9 +8874,11 @@ public enum FeedRanker {
                     let d = distance[left][right]
                     if d < bar { look = lookWeight * (bar - d) / bar }
                 }
-                let family = (radius > 0 && familyOf[left] == familyOf[right]
-                    && (familySize[familyOf[left]] ?? 0) >= 2)
-                    ? familyWeight : 0
+                let sameLook = radius > 0 && familyOf[left] == familyOf[right]
+                    && (familySize[familyOf[left]] ?? 0) >= 2
+                let sameSubject = subjects[left] != nil
+                    && subjects[left] == subjects[right]
+                let family = sameLook || sameSubject ? familyWeight : 0
                 let occasion = events[left].isDisjoint(with: events[right])
                     ? 0 : occasionWeight
                 let shape = shapes.isEmpty || shapes[left] != shapes[right]
@@ -9027,7 +9121,10 @@ public enum FeedRanker {
             // holding two covers of one family and `tailscore.py`'s ENDING
             // line failed on the very slots the reserve exists to fix.
             var reservedFamilies: Set<Int> = []
+            var reservedSubjects: Set<String> = []
             let shortlist = ranked.filter { item in
+                if let subject = subjects[item],
+                   !reservedSubjects.insert(subject).inserted { return false }
                 let family = familyOf[item]
                 guard family >= 0, (familySize[family] ?? 0) >= 2 else { return true }
                 return reservedFamilies.insert(family).inserted
@@ -9070,6 +9167,24 @@ public enum FeedRanker {
         func kernel(_ gap: Int) -> Double {
             1.0 - Double(gap - 1) / Double(window)
         }
+        /// What one pet pays on top for standing next to itself, or one post
+        /// away. The kernel above is nearly flat there, so when a fifth of a
+        /// feed is the dog, two dogs side by side cost the search no more than
+        /// two dogs three posts apart, and it left them side by side.
+        func touching(_ gap: Int) -> Double {
+            gap == 1 ? 3 * familyWeight : gap == 2 ? familyWeight : 0
+        }
+        func petCrowding(_ arrangement: [Int], _ position: Int, ahead: Bool) -> Double {
+            guard let pet = subjects[arrangement[position]] else { return 0 }
+            var cost = 0.0
+            for offset in ahead ? [1, 2] : [-2, -1, 1, 2] {
+                let slot = position + offset
+                guard slot >= 0, slot < count,
+                      subjects[arrangement[slot]] == pet else { continue }
+                cost += touching(abs(offset))
+            }
+            return cost
+        }
 
         // THE SCREENFUL THAT STRADDLES THE OPENING.
         //
@@ -9103,11 +9218,37 @@ public enum FeedRanker {
                 }
             }
         }
-        func frozenShapePenalty(_ item: Int, at position: Int) -> Double {
-            guard position < window, !shapes.isEmpty,
-                  let costs = frozenShapeCost[shapes[item]]
-            else { return 0 }
-            return costs[position]
+        // The subject straddles the join the same way, and is charged for it in
+        // the same currency: the dog that closed the opening and the dog that
+        // follows it are one screenful.
+        var frozenSubjectCost: [String: [Double]] = [:]
+        if window > 0, subjects.contains(where: { $0 != nil }) {
+            let frozenSubjects = (context.feedState.queue
+                + selected[..<held].map { prepared[$0].spec }).suffix(window).map {
+                RankingPolicy.arrivingSubject($0, keys: assetSubjectKeys, law: pageLaw)
+                    .flatMap(RecurringSubjectBudget.pet)
+            }
+            for position in 0..<window {
+                for (back, key) in frozenSubjects.reversed().enumerated() {
+                    let gap = position + 1 + back
+                    guard gap <= window else { break }
+                    guard let key else { continue }
+                    frozenSubjectCost[
+                        key, default: [Double](repeating: 0, count: window)
+                    ][position] += kernel(gap) * familyWeight + touching(gap)
+                }
+            }
+        }
+        func frozenPenalty(_ item: Int, at position: Int) -> Double {
+            guard position < window else { return 0 }
+            var cost = 0.0
+            if !shapes.isEmpty, let costs = frozenShapeCost[shapes[item]] {
+                cost += costs[position]
+            }
+            if let subject = subjects[item], let costs = frozenSubjectCost[subject] {
+                cost += costs[position]
+            }
+            return cost
         }
 
         // ---- THE CLASS QUOTA, and it is ONE-SIDED on purpose.
@@ -9301,7 +9442,8 @@ public enum FeedRanker {
             if position + 1 < count, forms[arrangement[position + 1]] == forms[item] {
                 energy += formWeight
             }
-            energy += frozenShapePenalty(item, at: position)
+            energy += frozenPenalty(item, at: position)
+            energy += petCrowding(arrangement, position, ahead: false)
             if !reserved.contains(item) {
                 energy += driftWeight
                     * Double(abs(position - origin[item])) / Double(count)
@@ -9325,7 +9467,8 @@ public enum FeedRanker {
                    forms[arrangement[position + 1]] == forms[item] {
                     energy += formWeight
                 }
-                energy += frozenShapePenalty(item, at: position)
+                energy += frozenPenalty(item, at: position)
+                energy += petCrowding(arrangement, position, ahead: true)
                 if !reserved.contains(item) {
                     energy += driftWeight
                         * Double(abs(position - origin[item])) / Double(count)
@@ -9423,6 +9566,22 @@ public enum FeedRanker {
             }
         }
         order = best
+        if ProcessInfo.processInfo.environment["REPLAY_TRACE_SEQUENCE"] != nil {
+            for (position, item) in order.enumerated() {
+                let close = (max(0, position - 3)..<min(count, position + 4))
+                    .filter { $0 != position }
+                    .reduce(0) { $0 + pairFamily[item][order[$1]] }
+                print(
+                    "SEQUENCE \(held + position) from \(held + origin[item]) "
+                        + "\(subjects[item] ?? "-") family=\(familyOf[item])"
+                        + "x\(familySize[familyOf[item]] ?? 0) near="
+                        + String(format: "%.1f", close)
+                        + " shape=\(shapes.isEmpty ? "-" : shapes[item])"
+                        + (reserved.contains(item) ? " reserved" : "")
+                        + " \(clusters[item])"
+                )
+            }
+        }
 
         // Belt and braces, the same guard the delay pass carries: a pass that
         // silently dropped a post would read as a coverage change and be
@@ -9472,7 +9631,7 @@ public enum FeedRanker {
                     outcome.shape += k * pairShape[item][other]
                 }
             }
-            outcome.shape += frozenShapePenalty(item, at: position)
+            outcome.shape += frozenPenalty(item, at: position)
             if position + 1 < count, forms[order[position + 1]] == forms[item] {
                 outcome.form += formWeight
             }
@@ -9593,21 +9752,9 @@ public enum FeedRanker {
         // it leaves the neighbourhood no worse on either, and the residual is
         // counted before and after and reported.
         func subjectKey(_ spec: PostSpec) -> String? {
-            if spec.provenance.clusterID.hasPrefix("subject:") {
-                let body = String(
-                    spec.provenance.clusterID.dropFirst("subject:".count)
-                )
-                let trimmed = body.range(of: ":part", options: .backwards)
-                    .map { String(body[body.startIndex..<$0.lowerBound]) } ?? body
-                let key = RecurringSubjectBudget.subjectKey(
-                    fromCollectionBody: trimmed
-                )
-                if !key.isEmpty { return key }
-            }
-            for id in pageLaw.arrivingPage(of: spec) {
-                if let key = assetSubjectKeys[id] { return key }
-            }
-            return nil
+            RankingPolicy.arrivingSubject(
+                spec, keys: assetSubjectKeys, law: pageLaw
+            )
         }
         var subjects = context.feedState.queue.map(subjectKey)
             + selected.map { subjectKey(prepared[$0].spec) }
@@ -9680,7 +9827,8 @@ public enum FeedRanker {
                 guard PostCandidateGenerator.pageAnchorVerdict(
                     asset: asset,
                     signal: signal,
-                    configuration: context.configuration
+                    configuration: context.configuration,
+                    worth: context.worthByID[id]
                 ).eligible else { return false }
                 if coverHasFaces, signal.faceCount == 0 { return false }
                 // A look repair must not walk the post ONTO writing. The
@@ -10016,6 +10164,36 @@ enum RankingPolicy {
         }
     }
 
+    /// The recurring subject of the page a post ARRIVES on.
+    ///
+    /// Not `orderedAssetIDs.first`. A `single` and a `carousel` do arrive on
+    /// one frame, but a `mosaic` arrives on a GRID — two to four photographs
+    /// at once — and the reader who says "that is the dog again" is reading
+    /// all of them. Judging a mosaic by its top-left tile let a four-tile
+    /// sheet of the dog sit directly beside a dog hero, because the tile that
+    /// happened to be first was labelled `textile`.
+    static func arrivingSubject(
+        _ spec: PostSpec, keys: [String: String], law: PageLaw
+    ) -> String? {
+        // An era catalogue IS the subject, whatever its tiles happen to be
+        // labelled: it is a grid of nothing but that subject.
+        if spec.provenance.clusterID.hasPrefix("subject:") {
+            let body = String(
+                spec.provenance.clusterID.dropFirst("subject:".count)
+            )
+            let trimmed = body.range(of: ":part", options: .backwards)
+                .map { String(body[body.startIndex..<$0.lowerBound]) } ?? body
+            let key = RecurringSubjectBudget.subjectKey(
+                fromCollectionBody: trimmed
+            )
+            if !key.isEmpty { return key }
+        }
+        for id in law.arrivingPage(of: spec) {
+            if let key = keys[id] { return key }
+        }
+        return nil
+    }
+
     /// THE SHAPE OF THE PAGE, which is the first thing about a post the reader
     /// takes in and the only thing spacing could not see.
     ///
@@ -10213,6 +10391,28 @@ enum RankingPolicy {
         CandidateProvenance.mintedClusterID(clusterID)
     }
 
+    /// HOW LONG A FEED HAS TO BE BEFORE LONE PHOTOGRAPHS NEED STORIES TO PAY
+    /// FOR THEM.
+    ///
+    /// The hero fraction keeps a feed full of stories from being diluted by
+    /// single pictures. In a library that has no stories to dilute it said
+    /// something else entirely: somebody who takes one photograph a fortnight,
+    /// or who kept seventy favourites and nothing else, was shown eight posts
+    /// and told that was their life. 154 of the seventy-favourite library's
+    /// refusals named this rule and no other. So a short feed goes on with its
+    /// best lone photographs, every other rule still asked of each of them,
+    /// until it is a feed. On the five measured rolls, all longer than this or
+    /// out of lone candidates, nothing changes.
+    ///
+    /// Only on full evidence: halfway through a scan a short feed is short
+    /// because the stories have not been read yet, and the seats would be gone
+    /// when they arrive.
+    static func shortestFeedWithoutLonePhotographs(context: RankingContext) -> Int {
+        let viable = max(0, context.configuration.minimumFeedPosts)
+        return context.evidenceFraction >= 1
+            ? max(viable, context.configuration.shortFeedPosts) : viable
+    }
+
     /// HOW MANY HERO POSTS `nonHeroPosts` STORIES PAY FOR — the one hero
     /// formula, in one place, so `maximumHeroFraction` means one thing.
     ///
@@ -10296,6 +10496,13 @@ enum RecurringSubjectBudget {
             return "dog"
         }
         return nil
+    }
+
+    /// The subjects a reader recognises as the same one again. Greenery behind
+    /// two different people is `plant` twice and nobody notices; the same dog
+    /// twice is the same dog.
+    static func pet(_ key: String) -> String? {
+        ["dog", "cat", "pet"].contains(key) ? key : nil
     }
 
     /// Asset → the one recurring subject its labels name most confidently, for
@@ -10605,6 +10812,11 @@ enum RecurringSubjectBudget {
         prepared: [PreparedPost],
         assets: [AssetRecord],
         signals: [String: VisionSignals],
+        /// What `assetSubjectKeys` found, prints included. The labels alone
+        /// name about half the frames of a pet, and a budget that sees half of
+        /// them lets the other half through: once a lone photograph could earn
+        /// its page on looks, most of those that did were one pet.
+        subjectKeys: [String: String] = [:],
         timeZone: TimeZone,
         configuration: TuningConfiguration
     ) -> [String: SubjectStamp] {
@@ -10631,6 +10843,7 @@ enum RecurringSubjectBudget {
             for label in signal.sceneLabels.prefix(3) {
                 if let key = normalizedKey(label.label) { keys.insert(key) }
             }
+            if let key = subjectKeys[asset.stableID] { keys.insert(key) }
             if !keys.isEmpty { assetSubjects[asset.stableID] = keys }
         }
 
@@ -10697,6 +10910,7 @@ enum RecurringSubjectBudget {
                 for label in signal.sceneLabels where label.confidence >= 0.3 {
                     if let key = normalizedKey(label.label) { keys.insert(key) }
                 }
+                if let key = subjectKeys[assetID] { keys.insert(key) }
                 for key in keys { carriersByKey[key, default: 0] += 1 }
             }
             guard scored > 0,

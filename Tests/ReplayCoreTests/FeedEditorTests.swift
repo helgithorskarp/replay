@@ -13,14 +13,14 @@ struct FeedEditorTests {
     private func card(
         _ appeal: Double, day: String, solo: Bool = false, clip: Bool = false,
         peopled: Bool = true, pages: Int = 2, collection: Bool = false,
-        refused: Bool = false, place: String = "", subject: String? = nil,
+        place: String = "", subject: String? = nil,
         month: String? = nil, look: Int
     ) -> FeedRanker.StorefrontCard {
         var cover = [Double](repeating: 0, count: 64)
         cover[look] = 1
         return FeedRanker.StorefrontCard(
             appeal: appeal, solo: solo, clip: clip, peopled: peopled,
-            pages: pages, collection: collection, refused: refused,
+            pages: pages, collection: collection,
             days: [day], events: ["event-\(day)"], month: month ?? day,
             place: place, subjects: subject.map { [$0] } ?? [], cover: cover
         )
@@ -86,13 +86,142 @@ struct FeedEditorTests {
                 order([first, great, other], slots: 2) == [1, 2])
     }
 
-    @Test("A post the exit verdict will refuse never holds a slot")
-    func doomedPosts() {
-        let cards = [
-            card(0.99, day: "a", refused: true, look: 0),
-            card(0.50, day: "b", look: 1), card(0.49, day: "c", look: 2),
+    @Test("A post the exit verdict will refuse takes no part in the order")
+    func refusedPostsStepAside() {
+        var signals = Dictionary(uniqueKeysWithValues: (0..<60).map {
+            ("roll-\($0)", VisionSignals(
+                assetID: "roll-\($0)", aestheticScore: 0.7,
+                sceneLabels: [SceneLabel("outdoor", confidence: 0.8)]
+            ))
+        })
+        // A bare ceiling: nobody in it, and nothing the classifier is sure of.
+        for id in ["ceiling", "sofa"] {
+            signals[id] = VisionSignals(
+                assetID: id, aestheticScore: 0.7,
+                sceneLabels: [SceneLabel("material", confidence: 0.4)]
+            )
+        }
+        let assets = signals.keys.sorted().enumerated().map { day, id in
+            AssetRecord(
+                stableID: id,
+                creationDate: start.addingTimeInterval(Double(day) * 86_400)
+            )
+        }
+        let prepared = [
+            post("a", ["roll-1", "roll-2"]), post("b", ["ceiling"]),
+            post("c", ["roll-3"]), post("d", ["sofa"]),
         ]
-        #expect(!order(cards, slots: 3).contains(0))
+        var selected = [2, 1, 3, 0]
+        let refused = FeedRanker.refusedStepAside(
+            selected: &selected, prepared: prepared,
+            context: RankingContext(
+                assets: assets, signals: signals, clusters: [],
+                // The head has seen a dog on that sofa.
+                worthByID: ["ceiling": 0.3, "sofa": 0.8]
+            )
+        )
+        #expect(refused == [1])
+        #expect(selected == [2, 3, 0])
+    }
+
+    // MARK: - What a page of loose ends is about
+
+    private func things(
+        _ frames: [Frame], subjects: [String: String] = [:]
+    ) -> [[String]] {
+        let assets = frames.map {
+            AssetRecord(
+                stableID: $0.id, creationDate: start.addingTimeInterval($0.second),
+                mediaType: .photo, isFavorite: $0.loved
+            )
+        }
+        let signals = Dictionary(uniqueKeysWithValues: frames.map {
+            ($0.id, VisionSignals(
+                assetID: $0.id, aestheticScore: $0.look, faceRects: $0.faces,
+                featureVector: $0.vector
+            ))
+        })
+        let context = RankingContext(
+            assets: assets, signals: signals, clusters: [],
+            worthByID: Dictionary(uniqueKeysWithValues: frames.map { ($0.id, $0.worth) })
+        )
+        let desk = FeedRanker.EditorDesk(
+            context: context,
+            assetsByID: Dictionary(uniqueKeysWithValues: assets.map { ($0.stableID, $0) })
+        )
+        let ids = frames.map(\.id)
+        return FeedRanker.looseEndThings(
+            ids, desk: desk, assetSubjectKeys: subjects, lookBar: 0.8
+        ).map { $0.map { ids[$0] } }
+    }
+
+    @Test("Loose ends are about one thing: one afternoon, the same people, the same pet")
+    func looseEndsAreOneThing() {
+        let day = 86_400.0
+        let frames = [
+            Frame(id: "concert", second: 0, worth: 0.67, axis: 0),
+            Frame(id: "dog", second: day, worth: 0.64, axis: 2),
+            Frame(id: "friends", second: 2 * day, worth: 0.70, axis: 4, faces: [Self.face]),
+            Frame(id: "friends-again", second: 20 * day, worth: 0.75, axis: 6, faces: [Self.face]),
+            Frame(id: "painting", second: 30 * day, worth: 0.53, axis: 8),
+            Frame(id: "painting-close", second: 30 * day + 40, worth: 0.34, axis: 10),
+            Frame(id: "dog-in-spring", second: 80 * day, worth: 0.80, axis: 12),
+        ]
+        // Strongest first, and the strongest is what the page stays about.
+        #expect(things(frames, subjects: ["dog": "dog", "dog-in-spring": "dog"]) == [
+            ["dog", "dog-in-spring"], ["friends", "friends-again"],
+            ["concert"], ["painting", "painting-close"],
+        ])
+    }
+
+    @Test("Two faces months apart are two strangers, and a favourite is the strongest thing there is")
+    func looseEndsAcrossMonths() {
+        let day = 86_400.0
+        #expect(things([
+            Frame(id: "spring", second: 0, worth: 0.80, axis: 0, faces: [Self.face]),
+            Frame(id: "summer", second: 70 * day, worth: 0.60, axis: 2, faces: [Self.face], loved: true),
+        ]) == [["summer"], ["spring"]])
+    }
+
+    @Test("Two pictures that look alike are one thing, whatever the classifier called them")
+    func looseEndsThatLookAlike() {
+        let day = 86_400.0
+        #expect(things([
+            Frame(id: "on-the-sofa", second: 0, worth: 0.72, axis: 0),
+            Frame(id: "concert", second: 20 * day, worth: 0.67, axis: 6),
+            Frame(id: "in-the-hall", second: 50 * day, worth: 0.64, axis: 0, tilt: 0.7),
+        ]) == [["on-the-sofa", "in-the-hall"], ["concert"]])
+    }
+
+    // MARK: - A photograph that may stand alone
+
+    @Test("The interest head answers for a still it is sure of, never for a clip")
+    func standsAlone() {
+        func asset(_ type: MediaType, camera: Bool? = nil) -> AssetRecord {
+            AssetRecord(
+                stableID: "a", creationDate: start, mediaType: type,
+                hasCameraMetadata: camera
+            )
+        }
+        #expect(FeedRanker.standsAlone(asset(.photo), worth: 0.63))
+        #expect(!FeedRanker.standsAlone(asset(.photo), worth: 0.61))
+        #expect(!FeedRanker.standsAlone(asset(.photo), worth: nil))
+        #expect(!FeedRanker.standsAlone(asset(.video), worth: 0.9))
+
+        // Nobody in it and nothing the classifier can name: a page of its own
+        // only when the head has seen why.
+        let sofa = VisionSignals(
+            assetID: "a", aestheticScore: 0.7,
+            sceneLabels: [SceneLabel("textile", confidence: 0.5)]
+        )
+        func mayOpen(_ worth: Double?) -> Bool {
+            PostCandidateGenerator.pageAnchorVerdict(
+                asset: asset(.photo), signal: sofa, configuration: .default, worth: worth
+            ).eligible
+        }
+        #expect(!mayOpen(nil))
+        #expect(!mayOpen(0.5))
+        #expect(mayOpen(0.7))
     }
 
     // MARK: - What a post keeps
@@ -107,6 +236,13 @@ struct FeedEditorTests {
         var faces: [NormalizedRect] = []
         var video = false
         var loved = false
+
+        var vector: [Double] {
+            var vector = [Double](repeating: 0, count: 64)
+            vector[axis % 64] = cos(tilt)
+            vector[(axis + 1) % 64] = sin(tilt)
+            return vector
+        }
     }
 
     private static let face = NormalizedRect(x: 0.3, y: 0.3, width: 0.25, height: 0.25)
@@ -115,7 +251,8 @@ struct FeedEditorTests {
     /// Runs the editor over one post in a library that also holds enough
     /// unrelated frames for the roll's own bars to exist.
     private func edited(
-        _ frames: [Frame], neighbours: Int = 40, cluster: String? = nil
+        _ frames: [Frame], neighbours: Int = 40, others: Double? = nil,
+        cluster: String? = nil
     ) -> (ids: [String]?, outcome: FeedRanker.EditOutcome) {
         var assets: [AssetRecord] = []
         var signals: [String: VisionSignals] = [:]
@@ -126,12 +263,9 @@ struct FeedEditorTests {
                 mediaType: f.video ? .video : .photo, duration: f.video ? 8 : 0,
                 isFavorite: f.loved
             ))
-            var vector = [Double](repeating: 0, count: 64)
-            vector[f.axis % 64] = cos(f.tilt)
-            vector[(f.axis + 1) % 64] = sin(f.tilt)
             signals[f.id] = VisionSignals(
                 assetID: f.id, aestheticScore: f.look, faceRects: f.faces,
-                featureVector: vector
+                featureVector: f.vector
             )
             worth[f.id] = f.worth
         }
@@ -139,7 +273,7 @@ struct FeedEditorTests {
         for k in 0..<neighbours {
             add(Frame(
                 id: "other-\(k)", second: Double(k + 1) * 86_400 * 3,
-                worth: 0.5 + Double(k % 10) / 25, axis: 20 + k % 40,
+                worth: others ?? 0.5 + Double(k % 10) / 25, axis: 20 + k % 40,
                 tilt: Double(k) * 0.03
             ))
         }
@@ -264,6 +398,16 @@ struct FeedEditorTests {
         var kept = frames
         kept[1].loved = true
         #expect(edited(kept).ids?.contains("dull-1") == true)
+    }
+
+    @Test("A short feed is not made shorter: only a long one can spare its plain posts")
+    func aShortFeedKeepsItsPlainPosts() {
+        let plain = [Frame(id: "plain", second: 0, worth: 0.45, axis: 0)]
+        // Three posts in the whole library, all plainer than the usual bar.
+        // (`withdrawn` above pins the other half: filler never runs.)
+        #expect(edited(plain, neighbours: 12, others: 0.47).ids == ["plain"])
+        // The same post among forty others is the one nobody would miss.
+        #expect(edited(plain, neighbours: 164, others: 0.47).ids == nil)
     }
 
     @Test("A pet collection stops at its best handful, each a different picture")
