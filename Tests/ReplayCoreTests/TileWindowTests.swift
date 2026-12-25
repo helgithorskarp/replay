@@ -52,9 +52,9 @@ import Testing
 
     /// Posts that nobody has opened yet have not been measured.
     @Test func withoutMeasurementsTheFacesTheScanFoundAreEnough() {
-        var hint = TemplateCropHint()
-        hint.faceRects = [face(at: 0.8)]
-        let window = TileWindow(of: TemplateFrame(aspect: 1.5, hint: hint), aspect: threeByFour)
+        let window = TileWindow(
+            of: TemplateFrame(aspect: 1.5, faces: [face(at: 0.8)]), aspect: threeByFour
+        )
         #expect(window.keepsEverybody)
         #expect(window.rect.x + window.rect.width >= 0.9)
     }

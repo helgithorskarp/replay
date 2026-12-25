@@ -31,10 +31,7 @@ extension AppModel {
             return TileWindow(of: TemplateFrame(aspect: aspect), aspect: aspect)
         }
         return TileWindow(
-            of: TemplateFrame(
-                record: record, signals: persisted.signals[id], hint: persisted.cropHints[id]
-            ),
-            aspect: aspect
+            of: TemplateFrame(record: record, signals: persisted.signals[id]), aspect: aspect
         )
     }
 

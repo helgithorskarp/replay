@@ -28,7 +28,7 @@ public struct TileWindow: Hashable, Sendable {
         let weight = subjects.reduce(0) { $0 + $1.area }
         let middle = weight > 0
             ? subjects.reduce(0) { $0 + ($1.span.lowerBound + $1.span.upperBound) / 2 * $1.area } / weight
-            : Self.restingPoint(of: frame, sideways: sideways)
+            : 0.5
 
         var best = (start: (1 - keep) / 2, score: -Double.infinity, cuts: false)
         for step in 0...Self.steps {
@@ -59,18 +59,9 @@ public struct TileWindow: Hashable, Sendable {
 
     /// The faces, or else the people, or else the animals.
     private static func subjects(of frame: TemplateFrame) -> [NormalizedRect] {
-        let faces = (frame.framing?.faces ?? []) + (frame.hint?.faceRects ?? [])
+        let faces = (frame.framing?.faces ?? []) + frame.faces
         if !faces.isEmpty { return faces }
         guard let framing = frame.framing else { return [] }
         return framing.people.isEmpty ? framing.animals : framing.people
-    }
-
-    /// Where the eye rests in a picture of nobody.
-    private static func restingPoint(of frame: TemplateFrame, sideways: Bool) -> Double {
-        if let box = frame.salientBounds {
-            return sideways ? box.x + box.width / 2 : box.y + box.height / 2
-        }
-        guard let point = frame.hint?.saliencyPoint else { return 0.5 }
-        return sideways ? point.x : point.y
     }
 }
