@@ -275,8 +275,9 @@ public final class PlaceNamer: @unchecked Sendable {
     ///   * a frame says the name, on a sign or a ticket or a wall;
     ///   * or, for a stadium, zoo, theme park or airport, something seen beside it
     ///     that day looks like one;
-    ///   * or the post stood in the middle of a ground one enters on purpose, out
-    ///     of a crowded town centre, and nobody in the library lives next door;
+    ///   * or the post, or that day, stood in the middle of a ground one enters on
+    ///     purpose, out of a crowded town centre, and nobody in the library lives
+    ///     next door;
     ///   * or it is a park in open country, where there is no town to name.
     private func isWitnessed(
         _ name: String,
@@ -301,14 +302,33 @@ public final class PlaceNamer: @unchecked Sendable {
             }
             return inOpenCountry.count * 2 > members.count
         }
-        if looksLikeOne(ground, on: Set(members.compactMap(day(of:)))) {
-            return true
-        }
+        let days = Set(members.compactMap(day(of:)))
+        if looksLikeOne(ground, on: days) { return true }
         guard let core = ground.kind.coreKilometres else { return false }
-        let distances = fixes.map(\.venue.kilometres).sorted()
-        return distances[distances.count / 2] <= core
+        return [
+            fixes.map(\.venue.kilometres),
+            distances(from: ground, on: days),
+        ].contains {
+            !$0.isEmpty && $0.sorted()[$0.count / 2] <= core
+        }
             && !town(at: ground.centre).isDowntown
             && !placeIdentity.isRegularGround(ground.centre)
+    }
+
+    /// How far from its middle the photographs of those days stood that were
+    /// taken on this ground, whichever post holds them. Two pictures at the
+    /// gate are a day inside when the rest of the day is.
+    private func distances(
+        from ground: PlaceNameResolver.Venue, on days: Set<Int>
+    ) -> [Double] {
+        days.flatMap { fixesOfDay[$0] ?? [] }
+            .filter { !filedCoordinates.contains($0.coordinate) }
+            .map {
+                ReplayGeography.distanceKilometers(
+                    from: $0.coordinate, to: ground.centre
+                )
+            }
+            .filter { $0 <= ground.kind.claimKilometres }
     }
 
     /// Any frame of those days taken beside the ground, whether or not this

@@ -226,6 +226,23 @@ struct PlaceNamerTests {
         #expect(anotherDay.venue == nil)
     }
 
+    /// A picture from the edge belongs to a day inside when most of that day
+    /// stood in the middle of the park, whichever post holds it. A day spent
+    /// at the edge does not.
+    @Test func aDayInTheMiddleOfAParkVouchesForItsEdge() throws {
+        let edge = [Frame(latitude: 52.9958, longitude: -1.8924)]
+        let inside = [52.9920, 52.9915].map {
+            Frame(latitude: $0, longitude: -1.8930, labels: ["pool"])
+        }
+        #expect(try name(Self.waterPark, edge, elsewhere: inside).venue == "Alton Towers")
+        let outside = [52.9961, 52.9955].map {
+            Frame(latitude: $0, longitude: -1.8930, labels: ["pool"])
+        }
+        #expect(try name(
+            Self.waterPark, edge, elsewhere: outside + inside.prefix(1)
+        ).venue == nil)
+    }
+
     /// Labels match as whole words: "car" must not vouch for "carnival".
     @Test func aLabelIsAWholeWord() throws {
         let answer = try name(Self.waterPark, [
