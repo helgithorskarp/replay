@@ -215,25 +215,6 @@ private struct WaitingWall: View {
     }
 }
 
-/// The white button of a page of words.
-private struct PageButton: ButtonStyle {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(ReplayStyle.buttonLabel)
-            .foregroundStyle(.black)
-            .multilineTextAlignment(.center)
-            .padding(.vertical, 6)
-            .padding(.horizontal, ReplayStyle.margin)
-            .frame(maxWidth: .infinity, minHeight: ReplayStyle.pageButton)
-            .background(.white.opacity(configuration.isPressed ? 0.88 : 1), in: .capsule)
-            .contentShape(.capsule)
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
-    }
-}
-
 extension PurchaseStore.Activity {
     /// What the reader should know about the last thing they asked for.
     var note: String? {
