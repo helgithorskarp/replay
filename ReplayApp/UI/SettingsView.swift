@@ -68,7 +68,7 @@ private struct PhotosSection: View {
                 if isFetching {
                     LabeledContent("Fetching from iCloud") { ProgressView() }
                 } else {
-                    Button("Fetch over Wi-Fi") {
+                    Button("Fetch over Wi‑Fi") {
                         Task {
                             let answer = await model.fetchWaitingPhotos()
                             needsWiFi = answer == .needsWiFi
@@ -88,8 +88,8 @@ private struct PhotosSection: View {
         _ photos: String, count: Int, needsWiFi: Bool
     ) -> String {
         needsWiFi
-            ? "Connect to Wi-Fi with Low Data Mode off, then try again. \(photos) \(count == 1 ? "is" : "are") still only in iCloud."
-            : "\(photos) \(count == 1 ? "is" : "are") only in iCloud. Replay adds \(count == 1 ? "it" : "them") on Wi-Fi while your iPhone charges, or when you ask."
+            ? "Connect to Wi‑Fi with Low Data Mode off, then try again. \(photos) \(count == 1 ? "is" : "are") still only in iCloud."
+            : "\(photos) \(count == 1 ? "is" : "are") only in iCloud. Replay adds \(count == 1 ? "it" : "them") on Wi‑Fi while your iPhone charges, or when you ask."
     }
 }
 
@@ -291,7 +291,7 @@ private struct PrivacySection: View {
             // its `ShareSource` half for a file somebody shares,
             // `AppModel.passMayFetch` for the rest.
             Label(
-                "Photos you keep in iCloud come from there when you reach or share them, and on Wi-Fi to join your feed.",
+                "Photos you keep in iCloud come from there when you reach or share them, and on Wi‑Fi to join your feed.",
                 systemImage: "icloud.and.arrow.down"
             )
             // `TimePlaceCaption`, with names from the bundled gazetteer.

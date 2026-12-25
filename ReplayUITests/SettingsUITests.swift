@@ -179,7 +179,7 @@ final class SettingsUITests: XCTestCase {
         // A story they could not read before, wherever the free ones stand.
         XCTAssertTrue(app.buttons["Share"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["Restore purchase"].exists)
-        XCTAssertFalse(app.staticTexts["You're all caught up"].exists)
+        XCTAssertFalse(app.staticTexts["You’re all caught up"].exists)
         sleep(2)
         shoot("unlock-bought")
     }

@@ -71,7 +71,7 @@ final class SoundUITests: XCTestCase {
                 )
             }
             app.buttons.matching(
-                NSPredicate(format: "label IN {'Choose photos', 'Make my feed'}")
+                NSPredicate(format: "label IN {'Pick photos', 'Make my feed'}")
             ).firstMatch.tap()
             XCTAssertTrue(
                 app.otherElements["feed-page-0"].waitForExistence(timeout: 90)

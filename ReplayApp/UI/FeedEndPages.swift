@@ -30,7 +30,7 @@ struct FinPageView: View {
             LookingScreen(others: [backToTop], safeAreaInsets: safeAreaInsets)
         } else if model.photoAuthorization == .limited {
             MessageScreen(
-                title: "That's everything you picked",
+                title: "That’s everything you picked",
                 detail: "Add more photos and Replay will build more posts.",
                 action: .init("Add more photos") {
                     model.presentLimitedLibraryPicker()
@@ -40,7 +40,7 @@ struct FinPageView: View {
             )
         } else {
             MessageScreen(
-                title: "You're all caught up",
+                title: "You’re all caught up",
                 detail: "New photos appear here on their own.",
                 action: backToTop,
                 safeAreaInsets: safeAreaInsets
@@ -76,7 +76,7 @@ struct EmptyFeedView: View {
 
     var body: some View {
         let settings = MessageScreen.Action("Settings") { showSettings() }
-        let choose = MessageScreen.Action("Choose photos") {
+        let choose = MessageScreen.Action("Pick photos") {
             model.presentLimitedLibraryPicker()
         }
         Group {
@@ -85,8 +85,8 @@ struct EmptyFeedView: View {
                 LookingScreen(safeAreaInsets: safeAreaInsets)
             case .nothingChosen:
                 MessageScreen(
-                    title: "No photos chosen yet",
-                    detail: "Pick some and Replay makes a feed from them.",
+                    title: "No photos picked yet",
+                    detail: "Pick some, and Replay will make a feed from them.",
                     action: choose, others: [settings],
                     safeAreaInsets: safeAreaInsets
                 )
@@ -117,14 +117,14 @@ struct EmptyFeedView: View {
             case let .nothingUsable(count):
                 MessageScreen(
                     title: "Nothing to show yet",
-                    detail: "Replay looked through \(model.librarySays(count)) and found no story. It leaves out screenshots, saved pictures and papers. Take some photos and come back.",
+                    detail: "Replay looked through \(model.librarySays(count)) and found no story. It leaves out screenshots, saved pictures and photos of documents. Take some photos and come back.",
                     others: [settings],
                     safeAreaInsets: safeAreaInsets
                 )
             case let .inICloud(most):
                 if let hasWiFi {
                     let found = most
-                        ? "They aren't on this iPhone."
+                        ? "They aren’t on this iPhone."
                         : "Replay found no story in the ones on this iPhone."
                     let them = most ? "them" : "the rest"
                     MessageScreen(
