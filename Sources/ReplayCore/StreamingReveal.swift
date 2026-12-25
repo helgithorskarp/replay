@@ -240,6 +240,27 @@ public enum StreamingRevealPolicy {
         }
     }
 
+    /// A rebuild takes seconds and the reader does not stand still for it.
+    /// Posts they reached meanwhile were not locked when it began, so it may
+    /// have come out without them. They go back where the reader met them, and
+    /// whatever the rebuild made of the same photographs gives way.
+    public static func keeping(
+        reached: [PostSpec], in assembled: [PostSpec], state: StreamingRevealState
+    ) -> [PostSpec] {
+        guard !reached.isEmpty else { return assembled }
+        let reachedIDs = Set(reached.map(\.id))
+        let shown = Set(reached.flatMap(\.orderedAssetIDs))
+        let locked = Set(state.revealedPostIDs)
+        return pinned(
+            assembled: assembled.filter { post in
+                !reachedIDs.contains(post.id)
+                    && (locked.contains(post.id) || shown.isDisjoint(with: post.orderedAssetIDs))
+            },
+            state: state,
+            fallback: Dictionary(reached.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        )
+    }
+
     /// The queue with everything locked pinned to the front in its locked
     /// order. `fallback` supplies the spec for a locked id the rebuild no
     /// longer carries. Returns `assembled` untouched when the lock is already

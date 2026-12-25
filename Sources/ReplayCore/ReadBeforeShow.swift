@@ -19,6 +19,21 @@ public enum ReadBeforeShow {
         return !PersonalDocument.isPresent(in: signal)
     }
 
+    /// A photograph looked at a second time says what it said the first time.
+    /// The feed ends before the first unread one, so forgetting it would take
+    /// away every post from there on.
+    public static func keepingWords(
+        of before: VisionSignals?, in signals: VisionSignals
+    ) -> VisionSignals {
+        guard let before, before.textReadLongestSide != nil,
+              signals.textReadLongestSide == nil
+        else { return signals }
+        var signals = signals
+        signals.recognizedText = before.recognizedText
+        signals.textReadLongestSide = before.textReadLongestSide
+        return signals
+    }
+
     /// How much of the queue a reader may reach: the posts before the first
     /// one that still holds an unread or a refused photograph.
     public static func clearedDepth(

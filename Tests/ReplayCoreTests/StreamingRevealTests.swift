@@ -375,6 +375,22 @@ struct StreamingRevealTests {
         #expect(pinned.map(\.id) == ["a", "b", "c"])
     }
 
+    /// The reader went on to `b` while a rebuild was running that had only been
+    /// asked to keep `a`. It told b's photographs again in another post.
+    @Test
+    func aPostReachedDuringARebuildIsStillThereAfterIt() {
+        var retold = streamingRevealPost(id: "retold")
+        let reached = streamingRevealPost(id: "b")
+        retold.orderedAssetIDs = reached.orderedAssetIDs
+        let rebuilt = [streamingRevealPost(id: "a"), retold, streamingRevealPost(id: "c")]
+        let kept = StreamingRevealPolicy.keeping(
+            reached: [reached], in: rebuilt,
+            state: openState(locked: ["a", "b"], seenDepth: 2)
+        )
+        #expect(kept.map(\.id) == ["a", "b", "c"])
+        #expect(kept[1] == reached)
+    }
+
     /// The pipeline's half of the promise, on a real assembly.
     ///
     /// A locked retained queue must come out of the next rerun as an ordered

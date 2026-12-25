@@ -39,6 +39,20 @@ struct ReadBeforeShowTests {
         #expect(!ReadBeforeShow.isCleared(Self.read("a", lines: [Self.strip])))
     }
 
+    @Test("a photograph looked at again keeps what was read in it")
+    func lookedAtAgain() {
+        let again = VisionSignals(assetID: "a", aestheticScore: 0.9)
+        let kept = ReadBeforeShow.keepingWords(
+            of: Self.read("a", lines: ["OPEN ALL DAY"]), in: again
+        )
+        #expect(ReadBeforeShow.isCleared(kept))
+        #expect(kept.aestheticScore == 0.9)
+        #expect(kept.recognizedText?.map(\.text) == ["OPEN ALL DAY"])
+        let papers = Self.read("a", lines: [Self.strip])
+        #expect(!ReadBeforeShow.isCleared(ReadBeforeShow.keepingWords(of: papers, in: again)))
+        #expect(!ReadBeforeShow.isCleared(ReadBeforeShow.keepingWords(of: nil, in: again)))
+    }
+
     @Test("the reader reaches no further than the first unread photograph")
     func depthStopsAtTheFirstUnread() {
         let queue = [

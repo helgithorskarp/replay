@@ -66,7 +66,7 @@ extension AppModel {
                 in: output.state.queue.filter { !settled.contains($0.id) },
                 through: depth, signals: persisted.signals
             )
-            guard !unread.isEmpty else { return output }
+            guard !unread.isEmpty else { break }
             let lesson = await read(
                 unread,
                 width: scoringWidth,
@@ -83,6 +83,7 @@ extension AppModel {
             return position < depth && !settled.contains(post.id)
                 && !isCleared(post)
         }
+        keepWhatWasReached(since: promised, in: &output)
         return output
     }
 

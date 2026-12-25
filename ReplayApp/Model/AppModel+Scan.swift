@@ -163,10 +163,11 @@ extension AppModel {
         _ result: ScoredAsset, cameraMetadataUpdates: [String: Bool]
     ) async {
         let assetID = result.assetID
-        // Looked at again means read again.
         clearedAssetIDs.remove(assetID)
         if let signals = result.signals {
-            persisted.signals[assetID] = signals
+            persisted.signals[assetID] = ReadBeforeShow.keepingWords(
+                of: persisted.signals[assetID], in: signals
+            )
             persisted.cropHints[assetID] = result.cropHint
             persisted.ioFailureReasons.removeValue(forKey: assetID)
             if !result.fullFeatureVector.isEmpty {
