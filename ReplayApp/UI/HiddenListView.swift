@@ -57,6 +57,7 @@ private struct HiddenRow: View {
     @Environment(\.dynamicTypeSize) private var textSize
     let item: HiddenItem
     let showAgain: () -> Void
+    @State private var isLeaving = false
 
     var body: some View {
         // The button goes under the words when the text is large. Every row
@@ -71,7 +72,7 @@ private struct HiddenRow: View {
                 words
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Button("Show", action: showAgain)
+            Button("Show", action: leave)
                 .font(ReplayStyle.body.weight(.semibold))
                 .buttonStyle(.bordered)
                 .buttonBorderShape(.capsule)
@@ -80,6 +81,18 @@ private struct HiddenRow: View {
                 .accessibilityLabel("Show again, \(first)")
         }
         .padding(.vertical, 2)
+        .opacity(isLeaving ? 0 : 1)
+        .allowsHitTesting(!isLeaving)
+    }
+
+    /// Emptied before the next row moves up over it, because the rows are glass
+    /// and its words would be read through them.
+    private func leave() {
+        withAnimation(.easeOut(duration: 0.15)) {
+            isLeaving = true
+        } completion: {
+            showAgain()
+        }
     }
 
     private var words: some View {
