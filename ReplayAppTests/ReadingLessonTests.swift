@@ -41,33 +41,6 @@ final class ReadingLessonTests: XCTestCase {
         XCTAssertTrue(saved.needsFraming("old"))
     }
 
-    /// Photographs whose words have been read.
-    @MainActor
-    private func makeModel(
-        _ ids: [String], madeByReplay: Set<String> = [],
-        isMeasured: Bool = true, isInTheFeed: Bool = false
-    ) -> AppModel {
-        let model = AppModel(photoLibrary: PhotoLibraryAdapter())
-        var state = PersistedReplayState()
-        for id in ids {
-            state.assets.append(AssetRecord(
-                stableID: id, creationDate: .now, mediaType: .photo,
-                pixelWidth: 3_000, pixelHeight: 4_000,
-                sourceHints: madeByReplay.contains(id) ? [.madeByReplay] : []
-            ))
-            var signals = VisionSignals(
-                assetID: id, aestheticScore: 0.5, featureVector: [1]
-            )
-            signals.textReadLongestSide = 1_024
-            if isMeasured { signals.framing = PhotoFraming() }
-            state.signals[id] = signals
-        }
-        if isInTheFeed { state.feedState.queue = ids.map(post(of:)) }
-        model.replacePersistedStateForTesting(state)
-        addTeardownBlock { @MainActor in model.pendingSaveTask?.cancel() }
-        return model
-    }
-
     /// A clip is chosen by one moment of it. When the rest is looked at behind the
     /// reader and turns out to be somebody's screen, it does not get in.
     @MainActor
@@ -112,6 +85,33 @@ final class ReadingLessonTests: XCTestCase {
         model.clipsInDoubt.arrangementBegins()
         XCTAssertFalse(model.isCleared(post(of: "screen")), "the old feed still holds it")
         XCTAssertTrue(model.isCleared(post(of: "screen"), isNew: true))
+    }
+
+    /// Photographs whose words have been read.
+    @MainActor
+    private func makeModel(
+        _ ids: [String], madeByReplay: Set<String> = [],
+        isMeasured: Bool = true, isInTheFeed: Bool = false
+    ) -> AppModel {
+        let model = AppModel(photoLibrary: PhotoLibraryAdapter())
+        var state = PersistedReplayState()
+        for id in ids {
+            state.assets.append(AssetRecord(
+                stableID: id, creationDate: .now, mediaType: .photo,
+                pixelWidth: 3_000, pixelHeight: 4_000,
+                sourceHints: madeByReplay.contains(id) ? [.madeByReplay] : []
+            ))
+            var signals = VisionSignals(
+                assetID: id, aestheticScore: 0.5, featureVector: [1]
+            )
+            signals.textReadLongestSide = 1_024
+            if isMeasured { signals.framing = PhotoFraming() }
+            state.signals[id] = signals
+        }
+        if isInTheFeed { state.feedState.queue = ids.map(post(of:)) }
+        model.replacePersistedStateForTesting(state)
+        addTeardownBlock { @MainActor in model.pendingSaveTask?.cancel() }
+        return model
     }
 
     private func post(of id: String) -> PostSpec {
