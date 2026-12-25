@@ -437,11 +437,36 @@ struct FeedEditorTests {
     @Test("A post opens on somebody, and on a still before a clip")
     func theOpener() {
         let frames = [
-            Frame(id: "view", second: 0, worth: 0.9, look: 0.95, axis: 0),
-            Frame(id: "clip", second: 600, worth: 0.9, axis: 2, faces: [Self.face], video: true),
+            Frame(id: "view", second: 0, worth: 0.8, look: 0.62, axis: 0),
+            Frame(id: "clip", second: 600, worth: 0.8, axis: 2, faces: [Self.face], video: true),
             Frame(id: "smile", second: 1_200, worth: 0.7, axis: 4, faces: [Self.face]),
         ]
         #expect(edited(frames).ids?.first == "smile")
+    }
+
+    @Test("Somebody in the picture is an advantage at the front of a post, not a ticket")
+    func somebodyIsAnAdvantage() {
+        func opener(somebodyWorth: Double) -> String? {
+            edited([
+                Frame(id: "view", second: 0, worth: 0.8, axis: 0),
+                Frame(id: "somebody", second: 1_200, worth: somebodyWorth, axis: 4,
+                      faces: [Self.face]),
+            ]).ids?.first
+        }
+        #expect(opener(somebodyWorth: 0.42) == "view")
+        #expect(opener(somebodyWorth: 0.60) == "somebody")
+    }
+
+    @Test("A still opens before a clip that is a little better, not before one that is much better")
+    func aStillIsAnAdvantage() {
+        func opener(stillWorth: Double) -> String? {
+            edited([
+                Frame(id: "clip", second: 0, worth: 0.9, axis: 0, video: true),
+                Frame(id: "still", second: 1_200, worth: stillWorth, axis: 4),
+            ]).ids?.first
+        }
+        #expect(opener(stillWorth: 0.80) == "still")
+        #expect(opener(stillWorth: 0.50) == "clip")
     }
 
     @Test("A plain photograph opens before one an app has drawn on")

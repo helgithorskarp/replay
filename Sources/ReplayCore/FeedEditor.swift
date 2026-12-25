@@ -654,9 +654,10 @@ extension FeedRanker {
         return over
     }
 
-    /// The frame a post opens on: somebody, if anybody is in it; a still
-    /// before a clip, because a photograph is what the page shows before a
-    /// clip has loaded; and never a frame that may not anchor a page.
+    /// The frame a post opens on, and never one that may not anchor a page.
+    /// Somebody in it counts, and so does a still, because a photograph is what
+    /// the page shows before a clip has loaded. Neither decides alone: a small
+    /// face in a dull corner does not open a post about something else.
     static func openingFrame(
         of ids: [String], desk: EditorDesk
     ) -> String? {
@@ -675,12 +676,16 @@ extension FeedRanker {
         var field = ids.filter { eligible($0, clean: true) }
         if field.isEmpty { field = ids.filter { eligible($0, clean: false) } }
         if field.isEmpty { return ids.first }
-        let peopled = field.filter { desk.presence($0) > 0 }
-        if !peopled.isEmpty { field = peopled }
-        let stills = field.filter { !desk.isClip($0) }
-        if !stills.isEmpty { field = stills }
+        let vouched = field.filter { !desk.isDoubted($0) }
+        if !vouched.isEmpty { field = vouched }
+        let person = EditorOverrides.double("PERSON", 0.6)
+        let still = EditorOverrides.double("STILL", 1)
+        func lead(_ id: String) -> Double {
+            desk.openingValue(id) + (desk.presence(id) > 0 ? person : 0)
+                + (desk.isClip(id) ? 0 : still)
+        }
         return field.enumerated().max {
-            let a = desk.openingValue($0.element), b = desk.openingValue($1.element)
+            let a = lead($0.element), b = lead($1.element)
             return a == b ? $0.offset > $1.offset : a < b
         }?.element
     }
