@@ -102,6 +102,12 @@ struct SoundDesk {
     /// The clip stands still: a finger is on it, or everything was paused.
     private var isClipHeldByReader = false
     private var isClipPaused = false
+    /// Off when the reader has told the iPhone not to play videos unasked.
+    var clipsStartByThemselves = true {
+        didSet { if clipsStartByThemselves { isClipWaiting = false } }
+    }
+    /// The clip on screen has not been asked to play yet.
+    private(set) var isClipWaiting = false
 
     private var wantedSong: URL?
     private var playingSong: URL?
@@ -127,7 +133,7 @@ struct SoundDesk {
 
     /// The clip on screen has its sound on and it is reaching the reader.
     var isClipHeard: Bool {
-        mayPlay && choices.isLoud && wantsClipSound && clipHasSound
+        mayPlay && choices.isLoud && wantsClipSound && clipHasSound && !isClipWaiting
     }
 
     var clipHasSound: Bool {
@@ -135,7 +141,7 @@ struct SoundDesk {
     }
 
     /// The intro has no music, so there its clips' sound is all there is.
-    var areSamplesHeard: Bool { !isSpeakerOff && wantsClipSound }
+    var areSamplesHeard: Bool { !isSpeakerOff && wantsClipSound && !isClipWaiting }
 
     private var song: URL? {
         playingSong.flatMap { unplayableSongs.contains($0) ? nil : $0 }
@@ -146,7 +152,7 @@ struct SoundDesk {
             && (choices.isLoud || !isAnotherAppPlaying)
     }
 
-    private var isClipStill: Bool { isClipHeldByReader || isClipPaused }
+    private var isClipStill: Bool { isClipHeldByReader || isClipPaused || isClipWaiting }
 
     /// A clip on its way out keeps moving until its sound has gone.
     func shouldMove(_ id: String) -> Bool {
@@ -277,6 +283,7 @@ struct SoundDesk {
         // What stopped the last clip does not freeze this one.
         isClipPaused = false
         isClipHeldByReader = false
+        isClipWaiting = id != nil && !clipsStartByThemselves
     }
 
     mutating func clipLoaded(_ id: String, hasSound: Bool) {
@@ -351,8 +358,13 @@ struct SoundDesk {
     }
 
     /// A second tap on the same clip puts back whatever the first one found,
-    /// so listening to one clip in a muted feed does not unmute the feed.
+    /// so listening to one clip in a muted feed does not unmute the feed. A tap
+    /// on a clip that has not started starts it, with its sound.
     mutating func tapClip() {
+        if isClipWaiting {
+            isClipWaiting = false
+            if isClipHeard { return }
+        }
         guard let clipID, let hasSound = clipSoundtracks[clipID] else {
             isClipPaused = false
             if clipID != nil { tapWaitsForClip.toggle() }
@@ -383,6 +395,7 @@ struct SoundDesk {
             wantsClipSound = false
             mute()
         } else {
+            isClipWaiting = false
             turnOn()
             wantsClipSound = true
         }

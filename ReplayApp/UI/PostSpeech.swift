@@ -31,7 +31,9 @@ struct PostSpeech: ViewModifier {
                 if selectedPage > 0 {
                     Button("Previous page") { selectedPage -= 1 }
                 }
-                if isOnClip, model.playback.clipHasSound {
+                if isOnClip, model.playback.isClipWaiting {
+                    Button("Play clip", action: model.toggleClipSound)
+                } else if isOnClip, model.playback.clipHasSound {
                     Button(
                         model.playback.isClipHeard
                             ? "Turn clip sound off" : "Turn clip sound on",

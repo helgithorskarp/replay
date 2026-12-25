@@ -2,6 +2,7 @@
 import Foundation
 import Observation
 import ReplayCore
+import UIKit
 
 /// Every player in the app, and the one task that sets how loud they are.
 ///
@@ -23,6 +24,8 @@ final class PlaybackController {
     /// The clip on screen is audible, not merely asked to be.
     private(set) var isClipHeard = false
     private(set) var clipHasSound = false
+    /// The clip on screen stands still until it is tapped.
+    private(set) var isClipWaiting = false
     private(set) var areSamplesHeard = false
 
     /// Told whenever `isMuted` changes, whatever changed it, so the choice can
@@ -75,6 +78,7 @@ final class PlaybackController {
         self.openSong = openSong
         // Away until `enter`: the system can launch the app unseen.
         desk.leave()
+        desk.clipsStartByThemselves = UIAccessibility.isVideoAutoplayEnabled
         listenToTheSystem()
     }
 
@@ -177,6 +181,12 @@ final class PlaybackController {
         observers.add(AVAudioSession.mediaServicesWereResetNotification) { [weak self] _ in
             self?.startAfresh()
         }
+        observers.add(UIAccessibility.videoAutoplayStatusDidChangeNotification) {
+            [weak self] _ in
+            self?.change {
+                $0.clipsStartByThemselves = UIAccessibility.isVideoAutoplayEnabled
+            }
+        }
     }
 
     private func interruption(_ info: [AnyHashable: Any]?) {
@@ -278,6 +288,7 @@ final class PlaybackController {
         if isSpeakerOff != desk.isSpeakerOff { isSpeakerOff = desk.isSpeakerOff }
         if isClipHeard != desk.isClipHeard { isClipHeard = desk.isClipHeard }
         if clipHasSound != desk.clipHasSound { clipHasSound = desk.clipHasSound }
+        if isClipWaiting != desk.isClipWaiting { isClipWaiting = desk.isClipWaiting }
         if areSamplesHeard != desk.areSamplesHeard { areSamplesHeard = desk.areSamplesHeard }
     }
 

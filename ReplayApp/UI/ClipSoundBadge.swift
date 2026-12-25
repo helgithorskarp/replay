@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// The two things a clip says about its sound: a speaker after a tap, showing
-/// what is really heard, and "Tap for sound" on a silent clip.
+/// What a clip says about itself: a speaker after a tap, showing what is really
+/// heard, "Tap for sound" on a silent clip, and "Tap to play" on one that has
+/// not started because the iPhone is set not to play videos unasked.
 ///
 /// The feed and the intro both use it, so the intro teaches the feed's own
 /// gesture and the three hints are three in all.
@@ -10,6 +11,7 @@ struct ClipSoundBadge: View {
     let clipID: String?
     let hasSound: Bool
     let isHeard: Bool
+    let isWaiting: Bool
     /// Counts the reader's taps on clips. Every change shows the speaker.
     let taps: Int
     /// From the bottom of the screen to the hint, clear of the caption.
@@ -31,7 +33,7 @@ struct ClipSoundBadge: View {
     }
 
     private var hint: HintTrigger {
-        HintTrigger(clipID: clipID, isWorthSaying: hasSound && !isHeard)
+        HintTrigger(clipID: clipID, isWorthSaying: hasSound && !isHeard && !isWaiting)
     }
 
     var body: some View {
@@ -49,16 +51,10 @@ struct ClipSoundBadge: View {
                     )
             }
 
-            if hintVisible {
-                Label("Tap for sound", systemImage: "speaker.slash.fill")
-                    .font(ReplayStyle.smallStrong)
-                    .foregroundStyle(ReplayStyle.ink)
-                    .padding(.horizontal, 13)
-                    .padding(.vertical, 8)
-                    .background(.black.opacity(0.6), in: Capsule())
-                    .padding(.bottom, hintInset)
-                    .frame(maxHeight: .infinity, alignment: .bottom)
-                    .transition(.opacity)
+            if clipID != nil, isWaiting {
+                words("Tap to play", systemImage: "play.fill")
+            } else if hintVisible {
+                words("Tap for sound", systemImage: "speaker.slash.fill")
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -102,5 +98,17 @@ struct ClipSoundBadge: View {
         .onChange(of: clipID) { _, id in
             if id == nil { hintedClipID = nil }
         }
+    }
+
+    private func words(_ text: String, systemImage: String) -> some View {
+        Label(text, systemImage: systemImage)
+            .font(ReplayStyle.smallStrong)
+            .foregroundStyle(ReplayStyle.ink)
+            .padding(.horizontal, 13)
+            .padding(.vertical, 8)
+            .background(.black.opacity(0.6), in: Capsule())
+            .padding(.bottom, hintInset)
+            .frame(maxHeight: .infinity, alignment: .bottom)
+            .transition(.opacity)
     }
 }

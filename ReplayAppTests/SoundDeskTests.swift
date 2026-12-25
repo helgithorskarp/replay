@@ -516,6 +516,57 @@ final class SoundDeskTests: XCTestCase {
         XCTAssertTrue(desk.voices.isEmpty)
     }
 
+    // MARK: Videos that do not start by themselves
+
+    func testAClipWaitsForATapWhenVideosDoNotStartByThemselves() {
+        var desk = playing(first)
+        desk.clipsStartByThemselves = false
+        for id in ["one", "two"] {
+            desk.showClip(id)
+            desk.clipLoaded(id, hasSound: true)
+            run(&desk, 2)
+            XCTAssertFalse(desk.shouldMove(id))
+            XCTAssertTrue(desk.isClipWaiting)
+            XCTAssertEqual(
+                desk.gain(of: .song(first)), 1, "nothing else plays, so the music does"
+            )
+
+            desk.tapClip()
+            run(&desk, 2)
+            XCTAssertTrue(desk.shouldMove(id))
+            XCTAssertEqual(desk.gain(of: .clip(id)), 1, "one tap starts it, with sound")
+        }
+        desk.tapClip()
+        run(&desk, 2)
+        XCTAssertTrue(desk.shouldMove("two"), "the next tap is only about its sound")
+        XCTAssertFalse(desk.isClipHeard)
+    }
+
+    func testAWaitingClipStartsWithoutSoundToOffer() {
+        var desk = SoundDesk()
+        desk.clipsStartByThemselves = false
+        desk.showClip("clip")
+        desk.clipLoaded("clip", hasSound: false)
+        XCTAssertFalse(desk.shouldMove("clip"))
+        desk.tapClip()
+        run(&desk, 1)
+        XCTAssertTrue(desk.shouldMove("clip"))
+    }
+
+    func testAWaitingIntroClipStartsOnItsTap() {
+        var desk = SoundDesk()
+        desk.clipsStartByThemselves = false
+        for id in ["one", "two"] {
+            desk.showClip(id)
+            desk.clipLoaded(id, hasSound: true)
+            XCTAssertFalse(desk.areSamplesHeard)
+            desk.toggleSamples()
+            run(&desk, 1)
+            XCTAssertTrue(desk.areSamplesHeard)
+            XCTAssertTrue(desk.shouldMove(id))
+        }
+    }
+
     // MARK: The intro
 
     func testTheIntroStartsSilentAndMakesNoClaim() {

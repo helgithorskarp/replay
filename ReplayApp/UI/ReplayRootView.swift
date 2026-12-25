@@ -593,6 +593,7 @@ private struct IntroVideoPage: View {
                 clipID: isActive ? asset : nil,
                 hasSound: player != nil,
                 isHeard: model.playback.areSamplesHeard,
+                isWaiting: model.playback.isClipWaiting,
                 taps: clipTaps,
                 hintInset: bottomInset + 86
             )
@@ -651,6 +652,7 @@ private struct IntroTahoePage: View {
                 clipID: clipShouldPlay ? "IntroTahoe" : nil,
                 hasSound: player != nil,
                 isHeard: model.playback.areSamplesHeard,
+                isWaiting: model.playback.isClipWaiting,
                 taps: clipTaps,
                 hintInset: bottomInset + 86
             )

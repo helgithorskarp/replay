@@ -1375,6 +1375,7 @@ private struct PostPage: View {
                 clipID: isActive ? visibleVideoAssetID : nil,
                 hasSound: model.playback.clipHasSound,
                 isHeard: model.playback.isClipHeard,
+                isWaiting: model.playback.isClipWaiting,
                 taps: clipTaps,
                 hintInset: ReplayStyle.captionFloor + captionHeight + 56
             )
