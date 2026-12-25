@@ -29,15 +29,18 @@ struct PageSnapshot {
     }
 
     /// The top and bottom edge of everything of one colour in one column of the
-    /// page: the middle one, unless told otherwise.
+    /// page: the middle one, unless told otherwise. A shade over it makes it
+    /// darker and no other colour.
     func rows(like colour: UIColor, atX x: CGFloat? = nil) -> ClosedRange<CGFloat>? {
         let column = x.map { Int($0 * Self.scale) } ?? width / 2
         var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0
         colour.getRed(&red, green: &green, blue: &blue, alpha: nil)
         let matching = (0..<height).filter { y in
             let found = pixel(column, y)
-            return abs(found.red - red) < 0.12 && abs(found.green - green) < 0.12
-                && abs(found.blue - blue) < 0.12
+            let light = max(found.red, found.green, found.blue)
+            return light > 0.3 && abs(found.red / light - red) < 0.12
+                && abs(found.green / light - green) < 0.12
+                && abs(found.blue / light - blue) < 0.12
         }
         guard let first = matching.first, let last = matching.last else { return nil }
         return CGFloat(first) / Self.scale...CGFloat(last + 1) / Self.scale
