@@ -36,7 +36,10 @@ public struct PostGenerationContext: Sendable {
     public var libraryQualityFloor: Double
     /// v4: the capture events the library segments into. Empty on the legacy
     /// bucket path; candidates then carry no event provenance.
-    public var events: [CaptureEvent]
+    public var events: [CaptureEvent] {
+        didSet { eventIndex = EventIndex(events) }
+    }
+    private(set) var eventIndex: EventIndex
     /// How many assets across the whole library carry each scene label
     /// (confidence ≥ 0.3). Computed once here so caption-label selection can
     /// rank by DISTINCTIVENESS — "people/adult" tops every gathering on the
@@ -202,6 +205,7 @@ public struct PostGenerationContext: Sendable {
         self.configuration = configuration
         self.baseSeed = baseSeed
         self.events = events
+        eventIndex = EventIndex(events)
         // The library-wide anchors read the pinned calibration when one is
         // set: percentiles and label rarity over the currently-scored subset
         // drift as indexing progresses, and drifting anchors give the same
@@ -5096,9 +5100,9 @@ public enum PostCandidateGenerator {
         // question) — so a post that withdraws its claim also stops paying
         // fatigue, and a bag that pays no fatigue climbs into the opening.
         let claimsOccasion = cluster.claimsOccasion ?? true
-        let derived = context.events.isEmpty ? nil : context.events
-            .filter { !selectedIDs.isDisjoint(with: $0.assetIDs) }
-            .map(\.id)
+        let derived = context.events.isEmpty ? nil : context.eventIndex.holders
+            .positions(holding: selectedIDs)
+            .map { context.events[$0].id }
         let honest = !RuleSwitches.isDisabled("generation.eventClaimHonesty")
         let eventIDs: [String]? = (honest && !claimsOccasion) ? nil : derived
         return PostCandidate(
@@ -5991,22 +5995,19 @@ public enum PostCandidateGenerator {
     static func chapterFloor(context: PostGenerationContext) -> Int {
         let typed = 6
         guard !RuleSwitches.isDisabled("gen.subSceneGates") else { return typed }
-        var sizes: [Double] = []
-        for event in context.events where event.assetIDs.count >= 3 {
-            sizes.append(Double(event.assetIDs.count))
-        }
+        let sizes = context.eventIndex
         // Too few tellings to have an opinion: the hard minimum stands. A
         // library this small is all short events by definition.
-        guard sizes.count >= 8 else { return 4 }
-        let median = Int(ReplayMath.percentile(sizes, 0.5).rounded())
+        guard sizes.tellable >= 8 else { return 4 }
+        let median = Int(sizes.median.rounded())
         let discovered = min(max(4, median), typed)
         if let sweep = ProcessInfo.processInfo
             .environment["REPLAY_SWEEP_CHFLOOR"] {
             print(
-                "CHFLOOR tellable=\(sizes.count)"
-                    + " p25=\(ReplayMath.percentile(sizes, 0.25))"
-                    + " p50=\(ReplayMath.percentile(sizes, 0.5))"
-                    + " p75=\(ReplayMath.percentile(sizes, 0.75))"
+                "CHFLOOR tellable=\(sizes.tellable)"
+                    + " p25=\(sizes.lowerQuartile)"
+                    + " p50=\(sizes.median)"
+                    + " p75=\(sizes.upperQuartile)"
                     + " -> \(discovered)"
                     + (Int(sweep).map { " FORCED \($0)" } ?? "")
             )
@@ -6042,21 +6043,18 @@ public enum PostCandidateGenerator {
     static func chapterEntryFloor(context: PostGenerationContext) -> Int {
         let floor = chapterFloor(context: context)
         guard oneEntryFloorIsLive else { return 2 * floor }
-        var sizes: [Double] = []
-        for event in context.events where event.assetIDs.count >= 3 {
-            sizes.append(Double(event.assetIDs.count))
-        }
+        let sizes = context.eventIndex
         // Too few tellings to have an opinion: the minimum doubled stands, the
         // same silence `chapterFloor` keeps for a library this small.
-        guard sizes.count >= 8 else { return 2 * floor }
-        let upper = Int(ReplayMath.percentile(sizes, 0.75).rounded())
+        guard sizes.tellable >= 8 else { return 2 * floor }
+        let upper = Int(sizes.upperQuartile.rounded())
         let discovered = 2 * max(floor, upper)
         if let sweep = ProcessInfo.processInfo
             .environment["REPLAY_SWEEP_CHENTRY"] {
             print(
-                "CHENTRY tellable=\(sizes.count)"
-                    + " p50=\(ReplayMath.percentile(sizes, 0.5))"
-                    + " p75=\(ReplayMath.percentile(sizes, 0.75))"
+                "CHENTRY tellable=\(sizes.tellable)"
+                    + " p50=\(sizes.median)"
+                    + " p75=\(sizes.upperQuartile)"
                     + " chapterFloor=\(floor) -> \(discovered)"
                     + (Int(sweep).map { " FORCED \($0)" } ?? "")
             )
@@ -6429,10 +6427,9 @@ public enum PostCandidateGenerator {
             // occasion's list meant the first chapter to ship marked every
             // sibling's material as already-seen, and the richest chapter of a
             // five-day trip lost to its two smallest on exposure fatigue.
-            let chapterAssetIDs = Set(chapterCluster.assetIDs)
-            chapterCluster.eventIDs = context.events
-                .filter { !chapterAssetIDs.isDisjoint(with: Set($0.assetIDs)) }
-                .map(\.id)
+            chapterCluster.eventIDs = context.eventIndex.holders
+                .positions(holding: chapterCluster.assetIDs)
+                .map { context.events[$0].id }
             // A chapter of a trip IS the telling of an occasion, and it has
             // just named which. Said out loud so the claim never rides in on a
             // parent's silence.
@@ -6784,20 +6781,17 @@ public enum PostCandidateGenerator {
     /// re-priceable on any roll.
     static func kindFloor(context: PostGenerationContext) -> Int {
         let ceiling = chapterFloor(context: context)
-        var sizes: [Double] = []
-        for event in context.events where event.assetIDs.count >= 3 {
-            sizes.append(Double(event.assetIDs.count))
-        }
-        guard sizes.count >= 8 else { return ceiling }
-        let quartile = Int(ReplayMath.percentile(sizes, 0.25).rounded())
+        let sizes = context.eventIndex
+        guard sizes.tellable >= 8 else { return ceiling }
+        let quartile = Int(sizes.lowerQuartile.rounded())
         let discovered = min(max(2, quartile), max(2, ceiling))
         if let sweep = ProcessInfo.processInfo
             .environment["REPLAY_SWEEP_KINDFLOOR"] {
             print(
-                "KINDFLOOR tellable=\(sizes.count)"
-                    + " p25=\(ReplayMath.percentile(sizes, 0.25))"
-                    + " p50=\(ReplayMath.percentile(sizes, 0.5))"
-                    + " p75=\(ReplayMath.percentile(sizes, 0.75))"
+                "KINDFLOOR tellable=\(sizes.tellable)"
+                    + " p25=\(sizes.lowerQuartile)"
+                    + " p50=\(sizes.median)"
+                    + " p75=\(sizes.upperQuartile)"
                     + " ceiling=\(ceiling) -> \(discovered)"
                     + (Int(sweep).map { " FORCED \($0)" } ?? "")
             )

@@ -14,6 +14,7 @@ public struct LensContext: Sendable {
     /// Sessions containing each asset, derived once for the same reason:
     /// the per-cluster full-session scan was the other half of that cost.
     public let sessionIDsByAssetID: [String: [String]]
+    let sessionHolders: MembershipIndex
     /// v4 atoms. Empty on the legacy bucket path; event lenses emit nothing
     /// without them.
     public var events: [CaptureEvent]
@@ -53,6 +54,7 @@ public struct LensContext: Sendable {
             }
         }
         sessionIDsByAssetID = sessionIndex
+        sessionHolders = MembershipIndex(sessions.lazy.map(\.assetIDs))
         self.events = events
         self.signals = signals
         self.referenceDate = referenceDate
@@ -516,7 +518,7 @@ public struct AnniversaryLens: ReplayLens {
                 LensFeatureBuilder.cluster(
                     id: "anniversary:day:\(key)",
                     assets: assets,
-                    sourceSessions: LensFeatureBuilder.sessions(containing: assets, in: context.sessions),
+                    sourceSessions: LensFeatureBuilder.sessions(containing: assets, in: context),
                     lens: lensType,
                     confidence: ReplayMath.clamp01(0.58 + Double(min(4, years.count)) * 0.08),
                     context: context
@@ -538,7 +540,7 @@ public struct AnniversaryLens: ReplayLens {
                     assets: referenceWeekAssets,
                     sourceSessions: LensFeatureBuilder.sessions(
                         containing: referenceWeekAssets,
-                        in: context.sessions
+                        in: context
                     ),
                     lens: lensType,
                     confidence: ReplayMath.clamp01(0.62 + Double(min(4, referenceYears.count)) * 0.07),
@@ -586,7 +588,7 @@ public struct SeasonLens: ReplayLens {
                     assets: partition.assets,
                     sourceSessions: LensFeatureBuilder.sessions(
                         containing: partition.assets,
-                        in: context.sessions
+                        in: context
                     ),
                     lens: lensType,
                     confidence: ReplayMath.clamp01(0.42 + 0.46 * density),
@@ -872,7 +874,7 @@ public struct BurstStoryLens: ReplayLens {
             return LensFeatureBuilder.cluster(
                 id: "burst:\(anchor)",
                 assets: group,
-                sourceSessions: LensFeatureBuilder.sessions(containing: group, in: context.sessions),
+                sourceSessions: LensFeatureBuilder.sessions(containing: group, in: context),
                 lens: lensType,
                 confidence: ReplayMath.clamp01(
                     (explicit ? 0.72 : 0.56) + min(0.24, Double(group.count) * 0.025)
@@ -922,7 +924,7 @@ public struct PeopleLensV2: ReplayLens {
             return LensFeatureBuilder.cluster(
                 id: "people:\(group.identityID)",
                 assets: assets,
-                sourceSessions: LensFeatureBuilder.sessions(containing: assets, in: context.sessions),
+                sourceSessions: LensFeatureBuilder.sessions(containing: assets, in: context),
                 lens: lensType,
                 confidence: group.confidence,
                 context: context
@@ -1005,8 +1007,8 @@ private enum LensFeatureBuilder {
         )
     }
 
-    static func sessions(containing assets: [AssetRecord], in sessions: [Session]) -> [Session] {
-        let ids = Set(assets.map(\.stableID))
-        return sessions.filter { !ids.isDisjoint(with: $0.assetIDs) }
+    static func sessions(containing assets: [AssetRecord], in context: LensContext) -> [Session] {
+        context.sessionHolders.positions(holding: assets.lazy.map(\.stableID))
+            .map { context.sessions[$0] }
     }
 }
