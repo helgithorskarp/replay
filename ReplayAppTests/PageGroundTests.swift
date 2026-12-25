@@ -84,6 +84,29 @@ final class PageGroundTests: XCTestCase {
         }
     }
 
+    /// A tall photograph reaches under the position bar, and may be white there.
+    @MainActor
+    func testThePositionBarShowsOverAPureWhitePhotograph() async throws {
+        let screen = Self.screens[0]
+        let page = try await PageSnapshot.of(
+            ZStack(alignment: .top) {
+                Color.white
+                FeedScrims()
+                CarouselSegments(selectedIndex: 0, count: 2)
+                    .padding(.horizontal, ReplayStyle.margin)
+                    .padding(.top, 102)
+            },
+            size: screen
+        )
+        let middle: CGFloat = 103.5
+        let here = Self.light(page.colour(x: 100, y: middle))
+        let edge = Self.light(page.colour(x: 100, y: 101.7))
+        let other = Self.light(page.colour(x: 340, y: middle))
+        XCTAssertGreaterThan(here, 0.95)
+        XCTAssertGreaterThanOrEqual((here + 0.05) / (edge + 0.05), 3)
+        XCTAssertGreaterThanOrEqual((here + 0.05) / (other + 0.05), 2.5)
+    }
+
     /// The pages are planned around the header the phone draws, and it stands on
     /// one line whatever a phone reports as its safe area.
     @MainActor

@@ -275,7 +275,7 @@ struct PostTemplate: View {
 
     private func frameLabel(at index: Int) -> String? {
         guard post.archetype == .thenAndNow else { return nil }
-        return index == 0 ? "THEN" : "NOW"
+        return index == 0 ? "Then" : "Now"
     }
 }
 
@@ -633,18 +633,13 @@ private struct StoryFrame: View {
 
             if let label {
                 Text(label)
-                    .font(.caption.weight(.heavy))
-                    .tracking(1.8)
-                    .padding(.horizontal, 11)
-                    .padding(.vertical, 7)
-                    .background(.black.opacity(0.64), in: Capsule())
-                    .overlay {
-                        Capsule()
-                            .stroke(.white.opacity(0.16), lineWidth: 0.5)
-                    }
-                    .padding(.horizontal, 18)
-                    .padding(.top, 132)
-                    .foregroundStyle(.white)
+                    .font(ReplayStyle.smallStrong)
+                    .foregroundStyle(ReplayStyle.ink)
+                    .padding(.horizontal, 13)
+                    .padding(.vertical, 8)
+                    .background(.black.opacity(0.6), in: Capsule())
+                    .padding(.horizontal, ReplayStyle.margin)
+                    .padding(.top, ReplayStyle.positionBar + 21)
                     .accessibilityHidden(true)
             }
         }

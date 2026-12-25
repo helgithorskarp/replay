@@ -1492,28 +1492,16 @@ struct CarouselSegments: View {
             if count <= 12 {
                 HStack(spacing: 4) {
                     ForEach(0..<count, id: \.self) { index in
-                        Capsule()
-                            .fill(
-                                index == selectedIndex
-                                    ? .white
-                                    : .white.opacity(0.32)
-                            )
-                            .frame(height: 3)
+                        mark(isSelected: index == selectedIndex)
+                            .frame(height: CGFloat(PageMetrics.positionBarHeight))
                     }
                 }
             } else {
                 HStack(spacing: 5) {
                     ForEach(0..<count, id: \.self) { index in
-                        Circle()
-                            .fill(
-                                index == selectedIndex
-                                    ? .white
-                                    : .white.opacity(0.32)
-                            )
-                            .frame(
-                                width: index == selectedIndex ? 6 : 4.5,
-                                height: index == selectedIndex ? 6 : 4.5
-                            )
+                        let side: CGFloat = index == selectedIndex ? 6 : 4.5
+                        mark(isSelected: index == selectedIndex)
+                            .frame(width: side, height: side)
                     }
                     Spacer(minLength: 0)
                 }

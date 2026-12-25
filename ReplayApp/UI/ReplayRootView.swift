@@ -405,17 +405,17 @@ private struct IntroPicture {
     let image: UIImage
     let mount: PlateColor
 
-    @MainActor private static var loaded: [String: IntroPicture] = [:]
+    /// Only the colours are kept. The pictures are the system's to drop once
+    /// the intro is over.
+    @MainActor private static var mounts: [String: PlateColor] = [:]
 
     @MainActor static func named(_ name: String) -> IntroPicture? {
-        if let picture = loaded[name] { return picture }
         guard let image = UIImage(named: name) else { return nil }
+        if let mount = mounts[name] { return IntroPicture(image: image, mount: mount) }
         let mean = image.cgImage.flatMap(VisionAdapter.meanLinearRGB(of:))
-        let picture = IntroPicture(
-            image: image, mount: .derived(from: [mean].compactMap { $0 })
-        )
-        loaded[name] = picture
-        return picture
+        let mount = PlateColor.derived(from: [mean].compactMap { $0 })
+        mounts[name] = mount
+        return IntroPicture(image: image, mount: mount)
     }
 }
 
