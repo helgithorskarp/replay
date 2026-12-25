@@ -74,7 +74,7 @@ struct OpeningView: View {
 
     /// Whether a finger may take the earth.
     private var isFree: Bool {
-        !model.isArriving && !opening.isLanding && !opening.shown.contains(where: \.isOpen)
+        !model.isArriving && !opening.isLanded && !opening.shown.contains(where: \.isOpen)
     }
 
     private func earth(on size: CGSize) -> some View {
