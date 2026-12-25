@@ -97,10 +97,15 @@ extension FeedRanker {
         /// times the size faces are here, which is somebody leaning into the
         /// lens. In a library of close portraits that is the usual size.
         func isHardToCarryAlone(_ id: String) -> Bool {
-            let company = (signals[id]?.faceRects ?? [])
+            company(id) < Self.speck ? !isLooker(id) : isInTheLens(id)
+        }
+
+        /// How many people are near, whether or not the picture's edge cuts them: each
+        /// face counts up to one usual face of this library.
+        func company(_ id: String) -> Double {
+            (signals[id]?.faceRects ?? [])
                 .map { $0.width * $0.height }.filter { $0 >= faceBar }
                 .reduce(0) { $0 + min(1, $1 / medianFace) }
-            return company < Self.speck ? !isLooker(id) : isInTheLens(id)
         }
 
         func isInTheLens(_ id: String) -> Bool {
@@ -110,7 +115,7 @@ extension FeedRanker {
         }
 
         /// All its faces together are less than this share of one usual face.
-        private static let speck = 1.0 / 3
+        static let speck = 1.0 / 3
 
         /// How much of somebody this frame shows: each face counts up to one
         /// typical face of this roll, so a giant selfie is one person and a
@@ -1216,8 +1221,9 @@ extension FeedRanker {
     /// of it is left standing: a good post behind a hundred others is a post
     /// nobody meets.
     ///
-    /// Returns how many slots it decided. It ends early where everything left
-    /// tells a day the last screenful has told, and those keep the order they had.
+    /// Returns how many slots it decided, and the posts the feed is better without
+    /// (`behindTheRest`). It ends early where everything left tells a day the last
+    /// screenful has told, and those keep the order they had.
     static func arrangeStorefront(
         selected: inout [Int],
         prepared: [PreparedPost],
@@ -1225,10 +1231,10 @@ extension FeedRanker {
         assetSubjectKeys: [String: String],
         pageLaw: PageLaw,
         context: RankingContext
-    ) -> Int {
+    ) -> (slots: Int, gone: [Int]) {
         guard !RuleSwitches.isDisabled("rank.storefront"),
-              !context.worthByID.isEmpty else { return 0 }
-        guard selected.count >= 3 else { return 0 }
+              !context.worthByID.isEmpty else { return (0, []) }
+        guard selected.count >= 3 else { return (0, []) }
         let desk = EditorDesk(context: context, assetsByID: assetsByID)
         let lookBar = max(0, context.configuration.openerSameLookDistance)
         let window = max(1, context.configuration.occasionSpacingPositions)
@@ -1299,15 +1305,33 @@ extension FeedRanker {
             )
         }
 
+        let cards = selected.map { card(prepared[$0].spec) }
+        let earlier = context.feedState.queue.map(card)
+        // Halfway through a scan nobody knows yet what this library has to offer.
+        let behind = RuleSwitches.isDisabled("feed.endsWhileGood")
+            || context.evidenceFraction < 1
+            ? [] : behindTheRest(zip(selected, cards).map { index, card in
+                let ids = prepared[index].spec.orderedAssetIDs
+                return LastingPost(
+                    appeal: card.appeal,
+                    company: ids.map(desk.company).reduce(0, +) / Double(max(1, ids.count)),
+                    stays: ids.contains {
+                        guard let asset = assetsByID[$0] else { return false }
+                        return asset.isFavorite || asset.creationDate
+                            > context.referenceDate.addingTimeInterval(-stillNew)
+                    } || RankingPolicy.isKindTelling(prepared[index].candidate.clusterID)
+                )
+            }, after: earlier.map(\.appeal), isFinished: context.feedIsFinished)
         let order = storefrontOrder(
-            selected.map { card(prepared[$0].spec) },
-            after: context.feedState.queue.suffix(window).map(card),
-            slots: selected.count, window: window, lookBar: lookBar
+            cards, after: earlier.suffix(window),
+            slots: selected.count, window: window, lookBar: lookBar, without: behind,
+            from: (earlier.count + cards.count) * 2 / 3 - earlier.count
         )
-        let placed = Set(order)
+        let gone = behind.subtracting(order).sorted().map { selected[$0] }
+        let placed = Set(order).union(behind)
         selected = order.map { selected[$0] }
             + selected.indices.filter { !placed.contains($0) }.map { selected[$0] }
-        return order.count
+        return (order.count, gone)
     }
 
     /// How many posts at the top are asked to open on a large picture. The first
@@ -1316,9 +1340,14 @@ extension FeedRanker {
 
     /// Which cards come first, in order. Everything it weighs is on the cards,
     /// so the rule can be read, and tested, without a library.
+    ///
+    /// The cards in `behind` leave when the order is made and before the feed is given
+    /// its end, so the posts in front of them stand as if they were still there. One
+    /// that earned a place before `end` keeps it.
     static func storefrontOrder(
         _ cards: [StorefrontCard], after earlier: [StorefrontCard],
-        slots: Int, window: Int, lookBar: Double
+        slots: Int, window: Int, lookBar: Double, without behind: Set<Int> = [],
+        from end: Int = 0
     ) -> [Int] {
         var shown = earlier
         // The best first, so that a slot is settled after a few looks and not
@@ -1387,6 +1416,9 @@ extension FeedRanker {
             for thing in cards[taken].things { waiting[thing, default: 0] -= 1 }
             for index in weaker[taken] ?? [] { owes[index] -= 1 }
         }
+        chosen = chosen.enumerated()
+            .filter { $0.offset < end || !behind.contains($0.element) }.map(\.element)
+        remaining.removeAll(where: behind.contains)
         if slots >= cards.count {
             finish(&chosen, remaining, cards: cards, window: window, lookBar: lookBar)
         }

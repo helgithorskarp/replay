@@ -891,6 +891,7 @@ public enum ReplayPipeline {
                     ? 1
                     : Double(input.signals.count)
                         / Double(max(1, input.assets.count)),
+                feedIsFinished: input.retainedQueueIsFinished,
                 // The same places generation used, handed over rather than
                 // rebuilt: ranking's re-cut passes have to re-derive a place
                 // claim from the frames a post is left holding, and a second

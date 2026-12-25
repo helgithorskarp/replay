@@ -98,6 +98,9 @@ public struct RankingContext: Sendable {
     /// partial pass, and a full cap of early retellings would leave no room for what
     /// is scored later.
     public var evidenceFraction: Double
+    /// The queue in `feedState` is a finished feed, and what is ranked here may only
+    /// join it.
+    public var feedIsFinished: Bool
     /// The library's places, so that every pass that re-cuts a post can derive its
     /// place facts again from the frames left in it. Empty means ranking may only
     /// drop a place claim, never re-earn one.
@@ -146,6 +149,7 @@ public struct RankingContext: Sendable {
         configuration: TuningConfiguration = .default,
         seed: UInt64 = 0,
         evidenceFraction: Double = 1,
+        feedIsFinished: Bool = false,
         placeIdentity: PlaceIdentity = .empty,
         placeNamer: PlaceNamer? = nil,
         faceAreaBar: Double = 0,
@@ -181,6 +185,7 @@ public struct RankingContext: Sendable {
         self.configuration = configuration
         self.seed = seed
         self.evidenceFraction = evidenceFraction
+        self.feedIsFinished = feedIsFinished
         self.placeIdentity = placeIdentity
     }
 }
@@ -1442,7 +1447,7 @@ public enum FeedRanker {
                     + "\(best.pages) pages held one plain picture and went."
             )
         }
-        let storefront = arrangeStorefront(
+        let (storefront, ending) = arrangeStorefront(
             selected: &selected,
             prepared: prepared,
             assetsByID: assetsByID,
@@ -1450,6 +1455,16 @@ public enum FeedRanker {
             pageLaw: pageLaw,
             context: context
         )
+        for index in ending {
+            rejectionReasons[prepared[index].candidate.id, default: []]
+                .insert("feed-ended-before-it")
+        }
+        if !ending.isEmpty {
+            warnings.append(
+                "ending: \(ending.count) posts fell clearly behind the rest with nobody "
+                    + "near in them, and the feed ends before them."
+            )
+        }
         if !context.worthByID.isEmpty {
             warnings.append(edit.report(storefront: storefront))
             warnings.append(ownLife.report)
@@ -7222,8 +7237,8 @@ public enum FeedRanker {
         // Only a feed somebody can finish has an ending. In a longer one the last
         // screenful is where a strong post goes unseen, so nothing is held back.
         var reserved = Set<Int>()
-        let reserveTarget = RuleSwitches.isDisabled("rank.closingReserve")
-            || context.feedState.queue.count + base + count > longestFeedWithAnEnding
+        let reserveTarget =
+            context.feedState.queue.count + base + count > longestFeedWithAnEnding
             ? 0
             : min(window, count / 4)
         if reserveTarget > 0 {

@@ -124,6 +124,73 @@ struct FeedEditorTests {
         #expect(apart.count == 45 && abs(first - second) > 12, "\(apart)")
     }
 
+    private func lasting(
+        _ appeal: Double, company: Double = 0, stays: Bool = false
+    ) -> FeedRanker.LastingPost {
+        .init(appeal: appeal, company: company, stays: stays)
+    }
+
+    @Test("The feed ends before what falls clearly behind, unless somebody is near in it")
+    func endsWhileGood() {
+        let good = (0..<40).map { lasting(0.60 + Double($0) / 200) }
+        let plain = [
+            lasting(0.40), lasting(0.42, company: 1), lasting(0.41, stays: true),
+            lasting(0.45),
+        ]
+        #expect(FeedRanker.behindTheRest(good + plain) == [40, 43])
+        // Not quite as good as the rest is not clearly behind it.
+        #expect(FeedRanker.behindTheRest(good + [lasting(0.61)]).isEmpty)
+        // Where nothing is behind, nothing goes, however long the feed is.
+        #expect(FeedRanker.behindTheRest(good).isEmpty)
+    }
+
+    @Test("A small library keeps its posts, and no feed loses more than a few")
+    func endsWhileGoodIsNoWall() {
+        func gone(good: Int, plain: Int) -> Set<Int> {
+            FeedRanker.behindTheRest(
+                (0..<good).map { lasting(0.60 + Double($0) / 1_000) }
+                    + (0..<plain).map { lasting(0.30 - Double($0) / 1_000) }
+            )
+        }
+        #expect(gone(good: 17, plain: 3).isEmpty)
+        #expect(gone(good: 26, plain: 3).isEmpty)
+        #expect(gone(good: 27, plain: 3) == [29])
+        #expect(gone(good: 50, plain: 10) == Set(56..<60))
+    }
+
+    @Test("What was cut stays cut when a few new posts come to a finished feed")
+    func endsWhileGoodTheNextDay() {
+        let feed = (0..<60).map { 0.60 + Double($0) / 200 }
+        let cut = [lasting(0.40), lasting(0.45)]
+        #expect(FeedRanker.behindTheRest(feed.map { lasting($0) } + cut) == [60, 61])
+        // The feed is given now, and only what is offered again can go.
+        let news = [lasting(0.40, stays: true), lasting(0.70)]
+        #expect(FeedRanker.behindTheRest(cut + news, after: feed, isFinished: true) == [0, 1])
+        // However many plain posts come with them, the finished feed is the measure.
+        let plain = (0..<30).map { lasting(0.30 + Double($0) / 200) }
+        #expect(FeedRanker.behindTheRest(cut + plain, after: feed, isFinished: true).count == 32)
+        #expect(FeedRanker.behindTheRest(cut, after: Array(feed.prefix(20)), isFinished: true).isEmpty)
+    }
+
+    @Test("Posts that go leave the others where they were and take no part in the end")
+    func theEndAfterTheCut() {
+        let cards = (0..<45).map {
+            card(0.90 - Double($0) / 100, day: "\($0)", peopled: $0 != 28, look: $0)
+        }
+        let met = FeedRanker.storefrontOrder(
+            cards, after: [], slots: 45, window: 12, lookBar: 0.55,
+            without: Set(41..<45)
+        )
+        #expect(met.sorted() == Array(0..<41), "\(met)")
+        #expect(Array(met.prefix(12)) == Array(order(cards, slots: 45).prefix(12)))
+        #expect(met.last == 29, "\(met)")
+        // What earned a place in front of the last third keeps it.
+        #expect(FeedRanker.storefrontOrder(
+            cards, after: [], slots: 45, window: 12, lookBar: 0.55,
+            without: [3, 41, 42, 43, 44], from: 30
+        ).prefix(12).contains(3))
+    }
+
     @Test("Between equals the opening changes place, subject and shape")
     func variety() {
         let first = card(0.90, day: "a", place: "Harbour", subject: "dog", look: 0)
@@ -1407,7 +1474,7 @@ struct FeedEditorTests {
                 selected: &selected, prepared: roll.prepared, assetsByID: byID,
                 assetSubjectKeys: [:], pageLaw: PageLaw(assetsByID: byID),
                 context: roll.context
-            )
+            ).slots
         }
         #expect(front(2) == 0)
         #expect(front(12) == 12)

@@ -22,6 +22,8 @@ struct NewPhotographs {
         var feed: [PostSpec]
         var seconds: Double
         var count: Int
+        /// What the posts the feed ended before are made of.
+        var cut: [Set<String>]
     }
 
     private func arrange(
@@ -61,10 +63,15 @@ struct NewPhotographs {
             placeNames: placeNames
         ))
         let took = start.duration(to: .now).components
+        let behind = Set(output.ranking.filter {
+            $0.rejectedReasons.contains("feed-ended-before-it")
+        }.map(\.candidateID))
         return Arrangement(
             feed: output.state.queue,
             seconds: Double(took.seconds) + Double(took.attoseconds) / 1e18,
-            count: library.count
+            count: library.count,
+            cut: (output.candidates + (output.rankingResult.mintedCandidates ?? []))
+                .filter { behind.contains($0.id) }.map { Set($0.orderedAssetIDs) }
         )
     }
 
@@ -85,7 +92,10 @@ struct NewPhotographs {
             let new = Set(inOrder[at..<end].map(\.stableID))
             let now = inOrder[end - 1].creationDate.addingTimeInterval(3_600)
 
-            let feed = arrange(known, at: last.creationDate.addingTimeInterval(3_600), around: []).feed
+            let before = arrange(
+                known, at: last.creationDate.addingTimeInterval(3_600), around: []
+            )
+            let feed = before.feed
             let library = Array(inOrder[..<end])
             let whole = arrange(library, at: now, around: feed)
             let shown = Set(feed.flatMap(\.orderedAssetIDs))
@@ -118,6 +128,18 @@ struct NewPhotographs {
                 Set(told(other).joined()).intersection(new).count, left(other),
                 told(one) == told(other) ? "SAME" : "OTHER"
             ))
+            // What may take the place of a post somebody hides. A post the feed ended
+            // before must not be among them the next day.
+            let held = Set(feed.map(\.id))
+            let offered = whole.feed.map { Set($0.orderedAssetIDs) }.enumerated().filter {
+                !held.contains(whole.feed[$0.offset].id) && $0.element.isDisjoint(with: new)
+            }.map(\.element)
+            let back = offered.filter { post in
+                before.cut.contains { $0.intersection(post).count * 2 >= post.count }
+            }
+            print("    the feed of \(feed.count) ended before \(before.cut.count) posts, "
+                + "the next one before \(whole.cut.count); \(offered.count) posts of old "
+                + "photographs are offered again, \(back.count) of them cut the day before")
             if told(one) != told(other) {
                 func short(_ posts: [[String]]) -> String {
                     posts.map { post in
