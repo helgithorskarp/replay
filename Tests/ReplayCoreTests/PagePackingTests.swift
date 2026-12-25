@@ -211,6 +211,21 @@ struct FeedPagePlannerTests {
         }
     }
 
+    @Test("A page says when the name of a song would stand on a face", arguments: phones)
+    func faceUnderTheSong(phone: PageSize) {
+        // A picture in the shape of the glass, which it fills.
+        func hidden(_ face: NormalizedRect) -> Bool? {
+            FeedPagePlanner.pages(of: post(1), on: phone, assetsByID: [:]) { _ in
+                .made(phone.aspect, faces: [face])
+            }.first?.hidesFaceUnderSong
+        }
+        let line = phone.wordmarkCentre / phone.height
+        #expect(hidden(NormalizedRect(x: 0.6, y: line - 0.04, width: 0.2, height: 0.08)) == true)
+        #expect(hidden(NormalizedRect(x: 0.6, y: 0.45, width: 0.2, height: 0.08)) == false)
+        // The name of the app stands there whatever is under it.
+        #expect(hidden(NormalizedRect(x: 0.05, y: line - 0.03, width: 0.12, height: 0.06)) == false)
+    }
+
     @Test("The ground has the hue of the pictures that stand on it")
     func mounts() {
         let assets = library([(3024, 4032), (3024, 4032), (3024, 4032)])

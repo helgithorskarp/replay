@@ -13,6 +13,8 @@ public struct PlannedPage: Hashable, Sendable {
     public var mount: PlateColor
     /// How much of the shades behind the words this page needs.
     public var shade: PageShade
+    /// Whether the name of a song, at the top of the glass, would stand on a face.
+    public var hidesFaceUnderSong: Bool
 
     public init(
         shape: PageShape,
@@ -20,7 +22,8 @@ public struct PlannedPage: Hashable, Sendable {
         firstFrameIndex: Int,
         composition: PageComposition,
         mount: PlateColor = .neutral,
-        shade: PageShade = .full
+        shade: PageShade = .full,
+        hidesFaceUnderSong: Bool = false
     ) {
         self.shape = shape
         self.assetIDs = assetIDs
@@ -28,6 +31,7 @@ public struct PlannedPage: Hashable, Sendable {
         self.composition = composition
         self.mount = mount
         self.shade = shade
+        self.hidesFaceUnderSong = hidesFaceUnderSong
     }
 }
 
@@ -69,7 +73,10 @@ public enum FeedPagePlanner {
                 firstFrameIndex: planned.frames.lowerBound,
                 composition: composition ?? .unknown,
                 mount: .derived(from: shown.compactMap(\.meanLinearRGB)),
-                shade: composition.map { .needed(by: $0, frames: shown, on: page) } ?? .full
+                shade: composition.map { .needed(by: $0, frames: shown, on: page) } ?? .full,
+                hidesFaceUnderSong: composition.map {
+                    PageComposer.faces(under: [page.song], $0, shown, on: page) > 0
+                } ?? false
             )
         }
     }

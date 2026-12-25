@@ -228,12 +228,19 @@ public enum PageComposer {
         return width / window.width * 3 <= enlargement * Double(pixels)
     }
 
-    /// How many faces that matter the words or the buttons stand on.
+    /// How many faces that matter the words or the buttons at the foot stand on.
     static func facesUnderWords(
         _ composition: PageComposition, _ frames: [TemplateFrame], on page: PageSize
     ) -> Int {
-        let words = [page.caption, page.marks, page.capsule]
-        return frames.indices.reduce(0) { sum, index in
+        faces(under: [page.caption, page.marks, page.capsule], composition, frames, on: page)
+    }
+
+    /// How many faces that matter have a good part of themselves in these boxes.
+    static func faces(
+        under words: [PageBox],
+        _ composition: PageComposition, _ frames: [TemplateFrame], on page: PageSize
+    ) -> Int {
+        frames.indices.reduce(0) { sum, index in
             let rect = composition.rects[index], crop = composition.crops[index]
             let across = rect.width * page.width / crop.width
             let down = rect.height * page.height / crop.height

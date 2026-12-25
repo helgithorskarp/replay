@@ -150,11 +150,22 @@ private struct TopLine<Controls: View>: View {
 }
 
 /// The song, beside the speaker for a few seconds whenever one begins or the top
-/// comes back. The glass opens to make room and closes again.
+/// comes back. The glass opens to make room and closes again. Nobody's face is
+/// written over: there the name waits for the next page.
 private struct SongName: View {
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(FeedLook.self) private var look: FeedLook?
     let song: FeedSong?
     @State private var named: FeedSong?
+    /// The last one that stood its whole time.
+    @State private var told: FeedSong?
+
+    private var due: FeedSong? {
+        // The largest words would fill the line. The menu says it there.
+        if typeSize.isAccessibilitySize { return nil }
+        if let look, look.faceIsUnderSong, !look.isOnTail { return nil }
+        return song
+    }
 
     var body: some View {
         ZStack(alignment: .leading) {
@@ -176,11 +187,11 @@ private struct SongName: View {
         .clipped()
         // The speaker says it to a reader who listens.
         .accessibilityHidden(true)
-        .task(id: song) {
-            // The largest words would fill the line. The menu says it there.
-            let shown = typeSize.isAccessibilitySize ? nil : song
+        .task(id: due) {
+            let shown = due == told ? nil : due
             withAnimation(ReplayStyle.appearing) { named = shown }
             guard shown != nil, (try? await Task.sleep(for: .seconds(4))) != nil else { return }
+            told = shown
             withAnimation(ReplayStyle.appearing) { named = nil }
         }
     }

@@ -81,6 +81,15 @@ public struct PageSize: Hashable, Sendable {
     var wordmark: PageBox {
         PageBox(x: PageMetrics.margin, y: wordmarkCentre - 14, width: 72, height: 28)
     }
+    /// The name of a song with the speaker and the menu beside it: all that can
+    /// stand between the wordmark and the edge of the glass.
+    var song: PageBox {
+        let left = wordmark.right + 30
+        return PageBox(
+            x: left, y: wordmarkCentre - PageMetrics.button / 2,
+            width: width - PageMetrics.margin - left, height: PageMetrics.button
+        )
+    }
     var caption: PageBox {
         PageBox(x: PageMetrics.margin, y: captionTop, width: 170, height: captionFoot - captionTop)
     }
