@@ -46,6 +46,18 @@ struct SameShotTests {
         #expect(!SameShot.isSame("group", "later", in: roll.context))
     }
 
+    @Test("Somebody walking past is nobody new, somebody stepping up is")
+    func aPasserBy() {
+        var roll = Roll()
+        roll.add("two friends", at: 0, print: 1, faces: 2)
+        roll.add("a stranger behind them", at: 11, print: 1, off: 0.52, faces: 3, far: 1)
+        roll.add("a third friend", at: 22, print: 1, off: 0.52, faces: 3)
+        roll.add("a crowd behind them", at: 33, print: 1, off: 0.52, faces: 4, far: 2)
+        #expect(SameShot.isSame("two friends", "a stranger behind them", in: roll.context))
+        #expect(!SameShot.isSame("two friends", "a third friend", in: roll.context))
+        #expect(!SameShot.isSame("two friends", "a crowd behind them", in: roll.context))
+    }
+
     @Test("Inside one sitting the print has to be closer the more faces it holds")
     func insideOneSitting() {
         var roll = Roll()
@@ -701,10 +713,11 @@ struct Roll {
     private var plates: [String: GreyPlate] = [:]
     private static let start = Date(timeIntervalSince1970: 1_600_000_000)
 
-    /// `off` is the distance between this frame's print and the seed's own.
+    /// `off` is the distance between this frame's print and the seed's own, and
+    /// `far` how many of the faces are in the background.
     mutating func add(
         _ id: String, at seconds: Double, print seed: Int?, off: Double = 0,
-        faces: Int = 0, aesthetic: Double = 0.8, size: Int = 4_000,
+        faces: Int = 0, far: Int = 0, aesthetic: Double = 0.8, size: Int = 4_000,
         video: Bool = false, star: Bool = false, located: Bool = false,
         camera: Bool? = nil, plate: GreyPlate? = nil
     ) {
@@ -722,7 +735,10 @@ struct Roll {
         signals[id] = VisionSignals(
             assetID: id, aestheticScore: aesthetic,
             faceRects: (0..<faces).map {
-                NormalizedRect(x: 0.1 * Double($0), y: 0.3, width: 0.08, height: 0.1)
+                let near = $0 < faces - far ? 1 : 0.4
+                return NormalizedRect(
+                    x: 0.1 * Double($0), y: 0.3, width: 0.08 * near, height: 0.1 * near
+                )
             },
             sceneLabels: [SceneLabel("harbour", confidence: 0.85)],
             featureVector: seed.map { Self.print($0, off: off) } ?? []

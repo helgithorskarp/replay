@@ -123,7 +123,7 @@ public enum SameShot {
            !left.provenance.headerProvenAbsent, !right.provenance.headerProvenAbsent,
            !RuleSwitches.isDisabled("shot.sitting") { return true }
         let faces = (one?.faceCount ?? 0, two?.faceCount ?? 0)
-        let newCast = isNewCast(faces.0, faces.1)
+        let newCast = isNewCast(one, two)
         if !newCast, let distance, !RuleSwitches.isDisabled("shot.sitting") {
             if gap <= retakeWindow, distance <= retakeDistance { return true }
             // A crowded frame's print is mostly crowd, so it has to be closer.
@@ -219,6 +219,26 @@ public enum SameShot {
     static func isNewCast(_ a: Int, _ b: Int) -> Bool {
         let few = min(a, b), many = max(a, b)
         return many - few >= 2 || (few >= 1 && 2 * many >= 3 * few)
+    }
+
+    /// How large a face has to be beside the largest one, edge by edge, to be
+    /// somebody the picture is of. Eighteen pairs of takes differed by one face
+    /// and agreed about these: all eighteen were one picture.
+    static let mainFace = 0.6
+
+    /// The same question of two frames. One face too many is a new cast only if
+    /// it is as near as the others: somebody walking past behind two friends
+    /// does not make a second picture of them. Two more are company.
+    static func isNewCast(_ a: VisionSignals?, _ b: VisionSignals?) -> Bool {
+        let all = (a?.faceCount ?? 0, b?.faceCount ?? 0)
+        return isNewCast(all.0, all.1)
+            && (abs(all.0 - all.1) != 1 || mainFaces(a) != mainFaces(b))
+    }
+
+    private static func mainFaces(_ signal: VisionSignals?) -> Int {
+        let edges = (signal?.faceRects ?? []).map { ($0.width * $0.height).squareRoot() }
+        let bar = (edges.max() ?? 0) * mainFace
+        return edges.count { $0 >= bar }
     }
 
     private static func distance(
@@ -434,8 +454,6 @@ public enum SameShot {
               abs(left.creationDate.timeIntervalSince(right.creationDate))
                 <= sceneWindow
         else { return false }
-        return !isNewCast(
-            context.signals[a]?.faceCount ?? 0, context.signals[b]?.faceCount ?? 0
-        )
+        return !isNewCast(context.signals[a], context.signals[b])
     }
 }
