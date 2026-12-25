@@ -51,8 +51,7 @@ extension AppModel {
                 width: scoringWidth,
                 passGen: passGen
             )
-            // A name for a place is worth one more arrangement, not four.
-            if lesson == .refused || (round == 0 && lesson == .learned) {
+            if lesson.isWorthArranging(inRound: round) {
                 output = await runPipeline(asWholeFeed: asWholeFeed)
             }
         }
@@ -74,8 +73,26 @@ extension AppModel {
         }
     }
 
-    /// What reading a batch of photographs changed.
-    enum Lesson: Equatable { case nothing, learned, refused }
+    /// What reading a batch of photographs changed, the least first.
+    enum Lesson: Int, Comparable {
+        case nothing
+        /// Words, or a camera's name: it can put a name to a place.
+        case learned
+        /// The file names no camera, so the rules for saved pictures now have
+        /// something to say about it, and have not said it yet.
+        case doubted
+        case refused
+
+        static func < (one: Lesson, other: Lesson) -> Bool {
+            one.rawValue < other.rawValue
+        }
+
+        /// A name for a place is worth one more arrangement, not four. A
+        /// photograph that should not be shown is worth every one.
+        func isWorthArranging(inRound round: Int) -> Bool {
+            self >= .doubted || (self == .learned && round == 0)
+        }
+    }
 
     /// Reads photographs, a few at a time, and says what came of it.
     func read(_ ids: [String], width: Int, passGen: Int) async -> Lesson {
@@ -99,8 +116,7 @@ extension AppModel {
                     group.cancelAll()
                     return
                 }
-                let change = await keep(result, headers: &headers)
-                if change == .refused || lesson == .nothing { lesson = change }
+                lesson = max(lesson, await keep(result, headers: &headers))
                 _ = dispatch()
             }
         }
@@ -117,7 +133,7 @@ extension AppModel {
         var lesson = Lesson.nothing
         if let hasMake = result.hasCameraMake {
             headers[id] = hasMake
-            lesson = .learned
+            lesson = hasMake ? .learned : .doubted
         }
         if let origin = result.origin {
             stagedOrigins[id] = origin
