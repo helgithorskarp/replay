@@ -228,15 +228,22 @@ public enum TimePlaceCaption {
     /// The caption as shown and spoken, in the reader's own date order.
     ///
     /// `write` is the stored caption, which ranking compares, so it is the same on
-    /// every phone. This differs in two ways: the day stands where the reader's
-    /// region puts it, and a holiday belonging to one country is named only there.
+    /// every phone. This differs in three ways: the day stands where the reader's
+    /// region puts it, a holiday belonging to one country is named only there, and
+    /// apostrophes are the ones a printer would use.
     public static func display(
         inputs: CaptionInputs, locale: Locale = .current
     ) -> DisplayCaption {
         let rung = dateRung(inputs: inputs, locale: locale)
         return DisplayCaption(
-            place: placeName(inputs: inputs), date: capitalizeFirst(rung.text)
+            place: placeName(inputs: inputs).map(typeset),
+            date: typeset(capitalizeFirst(rung.text))
         )
+    }
+
+    /// The place list and the holidays are typed with a straight apostrophe.
+    static func typeset(_ words: String) -> String {
+        words.replacingOccurrences(of: "'", with: "\u{2019}")
     }
 
     // MARK: - spans
@@ -350,9 +357,10 @@ extension PostSpec {
         if let captionInputs {
             return TimePlaceCaption.display(inputs: captionInputs, locale: locale)
         }
+        let first = TimePlaceCaption.typeset(headline)
         return subhead.isEmpty
-            ? DisplayCaption(place: nil, date: headline)
-            : DisplayCaption(place: headline, date: subhead)
+            ? DisplayCaption(place: nil, date: first)
+            : DisplayCaption(place: first, date: TimePlaceCaption.typeset(subhead))
     }
 }
 

@@ -123,6 +123,25 @@ struct DisplayCaptionTests {
         #expect(caption == DisplayCaption(place: "Lisbon", date: "4 January 2024"))
     }
 
+    /// Shown with a printer's apostrophe, stored as it was typed: ranking
+    /// compares the stored words.
+    @Test func apostrophesAreCurvedOnScreenOnly() {
+        let eve = inputs(
+            month: 2, day: 14, place: "Land's End", holiday: "Valentine's Day"
+        )
+        let caption = TimePlaceCaption.display(
+            inputs: eve, locale: Locale(identifier: "en_US")
+        )
+        #expect(caption == DisplayCaption(
+            place: "Land’s End", date: "Valentine’s Day 2024"
+        ))
+        #expect(TimePlaceCaption.write(inputs: eve).copy.headline == "Land's End")
+        var old = PostSpec.sample(id: "old", assetIDs: ["a"])
+        old.headline = "Land's End"
+        old.subhead = "May 2021"
+        #expect(old.caption().place == "Land’s End")
+    }
+
     @Test func aPostWithoutFactsKeepsItsWords() {
         var post = PostSpec.sample(id: "old", assetIDs: ["a"])
         post.headline = "Lisbon"
