@@ -153,9 +153,10 @@ public enum RuleSwitches {
         // whose clock was set to another time zone.
         "shot.oneMoment", "shot.plates", "shot.sceneAgain", "shot.sitting", "shot.still",
         "shot.twoCameraClocks",
-        // stream (4)
+        // stream (5)
         "stream.lockIsAPromise", "stream.retirementResetsTheReader",
         "stream.rulesEpoch", "stream.shownOutlivesTwin",
+        "stream.shownOutlivesWalls",
         // verdict (8): repeats inside one post are handled by the draw, the page cap
         // and the last look.
         "verdict", "verdict.acquiredSolo", "verdict.namelessSolo",

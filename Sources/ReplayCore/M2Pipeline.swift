@@ -447,7 +447,10 @@ public enum ReplayPipeline {
         // Dedupe keeps one of two near-identical frames, and during a scan the better
         // one can turn up after the other has been shown. The post already shown
         // keeps its photograph; the newcomer stays out of the feed.
-        // the same shot, so it is the one that stays out of the feed.
+        //
+        // The walls move too: the bar a picture has to reach is set by the pictures
+        // looked at so far. What was good enough to be shown is not taken away because
+        // better ones turned up.
         let shownPostIDs = RuleSwitches.isDisabled("stream.shownOutlivesTwin")
             ? [] : repairProtectedIDs
         let shownAssetIDs = Set(
@@ -455,12 +458,19 @@ public enum ReplayPipeline {
                 .filter { shownPostIDs.contains($0.id) }
                 .flatMap(\.orderedAssetIDs)
         )
-        var shownTwinIDs: Set<String> = []
+        let shownOutliveWalls = !RuleSwitches.isDisabled("stream.shownOutlivesWalls")
+        var heldForShownIDs: Set<String> = []
         var alreadyShownShotIDs: Set<String> = []
         for decision in dedupe.decisions where shownAssetIDs.contains(decision.assetID) {
-            guard case .deduped(let keeper) = decision.disposition else { continue }
-            shownTwinIDs.insert(decision.assetID)
-            if !shownAssetIDs.contains(keeper) { alreadyShownShotIDs.insert(keeper) }
+            switch decision.disposition {
+            case .deduped(let keeper):
+                heldForShownIDs.insert(decision.assetID)
+                if !shownAssetIDs.contains(keeper) { alreadyShownShotIDs.insert(keeper) }
+            case .junk where shownOutliveWalls:
+                heldForShownIDs.insert(decision.assetID)
+            default:
+                break
+            }
         }
         let eventAssets = prefilter.includedAssets.filter {
             !rejectedAssetIDs.contains($0.stableID)
@@ -529,18 +539,18 @@ public enum ReplayPipeline {
         // rewriting a frozen recipe or creating a new cooldown collision.
         // A finished feed keeps them: a photograph taken today does not take
         // a story away because the two look alike.
-        if input.retainedQueueIsFinished {
-            workingFeedState.queue = PersonalDocument.removed(
-                from: workingFeedState.queue, signals: input.signals
-            )
-        } else {
+        if !input.retainedQueueIsFinished {
             workingFeedState.queue = workingFeedState.queue.filter { post in
                 post.orderedAssetIDs.allSatisfy {
                     visionAvailableIDs.contains($0)
-                        || (shownPostIDs.contains(post.id) && shownTwinIDs.contains($0))
+                        || (shownPostIDs.contains(post.id) && heldForShownIDs.contains($0))
                 }
             }
         }
+        // Somebody's papers never stay, whatever was promised.
+        workingFeedState.queue = PersonalDocument.removed(
+            from: workingFeedState.queue, signals: input.signals
+        )
         workingFeedState.queue = repairRetainedQueue(
             workingFeedState.queue,
             configuration: input.configuration,
@@ -721,7 +731,7 @@ public enum ReplayPipeline {
             signals: input.signals,
             configuration: input.configuration,
             plates: input.plates.filter {
-                visionAvailableIDs.contains($0.key) || shownTwinIDs.contains($0.key)
+                visionAvailableIDs.contains($0.key) || heldForShownIDs.contains($0.key)
             }
         )
         // Places are built over the whole eligible library, not over `eventAssets`:

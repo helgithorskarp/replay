@@ -85,4 +85,32 @@ struct RandomLibraryFindingsTests {
         let input = InventedRoll.input(assets: assets, signals: signals)
         #expect(!ReplayPipeline.run(input).state.queue.isEmpty)
     }
+
+    /// The feed opens on its first chapter, and its posts are promised to stay.
+    /// Better pictures further back raised the bar, and a post went from in
+    /// front of the reader because one of its pictures no longer reached it.
+    @Test func aShownPostOutlivesTheBarThatRises() throws {
+        var (assets, signals) = InventedRoll.days(34, framesPerDay: 6)
+        for (offset, asset) in assets.enumerated() {
+            signals[asset.stableID]?.aestheticScore = offset < 12 ? 0.3 : 0.7
+        }
+        let chapter = Set(assets.prefix(12).map(\.stableID))
+        var first = InventedRoll.input(
+            assets: assets, signals: signals.filter { chapter.contains($0.key) }
+        )
+        first.visionScoringComplete = false
+        var opened = ReplayPipeline.run(first).state
+        let shown = opened.queue
+        try #require(!shown.isEmpty)
+        opened.streamingReveal = StreamingRevealPolicy.open(
+            StreamingRevealState(), assembledQueueIDs: shown.map(\.id), publishedDepth: shown.count
+        )
+        var rest = InventedRoll.input(assets: assets, signals: signals)
+        rest.feedState = opened
+        rest.retainedQueueIsLocked = true
+        let feed = ReplayPipeline.run(rest).state.queue
+        #expect(feed.count > shown.count)
+        #expect(feed.prefix(shown.count).map(\.id) == shown.map(\.id))
+        #expect(feed.prefix(shown.count).map(\.orderedAssetIDs) == shown.map(\.orderedAssetIDs))
+    }
 }
