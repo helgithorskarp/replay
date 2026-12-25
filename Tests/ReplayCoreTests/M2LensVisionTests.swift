@@ -5,7 +5,7 @@ import Testing
 @Suite
 struct M2LensVisionTests {
     @Test
-    func everyLensAndPeopleV2ExtensionCanEmitDeterministically() {
+    func heroBurstAndCustomLensesEmit() {
         let zone = TimeZone(identifier: "Atlantic/Reykjavik") ?? .gmt
         let home = Coordinate(latitude: 64.1466, longitude: -21.9426)
         let away = Coordinate(latitude: 38.7223, longitude: -9.1393)
@@ -71,246 +71,12 @@ struct M2LensVisionTests {
             referenceDate: m2LVDate(2026, 8, 14, 12),
             deviceTimeZone: zone
         )
-        #expect(!TripLens().discover(in: context).isEmpty)
-        #expect(!OutingLens().discover(in: context).isEmpty)
-        #expect(!PlaceAffinityLens().discover(in: context).isEmpty)
-        #expect(!AnniversaryLens().discover(in: context).isEmpty)
-        #expect(!SeasonLens().discover(in: context).isEmpty)
         #expect(HeroLens().discover(in: context).contains { $0.assetIDs == ["hero"] })
         #expect(!BurstStoryLens().discover(in: context).isEmpty)
-
-        let people = PeopleLensV2(
-            provider: M2LVPeopleProvider(ids: Array(assets.prefix(5).map(\.stableID)))
-        ).discover(in: context)
-        #expect(people.count == 1)
-        #expect(people[0].lens == .peopleV2)
 
         let custom = LensEngine(lenses: [M2LVCustomLens()]).discover(in: context)
         #expect(custom.map(\.lens) == [.outing])
         #expect(custom.map(\.id) == ["custom-lens"])
-        #expect(
-            LensEngine().discover(in: context)
-                == LensEngine().discover(in: context)
-        )
-    }
-
-    @Test
-    func tripLensKeepsConsecutiveRemoteCitiesTogetherButStopsAtARealHomeVisit() throws {
-        let zone = TimeZone(identifier: "Atlantic/Reykjavik") ?? .gmt
-        let home = Coordinate(latitude: 64.1466, longitude: -21.9426)
-        let lisbon = Coordinate(latitude: 38.7223, longitude: -9.1393)
-        let madrid = Coordinate(latitude: 40.4168, longitude: -3.7038)
-        let paris = Coordinate(latitude: 48.8566, longitude: 2.3522)
-        let rome = Coordinate(latitude: 41.9028, longitude: 12.4964)
-        let amsterdam = Coordinate(latitude: 52.3676, longitude: 4.9041)
-        let homeSupport = (0..<24).map {
-            m2LVAsset(
-                "trip-home-support-\($0)",
-                m2LVDate(2024, 1, 1, 8, $0),
-                home
-            )
-        }
-        let lisbonDay = (0..<2).map {
-            m2LVAsset("lisbon-\($0)", m2LVDate(2024, 6, 2, 10, $0), lisbon)
-        }
-        let importSingleton = m2LVAsset(
-            "home-import",
-            m2LVDate(2024, 6, 2, 18),
-            home
-        )
-        let madridDay = (0..<2).map {
-            m2LVAsset("madrid-\($0)", m2LVDate(2024, 6, 3, 10, $0), madrid)
-        }
-        let parisDay = (0..<2).map {
-            m2LVAsset("paris-\($0)", m2LVDate(2024, 6, 4, 10, $0), paris)
-        }
-        let homeVisit = (0..<4).map {
-            m2LVAsset("home-visit-\($0)", m2LVDate(2024, 6, 4, 20, $0), home)
-        }
-        let romeDay = (0..<2).map {
-            m2LVAsset("rome-\($0)", m2LVDate(2024, 6, 5, 10, $0), rome)
-        }
-        let amsterdamDay = (0..<2).map {
-            m2LVAsset("amsterdam-\($0)", m2LVDate(2024, 6, 6, 10, $0), amsterdam)
-        }
-        let firstTripAssets = lisbonDay + madridDay + parisDay
-        let secondTripAssets = romeDay + amsterdamDay
-        let sessions = [
-            m2LVSession("lisbon", lisbonDay, zone: zone),
-            m2LVSession("home-import", [importSingleton], zone: zone),
-            m2LVSession("madrid", madridDay, zone: zone),
-            m2LVSession("paris", parisDay, zone: zone),
-            m2LVSession("home-visit", homeVisit, zone: zone),
-            m2LVSession("rome", romeDay, zone: zone),
-            m2LVSession("amsterdam", amsterdamDay, zone: zone)
-        ]
-        let assets = homeSupport
-            + firstTripAssets
-            + [importSingleton]
-            + homeVisit
-            + secondTripAssets
-        let context = LensContext(
-            assets: assets,
-            sessions: sessions,
-            deviceTimeZone: zone
-        )
-
-        let trips = TripLens().discover(in: context)
-        #expect(trips.count == 2)
-        #expect(trips.contains { Set($0.assetIDs) == Set(firstTripAssets.map(\.stableID)) })
-        #expect(trips.contains { Set($0.assetIDs) == Set(secondTripAssets.map(\.stableID)) })
-        #expect(trips.allSatisfy { !$0.assetIDs.contains(importSingleton.stableID) })
-        #expect(trips.allSatisfy { Set($0.assetIDs).isDisjoint(with: homeVisit.map(\.stableID)) })
-
-        let reordered = TripLens().discover(
-            in: LensContext(
-                assets: Array(assets.reversed()),
-                sessions: Array(sessions.reversed()),
-                deviceTimeZone: zone
-            )
-        )
-        #expect(reordered == trips)
-
-        var strictGap = TuningConfiguration.default
-        strictGap.tripMaximumInterSessionGap = 12 * 60 * 60
-        let splitByConfiguredGap = TripLens().discover(
-            in: LensContext(
-                assets: assets,
-                sessions: sessions,
-                deviceTimeZone: zone,
-                configuration: strictGap
-            )
-        )
-        #expect(splitByConfiguredGap.isEmpty)
-
-        var maximumDays = TuningConfiguration.default
-        maximumDays.tripMaximumDays = 2
-        let cappedTrips = TripLens().discover(
-            in: LensContext(
-                assets: assets,
-                sessions: sessions,
-                deviceTimeZone: zone,
-                configuration: maximumDays
-            )
-        )
-        #expect(cappedTrips.count == 1)
-        #expect(Set(cappedTrips[0].assetIDs) == Set(secondTripAssets.map(\.stableID)))
-    }
-
-    @Test
-    func tripLensDeduplicatesRepeatedExactAssetRuns() {
-        let zone = TimeZone(identifier: "Atlantic/Reykjavik") ?? .gmt
-        let home = Coordinate(latitude: 64.1466, longitude: -21.9426)
-        let away = Coordinate(latitude: 38.7223, longitude: -9.1393)
-        let homeSupport = (0..<20).map {
-            m2LVAsset(
-                "dedupe-home-\($0)",
-                m2LVDate(2024, 1, 2, 8, $0),
-                home
-            )
-        }
-        let firstDay = (0..<2).map {
-            m2LVAsset("dedupe-away-a-\($0)", m2LVDate(2024, 7, 1, 10, $0), away)
-        }
-        let secondDay = (0..<2).map {
-            m2LVAsset("dedupe-away-b-\($0)", m2LVDate(2024, 7, 2, 10, $0), away)
-        }
-        let homeVisit = (0..<3).map {
-            m2LVAsset("dedupe-visit-\($0)", m2LVDate(2024, 7, 3, 10, $0), home)
-        }
-        let firstSession = m2LVSession("first-copy-a", firstDay, zone: zone)
-        let secondSession = m2LVSession("first-copy-b", secondDay, zone: zone)
-        var duplicateFirst = m2LVSession("second-copy-a", firstDay, zone: zone)
-        duplicateFirst.startDate = m2LVDate(2024, 7, 4, 10)
-        duplicateFirst.endDate = m2LVDate(2024, 7, 4, 11)
-        var duplicateSecond = m2LVSession("second-copy-b", secondDay, zone: zone)
-        duplicateSecond.startDate = m2LVDate(2024, 7, 5, 10)
-        duplicateSecond.endDate = m2LVDate(2024, 7, 5, 11)
-        let sessions = [
-            firstSession,
-            secondSession,
-            m2LVSession("dedupe-home-visit", homeVisit, zone: zone),
-            duplicateFirst,
-            duplicateSecond
-        ]
-        let assets = homeSupport + firstDay + secondDay + homeVisit
-        let context = LensContext(
-            assets: assets,
-            sessions: sessions,
-            deviceTimeZone: zone
-        )
-
-        let trips = TripLens().discover(in: context)
-        #expect(trips.count == 1)
-        #expect(Set(trips[0].assetIDs) == Set((firstDay + secondDay).map(\.stableID)))
-        #expect(
-            TripLens().discover(
-                in: LensContext(
-                    assets: Array(assets.reversed()),
-                    sessions: Array(sessions.reversed()),
-                    deviceTimeZone: zone
-                )
-            ) == trips
-        )
-    }
-
-    @Test
-    func tripLensTreatsEverySustainedResidenceAsHome() {
-        let zone = TimeZone(identifier: "Atlantic/Reykjavik") ?? .gmt
-        let reykjavik = Coordinate(latitude: 64.1466, longitude: -21.9426)
-        let newYork = Coordinate(latitude: 40.7128, longitude: -74.0060)
-        let lisbon = Coordinate(latitude: 38.7223, longitude: -9.1393)
-        let reykjavikResidence = (0..<21).map {
-            m2LVAsset(
-                "residence-reykjavik-\($0)",
-                m2LVDate(2024, 1, 1, 9).addingTimeInterval(Double($0) * 86_400),
-                reykjavik
-            )
-        }
-        let newYorkResidence = (0..<21).map {
-            m2LVAsset(
-                "residence-new-york-\($0)",
-                m2LVDate(2024, 2, 1, 9).addingTimeInterval(Double($0) * 86_400),
-                newYork
-            )
-        }
-        let tripDays = (0..<3).map { day in
-            (0..<2).map {
-                m2LVAsset(
-                    "residence-trip-\(day)-\($0)",
-                    m2LVDate(2024, 3, 1 + day, 9, $0),
-                    lisbon
-                )
-            }
-        }
-        let sessions = [
-            m2LVSession(
-                "new-york-residence-a",
-                [newYorkResidence[19]],
-                zone: zone
-            ),
-            m2LVSession(
-                "new-york-residence-b",
-                [newYorkResidence[20]],
-                zone: zone
-            )
-        ] + tripDays.enumerated().map {
-            m2LVSession("sustained-home-trip-\($0.offset)", $0.element, zone: zone)
-        }
-        let context = LensContext(
-            assets: reykjavikResidence + newYorkResidence + tripDays.flatMap { $0 },
-            sessions: sessions,
-            deviceTimeZone: zone
-        )
-
-        let trips = TripLens().discover(in: context)
-        #expect(trips.count == 1)
-        #expect(Set(trips[0].assetIDs) == Set(tripDays.flatMap { $0 }.map(\.stableID)))
-        #expect(
-            trips[0].assetIDs.allSatisfy {
-                !$0.hasPrefix("residence-new-york")
-            }
-        )
     }
 
     @Test
@@ -415,22 +181,14 @@ struct M2LensVisionTests {
                 sydney
             )
         }
-        let session = m2LVSession("sydney", assets, zone: TimeZone(identifier: "Australia/Sydney")!)
-        let clusters = SeasonLens().discover(
-            in: LensContext(
-                assets: assets,
-                sessions: [session],
-                deviceTimeZone: .gmt
+        for asset in assets {
+            let season = ReplayMath.season(
+                for: asset.creationDate,
+                timeZone: TimeZone(identifier: "Australia/Sydney")!,
+                latitude: sydney.latitude
             )
-        )
-        #expect(clusters.first?.features.season == .winter)
-    }
-}
-
-private struct M2LVPeopleProvider: PeopleIdentityProviding {
-    var ids: [String]
-    func identityGroups(for assetIDs: [String]) -> [PeopleIdentityGroup] {
-        [PeopleIdentityGroup(identityID: "person-a", assetIDs: ids, confidence: 0.9)]
+            #expect(season.0 == .winter)
+        }
     }
 }
 
@@ -511,100 +269,6 @@ private func m2LVSession(
         representativeCoordinate: assets.compactMap(\.coordinate).first,
         localTimeZoneIdentifier: zone.identifier
     )
-}
-
-@Suite
-struct DayLensTests {
-    /// A sparse day: a few frames at lunch, a few more that evening. The
-    /// three-hour session cut splits this into fragments that are individually
-    /// too small for any archetype, so before DayLens the whole day was
-    /// unreachable except through calendar-bucket lenses.
-    @Test
-    func sparseDayIsRecoveredAsOneStory() {
-        var assets: [AssetRecord] = []
-        for index in 0..<3 {
-            assets.append(
-                m2LVAsset(
-                    "lunch-\(index)",
-                    m2LVDate(2026, 5, 12, 12, index * 4),
-                    Coordinate(latitude: 64.14, longitude: -21.94)
-                )
-            )
-        }
-        for index in 0..<3 {
-            assets.append(
-                m2LVAsset(
-                    "evening-\(index)",
-                    m2LVDate(2026, 5, 12, 20, index * 4),
-                    Coordinate(latitude: 64.15, longitude: -21.92)
-                )
-            )
-        }
-
-        let sessions = SessionClusterer.cluster(
-            assets,
-            configuration: .default,
-            deviceTimeZone: TimeZone(identifier: "Atlantic/Reykjavik") ?? .gmt
-        )
-        #expect(sessions.count == 2, "the gap must split this day into fragments")
-        // Each fragment is a fraction of the day: the day is one story and neither fragment alone is.
-        #expect(sessions.allSatisfy { $0.assetIDs.count == 3 })
-
-        let context = LensContext(
-            assets: assets,
-            sessions: sessions,
-            deviceTimeZone: TimeZone(identifier: "Atlantic/Reykjavik") ?? .gmt
-        )
-        let clusters = DayLens().discover(in: context)
-        #expect(clusters.count == 1)
-        #expect(clusters.first?.assetIDs.count == 6)
-        #expect(clusters.first?.lens == .day)
-    }
-
-    /// One dense session already tells this day as an Outing, so DayLens must
-    /// stay silent rather than duplicate the same moment under a second lens.
-    @Test
-    func denseSingleSessionDayIsLeftToTheOutingLens() {
-        let assets = (0..<8).map { index in
-            m2LVAsset(
-                "party-\(index)",
-                m2LVDate(2026, 5, 12, 19, index * 6),
-                Coordinate(latitude: 64.14, longitude: -21.94)
-            )
-        }
-        let sessions = SessionClusterer.cluster(
-            assets,
-            configuration: .default,
-            deviceTimeZone: TimeZone(identifier: "Atlantic/Reykjavik") ?? .gmt
-        )
-        #expect(sessions.count == 1)
-
-        let context = LensContext(
-            assets: assets,
-            sessions: sessions,
-            deviceTimeZone: TimeZone(identifier: "Atlantic/Reykjavik") ?? .gmt
-        )
-        #expect(DayLens().discover(in: context).isEmpty)
-        #expect(!OutingLens().discover(in: context).isEmpty)
-    }
-
-    /// Below the floor a day is incidental, not a story.
-    @Test
-    func thinDayIsNotAStory() {
-        let assets = (0..<3).map { index in
-            m2LVAsset(
-                "thin-\(index)",
-                m2LVDate(2026, 5, 12, 9 + index * 5, 0),
-                nil
-            )
-        }
-        let context = LensContext(
-            assets: assets,
-            sessions: SessionClusterer.cluster(assets, configuration: .default),
-            deviceTimeZone: .gmt
-        )
-        #expect(DayLens().discover(in: context).isEmpty)
-    }
 }
 
 @Suite

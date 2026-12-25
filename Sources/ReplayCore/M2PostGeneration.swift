@@ -24,8 +24,7 @@ public struct PostGenerationContext: Sendable {
     public var baseSeed: UInt64
     public var heroAestheticThreshold: Double
     public var libraryQualityFloor: Double
-    /// The capture events the library segments into. Empty on the bucket path;
-    /// candidates then carry no event provenance.
+    /// The capture events the library segments into.
     public var events: [CaptureEvent] {
         didSet {
             eventIndex = EventIndex(events)

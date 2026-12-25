@@ -1,13 +1,10 @@
 import Foundation
 
-/// v4 lens set: every lens is an aggregator over whole `CaptureEvent`s.
+/// Lenses that aggregate whole `CaptureEvent`s.
 ///
-/// The bucket lenses collected raw assets that merely shared a calendar or
-/// place key, then relied on downstream fences to remove the incoherent
-/// leftovers. Here a cluster's membership is a union of complete events, so a
-/// post can only ever show media that was captured as one occasion (or a
-/// deliberate sequence of them). The fences still run; they just have nothing
-/// left to catch.
+/// A cluster's membership is a union of complete events, so a post can only
+/// ever show media that was captured as one occasion (or a deliberate sequence
+/// of them).
 enum EventLensBuilder {
     /// Mirrors `LensFeatureBuilder.cluster` while recording which whole events
     /// the cluster aggregates.
@@ -98,8 +95,8 @@ enum EventLensBuilder {
         )
     }
 
-    /// Home cells per three-year era, shared by trip detection. Mirrors the
-    /// bucket TripLens inference so both paths agree on "away".
+    /// Home cells per three-year era, for trip detection. An era of its own
+    /// keeps a move of house from poisoning older trips.
     static func homeCoordinatesByEra(context: LensContext) -> [Int: [Coordinate]] {
         var coordinateBuckets: [Int: [String: [Coordinate]]] = [:]
         var localDaysByCell: [Int: [String: Set<String>]] = [:]
@@ -609,9 +606,8 @@ public struct EventSeasonLens: ReplayLens {
 }
 
 extension LensEngine {
-    /// The v4 engine: event aggregators, plus the lenses that were already
-    /// event-shaped (hero = one exceptional frame, burst = sub-event run,
-    /// people = App-provided identity groups).
+    /// The event aggregators, plus the lenses that work below an event (hero =
+    /// one exceptional frame, burst = a run inside an event).
     public static var eventLenses: [any ReplayLens] {
         [
             EventTripLens(),
@@ -621,8 +617,7 @@ extension LensEngine {
             EventAnniversaryLens(),
             EventSeasonLens(),
             HeroLens(),
-            BurstStoryLens(),
-            PeopleLensV2()
+            BurstStoryLens()
         ]
     }
 }

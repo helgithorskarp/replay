@@ -95,7 +95,7 @@ private extension SyntheticLibraryGenerator {
     static func buildCommuterYear(with builder: inout Builder) {
         let start = utcDate(2024, 1, 2, 7)
 
-        // A repeated home-base pattern gives PlaceAffinityLens honest support.
+        // A repeated home-base pattern gives EventPlaceAffinityLens honest support.
         for day in 0..<260 {
             builder.add(
                 eventID: "commute-week-\(day / 5)",

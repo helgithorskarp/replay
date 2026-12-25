@@ -147,7 +147,7 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
     /// photos of a heartburn-tablet box group perfectly and still do not
     /// belong in a memories feed.
     public var minimumPostWorthiness: Double
-    /// Minimum captures on one local day for `DayLens` to tell it. Four covers
+    /// Minimum captures on one local day for `EventDayLens` to tell it. Four covers
     /// most non-screenshot assets while excluding incidental one-offs.
     public var dayMinimumAssets: Int
     public var placeAffinityMinimumSessions: Int
@@ -612,10 +612,6 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
     public var openerGuardMaximumPostsScanned: Int
     public var selectionWeights: SelectionWeights
     public var rankingWeights: RankingWeights
-    /// v4: lenses aggregate whole capture events instead of scanning raw
-    /// sessions/calendar buckets. The bucket path remains behind this flag
-    /// until event parity is proven on device snapshots, then dies.
-    public var useEventLenses: Bool
     /// Adaptive within-session split: percentile of the library's own
     /// within-session inter-shot gaps that seeds the event gap threshold.
     public var eventGapPercentile: Double
@@ -911,7 +907,6 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
         openerGuardMaximumPostsScanned: Int = 12,
         selectionWeights: SelectionWeights = .init(),
         rankingWeights: RankingWeights = .init(),
-        useEventLenses: Bool = true,
         eventGapPercentile: Double = 0.90,
         eventGapMultiplier: Double = 3.0,
         eventMinimumGap: TimeInterval = 15 * 60,
@@ -1088,7 +1083,6 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
         self.openerGuardMaximumPostsScanned = openerGuardMaximumPostsScanned
         self.selectionWeights = selectionWeights
         self.rankingWeights = rankingWeights
-        self.useEventLenses = useEventLenses
         self.eventGapPercentile = eventGapPercentile
         self.eventGapMultiplier = eventGapMultiplier
         self.eventMinimumGap = eventMinimumGap

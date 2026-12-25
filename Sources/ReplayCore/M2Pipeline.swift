@@ -194,7 +194,7 @@ public struct ReplayPipelineInput: Sendable {
 public struct ReplayPipelineOutput: Sendable {
     public var state: FeedState
     public var sessions: [Session]
-    /// v4 atoms the run segmented (empty on the legacy path).
+    /// The capture events the run segmented.
     public var events: [CaptureEvent] = []
     public var lensClusters: [ClusterCandidate]
     public var cohesiveClusters: [ClusterCandidate]
@@ -475,18 +475,13 @@ public enum ReplayPipeline {
 
         // v4: segment the timeline into capture events before any lens runs.
         let eventStart = ProcessInfo.processInfo.systemUptime
-        let events: [CaptureEvent]
-        if input.configuration.useEventLenses {
-            events = EventSegmenter.segment(
-                assets: eventAssets,
-                sessions: sessions,
-                signals: input.signals,
-                configuration: input.configuration,
-                deviceTimeZone: input.deviceTimeZone
-            )
-        } else {
-            events = []
-        }
+        let events = EventSegmenter.segment(
+            assets: eventAssets,
+            sessions: sessions,
+            signals: input.signals,
+            configuration: input.configuration,
+            deviceTimeZone: input.deviceTimeZone
+        )
         finishStage("eventSegmentation", since: eventStart)
 
         let lensStart = ProcessInfo.processInfo.systemUptime
@@ -501,9 +496,7 @@ public enum ReplayPipeline {
             configuration: input.configuration,
             calibration: survivorCalibration
         )
-        let engine = input.configuration.useEventLenses
-            ? LensEngine(lenses: LensEngine.eventLenses)
-            : LensEngine()
+        let engine = LensEngine(lenses: LensEngine.eventLenses)
         let lensClusters = engine.discover(in: lensContext)
         finishStage("lensDiscovery", since: lensStart)
 
