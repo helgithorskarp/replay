@@ -69,6 +69,7 @@ struct MessageScreen: View {
                     Text(other.title)
                         .font(ReplayStyle.buttonLabel)
                         .foregroundStyle(ReplayStyle.secondInk)
+                        .multilineTextAlignment(.center)
                         .frame(maxWidth: .infinity, minHeight: ReplayStyle.button)
                         .contentShape(Rectangle())
                 }
