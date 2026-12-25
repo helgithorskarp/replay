@@ -687,10 +687,7 @@ public struct HeroLens: ReplayLens {
                 sessionByAssetID[assetID] = session
             }
         }
-        let strikingLabels: Set<String> = [
-            "aurora", "beach", "concert", "fireworks", "mountain", "ocean",
-            "portrait", "snow", "sunrise", "sunset", "waterfall", "wedding"
-        ]
+        let strikingLabels = SceneWords.striking
         // Pet and fabric close-ups score beautifully and mean nothing: the
         // aesthetic model loves fur and texture. Without a face in frame they
         // are documentation of a subject, not a moment worth its own post.

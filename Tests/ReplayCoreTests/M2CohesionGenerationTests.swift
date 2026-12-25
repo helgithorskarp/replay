@@ -54,7 +54,7 @@ struct M2CohesionGenerationTests {
             splitSignals[id] = m2CGSignal(
                 id,
                 vector: [0.84 + Double(index) * 0.006, 0.80],
-                label: "party"
+                label: "celebration"
             )
         }
         let splitOutlier = "split-document"
@@ -151,7 +151,7 @@ struct M2CohesionGenerationTests {
             assetID: heroID,
             aestheticScore: 1,
             faceRects: [NormalizedRect(x: 0.4, y: 0.3, width: 0.2, height: 0.2)],
-            sceneLabels: [SceneLabel("portrait", confidence: 0.95)],
+            sceneLabels: [SceneLabel("mountain", confidence: 0.95)],
             featureVector: [0.5, 0.5]
         )
 

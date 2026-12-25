@@ -208,7 +208,7 @@ struct M2PipelineRefreshTests {
                 faceRects: [
                     NormalizedRect(x: 0.35, y: 0.25, width: 0.3, height: 0.35)
                 ],
-                sceneLabels: [SceneLabel("portrait", confidence: 0.95)],
+                sceneLabels: [SceneLabel("mountain", confidence: 0.95)],
                 featureVector: [0.2, 0.7]
             ),
             "orphan-other": VisionSignals(

@@ -648,16 +648,8 @@ public enum EventWorthiness {
             // frame, and none of the vocabulary any real scene carries
             // (places, sky, people, animals, food). Empty-label frames stay
             // exempt: zero coverage is fail-open, near-zero is evidence.
-            let experienceVocabulary: Set<String> = [
-                "outdoor", "sky", "blue_sky", "night_sky", "people", "adult",
-                "child", "baby", "crowd", "water", "sea", "ocean", "beach",
-                "mountain", "snow", "animal", "dog", "canine", "plant",
-                "foliage", "food", "sunset", "sunrise", "city", "cityscape",
-                "building", "landmark", "fireworks", "concert", "stage",
-                "performance", "celebration", "night", "musician", "party",
-            ]
             if !signal.sceneLabels.contains(where: {
-                $0.confidence >= 0.15 && experienceVocabulary.contains($0.label)
+                $0.confidence >= 0.15 && SceneWords.anyScene.contains($0.label)
             }) {
                 return true
             }

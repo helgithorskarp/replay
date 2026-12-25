@@ -1453,10 +1453,7 @@ public enum PostCandidateGenerator {
     /// allowlist rather than "any repeated label" — the frequent labels on a
     /// real roll are surfaces (`material`, `textile`, `structure`), which name
     /// what fills the frame, not what the photograph is of.
-    private static let recurringSubjectLabels = [
-        "dog", "cat", "bird", "horse", "canine", "feline",
-        "dessert", "food", "beverage", "flower",
-    ]
+    private static let recurringSubjectLabels = ["dessert", "food", "flower"]
 
     /// Collect a recurring subject's scattered single frames into one post.
     ///
@@ -1503,10 +1500,12 @@ public enum PostCandidateGenerator {
 
         func subject(_ id: String) -> String? {
             guard let signal = context.signals[id] else { return nil }
-            let present = Set(
-                signal.sceneLabels.filter { $0.confidence > 0.15 }.map(\.label)
-            )
-            return recurringSubjectLabels.first { present.contains($0) }
+            let present = signal.sceneLabels
+                .filter { $0.confidence > 0.15 }
+                .sorted { $0.confidence > $1.confidence }
+                .map(\.label)
+            return present.lazy.compactMap(SceneWords.companion).first
+                ?? recurringSubjectLabels.first(where: present.contains)
         }
         /// The ERA a frame belongs to. A year at the shipped setting, and a
         /// parameter rather than a hard-coded calendar year so the question
@@ -7827,11 +7826,7 @@ public enum PostCandidateGenerator {
         _ assets: [AssetRecord],
         context: PostGenerationContext
     ) -> [AssetRecord] {
-        let striking: Set<String> = [
-            "aurora", "beach", "concert", "fireworks", "mountain", "ocean",
-            "portrait", "snow", "sunrise", "sunset", "waterfall", "wedding",
-            "crowd", "stage", "night_sky"
-        ]
+        let striking = SceneWords.striking.union(["crowd", "night_sky"])
         // Objects the aesthetics model adores: fur, fabric, food, plants,
         // eyewear. A single frame led by one of these, with nobody in it at
         // frame scale, is the camera naming what it recognised — a whisk, a

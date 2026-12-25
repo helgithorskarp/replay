@@ -57,7 +57,7 @@ struct M2LensVisionTests {
                 asset.stableID,
                 score: asset.stableID == "hero" ? 0.99 : 0.65,
                 faces: asset.stableID == "hero" ? 1 : 0,
-                labels: asset.stableID == "hero" ? ["portrait"] : ["city"]
+                labels: asset.stableID == "hero" ? ["mountain"] : ["city"]
             )
         }
         sessions.append(m2LVSession("anniversary", [anniversaryA, anniversaryB], zone: zone))

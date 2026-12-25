@@ -1867,12 +1867,8 @@ public enum CoreDedupePolicy {
         guard screenTopLabel || tinyFaceGrid || projectedBoard else {
             return false
         }
-        let experienceContext: Set<String> = [
-            "concert", "crowd", "stage", "performance", "festival",
-            "audience", "night club", "musician", "band"
-        ]
         if signal.sceneLabels.contains(where: {
-            $0.confidence >= 0.25 && experienceContext.contains(normalized($0.label))
+            $0.confidence >= 0.25 && SceneWords.show.contains($0.label.lowercased())
         }) {
             return false
         }
@@ -1978,11 +1974,7 @@ public enum CoreDedupePolicy {
     /// crowd video died at ae=0.38), so experience context earns an exemption
     /// from the adaptive floor. A tiny absolute bar still drops pocket
     /// videos and pure-black frames, and every semantic wall still applies.
-    static let experienceContextLabels: Set<String> = [
-        "concert", "crowd", "stage", "performance", "festival", "audience",
-        "musician", "band", "celebration", "fireworks", "night_club",
-        "party", "dancing"
-    ]
+    static let experienceContextLabels = SceneWords.experience
 
     /// Is this frame IN an experience — concert, crowd, stage, party? The
     /// label half of `isExperienceMoment`, on its own, because the aesthetic
@@ -2250,12 +2242,7 @@ public enum CoreDedupePolicy {
 
     /// Subjects a document, screenshot or whiteboard never registers as. Used
     /// to spare real scenes from the text-geometry wall.
-    static let naturalSceneLabels: Set<String> = [
-        "outdoor", "sky", "blue sky", "cloudy", "cloud", "aurora", "sunset",
-        "sunrise", "water", "water body", "liquid", "sea", "ocean", "lake",
-        "river", "beach", "land", "grass", "hill", "mountain", "snow",
-        "forest", "tree", "plant", "nature", "landscape", "sand", "rocks"
-    ]
+    static let naturalSceneLabels = Set(SceneWords.nature.map(normalizedLabel))
 }
 
 private struct ReplayUnionFind {
