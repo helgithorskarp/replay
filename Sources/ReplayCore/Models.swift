@@ -814,8 +814,9 @@ public struct CropHint: Codable, Hashable, Sendable {
         faceRects: [NormalizedRect] = []
     ) {
         self.frame = frame
-        self.preferredRect = preferredRect
-        self.faceRects = faceRects
+        // Made from the same measurements as `VisionSignals`, and saved beside them.
+        self.preferredRect = preferredRect.flatMap { $0.isFinite ? $0 : nil }
+        self.faceRects = faceRects.filter(\.isFinite)
     }
 }
 

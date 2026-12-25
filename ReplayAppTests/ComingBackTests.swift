@@ -359,24 +359,24 @@ final class ComingBackTests: XCTestCase {
         )
     }
 
-    /// A post somebody has read loses photographs and leaves the feed. The rest of it
-    /// comes back as a post of its own, and stands behind everything.
+    /// A post lost a photograph and left the feed, and its others come back as a
+    /// post of their own. The reader has seen them.
     @MainActor
-    func testTheRestOfAReadPostIsNotNews() {
+    func testWhatIsLeftOfAReadPostStandsBehindTheUnreadOnes() {
         let model = finishedModel()
         model.feedLength = 6
         model.didShowPost(id: "post-0")
         model.didShowPost(id: "post-1", previousID: "post-0")
-        let current = model.persisted.feedState.queue
-        var rest = current[0]
-        rest.id = "rest"
-        rest.seed = 99
-        rest.orderedAssetIDs = ["asset-0-2", "asset-0-3"]
-        let left = Array(current.dropFirst())
-        let place = model.slippingIn(startingIDs: Set(current.map(\.id)))
+        let queue = model.persisted.feedState.queue
+        var remnant = queue[0]
+        remnant.id = "remnant"
+        remnant.seed = 99
+        remnant.orderedAssetIDs = Array(queue[0].orderedAssetIDs.dropFirst())
+        let left = Array(queue.dropFirst())
+        let place = model.slippingIn(startingIDs: Set(left.map(\.id)))
         XCTAssertEqual(
-            place(left + [rest], left).map(\.id),
-            ["post-1", "post-2", "post-3", "post-4", "post-5", "rest"]
+            place(left + [remnant], left).map(\.id),
+            ["post-1", "post-2", "post-3", "post-4", "post-5", "remnant"]
         )
     }
 
