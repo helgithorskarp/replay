@@ -745,11 +745,11 @@ private struct PermissionDeniedView: View {
                 },
                 safeAreaInsets: screen.safeAreaInsets
             )
-            .overlay(alignment: .topLeading) {
-                Wordmark()
-            }
+            // In here: outside, the reader would be told there is no safe area,
+            // and the button would stand lower than on the feed's own pages.
+            .overlay(alignment: .topLeading) { Wordmark() }
+            .ignoresSafeArea()
         }
-        .ignoresSafeArea()
     }
 }
 
@@ -2261,7 +2261,7 @@ private struct FailureView: View {
                 safeAreaInsets: screen.safeAreaInsets
             )
             .overlay(alignment: .topLeading) { Wordmark() }
+            .ignoresSafeArea()
         }
-        .ignoresSafeArea()
     }
 }

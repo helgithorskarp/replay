@@ -232,7 +232,7 @@ struct FeedView: View {
                 model.devicePage = (size, displayScale)
             }
             // In here and not on the reader: a reader that ignores the safe
-            // area is told that there is none, and the header needs it.
+            // area is told that there is none, and the pages of words need it.
             .ignoresSafeArea()
         }
         .onChange(of: model.requestedVisiblePostID) { _, requested in
@@ -1268,36 +1268,6 @@ private struct FeedPageCellView: View {
                 .accessibilityIdentifier("feed-page-unlock")
             }
         }
-    }
-}
-
-/// The intro's last page: a rule, a statement, a quiet detail. The italic serif "fin." this
-/// replaces was the one piece of the old display face still standing.
-struct FeedEndCard: View {
-    let title: String
-    let detail: String
-
-    var body: some View {
-        VStack(spacing: 0) {
-            Capsule()
-                .fill(.white.opacity(0.85))
-                .frame(width: 34, height: 2)
-                .padding(.bottom, 22)
-
-            Text(title)
-                .font(.system(size: 27, weight: .heavy))
-                .tracking(-0.9)
-                .foregroundStyle(.white)
-                .multilineTextAlignment(.center)
-
-            Text(detail)
-                .font(.system(size: 13.5))
-                .foregroundStyle(.white.opacity(0.5))
-                .multilineTextAlignment(.center)
-                .padding(.top, 10)
-        }
-        .padding(.horizontal, 34)
-        .accessibilityElement(children: .combine)
     }
 }
 
