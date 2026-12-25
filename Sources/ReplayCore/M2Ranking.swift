@@ -4101,7 +4101,8 @@ public enum FeedRanker {
             guard months.count >= context.configuration.subjectOpenerMinimumMonths
             else { continue }
             let vectors = members.compactMap { openers[$0] }
-            guard let width = vectors.first?.count, width >= 16 else { continue }
+            // A picture whose long print is not on disk has its short one.
+            guard let width = vectors.map(\.count).min(), width >= 16 else { continue }
             var centroid = [Double](repeating: 0, count: width)
             for vector in vectors {
                 for index in 0..<width { centroid[index] += vector[index] }

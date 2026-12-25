@@ -47,4 +47,20 @@ struct RandomLibraryFindingsTests {
         #expect(trips.count == 2)
         #expect(Set(trips.map(\.id)).count == trips.count)
     }
+
+    /// The long print of a picture lives in a file of its own. Where it is
+    /// missing the short one stands in, and posts that open alike with a long
+    /// one first and a short one later ended the app.
+    @Test func printsOfTwoLengthsStandSideBySide() {
+        var (assets, signals) = InventedRoll.days(24, framesPerDay: 6)
+        for (offset, asset) in assets.enumerated() {
+            let day = offset / 6, shot = offset % 6
+            var print = [Double](repeating: 0, count: day % 5 == 4 ? 64 : 768)
+            print[0] = 1
+            print[1 + shot] = 0.35
+            signals[asset.stableID]?.featureVector = print
+        }
+        let input = InventedRoll.input(assets: assets, signals: signals)
+        #expect(!ReplayPipeline.run(input).state.queue.isEmpty)
+    }
 }
