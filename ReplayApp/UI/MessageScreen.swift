@@ -51,12 +51,15 @@ struct MessageScreen: View {
                     Text(action.title)
                         .font(ReplayStyle.buttonLabel)
                         .foregroundStyle(.black)
+                        .multilineTextAlignment(.center)
                         .padding(.vertical, 15)
+                        .padding(.horizontal, ReplayStyle.margin)
                         .frame(maxWidth: .infinity)
                         .background(ReplayStyle.ink, in: Capsule())
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
+                .padding(.top, 14)
             }
             ForEach(others, id: \.title) { other in
                 Button(action: other.perform) {

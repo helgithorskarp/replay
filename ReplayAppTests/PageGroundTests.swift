@@ -84,6 +84,24 @@ final class PageGroundTests: XCTestCase {
         }
     }
 
+    /// On a small phone at the largest text the two scrims are together taller
+    /// than the screen, and must not make the page taller with them.
+    @MainActor
+    func testTheScrimsNeverStretchThePage() async throws {
+        let screen = CGSize(width: 375, height: 667)
+        let page = try await PageSnapshot.of(
+            ZStack(alignment: .bottom) {
+                Color.black
+                FeedScrims(captionLift: 260)
+                Color.white.frame(height: 40).padding(.bottom, 100)
+            }
+            .dynamicTypeSize(.accessibility5),
+            size: screen
+        )
+        let rows = try XCTUnwrap(page.rows(brighterThan: 0.6))
+        XCTAssertEqual(rows.upperBound, screen.height - 100, accuracy: 0.7)
+    }
+
     // MARK: -
 
     private static func light(

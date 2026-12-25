@@ -94,16 +94,21 @@ struct FeedScrims: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            gradient(PageMetrics.topScrim, from: .top, to: .bottom)
-            Spacer(minLength: 0)
-            gradient(
-                PageMetrics.bottomScrim(
-                    captionGrowth: Double(growth.points + captionLift)
-                ),
-                from: .bottom, to: .top
-            )
-        }
+        // Each hangs from its own edge and neither takes any room: on a small
+        // phone at the largest text the two together are taller than the page.
+        Color.clear
+            .overlay(alignment: .top) {
+                gradient(PageMetrics.topScrim, from: .top, to: .bottom)
+            }
+            .overlay(alignment: .bottom) {
+                gradient(
+                    PageMetrics.bottomScrim(
+                        captionGrowth: Double(growth.points + captionLift)
+                    ),
+                    from: .bottom, to: .top
+                )
+            }
+            .clipped()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
