@@ -67,8 +67,8 @@ The name under the icon stays "Replay".
 > • Works in Airplane Mode
 >
 > KEEP, HIDE, SHARE
-> • Double tap to keep a story in Loved
-> • Hide a story, or never show certain photos again
+> • Double tap to keep a post in Loved
+> • Hide a post, or never show certain photos again
 > • Share a photo, a clip or the whole post, without its location
 >
 > Replay works with all your photos or only the ones you pick. It never changes or deletes anything in your library.

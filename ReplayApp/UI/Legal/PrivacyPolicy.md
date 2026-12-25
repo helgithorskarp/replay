@@ -12,7 +12,7 @@ Replay never changes, moves or deletes anything in your photo library.
 
 ## What Replay keeps on your iPhone
 
-To build your feed, Replay keeps notes about your photos: the date and place, what seems to be in the picture, whether there are faces and where (never whose they are), and words that can be read in it. It also keeps the feed itself, the stories you loved or hid, your settings, any songs you added, and a short record of how long its own work took.
+To build your feed, Replay keeps notes about your photos: the date and place, what seems to be in the picture, whether there are faces and where (never whose they are), and words that can be read in it. It also keeps the feed itself, the posts you loved or hid, your settings, any songs you added, and a short record of how long its own work took.
 
 The names of places come from a list inside the app. Replay does not look your locations up anywhere.
 
