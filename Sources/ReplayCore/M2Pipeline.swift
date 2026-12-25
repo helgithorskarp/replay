@@ -185,6 +185,7 @@ public struct ReplayPipelineInput: Sendable {
     func normalized() -> ReplayPipelineInput {
         var input = self
         input.signals = resolvedSignals()
+        input.assets = CameraClocks.corrected(input.assets, signals: input.signals)
         guard let prior = CameraHeaderPrior(
             assets: input.assets, configuration: input.configuration
         ) else { return input }

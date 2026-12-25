@@ -246,6 +246,60 @@ struct SameShotTests {
     }
 }
 
+// MARK: - Two cameras
+
+@Suite("Two cameras, two clocks")
+struct CameraClocksTests {
+    /// The phone's evening, and a borrowed camera eight hours fast.
+    private func party(cameraAt start: Double) -> Roll {
+        var roll = Roll()
+        roll.add("phone 1", at: 0, print: 1, faces: 6, located: true)
+        roll.add("phone 2", at: 200, print: 2, faces: 5)
+        roll.add("camera 1", at: start + 230, print: 2, off: 0.45, faces: 5, size: 6_000)
+        roll.add("camera 2", at: start + 500, print: 3, size: 6_000)
+        roll.add("next day", at: 100_000, print: 4, faces: 3)
+        return roll
+    }
+
+    @Test("The camera moves onto the phone's time, with everything it brought")
+    func theCameraMoves() {
+        let hours = 8 * 3_600.0
+        for sign in [1.0, -1.0] {
+            let roll = party(cameraAt: sign * hours)
+            #expect(CameraClocks.shifts(for: roll.assets, signals: roll.signals)
+                == ["camera 1": -sign * hours, "camera 2": -sign * hours])
+        }
+    }
+
+    @Test("Nothing moves without a whole hour, the same people and another camera")
+    func nothingElseMoves() {
+        let half = party(cameraAt: 7.5 * 3_600)
+        #expect(CameraClocks.shifts(for: half.assets, signals: half.signals).isEmpty)
+
+        var others = party(cameraAt: 8 * 3_600)
+        others.move("camera 1", to: 8 * 3_600 + 230, print: 9, off: 0)
+        #expect(CameraClocks.shifts(for: others.assets, signals: others.signals)
+            .isEmpty)
+
+        // The phone was there the second time too.
+        var back = party(cameraAt: 8 * 3_600)
+        back.add("phone 3", at: 8 * 3_600 + 600, print: 5)
+        #expect(CameraClocks.shifts(for: back.assets, signals: back.signals).isEmpty)
+    }
+
+    @Test("With no phone about, the camera with more files is taken at its word")
+    func moreFilesWin() {
+        var roll = Roll()
+        roll.add("a 1", at: 0, print: 1, faces: 4)
+        roll.add("b 1", at: 3 * 3_600 + 20, print: 1, off: 0.3, faces: 4, size: 6_000)
+        #expect(CameraClocks.shifts(for: roll.assets, signals: roll.signals)
+            == ["b 1": -3 * 3_600])
+        roll.add("b 2", at: 3 * 3_600 + 60, print: 2, size: 6_000)
+        #expect(CameraClocks.shifts(for: roll.assets, signals: roll.signals)
+            == ["a 1": 3 * 3_600])
+    }
+}
+
 // MARK: - The matcher and the file it reads
 
 @Suite("Grey plates")
