@@ -105,6 +105,11 @@ struct SameShotTests {
             SameShot.isSame("asleep", "still asleep", in: context)
                 != RuleSwitches.isDisabled("shot.still")
         )
+        // The last look over the feed asks this way, across posts.
+        #expect(
+            SameShot.Shown(["asleep"], in: context).shows("still asleep")
+                != RuleSwitches.isDisabled("shot.still")
+        )
         for other in ["sat up", "from the door", "no plate", "in the evening"] {
             #expect(!SameShot.isSame("asleep", other, in: context), "\(other)")
         }

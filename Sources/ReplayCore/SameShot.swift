@@ -302,7 +302,10 @@ public enum SameShot {
             where other.stableID != id && isCopy(asset, other, in: context) {
                 found.insert(other.stableID)
             }
-            for sitting in (at - 1)...(at + 1) {
+            // With nobody in it a scene is itself for longer than a sitting.
+            let reach = context.signals[id]?.faceCount == 0
+                ? Int(stillWindow / PostCandidateGenerator.sittingChainGap) : 1
+            for sitting in (at - reach)...(at + reach) {
                 for other in sittings[sitting] ?? []
                 where other.stableID != id && !found.contains(other.stableID)
                     && isSame(asset, other, in: context) {

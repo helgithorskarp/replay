@@ -70,8 +70,11 @@ struct OpeningSurvivesTheScanTests {
         let first = ReplayPipeline.run(
             InventedRoll.input(assets: assets, signals: signals)
         ).state
+        // Of a portrait burst the wall keeps a few, so the photo has no face.
         let shown = try #require(first.queue.first)
-        let id = shown.orderedAssetIDs[0]
+        let id = try #require(shown.orderedAssetIDs.first {
+            signals[$0]?.faceRects.isEmpty == true
+        })
         let original = try #require(assets.first { $0.stableID == id })
         func add(_ name: String, after seconds: Double, camera: Bool?) throws {
             var asset = AssetRecord(
@@ -100,7 +103,9 @@ struct OpeningSurvivesTheScanTests {
             reveal.revealedPostIDs = [shown.id]
             input.feedState.streamingReveal = reveal
             input.retainedQueueIsLocked = true
-            let queue = ReplayPipeline.run(input).state.queue
+            let result = ReplayPipeline.run(input)
+            let queue = result.state.queue
+            #expect(!result.dedupeResult.availableAssetIDs.contains(id))
             #expect(queue.first?.orderedAssetIDs == shown.orderedAssetIDs)
             return queue.contains { $0.orderedAssetIDs.contains("forward") }
         }
