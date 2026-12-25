@@ -34,7 +34,7 @@ struct OpeningView: View {
             }
             .overlay {
                 TurnTheEarth(globe: opening.globe, stageHeight: size.height * GlobeStage.band)
-                    .allowsHitTesting(!model.isArriving && opening.shown.isEmpty)
+                    .allowsHitTesting(!model.isArriving && !opening.shown.contains(where: \.isOpen))
             }
 
             ForEach(opening.shown) { picture in
@@ -83,7 +83,7 @@ struct OpeningView: View {
                 .padding(.horizontal, ReplayStyle.margin)
                 .padding(.top, ReplayStyle.headerFloor + 14)
                 .frame(maxHeight: .infinity, alignment: .top)
-                .opacity(opening.shown.isEmpty && !opening.isLanding ? 1 : 0)
+                .opacity(opening.isReadoutShown ? 1 : 0)
                 .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         }
         .accessibilityElement(children: .ignore)

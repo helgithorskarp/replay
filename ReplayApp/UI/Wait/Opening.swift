@@ -58,6 +58,11 @@ final class Opening {
     @ObservationIgnored private var told: Set<String> = []
     @ObservationIgnored private var lately: [Int] = []
     @ObservationIgnored private var openedAt = -Double.infinity
+    /// Waits behind its closed circle for its turn.
+    @ObservationIgnored private var next: OpeningPicture?
+    @ObservationIgnored private var preparedAt = -Double.infinity
+    /// Everything has been looked at since then.
+    @ObservationIgnored private var finishingSince: TimeInterval?
 
     // MARK: Before the wait
 
@@ -118,6 +123,8 @@ final class Opening {
         shown = []
         told = []
         lately = []
+        next = nil
+        finishingSince = nil
         pages = nil
         isLanding = false
         isLanded = false
@@ -204,23 +211,46 @@ final class Opening {
     }
 
     private func tour(_ model: AppModel) async {
-        var finishingSince: TimeInterval?
         while !model.isArriving, !Task.isCancelled {
-            if finishingSince == nil, model.isFinishingWait { finishingSince = now }
-            // A finger on the earth is not taken away from it, and a photograph
-            // that would be gone again in a moment is not opened.
-            let isNearlyDone = finishingSince.map {
-                2 * model.rebuildSeconds - (now - $0) < 1.2 + IrisMove.opening + stand
-            } ?? false
-            if !globe.isTurned, !isNearlyDone,
-               let next = OpeningPicture.next(
-                   of: model.openingPictures(on: globe), shown: told, lately: lately
-               ) {
+            prepare(model)
+            // A finger on the earth is not taken away from it.
+            if let next, model.isDrawn(next.assetID), !globe.isTurned, !isNearlyDone(model) {
+                self.next = nil
                 await show(next, model)
             } else {
                 await comeBack(model)
             }
         }
+    }
+
+    /// Puts the next photograph behind a closed circle, where it is fetched and
+    /// drawn while nothing moves. No flight begins before that is done.
+    private func prepare(_ model: AppModel) {
+        if let next {
+            guard now - preparedAt > 4, !model.isDrawn(next.assetID) else { return }
+            // Its pixels are somewhere else.
+            shown.removeAll { $0.id == next.id }
+            self.next = nil
+        }
+        guard !isNearlyDone(model),
+              let picture = OpeningPicture.next(
+                  of: model.openingPictures(on: globe), shown: told, lately: lately
+              )
+        else { return }
+        told.insert(picture.assetID)
+        guard let post = model.openingPost(of: picture),
+              let page = model.plannedPages(for: post).first
+        else { return }
+        shown.append(Shown(id: picture.id, page: page, caption: post.caption()))
+        next = picture
+        preparedAt = now
+    }
+
+    /// The feed is so close that a photograph would be gone again in a moment.
+    private func isNearlyDone(_ model: AppModel) -> Bool {
+        finishingSince.map {
+            2 * model.rebuildSeconds - (now - $0) < 1.2 + IrisMove.opening + stand
+        } ?? false
     }
 
     /// Nothing to show just now: the number stands again, over the whole earth.
@@ -232,35 +262,26 @@ final class Opening {
         await rest(0.1, model)
     }
 
-    private func show(_ next: OpeningPicture, _ model: AppModel) async {
-        told.insert(next.assetID)
-        guard let post = model.openingPost(of: next),
-              let page = model.plannedPages(for: post).first
-        else { return }
-        // Behind its closed circle it is fetched and drawn while the camera flies.
-        shown.append(Shown(id: next.id, page: page, caption: post.caption()))
+    private func show(_ picture: OpeningPicture, _ model: AppModel) async {
         withAnimation(ReplayStyle.reducedMotion) { isReadoutShown = false }
-
-        let isThere = await fly(to: next.light, in: 1.2, model)
-        let deadline = now + 1.5
-        while !model.isDrawn(next.assetID), now < deadline { await rest(0.03, model) }
-        guard isThere, model.isDrawn(next.assetID), !model.isArriving, !globe.isTurned
-        else {
+        let isThere = await fly(to: picture.light, in: 1.2, model)
+        guard isThere, !model.isArriving, !globe.isTurned else {
             globe.extinguishFlare()
-            shown.removeAll { $0.id == next.id }
+            shown.removeAll { $0.id == picture.id }
             // It has not been seen, so it may come again after the finger.
-            if globe.isTurned { told.remove(next.assetID) }
+            told.remove(picture.assetID)
             return
         }
-        model.noteOnTheGlobe(next.assetID)
-        if let light = next.light { lately.append(light) }
-        setOpen(true, next.id)
+        model.noteOnTheGlobe(picture.assetID)
+        if let light = picture.light { lately.append(light) }
+        setOpen(true, picture.id)
         openedAt = now
         await rest(IrisMove.opening + 0.3, model)
         isEarthHidden = true
-        await rest(stand - 0.3, model)
+        prepare(model)
+        await rest(openedAt + IrisMove.opening + stand - now, model)
         guard !model.isArriving else { return }
-        close(next.id)
+        close(picture.id)
         // The camera leaves while the circle still closes on its light.
         await rest(IrisMove.closing * 0.6, model)
     }
@@ -319,6 +340,7 @@ final class Opening {
             await pause(Landing.stand(left: openedAt + IrisMove.opening - now))
             close(open.id)
         }
+        shown.removeAll { $0.id == next?.id }
         // The feed is being put behind the earth, and the flight does not begin
         // with the one frame that takes.
         await pause(0.1)
@@ -366,10 +388,27 @@ final class Opening {
     private func rest(_ seconds: Double, _ model: AppModel) async {
         let end = now + seconds
         while now < end, !model.isArriving, !Task.isCancelled {
-            line = max(line, model.indexingProgress ?? 0)
-            WaitMemory.line = line
+            fillTheLine(model)
             try? await Task.sleep(for: .seconds(min(0.03, max(0.001, end - now))))
         }
+    }
+
+    /// Nine tenths of the line are for looking at photographs. The rest is for
+    /// putting the feed together, which nobody can count, so it fills slower and
+    /// slower and never quite.
+    private func fillTheLine(_ model: AppModel) {
+        var part = (model.indexingProgress ?? 0) * 0.9
+        if model.isFinishingWait {
+            let since = finishingSince ?? now
+            finishingSince = since
+            part = 0.9 + 0.09 * (1 - exp((since - now) / max(2, model.rebuildSeconds)))
+        } else {
+            finishingSince = nil
+        }
+        // A step that can be seen, not one for every frame.
+        guard part >= line + 0.004 else { return }
+        line = part
+        WaitMemory.line = part
     }
 
     private func pause(_ seconds: Double) async {
