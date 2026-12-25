@@ -25,8 +25,22 @@ struct VisionAnalysis: Sendable {
 actor VisionAdapter {
     private let featureDimensions = 64
     private let reader: WordReader
+    private let isInBackground: @Sendable () async -> Bool
+    private let refusal: (@Sendable () -> any Error)?
 
-    init(reader: WordReader = WordReader()) { self.reader = reader }
+    /// - Parameter isInBackground, refusal: for the tests. A phone that may not use
+    ///   Vision now, and what Vision says then.
+    init(
+        reader: WordReader = WordReader(),
+        isInBackground: @escaping @Sendable () async -> Bool = {
+            await MainActor.run { UIApplication.shared.applicationState == .background }
+        },
+        refusal: (@Sendable () -> any Error)? = nil
+    ) {
+        self.reader = reader
+        self.isInBackground = isInBackground
+        self.refusal = refusal
+    }
 
     /// Asks every request about a blank picture, once. The first use of a model
     /// loads it, and on a phone that never ran the app that takes seconds. What
@@ -35,6 +49,19 @@ actor VisionAdapter {
         guard let blank = Self.blankPicture() else { return }
         _ = try? await analyze(blank)
         _ = await readWords(in: Self.pictureOfWords() ?? blank)
+    }
+
+    /// Whether Vision fails because the app is not on screen: iOS can keep it from
+    /// the chips it works on. Then it fails for a blank picture as well, and has
+    /// said nothing about the photograph it was asked about.
+    func isRefusedInBackground() async -> Bool {
+        guard await isInBackground(), let blank = Self.blankPicture() else { return false }
+        do {
+            _ = try await analyze(blank)
+            return false
+        } catch {
+            return true
+        }
     }
 
     nonisolated static func pictureOfWords() -> CGImage? {
@@ -278,6 +305,7 @@ actor VisionAdapter {
     }
 
     private func analyze(_ image: CGImage) async throws -> RawVisionAnalysis {
+        if let refusal { throw refusal() }
         #if targetEnvironment(simulator)
         // On some simulators Vision's learned models cannot run and throw for
         // every image. Stand-ins made from pixel statistics keep the scan and the

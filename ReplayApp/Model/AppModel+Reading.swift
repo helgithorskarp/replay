@@ -276,6 +276,14 @@ extension AppModel {
                     group.cancelAll()
                     return
                 }
+                if result.wasRefused {
+                    // iOS does not let the app read behind the lock screen. The
+                    // photograph stays unread, and so do the others: the pass
+                    // stops, and goes on when the app is opened.
+                    group.cancelAll()
+                    withUnsafeCurrentTask { $0?.cancel() }
+                    return
+                }
                 running -= 1
                 count += 1
                 lesson = max(lesson, await keep(result, headers: &headers))
@@ -389,6 +397,8 @@ extension AppModel {
         let framing: PhotoFraming?
         let hasCameraMake: Bool?
         let origin: SourceHint?
+        /// Nobody was allowed to read it now, which says nothing about it.
+        var wasRefused = false
     }
 
     /// Enough pixels for a sign across a street and for the strip at the foot
@@ -438,7 +448,9 @@ extension AppModel {
         )
         return ReadPhotograph(
             assetID: id, asked: asked, words: words, whole: whole, framing: measured,
-            hasCameraMake: probe.0, origin: probe.1
+            hasCameraMake: probe.0, origin: probe.1,
+            wasRefused: asked.words && words == nil
+                ? await vision.isRefusedInBackground() : false
         )
     }
 
