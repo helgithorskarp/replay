@@ -30,7 +30,7 @@ struct LovedFeedView: View {
                     title: "Nothing loved yet",
                     detail: "Double tap a story to keep it here.",
                     // A double tap is how VoiceOver presses anything at all.
-                    spokenDetail: "Use the Like button on a story to keep it here.",
+                    spokenDetail: "Like a story to keep it here.",
                     safeAreaInsets: safeAreaInsets
                 )
             } else {
