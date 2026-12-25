@@ -305,6 +305,11 @@ final class ComingBackTests: XCTestCase {
             FeedPagerRules.arrival(atTheEndOf: ["a", "b"], in: ["a", "c", "b"])
         )
         XCTAssertNil(FeedPagerRules.arrival(atTheEndOf: ["a", "b"], in: ["a"]))
+        // Bought with a free story standing last: what opened is before it.
+        XCTAssertEqual(
+            FeedPagerRules.firstNew(after: ["a", "b"], in: ["a", "c", "d", "b"]), 1
+        )
+        XCTAssertNil(FeedPagerRules.firstNew(after: ["a", "b"], in: ["b", "a"]))
     }
 
     /// Somebody turns a page and goes straight to the Home Screen. The system

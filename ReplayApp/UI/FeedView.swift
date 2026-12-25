@@ -575,6 +575,7 @@ struct FeedPagerView: UIViewRepresentable {
             let anchor = anchorHolds ? currentAnchor() : nil
             let cardOnScreen = anchorHolds && structureChanged && isAtTheCard
             let earlierIDs = pageIDs
+            let wasJustUnlocked = pages.last == .unlock && tail != [.unlock]
             let curtain = cardOnScreen
                 ? collectionView?.snapshotView(afterScreenUpdates: false) : nil
             let parkedOnTail = anchorHolds
@@ -597,7 +598,10 @@ struct FeedPagerView: UIViewRepresentable {
                 return
             }
             if cardOnScreen {
-                staySeated(earlierIDs: earlierIDs, curtain: curtain)
+                staySeated(
+                    earlierIDs: earlierIDs, wasJustUnlocked: wasJustUnlocked,
+                    curtain: curtain
+                )
                 return
             }
             if structureChanged { restoreOffset(to: anchor) }
@@ -618,11 +622,13 @@ struct FeedPagerView: UIViewRepresentable {
         /// The feed changed while the reader waited at its end. A story that
         /// arrived takes the card's place, fades in over it and starts to
         /// play; if none did, the card stays where they are looking.
-        private func staySeated(earlierIDs: [String], curtain: UIView?) {
+        private func staySeated(
+            earlierIDs: [String], wasJustUnlocked: Bool, curtain: UIView?
+        ) {
             guard let collectionView else { return }
-            let arrival = FeedPagerRules.arrival(
-                atTheEndOf: earlierIDs, in: pageIDs
-            )
+            let arrival = wasJustUnlocked
+                ? FeedPagerRules.firstNew(after: earlierIDs, in: pageIDs)
+                : FeedPagerRules.arrival(atTheEndOf: earlierIDs, in: pageIDs)
             collectionView.layoutIfNeeded()
             collectionView.contentOffset = CGPoint(
                 x: 0,
@@ -1163,6 +1169,14 @@ enum FeedPagerRules {
         let known = Set(old)
         let last = new.lastIndex { known.contains($0) } ?? -1
         return last + 1 < new.count ? last + 1 : nil
+    }
+
+    /// Where somebody who has just bought the rest goes on. The ten free posts
+    /// can stand anywhere in the feed by now, even at its very end, so this is
+    /// the first page they could not read before and not what follows the last.
+    static func firstNew(after old: [String], in new: [String]) -> Int? {
+        let known = Set(old)
+        return new.firstIndex { !known.contains($0) }
     }
 
     /// True when every page already on screen keeps its index: the feed only
