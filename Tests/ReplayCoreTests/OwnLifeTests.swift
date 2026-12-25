@@ -152,7 +152,17 @@ struct OwnLifeTests {
         #expect(runs { $0.place = true })
         #expect(runs { $0.loved = true })
         #expect(runs { $0.faces = 3 }, "a group of friends")
-        #expect(runs { $0.worth = 0.9 }, "as good as the middle post of this feed")
+        #expect(runs { $0.labels = [SceneLabel("baby", confidence: 0.6)] })
+    }
+
+    @Test("A good look saves several saved pictures together, never one by itself")
+    func aPressPhotographIsAlwaysGood() {
+        let good = Frame(id: "good", worth: 0.9, size: (1188, 792), header: false)
+        #expect(kept([("day:a", [good])])[0] == nil)
+        #expect(kept([("day:a", [good, saved])])[0] != nil, "a shoot sent in one go")
+        #expect(kept([("day:a", [saved, Frame(
+            id: "other", worth: 0.6, size: (1188, 792), header: false
+        )])])[0] == nil)
     }
 
     @Test("One witnessed photograph vouches for the post it is in")

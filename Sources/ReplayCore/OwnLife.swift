@@ -92,9 +92,11 @@ extension ProvenanceVerdict {
 /// The earlier walls judge a file alone, and a saved press photograph passes
 /// them. What gives it away is its company: nothing in its post was witnessed
 /// by a camera, and its shape is one the reader's cameras do not make. A
-/// friend's photograph loses its header the same way, so neither fact
-/// convicts; they only raise the bar, and such a post has to be as worth
-/// stopping for as the middle post of this feed.
+/// friend's photograph loses its header the same way, so for a post of several
+/// neither fact convicts; they only raise the bar, and it has to be as worth
+/// stopping for as the middle post of this feed. One such picture by itself has
+/// nothing left to speak for it, and a press photograph is always good to look
+/// at, so its worth is no answer.
 extension FeedRanker {
 
     struct OwnLifeOutcome {
@@ -132,7 +134,9 @@ extension FeedRanker {
             let ids = prepared[index].spec.orderedAssetIDs
             guard !ids.contains(where: { assetsByID[$0]?.isFavorite == true })
             else { continue }
-            if !RuleSwitches.isDisabled("rank.ownLifePosts"), worth(ids) < middle,
+            let alone = ids.count == 1
+            if !RuleSwitches.isDisabled("rank.ownLifePosts"),
+               alone || worth(ids) < middle,
                ids.allSatisfy({ isUnwitnessed($0, shapes: shapes, desk: desk) }) {
                 outcome.unwitnessedPosts += 1
                 gone.insert(index)
@@ -175,7 +179,7 @@ extension FeedRanker {
     /// No camera, no Live Photo and no place vouches for this frame, somebody
     /// looked for the camera's name and it is not there, and it has a shape
     /// the reader's cameras do not make. Three people near the lens are
-    /// company whoever took the picture.
+    /// company whoever took the picture, and a baby is somebody's own.
     private static func isUnwitnessed(
         _ id: String, shapes: CaptureShapes, desk: EditorDesk
     ) -> Bool {
@@ -185,6 +189,7 @@ extension FeedRanker {
         return !origin.isWitnessed && origin.headerProvenAbsent
             && shapes.isForeign(asset)
             && CoreDedupePolicy.companyFaceCount(signal) < 3
+            && !signal.sceneLabels.contains { $0.label == "baby" && $0.confidence >= 0.3 }
     }
 
     /// A still that was put together on a screen: a chat, a forwarded story
