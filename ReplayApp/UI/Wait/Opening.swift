@@ -259,11 +259,12 @@ final class Opening {
         preparedAt = now
     }
 
-    /// The feed is so close that a photograph would be gone again in a moment.
+    /// The feed should be so close that a photograph would be gone again in a
+    /// moment. Once it is later than that nobody knows, and the photographs go on.
     private func isNearlyDone(_ model: AppModel) -> Bool {
-        finishingSince.map {
-            2 * model.rebuildSeconds - (now - $0) < 1.2 + IrisMove.opening + stand
-        } ?? false
+        guard let finishingSince else { return false }
+        let left = 2 * model.rebuildSeconds - (now - finishingSince)
+        return left > 0 && left < 1.2 + IrisMove.opening + stand
     }
 
     /// Nothing to show just now: the number stands again, over the whole earth.

@@ -141,7 +141,11 @@ private struct Readout: View {
             Text(status)
                 .foregroundStyle(ReplayStyle.secondInk)
                 .id(status)
-                .transition(.opacity)
+                // One after the other: at large sizes two would stand in each other.
+                .transition(.asymmetric(
+                    insertion: .opacity.animation(.easeOut(duration: 0.25).delay(0.12)),
+                    removal: .opacity.animation(.easeOut(duration: 0.12))
+                ))
         }
         .font(ReplayStyle.body)
         .fixedSize(horizontal: false, vertical: true)
