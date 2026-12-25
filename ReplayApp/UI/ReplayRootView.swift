@@ -1450,6 +1450,8 @@ private struct IndexingView: View {
                 .font(ReplayStyle.small)
                 .monospacedDigit()
                 .foregroundStyle(ReplayStyle.quietInk)
+                // Any larger and they stand on the line.
+                .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                 .padding(.horizontal, ReplayStyle.margin)
                 .padding(.bottom, safeYearInset)
                 .opacity(skyIn ? 1 : 0)
