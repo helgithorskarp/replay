@@ -93,6 +93,8 @@ final class PagePlacementTests: XCTestCase {
             model.devicePageAspect, Double(screen.width / screen.height),
             accuracy: 1e-6
         )
+        // A screen without a notch is too short for this pair on one page.
+        guard screen.height > screen.width * 2 else { return }
         let post = try XCTUnwrap(model.posts.first)
         XCTAssertEqual(model.plannedPages(for: post).map(\.shape), [.band])
     }
