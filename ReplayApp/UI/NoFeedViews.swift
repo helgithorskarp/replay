@@ -19,9 +19,11 @@ struct PermissionDeniedView: View {
                 detail: "To change it, open Settings, Screen Time, Content & Privacy Restrictions, then Photos."
             )
         }
+        // The button opens Replay's own page in Settings, and on iOS 27 it may only
+        // open Settings. The whole way there is right in both cases.
         return .init(
             title: "Replay needs your photos",
-            detail: "In Settings, tap Photos, then Full Access. You can also pick only some photos.",
+            detail: "In Settings, open Apps, Replay, Photos, then choose Full or Limited Access.",
             action: .init("Open Settings") {
                 guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
                 openURL(url)
