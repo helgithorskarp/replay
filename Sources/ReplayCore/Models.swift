@@ -23,6 +23,8 @@ public enum SourceHint: String, Codable, CaseIterable, Sendable {
     case shared
     case screenRecording
     case imported
+    /// A page Replay drew and the reader saved back to Photos.
+    case madeByReplay
 }
 
 public struct AssetRecord: Codable, Hashable, Identifiable, Sendable {

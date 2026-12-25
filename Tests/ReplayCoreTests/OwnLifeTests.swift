@@ -1,0 +1,187 @@
+import Foundation
+import Testing
+
+@testable import ReplayCore
+
+/// Pictures that came from a screen leave the feed, and photographs from a
+/// friend stay.
+@Suite("Only their own life")
+struct OwnLifeTests {
+
+    private struct Frame {
+        var id: String
+        var day = 0.0
+        var worth = 0.5
+        var axis = 0
+        var size = (3024, 4032)
+        var header: Bool? = true
+        var place = false
+        var loved = false
+        var junk = 0.0
+        var faces = 0
+        var labels: [SceneLabel] = []
+    }
+
+    private let start = Date(timeIntervalSince1970: 1_700_000_000)
+
+    /// Runs the pass over some posts, in a library of 120 photographs its own
+    /// camera took and twelve good posts made of them.
+    private func kept(
+        _ posts: [(cluster: String, frames: [Frame])], library: Int = 120
+    ) -> [[String]?] {
+        var assets: [AssetRecord] = []
+        var signals: [String: VisionSignals] = [:]
+        var worth: [String: Double] = [:]
+        func add(_ f: Frame) {
+            assets.append(AssetRecord(
+                stableID: f.id, creationDate: start.addingTimeInterval(f.day * 86_400),
+                coordinate: f.place ? Coordinate(latitude: 10, longitude: 10) : nil,
+                mediaType: .photo, pixelWidth: f.size.0, pixelHeight: f.size.1,
+                isFavorite: f.loved, hasCameraMetadata: f.header
+            ))
+            var vector = [Double](repeating: 0, count: 64)
+            vector[f.axis % 32] = 1
+            // The last number is all the probe below reads.
+            vector[63] = f.junk
+            signals[f.id] = VisionSignals(
+                assetID: f.id, aestheticScore: 0.6,
+                faceRects: (0..<f.faces).map {
+                    NormalizedRect(x: 0.1 + 0.2 * Double($0), y: 0.3, width: 0.15, height: 0.15)
+                },
+                sceneLabels: f.labels, featureVector: vector
+            )
+            worth[f.id] = f.worth
+        }
+        posts.flatMap(\.frames).forEach(add)
+        for k in 0..<library {
+            add(Frame(id: "own-\(k)", day: 100 + Double(k), worth: 0.8, axis: k))
+        }
+        var prepared = posts.enumerated().map {
+            post("p\($0.offset)", $0.element.frames.map(\.id), cluster: $0.element.cluster)
+        }
+        for k in 0..<12 { prepared.append(post("own\(k)", ["own-\(k * 2)", "own-\(k * 2 + 1)"])) }
+
+        var configuration = TuningConfiguration.default
+        var weights = [Double](repeating: 0, count: 64 + 11)
+        weights[63] = 10
+        configuration.junkProbe = JunkProbe(weights: weights, bias: -5)
+        let byID = Dictionary(uniqueKeysWithValues: assets.map { ($0.stableID, $0) })
+        let context = RankingContext(
+            assets: assets, signals: signals, clusters: [],
+            referenceDate: start.addingTimeInterval(86_400 * 400),
+            deviceTimeZone: .gmt, configuration: configuration, worthByID: worth
+        )
+        var selected = Array(prepared.indices)
+        var descriptors = prepared.map {
+            FeedRanker.storyDescriptor(
+                assetIDs: $0.spec.orderedAssetIDs, lens: .day,
+                assetsByID: byID, signals: signals
+            )
+        }
+        var sets = prepared.map { Set($0.spec.orderedAssetIDs) }
+        var recipes = prepared.map { $0.spec.orderedAssetIDs.joined() }
+        _ = FeedRanker.keepTheirOwnLife(
+            selected: &selected, prepared: &prepared, descriptors: &descriptors,
+            candidateAssetSets: &sets, candidateRecipes: &recipes,
+            assetsByID: byID, context: context
+        )
+        return posts.indices.map {
+            selected.contains($0) ? prepared[$0].spec.orderedAssetIDs : nil
+        }
+    }
+
+    private func post(
+        _ name: String, _ ids: [String], cluster: String = "day:x"
+    ) -> PreparedPost {
+        let inputs = CaptionInputs(
+            startDate: start, endDate: start, season: .autumn, assetCount: ids.count
+        )
+        return PreparedPost(
+            candidate: PostCandidate(
+                id: name, clusterID: cluster, lens: .day, archetype: .montage,
+                orderedAssetIDs: ids, cropHints: [:], captionInputs: inputs,
+                musicMood: MusicMoodVector(energy: 0.5, valence: 0.5, warmth: 0.5, night: 0),
+                cohesionScore: 0.8, noveltySeed: 1
+            ),
+            spec: PostSpec(
+                id: "post:\(name)", archetype: .montage, orderedAssetIDs: ids,
+                cropRects: [:], headline: name, subhead: name, trackID: "t", seed: 1,
+                provenance: PostProvenance(
+                    lens: .day, clusterID: cluster, candidateID: name
+                ),
+                cohesionScore: 0.8, captionInputs: inputs
+            ),
+            musicMatch: MusicMatch(
+                track: MusicTrack(
+                    id: "t", filename: "t.m4a", moodTags: [], bpm: 100,
+                    energy: 0.5, valence: 0.5, loopable: true, license: "CC0"
+                ),
+                distance: 0, topMatches: []
+            )
+        )
+    }
+
+    // MARK: - Saved pictures
+
+    private let saved = Frame(id: "saved", worth: 0.6, size: (1188, 792), header: false)
+
+    private func runs(_ change: (inout Frame) -> Void) -> Bool {
+        var frame = saved
+        change(&frame)
+        return kept([("day:a", [frame])])[0] != nil
+    }
+
+    @Test("A post of pictures nothing witnessed, in a shape no camera here makes, does not run")
+    func savedPictures() {
+        #expect(!runs { _ in })
+    }
+
+    @Test("Anything that vouches for it lets it run")
+    func whatVouches() {
+        #expect(runs { $0.size = (1200, 1600) }, "a shape the cameras make")
+        #expect(runs { $0.header = nil }, "a header nobody could read is not a missing one")
+        #expect(runs { $0.place = true })
+        #expect(runs { $0.loved = true })
+        #expect(runs { $0.faces = 3 }, "a group of friends")
+        #expect(runs { $0.worth = 0.9 }, "as good as the middle post of this feed")
+    }
+
+    @Test("One witnessed photograph vouches for the post it is in")
+    func companyVouches() {
+        let own = Frame(id: "mine", worth: 0.6)
+        #expect(kept([("day:a", [own, saved])])[0] == ["mine", "saved"])
+    }
+
+    @Test("A library too small to know its own shapes refuses nothing")
+    func smallLibrary() {
+        #expect(kept([("day:a", [saved])], library: 60)[0] != nil)
+    }
+
+    // MARK: - Made on a screen
+
+    @Test("A picture made on a screen leaves the post, and the photographs stay")
+    func madeOnAScreen() {
+        let own = Frame(id: "mine", worth: 0.8)
+        func left(_ change: (inout Frame) -> Void) -> Bool {
+            var chat = Frame(
+                id: "chat", worth: 0.45, axis: 3, size: (914, 1706), header: false, junk: 0.6
+            )
+            change(&chat)
+            return kept([("day:a", [own, chat])])[0] == ["mine"]
+        }
+        #expect(left { _ in })
+        #expect(left { $0.place = true }, "an edited screenshot keeps its place")
+        #expect(!left { $0.worth = 0.8 }, "worth more than it looks like a screen")
+        #expect(!left { $0.junk = 0.2 })
+        #expect(!left { $0.size = (3024, 4032) })
+        #expect(!left { $0.header = true })
+        // Unread, only what nobody would stop for goes, or what looks like a
+        // screen to the labeller as well.
+        #expect(left { $0.header = nil })
+        #expect(!left { $0.header = nil; $0.worth = 0.55 })
+        #expect(left {
+            $0.header = nil; $0.worth = 0.55
+            $0.labels = [SceneLabel("screenshot", confidence: 0.25)]
+        })
+    }
+}

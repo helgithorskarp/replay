@@ -42,7 +42,7 @@ struct ProvenanceVerdictTests {
 
     @Test("A stated acquisition outranks everything, including a header")
     func statedOutranksAttested() {
-        for hint in [SourceHint.screenRecording, .savedFromWeb, .imported] {
+        for hint in [SourceHint.screenRecording, .savedFromWeb, .imported, .madeByReplay] {
             let record = Self.asset("h", hasCameraMetadata: true, hints: [hint])
             #expect(record.provenance.standing == ProvenanceVerdict.Standing.stated)
             #expect(record.provenance.statesAcquisition)

@@ -1711,8 +1711,8 @@ final class AppModel {
                     if let hasMake = result.hasCameraMake {
                         cameraMetadataUpdates[assetID] = hasMake
                     }
-                    if let savedFromWeb = result.savedFromWeb {
-                        stagedSavedFromWeb[assetID] = savedFromWeb
+                    if let origin = result.origin {
+                        stagedOrigins[assetID] = origin
                     }
                 }
                 // ONE OBSERVATION PER VISIBLE STEP, NOT ONE PER ASSET.
@@ -1801,7 +1801,7 @@ final class AppModel {
                     cropHint: persisted.cropHints[assetID],
                     failureReason: persisted.ioFailureReasons[assetID],
                     hasCameraMake: cameraMetadataUpdates[assetID],
-                    savedFromWeb: stagedSavedFromWeb[assetID]
+                    origin: stagedOrigins[assetID]
                 )
                 // WORKER-seconds, not wall-clock. Recorded here so the totals
                 // stay in plan order, but measured inside the worker — so
@@ -3487,7 +3487,7 @@ final class AppModel {
         let wasCancelled: Bool
         let probedProvenance: Bool
         let hasCameraMake: Bool?
-        let savedFromWeb: Bool?
+        let origin: SourceHint?
         /// What this asset cost its own worker, for the fold to record.
         let visionDuration: Duration
     }
@@ -3504,11 +3504,11 @@ final class AppModel {
     ) async -> ScoredAsset {
         let assetID = record.stableID
         var hasCameraMake: Bool?
-        var savedFromWeb: Bool?
+        var origin: SourceHint?
         if probeProvenance {
             let probe = await photoLibrary.provenanceProbe(assetID: assetID)
             hasCameraMake = probe.hasMake
-            savedFromWeb = probe.savedFromWeb
+            origin = probe.origin
         }
         func outcome(
             signals: VisionSignals? = nil,
@@ -3532,7 +3532,7 @@ final class AppModel {
                 wasCancelled: wasCancelled,
                 probedProvenance: probeProvenance,
                 hasCameraMake: hasCameraMake,
-                savedFromWeb: savedFromWeb,
+                origin: origin,
                 visionDuration: visionDuration
             )
         }
@@ -3699,19 +3699,19 @@ final class AppModel {
     }
 
     func applyCameraMetadataUpdates(_ updates: inout [String: Bool]) {
-        guard !updates.isEmpty || !stagedSavedFromWeb.isEmpty else { return }
+        guard !updates.isEmpty || !stagedOrigins.isEmpty else { return }
         persisted.assets = persisted.assets.map { record in
             let header = updates[record.stableID]
-            let web = stagedSavedFromWeb[record.stableID]
-            guard header != nil || web == true else { return record }
+            let origin = stagedOrigins[record.stableID]
+            guard header != nil || origin != nil else { return record }
             var record = record
             if let header { record.hasCameraMetadata = header }
-            if web == true { record.sourceHints.insert(.savedFromWeb) }
+            if let origin { record.sourceHints.insert(origin) }
             return record
         }
         rebuildAssetIndex()
         updates.removeAll()
-        stagedSavedFromWeb.removeAll()
+        stagedOrigins.removeAll()
     }
 
     func reconcile(with assets: [AssetRecord]) {
@@ -3725,27 +3725,26 @@ final class AppModel {
                     partial[record.stableID] = value
                 }
             }
-        // Same rule for the saved-from-web hint, which is now EARNED at the
-        // scoring moment rather than sniffed by the metadata fetch — so a
+        // Same rule for the origins (saved from the web, made by Replay),
+        // which are EARNED at the scoring moment rather than sniffed by the metadata fetch — so a
         // fresh fetch knows nothing about it and must not erase what previous
         // passes determined.
-        let knownSavedFromWeb: Set<String> = persisted.assets
-            .reduce(into: []) { partial, record in
-                if record.sourceHints.contains(.savedFromWeb) {
-                    partial.insert(record.stableID)
-                }
+        let knownOrigins: [String: Set<SourceHint>] = persisted.assets
+            .reduce(into: [:]) { partial, record in
+                let earned = record.sourceHints
+                    .intersection([.savedFromWeb, .madeByReplay])
+                if !earned.isEmpty { partial[record.stableID] = earned }
             }
         persisted.assets = assets.map { record in
             let carriesHeader = record.hasCameraMetadata == nil
                 && knownCameraMetadata[record.stableID] != nil
-            let carriesWeb = knownSavedFromWeb.contains(record.stableID)
-                && !record.sourceHints.contains(.savedFromWeb)
-            guard carriesHeader || carriesWeb else { return record }
+            let origins = knownOrigins[record.stableID] ?? []
+            guard carriesHeader || !origins.isEmpty else { return record }
             var record = record
             if carriesHeader {
                 record.hasCameraMetadata = knownCameraMetadata[record.stableID]
             }
-            if carriesWeb { record.sourceHints.insert(.savedFromWeb) }
+            record.sourceHints.formUnion(origins)
             return record
         }
         rebuildAssetIndex()
@@ -4352,7 +4351,7 @@ final class AppModel {
 
     /// Saved-from-web verdicts earned at scoring moments, awaiting the next
     /// batched record rewrite (same rhythm as `cameraMetadataUpdates`).
-    @ObservationIgnored var stagedSavedFromWeb: [String: Bool] = [:]
+    @ObservationIgnored var stagedOrigins: [String: SourceHint] = [:]
 
     /// R7-1 — THE PASS CAN DIE WITHOUT A DEATH CERTIFICATE, so something has
     /// to notice. A charger-window BG pass killed by the user opening the app

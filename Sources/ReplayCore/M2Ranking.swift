@@ -1654,6 +1654,19 @@ public enum FeedRanker {
             rejectionReasons[prepared[index].candidate.id, default: []]
                 .insert("editor-nothing-to-stop-for")
         }
+        let ownLife = keepTheirOwnLife(
+            selected: &selected,
+            prepared: &prepared,
+            descriptors: &descriptors,
+            candidateAssetSets: &candidateAssetSets,
+            candidateRecipes: &candidateRecipes,
+            assetsByID: assetsByID,
+            context: context
+        )
+        for index in ownLife.withdrawn {
+            rejectionReasons[prepared[index].candidate.id, default: []]
+                .insert("not-their-own-life")
+        }
         // Posts the exit will refuse step aside while the rest is put in order,
         // and come back below to be refused and counted where they always were.
         let refusedLater = refusedStepAside(
@@ -1667,7 +1680,10 @@ public enum FeedRanker {
             pageLaw: pageLaw,
             context: context
         )
-        if !context.worthByID.isEmpty { warnings.append(edit.report(storefront: storefront)) }
+        if !context.worthByID.isEmpty {
+            warnings.append(edit.report(storefront: storefront))
+            warnings.append(ownLife.report)
+        }
         // The storefront is a designed opening like the five slots before it,
         // so the two spacing passes hold all of it where it is.
         var arranged = context

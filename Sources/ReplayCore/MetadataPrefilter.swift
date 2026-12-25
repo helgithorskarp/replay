@@ -77,6 +77,10 @@ public enum MetadataPrefilter {
                 contains(asset.creationDate, in: $0)
             }) {
                 disposition = .excluded(rule: "excluded-date-range")
+            } else if asset.sourceHints.contains(.madeByReplay) {
+                // Its photographs are in the library already. No probe is
+                // asked: it reads a page of good photographs as a good one.
+                disposition = .junk(reason: .savedImage)
             } else if asset.sourceHints.contains(.screenRecording) {
                 disposition = .junk(reason: .semanticUtility)
             } else if asset.mediaType == .video,

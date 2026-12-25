@@ -100,12 +100,15 @@ public struct ProvenanceVerdict: Hashable, Sendable {
         public static let captureCoordinate = Evidence(rawValue: 1 << 8)
         /// `CameraHeaderPrior` had something to say about the unread header.
         public static let rollHeaderPrior = Evidence(rawValue: 1 << 9)
+        /// Replay drew it: a shared page that was saved back to Photos.
+        public static let madeByReplayHint = Evidence(rawValue: 1 << 10)
 
         private static let ledger: [(Evidence, String)] = [
             (.screenshotFlag, "screenshotFlag"),
             (.screenRecordingHint, "screenRecordingHint"),
             (.savedFromWebHint, "savedFromWebHint"),
             (.importedHint, "importedHint"),
+            (.madeByReplayHint, "madeByReplayHint"),
             (.cameraHeader, "cameraHeader"),
             (.headerReadAndAbsent, "headerReadAndAbsent"),
             (.headerUnread, "headerUnread"),
@@ -145,6 +148,9 @@ public struct ProvenanceVerdict: Hashable, Sendable {
         if asset.sourceHints.contains(.imported) {
             evidence.insert(.importedHint)
         }
+        if asset.sourceHints.contains(.madeByReplay) {
+            evidence.insert(.madeByReplayHint)
+        }
         if asset.mediaType == .livePhoto { evidence.insert(.livePhotoPairing) }
         if asset.coordinate != nil { evidence.insert(.captureCoordinate) }
 
@@ -171,7 +177,7 @@ public struct ProvenanceVerdict: Hashable, Sendable {
         if !evidence.isDisjoint(
             with: [
                 .screenshotFlag, .screenRecordingHint, .savedFromWebHint,
-                .importedHint,
+                .importedHint, .madeByReplayHint,
             ]
         ) {
             self.standing = .stated

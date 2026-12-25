@@ -257,9 +257,9 @@ actor ExportService {
         guard let destination = CGImageDestinationCreateWithURL(
             url as CFURL, UTType.jpeg.identifier as CFString, 1, nil
         ) else { throw ShareError.failed }
-        CGImageDestinationAddImage(destination, image, [
-            kCGImageDestinationLossyCompressionQuality: 0.93,
-        ] as CFDictionary)
+        var properties = ReplayMark.properties
+        properties[kCGImageDestinationLossyCompressionQuality] = 0.93
+        CGImageDestinationAddImage(destination, image, properties as CFDictionary)
         guard CGImageDestinationFinalize(destination) else {
             throw ShareError.failed
         }

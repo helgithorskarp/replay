@@ -145,6 +145,10 @@ public enum RuleSwitches {
         "plan.finishStartedMoments", "plan.momentComplete",
         // provenance (1)
         "provenance.cameraHeaderPrior",
+        // own life (2) — paid for out of the eighteen the model's leaving still
+        // had to its credit after the editor. Which posts and pictures are not
+        // the reader's own: `TUNING.md`, "Only their own life".
+        "rank.ownLifeFrames", "rank.ownLifePosts",
         // rank (55) — `foldNeedsRoom` retired INTO `foldFindsRoom`: both
         // arms answer one question ("has the target room for these frames?"),
         // the archetype refusal being the degenerate case where the answer is

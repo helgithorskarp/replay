@@ -381,20 +381,11 @@ extension FeedRanker {
             }
             guard order != ids else { continue }
             if keep.count != ids.count { outcome.trimmedPosts += 1 }
-            let kept = Set(order)
-            prepared[index].spec.orderedAssetIDs = order
-            prepared[index].spec.cropRects = prepared[index].spec.cropRects
-                .filter { kept.contains($0.key) }
-            prepared[index].spec.videoTrims = prepared[index].spec.videoTrims
-                .filter { kept.contains($0.key) }
-            candidateAssetSets[index] = kept
-            candidateRecipes[index] = recipeSignature(order)
-            descriptors[index] = storyDescriptor(
-                assetIDs: order, lens: prepared[index].candidate.lens,
-                assetsByID: assetsByID, signals: context.signals
-            )
-            refreshCaptionAfterTrim(
-                &prepared[index], assetsByID: assetsByID, context: context
+            reseat(
+                order, at: index, prepared: &prepared, descriptors: &descriptors,
+                candidateAssetSets: &candidateAssetSets,
+                candidateRecipes: &candidateRecipes,
+                assetsByID: assetsByID, context: context
             )
         }
 

@@ -538,7 +538,7 @@ final class PhotoLibraryAdapter: NSObject {
     /// attempt is the half that cannot fail).
     nonisolated func provenanceProbe(
         assetID: String
-    ) async -> (hasMake: Bool?, savedFromWeb: Bool?) {
+    ) async -> (hasMake: Bool?, origin: SourceHint?) {
         guard let asset = fetchAsset(id: assetID) else { return (nil, nil) }
         if asset.mediaType == .video {
             return (await videoHasCameraMake(assetID: assetID), nil)
@@ -548,21 +548,25 @@ final class PhotoLibraryAdapter: NSObject {
         // The sniff, verbatim from the metadata pass it used to live in:
         // cameras never write PNG/WebP/GIF stills; screenshots and Live
         // Photos are exempt exactly as before.
-        var savedFromWeb: Bool? = nil
+        var origin: SourceHint?
         if !asset.mediaSubtypes.contains(.photoLive),
            !asset.mediaSubtypes.contains(.photoScreenshot) {
             if let uti = resources
                 .first(where: { $0.type == .photo })?
                 .uniformTypeIdentifier
-                .lowercased() {
-                savedFromWeb = uti.contains("png") || uti.contains("webp")
-                    || uti.contains("gif") || uti.contains("bmp")
+                .lowercased(),
+               uti.contains("png") || uti.contains("webp")
+                || uti.contains("gif") || uti.contains("bmp") {
+                origin = .savedFromWeb
             }
-        } else {
-            savedFromWeb = false
         }
-        let make = await stillCameraMake(asset: asset, resources: resources)
-        return (make, savedFromWeb)
+        let header = await stillHeader(asset: asset, resources: resources)
+        let name = resources.first { $0.type == .photo }?.originalFilename ?? ""
+        if header?.madeByReplay == true
+            || header?.hasMake == false && ReplayMark.isNamed(name) {
+            origin = .madeByReplay
+        }
+        return (header?.hasMake, origin)
     }
 
     nonisolated func hasCameraMake(assetID: String) async -> Bool? {
@@ -571,16 +575,22 @@ final class PhotoLibraryAdapter: NSObject {
             return await videoHasCameraMake(assetID: assetID)
         }
         guard asset.mediaType == .image else { return nil }
-        return await stillCameraMake(
+        return await stillHeader(
             asset: asset,
             resources: PHAssetResource.assetResources(for: asset)
-        )
+        )?.hasMake
     }
 
-    nonisolated private func stillCameraMake(
+    /// What the head of a still's file says about who made it.
+    struct StillHeader: Sendable {
+        var hasMake = false
+        var madeByReplay = false
+    }
+
+    nonisolated private func stillHeader(
         asset: PHAsset,
         resources: [PHAssetResource]
-    ) async -> Bool? {
+    ) async -> StillHeader? {
         guard let resource = resources
             .first(where: { $0.type == .photo }) else { return nil }
         let options = PHAssetResourceRequestOptions()
@@ -591,15 +601,15 @@ final class PhotoLibraryAdapter: NSObject {
             private var data = Data()
             private var finished = false
             var requestID: PHAssetResourceDataRequestID?
-            let resume: (Bool?) -> Void
-            init(resume: @escaping (Bool?) -> Void) { self.resume = resume }
+            let resume: (StillHeader?) -> Void
+            init(resume: @escaping (StillHeader?) -> Void) { self.resume = resume }
 
             /// Returns true when the request should be cancelled.
             func append(_ chunk: Data) -> Bool {
                 lock.lock(); defer { lock.unlock() }
                 guard !finished else { return true }
                 data.append(chunk)
-                if let verdict = Self.parseMake(data) {
+                if let verdict = Self.parse(data) {
                     finished = true
                     resume(verdict)
                     return true
@@ -620,26 +630,26 @@ final class PhotoLibraryAdapter: NSObject {
                     resume(nil)
                 } else {
                     // The whole file arrived without a parse: definitive.
-                    resume(Self.parseMake(data) ?? false)
+                    resume(Self.parse(data) ?? StillHeader())
                 }
             }
 
             /// nil = not enough bytes to answer yet; the head of a JPEG or
             /// HEIC parses long before the pixels arrive.
-            static func parseMake(_ data: Data) -> Bool? {
+            static func parse(_ data: Data) -> StillHeader? {
                 guard data.count >= 4 * 1024 else { return nil }
                 guard let source = CGImageSourceCreateWithData(data as CFData, nil),
                       let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil)
                           as? [CFString: Any]
                 else { return nil }
-                if let tiff = properties[kCGImagePropertyTIFFDictionary] as? [CFString: Any],
-                   let make = tiff[kCGImagePropertyTIFFMake] as? String,
-                   !make.isEmpty {
-                    return true
-                }
                 // Properties resolved with no TIFF Make: the header is
                 // readable and the camera field is genuinely absent.
-                return false
+                let tiff = properties[kCGImagePropertyTIFFDictionary] as? [CFString: Any]
+                let make = tiff?[kCGImagePropertyTIFFMake] as? String
+                return StillHeader(
+                    hasMake: make?.isEmpty == false,
+                    madeByReplay: ReplayMark.isPresent(in: properties)
+                )
             }
         }
 

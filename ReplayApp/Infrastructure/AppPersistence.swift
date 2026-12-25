@@ -262,7 +262,9 @@ private struct VisionCheckpointDelta: Codable, Sendable {
     /// camera header had on every path until now. Optional: old journals
     /// decode as absent, nothing migrates.
     var hasCameraMake: Bool? = nil
+    /// Written by versions before `origin`; still read from their journals.
     var savedFromWeb: Bool? = nil
+    var origin: SourceHint? = nil
 }
 
 enum PersistenceError: LocalizedError {
@@ -570,7 +572,7 @@ actor AppPersistence {
         cropHint: CropHint?,
         failureReason: String?,
         hasCameraMake: Bool? = nil,
-        savedFromWeb: Bool? = nil
+        origin: SourceHint? = nil
     ) throws {
         visionJournalBuffer.append(
             VisionCheckpointDelta(
@@ -579,7 +581,7 @@ actor AppPersistence {
                 cropHint: cropHint,
                 failureReason: failureReason,
                 hasCameraMake: hasCameraMake,
-                savedFromWeb: savedFromWeb
+                origin: origin
             )
         )
         guard visionJournalBuffer.count >= 4 else { return }
@@ -701,6 +703,9 @@ actor AppPersistence {
                 }
                 if delta.savedFromWeb == true {
                     state.assets[index].sourceHints.insert(.savedFromWeb)
+                }
+                if let origin = delta.origin {
+                    state.assets[index].sourceHints.insert(origin)
                 }
             }
             if let failureReason = delta.failureReason {
