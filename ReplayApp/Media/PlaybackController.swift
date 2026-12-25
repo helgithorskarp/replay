@@ -451,22 +451,11 @@ final class PlaybackController {
         showClip(nil)
     }
 
-    /// THE TAIL CARD IS NOT A POST, AND IT MUST NOT KEEP TALKING.
+    /// Something that is not a post is in front: a card at the end, or Loved.
     ///
-    /// "You're all caught up" kept playing the previous post's audio (his 0822
-    /// verdict, point 5), and the cause is a deliberate line in the pager: the
-    /// fin card leaves `activePostID` where it was, because the MUSIC is meant
-    /// to play the feed out like credits. That sentence is right about the
-    /// music and wrong about the clip. Nothing else could stop the clip
-    /// either: `PostTemplate` acts on becoming ACTIVE and has no handler for
-    /// becoming inactive, so a post that stays active while the reader is two
-    /// pages past it goes on decoding, looping and — if the reader had tapped
-    /// for sound — talking over a black card.
-    ///
-    /// So the clip is suspended explicitly and the music is left alone. The
-    /// players are kept rather than torn down: the reader is one swipe from
-    /// the post they just left, and `prepareVideos` will promote the same clip
-    /// again when they land back on it.
+    /// Only the clip stops. The music plays the feed out like credits, and the
+    /// players are kept, because the reader is one swipe from the post they
+    /// left and `prepareVideos` shows the same clip again when they are back.
     func suspendVideoPlayback() {
         guard activeVideoAssetID != nil else { return }
         showClip(nil)
@@ -529,10 +518,7 @@ final class PlaybackController {
                 let soundtracks = try? await asset.loadTracks(withMediaType: .audio)
                 if Task.isCancelled { return }
                 let item = AVPlayerItem(asset: asset)
-                // Feed playback runs the whole clip — the user recorded
-                // it; cutting it to a highlight window made clips feel
-                // shorter than memory. The trim survives only as the
-                // export window, where a tight cut belongs.
+                // The whole clip, as it was recorded.
                 let startTime = CMTime.zero
                 let player = AVPlayer(playerItem: item)
                 // Silent from the start, and only the mixer changes that. A
