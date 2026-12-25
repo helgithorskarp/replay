@@ -28,8 +28,9 @@ struct ReaderPart: Codable, Equatable, Sendable {
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        feedState = ((try? container.decodeIfPresent(FeedState.self, forKey: .feedState)) ?? nil)
-            ?? FeedState()
+        // Not forgiven here: a copy without this is not a copy, and there is a
+        // whole one behind it.
+        feedState = try container.decode(FeedState.self, forKey: .feedState)
         preferences = ((try? container.decodeIfPresent(
             UserPreferences.self, forKey: .preferences
         )) ?? nil) ?? UserPreferences()
@@ -40,13 +41,17 @@ struct ReaderPart: Codable, Equatable, Sendable {
     /// there was none to read.
     func restore(into state: inout PersistedReplayState, indexSurvived: Bool) {
         guard !indexSurvived || generation >= state.generation else { return }
-        let queue = state.feedState.queue
-        let rulesEpoch = state.feedState.rulesEpoch
+        let posts = state.feedState
         state.feedState = feedState
-        // These two describe the posts, so they stay with the posts.
-        state.feedState.queue = queue
-        state.feedState.rulesEpoch = rulesEpoch
-        if !indexSurvived { state.feedState.streamingReveal = nil }
+        // These describe the posts, so they stay with the posts.
+        state.feedState.queue = posts.queue
+        state.feedState.rulesEpoch = posts.rulesEpoch
+        // How far they have read is theirs. That there is a feed to read is
+        // not: opened a moment before a kill, or on a full iPhone, it never
+        // reached the index, and a feed believed open is not made again.
+        if posts.streamingReveal?.isOpen != true {
+            state.feedState.streamingReveal = posts.streamingReveal
+        }
         state.preferences = preferences
         state.generation = generation
     }

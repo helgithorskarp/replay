@@ -97,10 +97,13 @@ struct SidecarFile {
     mutating func flush() throws {
         guard waitingRecords > 0 else { return }
         if intactLength == nil { _ = load() }
-        guard let end = intactLength else {
+        guard var end = intactLength else {
             throw CocoaError(.fileReadNoPermission)
         }
         if !fileManager.fileExists(atPath: url.path) {
+            // Taken away since it was read. Its old length would be filled with
+            // zeros, and nothing behind zeros can be read.
+            end = 0
             try fileManager.createDirectory(
                 at: url.deletingLastPathComponent(), withIntermediateDirectories: true
             )

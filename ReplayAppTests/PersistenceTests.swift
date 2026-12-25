@@ -117,6 +117,44 @@ final class PersistenceTests: XCTestCase {
         XCTAssertEqual(again, [])
     }
 
+    /// Zeros in the place of a file that went away would hide everything
+    /// written behind them.
+    func testAFileTakenAwayStartsAgainFromNothing() async throws {
+        let persistence = AppPersistence(root: root)
+        _ = await persistence.loadEmbeddings()
+        for id in photos.prefix(8) {
+            try await persistence.appendEmbedding(assetID: id, vector: vector(id))
+        }
+        try FileManager.default.removeItem(at: vectorsURL)
+        for id in photos.suffix(8) {
+            try await persistence.appendEmbedding(assetID: id, vector: vector(id))
+        }
+        let read = await AppPersistence(root: root).loadEmbeddings()
+        XCTAssertEqual(Set(read.vectors.keys), Set(photos.suffix(8)))
+    }
+
+    /// A kill in the middle of a line of the journal costs that line only.
+    func testAHalfWrittenJournalLineDoesNotSwallowTheNext() async throws {
+        let journal = root.appending(path: "vision-checkpoint-v1.jsonl")
+        func note(_ ids: ArraySlice<String>, with persistence: AppPersistence) async throws {
+            for id in ids {
+                try await persistence.appendVisionCheckpoint(
+                    assetID: id, signal: nil, cropHint: nil, failureReason: "x"
+                )
+            }
+        }
+        try await note(photos[0..<4], with: AppPersistence(root: root))
+        let half = try Data(contentsOf: journal).dropLast(6)
+        try half.write(to: journal)
+
+        let again = AppPersistence(root: root)
+        let first = try await again.load()
+        XCTAssertEqual(first.checkpoint.scoredAssetIDs, Set(photos[0..<3]))
+        try await note(photos[4..<8], with: again)
+        let last = try await AppPersistence(root: root).load()
+        XCTAssertEqual(last.checkpoint.scoredAssetIDs, Set(photos[0..<3] + photos[4..<8]))
+    }
+
     // MARK: What the reader chose
 
     private var indexURL: URL { root.appending(path: "index-v1.json") }
@@ -183,7 +221,7 @@ final class PersistenceTests: XCTestCase {
         let index = try Data(contentsOf: indexURL)
         state.feedState.streamingReveal?.seenDepth = 2
         state.feedState.likedPostIDs.insert("two")
-        try await persistence.saveReader(of: state)
+        try await persistence.saveReader(ReaderPart(of: state))
         XCTAssertEqual(try Data(contentsOf: indexURL), index)
         XCTAssertFalse(String(decoding: try Data(contentsOf: readerURL), as: UTF8.self)
             .contains("candidate-one"), "no post is written with it")
@@ -215,7 +253,7 @@ final class PersistenceTests: XCTestCase {
         var state = stateWithChoices()
         try await persistence.save(state)
         state.feedState.likedPostIDs.insert("two")
-        try await persistence.saveReader(of: state)
+        try await persistence.saveReader(ReaderPart(of: state))
         try Data(contentsOf: readerURL).prefix(40).write(to: readerURL)
         try FileManager.default.removeItem(at: indexURL)
 
@@ -223,7 +261,7 @@ final class PersistenceTests: XCTestCase {
         let recovered = try await again.load()
         assertChoicesSurvive(recovered)
         // The damaged copy must not become the good one at the next write.
-        try await again.saveReader(of: recovered)
+        try await again.saveReader(ReaderPart(of: recovered))
         try Data("{".utf8).write(to: readerURL)
         assertChoicesSurvive(try await AppPersistence(root: root).load())
     }
@@ -250,6 +288,41 @@ final class PersistenceTests: XCTestCase {
         try stale.write(to: readerURL)
         let next = try await AppPersistence(root: root).load()
         XCTAssertEqual(next.feedState.likedPostIDs, ["one", "two"])
+    }
+
+    /// The feed opened, the small file said so, and the app was gone before the
+    /// posts were on disk. The next launch has to make them again.
+    func testAFeedThatNeverReachedTheIndexIsNotTakenForOpen() async throws {
+        let persistence = AppPersistence(root: root)
+        try await persistence.save(PersistedReplayState())
+        try await persistence.saveReader(ReaderPart(of: stateWithChoices()))
+        let next = try await AppPersistence(root: root).load()
+        assertChoicesSurvive(next)
+        XCTAssertTrue(next.feedState.queue.isEmpty)
+        XCTAssertNotEqual(next.feedState.streamingReveal?.isOpen, true)
+    }
+
+    /// No room for tens of megabytes is not no room for a heart.
+    func testAHeartIsKeptWhenTheIndexCannotBeWritten() async throws {
+        // A folder where the index belongs: every write to it fails.
+        try FileManager.default.createDirectory(at: indexURL, withIntermediateDirectories: true)
+        do {
+            try await AppPersistence(root: root).save(stateWithChoices())
+            XCTFail("the index cannot have been written")
+        } catch {}
+        try FileManager.default.removeItem(at: indexURL)
+        assertChoicesSurvive(try await AppPersistence(root: root).load())
+    }
+
+    /// Valid JSON that is not a reader's part must not read as "nothing chosen".
+    func testAFileWithoutTheChoicesIsNotTakenForAnEmptyOne() async throws {
+        let persistence = AppPersistence(root: root)
+        try await persistence.save(stateWithChoices())
+        var more = stateWithChoices()
+        more.feedState.likedPostIDs.insert("two")
+        try await persistence.saveReader(ReaderPart(of: more))
+        try Data(#"{"generation":9}"#.utf8).write(to: readerURL)
+        assertChoicesSurvive(try await AppPersistence(root: root).load())
     }
 
     func testOneBadEntryCostsOneEntry() async throws {

@@ -237,6 +237,7 @@ final class AppModel {
     /// Whether anything but the reader's part changed since the index was last
     /// written. See `savePersisted`.
     @ObservationIgnored var indexNeedsSaving = false
+    @ObservationIgnored var indexIsBeingSaved = false
     @ObservationIgnored var pendingReaderSave: Task<Void, Never>?
     @ObservationIgnored var started = false
     /// Whether `persisted` has been read off disk. Separate from `started`

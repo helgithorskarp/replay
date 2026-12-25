@@ -409,16 +409,19 @@ actor AppPersistence {
         if readerPart == nil, indexWasRead {
             // The first launch with a file of its own: out of the index and
             // into it, before anything can go wrong with either.
-            try? saveReader(of: state)
+            try? saveReader(ReaderPart(of: state))
         }
         return state
     }
 
     /// The small half of a save: what the reader did, and nothing that can be
     /// made again.
-    func saveReader(of state: PersistedReplayState) throws {
+    ///
+    /// Takes the part and not the whole state. Holding on to the state while it
+    /// is written would make the next photograph read copy every signal there is.
+    func saveReader(_ part: ReaderPart) throws {
         try ensureDirectory(stateURL.deletingLastPathComponent())
-        var part = ReaderPart(of: state)
+        var part = part
         part.generation = generation
         try reader.save(part, encoder: encoder)
     }
@@ -427,7 +430,6 @@ actor AppPersistence {
     /// it. Every step is best-effort: a recovery path that can itself throw is
     /// not a recovery path.
     private func quarantineUnreadableState() {
-        let directory = stateURL.deletingLastPathComponent()
         // ONE COPY, NOT ONE PER LAUNCH. The name used to carry a
         // `timeIntervalSince1970` stamp, which is a non-monotonic clock at
         // one-second granularity — so repeated failures either piled up full
@@ -435,7 +437,6 @@ actor AppPersistence {
         // Start Over) or, if the wall clock ever stepped backwards, collided
         // and fell through to the unconditional delete below, destroying the
         // one forensic copy this whole path exists to keep.
-        _ = directory
         try? fileManager.removeItem(at: quarantineURL)
         try? fileManager.moveItem(at: stateURL, to: quarantineURL)
         leaveOutOfBackup(quarantineURL)
@@ -462,7 +463,27 @@ actor AppPersistence {
         visionJournalBuffer.removeAll(keepingCapacity: false)
     }
 
+    /// The index, and the reader's part beside it. When there is no room for the
+    /// index there is nearly always room for the part, so it is written anyway.
     func save(_ state: PersistedReplayState) throws {
+        do {
+            try saveIndex(state)
+        } catch {
+            try? saveReader(ReaderPart(of: state))
+            throw error
+        }
+        try saveReader(ReaderPart(of: state))
+        // The atomic main snapshot now contains every in-memory delta. If a
+        // crash occurs before removal, replaying duplicate journal records is
+        // harmless because they are keyed by stable asset id.
+        visionJournalBuffer.removeAll(keepingCapacity: true)
+        try? fileManager.removeItem(at: visionJournalURL)
+        // The embedding sidecar is standalone (never merged into the JSON
+        // snapshot); a save is simply a good moment to land buffered vectors.
+        try? embeddings.flush()
+    }
+
+    private func saveIndex(_ state: PersistedReplayState) throws {
         let directory = stateURL.deletingLastPathComponent()
         try ensureDirectory(directory)
         var state = state
@@ -659,6 +680,13 @@ actor AppPersistence {
     private func replayVisionJournal(into state: inout PersistedReplayState) throws {
         guard fileManager.fileExists(atPath: visionJournalURL.path) else { return }
         let data = try Data(contentsOf: visionJournalURL)
+        // The half line a kill left would swallow the next one written.
+        if let last = data.last, last != 0x0A,
+           let handle = try? FileHandle(forWritingTo: visionJournalURL) {
+            let whole = data.lastIndex(of: 0x0A).map { $0 + 1 } ?? 0
+            try? handle.truncate(atOffset: UInt64(whole))
+            try? handle.close()
+        }
         // Provenance replay needs the record, and records live in an array;
         // one index built up front instead of a scan per delta.
         var recordIndexByID: [String: Int] = [:]

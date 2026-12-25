@@ -74,15 +74,21 @@ extension AppModel {
         // Cleared first: a change made while this is being written needs the
         // next save, not this one.
         indexNeedsSaving = false
-        let saved = await noting { try await persistence.save(persisted) }
+        indexIsBeingSaved = true
+        let saved = await noting(theIndex: true) { try await persistence.save(persisted) }
+        indexIsBeingSaved = false
         if !saved { indexNeedsSaving = true }
         return saved
     }
 
-    private func noting(_ write: () async throws -> Void) async -> Bool {
+    private func noting(
+        theIndex: Bool, _ write: () async throws -> Void
+    ) async -> Bool {
         do {
             try await write()
-            if storageIsFull, !indexNeedsSaving {
+            // The small file nearly always fits. That says nothing about the
+            // index still waiting for room.
+            if storageIsFull, theIndex || !(indexNeedsSaving || indexIsBeingSaved) {
                 storageIsFull = false
                 await FirstOpenTrace.shared.mark("save.recovered")
             }
@@ -119,6 +125,7 @@ extension AppModel {
     /// again every few seconds; a pass that is cancelled goes on and unwinds.
     func coolDownIfNeeded() async {
         guard ProcessInfo.processInfo.thermalState == .critical else { return }
+        updateWaitLine()
         await FirstOpenTrace.shared.mark("scan.cooling")
         while ProcessInfo.processInfo.thermalState == .critical, !Task.isCancelled {
             // Standing still on purpose is not a scan that hangs.
