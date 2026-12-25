@@ -76,18 +76,33 @@ public enum CropWindow {
             }) { continue }
             let looked = attention.share(from: start, to: end)
             let stood = objects.share(from: start, to: end)
-            // Of two windows that show as much, the one nearer the middle:
-            // the person who took the picture put it there.
-            let score = (looked + stood) / 2 - 0.15 * abs(start + keep / 2 - 0.5)
-            if score > (best?.score ?? -.infinity) {
-                best = (start, score, min(looked, stood))
-            }
+            // Of two windows that show as much, the one whose edges pass beside
+            // things and not through them, and the one nearer the middle: the
+            // person who took the picture put it there.
+            let cut = (start > 0.01 ? objects.height(at: start) : 0)
+                + (end < 0.99 ? objects.height(at: end) : 0)
+            let score = (looked + stood) / 2 - 0.1 * cut - 0.15 * abs(start + keep / 2 - 0.5)
+            if score > (best?.score ?? -.infinity) { best = (start, score, min(looked, stood)) }
         }
+        // The best place decides: a worse one with more pull in it would be a
+        // way round the refusal.
         guard let best, best.pull >= least || isSliver else { return nil }
         return Solved(rect: window(at: best.start), pull: best.pull)
     }
 
     private static let steps = 160
+
+    /// The faces of a picture without those in the crowd behind.
+    static func facesThatMatter(in frame: TemplateFrame) -> [NormalizedRect] {
+        facesThatMatter(frame.framing.map(\.faces) ?? frame.faces)
+    }
+
+    private static func facesThatMatter(_ faces: [NormalizedRect]) -> [NormalizedRect] {
+        let biggest = faces.map(area).max() ?? 0
+        return faces.filter { area($0) >= 0.12 * biggest }
+    }
+
+    private static func area(_ box: NormalizedRect) -> Double { box.width * box.height }
 
     /// What has to stay in, along the axis that is cropped, with the room it
     /// needs to look comfortable there.
@@ -102,20 +117,23 @@ public enum CropWindow {
             let low = min(1, max(0, start - before * length))
             return low...max(low, min(1, start + (1 + after) * length))
         }
-        func area(_ box: NormalizedRect) -> Double { box.width * box.height }
-
         let faces = framing.faces + frame.faces
-        let biggest = faces.map(area).max() ?? 0
-        // A face in the crowd behind may go; hair and chin may not.
-        var held = faces.filter { area($0) >= 0.12 * biggest }.map {
+        // Hair and chin belong to a face.
+        var held = facesThatMatter(faces).map {
             sideways ? span($0, before: 0.2, after: 0.2) : span($0, before: 0.35, after: 0.15)
         }
         let tallest = framing.people.map(\.height).max() ?? 0
-        held += framing.people.filter { person in
-            person.height >= 0.45 * tallest && area(person) > 0.015
-                && !faces.contains { person.contains(centreOf: $0) }
-        }.map {
-            sideways ? span($0, before: -0.16, after: -0.16) : span($0, before: 0, after: -0.1)
+        held += framing.people.filter {
+            $0.height >= 0.45 * tallest && area($0) > 0.015
+        }.map { person in
+            let face = faces.filter(person.contains(centreOf:)).map(\.height).max()
+            // How much of a person may go on either side. A shoulder may, of
+            // somebody near; of a whole figure that is a hand. Where no face
+            // was found nobody knows which end of the box the person is.
+            let loss = face.map { $0 < 0.13 * person.height ? 0.06 : 0.33 } ?? 0.16
+            let foot = face == nil || loss < 0.1 ? 0.1 : 0.5
+            return sideways
+                ? span(person, before: -loss, after: -loss) : span(person, before: 0, after: -foot)
         }
         held += framing.animals.filter { area($0) > 0.01 }.map {
             span($0, before: -0.05, after: -0.05)
@@ -138,8 +156,10 @@ public enum CropWindow {
     /// How the pull is spread along one side of a photograph.
     private struct Profile {
         private let sums: [Double]
+        private let bins: [UInt8]
 
         init(_ bins: [UInt8]) {
+            self.bins = bins
             // A little pull lies everywhere; it says nothing.
             let floor = 0.08 * Double(bins.max() ?? 0)
             var total = 0.0
@@ -153,6 +173,13 @@ public enum CropWindow {
         func share(from: Double, to: Double) -> Double {
             guard let total = sums.last, total > 0 else { return 1 }
             return (upTo(to) - upTo(from)) / total
+        }
+
+        /// How much of it lies at this place, the strongest being 1.
+        func height(at position: Double) -> Double {
+            guard let most = bins.max(), most > 0 else { return 0 }
+            return Double(bins[min(bins.count - 1, max(0, Int(position * Double(bins.count))))])
+                / Double(most)
         }
 
         private func upTo(_ position: Double) -> Double {

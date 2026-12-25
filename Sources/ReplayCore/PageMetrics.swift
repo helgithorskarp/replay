@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// The page of one phone, in points.
@@ -30,10 +31,12 @@ public struct PageSize: Hashable, Sendable {
             + PageMetrics.positionBarGap + PageMetrics.positionBarHeight
     }
 
-    /// The top edge of the caption's two lines.
+    /// The top edge of the caption's two lines, and the foot of them.
     public var captionTop: Double {
+        captionFoot - 2 * PageMetrics.copyLine - PageMetrics.copyGap
+    }
+    public var captionFoot: Double {
         height - PageMetrics.captionFloor + PageMetrics.copyDescent
-            - 2 * PageMetrics.copyLine - PageMetrics.copyGap
     }
 
     /// The room between header and caption, clear of both.
@@ -46,6 +49,42 @@ public struct PageSize: Hashable, Sendable {
     /// under the header and the caption, and never past the glass.
     public func top(ofBlock block: Double) -> Double {
         min(max(0, (roomTop + roomBottom - block) / 2), max(0, height - block))
+    }
+
+    /// The least height at which a block lies under all of the words. Between
+    /// this and the room its edges would run through them.
+    var coveringHeight: Double {
+        let middle = (roomTop + roomBottom) / 2
+        let top = wordmarkCentre - PageMetrics.button / 2
+        return 2 * max(middle - top, captionFoot - middle)
+    }
+
+    /// Whether a block this high ends clear of the words.
+    func isClear(_ block: Double) -> Bool {
+        block >= coveringHeight - 1e-6
+            || top(ofBlock: block) >= headerFoot && top(ofBlock: block) + block <= captionTop
+    }
+
+    /// Where words and buttons stand on the page, in points.
+    var wordmark: CGRect {
+        CGRect(x: PageMetrics.margin, y: wordmarkCentre - 14, width: 72, height: 28)
+    }
+    var caption: CGRect {
+        CGRect(x: PageMetrics.margin, y: captionTop, width: 170, height: captionFoot - captionTop)
+    }
+    var positionBar: CGRect {
+        CGRect(x: PageMetrics.margin, y: headerFoot - PageMetrics.positionBarHeight,
+               width: width - 2 * PageMetrics.margin, height: PageMetrics.positionBarHeight)
+    }
+    var buttons: [CGRect] {
+        let two = 2 * PageMetrics.button + PageMetrics.buttonGap
+        let right = width - PageMetrics.margin
+        return [
+            CGRect(x: right - two, y: wordmarkCentre - PageMetrics.button / 2,
+                   width: two, height: PageMetrics.button),
+            CGRect(x: right - PageMetrics.button, y: height - PageMetrics.captionFloor - two,
+                   width: PageMetrics.button, height: two),
+        ]
     }
 }
 
@@ -65,6 +104,9 @@ public enum PageMetrics {
     /// stand beside it.
     public static let wordmarkCentre: Double = 72
     public static let button: Double = 44
+    public static let buttonGap: Double = 10
+    /// How far words and buttons keep from the sides of the glass.
+    public static let margin: Double = 18
     public static let positionBarGap: Double = 8
     public static let positionBarHeight: Double = 3
 

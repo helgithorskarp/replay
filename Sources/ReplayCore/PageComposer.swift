@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// What one page is drawn as: a box for every picture and the part of the
@@ -37,52 +38,56 @@ public enum PageComposer {
     /// The dark line between two pictures, in points.
     public static let hairline = 2.0
 
-    /// The least of the pull a picture keeps. Read off some two hundred pages:
-    /// under this, a part of what the picture is of is gone.
-    static let keptAlone = 0.82
-    static let keptGrown = 0.85
+    /// The least of the pull a picture keeps. Read off some four hundred
+    /// pages: under this, a part of what the picture is of is gone.
+    static let keptAlone = 0.85
     static let keptInARow = 0.80
     /// The shapes a picture wider than tall may grow to when even the room is
     /// too narrow for it, the largest first.
     static let grown = [0.75, 0.8, 0.9, 1.0, 1.15]
-    /// How much taller than their own height rows may be drawn, when they
-    /// cannot fill the phone.
+    /// How much taller than their own height pictures that share a page may be
+    /// drawn when they do not reach the edges of the phone or of the room.
     static let taller = [1.3, 1.2, 1.1]
-    /// A picture is not enlarged past this many screen pixels for one of its
-    /// own, on a screen of three to the point.
-    static let enlargement = 2.25
+    /// A crop does not draw a picture with more than this many screen pixels
+    /// for one of its own, on a screen of three to the point. One that takes
+    /// less than a tenth off the sides enlarges it by no more than that.
+    static let enlargement = 2.4
+    /// The strongest picture leads. One this much weaker may lead instead when
+    /// the page then fills the phone.
+    static let nearlyAsStrong = 0.15
 
     /// The page these pictures make, or nil when they would have to shrink to
-    /// share one. `mirrored` puts the leading picture below the other two.
+    /// share one. `previous` is the page before it in the post.
     public static func compose(
         _ frames: [TemplateFrame], shape: PageShape, on page: PageSize = .reference,
-        mirrored: Bool = false
+        after previous: PageComposition? = nil
     ) -> PageComposition? {
         switch (shape, frames.count) {
         case (_, 0): return nil
         case (_, 1): return alone(frames[0], on: page)
-        case (.lead, 3): return lead(frames, on: page, mirrored: mirrored)
+        case (.lead, 3): return lead(frames, on: page, after: previous)
         default: return rows(frames, on: page)
         }
     }
 
     // MARK: One picture
 
-    static func alone(_ frame: TemplateFrame, on page: PageSize) -> PageComposition {
-        if let window = CropWindow.solve(frame, aspect: page.aspect, keeping: keptAlone),
-           isSharp(frame, window.rect, width: page.width) {
-            return PageComposition("fills", [Box(0, 0, page.width, page.height)],
-                                   [window.rect], on: page)
+    private static func alone(_ frame: TemplateFrame, on page: PageSize) -> PageComposition {
+        func fitted(_ name: String, _ shape: Double) -> PageComposition? {
+            guard let window = CropWindow.solve(frame, aspect: shape, keeping: keptAlone),
+                  isSharp(frame, window.rect, width: page.width) else { return nil }
+            return PageComposition(
+                name, [centred(aspect: shape, on: page)], [window.rect], on: page
+            )
         }
+        let filled = fitted("fills", page.aspect)
+        if let filled, facesUnderWords(filled, [frame], on: page) == 0 { return filled }
         if frame.aspect < PageMetrics.panorama {
             let room = page.width / page.roomHeight
-            for shape in [room] + grown.filter({ $0 > room && $0 < frame.aspect }) {
-                guard let window = CropWindow.solve(frame, aspect: shape, keeping: keptGrown),
-                      isSharp(frame, window.rect, width: page.width) else { continue }
-                return PageComposition(
-                    shape == room ? "room" : "grown", [centred(aspect: shape, on: page)],
-                    [window.rect], on: page
-                )
+            // Where the words would stand on a face, the room keeps them off it.
+            if let page = fitted("room", room) ?? filled { return page }
+            for shape in grown where shape > room && shape < frame.aspect {
+                if let page = fitted("grown", shape) { return page }
             }
             let shape = max(room, grown[0])
             if frame.isVideo, frame.aspect > 1,
@@ -97,132 +102,169 @@ public enum PageComposer {
         )
     }
 
-    // MARK: Full-width rows
+    // MARK: Several
 
+    /// Full-width rows, the pictures in their own order unless another one
+    /// keeps the words off a face.
     private static func rows(_ frames: [TemplateFrame], on page: PageSize) -> PageComposition? {
-        let gaps = hairline * Double(frames.count - 1)
         let heights = frames.map { page.width / $0.aspect }
-        let natural = heights.reduce(0, +)
-        let filling = (page.height - gaps) / natural
-        let less = (taller + [(page.roomHeight - gaps) / natural])
-            .filter { $0 > 1 && $0 < filling }
-        for factor in [filling] + less.sorted(by: >) where factor < 1.5 {
+        return grow(frames, "rows", heights.reduce(0, +), gaps: frames.count - 1, on: page) { factor in
+            orders(frames.count).map { order in
+                var top = page.top(
+                    ofBlock: heights.reduce(0) { $0 + $1 * factor }
+                        + hairline * Double(frames.count - 1)
+                )
+                var boxes = [CGRect](repeating: .zero, count: frames.count)
+                for index in order {
+                    let height = heights[index] * factor
+                    boxes[index] = CGRect(x: 0, y: top, width: page.width, height: height)
+                    top += height + hairline
+                }
+                return boxes
+            }
+        }
+    }
+
+    /// The strongest picture across the page and the other two side by side
+    /// below it, or above it: two such pages in a row are each other's mirror,
+    /// and else the words decide, which should not stand on a face.
+    private static func lead(
+        _ frames: [TemplateFrame], on page: PageSize, after previous: PageComposition?
+    ) -> PageComposition? {
+        var ways = [false, true]
+        if let previous, previous.name.hasPrefix("lead") {
+            let large = previous.rects.max { $0.width < $1.width }
+            ways = [large?.y == previous.rects.map(\.y).min()]
+        }
+        let strongest = frames.map(\.leads).max() ?? 0
+        let leaders = frames.indices.sorted {
+            let one = frames[$0].leads, other = frames[$1].leads
+            return one == other ? $0 < $1 : one > other
+        }.filter { frames[$0].leads >= strongest - nearlyAsStrong }
+        let pages = leaders.compactMap { leader -> PageComposition? in
+            let others = frames.indices.filter { $0 != leader }
+            let half = page.width - hairline
+            let pair = frames[others[0]].aspect + frames[others[1]].aspect
+            let first = half * frames[others[0]].aspect / pair
+            let large = page.width / frames[leader].aspect, small = half / pair
+            return grow(frames, "lead", large + small, gaps: 1, on: page) { factor in
+                ways.map { below in
+                    let high = large * factor, low = small * factor
+                    let top = page.top(ofBlock: high + low + hairline)
+                    let y = below ? top : top + high + hairline
+                    var boxes = [CGRect](repeating: .zero, count: 3)
+                    boxes[leader] = CGRect(
+                        x: 0, y: below ? top + low + hairline : top, width: page.width, height: high
+                    )
+                    boxes[others[0]] = CGRect(x: 0, y: y, width: first, height: low)
+                    boxes[others[1]] = CGRect(
+                        x: first + hairline, y: y, width: half - first, height: low
+                    )
+                    return boxes
+                }
+            }
+        }
+        return pages.first { $0.name == "lead" } ?? pages.first
+    }
+
+    /// The largest page these pictures make together: they fill the phone, or
+    /// reach under all of the words, or fill the room, or grow as far as they
+    /// can within it, or stand whole. Every one gives up the same share, and no
+    /// edge runs through the words. Nil when they would have to shrink.
+    ///
+    /// `boxes` gives the ways to arrange them when each is drawn this many
+    /// times its own height; of those the one with the fewest faces under words
+    /// is taken, and else the first.
+    private static func grow(
+        _ frames: [TemplateFrame], _ name: String, _ natural: Double, gaps: Int,
+        on page: PageSize, boxes: (Double) -> [[CGRect]]
+    ) -> PageComposition? {
+        let between = hairline * Double(gaps)
+        let filling = (page.height - between) / natural
+        let edges = [page.coveringHeight, page.roomHeight].map { ($0 - between) / natural }
+        let steps = (edges + taller + [1]).sorted(by: >).filter {
+            $0 >= 1 && $0 < filling && page.isClear(natural * $0 + between)
+        }
+        for factor in [filling] + steps where factor < 1.5 {
+            let ways = boxes(factor)
             var crops: [NormalizedRect] = []
-            for (frame, height) in zip(frames, heights) {
+            for (frame, box) in zip(frames, ways[0]) {
                 guard let window = CropWindow.solve(
-                    frame, aspect: page.width / (height * factor), keeping: keptInARow
-                ) else { break }
+                    frame, aspect: box.width / box.height, keeping: keptInARow
+                ), isSharp(frame, window.rect, width: box.width) else { break }
                 crops.append(window.rect)
             }
             guard crops.count == frames.count else { continue }
-            return PageComposition(
-                factor == filling ? "rows" : "rows-grown",
-                stacked(heights.map { $0 * factor }, on: page), crops, on: page
-            )
+            let suffix = factor == filling ? "" : factor > 1 ? "-grown" : "-whole"
+            let pages = ways.map { PageComposition(name + suffix, $0, crops, on: page) }
+            let hidden = pages.map { facesUnderWords($0, frames, on: page) }
+            return pages[hidden.indices.min { hidden[$0] < hidden[$1] } ?? 0]
         }
-        guard filling >= 1 else { return nil }
-        return PageComposition(
-            "rows-whole", stacked(heights, on: page), frames.map { _ in .full }, on: page
-        )
+        return nil
     }
 
-    // MARK: One leads, two follow
-
-    /// The strongest picture across the page, the other two side by side below
-    /// it, or above it when the page is mirrored.
-    private static func lead(
-        _ frames: [TemplateFrame], on page: PageSize, mirrored: Bool
-    ) -> PageComposition? {
-        let ranked = frames.indices.sorted {
-            let one = frames[$0].leads, other = frames[$1].leads
-            return one == other ? $0 < $1 : one > other
-        }
-        let pages = ranked.map { leader in
-            lead(frames, leader: leader, on: page, mirrored: mirrored)
-        }
-        return pages.first { ($0?.fill ?? 0) > 0.99 } ?? pages[0]
-    }
-
-    private static func lead(
-        _ frames: [TemplateFrame], leader: Int, on page: PageSize, mirrored: Bool
-    ) -> PageComposition? {
-        let others = frames.indices.filter { $0 != leader }
-        let half = page.width - hairline
-        let pair = frames[others[0]].aspect + frames[others[1]].aspect
-        let first = half * frames[others[0]].aspect / pair
-        let large = page.width / frames[leader].aspect, small = half / pair
-        let filling = (page.height - hairline) / (large + small)
-        func boxes(_ factor: Double) -> [Box] {
-            let heights = mirrored ? [small, large] : [large, small]
-            let rows = stacked(heights.map { $0 * factor }, on: page)
-            let big = rows[mirrored ? 1 : 0], low = rows[mirrored ? 0 : 1]
-            var placed = [Box](repeating: big, count: 3)
-            placed[others[0]] = Box(0, low.y, first, low.height)
-            placed[others[1]] = Box(first + hairline, low.y, half - first, low.height)
-            return placed
-        }
-        let placed = boxes(filling)
-        let crops = zip(frames, placed).compactMap { frame, box in
-            CropWindow.solve(frame, aspect: box.width / box.height, keeping: keptInARow)?.rect
-        }
-        if crops.count == frames.count {
-            return PageComposition("lead", placed, crops, on: page)
-        }
-        guard filling >= 1 else { return nil }
-        return PageComposition(
-            "lead-whole", boxes(1), frames.map { _ in .full }, on: page
-        )
+    /// Every order of so many rows, their own first.
+    private static func orders(_ count: Int) -> [[Int]] {
+        count == 2 ? [[0, 1], [1, 0]]
+            : [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]]
     }
 
     // MARK: Boxes
 
-    /// A box in points on the page, origin top-left.
-    fileprivate struct Box {
-        let x: Double, y: Double, width: Double, height: Double
-        init(_ x: Double, _ y: Double, _ width: Double, _ height: Double) {
-            self.x = x
-            self.y = y
-            self.width = width
-            self.height = height
-        }
-    }
-
-    /// The largest box of this shape the page holds.
-    private static func centred(aspect: Double, on page: PageSize) -> Box {
-        let height = min(page.width / aspect, page.height)
+    /// The largest box of this shape the page holds. One whose edges would run
+    /// through the words is drawn as high as the room.
+    private static func centred(aspect: Double, on page: PageSize) -> CGRect {
+        var height = min(page.width / aspect, page.height)
+        if !page.isClear(height) { height = page.roomHeight }
         let width = min(page.width, height * aspect)
-        return Box((page.width - width) / 2, page.top(ofBlock: height), width, height)
-    }
-
-    private static func stacked(_ heights: [Double], on page: PageSize) -> [Box] {
-        var top = page.top(
-            ofBlock: heights.reduce(0, +) + hairline * Double(heights.count - 1)
+        return CGRect(
+            x: (page.width - width) / 2, y: page.top(ofBlock: height), width: width, height: height
         )
-        return heights.map { height in
-            defer { top += height + hairline }
-            return Box(0, top, page.width, height)
-        }
     }
 
     private static func isSharp(
         _ frame: TemplateFrame, _ window: NormalizedRect, width: Double
     ) -> Bool {
-        guard let pixels = frame.pixelWidth, pixels > 0 else { return true }
+        guard let pixels = frame.pixelWidth, pixels > 0, window.width < 0.9 else { return true }
         return width / window.width * 3 <= enlargement * Double(pixels)
+    }
+
+    /// How many faces that matter the words, the buttons or the position bar
+    /// stand on.
+    static func facesUnderWords(
+        _ composition: PageComposition, _ frames: [TemplateFrame], on page: PageSize
+    ) -> Int {
+        let words = [page.wordmark, page.caption] + page.buttons
+        return frames.indices.reduce(0) { sum, index in
+            let rect = composition.rects[index], crop = composition.crops[index]
+            let across = rect.width * page.width / crop.width
+            let down = rect.height * page.height / crop.height
+            return sum + CropWindow.facesThatMatter(in: frames[index]).count { face in
+                let box = CGRect(
+                    x: rect.x * page.width + (face.x - crop.x) * across,
+                    y: rect.y * page.height + (face.y - crop.y) * down,
+                    width: face.width * across, height: face.height * down
+                )
+                let covered = words.map(box.intersection).reduce(0.0) {
+                    $0 + ($1.isNull ? 0 : $1.width * $1.height)
+                }
+                return covered > 0.15 * box.width * box.height
+                    || box.insetBy(dx: 0, dy: 0.15 * box.height).intersects(page.positionBar)
+            }
+        }
     }
 }
 
 private extension PageComposition {
     /// Boxes in points, turned into fractions of the page.
     init(
-        _ name: String, _ boxes: [PageComposer.Box], _ crops: [NormalizedRect],
-        on page: PageSize
+        _ name: String, _ boxes: [CGRect], _ crops: [NormalizedRect], on page: PageSize
     ) {
         self.init(
             name: name,
             rects: boxes.map {
                 NormalizedRect(
-                    x: $0.x / page.width, y: $0.y / page.height,
+                    x: $0.minX / page.width, y: $0.minY / page.height,
                     width: $0.width / page.width, height: $0.height / page.height
                 )
             },

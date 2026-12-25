@@ -47,24 +47,22 @@ public enum FeedPagePlanner {
         let ids = post.orderedAssetIDs
         let frames = ids.map(templateFrame)
         func compose(
-            _ range: Range<Int>, _ shape: PageShape, mirrored: Bool = false
+            _ range: Range<Int>, _ shape: PageShape, after previous: PageComposition? = nil
         ) -> PageComposition? {
             let known = frames[range].compactMap { $0 }
             guard known.count == range.count else { return nil }
-            return PageComposer.compose(known, shape: shape, on: page, mirrored: mirrored)
+            return PageComposer.compose(known, shape: shape, on: page, after: previous)
         }
         let plan = PagePacker.plan(
             FrameGeometry.of(ids, in: assetsByID),
             layout: post.drawnLayout, archetype: post.archetype, on: page,
             fill: { compose($0, $1)?.fill }
         )
-        var led = false
+        var previous: PageComposition?
         return plan.map { planned in
-            // Two such pages in a row are each other's mirror.
-            let mirrored = planned.shape == .lead && led
-            led = planned.shape == .lead && !led
             let shown = frames[planned.frames].compactMap { $0 }
-            let composition = compose(planned.frames, planned.shape, mirrored: mirrored)
+            let composition = compose(planned.frames, planned.shape, after: previous)
+            previous = composition
             return PlannedPage(
                 shape: planned.shape,
                 assetIDs: Array(ids[planned.frames]),
