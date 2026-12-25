@@ -171,6 +171,13 @@ extension AppModel {
             if waitIsFinishing || nothingIsLeft || isStandingStill { return true }
             return door.missing.map { door.days.mayOpen(missing: $0) } ?? false
         }
+        // Whether what the feed would open with has been read, and nothing learned
+        // since speaks against it.
+        func isRead(_ output: ReplayPipelineOutput) -> Bool {
+            let queue = output.state.queue
+            return clearedDepth(of: queue, isNew: true)
+                >= min(DeviceFeedDefaults.openingPosts, queue.count)
+        }
         // From here on only words are missing, so every lane reads. If too much of
         // it is turned away, the next chapter takes up what was left.
         func finishIfItStands(nothingIsLeft: Bool) {
@@ -203,7 +210,7 @@ extension AppModel {
         while true {
             while !anotherIsDue() {
                 // What was not enough to choose from a while ago may be by now.
-                if let held = door.held, stands(nothingIsLeft: false) {
+                if let held = door.held, stands(nothingIsLeft: false), isRead(held) {
                     return await open(on: held)
                 }
                 if scan.hasEnded { break }
@@ -267,13 +274,11 @@ extension AppModel {
                 "cleared": Double(clearedDepth(of: queue, isNew: true)),
                 "waited": door.waited,
             ])
-            let promised = min(DeviceFeedDefaults.openingPosts, queue.count)
-            let isRead = clearedDepth(of: queue, isNew: true) >= promised
             if waitIsFinishing, stands(nothingIsLeft: nothingIsLeft),
-               isRead || nothingIsLeft {
+               isRead(output) || nothingIsLeft {
                 return await open(on: output)
             }
-            if isRead { door.held = output }
+            if isRead(output) { door.held = output }
         }
     }
 
