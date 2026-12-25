@@ -302,10 +302,18 @@ final class Opening {
 
     /// False when a finger took the earth meanwhile.
     private func fly(to light: Int?, in seconds: Double, _ model: AppModel) async -> Bool {
-        guard !isCalm else { return true }
+        // Without a flight between them the words still go before the photograph
+        // comes, and one photograph before the next.
+        guard !isCalm else {
+            await rest(IrisMove.fading + 0.1, model)
+            return true
+        }
         guard let light, globe.clusters.indices.contains(light) else {
             // No place: it opens from the middle of the whole earth.
-            guard globe.distance < GlobeModel.overviewDistance - 0.5 else { return true }
+            guard globe.distance < GlobeModel.overviewDistance - 0.5 else {
+                await rest(0.5, model)
+                return !globe.isTurned
+            }
             globe.flyToOverview(duration: seconds)
             await rest(seconds, model)
             return !globe.isTurned
