@@ -13,11 +13,8 @@ final class SoundUITests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
         app = XCUIApplication()
-        // Read by UserDefaults: the three hints have not been used up, and the
-        // feed opens at the top, not where the test before this one left it.
-        app.launchArguments = [
-            "-replay.soundHintCount", "0", "-replay.resumePostID", "",
-        ]
+        // Read by UserDefaults, so the three hints have not been used up.
+        app.launchArguments = ["-replay.soundHintCount", "0"]
     }
 
     private var photograph: XCUICoordinate {
@@ -121,6 +118,11 @@ final class SoundUITests: XCTestCase {
         app.swipeUp()
         speaker("Mute Replay").tap()
         XCTAssertTrue(speaker("Unmute Replay").waitForExistence(timeout: 5))
+        sleep(2)
+        XCTAssertTrue(speaker("Unmute Replay").exists)
+
+        // The next launch opens where this one ends, and needs the clip.
+        app.swipeDown()
         sleep(2)
         XCTAssertTrue(speaker("Unmute Replay").exists)
     }
