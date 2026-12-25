@@ -304,55 +304,7 @@ func pool(_ s: Settings) -> Scene {
         }
         scene.put(b, place(V3(w + 1.0, 0, z), turn: 0.03 * Float(n * 2 - 1)))
     }
-    if s.whole("palms", 0) > 0 {
-        palm(&scene, at: V3(-w - 1.7, 0.1, -3.2), high: 6.5, seed: 4)
-        palm(&scene, at: V3(-w - 2.6, 0.1, 4.4), high: 5.2, seed: 5)
-    }
     return scene
-}
-
-func palm(_ scene: inout Scene, at p: V3, high: Float, seed: Int) {
-    let leaf = scene.material(Material(.leaf, V3(0.075, 0.13, 0.030), rough: 0.4, shine: 0.04, through: 0.35))
-    let stem = scene.material(Material(.bark, V3(0.24, 0.19, 0.14), bumps: 7))
-    var d = Dice(seed)
-    var m = Mesh()
-    let lean = V3(d(-0.5, 0.5), 0, d(-0.5, 0.5))
-    let trunk = (0...12).map { n -> V3 in
-        let t = Float(n) / 12
-        return V3(lean.x * t * t, high * t, lean.z * t * t)
-    }
-    m.tube(trunk, trunk.indices.map { 0.17 - 0.06 * Float($0) / 12 }, stem, sides: 12)
-    let head = trunk.last!
-    for k in 0..<26 {
-        let a = Float(k) * 2.4
-        let up = d(-0.35, 0.95)
-        let long = d(2.1, 2.9)
-        let side = V3(cos(a), 0, sin(a))
-        let spine = (0...16).map { n -> V3 in
-            let t = Float(n) / 16
-            return head + side * (long * t * (1 - 0.18 * t)) + V3(0, up * long * t - 1.55 * long * t * t * 0.62, 0)
-        }
-        m.tube(spine, spine.indices.map { 0.025 * (1 - Float($0) / 18) }, leaf, sides: 4)
-        for n in 1..<spine.count {
-            for e in 0..<3 {
-                let q = simd_mix(spine[n - 1], spine[n], V3(repeating: Float(e) / 3))
-                let t = (Float(n) + Float(e) / 3) / 16
-                let way = simd_normalize(spine[n] - spine[n - 1])
-                let out = simd_normalize(simd_cross(way, V3(0, 1, 0)))
-                for s in [Float(1), -1] {
-                    let l = 0.62 * sin(.pi * min(1, t * 0.86 + 0.12)) + 0.05
-                    let tip = q + (out * s * 0.86 + way * 0.55 + V3(0, -0.28 - 0.2 * d.one(), 0)) * l
-                    let w = way * 0.024
-                    let nrm = simd_normalize(simd_cross(way, out * s) * (s) + V3(0, 0.6, 0))
-                    let i = m.point(q - w, nrm)
-                    let j = m.point(q + w, nrm)
-                    let c = m.point(tip, nrm)
-                    m.triangle(i, j, c, leaf)
-                }
-            }
-        }
-    }
-    scene.put(m, place(p))
 }
 
 func pier(_ s: Settings, _ cache: URL) -> Scene {

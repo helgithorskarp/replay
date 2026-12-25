@@ -15,7 +15,6 @@ func makeScene(_ name: String, _ s: Settings, cache: URL) throws -> Scene {
     case "fireworks": fireworks(s, cache)
     case "skyline": skyline(s)
     case "rain": rain(s)
-    case "street": street(s)
     case "wheel": wheel(s)
     case "cake": cake(s)
     case "sparkler": sparkler(s)

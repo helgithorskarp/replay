@@ -193,24 +193,27 @@ func main() throws {
             var exposure: Float?
             if clip {
                 let reel = try Reel(out.appendingPathComponent(name + ".mov"), size.0 & ~1, size.1 & ~1)
-                // A slow shutter: some of the light of the frames before stays on the film.
+                // A slow shutter: some of the light of the frames before stays on the film,
+                // and the first frame shown has had its share of them too.
                 let linger = s.number("linger")
+                let before = linger > 0 ? 12 : 0
                 let shown = renderer.device.makeBuffer(length: w * h * 16, options: .storageModeShared)!
                 let kept = shown.contents().bindMemory(to: V4.self, capacity: w * h)
                 let new = film.contents().bindMemory(to: V4.self, capacity: w * h)
                 for i in 0..<(w * h) { kept[i] = .zero }
                 let count = Int(s.number("seconds", 6) * 30 * (options["--clip"].flatMap(Float.init) ?? 1))
-                for n in 0..<count {
-                    let second = s.number("second") + Float(n) / 30
+                for n in -before..<count {
+                    let second = s.number("second") + Float(n + before) / 30
                     if let moving = movingWaves(
                         s.word("scene"), Settings(values: values["build"] as? [String: Any] ?? [:]), at: second)
                     {
                         try renderer.pour(moving, into: stage)
                     }
                     _ = try take(second)
+                    for i in 0..<(w * h) { kept[i] = kept[i] * linger + new[i] }
+                    if n < 0 { continue }
                     var l = look(s, metered: s.number("exposure", exposure!))
                     l.more.y = Float(n + 1)
-                    for i in 0..<(w * h) { kept[i] = kept[i] * linger + new[i] }
                     let picture = try renderer.develop(shown, w, h, l, to: (size.0 & ~1, size.1 & ~1))
                     try reel.add(picture)
                     if n == count / 2 {
