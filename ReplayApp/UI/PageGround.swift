@@ -21,18 +21,17 @@ struct CaptionGrowth: DynamicProperty {
         let type = UITraitCollection(
             preferredContentSizeCategory: .init(min(typeSize, CaptionPlace.largest))
         )
-        let line = UIFontMetrics(forTextStyle: .footnote)
-            .scaledValue(for: PageMetrics.copyLine, compatibleWith: type)
+        let font = UIFont.preferredFont(forTextStyle: .footnote, compatibleWith: type)
+        let line = font.lineHeight.rounded(.up)
         // The accessibility sizes let the place and the date take two lines each.
         let isLarge = typeSize.isAccessibilitySize
-        let lines: CGFloat = isLarge ? 4 : takesTwoLines(type, on: pageWidth) ? 3 : 2
+        let lines: CGFloat = isLarge ? 4 : takesTwoLines(font.pointSize, on: pageWidth) ? 3 : 2
         let top = CaptionPlace.top(ofWords: lines * line + PageMetrics.copyGap, isLarge: isLarge)
         return max(0, top - (ReplayStyle.glass.height - ReplayStyle.glass.captionTop))
     }
 
-    @MainActor private func takesTwoLines(_ type: UITraitCollection, on pageWidth: CGFloat) -> Bool {
+    @MainActor private func takesTwoLines(_ size: CGFloat, on pageWidth: CGFloat) -> Bool {
         guard let place else { return false }
-        let size = UIFont.preferredFont(forTextStyle: .footnote, compatibleWith: type).pointSize
         let name = (place as NSString).size(
             withAttributes: [.font: UIFont.systemFont(ofSize: size, weight: .semibold)]
         )

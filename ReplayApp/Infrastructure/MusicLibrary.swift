@@ -62,7 +62,11 @@ struct MusicLibrary: Sendable {
         else { return [] }
         return contents
             .filter { personalAudioExtensions.contains($0.pathExtension.lowercased()) }
-            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+            .sorted {
+                $0.deletingPathExtension().lastPathComponent.localizedStandardCompare(
+                    $1.deletingPathExtension().lastPathComponent
+                ) == .orderedAscending
+            }
             .map { url in
                 PersonalMusicTrack(
                     id: "personal:\(url.lastPathComponent)",
