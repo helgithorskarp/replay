@@ -51,12 +51,9 @@ final class PlaybackController {
             for case let screen as any ClipScreen in screens.allObjects { refresh(screen) }
         }
     }
-    /// The layers in the feed that show a clip.
-    ///
-    /// They are handed their player from here and not by a redraw. A page off
-    /// screen can miss a redraw and never hear of the next one: it came back
-    /// with the discarded player's last frame, standing still under the new
-    /// player's sound.
+    /// The layers in the feed that show a clip. They are handed their player from
+    /// here and not by a redraw: a page off screen can miss one, and would come
+    /// back showing a discarded player's last frame under the new player's sound.
     @ObservationIgnored private let screens = NSHashTable<AnyObject>.weakObjects()
     /// The clips the current page asked for. Any other goes once it is silent.
     @ObservationIgnored private var keptClipIDs: Set<String> = []
@@ -382,25 +379,14 @@ final class PlaybackController {
 
     // MARK: - The feed's clips
 
-    /// THE CLIPS THAT MAY NOT PLAY: videos the drawn page plan put in a CELL of
-    /// a multi-cell page, keyed by the post that drew them.
+    /// Videos the drawn page plan put in one cell of a page with several, keyed by
+    /// post. Such a cell draws a poster and a play badge and has no player layer,
+    /// so the clip must not be promoted: it would decode unseen, silence the music
+    /// and take taps meant for the page.
     ///
-    /// Promotion is page-blind by construction. The feed picks "the post's
-    /// current clip" out of the post's FRAME order and calls `prepareVideos`,
-    /// which was safe for exactly as long as a clip could only ever wear a page
-    /// of its own. Since `pack.videoSharesBand` a wide clip may be one row of a
-    /// band or a stack, and such a cell draws the poster frame with a play
-    /// badge and mounts no `AVPlayerLayer` at all. Promoting one anyway runs a
-    /// decoder for a picture nobody can see, sets `activeVideoAssetID` — which
-    /// silences the music the moment clip audio is on — raises that invisible
-    /// clip's own soundtrack on a tap meant for the page in front of the
-    /// reader, and re-seeks and re-plays it forever on the loop observer.
-    ///
-    /// The view is the only thing that knows which cell a frame landed in, so
-    /// it declares it, and this is the one gate every promotion passes. BOTH
-    /// ORDERS ARE COVERED: a promotion arriving after the declaration is
-    /// filtered in `prepareVideos`, and a declaration arriving after the
-    /// promotion demotes whatever is already playing.
+    /// The view knows which cell a frame landed in, so it declares it. A promotion
+    /// after the declaration is filtered in `prepareVideos`; a declaration after
+    /// the promotion demotes what is playing.
     private var posterOnlyVideosByPost: [String: Set<String>] = [:]
     /// The union of the above, kept as one set so the gate is a lookup.
     private var posterOnlyVideoIDs: Set<String> = []
@@ -416,26 +402,17 @@ final class PlaybackController {
         demotePosterOnlyVideos()
     }
 
-    /// A POST THAT HAS LEFT THE FEED TAKES ITS DECLARATION WITH IT.
-    ///
-    /// Nothing else ever retires an entry. `PostTemplate` declares while it is
-    /// on screen and has no way to speak for a post a rerank dropped or a
-    /// republish replaced — and because the gate is the UNION over posts, one
-    /// un-retired entry keeps refusing a player to that clip for the rest of
-    /// the session, even once a live post gives it a page of its own. Silent,
-    /// and it would read as "this video just doesn't play any more".
-    ///
-    /// Pruning is safe in a way clearing on `onDisappear` is not: a post that
-    /// is no longer in the queue has no view to draw it and nothing to promote
-    /// it, so releasing its clips cannot re-open the window this gate closes.
+    /// A post that has left the feed takes its declaration with it. Nothing else
+    /// removes an entry, and since the gate is the union over posts, a stale one
+    /// would refuse that clip a player for the rest of the session. A post no
+    /// longer in the queue has no view to promote it, so this is safe.
     func prunePosterOnlyDeclarations(keepingPosts liveIDs: Set<String>) {
         let doomed = posterOnlyVideosByPost.keys.filter { !liveIDs.contains($0) }
         guard !doomed.isEmpty else { return }
         for postID in doomed {
             posterOnlyVideosByPost.removeValue(forKey: postID)
         }
-        // No demotion follows: pruning only ever UN-gates, and un-gating alone
-        // starts nothing — the next `prepareVideos` decides what plays.
+        // Pruning only lifts the gate; the next `prepareVideos` decides what plays.
         rebuildPosterOnlyUnion()
     }
 
@@ -479,10 +456,8 @@ final class PlaybackController {
         nextAssetID: String?
     ) {
         videoPreparationTask?.cancel()
-        // THE GATE. A clip the drawn page plan put in a cell is a poster and a
-        // badge, so it is neither promoted nor prepared — no player is made for
-        // a layer that will never exist. With no cell-bound clips in the feed
-        // this is the identity and every post behaves exactly as it did.
+        // A clip drawn in a cell is neither promoted nor prepared: no player is made
+        // for a layer that will not exist.
         let promoted = currentAssetID.flatMap { isPosterOnly($0) ? nil : $0 }
         let prefetched = nextAssetID.flatMap { isPosterOnly($0) ? nil : $0 }
         let desired = Set([promoted, prefetched].compactMap(\.self))
@@ -514,17 +489,10 @@ final class PlaybackController {
                     change { $0.clipLoaded(id, hasSound: false) }
                     continue
                 }
-                // CANCELLATION IS COOPERATIVE, AND THIS TASK AWAITS TWICE.
-                //
-                // `prepareVideos` cancels the previous preparation on the way
-                // in, but a task already suspended inside PhotoKit does not
-                // stop there — it resumes, builds a player, and installs it
-                // over whatever the run that replaced it installed. Two page
-                // turns in quick succession is all it takes, and it is a real
-                // leak rather than a wasted allocation: the overwritten player
-                // keeps decoding and its end-of-item observer keeps rewinding a
-                // clip nothing is drawing, for the life of the process. Checked after every await, and again before the
-                // install below.
+                // Cancellation is cooperative and this task awaits twice. A task suspended in
+                // PhotoKit would otherwise resume and install its player over the newer one,
+                // leaving a decoder and its loop observer running unseen. Checked after every
+                // await, and again before the install below.
                 if Task.isCancelled { return }
                 let soundtracks = try? await asset.loadTracks(withMediaType: .audio)
                 if Task.isCancelled { return }
@@ -542,21 +510,16 @@ final class PlaybackController {
                     toleranceBefore: .zero,
                     toleranceAfter: .zero
                 )
-                // The same argument for the other thing that can land while
-                // this task is suspended: a page declaring its clips
-                // cell-bound. `demotePosterOnlyVideos` removes the players it
-                // can see, and this one did not exist when it looked.
+                // A page may also have declared the clip cell-bound while this was suspended;
+                // the demotion could not remove a player that did not exist yet.
                 if Task.isCancelled || isPosterOnly(id) {
                     // Never installed, so nothing else can stop it.
                     player.pause()
                     if Task.isCancelled { return }
                     continue
                 }
-                // A player already sitting at this id is torn down rather than
-                // dropped: the dictionary holds the player, `videoEndObserverTokens`
-                // holds its notification token, and overwriting the first
-                // orphans the second — an observer with no owner, seeking and
-                // playing a discarded decoder for ever.
+                // A player already at this id is torn down, not overwritten: the observer
+                // token is held separately and would be orphaned, looping a discarded player.
                 if clips[id] != nil {
                     removeClip(id)
                 }

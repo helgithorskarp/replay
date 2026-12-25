@@ -1,14 +1,13 @@
 import Foundation
 
-/// WHAT SHOULD BE AUDIBLE NOW, and nothing else.
+/// What should be audible now, and nothing else.
 ///
-/// Every reason Replay has to make a sound or to stop making one arrives here
-/// as a plain call: a page turned, the speaker was tapped, a call came in, the
-/// headphones were pulled out. The desk answers with one level per source and
-/// with the audio session those levels need. It plays nothing and knows no
-/// clock; `PlaybackController` moves it forward with `advance` and copies its
-/// levels onto the players. That is why "mute during a fade" and "five quick
-/// page turns" are ordinary unit tests (`SoundDeskTests`).
+/// Every reason to make or stop a sound arrives here as a plain call: a page
+/// turned, the speaker tapped, a call, headphones pulled out. It answers with
+/// one level per source and the audio session those need. It plays nothing and
+/// knows no clock; `PlaybackController` calls `advance` and copies the levels
+/// onto the players, so fades and quick page turns are ordinary unit tests
+/// (`SoundDeskTests`).
 struct SoundDesk {
     /// The audio session, from quietest neighbour to loudest.
     enum Session: Equatable, Sendable {

@@ -103,14 +103,11 @@ protocol ClipScreen: AnyObject {
     var player: AVPlayer? { get set }
 }
 
-/// THE SOUNDTRACK OF A SILENT CLIP IS SWITCHED OFF, NOT TURNED DOWN.
-///
-/// A player at volume zero still decodes its sound and still counts as this app
-/// playing audio, so a muted feed would keep hold of the session it promises to
-/// have let go. With the audio tracks disabled there is nothing to hold.
-///
-/// The tracks appear only once an item has loaded, and a looping player swaps
-/// its item every time round, so this watches for them.
+/// The soundtrack of a silent clip is switched off, not turned down. A player
+/// at volume zero still decodes and still counts as this app playing audio, so
+/// a muted feed would keep the session it promises to give up. The tracks
+/// appear only once an item has loaded, and a looping player swaps its item
+/// each time round, so this watches for them.
 @MainActor
 final class ClipSoundtrack {
     let player: AVPlayer
