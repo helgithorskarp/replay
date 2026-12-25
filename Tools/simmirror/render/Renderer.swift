@@ -350,16 +350,21 @@ final class Renderer {
         return out
     }
 
-    static func write(_ picture: MTLTexture, to url: URL, quality: Double) throws {
+    static func write(_ picture: MTLTexture, to url: URL, size: (Int, Int)? = nil, quality: Double) throws {
         let w = picture.width, h = picture.height
         var bytes = [UInt8](repeating: 0, count: w * h * 4)
         picture.getBytes(&bytes, bytesPerRow: w * 4, from: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0)
         let info = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.noneSkipFirst.rawValue
         guard let space = CGColorSpace(name: CGColorSpace.sRGB),
               let context = CGContext(data: &bytes, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: space, bitmapInfo: info),
-              let image = context.makeImage(),
+              var image = context.makeImage(),
               let file = CGImageDestinationCreateWithURL(url as CFURL, UTType.jpeg.identifier as CFString, 1, nil)
         else { throw Failure("cannot write \(url.path)") }
+        if let size, size != (w, h), let larger = CGContext(data: nil, width: size.0, height: size.1, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: info) {
+            larger.interpolationQuality = .high
+            larger.draw(image, in: CGRect(x: 0, y: 0, width: size.0, height: size.1))
+            image = larger.makeImage() ?? image
+        }
         CGImageDestinationAddImage(file, image, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
         guard CGImageDestinationFinalize(file) else { throw Failure("cannot write \(url.path)") }
     }

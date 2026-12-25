@@ -40,7 +40,7 @@ func dunes(_ s: Settings, _ cache: URL) -> Scene {
                 while t < long { steps.append(a + way * t + side * (0.13 * left + 0.05 * Noise.one(t, 1, 3))); t += 0.68; left = -left }
             }
         }
-        let cells = 1537, size = q[2]
+        let cells = s.whole("cells", 1537), size = q[2]
         var near = foreground(&coarse, at: V2(q[0], q[1]), size: size, cells: cells) { x, z in 0.10 * Noise.layers(x / 6, z / 6, 3, 9) + 0.12 }
         let cell = near.step
         for p in steps {

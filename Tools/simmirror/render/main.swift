@@ -112,7 +112,9 @@ func main() throws {
             case "square": (2400, 2400)
             default: clip ? (1080, 1440) : (2400, 3200)
             }
-            let w = Int(Float(whole.0) * scale), h = Int(Float(whole.1) * scale)
+            // Fog and leaves cost much and hold no fine detail: such a picture is drawn smaller and enlarged.
+            let share = scale * s.number("share", 1)
+            let w = Int(Float(whole.0) * share), h = Int(Float(whole.1) * share), size = (Int(Float(whole.0) * scale), Int(Float(whole.1) * scale))
             let clock = DateFormatter()
             clock.locale = Locale(identifier: "en_US_POSIX"); clock.dateFormat = "yyyy-MM-dd HH:mm"
             clock.timeZone = TimeZone(identifier: occasion["zone"] as? String ?? "UTC")
@@ -131,7 +133,7 @@ func main() throws {
             let samples = Int(options["--samples"] ?? "") ?? s.whole("samples", 96)
             func take(_ second: Float) throws -> Frame {
                 var now = s
-                if second > 0 { now.values["second"] = NSNumber(value: second) }
+                if second > 0 { now.values["second"] = NSNumber(value: second); now.values["seed"] = NSNumber(value: s.whole("seed", 1) + Int(second * 30)) }
                 var f = frame(now, scene, width: w, height: h, sun: Float(sun))
                 let sky = try renderer.sky(&f)
                 if s.values["ambient"] != nil { f.ambient = V4(s.three("ambient"), 0) }
@@ -163,7 +165,7 @@ func main() throws {
                 _ = try take(0)
                 exposure = renderer.meter(film, w, h)
                 let picture = try renderer.develop(film, w, h, look(s, metered: s.number("exposure", exposure!)))
-                try Renderer.write(picture, to: out.appendingPathComponent(name + ".jpg"), quality: s.values["quality"] == nil ? 0.93 : Double(s.number("quality")))
+                try Renderer.write(picture, to: out.appendingPathComponent(name + ".jpg"), size: size, quality: 0.93)
             }
             let took = Date().timeIntervalSince(began)
             print(String(format: "%@  %dx%d  %d samples  sun %.1f  exposure %.4f  %.0fs (chip busy %.0fs)", name, w, h, samples, s.number("sunHeight", Float(sun)), exposure ?? 0, took, renderer.busy))
