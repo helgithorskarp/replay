@@ -1212,6 +1212,7 @@ public enum FeedRanker {
             assetsByID: assetsByID,
             clustersByID: clustersByID,
             partitions: partitions,
+            assetSubjectKeys: assetSubjectKeys,
             context: context
         )
         if orphans.frames > 0 {
@@ -1233,6 +1234,7 @@ public enum FeedRanker {
             prepared: &prepared,
             assetsByID: assetsByID,
             subjectStamps: subjectStamps,
+            assetSubjectKeys: assetSubjectKeys,
             partitions: partitions,
             pageLaw: pageLaw,
             context: context
@@ -3298,18 +3300,29 @@ public enum FeedRanker {
         return outcome
     }
 
-    /// The posts that may take in a frame of their day. An occasion told in chapters
-    /// was divided by the clock, so a frame joins the chapter it was taken closest to
-    /// or none: otherwise one sitting stands in two posts.
+    /// The posts that may take in a frame of their day. A collection says what it is
+    /// about, so it takes only pictures of that. An occasion told in chapters was
+    /// divided by the clock, so a frame joins the chapter it was taken closest to or
+    /// none: otherwise one sitting stands in two posts.
     static func tellings(
         _ hosts: [Int],
         open stray: AssetRecord,
         prepared: [PreparedPost],
-        assetsByID: [String: AssetRecord]
+        assetsByID: [String: AssetRecord],
+        assetSubjectKeys: [String: String],
+        signals: [String: VisionSignals]
     ) -> [Int] {
-        guard hosts.count > 1 else { return hosts }
+        let about = hosts.filter {
+            RecurringSubjectBudget.mayJoin(
+                stray.stableID,
+                clusterID: prepared[$0].spec.provenance.clusterID,
+                assetSubjectKeys: assetSubjectKeys,
+                signals: signals
+            )
+        }
+        guard about.count > 1 else { return about }
         var nearest: [String: TimeInterval] = [:]
-        let told = hosts.map { index -> (occasion: String, away: TimeInterval) in
+        let told = about.map { index -> (occasion: String, away: TimeInterval) in
             let spec = prepared[index].spec
             let away = spec.orderedAssetIDs.compactMap { assetsByID[$0] }
                 .map { abs($0.creationDate.timeIntervalSince(stray.creationDate)) }
@@ -3318,7 +3331,7 @@ public enum FeedRanker {
             nearest[occasion] = min(away, nearest[occasion] ?? .infinity)
             return (occasion, away)
         }
-        return zip(hosts, told).filter { $1.away <= nearest[$1.occasion] ?? .infinity }
+        return zip(about, told).filter { $1.away <= nearest[$1.occasion] ?? .infinity }
             .map(\.0)
     }
 
@@ -3343,6 +3356,7 @@ public enum FeedRanker {
         assetsByID: [String: AssetRecord],
         clustersByID: [String: ClusterCandidate],
         partitions: KindPartitionLedger,
+        assetSubjectKeys: [String: String],
         context: RankingContext
     ) -> StrandedAbsorptionOutcome {
         var outcome = StrandedAbsorptionOutcome()
@@ -3466,7 +3480,8 @@ public enum FeedRanker {
                         assetID: stray.stableID, host: $0, prepared: prepared
                     )
                 },
-                open: stray, prepared: prepared, assetsByID: assetsByID
+                open: stray, prepared: prepared, assetsByID: assetsByID,
+                assetSubjectKeys: assetSubjectKeys, signals: context.signals
             )
             for index in hosts {
                 let ceiling = archetypeFrameCeiling(
@@ -3620,6 +3635,7 @@ public enum FeedRanker {
         prepared: inout [PreparedPost],
         assetsByID: [String: AssetRecord],
         subjectStamps: [String: SubjectStamp],
+        assetSubjectKeys: [String: String],
         partitions: KindPartitionLedger,
         pageLaw: PageLaw,
         context: RankingContext
@@ -4206,6 +4222,7 @@ public enum FeedRanker {
             selected: &selected,
             prepared: &prepared,
             assetsByID: assetsByID,
+            assetSubjectKeys: assetSubjectKeys,
             dayKey: dayKey,
             partitions: partitions,
             outcome: outcome,
@@ -4228,6 +4245,7 @@ public enum FeedRanker {
         selected: inout [Int],
         prepared: inout [PreparedPost],
         assetsByID: [String: AssetRecord],
+        assetSubjectKeys: [String: String],
         dayKey: (AssetRecord) -> String,
         partitions: KindPartitionLedger,
         outcome incoming: BudgetWallOutcome,
@@ -4531,6 +4549,12 @@ public enum FeedRanker {
                     : $0.creationDate < $1.creationDate
             }) where !candidateState.added.contains(asset.stableID)
                 && !candidateState.ids.contains(asset.stableID)
+                && RecurringSubjectBudget.mayJoin(
+                    asset.stableID,
+                    clusterID: prepared[selected[target]].spec.provenance.clusterID,
+                    assetSubjectKeys: assetSubjectKeys,
+                    signals: context.signals
+                )
                 && !partitions.crossesAKindBoundary(
                     assetID: asset.stableID,
                     host: selected[target],
@@ -8529,6 +8553,27 @@ enum RecurringSubjectBudget {
               dominant.value * 2 >= scored
         else { return nil }
         return dominant.key
+    }
+
+    /// Whether a picture may join a post that is there already. A collection says
+    /// what it is about, so it takes only pictures of that, by the same word at the
+    /// same confidence it was gathered with; any other post is about its occasion.
+    static func mayJoin(
+        _ assetID: String,
+        clusterID: String,
+        assetSubjectKeys: [String: String],
+        signals: [String: VisionSignals]
+    ) -> Bool {
+        guard clusterID.hasPrefix("subject:"),
+              let subject = majorityKey(
+                  clusterID: clusterID, assetIDs: [], signals: signals
+              )
+        else { return true }
+        return assetSubjectKeys[assetID] == subject
+            || signals[assetID]?.sceneLabels.contains {
+                $0.confidence > 0.15
+                    && ($0.label == subject || normalizedKey($0.label) == subject)
+            } == true
     }
 
     /// The subject a collection cluster ID names, with the era stripped.

@@ -401,11 +401,15 @@ struct FeedEditorTests {
 
     // MARK: - Which post a picture may still join
 
-    /// The posts that may take a picture in, of an evening told in two chapters
-    /// and a lunch somewhere else.
-    private func open(second: Double) -> [String] {
+    /// The posts that may take a picture in, of an evening told in two chapters, a
+    /// lunch somewhere else and the dog's own collection.
+    private func open(
+        second: Double, label: String? = nil, confidence: Double = 0.8,
+        subject: String? = nil
+    ) -> [String] {
         let shown: [(id: String, second: Double)] = [
             ("lunch", -9_000), ("seats", 0), ("seats-again", 600), ("stage", 5_400),
+            ("dog", 86_400),
         ]
         let assets = shown.map {
             AssetRecord(stableID: $0.id, creationDate: start.addingTimeInterval($0.second))
@@ -414,13 +418,19 @@ struct FeedEditorTests {
             post("early", ["seats", "seats-again"], cluster: "day:2024-05-04:story-ch0"),
             post("late", ["stage"], cluster: "day:2024-05-04:story-ch1"),
             post("lunch", ["lunch"], cluster: "outing:canteen"),
+            post("dogs", ["dog"], cluster: "subject:dog:2024M01"),
         ]
         let stray = AssetRecord(
             stableID: "stray", creationDate: start.addingTimeInterval(second)
         )
         return FeedRanker.tellings(
             Array(prepared.indices), open: stray, prepared: prepared,
-            assetsByID: Dictionary(uniqueKeysWithValues: assets.map { ($0.stableID, $0) })
+            assetsByID: Dictionary(uniqueKeysWithValues: assets.map { ($0.stableID, $0) }),
+            assetSubjectKeys: subject.map { ["stray": $0] } ?? [:],
+            signals: ["stray": VisionSignals(
+                assetID: "stray", aestheticScore: 0.7,
+                sceneLabels: label.map { [SceneLabel($0, confidence: confidence)] } ?? []
+            )]
         ).map { prepared[$0].candidate.id }
     }
 
@@ -431,6 +441,19 @@ struct FeedEditorTests {
         // Another occasion of the day is no chapter of this one: the picture was taken
         // nearer to the seats, and the lunch may have it all the same.
         #expect(open(second: -3_000) == ["early", "lunch"])
+    }
+
+    @Test("A collection takes only pictures of what it collects")
+    func aCollectionKeepsToItsSubject() {
+        #expect(!open(second: 0, label: "child").contains("dogs"))
+        #expect(!open(second: 0, label: "cat").contains("dogs"))
+        #expect(!open(second: 0, label: "dog", confidence: 0.1).contains("dogs"))
+        // Half asleep under a blanket the classifier is hardly sure, or says nothing and
+        // the picture only looks like the others.
+        #expect(open(second: 0, label: "dog", confidence: 0.2).contains("dogs"))
+        #expect(open(second: 0, subject: "dog").contains("dogs"))
+        // A day is about the day, whoever is in the picture.
+        #expect(open(second: 0, label: "child").contains("early"))
     }
 
     // MARK: - A photograph that may stand alone
