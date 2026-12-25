@@ -855,10 +855,14 @@ extension FeedRanker {
         if PostCandidateGenerator.isAggregateCluster(spec.provenance.clusterID) {
             return min(loneLeftoverBar, postBar + 0.10)
         }
-        // The same again for a picture that is hard to carry alone, but in a
-        // short feed this follows the post bar down, to nothing.
+        // The same again for a picture that is hard to carry alone, and for the
+        // one picture of a day or a journey, unless it is of two people: it was
+        // taken as a part of something, and not picked out of the whole library
+        // like a picture that stands for itself. In a short feed this follows the
+        // post bar down, to nothing.
         return !RuleSwitches.isDisabled("rank.lonePictureCarries")
-            && desk.isHardToCarryAlone(only)
+            && (desk.isHardToCarryAlone(only)
+                || (spec.provenance.lens != .hero && desk.presence(only) < 1.5))
             ? min(loneLeftoverBar, postBar + 0.8 * max(0, postBar - 0.40)) : postBar
     }
 

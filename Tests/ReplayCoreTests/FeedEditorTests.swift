@@ -590,11 +590,12 @@ struct FeedEditorTests {
         _ name: String, _ ids: [String], cluster: String? = nil
     ) -> PreparedPost {
         let clusterID = cluster ?? "day:\(name)"
+        let lens: LensType = clusterID.hasPrefix("hero:") ? .hero : .day
         let inputs = CaptionInputs(
             startDate: start, endDate: start, season: .autumn, assetCount: ids.count
         )
         let candidate = PostCandidate(
-            id: name, clusterID: clusterID, lens: .day, archetype: .montage,
+            id: name, clusterID: clusterID, lens: lens, archetype: .montage,
             orderedAssetIDs: ids, cropHints: [:], captionInputs: inputs,
             musicMood: MusicMoodVector(energy: 0.5, valence: 0.5, warmth: 0.5, night: 0),
             cohesionScore: 0.8, noveltySeed: 1
@@ -605,7 +606,7 @@ struct FeedEditorTests {
                 id: "post:\(name)", archetype: .montage, orderedAssetIDs: ids,
                 cropRects: [:], headline: name, subhead: name, trackID: "t", seed: 1,
                 provenance: PostProvenance(
-                    lens: .day, clusterID: clusterID, candidateID: name
+                    lens: lens, clusterID: clusterID, candidateID: name
                 ),
                 cohesionScore: 0.8, captionInputs: inputs
             ),
@@ -862,17 +863,25 @@ struct FeedEditorTests {
     @Test("A picture with nobody in it needs more to be a post by itself")
     func lonePicturesCarry() {
         func runs(
-            _ worth: Double, look: Double = 0.6, faces: [NormalizedRect] = []
+            _ worth: Double, look: Double = 0.6, faces: [NormalizedRect] = [],
+            of cluster: String = "hero:only"
         ) -> Bool {
             edited(
                 [Frame(id: "only", second: 0, worth: worth, look: look, axis: 0, faces: faces)],
-                neighbours: 164
+                neighbours: 164, cluster: cluster
             ).ids != nil
         }
         #expect(!runs(0.58))
         #expect(runs(0.64))
         #expect(runs(0.58, faces: [Self.face]))
         #expect(runs(0.58, look: 0.9), "one of the best-looking this library has")
+        // The one picture of a day was not picked by itself: it needs as much with
+        // somebody in it, unless it is two people together.
+        let day = "day:2024-06-01"
+        #expect(!runs(0.58, faces: [Self.face], of: day))
+        #expect(!runs(0.58, look: 0.9, of: day))
+        #expect(runs(0.64, faces: [Self.face], of: day))
+        #expect(runs(0.58, faces: [Self.face, Self.halfAHead], of: day))
     }
 
     @Test("The speck of a head behind a knee is nobody, and three small friends are somebody")
@@ -1016,7 +1025,7 @@ struct FeedEditorTests {
             worth[name] = k < dull ? 0.04 : pet < 0 ? 0.80 : 0.60 + Double(pet) / 200
         }
         return (
-            names, names.map { post($0, [$0]) },
+            names, names.map { post($0, [$0], cluster: "hero:\($0)") },
             RankingContext(
                 assets: assets, signals: signals, clusters: [],
                 referenceDate: start.addingTimeInterval(86_400 * 4_000),
