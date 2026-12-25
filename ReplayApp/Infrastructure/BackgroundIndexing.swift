@@ -6,10 +6,9 @@ import UIKit
 /// The expiry signal, readable from the system's queue AND from the main
 /// actor.
 ///
-/// At file scope because `BGTask.expirationHandler` is registered with
-/// `using: nil`: it is invoked on a system background queue and cannot touch
-/// `@MainActor` state, and a type nested inside a `@MainActor` class inherits
-/// that isolation.
+/// At file scope because iOS does not say on which queue it calls
+/// `BGTask.expirationHandler`, so that closure cannot touch `@MainActor` state,
+/// and a type nested inside a `@MainActor` class inherits that isolation.
 private final class ExpirationFlag: @unchecked Sendable {
     private let lock = NSLock()
     private var expired = false
@@ -36,13 +35,17 @@ final class BackgroundIndexing {
     private weak var appModel: AppModel?
     private var scheduling: Task<Void, Never>?
 
-    private init() {}
+    /// For the tests. The app has one, `shared`.
+    init() {}
 
     func register(appModel: AppModel) {
         self.appModel = appModel
+        // On the main queue. This closure is written in a class of the main actor,
+        // and Swift ends the app when it is called anywhere else. `nil` means a
+        // queue of the system's own.
         BGTaskScheduler.shared.register(
             forTaskWithIdentifier: Self.identifier,
-            using: nil
+            using: .main
         ) { task in
             guard let processingTask = task as? BGProcessingTask else {
                 task.setTaskCompleted(success: false)
@@ -165,7 +168,7 @@ final class BackgroundIndexing {
         // the process killed rather than asked. Replaced once there is a pass to
         // cancel.
         let expiration = ExpirationFlag()
-        task.expirationHandler = { expiration.set() }
+        task.expirationHandler = { @Sendable in expiration.set() }
 
         guard await appModel.prepareForBackgroundPass() else {
             await FirstOpenTrace.shared.mark("bg.window.skipped")
@@ -205,7 +208,7 @@ final class BackgroundIndexing {
         }
         // Re-pointed the moment the task exists, and before this function
         // suspends, so nothing has been scored yet when the handler goes in.
-        task.expirationHandler = {
+        task.expirationHandler = { @Sendable in
             expiration.set()
             work.cancel()
         }
