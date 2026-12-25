@@ -1478,8 +1478,17 @@ struct CarouselSegments: View {
             }
         }
         .animation(reduceMotion ? nil : .snappy(duration: 0.22), value: selectedIndex)
-        .shadow(color: .black.opacity(0.5), radius: 3, y: 1)
         // The post says which page it is on; see `PostSpeech`.
         .accessibilityHidden(true)
+    }
+
+    /// On its own dark edge, not under a shadow: a shadow is as faint as what
+    /// casts it, and over a white photograph the bar could not be seen at all.
+    private func mark(isSelected: Bool) -> some View {
+        Capsule()
+            .fill(.white.opacity(isSelected ? 1 : 0.4))
+            .background {
+                Capsule().fill(.black.opacity(0.8)).padding(-1).blur(radius: 1.5)
+            }
     }
 }
