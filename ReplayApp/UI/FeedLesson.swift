@@ -51,9 +51,7 @@ struct FeedLesson: ViewModifier {
             _ = await pager.nudge(.horizontal)
             if !Task.isCancelled { hasTurnedSideways = true }
         } else if position >= 6, !hasHeld, pages.indices.contains(page),
-                  Self.hidesPartOfItself(
-                      pages[page].pictures(pageWidth: 440, pageHeight: 956)
-                  ) {
+                  Self.hidesPartOfItself(pages[page].pictures(on: model.devicePage)) {
             guard await look.rest(for: .seconds(4)) else { return }
             hasHeld = true
             look.messages.say(.hold)
