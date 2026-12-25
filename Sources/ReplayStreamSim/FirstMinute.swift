@@ -54,6 +54,8 @@ struct FirstMinute {
         var posts: [PostSpec]
         var startedAt: Double
         var isRead = false
+        /// Arranged once more when reading its opening taught something.
+        var isNamed = false
     }
 
     func play(posts wanted: Int = 40) -> Outcome {
@@ -149,6 +151,7 @@ struct FirstMinute {
                     let opening = made.posts.prefix(DeviceFeedDefaults.openingPosts)
                     if !made.isRead {
                         making?.isRead = true
+                        making?.isNamed = cleared(made.posts) >= opening.count
                         read(opening)
                         let more = OpeningScanPlan.rest(
                             ofDaysWith: opening.flatMap(\.orderedAssetIDs),
@@ -156,16 +159,19 @@ struct FirstMinute {
                         )
                         let first = Set(more)
                         line = more + line.filter { !first.contains($0) }
-                        if door.stands(
-                            posts: made.posts.count, looked: made.looked, waited: now,
-                            nothingIsLeft: nothingIsLeft
-                        ) {
-                            isFinishing = true
-                            outcome.finishing = now
-                            line = []
-                        }
                     }
-                    if cleared(made.posts) >= opening.count {
+                    if !isFinishing, door.stands(
+                        posts: made.posts.count, looked: made.looked, waited: now,
+                        nothingIsLeft: nothingIsLeft
+                    ) {
+                        isFinishing = true
+                        outcome.finishing = now
+                        line = []
+                    }
+                    if cleared(made.posts) >= opening.count, making?.isNamed == false {
+                        making?.isNamed = true
+                        making?.ready = now + arrangingSeconds(looked: made.looked)
+                    } else if cleared(made.posts) >= opening.count {
                         making = nil
                         if door.stands(
                             posts: made.posts.count, looked: made.looked, waited: now,

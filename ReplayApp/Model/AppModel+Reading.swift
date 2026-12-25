@@ -64,6 +64,10 @@ extension AppModel {
         placing: (([PostSpec]) -> [PostSpec])? = nil,
         isOutdated: () -> Bool = { false }
     ) async -> ReplayPipelineOutput? {
+        // What reading taught is put into the same feed. With the photographs that
+        // were looked at meanwhile it would be another one, with an opening of its
+        // own to read.
+        let known = Set(persisted.signals.keys)
         @MainActor func arranged() async -> ReplayPipelineOutput {
             let heard = clipsInDoubt
             defer { clipsInDoubt.subtract(heard) }
@@ -205,12 +209,14 @@ extension AppModel {
     /// Reads photographs, a few at a time, and says what came of it.
     ///
     /// - Parameter width: how many at once. Asked again after each of them.
+    /// - Parameter isUrgent: somebody is about to get to them, so they do not wait
+    ///   behind the rest of the work of a pass.
     /// - Parameter isOutdated: asked again after each. True leaves the rest unread.
     func read(
-        _ ids: [String], width: () -> Int, isOutdated: () -> Bool = { false },
-        passGen: Int
+        _ ids: [String], width: () -> Int, isUrgent: Bool = false,
+        isOutdated: () -> Bool = { false }, passGen: Int
     ) async -> Lesson {
-        guard !ids.isEmpty else { return .nothing }
+        guard !ids.isEmpty, !isOutdated() else { return .nothing }
         let start = ContinuousClock.now
         let asked = Double(ids.count)
         Task { await FirstOpenTrace.shared.mark("reading.begun", ["photographs": asked]) }

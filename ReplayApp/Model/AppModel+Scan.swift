@@ -311,7 +311,7 @@ extension AppModel {
             if ready < Self.pipelineConfiguration.streamingRevealReaderMargin,
                await readOn(
                    posts: 2, width: ready < Self.readyIsPlenty ? scoringWidth : 1,
-                   passGen: passGen
+                   isUrgent: ready < Self.readyIsPlenty / 2, passGen: passGen
                ) { continue }
             try? await Task.sleep(for: .milliseconds(150))
         }

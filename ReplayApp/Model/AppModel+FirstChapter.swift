@@ -150,6 +150,18 @@ extension AppModel {
             let nothingIsLeft = scan.hasEnded && plan.isWholeLibrary && !line.isClosed
             if !anotherIsDue(), !nothingIsLeft { return .needsMore }
 
+            // From here on only words are missing, so every lane reads. If too much
+            // of it is turned away, the next chapter takes up what was left.
+            func finishIfItStands() {
+                guard !waitIsFinishing, rules.stands(
+                    posts: door.posts, looked: door.arranged, waited: door.waited,
+                    nothingIsLeft: nothingIsLeft
+                ) else { return }
+                waitIsFinishing = true
+                line.close()
+                updateWaitLine()
+            }
+
             applyCameraMetadataUpdates(&stagedCameraHeaders)
             guard let output = await rebuiltFeed(
                 readingThrough: DeviceFeedDefaults.openingPosts,
@@ -157,18 +169,9 @@ extension AppModel {
                 placing: { queue in
                     door.arranged = looked
                     door.posts = queue.count
-                    // From here on only words are missing, if this one is to open.
-                    let isLast = rules.stands(
-                        posts: queue.count, looked: looked, waited: door.waited,
-                        nothingIsLeft: nothingIsLeft
-                    )
-                    if isLast != self.waitIsFinishing {
-                        self.waitIsFinishing = isLast
-                        self.updateWaitLine()
-                    }
-                    // Every lane reads now. If too much of it is turned away, the
-                    // next chapter takes up what was left.
-                    if isLast { line.close() }
+                    self.waitIsFinishing = false
+                    finishIfItStands()
+                    self.updateWaitLine()
                     self.beginWaitStories(with: queue, passGen: passGen)
                     let placed = WaitStories.holdingBack(
                         queue, told: self.photographsOnTheGlobe
@@ -179,7 +182,10 @@ extension AppModel {
                     return placed
                 },
                 // A better one can be made: its opening is read, and not this one's.
-                isOutdated: { !waitIsFinishing && anotherIsDue() }
+                isOutdated: {
+                    finishIfItStands()
+                    return !waitIsFinishing && anotherIsDue()
+                }
             ) else {
                 if Task.isCancelled || passGen != passGeneration { return .stopped }
                 continue
