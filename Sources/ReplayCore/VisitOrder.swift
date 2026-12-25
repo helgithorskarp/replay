@@ -183,14 +183,18 @@ public enum VisitOrder {
     ///     has come back since was brought back by the reader and stays.
     ///   - result: the feed the catch-up produced.
     ///   - visibleID: the page on screen. It never leaves under the reader.
-    ///   - newAssetIDs: the photographs this catch-up read. Posts made of
-    ///     them come before posts that merely became possible.
+    ///   - newAssetIDs: the photographs this catch-up read. A post comes in
+    ///     because it holds one.
+    ///   - others: how many posts may come in that hold none, to stand in for
+    ///     ones that left. The rest were not worth a place when the feed was
+    ///     made, and one new photograph does not make them so.
     public static func slippingIn(
         _ result: [PostSpec],
         into current: [PostSpec],
         startingIDs: Set<String>,
         visibleID: String?,
         newAssetIDs: Set<String>,
+        others: Int,
         isUnread: (PostSpec) -> Bool
     ) -> [PostSpec] {
         var resultByID: [String: PostSpec] = [:]
@@ -218,12 +222,12 @@ public enum VisitOrder {
             arrivingIDs.insert(post.id).inserted
                 && heldAssets.isDisjoint(with: post.orderedAssetIDs)
         }
-        guard !arriving.isEmpty else { return kept }
         let ordered = arriving.filter {
             !newAssetIDs.isDisjoint(with: $0.orderedAssetIDs)
         } + arriving.filter {
             newAssetIDs.isDisjoint(with: $0.orderedAssetIDs)
-        }
+        }.prefix(max(0, others))
+        guard !ordered.isEmpty else { return kept }
 
         let visible = visibleID.flatMap { id in
             kept.firstIndex { $0.id == id }

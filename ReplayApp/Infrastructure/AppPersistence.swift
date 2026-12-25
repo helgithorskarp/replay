@@ -46,6 +46,10 @@ struct IndexCheckpoint: Codable, Hashable, Sendable {
     /// is not happening": when it falls, the clock restarts.
     var deferredDraftStartedAt: Date?
     var deferredDraftAssetCount: Int?
+    /// Photographs read since the feed was last ranked with all it had. A
+    /// catch-up cut short leaves them here, so the next one still knows whose
+    /// posts it is there to bring.
+    var unrankedAssetIDs: Set<String>?
     /// One-shot stamp for `AppModel.restampCaptionsAsTimeAndPlace`: the 0821
     /// ruling made every caption a place and a date derived from the post's
     /// own persisted fact sheet, so a queue already on a phone is re-worded in
@@ -92,6 +96,9 @@ struct IndexCheckpoint: Codable, Hashable, Sendable {
         )
         deferredDraftAssetCount = try container.decodeIfPresent(
             Int.self, forKey: .deferredDraftAssetCount
+        )
+        unrankedAssetIDs = try container.decodeIfPresent(
+            Set<String>.self, forKey: .unrankedAssetIDs
         )
         timePlaceRestampVersion = try container.decodeIfPresent(
             Int.self, forKey: .timePlaceRestampVersion

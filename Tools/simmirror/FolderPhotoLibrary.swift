@@ -72,7 +72,8 @@ final class PhotoLibraryAdapter: NSObject {
     /// Documents folder that can change while the app runs:
     /// `{"hidden": [asset ids], "only": [asset ids], "today": [asset ids]}`.
     /// `hidden` photographs are deleted (or not taken yet), `only` is what a
-    /// limited selection holds, and `today` moves photographs to this hour.
+    /// limited selection holds, and `today` moves photographs to this day, as
+    /// far apart as they were.
     private struct Script: Decodable {
         var hidden: Set<String>?
         var only: Set<String>?
@@ -84,12 +85,16 @@ final class PhotoLibraryAdapter: NSObject {
         guard let data = try? Data(contentsOf: url),
               let script = try? JSONDecoder().decode(Script.self, from: data)
         else { return allRecords }
+        let latest = allRecords
+            .filter { script.today?.contains($0.stableID) == true }
+            .map(\.creationDate).max() ?? .now
+        let later = Date.now.timeIntervalSince(latest) - 3_600
         return allRecords.compactMap { record in
             if script.hidden?.contains(record.stableID) == true { return nil }
             if let only = script.only, !only.contains(record.stableID) { return nil }
             guard script.today?.contains(record.stableID) == true else { return record }
             var record = record
-            record.creationDate = Date(timeIntervalSinceNow: -3_600)
+            record.creationDate += later
             return record
         }
     }

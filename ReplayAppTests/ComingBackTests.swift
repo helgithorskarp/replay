@@ -161,13 +161,37 @@ final class ComingBackTests: XCTestCase {
         new.id = "new"
         new.seed = 99
         new.orderedAssetIDs = ["n-0", "n-1"]
-        let place = model.slippingIn(startingIDs: Set(current.map(\.id)))
+        let place = model.slippingIn(
+            startingIDs: Set(current.map(\.id)), newAssetIDs: ["n-0"]
+        )
         XCTAssertEqual(
             place(current + [new], current).map(\.id),
             ["post-0", "post-1", "post-2", "new", "post-3", "post-4", "post-5"]
         )
         model.didReachFeedTail()
         XCTAssertEqual(place(current + [new], current).last?.id, "new")
+    }
+
+    /// A post left out when the feed was made comes in only for one that left.
+    @MainActor
+    func testTheFeedKeepsItsLengthAndNoMore() {
+        let model = finishedModel()
+        model.feedLength = 6
+        model.didShowPost(id: "post-0")
+        let current = model.persisted.feedState.queue
+        let spare = ["spare-1", "spare-2"].map { id in
+            var post = current[0]
+            post.id = id
+            post.orderedAssetIDs = [id]
+            return post
+        }
+        let place = model.slippingIn(startingIDs: Set(current.map(\.id)))
+        XCTAssertEqual(place(current + spare, current).count, 6)
+        let left = Array(current.dropLast())
+        XCTAssertEqual(
+            place(left + spare, left).map(\.id),
+            ["post-0", "post-1", "spare-1", "post-2", "post-3", "post-4"]
+        )
     }
 
     func testAStoryArrivingUnderAParkedReaderIsTheirPage() {

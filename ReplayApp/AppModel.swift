@@ -380,6 +380,9 @@ final class AppModel {
     @ObservationIgnored var onScreenPostID: String?
     @ObservationIgnored var readerIsAtTheEnd = false
     @ObservationIgnored var visitIsOpen = false
+    /// How many posts the feed had when it was last ranked. What is missing
+    /// since then was hidden or deleted, and may be replaced.
+    @ObservationIgnored var feedLength: Int?
     @ObservationIgnored var libraryCheck: Task<Void, Never>?
     @ObservationIgnored var embeddingLoad: Task<Void, Never>?
 
@@ -901,7 +904,13 @@ final class AppModel {
 
     func removeExcludedRange(at index: Int) {
         guard persisted.feedState.excludedDateRanges.indices.contains(index) else { return }
-        persisted.feedState.excludedDateRanges.remove(at: index)
+        let range = persisted.feedState.excludedDateRanges.remove(at: index)
+        // Allowed back in, they are as good as new.
+        persisted.checkpoint.unrankedAssetIDs = Set(
+            persisted.assets.lazy
+                .filter { range.contains($0.creationDate) }
+                .map(\.stableID)
+        ).union(persisted.checkpoint.unrankedAssetIDs ?? [])
         publishPersistedState()
         saveSoon()
         if persisted.preferences.onboardingComplete {

@@ -188,14 +188,17 @@ struct VisitOrderTests {
         into current: [PostSpec],
         visible: String?,
         read: Set<String> = [],
-        dropping: Set<String> = []
+        dropping: Set<String> = [],
+        new: Set<String>? = nil,
+        others: Int = 0
     ) -> [String] {
         VisitOrder.slippingIn(
             current.filter { !dropping.contains($0.id) } + arriving,
             into: current,
             startingIDs: Set(current.map(\.id)),
             visibleID: visible,
-            newAssetIDs: Set(arriving.flatMap(\.orderedAssetIDs)),
+            newAssetIDs: new ?? Set(arriving.flatMap(\.orderedAssetIDs)),
+            others: others,
             isUnread: { !read.contains($0.id) }
         ).map(\.id)
     }
@@ -246,6 +249,23 @@ struct VisitOrderTests {
         )
     }
 
+    /// One new photograph is no reason to bring in what was left out of the
+    /// feed when it was made, except to stand in for a post that left.
+    @Test
+    func onlyNewPhotographsBringPosts() {
+        let feed = "ab".map { post(String($0)) }
+        let found = [post("old1"), post("old2"), post("new", assets: ["x", "y"])]
+        #expect(
+            slipped(found, into: feed, visible: "a", new: ["y"])
+                == ["a", "b", "new"]
+        )
+        #expect(
+            slipped(found, into: feed, visible: "a", new: ["y"], others: 1)
+                == ["a", "b", "new", "old1"]
+        )
+        #expect(slipped(found, into: feed, visible: "a", new: []) == ["a", "b"])
+    }
+
     /// Hidden while the catch-up ran, and brought back while it ran.
     @Test
     func whatTheReaderDidMeanwhileStands() {
@@ -256,6 +276,7 @@ struct VisitOrderTests {
             startingIDs: ["a", "b", "c"],
             visibleID: "a",
             newAssetIDs: [],
+            others: 0,
             isUnread: { _ in true }
         )
         #expect(merged.map(\.id) == ["a", "c", "back"])

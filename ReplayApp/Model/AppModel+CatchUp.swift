@@ -167,6 +167,7 @@ extension AppModel {
         }
         if await passShouldLeave(passGen: passGen, at: "catchUp") { return }
         persisted.checkpoint.hasDeferredLibraryChange = false
+        persisted.checkpoint.unrankedAssetIDs = nil
         completePass()
         let values: [String: Double] = [
             "read": Double(pending.count),
@@ -233,6 +234,8 @@ extension AppModel {
         var nextRound = Self.firstRound
         var readCount = 0
         let newAssetIDs = Set(pending.map(\.stableID))
+            .union(persisted.checkpoint.unrankedAssetIDs ?? [])
+        persisted.checkpoint.unrankedAssetIDs = newAssetIDs
         let network = indexingAllowsNetworkFetch
         let width = phase == .indexing
             ? DeviceFeedDefaults.visionScoringWidth
@@ -335,6 +338,10 @@ extension AppModel {
                     : onScreenPostID ?? UserDefaults.standard
                         .string(forKey: Self.resumePostIDDefaultsKey),
                 newAssetIDs: newAssetIDs,
+                // As many as have left. An empty feed takes what there is.
+                others: current.isEmpty
+                    ? result.count
+                    : (feedLength ?? current.count) - current.count,
                 isUnread: { readAt[$0.id] == nil }
             )
         }
