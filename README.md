@@ -1,6 +1,12 @@
+<img src="docs/icon.png" width="96" alt="The Replay icon: a circle whose two halves have slipped past each other">
+
 # Replay
 
 Your camera roll holds years of days you never look at again. Replay turns them into a feed: full-screen posts, one memory at a time, made from the photos and videos already on your iPhone.
+
+![Four screens of Replay: the globe while the library is read, and three stories](docs/screens.png)
+
+*The real app over a library nobody took. Every picture in it is drawn by [`Tools/simmirror/invent.py`](Tools/simmirror/invent.py).*
 
 Built by Helgi Þór Skarphéðinsson. A personal iOS project, in active development.
 
@@ -29,7 +35,7 @@ Everything above happens on the phone. There is no account, no analytics, no ser
 | `Tests/ReplayCoreTests` | Tests for the core |
 | `ReplayAppTests`, `ReplayUITests` | App, layout and gesture tests |
 | `Sources/ReplayDiag` and the other tools | Run the same pipeline over a saved library on a Mac and explain every decision |
-| `Tools/simmirror` | Runs the real app in the simulator over a folder of photos |
+| `Tools/simmirror` | Runs the real app in the simulator over a folder of photos, and draws an invented library for it |
 | `Tools/globe`, `Tools/loop/gazetteer-build.py` | Build the globe and the place-name table from public data |
 | `Music` | 47 credited excerpts and their licences |
 
@@ -44,6 +50,14 @@ open Replay.xcodeproj
 Choose the **Replay** scheme and run. For a real phone, pick your own team and bundle identifier under Signing & Capabilities.
 
 The photos and clips of the original welcome screens are private and not included, so a fresh clone goes straight to the permission screen.
+
+A simulator has no photo library worth a feed. This draws one and builds a copy of the app that reads it:
+
+```sh
+python3 Tools/simmirror/invent.py /tmp/invented
+python3 Tools/simmirror/simmirror.py /tmp/replay-mirror /tmp/invented
+open /tmp/replay-mirror/Replay.xcodeproj
+```
 
 ## Test
 
