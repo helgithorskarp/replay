@@ -83,6 +83,8 @@ final class FeedLookGestures: NSObject, UIGestureRecognizerDelegate {
 
     private let hold = UILongPressGestureRecognizer()
     private let pinch = UIPinchGestureRecognizer()
+    /// When the finger came down, by the clock of the glass.
+    private var pressedAt: TimeInterval = 0
     private var zoom: PinchZoom?
     private weak var zoomedCell: UICollectionViewCell?
 
@@ -202,13 +204,15 @@ final class FeedLookGestures: NSObject, UIGestureRecognizerDelegate {
     // MARK: Arbitration
 
     func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
-        isOnPost() && (gesture === pinch || !isScrolling)
+        guard isOnPost() else { return false }
+        return gesture === pinch || (!isScrolling && !isLate)
     }
 
     func gestureRecognizer(
         _ gesture: UIGestureRecognizer, shouldReceive touch: UITouch
     ) -> Bool {
         guard let pager else { return false }
+        if gesture === hold { pressedAt = touch.timestamp }
         // A thumb at the very edge is holding the phone.
         let point = touch.location(in: pager)
         guard !isScrolling,
@@ -227,6 +231,14 @@ final class FeedLookGestures: NSObject, UIGestureRecognizerDelegate {
     ) -> Bool {
         if gesture === hold { return other === pinch }
         return other === hold || other is UIPanGestureRecognizer
+    }
+
+    /// The hold's timer goes off before the finger's own movements are read when
+    /// the app has been busy for a moment, and a swipe made in that moment would
+    /// be taken for a hold. A hold that comes late is therefore not one.
+    private var isLate: Bool {
+        ProcessInfo.processInfo.systemUptime - pressedAt
+            > hold.minimumPressDuration + 0.15
     }
 
     private var isScrolling: Bool {
