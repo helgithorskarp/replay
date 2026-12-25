@@ -298,6 +298,8 @@ struct FeedView: View {
     private func showLoved(_ isShown: Bool) {
         model.cancelShare()
         model.playback.suspendVideoPlayback()
+        // The way out stands up there.
+        if isShown { look.showTop() }
         withAnimation(ReplayStyle.reducedMotion) {
             model.lovedShelf = isShown ? model.lovedPosts : nil
         }
