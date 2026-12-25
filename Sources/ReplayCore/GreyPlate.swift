@@ -57,12 +57,13 @@ extension GreyPlate {
 }
 
 extension GreyPlate {
-    /// Whether the picture stands between two flat bands, above and below it or
-    /// on either side: a photo viewer with somebody's picture in the middle.
-    var standsBetweenBars: Bool {
+    /// Whether the picture was laid on something: a band at both ends, above
+    /// and below it or on either side, that stops in a straight line. A photo
+    /// viewer leaves such bands black, and a story app fills them with one
+    /// tone or with a slow change of tones.
+    var liesOnAMount: Bool {
         guard let pixels = pixels() else { return false }
-        return pixels.standsBetweenBars(alongRows: true)
-            || pixels.standsBetweenBars(alongRows: false)
+        return pixels.isMounted(byRows: true) || pixels.isMounted(byRows: false)
     }
 }
 
@@ -72,40 +73,53 @@ struct GreyPixels: Sendable {
     let height: Int
     let values: [Float]
 
-    /// A band is one tone from edge to edge, give or take what the plate's own
-    /// rounding does to it, and wide enough to be meant.
-    fileprivate func standsBetweenBars(alongRows: Bool) -> Bool {
-        let lines = alongRows ? height : width
-        let across = alongRows ? width : height
-        let slack = Float(2 * GreyCode.step)
-        func band(_ order: some Sequence<Int>) -> Int {
-            var tone: Float?
+    fileprivate func isMounted(byRows: Bool) -> Bool {
+        let lines = byRows ? height : width
+        let along = 0..<(byRows ? width : height)
+        func tone(_ line: Int, _ at: Int) -> Float {
+            byRows ? values[line * width + at] : values[at * width + line]
+        }
+        func differs(_ a: Int, _ b: Int) -> Int {
+            along.count { abs(tone(a, $0) - tone(b, $0)) > Self.slack }
+        }
+        let endsMatch = differs(0, lines - 1) == 0
+
+        /// How many lines belong to the band, counted from this end.
+        func band(from edge: Int, step: Int) -> Int {
             var count = 0
-            for line in order {
-                var low = Float.infinity, high = -Float.infinity
-                for at in 0..<across {
-                    let value = alongRows
-                        ? values[line * width + at] : values[at * width + line]
-                    low = min(low, value)
-                    high = max(high, value)
-                }
-                guard high - low <= slack, abs((tone ?? low) - low) <= slack
+            while count < lines {
+                let line = edge + step * count
+                let tones = along.map { tone(line, $0) }
+                let isOneTone = tones.max()! - tones.min()! <= Self.slack
+                guard isOneTone || (endsMatch && differs(line, edge) == 0)
                 else { break }
-                tone = tone ?? low
                 count += 1
             }
             return count
         }
-        let first = band(0..<lines), last = band((0..<lines).reversed())
-        // A flat picture is not a picture between two bars.
-        guard first + last < lines else { return false }
-        return Double(min(first, last)) >= Self.leastBar * Double(lines)
+        /// A sky ends where the hills begin, a mount in a straight line. The
+        /// line right behind it is half of each on a plate, so the one after
+        /// that is asked.
+        func stopsStraight(_ count: Int, from edge: Int, step: Int) -> Bool {
+            guard count > 0, count + 1 < lines else { return false }
+            let last = edge + step * (count - 1), next = edge + step * (count + 1)
+            let changed = along.count {
+                abs(tone(next, $0) - tone(last, $0)) > 2 * Self.slack
+            }
+            return 2 * changed >= along.count
+        }
+        let first = band(from: 0, step: 1), last = band(from: lines - 1, step: -1)
+        return first + last < lines
+            && Double(min(first, last)) >= Self.leastBand * Double(lines)
+            && stopsStraight(first, from: 0, step: 1)
+            && stopsStraight(last, from: lines - 1, step: -1)
     }
 
-    /// Of the screen's length, on each side. The narrowest a phone leaves
-    /// beside a picture that nearly fills it, and more than a photograph's own
-    /// dark edge.
-    private static let leastBar = 0.06
+    /// What the plate's own rounding does to an even tone.
+    private static let slack = Float(2 * GreyCode.step)
+    /// Of the picture's length, at each end. The narrowest a phone leaves
+    /// beside a picture that nearly fills it.
+    private static let leastBand = 0.06
 }
 
 /// How a plate is written: each pixel is rounded to a multiple of four, guessed

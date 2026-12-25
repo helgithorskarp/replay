@@ -225,7 +225,7 @@ public enum RuleSwitches {
         "wall.documentCorroborates", "wall.documentationDefersToVerdict",
         "wall.evidenceArmsTheNorm", "wall.metadataSuspects",
         "wall.noCameraTier", "wall.personalDocument",
-        "wall.photographedScreen", "wall.pictureBetweenBars",
+        "wall.photographedScreen", "wall.pictureOnAMount",
         "wall.probedForeign",
         "wall.savedImage", "wall.screenCardGrid",
         "wall.screenRecordedClip", "wall.screenshotFaceGuard",

@@ -1344,16 +1344,21 @@ public enum CoreDedupePolicy {
                 dispositions[asset.stableID] = .available
             }
         }
-        // A picture between two bars is a photo viewer, caught with somebody's
-        // picture in it. It says nothing the walls above can read: there are
-        // no words on it, and what it shows may well be worth showing, which
-        // is how the copy came to stand beside the picture itself.
-        if !RuleSwitches.isDisabled("wall.pictureBetweenBars") {
-            for asset in sortedAssets where asset.isScreenshot && !asset.isFavorite {
+        // A picture that lies on a mount came off a screen: a photo viewer
+        // with somebody's picture between two black bars, or a story saved from
+        // an app. It says nothing the walls above can read. There are often no
+        // words on it, and what it shows may well be worth showing, which is
+        // how the copy came to stand beside the picture itself.
+        if !RuleSwitches.isDisabled("wall.pictureOnAMount") {
+            for asset in sortedAssets
+            where asset.mediaType == .photo && !asset.isFavorite
+                && (asset.isScreenshot || Self.mayBeASavedStory(asset)) {
                 guard case .available? = dispositions[asset.stableID],
-                      plates[asset.stableID]?.standsBetweenBars == true
+                      plates[asset.stableID]?.liesOnAMount == true
                 else { continue }
-                dispositions[asset.stableID] = .junk(reason: .screenshot)
+                dispositions[asset.stableID] = .junk(
+                    reason: asset.isScreenshot ? .screenshot : .savedImage
+                )
             }
         }
 
@@ -1737,6 +1742,14 @@ public enum CoreDedupePolicy {
         }
         let hasPeople = signal.faceCount > 0
         return !(hasPeople && nearRealCapture)
+    }
+
+    /// As tall as a phone's screen, and its file names no camera. A photograph
+    /// with a frame around it is squarer, or knows what took it.
+    static func mayBeASavedStory(_ asset: AssetRecord) -> Bool {
+        let sides = [asset.pixelWidth, asset.pixelHeight]
+        return asset.hasCameraMetadata == false
+            && Double(sides.max()!) >= 1.6 * Double(max(1, sides.min()!))
     }
 
     /// Whether the words read off a flagged screenshot are those of an app.
