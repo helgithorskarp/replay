@@ -414,7 +414,7 @@ public struct VisionSignals: Codable, Hashable, Sendable {
                 ? $0.map { min(1, max(0, $0)) } : nil
         }
         self.framing = framing
-        self.faceQuality = faceQuality
+        self.faceQuality = faceQuality.flatMap { $0.isFinite ? $0 : nil }
     }
 
     public var faceCount: Int { faceRects.count }

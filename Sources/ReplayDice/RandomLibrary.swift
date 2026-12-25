@@ -257,7 +257,6 @@ struct LibraryMaker {
             ] : nil,
             textReadLongestSide: dice.chance(0.2) ? 2048 : nil,
             meanLinearRGB: dice.chance(0.9) ? colour : nil,
-            salientRects: dice.chance(0.8) ? [box(large: true)] : nil,
             framing: hasMeasurements && dice.chance(0.9) ? framing(with: faces) : nil,
             faceQuality: faces.isEmpty ? nil : dice.unit()
         )
