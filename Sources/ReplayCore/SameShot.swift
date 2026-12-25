@@ -40,8 +40,8 @@ public enum SameShot {
     static let takeDetail: Float = 0.42
     /// The same scene half a minute on: somebody moved, so the detail lines up
     /// only here and there, but the whole frame still does. Seven pairs sorted
-    /// by eye were caught by this alone. Five were retakes, and two one tower
-    /// and one dog a few steps further on.
+    /// by eye were caught by this alone. Five were retakes, and two were one
+    /// thing seen again from a few steps further on.
     static let sceneWindow: TimeInterval = 30
     static let sceneDetail: Float = 0.18
     static let sceneFrame: Float = 0.80

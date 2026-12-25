@@ -50,9 +50,9 @@ final class PlateDesk: @unchecked Sendable {
         guard let pixels = plate.pixels() else { return nil }
         let made = PlateMatcher.Ladder(pixels)
         lock.lock()
-        // Pairs arrive a sitting at a time, so a small bench is enough. Kept
-        // whole these would cost more memory than the prints do.
-        if ladders.count >= 64 { ladders.removeAll(keepingCapacity: true) }
+        // Pairs arrive a sitting at a time, so a small bench is enough. One
+        // plate at every zoom is two megabytes, and this runs on a phone.
+        if ladders.count >= 16 { ladders.removeAll(keepingCapacity: true) }
         ladders[plate.key] = made
         lock.unlock()
         return made
