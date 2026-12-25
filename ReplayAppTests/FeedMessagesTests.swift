@@ -103,6 +103,40 @@ final class FeedMessagesTests: XCTestCase {
         }
     }
 
+    /// A finger that only rests on the glass drags nothing, and the page goes
+    /// home from wherever it was caught.
+    func testAFingerEndsANudgeAndThePageGoesHome() async throws {
+        let scene = try XCTUnwrap(
+            UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        )
+        let window = UIWindow(windowScene: scene)
+        let page = UIScrollView(frame: CGRect(x: 0, y: 0, width: 200, height: 400))
+        page.contentSize = CGSize(width: 200, height: 1_200)
+        window.addSubview(page)
+        window.isHidden = false
+        defer { window.isHidden = true }
+
+        let nudge = PageNudge()
+        async let isWhole = nudge.run(on: page, by: CGPoint(x: 0, y: 40))
+        let isOnItsWay = await holds { page.contentOffset.y > 5 }
+        XCTAssertTrue(isOnItsWay)
+        nudge.stop()
+        let wasWhole = await isWhole
+        XCTAssertFalse(wasWhole, "it says that somebody ended it")
+        let caught = page.contentOffset.y
+        XCTAssertLessThan(caught, 41)
+        let isHome = await holds { page.contentOffset.y == 0 }
+        XCTAssertTrue(isHome, "caught at \(caught), left at \(page.contentOffset.y)")
+    }
+
+    private func holds(_ condition: () -> Bool) async -> Bool {
+        for _ in 0..<500 {
+            if condition() { return true }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        return condition()
+    }
+
     func testOnlyAPictureThatIsCutIsWorthHolding() {
         func picture(_ id: String, _ crop: NormalizedRect) -> PagePicture {
             PagePicture(assetID: id, x: 0, y: 0, width: 440, height: 956, crop: crop)
