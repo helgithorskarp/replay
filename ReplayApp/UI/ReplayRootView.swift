@@ -314,6 +314,9 @@ private struct PhotoPermissionView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     if page == 0, IntroDesign.hasSamples {
                         opening
+                            // The thumb rests here, and a swipe that starts on
+                            // words turns the page like any other.
+                            .allowsHitTesting(false)
                             .onGeometryChange(for: CGFloat.self) {
                                 $0.size.height
                             } action: { openingHeight = $0 }
@@ -405,6 +408,7 @@ private struct PhotoPermissionView: View {
                 .font(ReplayStyle.small)
                 .foregroundStyle(ReplayStyle.secondInk)
                 .fixedSize(horizontal: false, vertical: true)
+                .allowsHitTesting(false)
         }
     }
 }
