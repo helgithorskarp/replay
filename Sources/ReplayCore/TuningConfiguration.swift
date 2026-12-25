@@ -316,9 +316,9 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
     /// small photographs would lose every hero post. This arm judges a frame
     /// against the library's own contents.
     ///
-    /// The arms combine as `max(hardMinimumLongSide, min(absolute, fraction ×
+    /// The arms combine as `max(narrowestPage, min(absolute, fraction ×
     /// largeLongSide))`, so the relative arm only ever relaxes the screen bar,
-    /// and the 400-pixel floor stays absolute.
+    /// down to what a page can still show.
     ///
     /// A high percentile rather than the median, because dedupe collapses bursts
     /// of full-size camera frames and pulls the median of what survives down.

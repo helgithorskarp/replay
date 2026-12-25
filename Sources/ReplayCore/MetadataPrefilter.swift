@@ -62,8 +62,9 @@ public enum MetadataPrefilter {
         // spreadsheet. Screen recordings stay terminal (the capture pipeline defines
         // them), as do corrupt videos.
         let probeCanRescue = configuration.junkProbe != nil
-        let ordinarySmall = probeCanRescue
-            ? [] : ordinarySmallStills(in: assets, configuration: configuration)
+        let ordinarySmall = !probeCanRescue || assets.contains(where: {
+            isBelowHardFloor($0, configuration: configuration)
+        }) ? ordinarySmallStills(in: assets, configuration: configuration) : []
 
         for asset in orderedAssets {
             let disposition: AssetDisposition
@@ -83,10 +84,12 @@ public enum MetadataPrefilter {
             } else if asset.mediaType == .video,
                       (!asset.duration.isFinite || asset.duration <= 0) {
                 disposition = .junk(reason: .corruptVideo)
-            } else if isBelowHardFloor(asset, configuration: configuration) {
+            } else if isBelowHardFloor(asset, configuration: configuration),
+                      !ordinarySmall.contains(asset.stableID)
+                          || asset.pixelWidth < narrowestPage {
                 // Terminal, like the screen recording above: the probe is not asked to argue
-                // that a thumbnail is a memory.
-                // the frame shipped as a full-bleed card.
+                // that a thumbnail is a memory. Where every picture of its time is as small,
+                // it is no thumbnail, and only what a page cannot show stays out.
                 disposition = .junk(reason: .tooSmall)
             } else if let reason = suspectClass(asset, configuration: configuration),
                       reason != .tooSmall || !ordinarySmall.contains(asset.stableID) {
@@ -111,6 +114,10 @@ public enum MetadataPrefilter {
             decisions: decisions
         )
     }
+
+    /// Fewest pixels across that still make a pleasant page. A page draws a picture
+    /// as wide as the phone, and below this a face falls apart into squares.
+    static let narrowestPage = 280
 
     /// Below this the file is a thumbnail of a photograph and no pixel model gets
     /// a vote. Separate from `minimumPixelArea`, a rescuable suspect class.

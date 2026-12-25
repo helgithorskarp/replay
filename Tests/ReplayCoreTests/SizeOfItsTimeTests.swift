@@ -9,10 +9,12 @@ import Testing
 struct SizeOfItsTimeTests {
     private static let start = Date(timeIntervalSince1970: 1_300_000_000)
 
-    private static func still(_ name: String, day: Int, side: Int) -> AssetRecord {
+    private static func still(
+        _ name: String, day: Int, side: Int, across: Int? = nil
+    ) -> AssetRecord {
         AssetRecord(
             stableID: name, creationDate: start.addingTimeInterval(Double(day) * 86_400),
-            pixelWidth: side, pixelHeight: side
+            pixelWidth: across ?? side, pixelHeight: side
         )
     }
 
@@ -47,6 +49,24 @@ struct SizeOfItsTimeTests {
             MetadataPrefilter.run(assets: roll).decision(for: "thumbnail")?.disposition
                 == .junk(reason: .tooSmall)
         )
+    }
+
+    @Test("Where every picture is tiny, one that still fills a page is a photograph")
+    func tinyYears() {
+        let roll = Self.library(early: 380, late: 380)
+            + [Self.still("narrow", day: 40, side: 380, across: 220)]
+        let answer = MetadataPrefilter.run(assets: roll)
+        #expect(answer.includedAssets.count == 120)
+        // A page would show the blocks of this one.
+        #expect(answer.decision(for: "narrow")?.disposition == .junk(reason: .tooSmall))
+    }
+
+    @Test("The same tiny picture among large photographs is a thumbnail")
+    func tinyAmongLarge() {
+        let roll = Self.library(early: 3_500, late: 3_500)
+            + [Self.still("tiny", day: 40, side: 380)]
+        #expect(MetadataPrefilter.run(assets: roll).decision(for: "tiny")?.disposition
+            == .junk(reason: .tooSmall))
     }
 
     @Test("Much smaller than its small neighbours, or without any, it stays a suspect")

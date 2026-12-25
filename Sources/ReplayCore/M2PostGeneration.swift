@@ -339,15 +339,19 @@ public struct PostGenerationContext: Sendable {
     /// pictures that big is `lonePostLongSideLibraryFraction * largeLongSide`. Taking
     /// the smaller lets the library relax the screen's bar and never tighten it, so a
     /// library of small photographs keeps its hero posts while one with full-size
-    /// photographs still refuses the thumbnails among them. Below
-    /// `hardMinimumLongSide` a file is a thumbnail regardless.
+    /// photographs still refuses the thumbnails among them. What is smaller than
+    /// `hardMinimumLongSide` and got this far is as large as the pictures of its time
+    /// (`MetadataPrefilter.run`), so only `narrowestPage` stands under the relative arm.
     public var lonePostLongSideBar: Int {
         let absolute = configuration.lonePostMinimumLongSide
         guard absolute > 0 else { return 0 }
         let fraction = configuration.lonePostLongSideLibraryFraction
         guard fraction > 0, largeLongSide > 0 else { return absolute }
         let relative = Int((Double(largeLongSide) * fraction).rounded())
-        return max(configuration.hardMinimumLongSide, min(absolute, relative))
+        let least = RuleSwitches.isDisabled("wall.sizeIsOfItsTime")
+            ? configuration.hardMinimumLongSide
+            : min(configuration.hardMinimumLongSide, MetadataPrefilter.narrowestPage)
+        return max(least, min(absolute, relative))
     }
 }
 
