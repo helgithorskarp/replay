@@ -121,4 +121,38 @@ final class SoundUITests: XCTestCase {
         sleep(2)
         XCTAssertTrue(speaker("Unmute Replay").exists)
     }
+
+    /// Whatever covered the clip gives it back: still there, still answering.
+    func testAClipAnswersAfterItWasCoveredOrLeft() throws {
+        try XCTSkipUnless(
+            ProcessInfo.processInfo.environment["REPLAY_CLIP_FIRST"] == "1",
+            "needs a feed that opens on a clip"
+        )
+        app.launch()
+        XCTAssertTrue(
+            app.otherElements["feed-page-0"].waitForExistence(timeout: 90)
+        )
+        if speaker("Mute Replay").waitForExistence(timeout: 5) {
+            speaker("Mute Replay").tap()
+        }
+        func assertItAnswers(_ when: String) {
+            sleep(1)
+            photograph.tap()
+            XCTAssertTrue(speaker("Mute Replay").waitForExistence(timeout: 5), when)
+            keep("8 \(when)")
+            photograph.tap()
+            XCTAssertTrue(speaker("Unmute Replay").waitForExistence(timeout: 5), when)
+        }
+        assertItAnswers("at first")
+
+        app.buttons["Menu"].firstMatch.tap()
+        app.buttons["Loved"].firstMatch.tap()
+        app.buttons["Close"].firstMatch.tap()
+        assertItAnswers("after Loved")
+
+        XCUIDevice.shared.press(.home)
+        sleep(2)
+        app.activate()
+        assertItAnswers("after leaving")
+    }
 }
