@@ -15,6 +15,9 @@ final class ShareUITests: XCTestCase {
             app.otherElements["feed-page-0"].waitForExistence(timeout: 90),
             "feed never became ready"
         )
+        // The globe dissolves into the first photograph, and a finger that is
+        // quicker than that finds nothing.
+        sleep(2)
     }
 
     /// The control on the page in front, not on a neighbour waiting its turn.
