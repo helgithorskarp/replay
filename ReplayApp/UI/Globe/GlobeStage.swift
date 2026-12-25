@@ -39,6 +39,19 @@ struct GlobeStage: View {
                 .opacity(shown ? 1 : 0)
         }
         .animation(.easeOut(duration: 1.4), value: shown)
+        // Seen from close by, the ground runs past the edges of the stage and
+        // has to go out into the dark instead of ending in a line.
+        .overlay {
+            LinearGradient(
+                stops: [
+                    .init(color: .black, location: 0),
+                    .init(color: .clear, location: 0.12),
+                    .init(color: .clear, location: 0.8),
+                    .init(color: .black, location: 1),
+                ],
+                startPoint: .top, endPoint: .bottom
+            )
+        }
         .allowsHitTesting(false)
     }
 }

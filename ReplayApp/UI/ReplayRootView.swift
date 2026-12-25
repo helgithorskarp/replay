@@ -1435,7 +1435,8 @@ private struct IndexingView: View {
                 HStack {
                     Text(spanYears.first)
                     Spacer()
-                    Text(spanYears.last)
+                    // One year is said once.
+                    if spanYears.last != spanYears.first { Text(spanYears.last) }
                 }
                 .font(ReplayStyle.small)
                 .monospacedDigit()

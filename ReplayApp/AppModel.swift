@@ -1523,10 +1523,10 @@ final class AppModel {
             launchIndex(reason: .initial)
         } else if let heartbeat = lastPassHeartbeat,
                   ContinuousClock.Instant.now - heartbeat > .seconds(120) {
-            // The slowest legitimate single await (a 12-frame video score, a
+            // The slowest legitimate single await (a clip looked at, a
             // full-format metadata load) is far under a minute, and every
-            // stage that can outlast one now beats through it — the two
-            // backfills per frame read, the rebuild per Core stage (see
+            // stage that can outlast one now beats through it — the header
+            // backfill per file read, the rebuild per Core stage (see
             // `notePassHeartbeat`). The measured worst silence on a healthy
             // 2,614-asset run was 22 seconds. Two minutes is still a hang.
             //
