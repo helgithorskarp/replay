@@ -29,6 +29,8 @@ public enum SameShot {
     /// may be for it. Ten of eleven pairs that near were one shot by eye.
     static let onePress: TimeInterval = 1.5
     static let onePressDistance = 0.85
+    /// No screen and no other photograph is this much longer than it is wide.
+    static let panorama = 2.3
     /// Once more, please: within a minute, with nobody new in it, and how far
     /// apart two prints may be for that. Of 14 pairs sorted by eye that only
     /// this bar catches, ten were retakes and four the same scene from beside.
@@ -413,8 +415,9 @@ public enum SameShot {
         for claim in claims {
             let post = claim.post
             if !tellings[post].isLocked,
-               staying.shows(claim.id) || manyDays[post] && kept[post].contains(where: {
-                   isOneMoment($0, claim.id, in: context)
+               staying.shows(claim.id) || kept[post].contains(where: {
+                   isPanoramaOfIt($0, claim.id, in: context)
+                       || manyDays[post] && isOneMoment($0, claim.id, in: context)
                }) {
                 leaving[post].insert(claim.id)
             } else {
@@ -423,6 +426,27 @@ public enum SameShot {
             }
         }
         return leaving
+    }
+
+    /// A photo and, seconds later, the panorama of the same view. On one page
+    /// they are that view twice.
+    private static func isPanoramaOfIt(
+        _ a: String, _ b: String, in context: Context
+    ) -> Bool {
+        guard !RuleSwitches.isDisabled("shot.sitting"),
+              let left = context.assets[a], let right = context.assets[b],
+              isPanorama(left) != isPanorama(right),
+              abs(left.creationDate.timeIntervalSince(right.creationDate))
+                <= context.configuration.sameMomentWindow,
+              let one = context.signals[a]?.featureVector,
+              let two = context.signals[b]?.featureVector else { return false }
+        return isWithin(onePressDistance, one, two)
+    }
+
+    private static func isPanorama(_ asset: AssetRecord) -> Bool {
+        let edges = (Double(asset.pixelWidth), Double(asset.pixelHeight))
+        return asset.mediaType != .video
+            && max(edges.0, edges.1) >= panorama * max(1, min(edges.0, edges.1))
     }
 
     // MARK: One moment in a post about many days

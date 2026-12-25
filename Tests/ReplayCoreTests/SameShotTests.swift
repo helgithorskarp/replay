@@ -58,6 +58,17 @@ struct SameShotTests {
         #expect(!SameShot.isSame("two friends", "a crowd behind them", in: roll.context))
     }
 
+    @Test("A view and the panorama of it are not both on one page")
+    func aPanorama() {
+        var roll = Roll()
+        roll.add("the bay", at: 0, print: 1)
+        roll.add("all of it", at: 5, print: 1, off: 0.79, shape: (12_000, 3_900))
+        roll.add("a step on", at: 5, print: 1, off: 0.79)
+        roll.add("the other way", at: 6, print: 3, shape: (12_000, 3_900))
+        let page = ["the bay", "all of it", "a step on", "the other way"]
+        #expect(SameShot.leaving([.init(frames: page)], in: roll.context) == [["all of it"]])
+    }
+
     @Test("Inside one sitting the print has to be closer the more faces it holds")
     func insideOneSitting() {
         var roll = Roll()
@@ -719,7 +730,7 @@ struct Roll {
         _ id: String, at seconds: Double, print seed: Int?, off: Double = 0,
         faces: Int = 0, far: Int = 0, aesthetic: Double = 0.8, size: Int = 4_000,
         video: Bool = false, star: Bool = false, located: Bool = false,
-        camera: Bool? = nil, plate: GreyPlate? = nil
+        camera: Bool? = nil, plate: GreyPlate? = nil, shape: (Int, Int)? = nil
     ) {
         var asset = AssetRecord(
             stableID: id,
@@ -727,7 +738,7 @@ struct Roll {
             coordinate: located ? Coordinate(latitude: 1, longitude: 1) : nil,
             mediaType: video ? .video : .photo,
             duration: video ? 5 : 0,
-            pixelWidth: size, pixelHeight: size * 3 / 4,
+            pixelWidth: shape?.0 ?? size, pixelHeight: shape?.1 ?? size * 3 / 4,
             isFavorite: star
         )
         asset.hasCameraMetadata = camera
