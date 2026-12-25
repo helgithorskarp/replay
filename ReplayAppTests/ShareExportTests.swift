@@ -695,6 +695,10 @@ private extension ShareExportTests {
             )
         }
         if let lines { writer.add(lines) }
+        // Otherwise a writer holds back the picture until it has the sound that
+        // belongs beside it, and this one thread would wait for itself.
+        video.expectsMediaDataInRealTime = true
+        audio.expectsMediaDataInRealTime = true
         XCTAssertTrue(writer.startWriting())
         writer.startSession(atSourceTime: .zero)
         XCTAssertTrue(places.append(AVTimedMetadataGroup(
@@ -710,7 +714,13 @@ private extension ShareExportTests {
         }
 
         for frame in 0..<60 {
-            while !video.isReadyForMoreMediaData {
+            if frame % 30 == 0 {
+                while !audio.isReadyForMoreMediaData, writer.status == .writing {
+                    try await Task.sleep(for: .milliseconds(2))
+                }
+                audio.append(try tone(second: frame / 30))
+            }
+            while !video.isReadyForMoreMediaData, writer.status == .writing {
                 try await Task.sleep(for: .milliseconds(2))
             }
             var buffer: CVPixelBuffer?
@@ -727,12 +737,6 @@ private extension ShareExportTests {
             pixels.append(made, withPresentationTime: CMTime(
                 value: CMTimeValue(frame), timescale: 30
             ))
-            if frame % 30 == 0 {
-                while !audio.isReadyForMoreMediaData {
-                    try await Task.sleep(for: .milliseconds(2))
-                }
-                audio.append(try tone(second: frame / 30))
-            }
         }
         video.markAsFinished()
         audio.markAsFinished()
