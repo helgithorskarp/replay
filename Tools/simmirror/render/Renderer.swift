@@ -320,7 +320,8 @@ final class Renderer {
         return min(exp2(-middle) * 0.17, exp2(-bright) * 1.1)
     }
 
-    func develop(_ film: MTLBuffer, _ w: Int, _ h: Int, _ look: Look) throws -> MTLTexture {
+    /// The picture, which may be larger than what was drawn.
+    func develop(_ film: MTLBuffer, _ w: Int, _ h: Int, _ look: Look, to print: (Int, Int)? = nil) throws -> MTLTexture {
         let full = texture(w, h)
         var size = SIMD2<UInt32>(UInt32(w), UInt32(h))
         try run("unfold", [full], size: MTLSize(width: w, height: h, depth: 1)) { e in
@@ -344,27 +345,22 @@ final class Renderer {
             return now
         }
         let wide = try back(to: 2, 0.80), close = try back(to: 1, 0.45)
-        let out = texture(w, h, .bgra8Unorm, shared: true)
+        let (across, down) = print ?? (w, h), out = texture(across, down, .bgra8Unorm, shared: true)
         var l = look
-        try run("develop", [full, wide, close, out], size: MTLSize(width: w, height: h, depth: 1)) { $0.setBytes(&l, length: MemoryLayout<Look>.stride, index: 0) }
+        try run("develop", [full, wide, close, out], size: MTLSize(width: across, height: down, depth: 1)) { $0.setBytes(&l, length: MemoryLayout<Look>.stride, index: 0) }
         return out
     }
 
-    static func write(_ picture: MTLTexture, to url: URL, size: (Int, Int)? = nil, quality: Double) throws {
+    static func write(_ picture: MTLTexture, to url: URL, quality: Double) throws {
         let w = picture.width, h = picture.height
         var bytes = [UInt8](repeating: 0, count: w * h * 4)
         picture.getBytes(&bytes, bytesPerRow: w * 4, from: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0)
         let info = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.noneSkipFirst.rawValue
         guard let space = CGColorSpace(name: CGColorSpace.sRGB),
               let context = CGContext(data: &bytes, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: space, bitmapInfo: info),
-              var image = context.makeImage(),
+              let image = context.makeImage(),
               let file = CGImageDestinationCreateWithURL(url as CFURL, UTType.jpeg.identifier as CFString, 1, nil)
         else { throw Failure("cannot write \(url.path)") }
-        if let size, size != (w, h), let larger = CGContext(data: nil, width: size.0, height: size.1, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: info) {
-            larger.interpolationQuality = .high
-            larger.draw(image, in: CGRect(x: 0, y: 0, width: size.0, height: size.1))
-            image = larger.makeImage() ?? image
-        }
         CGImageDestinationAddImage(file, image, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
         guard CGImageDestinationFinalize(file) else { throw Failure("cannot write \(url.path)") }
     }

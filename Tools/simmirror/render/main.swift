@@ -148,7 +148,11 @@ func main() throws {
             }
             var exposure: Float?
             if clip {
-                let reel = try Reel(out.appendingPathComponent(name + ".mov"), w & ~1, h & ~1)
+                let reel = try Reel(out.appendingPathComponent(name + ".mov"), size.0 & ~1, size.1 & ~1)
+                // A slow shutter: some of the light of the frames before stays on the film.
+                let linger = s.number("linger"), shown = renderer.device.makeBuffer(length: w * h * 16, options: .storageModeShared)!
+                let kept = shown.contents().bindMemory(to: V4.self, capacity: w * h), new = film.contents().bindMemory(to: V4.self, capacity: w * h)
+                for i in 0..<(w * h) { kept[i] = .zero }
                 let count = Int(s.number("seconds", 6) * 30 * (options["--clip"].flatMap(Float.init) ?? 1))
                 for n in 0..<count {
                     let second = s.number("second") + Float(n) / 30
@@ -156,7 +160,8 @@ func main() throws {
                     _ = try take(second)
                     var l = look(s, metered: s.number("exposure", exposure!))
                     l.more.y = Float(n + 1)
-                    let picture = try renderer.develop(film, w, h, l)
+                    for i in 0..<(w * h) { kept[i] = kept[i] * linger + new[i] }
+                    let picture = try renderer.develop(shown, w, h, l, to: (size.0 & ~1, size.1 & ~1))
                     try reel.add(picture)
                     if n == count / 2 { try Renderer.write(picture, to: out.appendingPathComponent(name + ".jpg"), quality: 0.93) }
                 }
@@ -164,8 +169,8 @@ func main() throws {
             } else {
                 _ = try take(0)
                 exposure = renderer.meter(film, w, h)
-                let picture = try renderer.develop(film, w, h, look(s, metered: s.number("exposure", exposure!)))
-                try Renderer.write(picture, to: out.appendingPathComponent(name + ".jpg"), size: size, quality: 0.93)
+                let picture = try renderer.develop(film, w, h, look(s, metered: s.number("exposure", exposure!)), to: size)
+                try Renderer.write(picture, to: out.appendingPathComponent(name + ".jpg"), quality: 0.93)
             }
             let took = Date().timeIntervalSince(began)
             print(String(format: "%@  %dx%d  %d samples  sun %.1f  exposure %.4f  %.0fs (chip busy %.0fs)", name, w, h, samples, s.number("sunHeight", Float(sun)), exposure ?? 0, took, renderer.busy))

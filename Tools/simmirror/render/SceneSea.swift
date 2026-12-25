@@ -137,7 +137,7 @@ func shore(_ s: Settings) -> Scene {
 
 func pool(_ s: Settings) -> Scene {
     var scene = Scene()
-    let tile = scene.material(Material(.tiles, V3(0.20, 0.52, 0.60), rough: 0.24, shine: 0.04, bumps: 0.20)), stone = scene.material(Material(.tiles, V3(0.78, 0.71, 0.60), rough: 0.13, shine: 0.02, bumps: 0.62))
+    let tile = scene.material(Material(.tiles, V3(0.20, 0.52, 0.60), rough: 0.24, shine: 0.04, bumps: 0.20)), stone = scene.material(Material(.tiles, V3(0.78, 0.71, 0.60), rough: 0.08, shine: 0.02, bumps: 0.62))
     let edge = scene.material(Material(.plain, V3(0.74, 0.70, 0.62), rough: 0.6, bumps: 0.1, bump: 0.1)), sea = scene.material(Material(.water))
     let w: Float = 3.4, l: Float = 7.0, d: Float = 1.5
     var m = Mesh()

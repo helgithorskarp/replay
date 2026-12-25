@@ -46,7 +46,7 @@ kernel void develop(texture2d<float> film [[texture(0)]], texture2d<float> glare
     float2 size = float2(out.get_width(), out.get_height()), uv = (float2(id) + 0.5f) / size;
     float2 middle = (uv - 0.5f) * size / max(size.x, size.y);
     float r2 = dot(middle, middle);
-    float2 px = 1 / size;
+    float2 px = 1 / float2(film.get_width(), film.get_height());
     float2 fringe = middle * look.more.z * r2;
     float3 c = float3(film.sample(smooth, uv + fringe).r, film.sample(smooth, uv).g, film.sample(smooth, uv - fringe).b);
     // What a phone does to edges, a little.
