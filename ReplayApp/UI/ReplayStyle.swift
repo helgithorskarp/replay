@@ -9,41 +9,37 @@ import SwiftUI
 enum ReplayStyle {
     // MARK: Space
 
+    /// The glass of this phone. The pages of the feed are planned around the
+    /// same lines as the words and buttons of every screen, and by the same
+    /// numbers.
+    ///
+    /// Never the safe area: that is 59 or 62 on one phone and zero to a view that
+    /// already ignores it, so the mark moved between screens.
+    @MainActor static var glass: PageSize {
+        UIApplication.shared.connectedScenes
+            .compactMap { ($0 as? UIWindowScene)?.screen.bounds.size }.first
+            .map(PageSize.init) ?? .reference
+    }
     /// Left and right margin of everything that is not a photograph.
-    static let margin: CGFloat = 18
+    static let margin = CGFloat(PageMetrics.margin)
     /// The height of every glass control, and the least room a finger gets.
     static let button = CGFloat(PageMetrics.button)
-    /// The wordmark's centre, measured down from the top of the glass.
-    ///
-    /// Never from the safe area: that is 59 or 62 on one phone and zero to a
-    /// view that already ignores it, so the mark moved between screens. The
-    /// pages are planned around the same number.
-    @MainActor static var wordmarkCentre: CGFloat {
-        let screen = UIApplication.shared.connectedScenes
-            .compactMap { ($0 as? UIWindowScene)?.screen.bounds.size }.first
-        return wordmarkCentre(screen: screen ?? .zero)
-    }
-    /// A phone with a home button has a clock a third as tall, and a page so
-    /// short that a mark standing as low as on the others covers the picture.
-    static func wordmarkCentre(screen: CGSize) -> CGFloat {
-        screen.height < screen.width * 2 ? 48 : CGFloat(PageMetrics.wordmarkCentre)
-    }
-    /// The top and the foot of the header's buttons, from the top of the glass.
+    /// Two neighbouring buttons on one piece of glass.
+    static let capsule = CGSize(width: PageMetrics.capsule, height: PageMetrics.button)
+
+    /// The wordmark's centre, measured down from the top of the glass, and the
+    /// top and the foot of the buttons beside it.
+    @MainActor static var wordmarkCentre: CGFloat { glass.wordmarkCentre }
     @MainActor static var headerTop: CGFloat { wordmarkCentre - button / 2 }
     @MainActor static var headerFloor: CGFloat { wordmarkCentre + button / 2 }
     /// The caption's last baseline and the foot of the buttons beside it,
     /// measured up from the bottom of the screen.
     static let captionFloor: CGFloat = 60
 
-    // MARK: The foot
-
-    /// The line words and buttons stand on at the foot of every screen, as far
-    /// up from the bottom of the glass as the wordmark is down from the top.
-    @MainActor static var footCentre: CGFloat { wordmarkCentre }
-    /// The middle of the marks under the words, from the bottom of the glass.
-    @MainActor static var marksCentre: CGFloat { wordmarkCentre < 60 ? 16 : 40 }
-    /// Two neighbouring buttons on one piece of glass.
-    static let capsule = CGSize(width: 92, height: button)
+    /// The line words and buttons stand on at the foot of every screen, measured
+    /// up from the bottom of the glass, and the middle of the marks under them.
+    @MainActor static var footCentre: CGFloat { glass.line }
+    @MainActor static var marksCentre: CGFloat { glass.height - glass.marksCentre }
 
     /// The button of a page of words: its height, and how far its lower edge
     /// stands above the bottom of the glass.

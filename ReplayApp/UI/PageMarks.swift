@@ -65,11 +65,10 @@ extension View {
     }
 
     /// The words of a post, or what is said in their place: on the line, beside
-    /// the capsule. Three lines of large
-    /// type would run into the marks beneath, so they grow upwards from there. At
-    /// the accessibility sizes they leave the line and take the whole width above
-    /// the capsule, at most twice as large as usual: past that the page is a sign
-    /// with a photograph behind it.
+    /// the capsule. Three lines of large type would run into the marks beneath, so
+    /// they grow upwards from there. At the accessibility sizes they leave the
+    /// line and take the whole width above the capsule, at most twice as large as
+    /// usual: past that the page is a sign with a photograph behind it.
     func standsAsCaption() -> some View { modifier(CaptionPlace()) }
 
     /// Stands where the page marks stand.
@@ -87,19 +86,24 @@ extension View {
     }
 }
 
-private struct CaptionPlace: ViewModifier {
+struct CaptionPlace: ViewModifier {
+    static let largest = DynamicTypeSize.accessibility2
+
     @Environment(\.dynamicTypeSize) private var typeSize
+
+    /// How far above the bottom of the glass words of this height begin.
+    @MainActor static func top(ofWords height: CGFloat, isLarge: Bool) -> CGFloat {
+        let line = ReplayStyle.footCentre
+        return isLarge
+            ? height + line + ReplayStyle.button / 2 + 12
+            : max(height / 2 + line, height + ReplayStyle.marksCentre + PageMarks.height + 4)
+    }
 
     func body(content: Content) -> some View {
         let isLarge = typeSize.isAccessibilitySize
-        let line = ReplayStyle.footCentre, marks = ReplayStyle.marksCentre
         content
-            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
-            .alignmentGuide(.bottom) { words in
-                isLarge
-                    ? words.height + line + ReplayStyle.button / 2 + 12
-                    : max(words.height / 2 + line, words.height + marks + PageMarks.height + 4)
-            }
+            .dynamicTypeSize(...Self.largest)
+            .alignmentGuide(.bottom) { Self.top(ofWords: $0.height, isLarge: isLarge) }
             .padding(.leading, ReplayStyle.margin)
             .padding(
                 .trailing,

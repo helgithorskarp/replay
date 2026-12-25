@@ -4,21 +4,25 @@ import SwiftUI
 /// What stands behind and over the pictures: the night, the two shades and the
 /// caption. The feed, the intro and the loading screen all draw these.
 
-/// How much taller than two 13pt lines the reader's own text size makes the
-/// caption. The dark part of the bottom shade reaches as far up as the words
+/// How much higher than two 13pt lines the caption reaches at the reader's own
+/// text size. The dark part of the bottom shade reaches as far up as the words
 /// do.
 struct CaptionGrowth: DynamicProperty {
-    @ScaledMetric(relativeTo: .footnote) private var line: CGFloat = 16
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    /// Two lines at every ordinary size. The accessibility sizes let the place
-    /// and the date take two each.
-    static func linesPerFact(_ typeSize: DynamicTypeSize) -> Int {
-        typeSize.isAccessibilitySize ? 2 : 1
-    }
-
-    var points: CGFloat {
-        max(0, line * CGFloat(2 * Self.linesPerFact(typeSize)) - 32)
+    @MainActor var points: CGFloat {
+        let line = UIFontMetrics(forTextStyle: .footnote).scaledValue(
+            for: PageMetrics.copyLine,
+            compatibleWith: UITraitCollection(
+                preferredContentSizeCategory: .init(min(typeSize, CaptionPlace.largest))
+            )
+        )
+        // The accessibility sizes let the place and the date take two lines each.
+        let lines: CGFloat = typeSize.isAccessibilitySize ? 4 : 2
+        let top = CaptionPlace.top(
+            ofWords: lines * line + PageMetrics.copyGap, isLarge: typeSize.isAccessibilitySize
+        )
+        return max(0, top - (ReplayStyle.glass.height - ReplayStyle.glass.captionTop))
     }
 }
 
@@ -35,7 +39,7 @@ struct PageGround: View {
 
 extension PageSize {
     init(_ size: CGSize) {
-        self.init(width: Double(size.width), height: Double(size.height))
+        self.init(width: size.width, height: size.height)
     }
 }
 
@@ -58,7 +62,7 @@ extension PageShade {
 /// of the full ones.
 struct PageShades: View {
     var shade = PageShade.full
-    /// How far above its place in the feed the caption stands. The intro lifts
+    /// How far above its place in the feed the caption stands. The welcome lifts
     /// it clear of its button.
     var captionLift: CGFloat = 0
     private let growth = CaptionGrowth()
@@ -75,7 +79,8 @@ struct PageShades: View {
             .overlay(alignment: .bottom) {
                 gradient(
                     PageMetrics.bottomScrim(
-                        captionGrowth: Double(growth.points + captionLift)
+                        line: ReplayStyle.footCentre + captionLift,
+                        captionGrowth: growth.points
                     ),
                     strength: shade.bottom, from: .bottom, to: .top
                 )

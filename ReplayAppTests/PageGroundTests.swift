@@ -92,6 +92,20 @@ final class PageGroundTests: XCTestCase {
         }
     }
 
+    /// The words and the buttons stand where the pages are planned for them.
+    @MainActor
+    func testTheFootIsWhereThePagesArePlannedForIt() {
+        let glass = PageSize(UIScreen.main.bounds.size)
+        XCTAssertEqual(ReplayStyle.wordmarkCentre, glass.wordmarkCentre)
+        XCTAssertEqual(ReplayStyle.footCentre, glass.height - glass.footCentre)
+        XCTAssertEqual(
+            CaptionPlace.top(
+                ofWords: 2 * PageMetrics.copyLine + PageMetrics.copyGap, isLarge: false
+            ),
+            glass.height - glass.captionTop, accuracy: 0.01
+        )
+    }
+
     /// The words and the capsule beside them have one middle, whether a post has
     /// a place or only a date.
     @MainActor
