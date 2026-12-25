@@ -189,6 +189,13 @@ struct FeedEditorTests {
             cards, after: [], slots: 45, window: 12, lookBar: 0.55,
             without: [3, 41, 42, 43, 44], from: 30
         ).prefix(12).contains(3))
+        // A picture of people together closes the feed before a stronger one of somebody.
+        var friends = cards
+        friends[33].together = true
+        #expect(FeedRanker.storefrontOrder(
+            friends, after: [], slots: 45, window: 12, lookBar: 0.55,
+            without: Set(41..<45)
+        ).last == 33)
     }
 
     @Test("Between equals the opening changes place, subject and shape")

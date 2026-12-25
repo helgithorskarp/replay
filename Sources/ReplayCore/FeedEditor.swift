@@ -1293,6 +1293,7 @@ extension FeedRanker {
                     + EditorOverrides.double("COMPANY", 0.05) * min(2, log2(1 + presence))
                     + EditorOverrides.double("SHINE", 0.08) * min(1.5, max(-1.5, look)),
                 solo: frames == 1, clip: desk.isClip(opener), peopled: people,
+                together: desk.presence(opener) >= 1.5,
                 pages: pageLaw.pageCount(of: spec),
                 fill: pageLaw.arrivingFill(of: spec),
                 collection: spec.provenance.clusterID.contains("subject:")
@@ -1329,9 +1330,15 @@ extension FeedRanker {
         )
         let gone = behind.subtracting(order).sorted().map { selected[$0] }
         let placed = Set(order).union(behind)
-        selected = order.map { selected[$0] }
-            + selected.indices.filter { !placed.contains($0) }.map { selected[$0] }
-        return (order.count, gone)
+        var left = selected.indices.filter { !placed.contains($0) }
+        var arranged = order
+        // One or two that found no place between them do not come after the last post.
+        if !left.isEmpty, left.count < 4, order.count > window {
+            arranged.insert(contentsOf: left, at: order.count - 1)
+            left = []
+        }
+        selected = (arranged + left).map { selected[$0] }
+        return (arranged.count, gone)
     }
 
     /// How many posts at the top are asked to open on a large picture. The first
@@ -1429,8 +1436,8 @@ extension FeedRanker {
     ///
     /// What found no place, since the last screenful tells the same day, goes in
     /// above it, as far down as it stands clear of that day. Then the strongest of
-    /// the last third with somebody in it closes the feed: strongest first would
-    /// end it on the plainest picture there is.
+    /// the last third with somebody in it closes the feed, people together before
+    /// somebody alone: strongest first would end it on the plainest picture there is.
     private static func finish(
         _ chosen: inout [Int], _ left: [Int], cards: [StorefrontCard],
         window: Int, lookBar: Double
@@ -1459,7 +1466,10 @@ extension FeedRanker {
         guard chosen.count > window else { return }
         let closers = chosen.indices.suffix(max(window, chosen.count / 3))
             .filter { cards[chosen[$0]].peopled && !cards[chosen[$0]].clip }
-            .sorted { cards[chosen[$0]].appeal > cards[chosen[$1]].appeal }
+            .sorted {
+                let a = cards[chosen[$0]], b = cards[chosen[$1]]
+                return a.together == b.together ? a.appeal > b.appeal : a.together
+            }
         for place in closers {
             var order = chosen
             order.append(order.remove(at: place))
@@ -1578,6 +1588,8 @@ extension FeedRanker {
         var solo: Bool
         var clip: Bool
         var peopled: Bool
+        /// The first picture is of two people or more.
+        var together = false
         var pages = 1
         /// How much of the first page its pictures cover.
         var fill = 1.0
