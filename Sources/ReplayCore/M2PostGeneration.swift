@@ -37,9 +37,17 @@ public struct PostGenerationContext: Sendable {
     /// v4: the capture events the library segments into. Empty on the legacy
     /// bucket path; candidates then carry no event provenance.
     public var events: [CaptureEvent] {
-        didSet { eventIndex = EventIndex(events) }
+        didSet {
+            eventIndex = EventIndex(events)
+            breakBars = PostCandidateGenerator.libraryBreakBars(
+                events: events, assets: assets, assetsByID: assetsByID
+            )
+        }
     }
     private(set) var eventIndex: EventIndex
+    /// This library's own idea of a real break, read once: every pool that
+    /// might be cut into chapters asks for it.
+    private(set) var breakBars: (pause: Double, move: Double)
     /// How many assets across the whole library carry each scene label
     /// (confidence ≥ 0.3). Computed once here so caption-label selection can
     /// rank by DISTINCTIVENESS — "people/adult" tops every gathering on the
@@ -206,6 +214,9 @@ public struct PostGenerationContext: Sendable {
         self.baseSeed = baseSeed
         self.events = events
         eventIndex = EventIndex(events)
+        breakBars = PostCandidateGenerator.libraryBreakBars(
+            events: events, assets: assets, assetsByID: assetsByID
+        )
         // The library-wide anchors read the pinned calibration when one is
         // set: percentiles and label rarity over the currently-scored subset
         // drift as indexing progresses, and drifting anchors give the same
@@ -5633,14 +5644,11 @@ public enum PostCandidateGenerator {
     /// a tiny library) the library's whole adjacent-gap distribution answers
     /// the same question with more noise and no typed fallback.
     static func libraryBreakBars(
-        context: PostGenerationContext
+        events: [CaptureEvent], assets: [AssetRecord],
+        assetsByID: [String: AssetRecord]
     ) -> (pause: Double, move: Double) {
         var gaps: [Double] = []
         var moves: [Double] = []
-        let byID = Dictionary(
-            context.assets.map { ($0.stableID, $0) },
-            uniquingKeysWith: { first, _ in first }
-        )
         func accumulate(_ run: [AssetRecord]) {
             guard run.count >= 2 else { return }
             let ordered = run.sorted { $0.creationDate < $1.creationDate }
@@ -5654,12 +5662,12 @@ public enum PostCandidateGenerator {
                 }
             }
         }
-        let events = context.events.filter { $0.assetIDs.count >= 2 }
+        let events = events.filter { $0.assetIDs.count >= 2 }
         if events.isEmpty {
-            accumulate(context.assets)
+            accumulate(assets)
         } else {
             for event in events {
-                accumulate(event.assetIDs.compactMap { byID[$0] })
+                accumulate(event.assetIDs.compactMap { assetsByID[$0] })
             }
         }
         // No spacing to read at all: no bar, so condition (a) can never pass
@@ -5765,7 +5773,7 @@ public enum PostCandidateGenerator {
         let fences: [String: Double] = channels.names.reduce(into: [:]) {
             if let fence = poolFence(channels.values($1)) { $0[$1] = fence }
         }
-        let libraryBars = libraryBreakBars(context: context)
+        let libraryBars = context.breakBars
         // The undeniable-pause arm, unchanged from the rule this replaces: a
         // real pause in absolute terms AND an outlier against this occasion's
         // own median spacing, so a slow deliberate shooter's normal pace never
