@@ -89,7 +89,7 @@ struct PageShades: View {
         // Belongs to the name of the app and the buttons beside it, and is
         // there as long as they are.
         let hasTop = look?.showsTop == true
-        GeometryReader { page in
+        RoomReader { page in
             // Each hangs from its own edge and neither takes any room: on a small
             // phone at the largest text the two together are taller than the page.
             Color.clear

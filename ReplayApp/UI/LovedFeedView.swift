@@ -74,7 +74,7 @@ private struct LovedWall: View {
 
     var body: some View {
         NavigationStack {
-            GeometryReader { room in
+            RoomReader { room in
                 wall(width: room.size.width)
             }
             .toolbar(.hidden, for: .navigationBar)

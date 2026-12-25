@@ -36,7 +36,7 @@ struct UnlockPageView: View {
 
     private var page: some View {
         VStack(spacing: 0) {
-            GeometryReader { room in
+            RoomReader { room in
                 WaitingWall(posts: waiting, room: room.size)
             }
             words
@@ -53,7 +53,7 @@ struct UnlockPageView: View {
     /// scroll with one row of the wall, out of sight below the name of the app,
     /// and the button stays.
     private var scrollingPage: some View {
-        GeometryReader { room in
+        RoomReader { room in
             let side = PictureWall.side(across: 2, in: room.size.width)
             VStack(spacing: 0) {
                 ScrollView {

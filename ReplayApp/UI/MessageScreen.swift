@@ -152,7 +152,7 @@ struct PageWords<Foot: View>: View {
 
     var body: some View {
         VStack(spacing: ReplayStyle.pageWordsGap - Self.edge) {
-            GeometryReader { space in
+            RoomReader { space in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(title)

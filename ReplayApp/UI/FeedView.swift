@@ -104,7 +104,7 @@ struct FeedView: View {
         // handed off and must see the feed as it is then.
         let posts = model.readablePosts
 
-        GeometryReader { viewport in
+        RoomReader { viewport in
             ZStack {
                 Color.black
                 if posts.isEmpty || model.phase == .emptyLibrary {

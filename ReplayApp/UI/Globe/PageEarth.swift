@@ -40,7 +40,7 @@ struct DarkEarth: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        GeometryReader { screen in
+        RoomReader { screen in
             GlobeStage(
                 model: standing ?? own, shown: shown || standing != nil,
                 resting: false, still: reduceMotion
@@ -76,7 +76,7 @@ private struct FeedEarthView: View {
     var body: some View {
         let earth = model.feedEarth
         let isInFront = look?.isOnTail ?? true
-        GeometryReader { screen in
+        RoomReader { screen in
             GlobeStage(
                 model: earth.globe, shown: true,
                 resting: model.lovedShelf != nil, still: reduceMotion

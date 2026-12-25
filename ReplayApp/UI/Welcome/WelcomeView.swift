@@ -26,7 +26,7 @@ struct WelcomeView: View {
     private let posts = SamplePost.all
 
     var body: some View {
-        GeometryReader { glass in
+        RoomReader { glass in
             ZStack(alignment: .bottom) {
                 if posts.isEmpty {
                     pitch("Your life, as a feed", below: "Replay turns your camera roll into posts.")

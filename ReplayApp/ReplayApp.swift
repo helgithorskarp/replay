@@ -42,25 +42,11 @@ struct ReplayApplication: App {
     }
 
     var body: some Scene {
-        WindowGroup {
-            ReplayRootView()
-                .environment(model)
-                // The accent, for every control and sheet. The project names
-                // its accent colour under a setting Xcode does not read, so
-                // the one in the asset catalogue never arrives by itself.
-                .tint(ReplayStyle.ink)
-                .task {
-                    await model.start()
-                }
-                .onReceive(NotificationCenter.default.publisher(
-                    for: UIApplication.didReceiveMemoryWarningNotification
-                )) { _ in model.giveMemoryBack() }
-                // The wait ends when the phone locks itself, so it does not
-                // while the wait screen is up. Afterwards the scan runs behind
-                // a reader, and the screen may sleep when they stop reading.
-                .onChange(of: model.isWaiting, initial: true) {
-                    UIApplication.shared.isIdleTimerDisabled = model.needsScreen
-                }
+        // Of no actor, and it looks nothing up: SwiftUI may ask for it on a thread
+        // of its own, and Swift ends the app when a closure of the main actor is
+        // called there.
+        WindowGroup { @Sendable [model] in
+            ReplayWindow(model: model)
         }
         .onChange(of: scenePhase) { previous, phase in
             // Decided on the way back in, before anything is drawn.
@@ -120,5 +106,33 @@ struct ReplayApplication: App {
                 break
             }
         }
+    }
+}
+
+/// What is in the window.
+private struct ReplayWindow: View {
+    let model: AppModel
+
+    nonisolated init(model: AppModel) { self.model = model }
+
+    var body: some View {
+        ReplayRootView()
+            .environment(model)
+            // The accent, for every control and sheet. The project names
+            // its accent colour under a setting Xcode does not read, so
+            // the one in the asset catalogue never arrives by itself.
+            .tint(ReplayStyle.ink)
+            .task {
+                await model.start()
+            }
+            .onReceive(NotificationCenter.default.publisher(
+                for: UIApplication.didReceiveMemoryWarningNotification
+            )) { _ in model.giveMemoryBack() }
+            // The wait ends when the phone locks itself, so it does not
+            // while the wait screen is up. Afterwards the scan runs behind
+            // a reader, and the screen may sleep when they stop reading.
+            .onChange(of: model.isWaiting, initial: true) {
+                UIApplication.shared.isIdleTimerDisabled = model.needsScreen
+            }
     }
 }

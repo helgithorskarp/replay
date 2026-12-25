@@ -29,7 +29,7 @@ struct PostTemplate: View {
                 // Pages are sized from measured geometry, not
                 // `containerRelativeFrame`: inside the feed's UIKit cell the nearest
                 // container reports a fraction of the screen.
-                GeometryReader { geometry in
+                RoomReader { geometry in
                     ScrollView(.horizontal) {
                         LazyHStack(spacing: 0) {
                             ForEach(pages, id: \.scrollID) { page in
@@ -149,7 +149,7 @@ struct PageView: View {
     private let growth = CaptionGrowth()
 
     var body: some View {
-        GeometryReader { proxy in
+        RoomReader { proxy in
             let size = proxy.size
             let glass = PageSize(size)
             let pictures = page.pictures(on: glass)

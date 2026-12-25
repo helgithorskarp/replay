@@ -14,7 +14,7 @@ struct OpeningView: View {
     private let centre = UnitPoint(x: 0.5, y: GlobeStage.drop + GlobeStage.band / 2)
 
     var body: some View {
-        GeometryReader { glass in
+        RoomReader { glass in
             stage(on: glass.size)
         }
         .ignoresSafeArea()

@@ -54,7 +54,7 @@ struct FeedFoot: View {
         }
     }
 
-    private static let space = "foot"
+    nonisolated private static let space = "foot"
 
     private struct Heart: Equatable {
         let postID: String?
