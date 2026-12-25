@@ -4,7 +4,7 @@ struct Look {
     float4 light;   // exposure, warmth, tint, saturation
     float4 curve;   // contrast, how far shadows are lifted, black, how much highlights fade to white
     float4 lens;    // glare, falloff to the corners, grain, sharpening
-    float4 more;    // glow near bright things, seed, colour fringe, unused
+    float4 more;    // glow near bright things, seed, colour fringe, how much grain is taken out
 };
 
 kernel void shrink(texture2d<float> from [[texture(0)]], texture2d<float, access::write> to [[texture(1)]],
@@ -31,6 +31,31 @@ kernel void unfold(const device float4* film [[buffer(0)]], constant uint2& size
                    texture2d<float, access::write> to [[texture(0)]], uint2 id [[thread_position_in_grid]]) {
     float4 c = film[id.y * size.x + id.x];
     to.write(float4(c.rgb / max(c.a, 1.0f), 1), id);
+}
+
+/// Takes grain out where the neighbours look alike, as a phone does in the dark. `calm.x` is how much
+/// two places may differ, `calm.y` the exposure.
+kernel void quieten(texture2d<float> from [[texture(0)]], texture2d<float, access::write> to [[texture(1)]],
+                    constant float2& calm [[buffer(0)]], uint2 id [[thread_position_in_grid]]) {
+    int2 last = int2(from.get_width(), from.get_height()) - 1, here = int2(id);
+    float3 marks[49];
+    for (int y = 0; y < 7; y++) for (int x = 0; x < 7; x++) {
+        float3 c = from.read(uint2(clamp(here + int2(x, y) - 3, int2(0), last))).rgb;
+        marks[y * 7 + x] = log2(c * calm.y + 0.03f);
+    }
+    float3 sum = 0;
+    float all = 0;
+    for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) {
+        float apart = 0;
+        for (int b = -1; b <= 1; b++) for (int a = -1; a <= 1; a++) {
+            float3 d = marks[(y + b + 3) * 7 + x + a + 3] - marks[(b + 3) * 7 + a + 3];
+            apart += dot(d, d);
+        }
+        float w = exp(-apart / 27 / (calm.x * calm.x)) * exp(-float(x * x + y * y) / 6);
+        sum += from.read(uint2(clamp(here + int2(x, y), int2(0), last))).rgb * w;
+        all += w;
+    }
+    to.write(float4(sum / all, 1), id);
 }
 
 inline float curve(float x, float contrast) {

@@ -516,11 +516,19 @@ final class Renderer {
     func develop(_ film: MTLBuffer, _ w: Int, _ h: Int, _ look: Look, to print: (Int, Int)? = nil) throws
         -> MTLTexture
     {
-        let full = texture(w, h)
+        var full = texture(w, h)
         var size = SIMD2<UInt32>(UInt32(w), UInt32(h))
         try run("unfold", [full], size: MTLSize(width: w, height: h, depth: 1)) { e in
             e.setBuffer(film, offset: 0, index: 0)
             e.setBytes(&size, length: 8, index: 1)
+        }
+        if look.more.w > 0 {
+            var calm = V2(look.more.w, look.light.x)
+            let quiet = texture(w, h)
+            try run("quieten", [full, quiet], size: MTLSize(width: w, height: h, depth: 1)) {
+                $0.setBytes(&calm, length: MemoryLayout<V2>.stride, index: 0)
+            }
+            full = quiet
         }
         // Halves down to a few pixels and back up again: the lens spreads light that far.
         var steps = [full]

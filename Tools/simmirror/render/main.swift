@@ -98,7 +98,7 @@ func look(_ s: Settings, metered: Float) -> Look {
     l.curve = V4(s.number("contrast", 1.12), s.number("lift", 0.14), s.number("black", 1), s.number("fade", 0.5))
     l.lens = V4(
         s.number("glare", 0.045), s.number("falloff", 0.32), s.number("grain", 0.020), s.number("sharp", 0.6))
-    l.more = V4(s.number("glow", 0.05), Float(s.whole("seed", 1)), s.number("fringe", 0.0012), 0)
+    l.more = V4(s.number("glow", 0.05), Float(s.whole("seed", 1)), s.number("fringe", 0.0012), s.number("calm"))
     return l
 }
 
