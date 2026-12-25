@@ -240,6 +240,38 @@ public enum ShippedInputs {
         )
     }
 
+    public static let framingSuffix = ".framings.json"
+
+    /// What a crop of each picture may not lose, which the phone measures when
+    /// a photograph is about to be shown: `<stem>.framings.json` beside the
+    /// snapshot, or in the folder `REPLAY_FRAMINGS` names (made by
+    /// `Tools/loop/framings.sh`). A pull from a phone carries them already.
+    public static func framed(
+        _ signals: [String: VisionSignals],
+        besides snapshot: URL,
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) -> Loaded<[String: VisionSignals]> {
+        let stem = snapshot.deletingPathExtension().lastPathComponent
+        let folder = environment["REPLAY_FRAMINGS"].map(expanded)
+            ?? snapshot.deletingLastPathComponent()
+        let file = folder.appendingPathComponent(stem + framingSuffix)
+        let read = (try? Data(contentsOf: file)).flatMap {
+            try? JSONDecoder().decode([String: PhotoFraming].self, from: $0)
+        } ?? [:]
+        var signals = signals
+        for (id, framing) in read where signals[id]?.framing == nil {
+            signals[id]?.framing = framing
+        }
+        let known = signals.values.count { $0.framing != nil }
+        return Loaded(
+            value: signals,
+            banner: known == 0
+                ? "framings: none for \(snapshot.lastPathComponent) — every photograph is drawn whole"
+                : "framings: \(known) pictures",
+            isShipped: known > 0
+        )
+    }
+
     /// The pinned statistical population every distribution-calibrated
     /// threshold is derived from — the app pins one unconditionally, so a
     /// harness that pins nothing is deriving its thresholds from a different
