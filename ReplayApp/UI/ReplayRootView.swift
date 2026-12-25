@@ -101,11 +101,9 @@ struct Wordmark: View {
     }
 }
 
-/// A photograph presented the way this app presents every photograph: whole and
-/// uncropped, the page's full width on its own mount. A framed card in the
-/// middle of the screen was the mistake — a fixed box makes every
-/// aspect ratio look wrong, and the frame belonged to no visual language the
-/// app actually speaks.
+/// A photograph as the app always presents one: whole and uncropped, the page's
+/// full width on its own mount. A fixed card would make most aspect ratios look
+/// wrong.
 private struct ShowcaseImage: View {
     @Environment(AppModel.self) private var model
     @Environment(\.displayScale) private var displayScale
@@ -113,12 +111,9 @@ private struct ShowcaseImage: View {
     /// How far above a post's caption the words over it reach.
     let captionLift: CGFloat
     @State private var image: UIImage?
-    /// Which photograph the displayed layers belong to. The view is
-    /// persistent across asset changes; the OLD photograph stays on screen
-    /// until the next one has actually arrived, and the two cross-dissolve
-    /// directly — the swap-on-identity approach faded through the black
-    /// base while the incoming image was still loading, and the loading
-    /// screen visibly popped to black between every pair of photos.
+    /// Which photograph the displayed layers belong to. The view persists across
+    /// asset changes, and the old photograph stays until the next one has arrived,
+    /// so the two cross-dissolve without passing through black.
     @State private var shownAssetID: String?
     @State private var token: UUID?
     @State private var generation = UUID()
@@ -182,9 +177,9 @@ private struct ShowcaseImage: View {
             guard generation == requestGeneration,
                   delivery.requestedAssetID == requestedID
             else { return }
-            // The cross-dissolve happens HERE, when the pixels exist — a
-            // repeated delivery for the same asset (degraded then final)
-            // keeps the identity and sharpens in place with no fade.
+            // The cross-dissolve starts here, when the pixels exist. A second delivery
+            // for the same asset (degraded, then final) keeps its identity and sharpens in
+            // place with no fade.
             withAnimation(.easeInOut(duration: 0.9)) {
                 shownAssetID = requestedID
                 image = delivery.image
@@ -209,8 +204,7 @@ private struct LaunchPlaceholder: View {
 // MARK: - Intro sample posts
 
 private enum IntroDesign {
-    /// Loud enough to hear the crowd, quiet enough that the first tap in a room
-    /// full of people is not an event.
+    /// Loud enough to hear the crowd, quiet enough not to startle anybody nearby.
     static let sampleVolume: Float = 0.35
     /// Between the pinned words and whatever stands on them.
     static let gap: CGFloat = 18
@@ -275,8 +269,7 @@ private struct PhotoPermissionView: View {
                                 isActive: page == 1
                             )
 
-                            // Three frames of one evening: the posed shot, the
-                            // moment it was being taken, and the whole programme.
+                            // Three frames of one evening.
                             IntroPhotoPage(
                                 frames: [
                                     .init(id: 0, poster: "IntroStanford", player: nil),
@@ -471,10 +464,9 @@ private struct IntroFeedPage: View {
             if frames.count == 1 {
                 IntroFrameView(frame: frames[0], size: size, captionLift: captionLift)
             } else {
-                // Driven by `scrollPosition`, the way `PostTemplate` drives the
-                // feed's own carousel. Deriving the index from raw offset
-                // instead let a transient layout value land the page on frame
-                // two before a finger had touched it.
+                // Driven by `scrollPosition`, as `PostTemplate` drives the feed's own
+                // carousel. An index derived from the raw offset can follow a passing layout
+                // value to frame two before anyone has touched the page.
                 ScrollView(.horizontal) {
                     LazyHStack(spacing: 0) {
                         ForEach(frames) { frame in
@@ -623,8 +615,8 @@ private struct IntroVideoPage: View {
     }
 }
 
-/// The Lake Tahoe day: the kayak clip and the lake, paged sideways under the
-/// feed's segment indicator — a real multi-frame post, not a single still.
+/// The Lake Tahoe day: a kayak clip and the lake, paged sideways under the
+/// feed's segment indicator, as a post of several frames.
 private struct IntroTahoePage: View {
     let size: CGSize
     let bottomInset: CGFloat
@@ -634,9 +626,8 @@ private struct IntroTahoePage: View {
     @State private var clipTaps = 0
     @State private var frameIndex = 0
 
-    /// The clip is frame two. It runs only while that frame is the one on
-    /// screen and the page itself is showing — otherwise its audio played over
-    /// a still photograph.
+    /// The clip is frame two. It runs only while that frame and this page are on
+    /// screen, so its sound never plays over the still photograph.
     private var clipShouldPlay: Bool { isActive && frameIndex == 1 }
 
     var body: some View {
@@ -751,11 +742,9 @@ private struct PermissionDeniedView: View {
     @Environment(\.openURL) private var openURL
     @Environment(AppModel.self) private var model
 
-    /// `.restricted` is not `.denied`. It means photo access is barred by
-    /// Screen Time or a device-management profile, and the user CANNOT grant it
-    /// from Settings however many times they are sent there. Both statuses land
-    /// on this screen, and telling a restricted user to "turn it on in
-    /// Settings" sends them to look for a switch that is not there.
+    /// `.restricted` is not `.denied`: Screen Time or a device-management profile
+    /// bars photo access, and it cannot be granted from the app's page in Settings.
+    /// Both statuses land on this screen, so each needs its own words.
     private var isRestricted: Bool { model.photoAuthorization == .restricted }
 
     var body: some View {
@@ -784,76 +773,22 @@ private struct PermissionDeniedView: View {
 
 // MARK: - Indexing
 
-// =====================================================================
-// THE CONSTELLATION
+// // The wait screen reads the roll as it is being read: one point of light per
+// // photograph, on a sky whose axes are the date and the time of day, or on a
+// // globe when the roll has places. A point brightens once Vision has looked
+// // at its photograph. As posts form, each takes a turn and leaves a mark at
+// // its date on the horizon arc.
 //
-// The premise is unchanged and it was always the right one: you are not
-// watching a loading screen, you are watching your feed being written.
-// What changed is the SCALE at which that is shown.
-//
-// The old screen made that claim with one photograph every 4.6 seconds —
-// about 78 frames over a pass that touches thousands. The work was
-// enormous and the screen read as slow.
-//
-// So the roll becomes a sky. One point of light per photograph, placed at
-// the moment it was taken: the horizontal axis of this entire screen is
-// TIME, from the oldest frame in the library to the newest. What that
-// draws is a scatter plot of a real life — thin where nothing was
-// photographed, banded where something was — and it is a different
-// picture for every person who opens the app.
-//
-// Three things then happen on that sky, and all three are real events:
-//
-//   1. A star is faint until Vision has actually looked at its
-//      photograph, and bright afterwards. `visionSignals` is keyed per
-//      asset, so this is not a proxy for progress, it IS progress, one
-//      frame at a time. The sky lights up as the phone reads it.
-//
-//   2. When the pipeline forms a story its frames are adjacent in time,
-//      so their stars are already neighbours. They pull together, ignite,
-//      and the story's best frame opens out of the flare to full bleed
-//      with one line of plain facts under it.
-//
-//   3. The photograph collapses and the story's light falls to the
-//      horizon arc, landing at its true date. The arc fills with the
-//      stories found, in the order your life put them.
-//
-// Nothing here is generated. Every number is read off the model, every
-// position off a capture date, every brightness off whether a real
-// analysis has run. The one thing the screen animates that it does not
-// measure is the ENTRANCE of a fact it already knows — the sky sweeping
-// in once, the roll count rolling up once. The fact is true before the
-// animation starts, which is the line between choreography and a fake
-// progress bar.
-//
-// COST — constraint 2, the GPU and ANE belong to the scoring pass:
-//
-//   * The sky is TWO `Canvas` layers (one per parallax plane) that redraw
-//     only when their data changes, and are stopped from redrawing on
-//     every model tick by `.equatable()` over an integer generation. The
-//     lit set is bucketed so the whole pass costs ~120 redraws, not one
-//     per scored asset. They are framed to the sky band (72% of height),
-//     not the full screen, to keep their backing stores small.
-//   * Every ambient motion — parallax drift, the sky's rotation, the
-//     plane breathing, the reveal sweep, convergence, the flare, the
-//     photograph's push, the falling light — is `offset` / `scaleEffect`
-//     / `rotationEffect` / `opacity` / a moving mask over already
-//     rasterized layers. That is Core Animation compositor work.
-//   * Glow is drawn as a second wider disc at low alpha, never as a blur
-//     filter, so no layer on this screen ever takes an offscreen blur
-//     pass. The horizon's glow is a wider stroke of the same path for the
-//     same reason.
-//   * No shader, no fullscreen blur, no `TimelineView(.animation)`, no
-//     `MeshGradient`, no video decode, and never more than one full-size
-//     photograph resident — it is unmounted between stories.
-// =====================================================================
+// // The GPU and Neural Engine belong to the scoring pass, so this screen stays
+// // cheap: the sky is two equatable `Canvas` layers that redraw only when
+// // their data changes, motion is transforms, opacity and masks over
+// // rasterized layers, glow is drawn without blur filters, and at most one
+// // full-size photograph is resident.
 
 /// One photograph, placed in the sky.
 ///
-/// The position is not decoration. `x` is where the frame sits in the
-/// library's own timeline and `y` is a stable hash of its identifier, so
-/// the same roll always draws the same sky and the constellation a story
-/// makes is the shape that story really has in a life.
+/// The position carries meaning: `x` is where the frame sits in the library's
+/// timeline and `y` its time of day, so the same roll always draws the same sky.
 private struct SkyStar {
     let id: String
     let x: CGFloat
@@ -885,16 +820,14 @@ private struct SkyField {
 }
 
 private enum Sky {
-    /// The most points drawn. A ten-thousand frame roll is sampled down to
-    /// this, evenly across time so the shape of the distribution survives;
-    /// the number printed on screen is always the true count.
+    /// The most points drawn. A larger roll is sampled evenly across time, so the
+    /// shape of its distribution survives. The printed count is always the true one.
     static let maxPoints = 900
     /// How much of the screen's height the sky occupies. The rest belongs
     /// to the readout and the horizon.
     static let band: CGFloat = 0.72
 
-    /// Deterministic, so a roll always draws the same sky. Not random:
-    /// re-rendering must never reshuffle the stars under the reader.
+    /// A stable hash, so that re-rendering never reshuffles the stars.
     static func fraction(_ id: String, salt: UInt64) -> Double {
         var hash: UInt64 = 0xcbf2_9ce4_8422_2325 ^ salt
         for byte in id.utf8 {
@@ -931,18 +864,9 @@ private enum Sky {
         return field
     }
 
-    /// BOTH AXES ARE REAL, and that is what makes the sky a portrait of a
-    /// particular life rather than noise.
-    ///
-    /// `x` is the date, across the library's whole span. `y` is the TIME OF
-    /// DAY the photograph was taken, read in the zone it was taken in, with
-    /// 4am at the top and 4am again at the bottom — so the dense middle of
-    /// the sky is daylight, the thin top is early morning and the thin
-    /// bottom is the small hours. A roll draws its own band.
-    ///
-    /// It also earns the constellation: the frames of one occasion happen on
-    /// one date across a few hours, so they are genuinely neighbours in both
-    /// axes, and the figure they make is the shape that afternoon really had.
+    /// `x` is the date across the library's whole span. `y` is the time of day, in
+    /// the zone the photograph was taken, running from 4am at the top to 4am at the
+    /// bottom. The frames of one occasion are therefore neighbours on both axes.
     static func star(for record: AssetRecord, in field: SkyField) -> SkyStar {
         let time =
             (record.creationDate.timeIntervalSinceReferenceDate - field.origin)
@@ -989,11 +913,9 @@ private enum Sky {
     }
 }
 
-/// The curve of the world, low across the bottom. It carries two honest
-/// facts at once and they never collide: the LINE is how far the pass has
-/// got (a real fraction, or nothing at all while there is no fraction to
-/// report), and the POINTS on it are the stories found, each sitting at its
-/// own date in the library's span — the same time axis as the sky above it.
+/// The curve of the world, low across the bottom. The line shows how far the pass
+/// has got (a real fraction, or nothing while there is none), and the points on
+/// it are the stories found, each at its date on the same time axis as the sky.
 private enum Horizon {
     static let inset = ReplayStyle.margin
     static let rise: CGFloat = 21
@@ -1064,19 +986,16 @@ private struct IndexingView: View {
     @State private var markers: [CGFloat] = []
     @State private var markerGeneration = 0
 
-    // THE GLOBE. When the roll has a geography — a relative rule, decided
-    // per roll, never an absolute count — the sky band becomes the earth:
-    // his photographs as stars at their true coordinates, his places
-    // glowing by the days of his life spent there, and each found story
-    // flown to before it opens. A roll with no geography keeps the
-    // Constellation, untouched.
+    // When enough of the roll is located (a share of this roll, see `updateStage`),
+    // the sky band becomes a globe: photographs at their coordinates, places
+    // glowing, and each story flown to before it opens. Otherwise the screen keeps
+    // the sky.
     private enum StageMode { case sky, globe }
     @State private var stageMode: StageMode = .sky
     @State private var globe = GlobeModel()
     @State private var lastFlownPlace: StoryPlace?
-    /// The last places visited, newest first, at most two — the tour
-    /// avoids ALL of them when it can, so a two-place roll doesn't
-    /// ping-pong and a one-place stretch is a deliberate return, not a rut.
+    /// The last places visited, newest first, at most two. The tour avoids them
+    /// when it can, so a roll with two places does not ping-pong.
     @State private var recentPlaces: [StoryPlace] = []
 
     /// How far the earth sits below the sky band's own centre, as a
@@ -1088,23 +1007,18 @@ private struct IndexingView: View {
     /// One found story, resolved into the geometry that presents it.
     private struct Story {
         let postID: String
-        /// Unit positions, inside the sky band, where these frames actually
-        /// sit — their true date and their true time of day.
+        /// Unit positions inside the sky band, at the frames' date and time of day.
         let members: [CGPoint]
-        /// The same figure, opened out around its own centre so it can be
-        /// seen. An occasion happens on one afternoon, so in the sky it is a
-        /// knot 40pt across; drawn at true scale the constellation is a
-        /// smudge. This is the star-chart move — the inset — and the shape is
-        /// the story's own, only bigger.
+        /// The same figure enlarged around its own centre. The frames of one
+        /// occasion form a knot too small to read at true scale.
         let figure: [CGPoint]
         let centre: CGPoint
         /// Where this story sits in the library's timeline.
         let time: CGFloat
         let hero: String?
-        /// The place this story happened, when the globe is the stage and
-        /// its located frames agree on one. The camera flies here. Held BY
-        /// VALUE — an index into the live cluster array goes stale the
-        /// moment the roll refreshes.
+        /// The place the story happened, when the globe is showing and a majority
+        /// of its located frames agree. Held by value, because an index into the
+        /// live cluster array goes stale when the roll refreshes.
         let place: StoryPlace?
     }
 
@@ -1123,24 +1037,17 @@ private struct IndexingView: View {
 
     // MARK: Safety
 
-    /// This screen is full-bleed and slow — the worst possible place to
-    /// surface a frame the pipeline should not have kept. A banking app
-    /// photographed off a screen appeared here once with an account balance
-    /// on it, so the bar to appear is deliberately higher than the bar to be
-    /// in the feed, and a story with nothing that clears it ignites and
-    /// takes its place on the horizon WITHOUT a photograph rather than
-    /// showing one badly. This filters the display only; the feed is
-    /// untouched.
-    ///
-    /// The sky is not covered by it and does not need to be: it shows no
-    /// pixels at all, only the fact that a frame exists and when it was
-    /// taken.
+    /// This screen is full-bleed and slow, the worst place to surface a frame the
+    /// pipeline should not have kept, such as a banking app photographed off a
+    /// screen. The bar to appear is therefore higher than the bar to be in the feed.
+    /// A story with nothing that clears it takes its turn without a photograph.
+    /// This filters only the display, not the feed. The sky shows no pixels, so it
+    /// needs no filter.
     private func isSafeToShowcase(_ id: String) -> Bool {
         #if targetEnvironment(simulator)
-        // The recording rig's door, compiled only for the simulator: the
-        // sim's fabricated signals can never clear this gate honestly, so
-        // a synthetic demo roll (safe by construction) may opt in via the
-        // environment. Device builds do not contain this branch.
+        // Compiled only for the simulator, for recording demos: its fabricated
+        // signals can never pass this check, so a synthetic demo roll may opt in
+        // through the environment.
         if ProcessInfo.processInfo.environment["REPLAY_DEMO_SHOWCASE"] == "1" {
             return model.assetRecord(for: id)?.isScreenshot != true
         }
@@ -1154,19 +1061,13 @@ private struct IndexingView: View {
         if let coverage = signal.textRegionCoverage, coverage > 0.04 { return false }
         var faces = signal.faceRects
         #if targetEnvironment(simulator)
-        // Everything below is simulator-only, because it defends against
-        // FABRICATED signals rather than real ones. On a device
-        // `analyzeWithVision` always produces a genuine text coverage and
-        // genuine face rects, so these rules would only ever reject real
-        // memories there — including any signal persisted by a build that
-        // predates the coverage field, which decodes as nil.
-        //
-        // The simulator's fallback invents a scene label from a six-word
-        // vocabulary, invents a face for two frames in five (always the same
-        // rect), and cannot run text detection at all. Together those let a
-        // photographed banking app showcase full-bleed, so here fabricated
-        // evidence counts for nothing and an unknown text coverage is
-        // disqualifying.
+        // Simulator only, because it guards against fabricated signals. A device
+        // always produces a real text coverage and real face rects, and a
+        // persisted signal without the coverage field decodes as nil there, so
+        // these rules would only reject real memories.
+        // The simulator's fallback invents a scene label, invents a face for some
+        // frames (always the same rect) and cannot detect text, so here invented
+        // evidence counts for nothing and unknown text coverage disqualifies.
         faces.removeAll {
             $0.x == 0.35 && $0.y == 0.3 && $0.width == 0.22 && $0.height == 0.24
         }
@@ -1233,20 +1134,16 @@ private struct IndexingView: View {
 
                 ignition(size: size, bandHeight: bandHeight)
 
-                // Full width on its own mount, exactly as the feed presents a
-                // photograph. No card, no border, no fixed box — so
-                // every aspect ratio arrives looking deliberate. It is mounted
-                // only for its own turn: between stories nothing full-size is
-                // resident, which is what keeps this screen inside its memory
-                // budget while the pass runs at 400-800 MB.
+                // Full width on its own mount, as the feed presents a photograph, so
+                // every aspect ratio looks deliberate. It is mounted only for its own
+                // turn: between stories nothing full-size stays resident while the pass
+                // is using memory.
                 if let heroAsset, let story {
                     let showcase = ShowcaseImage(
                         assetID: heroAsset, captionLift: captionLift
                     )
-                        // The push is anchored at the point the photograph was
-                        // born from, so it goes on expanding away from its own
-                        // ignition instead of running one preset for every
-                        // frame in the library.
+                        // The push is anchored where the photograph was born, so it goes on
+                        // expanding away from its own ignition.
                         .scaleEffect(
                             heroPush ? 1.075 : 1.012,
                             anchor: UnitPoint(
@@ -1255,12 +1152,9 @@ private struct IndexingView: View {
                             )
                         )
                     if stageMode == .globe {
-                        // THE IRIS. On the earth the memory is CONCRETELY its
-                        // dot: the photograph opens out of the glowing place
-                        // the camera just landed on — a 22pt disc becoming
-                        // the screen — and collapses back into it before the
-                        // light falls to the horizon. A mask over an
-                        // already-rendered layer: compositor work.
+                        // On the globe the photograph opens out of the place the camera
+                        // just landed on, from a 22pt disc to the screen, and closes back
+                        // into it before the light falls to the horizon.
                         showcase
                             .mask {
                                 // With Reduce Motion it only fades.
@@ -1340,21 +1234,16 @@ private struct IndexingView: View {
                 CGPoint(x: $0.x * size.width, y: $0.y * bandHeight)
             }
             ZStack {
-                // THE FIGURE, DRAWN. A line through this story's frames in the
-                // order they were taken, traced on with `Path.trim` — which is
-                // what makes the whole beat legible. The first cut moved bare
-                // dots against a sky of bare dots and nothing read at all; the
-                // line is the only mark on screen that is not a point of
-                // light, so the eye finds it instantly. One 12-point path.
+                // A line through the story's frames in the order taken, traced
+                // with `Path.trim`. Bare moving dots against a sky of dots do
+                // not read; the line does.
                 ConstellationFigure(points: opened, drawn: figureDrawn)
                     .opacity(converged ? 0 : 1)
                     .animation(.easeOut(duration: 0.45), value: converged)
 
-                // The frames themselves: they lift out of the sky, hold as the
-                // figure, then pull together. Per-property timing by stacked
-                // `.animation(_:value:)` — the lift on one staggered spring,
-                // the collapse on another, the fade into the flare on its own
-                // curve, and no keyframe animator needed for any of it.
+                // The frames lift out of the sky, hold as the figure, then pull
+                // together. Each property has its own timing through stacked
+                // `.animation(_:value:)`.
                 ForEach(Array(homes.enumerated()), id: \.offset) { index, home in
                     ZStack {
                         Circle().fill(.white.opacity(0.15)).frame(width: 13, height: 13)
@@ -1482,8 +1371,7 @@ private struct IndexingView: View {
         .allowsHitTesting(false)
     }
 
-    /// Clear of the home indicator's crowding — 2pt read fine in the
-    /// simulator and clipped on the phone in his hand.
+    /// Keeps the years clear of the home indicator.
     private var safeYearInset: CGFloat { 12 }
 
     // MARK: Chrome
@@ -1528,10 +1416,9 @@ private struct IndexingView: View {
 
     // MARK: Keeping the sky true
 
-    /// Rebuilds the field when the roll changes and re-lights it as Vision
-    /// gets through it. The lit set is BUCKETED — one redraw per ~1/120th of
-    /// the library rather than one per scored asset — because a redraw is
-    /// the only real cost this screen has.
+    /// Rebuilds the field when the roll changes and re-lights it as Vision gets
+    /// through it. The lit set is bucketed, one redraw per 1/120th of the library,
+    /// because a redraw is the only real cost this screen has.
     private func keepSkyCurrent() async {
         while !Task.isCancelled {
             let assets = model.indexedAssets
@@ -1561,11 +1448,9 @@ private struct IndexingView: View {
         }
     }
 
-    /// Re-evaluated every time the roll's size moves (which stops within
-    /// seconds of launch, once metadata is done). The stage may PROMOTE
-    /// from sky to globe as the roll finishes arriving; it never demotes,
-    /// and it never flips mid-turn — a story's beats are anchored in the
-    /// stage that built it.
+    /// Runs again whenever the roll's size changes. The stage may move from sky to
+    /// globe as the roll arrives. It never moves back, and never during a story's
+    /// turn, because a turn's geometry belongs to the stage that built it.
     private func updateStage(with assets: [AssetRecord]) {
         guard !assets.isEmpty else { return }
         if stageMode == .globe {
@@ -1606,12 +1491,12 @@ private struct IndexingView: View {
         try? await Task.sleep(for: .milliseconds(280))
         guard !Task.isCancelled else { return }
 
-        // ACT 0 — the world draws itself, before anything about him is known.
+        // The horizon draws itself before anything about the library is known.
         withAnimation(.easeInOut(duration: reduceMotion ? 0.4 : 2.0)) {
             horizonDrawn = true
         }
 
-        // ACT 1 — the roll arrives and becomes a sky.
+        // The roll arrives and becomes a sky.
         while !Task.isCancelled, field.total == 0 {
             try? await Task.sleep(for: .milliseconds(160))
         }
@@ -1619,17 +1504,14 @@ private struct IndexingView: View {
         revealSky()
         try? await Task.sleep(for: .milliseconds(reduceMotion ? 500 : 3000))
 
-        // ACT 2 — the stories, one at a time, for as long as it takes.
+        // The stories, one at a time, for as long as the wait takes.
         while !Task.isCancelled {
             guard var next = nextStory() else {
                 try? await Task.sleep(for: .milliseconds(320))
                 continue
             }
-            // HIS RULE: never go straight back to the place just left.
-            // When the only story on offer is a return trip, the earth
-            // keeps touring for a breath — discovery may hand it
-            // somewhere new while it turns — and returns only if that is
-            // still all there is.
+            // Do not fly straight back to the place just left. If the only story
+            // on offer would, wait a moment for discovery to offer another.
             if stageMode == .globe, samePlace(next.place, lastFlownPlace) {
                 try? await Task.sleep(for: .milliseconds(2800))
                 guard !Task.isCancelled else { return }
@@ -1668,12 +1550,9 @@ private struct IndexingView: View {
     private func nextStory() -> Story? {
         guard field.total > 0 else { return nil }
         if stageMode == .globe {
-            // The earth's turn order, in strict preference: somewhere not
-            // visited in the last two stops → anywhere that isn't the
-            // place just left → a quiet placeless turn → and only then a
-            // return trip. Only ever reorders real stories — when
-            // everything left is at one place, that place is simply where
-            // his life was.
+            // Order of preference: a place not among the last two, then any
+            // place but the last one, then a story with no place, and only then
+            // a return to the last place.
             var notLastPlace: Story?
             var placeless: Story?
             var returnTrip: Story?
@@ -1695,15 +1574,12 @@ private struct IndexingView: View {
                 } else if placeless == nil {
                     placeless = built
                 }
-                // Deep enough that a region-clustered stretch of discovery
-                // (an early pass is all one trip) can't hide the variety
-                // that exists further down.
+                // Scan far enough that a run of stories from one region does not
+                // hide the variety further down.
                 scanned += 1
                 if scanned >= 40 { break }
             }
-            // Placed stories ALWAYS outrank placeless ones — his rule is
-            // "try somewhere new, else go back", and a run of flightless
-            // photo turns is neither. Placeless fills genuine gaps only.
+            // A story with a place outranks one without, even a return trip.
             return notLastPlace ?? returnTrip ?? placeless
         }
         for post in model.formingPosts where !celebrated.contains(post.id) {
@@ -1717,8 +1593,8 @@ private struct IndexingView: View {
         let records = post.orderedAssetIDs.compactMap { model.assetRecord(for: $0) }
         guard !records.isEmpty else { return nil }
         if stageMode == .globe { return buildGlobeStory(post, records: records) }
-        // Twelve points at most. The label prints the true frame count; the
-        // constellation is a portrait of the story, not an inventory of it.
+        // At most twelve points: the figure sketches the story, it does not
+        // list it.
         let members = records.prefix(12).map { record -> CGPoint in
             let star = Sky.star(for: record, in: field)
             return CGPoint(x: star.x, y: star.y)
@@ -1769,15 +1645,10 @@ private struct IndexingView: View {
         )
     }
 
-    /// A story's turn on the earth. Its place is claimed the way captions
-    /// claim one: at least half the frames located, and all of them
-    /// agreeing on a single place — otherwise the story has no flight
-    /// and ignites low, near its own date, instead of somewhere false.
-    ///
-    /// A story with no SHOWABLE frame also stays grounded, whatever its
-    /// geography: the flight's whole promise is a memory at the end of
-    /// it, and a seven-second trip to nothing is how the wait learns to
-    /// feel broken. Its label and marker still take their quiet turn.
+    /// A story's turn on the globe. It gets a flight only if it has a photograph
+    /// that may be shown, at least half its frames are located and most of those
+    /// fall in one place. Otherwise it has no flight, and only its mark on the
+    /// horizon is added.
     private func buildGlobeStory(_ post: PostSpec, records: [AssetRecord]) -> Story? {
         let hero = post.orderedAssetIDs
             .filter { isSafeToShowcase($0) && !shownFrames.contains($0) }
@@ -1793,13 +1664,9 @@ private struct IndexingView: View {
         }
         var place: StoryPlace?
         if hero != nil, !located.isEmpty, located.count * 2 >= records.count {
-            // The flight goes where MOST of the story happened. The first
-            // cut required every frame to agree on one cluster, so a single
-            // stray frame — a highway stop, a second town on the same day —
-            // vetoed the ceremony and the photograph arrived out of nowhere,
-            // flightless, which is exactly what `clusterIndex`'s own comment
-            // promises against. Majority wins; a story split clean down the
-            // middle stays honest and keeps the quiet placeless turn.
+            // The flight goes where most of the story happened, so that one stray
+            // frame, such as a stop on the road, does not veto it. An even split
+            // has no place.
             var votes: [Int: Int] = [:]
             for coordinate in located {
                 if let index = globe.clusterIndex(
@@ -1819,9 +1686,8 @@ private struct IndexingView: View {
         }
         let anchor = records[records.count / 2]
         let time = Sky.position(of: anchor.creationDate, in: field)
-        // A flown story opens where the flight just put its place — the
-        // centre of the earth's face. A placeless story keeps low, at its
-        // own date on the time axis.
+        // A flown story opens at the centre of the globe's face, where the
+        // flight puts its place. A story without a place stays low, at its date.
         let centre = place != nil
             ? CGPoint(x: 0.5, y: Self.globeCentreY)
             : CGPoint(x: min(max(time, 0.18), 0.82), y: 0.86)
@@ -1868,9 +1734,8 @@ private struct IndexingView: View {
         try? await Task.sleep(for: .milliseconds(reduceMotion ? 380 : 980))
         guard !Task.isCancelled else { return }
 
-        // Ignition: bloom, then decay. Two beats rather than one keyframe
-        // animator, because the flare has to peak before the photograph
-        // starts and the sequencer already owns that clock.
+        // Ignition is two beats, because the flare has to peak before the
+        // photograph starts.
         withAnimation(.easeOut(duration: 0.22)) { ignited = true }
         try? await Task.sleep(for: .milliseconds(220))
         guard !Task.isCancelled else { return }
@@ -1882,8 +1747,7 @@ private struct IndexingView: View {
             heroAsset = hero
             shownFrames.insert(hero)
             model.noteOnTheGlobe(hero)
-            // Linear-ish crossfade, no spring: a spring makes the opacity
-            // overshoot and reads as a flicker at the swap.
+            // No spring: an overshooting opacity reads as a flicker.
             withAnimation(.easeInOut(duration: 0.9)) { heroUp = true }
             if !reduceMotion {
                 withAnimation(.easeOut(duration: 5.6)) { heroPush = true }
@@ -1914,11 +1778,8 @@ private struct IndexingView: View {
         try? await Task.sleep(for: .milliseconds(reduceMotion ? 1400 : 1000))
     }
 
-    /// One story's turn, on the earth. The same beats as the sky's turn —
-    /// label, ignition, photograph, the light falling to its date — with
-    /// the figure-drawing replaced by the flight: the camera leaves the
-    /// idle spin, crosses to the story's place, and the place itself
-    /// flares to meet it.
+    /// One story's turn on the globe: the camera flies to the story's place, the
+    /// place flares, the photograph opens and the light falls to its date.
     private func presentOnGlobe(_ next: Story) async {
         story = next
         figureDrawn = false
@@ -1945,9 +1806,7 @@ private struct IndexingView: View {
             lastFlownPlace = place
             recentPlaces.insert(place, at: 0)
             if recentPlaces.count > 2 { recentPlaces.removeLast() }
-            // The bloom belongs to a PLACE. A story with no place gets its
-            // label and its marker and nothing else — a flare in empty
-            // space is the old sky leaking through the earth.
+            // The flare belongs to a place, so a story without one has none.
             withAnimation(.easeOut(duration: 0.22)) { ignited = true }
             try? await Task.sleep(for: .milliseconds(220))
             guard !Task.isCancelled else { return }
@@ -1957,11 +1816,8 @@ private struct IndexingView: View {
             guard !Task.isCancelled else { return }
         }
 
-        // NO FLIGHT, NO PHOTOGRAPH. A placeless story used to raise its hero
-        // out of nowhere — no landing, no iris origin, just a picture
-        // appearing ("I'm still seeing photos appear without zooming in").
-        // On the earth stage the photograph is earned by the arrival; a
-        // story with no arrival keeps its label and its marker only.
+        // On the globe a photograph appears only after a flight has arrived at
+        // its place.
         let showsHero = next.place != nil ? next.hero : nil
         if let hero = showsHero, !model.isArriving {
             heroAsset = hero
@@ -2004,10 +1860,8 @@ private struct IndexingView: View {
         globe.extinguishFlare()
 
         if next.place != nil {
-            // HIS RULE, final form: every memory ends the same way — the
-            // camera holds its genuine stillness for a breath (the state
-            // machine guarantees it), then pulls STRAIGHT back out. Where
-            // it goes next is the tour's decision, made from orbit.
+            // Every flight ends the same way: a moment's stillness, then straight
+            // back out to the overview.
             if reduceMotion {
                 // Still mode has no spin to vary the face, so the cut back
                 // out keeps supplying it.
@@ -2025,10 +1879,9 @@ private struct IndexingView: View {
 
 // MARK: - Sky rendering
 
-/// Two `Canvas` planes, drifting at different rates over a sky that turns.
-/// Everything animated here is a transform or an opacity applied to an
-/// already-rasterized layer, which is why the sky can move continuously
-/// while Vision owns the GPU.
+/// Two `Canvas` planes drifting at different rates over a turning sky. All the
+/// motion is transforms and opacity on rasterized layers, so it stays smooth
+/// while Vision uses the GPU.
 private struct ConstellationSky: View {
     let planes: SkyPlanes
     let generation: Int
@@ -2077,10 +1930,8 @@ private struct ConstellationSky: View {
 
 /// One plane of the sky.
 ///
-/// `Equatable` on an integer generation is what stops this `Canvas`
-/// re-rasterizing on every model tick — without it the screen would redraw
-/// ~900 discs several times a second, for minutes, while the scoring pass is
-/// trying to use the same GPU.
+/// `Equatable` on an integer generation keeps this `Canvas` from redrawing on
+/// every model tick while the scoring pass needs the GPU.
 private struct StarLayer: View, Equatable {
     let generation: Int
     let stars: [SkyStar]
@@ -2094,10 +1945,8 @@ private struct StarLayer: View, Equatable {
             for star in stars {
                 let centre = CGPoint(x: star.x * size.width, y: star.y * size.height)
                 if star.lit {
-                    // The halo is a radial-gradient disc, never a blur filter:
-                    // a blur would be an offscreen pass per redraw, and a FLAT
-                    // disc at low alpha reads as a grey ring with a hard edge
-                    // — which turned the first cut of this sky into polka dots.
+                    // The halo is a radial gradient: a blur would cost an offscreen pass
+                    // per redraw, and a flat disc reads as a grey ring with a hard edge.
                     let halo = star.radius * 6.4
                     context.fill(
                         Path(
@@ -2163,12 +2012,9 @@ private struct ConstellationFigure: View {
     }
 }
 
-/// The one-shot entrance for the sky: a soft wavefront crossing the time
-/// axis, oldest frame to newest, so the roll appears in the order it was
-/// lived. Built as an offset view rather than an animated gradient because
-/// an offset is a compositor transform and reliably animatable — and the
-/// modifier removes the mask entirely once the sweep is done, so no
-/// compositing pass survives into the long middle of the wait.
+/// The sky's one-time entrance, a soft wavefront from the oldest frame to the
+/// newest. An offset mask animates reliably on the compositor, and it is removed
+/// when the sweep is done, so no compositing pass remains.
 private struct SweepReveal: ViewModifier {
     let progress: CGFloat
     let finished: Bool
