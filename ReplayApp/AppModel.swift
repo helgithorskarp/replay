@@ -1144,7 +1144,11 @@ final class AppModel {
         let missingVectorIDs = ScanStateGuard.vectorsToReadAgain(
             scored: persisted.signals.keys,
             hasVector: { fullEmbeddings[$0] != nil },
-            hasFailed: { persisted.ioFailureReasons[$0] != nil },
+            // Or Vision looked and had no print to give, and will not next time.
+            hasFailed: {
+                persisted.ioFailureReasons[$0] != nil
+                    || persisted.signals[$0]?.featureVector.isEmpty == true
+            },
             sidecarCouldNotBeRead: embeddingsCouldNotBeRead
         )
         if !missingVectorIDs.isEmpty {
