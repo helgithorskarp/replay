@@ -19,7 +19,7 @@ struct WelcomeView: View {
     @State private var hasAppeared = false
     @State private var isAsking = false
     @State private var hasSwiped = false
-    @State private var offset: CGFloat = 0
+    @State private var page = 0
     /// From the bottom of the glass to the top of the button.
     @State private var askHeight = ReplayStyle.pageButtonFloor + ReplayStyle.pageButton
 
@@ -35,7 +35,7 @@ struct WelcomeView: View {
                     DarkEarth()
                 }
                 ask
-                if !posts.isEmpty { speaker(on: glass.size) }
+                if !posts.isEmpty { speaker }
             }
         }
         .ignoresSafeArea()
@@ -141,8 +141,7 @@ struct WelcomeView: View {
     // MARK: The samples
 
     private func samples(on size: CGSize) -> some View {
-        let page = size.height > 0 ? Int((offset / size.height).rounded()) : 0
-        return ScrollView(.vertical) {
+        ScrollView(.vertical) {
             VStack(spacing: 0) {
                 IntroVideoPage(
                     asset: "IntroLoop",
@@ -184,7 +183,11 @@ struct WelcomeView: View {
         .onScrollGeometryChange(for: CGFloat.self) {
             $0.contentOffset.y
         } action: { _, now in
-            offset = now
+            // The page and not the offset: a swipe draws nothing anew.
+            if size.height > 0 {
+                let front = Int((now / size.height).rounded())
+                if front != page { page = front }
+            }
             if now > 24, !hasSwiped {
                 withAnimation(ReplayStyle.reducedMotion) { hasSwiped = true }
             }
@@ -223,12 +226,12 @@ struct WelcomeView: View {
 
     /// The sound of the samples, where the feed has its own. Gone on the page
     /// that has nothing to hear.
-    private func speaker(on size: CGSize) -> some View {
+    private var speaker: some View {
         let isHeard = model.playback.areSamplesHeard
         let label = isHeard ? "Mute Replay" : "Unmute Replay"
         let symbol = isHeard ? "speaker.wave.2.fill" : "speaker.slash.fill"
         return GlassEffectContainer {
-            if offset < size.height * (CGFloat(posts.count) - 0.5) {
+            if page < posts.count {
                 Button(action: model.toggleSampleSound) {
                     Image(systemName: symbol)
                         .font(ReplayStyle.capsuleGlyph)
@@ -244,7 +247,7 @@ struct WelcomeView: View {
                 .accessibilityShowsLargeContentViewer { Label(label, systemImage: symbol) }
             }
         }
-        .animation(ReplayStyle.reducedMotion, value: offset < size.height * (CGFloat(posts.count) - 0.5))
+        .animation(ReplayStyle.reducedMotion, value: page < posts.count)
         .padding(.top, ReplayStyle.headerTop)
         .padding(.trailing, ReplayStyle.margin)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
