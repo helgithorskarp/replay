@@ -398,8 +398,9 @@ final class FeedGestureUITests: XCTestCase {
         middle.doubleTap()
         XCTAssertTrue(app.buttons["Remove from Loved"].firstMatch.exists, "never un-hearts")
         choose("Loved")
-        XCTAssertTrue(app.otherElements["loved-page-0"].waitForExistence(timeout: 5))
-        app.buttons["Close"].tap()
+        app.openALovedPost()
+        XCTAssertTrue(app.otherElements["loved-page-0"].exists)
+        app.closeLoved()
         assertSettledPage(0)
         XCTAssertTrue(story.exists)
         app.swipeUp()
@@ -417,15 +418,15 @@ final class FeedGestureUITests: XCTestCase {
             app.swipeUp()
         }
         choose("Loved")
-        let tiles = app.buttons.matching(NSPredicate(format: "label ENDSWITH 'photo' OR label ENDSWITH 'photos' OR label ENDSWITH 'video' OR label ENDSWITH 'videos'"))
+        let tiles = app.lovedTiles
         XCTAssertTrue(tiles.firstMatch.waitForExistence(timeout: 5))
         XCTAssertGreaterThanOrEqual(tiles.count, 4)
-        XCTAssertFalse(app.buttons["Share"].exists, "a wall has no post in front")
+        XCTAssertFalse(app.loved.buttons["Share"].exists, "a wall has no post in front")
         tiles.element(boundBy: 1).tap()
-        XCTAssertTrue(app.buttons["Remove from Loved"].firstMatch.waitForExistence(timeout: 5))
-        app.buttons["Close"].firstMatch.tap()
+        XCTAssertTrue(app.loved.buttons["Share"].waitForExistence(timeout: 5), "a tile is its post")
+        app.loved.buttons["Close"].firstMatch.tap()
         XCTAssertTrue(tiles.firstMatch.waitForExistence(timeout: 5), "back at the wall")
-        app.buttons["Close"].firstMatch.tap()
+        app.loved.buttons["Close"].firstMatch.tap()
         assertSettledPage(4, "the feed is where it was")
     }
 }

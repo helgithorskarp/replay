@@ -9,6 +9,8 @@ final class ShareUITests: XCTestCase {
     private func launch(_ environment: [String: String] = [:]) {
         continueAfterFailure = false
         app = XCUIApplication()
+        // At the top, not where the test before this one left the feed.
+        app.launchArguments = ["-replay.resumePostID", ""]
         app.launchEnvironment = environment
         // At the top, not where the test before this one left the feed.
         app.launchArguments = ["-replay.resumePostID", ""]
@@ -214,7 +216,7 @@ final class ShareUITests: XCTestCase {
         if let heart = waitForVisible("Love", seconds: 2) { heart.tap() }
         try XCTUnwrap(waitForVisible("Menu")).tap()
         app.buttons["Loved"].firstMatch.tap()
-        XCTAssertNotNil(waitForVisible("Close"))
+        app.openALovedPost()
         try XCTUnwrap(waitForVisible("Share")).tap()
         if menuAll.waitForExistence(timeout: 1.5) { menuAll.tap() }
         XCTAssertTrue(sheet.waitForExistence(timeout: 20))

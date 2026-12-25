@@ -140,6 +140,8 @@ final class SettingsUITests: XCTestCase {
         }
         app.launchArguments += [
             "-replay.resumePostID", "", "-replay.unlock.owned", "NO",
+            // A free post that comes back to the feed is an eleventh.
+            "-replay.unlock.freePosts", "()",
         ]
         app.launchEnvironment["REPLAY_UNLOCK"] = shop
         app.launch()
