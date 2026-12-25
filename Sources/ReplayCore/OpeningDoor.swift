@@ -7,10 +7,10 @@ import Foundation
 /// photograph that would have changed nothing, and there is no pause at the end
 /// in which the feed is put together: it already was.
 public struct OpeningDoor: Sendable {
-    /// Photographs looked at before the first arrangement. It is never opened on
-    /// while there is more to look at. It knows most of the days the feed will open
-    /// with, so their words can be read, and the rest of those days looked at, while
-    /// the scan goes on.
+    /// Photographs looked at before the first arrangement. While there is more to
+    /// look at, only somebody who has waited for `limit` is let in on it. It knows
+    /// most of the days the feed will open with, so their words can be read, and the
+    /// rest of those days looked at, while the scan goes on.
     public var firstArrangement = 160
 
     /// Posts there have to be for each one promised.
@@ -21,6 +21,18 @@ public struct OpeningDoor: Sendable {
     /// there after 200 photographs, most need 400.
     public var choice = 4
 
+    /// A slow phone opens with less to choose from and not later: past each of
+    /// these there is one post less for each one promised.
+    ///
+    /// The first is where a phone that needs a quarter of a second for a look has
+    /// made its choice. At 30 and 45 seconds such a phone opened up to eleven
+    /// seconds sooner and lost good openers. One half as quick would gain four at the
+    /// most, but twelve with only a few hundred photographs.
+    public var lessChoiceAfter: [TimeInterval] = [45, 55]
+
+    /// From here on even the first arrangement may open the feed.
+    public var limit: TimeInterval { lessChoiceAfter.last ?? .infinity }
+
     /// A phone that looks quickly uses this long to look further, up to
     /// `DeviceFeedDefaults.chapterFrames`: more to choose from, at no price
     /// anybody notices. A slow one is past it when it has enough to open on.
@@ -30,13 +42,22 @@ public struct OpeningDoor: Sendable {
 
     public static let standard = OpeningDoor()
 
+    /// The posts there have to be to choose the promised ones from, for somebody
+    /// who has waited this long.
+    public func wanted(after waited: TimeInterval) -> Int {
+        let less = lessChoiceAfter.count { waited >= $0 }
+        return DeviceFeedDefaults.openingPosts * max(1, choice - less)
+    }
+
     /// How many have to be looked at before the next arrangement is worth its
     /// second or two, after one that made `posts` of `looked`: about as many as it
     /// takes to have enough posts, and a third more at the most. One is always made
     /// of a whole chapter.
-    public func nextArrangement(after looked: Int, posts: Int) -> Int {
+    public func nextArrangement(
+        after looked: Int, posts: Int, waited: TimeInterval
+    ) -> Int {
         guard looked > 0 else { return firstArrangement }
-        let wanted = DeviceFeedDefaults.openingPosts * choice
+        let wanted = wanted(after: waited)
         var next = looked + looked / 3
         if posts > 0, posts < wanted {
             next = min(next, max(looked + looked / 12, looked * wanted / posts))
@@ -55,11 +76,18 @@ public struct OpeningDoor: Sendable {
         posts: Int, looked: Int, waited: TimeInterval, nothingIsLeft: Bool
     ) -> Bool {
         if nothingIsLeft { return true }
-        let promised = DeviceFeedDefaults.openingPosts
-        guard looked > firstArrangement, posts >= promised else { return false }
+        guard posts >= DeviceFeedDefaults.openingPosts, looked >= firstArrangement
+        else { return false }
         // Past a point, waiting on is worse than choosing from fewer.
         if looked >= DeviceFeedDefaults.chapterFrames { return true }
-        return posts >= promised * choice && waited >= patience
+        guard looked > firstArrangement || waited >= limit else { return false }
+        return posts >= wanted(after: waited) && waited >= patience
+    }
+
+    /// When an arrangement that does not stand yet may stand by itself, because
+    /// less is asked of it then. Nil when nothing is asked less any more.
+    public func nextStep(after waited: TimeInterval) -> TimeInterval? {
+        ([patience] + lessChoiceAfter).filter { $0 > waited }.min()
     }
 
     /// About how many photographs it will have taken when the door opens, for the
@@ -68,21 +96,49 @@ public struct OpeningDoor: Sendable {
     /// - Parameter posts, arranged: what the last arrangement made of how many
     ///   photographs. Zero before the first.
     /// - Parameter looked: how many have been looked at by now.
-    /// - Parameter inThisRun: how many of those since the app was opened.
-    /// - Parameter waited: seconds since then.
+    /// - Parameter pace: how many a second. Nil before anybody can say.
+    /// - Parameter waited: seconds waited so far.
     public func enoughToOpen(
-        posts: Int, arranged: Int, looked: Int, inThisRun: Int, waited: TimeInterval
+        posts: Int, arranged: Int, looked: Int, pace: Double?, waited: TimeInterval
     ) -> Int {
-        let wanted = DeviceFeedDefaults.openingPosts * choice
-        // Half of the chapter until a first arrangement has been made.
-        var enough = DeviceFeedDefaults.chapterFrames / 2
-        if posts > 0, arranged > 0 { enough = arranged * wanted / posts }
-        // A quick phone goes on until its patience is up.
-        if waited > 1, waited < patience {
-            let pace = Double(inThisRun) / waited
-            enough = max(enough, looked + Int(pace * (patience - waited)))
+        let chapter = DeviceFeedDefaults.chapterFrames
+        // It opens at the first of these moments at which there are enough: when a
+        // quick phone's patience is up, and whenever less is asked.
+        let counts = ([patience] + lessChoiceAfter).map { moment in
+            let wanted = wanted(after: max(moment, waited))
+            // Half of the chapter until a first arrangement has been made.
+            let enough = posts > 0 && arranged > 0
+                ? arranged * wanted / posts
+                : chapter / 2 * wanted / (DeviceFeedDefaults.openingPosts * choice)
+            guard waited < moment else { return enough }
+            guard let pace else { return moment == patience ? enough : chapter }
+            return max(enough, looked + Int(pace * (moment - waited)))
         }
-        return min(DeviceFeedDefaults.chapterFrames, max(enough, firstArrangement))
+        return min(chapter, max(counts.min() ?? chapter, firstArrangement))
+    }
+}
+
+/// How long somebody has been waiting for a first feed.
+///
+/// An app that was left stands still sooner or later. The time it slept through was
+/// spent somewhere else, and is no reason to open on less.
+public struct OpeningClock: Sendable {
+    /// While photographs are looked at it is asked many times a second.
+    static let longestPause: TimeInterval = 2
+
+    public private(set) var waited: TimeInterval
+    private var last: TimeInterval
+
+    /// - Parameter now: seconds on a clock that only goes forward.
+    public init(at now: TimeInterval, waited: TimeInterval = 0) {
+        last = now
+        self.waited = waited
+    }
+
+    public mutating func waited(at now: TimeInterval) -> TimeInterval {
+        waited += min(max(0, now - last), Self.longestPause)
+        last = now
+        return waited
     }
 }
 

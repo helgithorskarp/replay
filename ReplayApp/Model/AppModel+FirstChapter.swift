@@ -25,9 +25,7 @@ extension AppModel {
         updateWaitLine()
         // Somebody who comes back to a wait has had their patience tried already.
         let resumes = !persisted.checkpoint.scoredAssetIDs.isEmpty
-        let door = DoorToOpen(
-            began: resumes ? .now - .seconds(OpeningDoor.standard.patience) : .now
-        )
+        let door = DoorToOpen(waited: resumes ? OpeningDoor.standard.patience : 0)
         while true {
             let plan = await chapterPlan(
                 limit: chapterFrames, framesPerOccasion: OpeningScanPlan.framesAtFirst
@@ -77,7 +75,7 @@ extension AppModel {
     /// What the arrangements have come to so far.
     @MainActor
     private final class DoorToOpen {
-        let began: ContinuousClock.Instant
+        private var clock: OpeningClock
         /// How many photographs the last arrangement was made of, and how many
         /// posts it had.
         var arranged = 0
@@ -86,11 +84,15 @@ extension AppModel {
         /// until it has been worked out.
         var days = OpeningDays()
         var missing: Set<String>?
+        /// The last arrangement when it was read and did not stand. Time alone can
+        /// make it do (`OpeningDoor.lessChoiceAfter`), and it is not made again.
+        var held: ReplayPipelineOutput?
         var waited: TimeInterval {
-            let took = began.duration(to: .now).components
-            return Double(took.seconds) + Double(took.attoseconds) / 1e18
+            clock.waited(at: ProcessInfo.processInfo.systemUptime)
         }
-        init(began: ContinuousClock.Instant) { self.began = began }
+        init(waited: TimeInterval) {
+            clock = OpeningClock(at: ProcessInfo.processInfo.systemUptime, waited: waited)
+        }
     }
 
     /// One run through a chapter's photographs.
@@ -108,13 +110,16 @@ extension AppModel {
         defer { isLookingAtChapter = false }
         let already = persisted.signals.count
         let failedBefore = persisted.ioFailureReasons.count
+        let waitedBefore = door.waited
         scan.stop = await look(
             at: line, readsHeaders: false, glancesAtClips: true, passGen: passGen
         ) { count in
             let known = persisted.signals.count
+            let waited = door.waited
+            let took = waited - waitedBefore
             let enough = min(plan.readable, OpeningDoor.standard.enoughToOpen(
-                posts: door.posts, arranged: door.arranged,
-                looked: known, inThisRun: known - already, waited: door.waited
+                posts: door.posts, arranged: door.arranged, looked: known,
+                pace: took > 1 ? Double(known - already) / took : nil, waited: waited
             ))
             noteLooked(
                 done: known, of: enough,
@@ -145,11 +150,53 @@ extension AppModel {
             }
             let known = persisted.signals.count
             return known >= rules.nextArrangement(
-                after: door.arranged, posts: door.posts
+                after: door.arranged, posts: door.posts, waited: door.waited
             ) || scan.hasEnded && known > max(door.arranged, rules.firstArrangement)
         }
+        // Whether the last arrangement may open the feed once it has been read.
+        func stands(nothingIsLeft: Bool) -> Bool {
+            guard rules.stands(
+                posts: door.posts, looked: door.arranged, waited: door.waited,
+                nothingIsLeft: nothingIsLeft
+            ) else { return false }
+            if waitIsFinishing || nothingIsLeft { return true }
+            return door.missing.map { door.days.mayOpen(missing: $0) } ?? false
+        }
+        // From here on only words are missing, so every lane reads. If too much of
+        // it is turned away, the next chapter takes up what was left.
+        func finishIfItStands(nothingIsLeft: Bool) {
+            guard !waitIsFinishing, stands(nothingIsLeft: nothingIsLeft) else { return }
+            waitIsFinishing = true
+            line.close()
+            updateWaitLine()
+            Task { await FirstOpenTrace.shared.mark("wait.finishing") }
+        }
+        func open(on output: ReplayPipelineOutput) async -> DoorOutcome {
+            apply(output)
+            // Somebody may have deleted one of them since it was arranged.
+            trimDeletedPhotographs()
+            guard clearedDepth > 0 else { return .nothingToShow }
+            line.close()
+            openFeed()
+            await FirstOpenTrace.shared.mark("reveal.open", [
+                "scored": Double(persisted.checkpoint.scoredAssetIDs.count),
+                "arranged": Double(door.arranged),
+                "queue": Double(persisted.feedState.queue.count),
+                "published": Double(posts.count),
+            ])
+            await FirstOpenTrace.shared.markStageTotals(
+                "stage.totals.reveal",
+                totals: await StageProfiler.shared.totalsSnapshot()
+            )
+            return .opened
+        }
         while true {
-            while !anotherIsDue(), !scan.hasEnded {
+            while !anotherIsDue() {
+                // What was not enough to choose from a while ago may be by now.
+                if let held = door.held, stands(nothingIsLeft: false) {
+                    return await open(on: held)
+                }
+                if scan.hasEnded { break }
                 try? await Task.sleep(for: .milliseconds(40))
                 if Task.isCancelled || passGen != passGeneration { return .stopped }
             }
@@ -161,24 +208,8 @@ extension AppModel {
             var search: Task<Void, Never>?
             door.days.arrangeAgain()
             door.missing = nil
+            door.held = nil
             waitIsFinishing = false
-
-            // From here on only words are missing, so every lane reads. If too much
-            // of it is turned away, the next chapter takes up what was left.
-            func finishIfItStands() {
-                guard !waitIsFinishing, rules.stands(
-                    posts: door.posts, looked: door.arranged, waited: door.waited,
-                    nothingIsLeft: nothingIsLeft
-                ) else { return }
-                if !nothingIsLeft {
-                    guard let missing = door.missing, door.days.mayOpen(missing: missing)
-                    else { return }
-                }
-                waitIsFinishing = true
-                line.close()
-                updateWaitLine()
-                Task { await FirstOpenTrace.shared.mark("wait.finishing") }
-            }
 
             applyCameraMetadataUpdates(&stagedCameraHeaders)
             guard let output = await rebuiltFeed(
@@ -187,7 +218,7 @@ extension AppModel {
                 placing: { queue in
                     door.arranged = looked
                     door.posts = queue.count
-                    finishIfItStands()
+                    finishIfItStands(nothingIsLeft: nothingIsLeft)
                     self.updateWaitLine()
                     self.beginWaitStories(with: queue, passGen: passGen)
                     let placed = WaitStories.holdingBack(
@@ -206,7 +237,7 @@ extension AppModel {
                 },
                 // A better one can be made: its opening is read, and not this one's.
                 isOutdated: {
-                    finishIfItStands()
+                    finishIfItStands(nothingIsLeft: nothingIsLeft)
                     return !waitIsFinishing && anotherIsDue()
                 }
             ) else {
@@ -214,32 +245,21 @@ extension AppModel {
                 continue
             }
             await search?.value
-            finishIfItStands()
             let queue = output.state.queue
+            finishIfItStands(nothingIsLeft: nothingIsLeft)
+            // Reading may have taken some of it out.
+            door.posts = queue.count
             await FirstOpenTrace.shared.mark("chapter.arranged", [
                 "looked": Double(looked), "posts": Double(queue.count),
                 "cleared": Double(clearedDepth(of: queue)), "waited": door.waited,
             ])
             let promised = min(DeviceFeedDefaults.openingPosts, queue.count)
-            guard waitIsFinishing, rules.stands(
-                posts: queue.count, looked: looked, waited: door.waited,
-                nothingIsLeft: nothingIsLeft
-            ), clearedDepth(of: queue) >= promised || nothingIsLeft else { continue }
-            apply(output)
-            guard clearedDepth > 0 else { return .nothingToShow }
-            line.close()
-            openFeed()
-            await FirstOpenTrace.shared.mark("reveal.open", [
-                "scored": Double(persisted.checkpoint.scoredAssetIDs.count),
-                "arranged": Double(looked),
-                "queue": Double(persisted.feedState.queue.count),
-                "published": Double(posts.count),
-            ])
-            await FirstOpenTrace.shared.markStageTotals(
-                "stage.totals.reveal",
-                totals: await StageProfiler.shared.totalsSnapshot()
-            )
-            return .opened
+            let isRead = clearedDepth(of: queue) >= promised
+            if waitIsFinishing, stands(nothingIsLeft: nothingIsLeft),
+               isRead || nothingIsLeft {
+                return await open(on: output)
+            }
+            if isRead { door.held = output }
         }
     }
 

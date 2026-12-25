@@ -96,6 +96,8 @@ struct FirstMinute {
         )
         var now = 0.0
         var making: Making?
+        // Read, and not enough to choose from. Time alone can make it do.
+        var held: Making?
         var arrangedAt = 0
         var arrangedPosts = 0
         var queue: [PostSpec] = []
@@ -126,6 +128,7 @@ struct FirstMinute {
         func arrange(around promised: [PostSpec]) {
             outcome.arrangements += 1
             days.arrangeAgain()
+            held = nil
             let took = arrangingSeconds(looked: known.count) * (isOpen ? 1.5 : 1)
             making = Making(
                 ready: now + took, looked: known.count,
@@ -134,6 +137,33 @@ struct FirstMinute {
             )
             arrangedPosts = making?.posts.count ?? 0
             arrangedAt = known.count
+        }
+        func open(on made: Making) {
+            isOpen = true
+            queue = made.posts
+            reveal = StreamingRevealPolicy.open(
+                reveal, assembledQueueIDs: queue.map(\.id),
+                publishedDepth: cleared(queue)
+            )
+            outcome.openedAt = now
+            outcome.told = told.count
+            outcome.looked = made.looked
+            outcome.looksSpent = known.count
+            outcome.finishing = isFinishing ? now - outcome.finishing : 0
+            outcome.opening = queue
+            outcome.chapter = order
+            lookedBefore = known.count
+            turnsAt = now + 0.7 + pageSeconds
+            // The pass starts over at a lower priority.
+            resumesAt = now + 1
+            let second = OpeningScanPlan.order(
+                assets: readable, limit: DeviceFeedDefaults.chapterFrames
+            )
+            let first = Set(second)
+            line = second.filter { !asked.contains($0) }
+            rest = readable.map(\.stableID).filter {
+                !first.contains($0) && !asked.contains($0)
+            }
         }
 
         while true {
@@ -214,36 +244,15 @@ struct FirstMinute {
                         making?.isNamed = true
                         making?.ready = now + arrangingSeconds(looked: made.looked)
                     } else if cleared(made.posts) >= opening.count {
+                        // Not the copy from before it was read: that one does not know
+                        // yet what is missing of its days.
+                        held = making
                         making = nil
                         if door.stands(
                             posts: made.posts.count, looked: made.looked, waited: now,
                             nothingIsLeft: nothingIsLeft && made.looked == known.count
-                        ), isFinishing {
-                            isOpen = true
-                            queue = made.posts
-                            reveal = StreamingRevealPolicy.open(
-                                reveal, assembledQueueIDs: queue.map(\.id),
-                                publishedDepth: cleared(queue)
-                            )
-                            outcome.openedAt = now
-                            outcome.told = told.count
-                            outcome.looked = made.looked
-                            outcome.looksSpent = known.count
-                            outcome.finishing = isFinishing ? now - outcome.finishing : 0
-                            outcome.opening = queue
-                            outcome.chapter = order
-                            lookedBefore = known.count
-                            turnsAt = now + 0.7 + pageSeconds
-                            // The pass starts over at a lower priority.
-                            resumesAt = now + 1
-                            let second = OpeningScanPlan.order(
-                                assets: readable, limit: DeviceFeedDefaults.chapterFrames
-                            )
-                            let first = Set(second)
-                            line = second.filter { !asked.contains($0) }
-                            rest = readable.map(\.stableID).filter {
-                                !first.contains($0) && !asked.contains($0)
-                            }
+                        ), isFinishing, let ready = held {
+                            open(on: ready)
                         }
                     }
                 } else {
@@ -265,6 +274,15 @@ struct FirstMinute {
                         read(next.prefix(cleared(next) + 2))
                     }
                 }
+            }
+
+            if !isOpen, making == nil, let ready = held, door.stands(
+                posts: ready.posts.count, looked: ready.looked, waited: now,
+                nothingIsLeft: false
+            ), days.mayOpen(missing: ready.missing) {
+                outcome.finishing = now
+                isFinishing = true
+                open(on: ready)
             }
 
             if isOpen, now >= turnsAt {
@@ -293,7 +311,9 @@ struct FirstMinute {
             // A better one is due: what is still unread of this one can wait.
             let isDue = known.count > arrangedAt && (nothingIsLeft || (days.isWaiting
                 ? days.areLookedAt(Set(known.keys))
-                : known.count >= door.nextArrangement(after: arrangedAt, posts: arrangedPosts)))
+                : known.count >= door.nextArrangement(
+                    after: arrangedAt, posts: arrangedPosts, waited: now
+                )))
             if !isOpen, !isFinishing, let made = making, made.isRead, isDue {
                 wordsAsked.subtract(toRead)
                 toRead = []
@@ -355,7 +375,7 @@ struct FirstMinute {
 
             var next = min(turnsAt > now ? turnsAt : .infinity, resumesAt > now ? resumesAt : .infinity)
             if let ready = making?.ready, ready > now { next = min(next, ready) }
-            if !isOpen { next = min(next, storyAt) }
+            if !isOpen { next = min(next, storyAt, door.nextStep(after: now) ?? .infinity) }
             for lane in lanes { next = min(next, lane?.until ?? .infinity) }
             guard next < 3_600 else { break }
             now = next

@@ -232,6 +232,10 @@ if environment["REPLAY_SIM_FIRST_MINUTE"] != nil {
     door.firstArrangement = Int(seconds("FIRST", Double(door.firstArrangement)))
     door.choice = Int(seconds("CHOICE", Double(door.choice)))
     door.patience = seconds("PATIENCE", door.patience)
+    // Empty for a phone that waits for its choice however long it takes.
+    if let less = environment["REPLAY_SIM_LESS"] {
+        door.lessChoiceAfter = less.split(separator: ",").compactMap { Double($0) }
+    }
     let played = FirstMinute(
         assets: snap.assets, signals: snap.signals,
         configuration: configuration,
