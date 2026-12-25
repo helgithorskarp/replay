@@ -25,15 +25,17 @@ public struct PageShade: Codable, Hashable, Sendable {
         // the wordmark, which is large type, 3 to 1. Over a white sky all of
         // the shade is not enough for the wordmark, and it reads by the shadow
         // it carries.
-        func strength(under words: PageBox, darkest: Double, at y: Double) -> Double {
+        func strength(under words: PageBox, brightest most: Double, at y: Double) -> Double {
             guard let light = brightest(
                 in: words.inset(by: -8, -12), composition, frames, page
-            ), light > darkest else { return 0 }
-            return min(1, (1 - darkest / light) / PageMetrics.scrimAlpha(at: y, on: page))
+            ), light > most else { return 0 }
+            // A little darker than has to be: a spot smaller than a letter is
+            // brighter than the patch it was measured in.
+            return min(1, (1 - 0.95 * most / light) / PageMetrics.scrimAlpha(at: y, on: page))
         }
         return PageShade(
-            top: strength(under: page.wordmark, darkest: 0.5, at: page.wordmarkCentre),
-            bottom: strength(under: page.caption, darkest: 0.4, at: page.captionTop)
+            top: strength(under: page.wordmark, brightest: 0.5, at: page.wordmarkCentre),
+            bottom: strength(under: page.caption, brightest: 0.4, at: page.captionTop)
         )
     }
 
