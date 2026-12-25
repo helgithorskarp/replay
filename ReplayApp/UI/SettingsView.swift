@@ -30,6 +30,7 @@ struct SettingsView: View {
             }
         }
         .preferredColorScheme(.dark)
+        .keepsItsColours()
     }
 }
 

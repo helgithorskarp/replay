@@ -35,6 +35,7 @@ struct UnlockPageView: View {
                         }
                     }
             }
+            .keepsItsColours()
         }
     }
 

@@ -43,6 +43,7 @@ struct ReplayRootView: View {
             )
         }
         .preferredColorScheme(.dark)
+        .keepsItsColours()
         .alert(
             "Replay couldn’t finish that",
             isPresented: Binding(
