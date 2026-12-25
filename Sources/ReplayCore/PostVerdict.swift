@@ -191,7 +191,6 @@ public enum PostVerdict {
         Arm(id: "intimateSolo", control: "verdict.intimateSoloStandsDown"),
         Arm(id: "singleMomentPost", control: "verdict.singleMomentPost"),
         Arm(id: "sittingTwinPost", control: "verdict.sittingTwinPosts"),
-        Arm(id: "sameMomentFrames", control: "verdict.sameMomentFrames"),
         Arm(id: "worstFrame", control: "verdict.worstFrame"),
     ]
 
@@ -279,8 +278,8 @@ public enum PostVerdict {
     ///    favourited frame is REFUSED at the mint that the exit would have
     ///    spared. The owner's star is the one input the pipeline is never
     ///    allowed to overrule, and here nobody would see it overruled.
-    ///  * **THREE ARMS RUN DEAD.** `acquiredSolo` needs `shapes`, and
-    ///    `singleMomentPost` and `sameMomentFrames` need the capture times in
+    ///  * **TWO ARMS RUN DEAD.** `acquiredSolo` needs `shapes`, and
+    ///    `singleMomentPost` needs the capture times in
     ///    `assetsByID`; without them the mint waves through exactly the parts
     ///    the exit exists to refuse.
     ///  * **THE BARS ARE RE-MEASURED PER PART.** `RollBars.measure` walks
@@ -977,49 +976,9 @@ public enum PostVerdict {
         tally: inout ArmTally
     ) -> Verdict {
         var doomed: [String] = []
-        // ONE MOMENT, ONE FRAME PER POST — the same measured joint test
-        // absorption already obeys (87% owner-agreement inside the window
-        // and under the distance), finally asked of the frames a post was
-        // BORN with: the corridor portrait stacked beside its own twin on
-        // one page, the arms-out zoom pair closing a post, walked in at
-        // generation where nothing ever re-checked them.
-        if !RuleSwitches.isDisabled("verdict.sameMomentFrames") {
-            var keptMoments: [(Date, [Double]?)] = []
-            for id in frames where !doomed.contains(id) {
-                guard let asset = assetsByID[id] else {
-                    keptMoments.append((.distantPast, nil))
-                    continue
-                }
-                let vector = signals[id]?.featureVector
-                if id != frames.first,
-                   asset.isFavorite != true,
-                   keptMoments.contains(where: {
-                       CoreDedupePolicy.isSameMomentOnPage(
-                           lhsDate: asset.creationDate,
-                           lhsVector: vector,
-                           rhsDate: $0.0,
-                           rhsVector: $0.1,
-                           configuration: configuration
-                       )
-                   }) {
-                    tally.fire("sameMomentFrames")
-                    doomed.append(id)
-                } else {
-                    keptMoments.append((asset.creationDate, vector))
-                }
-            }
-        }
-        // `pixelTwins` RETIRED 0822, and it paid for `gen.photoshootLaw`
-        // under the rule budget. A second pixel pass sat here looking for two
-        // files of one exposure at `dedupeDistance`. It could never find one:
-        // `sameMomentFrames` immediately above asks `isSameMomentOnPage`,
-        // whose own pixel arm is the SAME bar with a clock beside it, and it
-        // runs first — so every frame this pass could have convicted is
-        // already in `doomed` when it looks. Measured rather than reasoned:
-        // the arm fires ZERO times on all four reference rolls (device2,
-        // device3, library-bloom, lib300), and `REPLAY_DISABLE=
-        // verdict.pixelTwins` returns a feed identical post-for-post and
-        // frame-for-frame on all four.
+        // Repeats are not asked about here. This gate sees one post, and a
+        // picture the feed shows twice is mostly shown in two of them:
+        // `FeedRanker.takeDownRepeats` looks at every post at once, last.
         if !RuleSwitches.isDisabled("verdict.worstFrame"),
            let bar = bars.aestheticFloor {
             let beforeTheFloor = doomed.count

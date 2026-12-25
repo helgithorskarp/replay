@@ -114,10 +114,13 @@ enum ReplayEvalCommand {
             // `replay-diag` looks for, resolved by the same code.
             let sidecar = ShippedInputs.embeddingSidecar(besides: snapshotURL)
             print(sidecar.banner)
+            let plates = ShippedInputs.plateSidecar(besides: snapshotURL)
+            print(plates.banner)
             let report = try harness.evaluate(
                 snapshot: snapshot,
                 name: "snapshot: \(snapshotURL.lastPathComponent)",
-                fullEmbeddings: sidecar.value ?? [:]
+                fullEmbeddings: sidecar.value ?? [:],
+                plates: plates.value ?? [:]
             )
             reports.append(report)
             printReport(report)

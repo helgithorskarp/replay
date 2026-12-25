@@ -269,6 +269,12 @@ public enum RefreshEngine {
                     history: history,
                     context: context
                 )
+                // Chasing novelty can hand back a second take of a shot the
+                // cut already holds.
+                guard SameShot.leaving(
+                    [SameShot.Telling(frames: candidate.orderedAssetIDs)],
+                    in: generationContext.sameShot
+                )[0].isEmpty else { continue }
                 // THE RE-WORDING LADDER IS GONE (0821). A re-cut that
                 // collided only on wording used to be handed a seed offset
                 // and asked for a different sentence, up to six times. A
@@ -419,8 +425,8 @@ public enum RefreshEngine {
             )
             result.videoTrims.removeValue(forKey: oldID)
             if asset.mediaType == .video {
-                result.videoTrims[replacement] = replacementVideoTrim(
-                    asset: asset,
+                result.videoTrims[replacement] = PostCandidateGenerator.bestVideoTrim(
+                    for: asset,
                     signal: context.signals[replacement]
                 )
             }
@@ -452,8 +458,8 @@ public enum RefreshEngine {
                 )
                 result.videoTrims.removeValue(forKey: keeper)
                 if asset.mediaType == .video {
-                    result.videoTrims[sibling] = replacementVideoTrim(
-                        asset: asset,
+                    result.videoTrims[sibling] = PostCandidateGenerator.bestVideoTrim(
+                        for: asset,
                         signal: context.signals[sibling]
                     )
                 }
@@ -508,24 +514,6 @@ public enum RefreshEngine {
             }
         }
         return false
-    }
-
-    private static func replacementVideoTrim(
-        asset: AssetRecord,
-        signal: VisionSignals?
-    ) -> VideoTrim {
-        let duration = min(4, max(0, asset.duration))
-        let best = signal?.videoFrames
-            .filter { !$0.isUtility }
-            .sorted {
-                $0.aestheticScore == $1.aestheticScore
-                    ? $0.time < $1.time
-                    : $0.aestheticScore > $1.aestheticScore
-            }
-            .first
-        let desired = max(0, (best?.time ?? duration / 2) - duration / 2)
-        let start = min(desired, max(0, asset.duration - duration))
-        return VideoTrim(assetID: asset.stableID, start: start, duration: duration)
     }
 
     private static func localYear(_ asset: AssetRecord, timeZone: TimeZone) -> Int {

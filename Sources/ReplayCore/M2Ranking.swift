@@ -2072,6 +2072,24 @@ public enum FeedRanker {
                 selected.removeAll { refused.contains($0) }
             }
         }
+        let repeats = takeDownRepeats(
+            selected: &selected,
+            prepared: &prepared,
+            assetsByID: assetsByID,
+            context: context
+        )
+        for index in repeats.withdrawn {
+            rejectionReasons[prepared[index].candidate.id, default: []]
+                .insert("same-shot-already-shown")
+        }
+        if repeats.frames + repeats.withdrawn.count + repeats.sources > 0 {
+            warnings.append(
+                "same shot: the last look took \(repeats.frames) repeated "
+                    + "frames out of posts and \(repeats.withdrawn.count) posts "
+                    + "that showed nothing else; \(repeats.sources) copies gave "
+                    + "their place to the file they were made from."
+            )
+        }
         if partitionContract.groupsInFeed > 0 {
             warnings.append(
                 "kind partitions: \(partitionContract.groupsInFeed) partitioned "
@@ -3272,6 +3290,13 @@ public enum FeedRanker {
            ) {
             reasons.append("near-duplicate-media")
         }
+        if !RuleSwitches.isDisabled("rank.sameShotRefused"),
+           showsNothingNew(
+               candidate.spec.orderedAssetIDs,
+               constraintState: constraintState, context: context
+           ) {
+            reasons.append("same-shot-already-shown")
+        }
         if candidate.spec.orderedAssetIDs.contains(where: {
             constraintState.assetUseCounts[$0, default: 0] >= maximumUses
         }) {
@@ -3685,6 +3710,7 @@ public enum FeedRanker {
         }
         for post in context.feedState.queue { recordShipped(post.orderedAssetIDs) }
         for index in selected { recordShipped(prepared[index].spec.orderedAssetIDs) }
+        var up = SameShot.Shown(shipped, in: context.sameShot)
 
         let dupeBar = max(0, context.configuration.greedyDupeDistanceCap)
         let lookalikeBar = context.configuration.dedupeDistance
@@ -3820,19 +3846,11 @@ public enum FeedRanker {
                     outcome.refusedDupe += 1
                     continue
                 }
-                // A frame is not "content the page is missing" when the page
-                // already shows that moment. This is the only guard here that
-                // reads the clock, and it is the one that decides whether a
-                // swipe changes the picture.
-                if page.contains(where: {
-                    CoreDedupePolicy.isSameMomentOnPage(
-                        lhsDate: asset.creationDate,
-                        lhsVector: vector,
-                        rhsDate: $0.0,
-                        rhsVector: $0.1,
-                        configuration: context.configuration
-                    )
-                }) {
+                // A frame is not "content the page is missing" when the feed
+                // already shows that shot — on this page or on any other. It
+                // was asked of this page only, and a retake left out of one
+                // post walked into the next.
+                if up.shows(asset.stableID) {
                     outcome.refusedSameMoment += 1
                     continue
                 }
@@ -3863,6 +3881,7 @@ public enum FeedRanker {
                     continue
                 }
                 added.append(asset.stableID)
+                up.insert(asset.stableID)
                 page.append((asset.creationDate, vector))
                 if asset.mediaType == .video { videosOnPost += 1 }
             }
@@ -4155,6 +4174,7 @@ public enum FeedRanker {
         }
         for post in context.feedState.queue { recordShipped(post.orderedAssetIDs) }
         for index in selected { recordShipped(prepared[index].spec.orderedAssetIDs) }
+        var up = SameShot.Shown(shipped, in: context.sameShot)
 
         // Everything some candidate resolved a page for, minus what shipped.
         var offeredCrops: [String: NormalizedRect] = [:]
@@ -4179,9 +4199,9 @@ public enum FeedRanker {
         let dupeBar = max(0, context.configuration.greedyDupeDistanceCap)
 
         /// `spentByLookalike`, inverted: does the feed already show this
-        /// moment? Same day, same window, same bar.
+        /// moment? Same day, same window, same bar — or the same shot.
         func unspent(_ asset: AssetRecord, _ vector: [Double]) -> Bool {
-            !(shippedVectorsByDay[dayKey(asset)] ?? []).contains { entry in
+            !up.shows(asset.stableID) && !(shippedVectorsByDay[dayKey(asset)] ?? []).contains { entry in
                 abs(entry.time.timeIntervalSince(asset.creationDate)) <= lookalikeWindow
                     && (ReplayMath.vectorDistance(vector, entry.vector) ?? .infinity)
                         < lookalikeBar
@@ -4280,18 +4300,6 @@ public enum FeedRanker {
                     outcome.refusedDupe += 1
                     continue
                 }
-                if page.contains(where: {
-                    CoreDedupePolicy.isSameMomentOnPage(
-                        lhsDate: stray.creationDate,
-                        lhsVector: vector,
-                        rhsDate: $0.0,
-                        rhsVector: $0.1,
-                        configuration: context.configuration
-                    )
-                }) {
-                    outcome.refusedSameMoment += 1
-                    continue
-                }
                 // The sitting-is-full guard, exactly as in absorption above.
                 if !RuleSwitches.isDisabled("gen.momentSlots"),
                    page.filter({
@@ -4324,6 +4332,7 @@ public enum FeedRanker {
                     prepared[index].spec.videoTrims[stray.stableID] = trim
                 }
                 shipped.insert(stray.stableID)
+                up.insert(stray.stableID)
                 recordShipped([stray.stableID])
                 refreshCaptionAfterTrim(
                     &prepared[index],
@@ -5385,11 +5394,18 @@ public enum FeedRanker {
                 survivingByDay[dayKey(asset), default: []].append(vector)
             }
         }
-        for post in context.feedState.queue { note(post.orderedAssetIDs) }
+        var surviving = SameShot.Shown(in: context.sameShot)
+        for post in context.feedState.queue {
+            note(post.orderedAssetIDs)
+            post.orderedAssetIDs.forEach { surviving.insert($0) }
+        }
         for position in selected.indices where !dropped.contains(position) {
-            note(prepared[selected[position]].spec.orderedAssetIDs)
+            let ids = prepared[selected[position]].spec.orderedAssetIDs
+            note(ids)
+            ids.forEach { surviving.insert($0) }
         }
         func represented(_ id: String) -> Bool {
+            if surviving.shows(id) { return true }
             guard let asset = assetsByID[id],
                   let vector = context.signals[id]?.featureVector,
                   vector.count >= 16 else { return true }
@@ -5475,14 +5491,8 @@ public enum FeedRanker {
                 if current.page.contains(where: {
                     (ReplayMath.vectorDistance(vector, $0.1) ?? .infinity) < dupeBar
                 }) { return false }
-                if current.page.contains(where: {
-                    CoreDedupePolicy.isSameMomentOnPage(
-                        lhsDate: asset.creationDate,
-                        lhsVector: vector,
-                        rhsDate: $0.0,
-                        rhsVector: $0.1,
-                        configuration: context.configuration
-                    )
+                if (current.ids + current.added).contains(where: {
+                    SameShot.isSame(asset.stableID, $0, in: context.sameShot)
                 }) { return false }
                 // The sitting-is-full guard, as in absorption: varied pixels,
                 // one beat of the clock.
@@ -7449,6 +7459,7 @@ public enum FeedRanker {
             /// Who showed it. A retelling of the same cluster, and a chapter
             /// sibling of it, are exempt from the wall.
             var clusterID: String
+            var assetID: String
         }
 
         /// THE RETAINED QUEUE'S FRAMES, SEALED. `ConstraintState` is a value,
@@ -7565,8 +7576,37 @@ public enum FeedRanker {
             return ShownFrames.Entry(
                 time: asset.creationDate.timeIntervalSinceReferenceDate,
                 vector: vector,
-                clusterID: clusterID
+                clusterID: clusterID,
+                assetID: id
             )
+        }
+    }
+
+    /// WHETHER THIS POST WOULD ONLY SHOW PICTURES THAT ARE UP ALREADY: its
+    /// cover is a copy of one, or every frame it has is another take of one.
+    ///
+    /// The last look would take such a post down anyway. Refusing it here
+    /// gives its place to something the reader has not seen.
+    private static func showsNothingNew(
+        _ frames: [String],
+        constraintState: ConstraintState,
+        context: RankingContext
+    ) -> Bool {
+        let shot = context.sameShot
+        func hasCopyUp(_ id: String) -> Bool {
+            (shot.copies[id] ?? []).contains {
+                constraintState.assetUseCounts[$0, default: 0] > 0
+            }
+        }
+        guard let cover = frames.first else { return false }
+        if hasCopyUp(cover) { return true }
+        return frames.allSatisfy { id in
+            if hasCopyUp(id) { return true }
+            guard let asset = shot.assets[id] else { return false }
+            return constraintState.shownFrames.forEachInWindow(
+                around: asset.creationDate.timeIntervalSinceReferenceDate,
+                radius: PostCandidateGenerator.sittingChainGap
+            ) { $0.assetID != id && SameShot.isSame($0.assetID, id, in: shot) }
         }
     }
 

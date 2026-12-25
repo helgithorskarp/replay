@@ -228,6 +228,37 @@ public enum ShippedInputs {
         )
     }
 
+    /// The grey plates `SameShot` compares, read from the same file the phone
+    /// writes: `plates-v1.bin` beside the snapshot (a device pull) or
+    /// `<stem>.plates.bin` (made by `Tools/loop/plates.sh`). `REPLAY_PLATES`
+    /// names a folder to look in instead, for a snapshot whose own folder is
+    /// not to be written to.
+    public static func plateSidecar(
+        besides snapshot: URL,
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) -> Loaded<[String: GreyPlate]> {
+        let stem = snapshot.deletingPathExtension().lastPathComponent
+        let folder = environment["REPLAY_PLATES"].map(expanded)
+            ?? snapshot.deletingLastPathComponent()
+        let found = [GreyPlate.sidecarName, "\(stem).plates.bin"]
+            .map { folder.appendingPathComponent($0) }
+            .first { FileManager.default.fileExists(atPath: $0.path) }
+        guard let found, let data = try? Data(contentsOf: found) else {
+            return Loaded(
+                value: [:],
+                banner: "plates: none for \(snapshot.lastPathComponent) — "
+                    + "repeats are judged by clock and print alone",
+                isShipped: false
+            )
+        }
+        let plates = GreyPlate.plates(from: data)
+        return Loaded(
+            value: plates,
+            banner: "plates: \(plates.count) from \(found.lastPathComponent)",
+            isShipped: true
+        )
+    }
+
     /// The pinned statistical population every distribution-calibrated
     /// threshold is derived from — the app pins one unconditionally, so a
     /// harness that pins nothing is deriving its thresholds from a different

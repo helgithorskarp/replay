@@ -1,0 +1,324 @@
+import Foundation
+
+/// NO PICTURE TWICE — the one question every door asks.
+///
+/// Two frames are one shot when a reader who has seen the first learns nothing
+/// from the second: the retake a second later, the same pose from half a step
+/// to the left, the still and the clip of one kiss, the copy a friend sent
+/// back. Ten places in this package used to answer that for themselves, each
+/// with its own window and its own radius, and what one door refused the next
+/// let in. They all call `isSame` now.
+///
+/// Three witnesses, any of which is enough:
+///
+/// * **clock and print** — seconds apart and nearly the same print;
+/// * **clock, print and cast** — the same sitting, a closer print, and the
+///   same number of people. A changed cast is a new picture however alike the
+///   room looks: a shoot's set-ups are what the shoot is;
+/// * **the plates** — the pixels themselves line up. The only witness that
+///   knows a file saved again with a new date.
+///
+/// A frame no witness can judge is never called a repeat.
+public enum SameShot {
+    /// How far apart two prints may be when the clock says seconds and the
+    /// cast agrees. The only distance here that is not already a tuning knob.
+    static let quickRetakeDistance = 0.50
+    /// Detail correlation of two takes inside one sitting. Fitted against
+    /// pairs sorted by eye: none that a reader would call different reached it.
+    static let takeDetail: Float = 0.42
+    /// Detail and whole-frame correlation of two files of one picture, at any
+    /// distance in time. Slides of one lecture reach .54, so this may not drop.
+    static let copyDetail: Float = 0.55
+    static let copyFrame: Float = 0.75
+    /// A far pair is only compared pixel by pixel when its prints are in the
+    /// same half of the space, or its thumbnails are as good as equal.
+    static let copyPrintDistance = 0.60
+    static let copyThumb: Float = 0.90
+
+    /// Everything the question needs, so a caller holding two ids can ask it.
+    public struct Context: Sendable {
+        public let assets: [String: AssetRecord]
+        public let signals: [String: VisionSignals]
+        public let configuration: TuningConfiguration
+        let plates: [String: GreyPlate]
+        /// Files of one picture, however far apart their dates are.
+        let copies: [String: Set<String>]
+
+        /// `plates` should hold survivors of the junk walls only. Two captures
+        /// of one app's screen line up as well as two takes of a sunset.
+        public init(
+            assets: [String: AssetRecord],
+            signals: [String: VisionSignals],
+            configuration: TuningConfiguration,
+            plates: [String: GreyPlate] = [:]
+        ) {
+            self.assets = assets
+            self.signals = signals
+            self.configuration = configuration
+            self.plates = RuleSwitches.isDisabled("shot.plates") ? [:] : plates
+            copies = Self.copies(
+                among: self.plates, assets: assets, signals: signals
+            )
+        }
+
+        private static func copies(
+            among plates: [String: GreyPlate],
+            assets: [String: AssetRecord],
+            signals: [String: VisionSignals]
+        ) -> [String: Set<String>] {
+            guard plates.count > 1 else { return [:] }
+            var holders: [UInt64: [String]] = [:]
+            for (id, plate) in plates where assets[id] != nil {
+                holders[plate.key, default: []].append(id)
+            }
+            let alike = PlateDesk.shared.lookalikes(
+                of: plates.values.sorted { $0.key < $1.key }
+            )
+            var result: [String: Set<String>] = [:]
+            func pair(_ a: String, _ b: String) {
+                result[a, default: []].insert(b)
+                result[b, default: []].insert(a)
+            }
+            for (key, ids) in holders {
+                for a in ids { for b in ids where a < b { pair(a, b) } }
+                for other in alike[key] ?? [] where other.key > key {
+                    for b in holders[other.key] ?? [] {
+                        for a in ids {
+                            guard let left = plates[a], let right = plates[b],
+                                  other.score >= copyThumb
+                                    || (distance(signals[a], signals[b]) ?? .infinity)
+                                        <= copyPrintDistance
+                            else { continue }
+                            if isCopy(PlateDesk.shared.match(left, right)) { pair(a, b) }
+                        }
+                    }
+                }
+            }
+            return result
+        }
+    }
+
+    // MARK: The question
+
+    public static func isSame(
+        _ a: String, _ b: String, in context: Context
+    ) -> Bool {
+        guard a != b else { return true }
+        guard let left = context.assets[a], let right = context.assets[b]
+        else { return false }
+        return isSame(left, right, in: context)
+    }
+
+    static func isSame(
+        _ left: AssetRecord, _ right: AssetRecord, in context: Context
+    ) -> Bool {
+        let a = left.stableID, b = right.stableID
+        let gap = abs(left.creationDate.timeIntervalSince(right.creationDate))
+        guard gap <= PostCandidateGenerator.sittingChainGap else {
+            return isCopy(a, b, in: context)
+        }
+        guard a != b else { return true }
+        let one = context.signals[a], two = context.signals[b]
+        let distance = distance(one, two)
+        let quick = gap <= context.configuration.sameMomentWindow
+        if quick, let distance,
+           distance <= context.configuration.sameMomentPageDistance { return true }
+        let faces = (one?.faceCount ?? 0, two?.faceCount ?? 0)
+        let newCast = isNewCast(faces.0, faces.1)
+        if !newCast, let distance, !RuleSwitches.isDisabled("shot.sitting") {
+            if quick, distance <= quickRetakeDistance { return true }
+            // A crowded frame's print is mostly crowd, so it has to be closer.
+            let bar = max(faces.0, faces.1) <= 1
+                ? context.configuration.sameMomentPageDistance
+                : context.configuration.sameMomentDistance
+            if distance <= bar { return true }
+        }
+        guard let first = context.plates[a], let second = context.plates[b]
+        else { return false }
+        let match = PlateDesk.shared.match(first, second)
+        // Within seconds the pixels outvote the face count: every pair that
+        // lines up and disagrees about faces was the detector blinking. Later
+        // than that, the same wall with other people in front of it lines up
+        // too, and is another picture.
+        return isCopy(match) || ((quick || !newCast) && match.fine >= takeDetail)
+    }
+
+    /// Two files of one picture, whatever their clocks say.
+    static func isCopy(_ a: String, _ b: String, in context: Context) -> Bool {
+        context.copies[a]?.contains(b) == true
+    }
+
+    private static func isCopy(_ match: PlateMatch) -> Bool {
+        match.fine >= copyDetail && match.coarse >= copyFrame
+    }
+
+    /// Two people more or fewer, or half as many again: somebody walked in.
+    /// One face of difference in a group is the detector blinking.
+    static func isNewCast(_ a: Int, _ b: Int) -> Bool {
+        let few = min(a, b), many = max(a, b)
+        return many - few >= 2 || (few >= 1 && 2 * many >= 3 * few)
+    }
+
+    private static func distance(
+        _ a: VisionSignals?, _ b: VisionSignals?
+    ) -> Double? {
+        // Narrow vectors put every frame of a day on top of each other.
+        guard let one = a?.featureVector, one.count >= 16,
+              let two = b?.featureVector, two.count >= 16
+        else { return nil }
+        return ReplayMath.vectorDistance(one, two)
+    }
+
+    // MARK: Which one stays
+
+    /// Whether `a` takes `b`'s place for a reason a score cannot outvote: it is
+    /// the favourite, or the source `b` was copied from, or one is a clip and
+    /// the other a photo and `a` has at least twice the edge.
+    static func outranks(_ a: String, _ b: String, in context: Context) -> Bool {
+        guard let left = context.assets[a], let right = context.assets[b]
+        else { return false }
+        if left.isFavorite != right.isFavorite { return left.isFavorite }
+        if isCopy(a, b, in: context) { return isSource(left, of: right) }
+        return (left.mediaType == .video) != (right.mediaType == .video)
+            && max(left.pixelWidth, left.pixelHeight)
+                > 2 * max(right.pixelWidth, right.pixelHeight)
+    }
+
+    /// Of two files of one picture: the favourite, else the larger file, else
+    /// the one that existed first.
+    static func isSource(_ a: AssetRecord, of b: AssetRecord) -> Bool {
+        if a.isFavorite != b.isFavorite { return a.isFavorite }
+        let areas = (a.pixelWidth * a.pixelHeight, b.pixelWidth * b.pixelHeight)
+        if areas.0 != areas.1 { return areas.0 > areas.1 }
+        if a.creationDate != b.creationDate { return a.creationDate < b.creationDate }
+        return a.stableID < b.stableID
+    }
+
+    /// The score the duplicate wall already picks its keeper by.
+    static func worth(_ id: String, in context: Context) -> Double {
+        let signal = context.signals[id]
+        return (signal?.aestheticScore ?? 0.5)
+            + min(0.09, Double(signal?.faceCount ?? 0) * 0.03)
+    }
+
+    // MARK: What is already up
+
+    /// The frames a feed shows, filed by sitting, so asking whether a picture
+    /// is already up costs a few comparisons and not a walk over the feed.
+    struct Shown {
+        let context: Context
+        private var ids: Set<String> = []
+        private var sittings: [Int: [AssetRecord]] = [:]
+
+        init(_ frames: some Sequence<String> = [], in context: Context) {
+            self.context = context
+            for id in frames { insert(id) }
+        }
+
+        mutating func insert(_ id: String) {
+            guard let asset = context.assets[id], ids.insert(id).inserted
+            else { return }
+            sittings[Self.sitting(asset), default: []].append(asset)
+        }
+
+        func contains(_ id: String) -> Bool { ids.contains(id) }
+
+        /// Every other frame up there that is the same shot as this one.
+        func twins(of id: String) -> [String] {
+            guard let asset = context.assets[id] else { return [] }
+            let at = Self.sitting(asset)
+            var found = (context.copies[id] ?? []).filter(ids.contains)
+            for sitting in (at - 1)...(at + 1) {
+                for other in sittings[sitting] ?? []
+                where other.stableID != id && !found.contains(other.stableID)
+                    && isSame(asset, other, in: context) {
+                    found.insert(other.stableID)
+                }
+            }
+            return found.sorted()
+        }
+
+        func shows(_ id: String) -> Bool { ids.contains(id) || !twins(of: id).isEmpty }
+
+        private static func sitting(_ asset: AssetRecord) -> Int {
+            Int((asset.creationDate.timeIntervalSinceReferenceDate
+                / PostCandidateGenerator.sittingChainGap).rounded(.down))
+        }
+    }
+
+    // MARK: The last look
+
+    /// One post as the last look sees it.
+    struct Telling {
+        /// In page order; the first is the cover.
+        var frames: [String]
+        /// Already in front of the reader. It never loses a frame.
+        var isLocked = false
+        /// A month's or a subject's bag, which holds what no telling claimed.
+        var isBag = false
+    }
+
+    /// Which frames leave which post so that no shot is up twice.
+    ///
+    /// Frames are taken best claim first, and one stays only if nothing that
+    /// already stayed is the same shot. So whatever leaves, leaves for a frame
+    /// that is certainly still there: judged pair by pair, B could give way to
+    /// A after C had given way to B, and C's picture would be gone.
+    static func leaving(
+        _ tellings: [Telling], in context: Context
+    ) -> [Set<String>] {
+        struct Claim {
+            let post: Int
+            let id: String
+            let place: Int
+            var rank: [Double]
+        }
+        var all = Shown(in: context)
+        var home: [String: Int] = [:]
+        for (post, telling) in tellings.enumerated() {
+            for id in telling.frames where home[id] == nil {
+                home[id] = post
+                all.insert(id)
+            }
+        }
+        var claims: [Claim] = []
+        for (post, telling) in tellings.enumerated() {
+            for (place, id) in telling.frames.enumerated() where home[id] == post {
+                let twins = all.twins(of: id)
+                // A clip gives way to the sharper photo of the same second
+                // only on its own page. Between posts the better telling wins.
+                let outranked = twins.contains { other in
+                    (isCopy(id, other, in: context)
+                        || (home[other] == post && place != 0))
+                        && outranks(other, id, in: context)
+                        && !(home[other] == post && place == 0)
+                }
+                claims.append(Claim(post: post, id: id, place: place, rank: [
+                    telling.isLocked ? 1 : 0,
+                    context.assets[id]?.isFavorite == true ? 1 : 0,
+                    outranked ? 0 : 1,
+                    telling.frames.count > 1 ? 1 : 0,
+                    telling.isBag ? 0 : 1,
+                    place == 0 ? 1 : 0,
+                    -Double(telling.frames.count),
+                    worth(id, in: context),
+                ]))
+            }
+        }
+        claims.sort {
+            $0.rank == $1.rank
+                ? ($0.post, $0.place) < ($1.post, $1.place)
+                : $1.rank.lexicographicallyPrecedes($0.rank)
+        }
+        var staying = Shown(in: context)
+        var leaving = [Set<String>](repeating: [], count: tellings.count)
+        for claim in claims {
+            if !tellings[claim.post].isLocked, staying.shows(claim.id) {
+                leaving[claim.post].insert(claim.id)
+            } else {
+                staying.insert(claim.id)
+            }
+        }
+        return leaving
+    }
+}

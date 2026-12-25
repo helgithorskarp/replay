@@ -45,6 +45,9 @@ let snap = try! decoder.decode(IndexSnapshot.self, from: Data(contentsOf: url))
 let simSidecar = ShippedInputs.embeddingSidecar(besides: url)
 let fullEmbeddings = simSidecar.value ?? [:]
 print(simSidecar.banner)
+let simPlates = ShippedInputs.plateSidecar(besides: url)
+print(simPlates.banner)
+let plates = simPlates.value ?? [:]
 
 // The device profile, not stock defaults — the app runs
 // TunedProfile.configuration(), so the sim must too or its caps and
@@ -234,6 +237,7 @@ func input(
         assets: snap.assets,
         signals: signals,
         fullEmbeddings: embeddings,
+        plates: plates.filter { signals[$0.key] != nil },
         referenceDate: referenceDate,
         deviceTimeZone: deviceTimeZone,
         musicTracks: [MusicTrack(

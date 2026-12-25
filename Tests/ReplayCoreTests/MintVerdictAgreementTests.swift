@@ -22,8 +22,8 @@ import Testing
 ///     that reads `nil`, so a favourited frame is REFUSED at the mint that
 ///     the exit would have spared. The owner's star is the one input the
 ///     pipeline may never overrule.
-///  2. **THREE ARMS RUN DEAD.** `acquiredSolo` needs the roll's camera
-///     shapes; `singleMomentPost` and `sameMomentFrames` need its clock.
+///  2. **TWO ARMS RUN DEAD.** `acquiredSolo` needs the roll's camera
+///     shapes; `singleMomentPost` needs its clock.
 ///     Without them the mint waves through exactly the parts the exit exists
 ///     to refuse.
 ///
@@ -291,15 +291,6 @@ struct MintVerdictAgreementTests {
             .decline(check: "singleMomentPost")
         )
 
-        // A two-day story that shows one of its photographs twice.
-        library.add("twin-a", at: date(8, hour: 3), vectorAxis: 3)
-        library.add("twin-b", at: date(8, hour: 3, second: 5), vectorAxis: 3)
-        library.add("next-day", at: date(9, hour: 3), vectorAxis: 4)
-        exhibit(
-            "twice", ["twin-a", "twin-b", "next-day"], arm: "sameMomentFrames",
-            .trim(dropping: ["twin-b"], check: "worstFrame")
-        )
-
         // A story carrying one frame from the bottom of the roll.
         library.add("murk", at: date(10, hour: 3), aesthetic: 0.05)
         exhibit(
@@ -490,32 +481,24 @@ struct MintVerdictAgreementTests {
         )
     }
 
-    /// The two arms that read the clock, which is a fact about the library
-    /// and not about the pixels.
-    @Test("The clock arms are awake at the mint")
-    func theClockArmsAreAwake() {
+    /// The arm that reads the clock, which is a fact about the library and not
+    /// about the pixels.
+    @Test("The clock arm is awake at the mint")
+    func theClockArmIsAwake() {
         guard !RuleSwitches.isDisabled("verdict"),
-              !RuleSwitches.isDisabled("verdict.singleMomentPost"),
-              !RuleSwitches.isDisabled("verdict.sameMomentFrames")
+              !RuleSwitches.isDisabled("verdict.singleMomentPost")
         else { return }
         var library = Self.roll()
         library.add("twin-a", at: Self.date(8, hour: 3), vectorAxis: 3)
         library.add(
             "twin-b", at: Self.date(8, hour: 3, second: 5), vectorAxis: 3
         )
-        library.add("next-day", at: Self.date(9, hour: 3), vectorAxis: 4)
         let pair = Self.post("pair", frames: ["twin-a", "twin-b"])
-        let story = Self.post(
-            "story", frames: ["twin-a", "twin-b", "next-day"]
+        #expect(
+            PostVerdict.assess(
+                post: pair, signals: library.signals, configuration: .default
+            ) == .publish
         )
-        for post in [pair, story] {
-            #expect(
-                PostVerdict.assess(
-                    post: post, signals: library.signals,
-                    configuration: .default
-                ) == .publish
-            )
-        }
         let context = PostVerdict.Context(
             signals: library.signals, assets: library.assets
         )
@@ -524,12 +507,6 @@ struct MintVerdictAgreementTests {
                 post: pair, signals: library.signals,
                 context: context, configuration: .default
             ) == .decline(check: "singleMomentPost")
-        )
-        #expect(
-            PostVerdict.assess(
-                post: story, signals: library.signals,
-                context: context, configuration: .default
-            ) == .trim(dropping: ["twin-b"], check: "worstFrame")
         )
     }
 }

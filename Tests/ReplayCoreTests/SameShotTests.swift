@@ -1,0 +1,544 @@
+import CoreGraphics
+import Foundation
+import Testing
+@testable import ReplayCore
+
+/// NO PICTURE TWICE: the rule, the plates it reads, and every door that asks.
+///
+/// The pictures are drawn here, so a crop is a crop of the same scene and an
+/// exposure change is the same scene brighter — nothing in this file came off
+/// anybody's camera roll.
+@Suite("Same shot")
+struct SameShotTests {
+    // MARK: The rule
+
+    @Test("Seconds apart and nearly the same print is one shot")
+    func secondsApart() {
+        var roll = Roll()
+        roll.add("a", at: 0, print: 1)
+        roll.add("b", at: 6, print: 1, off: 0.40)
+        roll.add("c", at: 8, print: 2)
+        #expect(SameShot.isSame("a", "b", in: roll.context))
+        #expect(SameShot.isSame("b", "a", in: roll.context))
+        #expect(!SameShot.isSame("a", "c", in: roll.context))
+    }
+
+    @Test("Inside one sitting the print has to be closer the more faces it holds")
+    func insideOneSitting() {
+        var roll = Roll()
+        roll.add("view", at: 0, print: 1)
+        roll.add("view again", at: 90, print: 1, off: 0.42)
+        roll.add("group", at: 1_000, print: 2, faces: 5)
+        roll.add("group moved", at: 1_090, print: 2, off: 0.42, faces: 5)
+        roll.add("group again", at: 1_095, print: 2, off: 0.30, faces: 5)
+        roll.add("next sitting", at: 400, print: 1, off: 0.10)
+        #expect(SameShot.isSame("view", "view again", in: roll.context))
+        #expect(!SameShot.isSame("group", "group moved", in: roll.context))
+        #expect(SameShot.isSame("group", "group again", in: roll.context))
+        #expect(!SameShot.isSame("view", "next sitting", in: roll.context))
+    }
+
+    /// A shoot's set-ups are what the shoot is: the couple, then the couple and
+    /// both families, in front of one wall.
+    @Test("The same wall with other people in front of it is another picture")
+    func aChangedCastIsAnotherPicture() {
+        var roll = Roll()
+        roll.add("two", at: 0, print: 1, faces: 2)
+        roll.add("six", at: 60, print: 1, off: 0.20, faces: 6)
+        roll.add("one more face found", at: 70, print: 1, off: 0.21, faces: 7)
+        #expect(!SameShot.isSame("two", "six", in: roll.context))
+        #expect(SameShot.isSame("six", "one more face found", in: roll.context))
+    }
+
+    @Test("A frame no witness can judge is never called a repeat")
+    func silenceConvictsNothing() {
+        var roll = Roll()
+        roll.add("a", at: 0, print: nil)
+        roll.add("b", at: 1, print: nil)
+        #expect(!SameShot.isSame("a", "b", in: roll.context))
+        #expect(!SameShot.isSame("a", "not on the roll", in: roll.context))
+        #expect(SameShot.isSame("a", "a", in: roll.context))
+    }
+
+    @Test("Pixels that line up convict where the prints disagree")
+    func platesInsideASitting() {
+        var roll = Roll()
+        roll.add("a", at: 0, print: 1, plate: Scene(1).plate())
+        roll.add("closer", at: 50, print: 2, plate: Scene(1).plate(
+            x: 0.12, y: 0.10, side: 0.80
+        ))
+        roll.add("other", at: 60, print: 3, plate: Scene(2).plate())
+        #expect(SameShot.isSame("a", "closer", in: roll.context))
+        #expect(!SameShot.isSame("a", "other", in: roll.context))
+    }
+
+    @Test("A file saved again months later is the same picture")
+    func copiesAtAnyDate() {
+        var roll = Roll()
+        roll.add("source", at: 0, print: 1, plate: Scene(1).plate())
+        roll.add("forwarded", at: 9_000_000, print: 1, off: 0.30, size: 1_200,
+                 plate: Scene(1).plate(gain: 0.8, lift: 20))
+        roll.add("lookalike", at: 8_000_000, print: 1, off: 0.30,
+                 plate: Scene(2).plate())
+        let context = roll.context
+        #expect(SameShot.isSame("source", "forwarded", in: context))
+        #expect(SameShot.isCopy("forwarded", "source", in: context))
+        #expect(!SameShot.isSame("source", "lookalike", in: context))
+        #expect(SameShot.outranks("source", "forwarded", in: context))
+        #expect(!SameShot.outranks("forwarded", "source", in: context))
+    }
+
+    @Test("A photo outranks a clip of less than half its edge, and the reverse")
+    func theSharperOfAPhotoAndAClip() {
+        var roll = Roll()
+        roll.add("photo", at: 0, print: 1, size: 4_000)
+        roll.add("small clip", at: 2, print: 1, size: 1_280, video: true)
+        roll.add("full clip", at: 3, print: 1, size: 3_840, video: true)
+        roll.add("starred clip", at: 4, print: 1, size: 1_280, video: true, star: true)
+        let context = roll.context
+        #expect(SameShot.outranks("photo", "small clip", in: context))
+        #expect(!SameShot.outranks("photo", "full clip", in: context))
+        #expect(!SameShot.outranks("full clip", "photo", in: context))
+        #expect(SameShot.outranks("starred clip", "photo", in: context))
+    }
+
+    // MARK: The last look
+
+    /// B is like A and like C, and A and C are nothing alike. Judged pair by
+    /// pair C could give way to B and B to A, and C's picture would be gone.
+    @Test("Whatever leaves, leaves for a frame that is still there")
+    func nothingVanishesThroughAChain() {
+        var roll = Roll()
+        roll.add("a", at: 0, print: 1, aesthetic: 0.7)
+        roll.add("b", at: 5, print: 1, off: 0.40, aesthetic: 0.9)
+        roll.add("c", at: 10, print: 1, off: 0.78, aesthetic: 0.8)
+        #expect(!SameShot.isSame("a", "c", in: roll.context))
+        let everyOrder = [["a", "b", "c"], ["c", "b", "a"], ["b", "c", "a"]]
+        for frames in everyOrder {
+            let gone = SameShot.leaving([.init(frames: frames)], in: roll.context)[0]
+            let staying = frames.filter { !gone.contains($0) }
+            for id in gone {
+                #expect(staying.contains { SameShot.isSame($0, id, in: roll.context) })
+            }
+        }
+    }
+
+    @Test("The post the reader has been given keeps its photo")
+    func theNewerPostGivesWay() {
+        var roll = Roll()
+        roll.add("held", at: 0, print: 1, aesthetic: 0.2)
+        roll.add("new", at: 4, print: 1, off: 0.1, aesthetic: 0.9, star: true)
+        roll.add("new other", at: 300, print: 2)
+        let gone = SameShot.leaving([
+            .init(frames: ["new", "new other"]),
+            .init(frames: ["held"], isLocked: true),
+        ], in: roll.context)
+        #expect(gone == [["new"], []])
+    }
+
+    @Test("A lone post gives way to a telling, and a bag to both")
+    func whichPostGivesWay() {
+        var roll = Roll()
+        for (at, id) in ["lone", "told", "bagged"].enumerated() {
+            roll.add(id, at: Double(at), print: 1)
+        }
+        for at in 1...4 { roll.add("t\(at)", at: 1_000 * Double(at), print: 10 + at) }
+        let gone = SameShot.leaving([
+            .init(frames: ["lone"]),
+            .init(frames: ["bagged", "t1"], isBag: true),
+            .init(frames: ["t2", "told", "t3", "t4"]),
+        ], in: roll.context)
+        #expect(gone == [["lone"], ["bagged"], []])
+    }
+
+    // MARK: The doors
+
+    @Test("The draw spends one seat on one shot, however small the pool")
+    func theDraw() {
+        var roll = Roll()
+        roll.add("view", at: 0, print: 1, aesthetic: 0.9)
+        roll.add("view again", at: 3, print: 1, off: 0.2, aesthetic: 0.89)
+        roll.add("supper", at: 4_000, print: 2, aesthetic: 0.6)
+        let drawn = PostCandidateGenerator.greedySelect(
+            count: 2, from: roll.assets, cluster: roll.cluster,
+            archetype: .montage, variant: 0, seed: 1,
+            context: roll.generation
+        ).map(\.stableID)
+        #expect(Set(drawn) == ["view", "supper"])
+    }
+
+    @Test("The page cap keeps one take, and both ends of a pan")
+    func theCap() {
+        var roll = Roll()
+        roll.add("a", at: 0, print: 1, aesthetic: 0.8)
+        roll.add("b", at: 5, print: 1, off: 0.40, aesthetic: 0.5)
+        roll.add("c", at: 10, print: 1, off: 0.78, aesthetic: 0.7)
+        roll.add("clip of a", at: 1, print: 1, off: 0.05, aesthetic: 0.9,
+                 size: 1_000, video: true)
+        let kept = PostCandidateGenerator.capSingleMomentPosts(
+            roll.assets, context: roll.generation
+        ).map(\.stableID)
+        #expect(kept == ["a", "c"])
+    }
+
+    @Test("A post that only shows what is already up does not ship")
+    func theRefusal() throws {
+        var roll = Roll()
+        for at in 0..<5 { roll.add("told \(at)", at: Double(at) * 400, print: 10 + at) }
+        // Another file of one of them, half a year on, alone in its post.
+        roll.replacePlate(of: "told 2", with: Scene(1).plate())
+        roll.add("forwarded", at: 15_000_000, print: 12, off: 0.2,
+                 plate: Scene(1).plate(gain: 0.9, lift: 8))
+        let ranked = try roll.rank([
+            ("story", roll.assets.prefix(5).map(\.stableID)),
+            ("copy", ["forwarded"]),
+        ])
+        #expect(ranked.posts.count == 1)
+        #expect(ranked.posts.first?.orderedAssetIDs.contains("told 2") == true)
+        #expect(ranked.explanations.flatMap(\.rejectedReasons)
+            .contains("same-shot-already-shown"))
+    }
+
+    @Test("No shot is up twice across two posts, or beside the reader's queue")
+    func theWholeFeed() throws {
+        var roll = Roll()
+        for at in 0..<5 { roll.add("left \(at)", at: Double(at) * 400, print: 10 + at) }
+        for at in 0..<5 {
+            roll.add("right \(at)", at: 12_000 + Double(at) * 400, print: 20 + at)
+        }
+        // A take of a frame in the other post, filed under this one: the clock
+        // puts the two of them two minutes apart.
+        roll.move("right 2", to: 400 * 3 + 120, print: 13, off: 0.40)
+        let tellings = [
+            ("trip:x:story-ch1", (0..<5).map { "left \($0)" }),
+            ("trip:x:story-ch2", (0..<5).map { "right \($0)" }),
+        ]
+        let together = try roll.rank(tellings)
+        #expect(together.posts.count == 2)
+        #expect(roll.repeats(in: together.posts).isEmpty)
+
+        let first = try roll.rank([tellings[1]])
+        var state = FeedState()
+        state.queue = first.posts
+        let later = try roll.rank(tellings, feedState: state)
+        let held = first.posts.flatMap(\.orderedAssetIDs)
+        #expect(held.contains("right 2"))
+        #expect(!later.posts.flatMap(\.orderedAssetIDs).contains("left 3"))
+        #expect(roll.repeats(in: first.posts + later.posts).isEmpty)
+    }
+
+    @Test("When only the copy has a post, the source and its day take its place")
+    func theSourceTakesItsPlace() throws {
+        var roll = Roll()
+        roll.add("source", at: 0, print: 1, plate: Scene(1).plate())
+        roll.add("forwarded", at: 15_000_000, print: 1, off: 0.2, size: 1_200,
+                 plate: Scene(1).plate(gain: 0.9, lift: 8))
+        let ranked = try roll.rank([("copy", ["forwarded"])])
+        let post = try #require(ranked.posts.first)
+        #expect(post.orderedAssetIDs == ["source"])
+        #expect(post.cropRects.keys.sorted() == ["source"])
+        let copyAlone = try #require(try roll.rank(
+            [("copy", ["forwarded"])], plates: false
+        ).posts.first)
+        #expect(copyAlone.orderedAssetIDs == ["forwarded"])
+        #expect([post.headline, post.subhead]
+            != [copyAlone.headline, copyAlone.subhead])
+    }
+}
+
+// MARK: - The matcher and the file it reads
+
+@Suite("Grey plates")
+struct GreyPlateTests {
+    @Test("A crop, a zoom and a change of light still line up")
+    func sameScene() throws {
+        let whole = Scene(3).plate()
+        let others = [
+            Scene(3).plate(x: 0.06, y: 0.04),
+            Scene(3).plate(x: 0.15, y: 0.15, side: 0.70),
+            Scene(3).plate(gain: 0.7, lift: 30),
+            Scene(3).plate(shape: (3, 4), x: 0.125, side: 0.75),
+        ]
+        for other in others {
+            let match = PlateDesk.shared.match(whole, other)
+            #expect(match.coarse >= SameShot.copyFrame)
+            #expect(match.fine >= SameShot.copyDetail)
+            #expect(PlateDesk.shared.match(other, whole) == match)
+        }
+    }
+
+    @Test("Different scenes, and frames with nothing in them, do not")
+    func otherScenes() throws {
+        for (a, b) in [(1, 2), (2, 3), (3, 4), (4, 5), (5, 6)] {
+            let match = PlateDesk.shared.match(Scene(a).plate(), Scene(b).plate())
+            #expect(match.fine < SameShot.takeDetail)
+        }
+        let black = Scene(1).plate(gain: 0, lift: 6)
+        let grey = Scene(2).plate(gain: 0, lift: 120)
+        #expect(PlateDesk.shared.match(black, grey).fine < SameShot.takeDetail)
+        #expect(PlateDesk.shared.match(black, Scene(1).plate()).fine
+            < SameShot.takeDetail)
+    }
+
+    @Test("A plate is small, keeps its shape and comes back out of its bytes")
+    func roundTrip() throws {
+        let plate = Scene(4).plate(shape: (3, 4))
+        #expect(plate.encoded.count < 6_000)
+        let pixels = try #require(GreyPlate(encoded: plate.encoded).pixels())
+        #expect((pixels.width, pixels.height) == (72, 96))
+        #expect(GreyPlate(encoded: plate.encoded) == plate)
+        #expect(GreyPlate(encoded: Data([1, 2, 3])).pixels() == nil)
+    }
+
+    @Test("Records come back, the last one of an id wins, a torn end is found")
+    func records() throws {
+        func record(_ id: String, _ bytes: [UInt8]) throws -> Data {
+            try #require(SidecarRecords.record(id: id, payload: Data(bytes), unit: 2))
+        }
+        var file = try record("one", [1, 2]) + record("two", [3, 4, 5, 6])
+        file += try record("one", [7, 8])
+        let whole = file.count
+        #expect(SidecarRecords.read(file, unit: 2).intact == whole)
+        let third = try record("three", [9, 9, 9, 9])
+        for cut in 1..<third.count {
+            let read = SidecarRecords.read(file + third.prefix(cut), unit: 2)
+            #expect(read.intact == whole)
+            #expect(read.payloads == [
+                "one": Data([7, 8]), "two": Data([3, 4, 5, 6]),
+            ])
+        }
+        #expect(SidecarRecords.record(id: "", payload: Data([1])) == nil)
+        #expect(SidecarRecords.record(id: "odd", payload: Data([1]), unit: 2) == nil)
+        #expect(SidecarRecords.record(id: "none", payload: Data()) == nil)
+    }
+
+    @Test("A harness finds the plates beside a snapshot or where it is told to look")
+    func sidecar() throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("plates-\(UUID().uuidString)")
+        let elsewhere = folder.appendingPathComponent("elsewhere")
+        try FileManager.default.createDirectory(
+            at: elsewhere, withIntermediateDirectories: true
+        )
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let snapshot = folder.appendingPathComponent("roll.json")
+        let plate = Scene(5).plate()
+        let record = try #require(
+            SidecarRecords.record(id: "a", payload: plate.encoded)
+        )
+        let none = ShippedInputs.plateSidecar(besides: snapshot, environment: [:])
+        #expect(none.value?.isEmpty == true && !none.isShipped)
+        try record.write(to: elsewhere.appendingPathComponent("roll.plates.bin"))
+        #expect(ShippedInputs.plateSidecar(
+            besides: snapshot, environment: ["REPLAY_PLATES": elsewhere.path]
+        ).value == ["a": plate])
+        try record.write(to: folder.appendingPathComponent(GreyPlate.sidecarName))
+        #expect(ShippedInputs.plateSidecar(besides: snapshot, environment: [:])
+            .value == ["a": plate])
+    }
+}
+
+// MARK: - Fixtures
+
+/// A made-up scene: forty soft and hard shapes at places a seed picks. Any
+/// window of it can be photographed at any size.
+private struct Scene {
+    private var shapes: [(x: Double, y: Double, r: Double, tone: Double, hard: Bool)]
+
+    init(_ seed: Int) {
+        var state = UInt64(seed) &* 0x9E37_79B9_7F4A_7C15 | 1
+        func next() -> Double {
+            state ^= state << 13
+            state ^= state >> 7
+            state ^= state << 17
+            return Double(state >> 11) / Double(UInt64(1) << 53)
+        }
+        shapes = (0..<40).map { _ in
+            (next(), next(), 0.03 + 0.12 * next(), 200 * next() - 100, next() > 0.4)
+        }
+    }
+
+    func plate(
+        shape: (Int, Int) = (1, 1), x: Double = 0, y: Double = 0,
+        side: Double = 1, gain: Double = 1, lift: Double = 0
+    ) -> GreyPlate {
+        let long = 256
+        let width = long * shape.0 / max(shape.0, shape.1)
+        let height = long * shape.1 / max(shape.0, shape.1)
+        // `side` is the long edge of the window, in scenes.
+        let step = side / Double(long)
+        var bytes = [UInt8](repeating: 0, count: width * height)
+        for row in 0..<height {
+            for column in 0..<width {
+                let px = x + (Double(column) + 0.5) * step
+                let py = y + (Double(row) + 0.5) * step
+                var tone = 128.0
+                for shape in shapes {
+                    let away = ((px - shape.x) * (px - shape.x)
+                        + (py - shape.y) * (py - shape.y)).squareRoot() / shape.r
+                    tone += shape.tone
+                        * (shape.hard ? (away < 1 ? 1 : 0) : max(0, 1 - away))
+                }
+                bytes[row * width + column] =
+                    UInt8(min(255, max(0, tone * gain + lift)))
+            }
+        }
+        let image = CGImage(
+            width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 8,
+            bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(),
+            bitmapInfo: CGBitmapInfo(rawValue: 0),
+            provider: CGDataProvider(data: Data(bytes) as CFData)!,
+            decode: nil, shouldInterpolate: false, intent: .defaultIntent
+        )!
+        return GreyPlate(image: image)!
+    }
+}
+
+private struct Roll {
+    private(set) var assets: [AssetRecord] = []
+    private(set) var signals: [String: VisionSignals] = [:]
+    private var plates: [String: GreyPlate] = [:]
+    private static let start = Date(timeIntervalSince1970: 1_600_000_000)
+
+    /// `off` is the distance between this frame's print and the seed's own.
+    mutating func add(
+        _ id: String, at seconds: Double, print seed: Int?, off: Double = 0,
+        faces: Int = 0, aesthetic: Double = 0.8, size: Int = 4_000,
+        video: Bool = false, star: Bool = false, located: Bool = false,
+        plate: GreyPlate? = nil
+    ) {
+        assets.append(AssetRecord(
+            stableID: id,
+            creationDate: Self.start.addingTimeInterval(seconds),
+            coordinate: located ? Coordinate(latitude: 1, longitude: 1) : nil,
+            mediaType: video ? .video : .photo,
+            duration: video ? 5 : 0,
+            pixelWidth: size, pixelHeight: size * 3 / 4,
+            isFavorite: star
+        ))
+        signals[id] = VisionSignals(
+            assetID: id, aestheticScore: aesthetic,
+            faceRects: (0..<faces).map {
+                NormalizedRect(x: 0.1 * Double($0), y: 0.3, width: 0.08, height: 0.1)
+            },
+            sceneLabels: [SceneLabel("harbour", confidence: 0.85)],
+            featureVector: seed.map { Self.print($0, off: off) } ?? []
+        )
+        plates[id] = plate
+    }
+
+    mutating func move(_ id: String, to seconds: Double, print seed: Int, off: Double) {
+        let at = assets.firstIndex { $0.stableID == id }!
+        assets[at].creationDate = Self.start.addingTimeInterval(seconds)
+        signals[id]!.featureVector = Self.print(seed, off: off)
+    }
+
+    mutating func replacePlate(of id: String, with plate: GreyPlate) {
+        plates[id] = plate
+    }
+
+    var context: SameShot.Context { context(plates: true) }
+
+    private func context(plates used: Bool) -> SameShot.Context {
+        SameShot.Context(
+            assets: Dictionary(uniqueKeysWithValues: assets.map { ($0.stableID, $0) }),
+            signals: signals, configuration: .default, plates: used ? plates : [:]
+        )
+    }
+
+    var cluster: ClusterCandidate { cluster("all", assets.map(\.stableID)) }
+
+    var generation: PostGenerationContext {
+        PostGenerationContext(
+            assets: assets, signals: signals, configuration: .default,
+            sameShot: context
+        )
+    }
+
+    func repeats(in posts: [PostSpec]) -> [String] {
+        let context = context
+        let shown = posts.flatMap(\.orderedAssetIDs)
+        return shown.indices.flatMap { a in
+            shown.indices.filter { b in
+                a < b && SameShot.isSame(shown[a], shown[b], in: context)
+            }.map { shown[a] + " / " + shown[$0] }
+        }
+    }
+
+    func rank(
+        _ tellings: [(id: String, frames: [String])],
+        feedState: FeedState = FeedState(), plates: Bool = true
+    ) throws -> RankingResult {
+        let prepared = try PostMaterializer.prepare(
+            candidates: tellings.map { candidate($0.id, $0.frames) },
+            tracks: [MusicTrack(
+                id: "t", filename: "t.m4a", moodTags: ["warm"], bpm: 100,
+                energy: 0.5, valence: 0.5, loopable: true, license: "generated"
+            )]
+        )
+        var configuration = TuningConfiguration.default
+        configuration.openingCount = 0
+        configuration.maximumFeedPosts = 40
+        configuration.maximumHeroFraction = 0.9
+        return FeedRanker.rank(prepared, context: RankingContext(
+            assets: assets, signals: signals,
+            clusters: tellings.map { cluster(Self.home($0.id), $0.frames) },
+            feedState: feedState,
+            referenceDate: Self.start.addingTimeInterval(60_000_000),
+            configuration: configuration,
+            sameShot: context(plates: plates)
+        ))
+    }
+
+    /// Chapters name their own trip; anything else is an outing by itself.
+    private static func home(_ id: String) -> String {
+        id.contains(":") ? id : "outing:event-\(id)"
+    }
+
+    private func cluster(_ id: String, _ frames: [String]) -> ClusterCandidate {
+        ClusterCandidate(
+            id: id, assetIDs: frames, lens: .outing, confidence: 0.9,
+            features: ClusterFeatures(span: 3_600), cohesionScore: 0.9
+        )
+    }
+
+    private func candidate(_ id: String, _ frames: [String]) -> PostCandidate {
+        let dates = assets.filter { frames.contains($0.stableID) }.map(\.creationDate)
+        return PostCandidate(
+            id: id, clusterID: Self.home(id), lens: .outing,
+            archetype: frames.count > 1 ? .montage : .heroShot,
+            orderedAssetIDs: frames,
+            cropHints: Dictionary(uniqueKeysWithValues: frames.map {
+                ($0, CropHint(frame: .fullBleed9x16))
+            }),
+            captionInputs: CaptionInputs(
+                startDate: dates.min()!, endDate: dates.max()!, season: .summer,
+                labels: ["harbour"], assetCount: frames.count
+            ),
+            musicMood: MusicMoodVector(energy: 0.5, valence: 0.5, warmth: 0.5, night: 0),
+            cohesionScore: 0.9, noveltySeed: ReplayMath.stableSeed(id)
+        )
+    }
+
+    /// Two unit vectors at angle t are 2 sin(t/2) apart.
+    private static func print(_ seed: Int, off: Double) -> [Double] {
+        let home = unit(seed), away = unit(seed + 1_000)
+        let along = zip(home, away).reduce(0) { $0 + $1.0 * $1.1 }
+        let square = normalized(zip(away, home).map { $0 - along * $1 })
+        let angle = 2 * asin(off / 2)
+        return zip(home, square).map { cos(angle) * $0 + sin(angle) * $1 }
+    }
+
+    private static func unit(_ seed: Int) -> [Double] {
+        var state = UInt64(truncatingIfNeeded: seed) &* 2_654_435_761 &+ 1
+        return normalized((0..<32).map { _ in
+            state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return Double(state >> 11) / Double(UInt64(1) << 53) - 0.5
+        })
+    }
+
+    private static func normalized(_ vector: [Double]) -> [Double] {
+        let length = vector.reduce(0) { $0 + $1 * $1 }.squareRoot()
+        return vector.map { $0 / length }
+    }
+}

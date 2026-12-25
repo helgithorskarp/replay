@@ -100,6 +100,9 @@ if let sidecarURL = sidecarCandidates.first(where: {
 } else {
     print("sidecar: none found — running on compact 64-d vectors")
 }
+let plateSidecar = ShippedInputs.plateSidecar(besides: url)
+let plates = plateSidecar.value ?? [:]
+print(plateSidecar.banner)
 
 // Loop knobs by environment so a sweep costs a run, not a rebuild:
 //   REPLAY_CFG_occasionAssetsPerTelling=5 swift run ... replay-diag ...
@@ -607,6 +610,7 @@ var input = ReplayPipelineInput(
     assets: leveredAssets,
     signals: leveredSignals,
     fullEmbeddings: leveredEmbeddings,
+    plates: plates.filter { leveredSignals[$0.key] != nil },
     referenceDate: referenceDate,
     deviceTimeZone: ProcessInfo.processInfo.environment["REPLAY_DEVICE_TZ"]
         .flatMap(TimeZone.init(identifier:)) ?? DeviceFeedDefaults.homeTimeZone,

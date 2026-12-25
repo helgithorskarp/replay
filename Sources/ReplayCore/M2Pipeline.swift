@@ -9,6 +9,9 @@ public struct ReplayPipelineInput: Sendable {
     /// dedupe, event discontinuity). Assets without an entry keep the compact
     /// fallback, so partially filled sidecars degrade gracefully.
     public var fullEmbeddings: [String: [Float]]
+    /// The frames themselves, small and grey, for `SameShot`. A frame without
+    /// one is judged by its clock and its print.
+    public var plates: [String: GreyPlate]
     public var referenceDate: Date
     public var deviceTimeZone: TimeZone
     public var namedPlaces: [String: String]
@@ -69,6 +72,7 @@ public struct ReplayPipelineInput: Sendable {
         assets: [AssetRecord],
         signals: [String: VisionSignals],
         fullEmbeddings: [String: [Float]] = [:],
+        plates: [String: GreyPlate] = [:],
         referenceDate: Date = Date(),
         deviceTimeZone: TimeZone = .current,
         namedPlaces: [String: String] = [:],
@@ -92,6 +96,7 @@ public struct ReplayPipelineInput: Sendable {
         self.assets = assets
         self.signals = signals
         self.fullEmbeddings = fullEmbeddings
+        self.plates = plates
         // THE FEED IS A FUNCTION OF THE DAY, NOT OF THE INSTANT.
         //
         // This one line is the whole determinism fix, and it is the most
@@ -1371,6 +1376,22 @@ public enum ReplayPipeline {
             }
             cluster.assetIDs.removeAll { neighboringAssets.contains($0) }
         }
+        // What the rest of the feed shows is not available to a new telling,
+        // in any of its takes.
+        let sameShot = SameShot.Context(
+            assets: Dictionary(
+                uniqueKeysWithValues: prefilter.includedAssets.map { ($0.stableID, $0) }
+            ),
+            signals: input.signals,
+            configuration: input.configuration,
+            plates: input.plates.filter { availableIDs.contains($0.key) }
+        )
+        let elsewhere = SameShot.Shown(
+            currentState.queue.filter { $0.id != previous.id }
+                .flatMap(\.orderedAssetIDs),
+            in: sameShot
+        )
+        cluster.assetIDs.removeAll { elsewhere.shows($0) }
         guard !cluster.assetIDs.isEmpty else { return nil }
 
         let refreshAssetIDs = Set(cluster.assetIDs).union(

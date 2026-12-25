@@ -185,6 +185,8 @@ public struct PostGenerationContext: Sendable {
     /// same posture every other discovered bar here takes below its sample
     /// floor: silence is today's behaviour, never a constant.
     public var clipMomentBar: Double?
+    /// "Is this the same shot", asked by the draw and by every page cap.
+    public var sameShot: SameShot.Context
 
     public init(
         assets: [AssetRecord],
@@ -3861,29 +3863,17 @@ public enum PostCandidateGenerator {
         return selected.filter { !dropped.contains($0.stableID) }
     }
 
-    /// One moment, one page — judged over the WHOLE post instead of pair by
-    /// pair. This is the wall `capVisibleDuplicates` says owns this problem;
-    /// it did not exist, and the comment naming it has been pointing at
-    /// nothing.
+    /// One shot, one page — the backstop behind the draw, for the frames that
+    /// reach a page without being drawn: pinned ones, and the ones a later
+    /// stage hands back.
     ///
-    /// Why it cannot be another radius is recorded above: pairwise widening
-    /// was tried twice and both variants dismantled the feed (269 → 192
-    /// posts), because "near a kept frame" catches too much of any dense real
-    /// sequence. And why it cannot be the clock alone is the other half —
-    /// eight frames of one concert inside eighteen seconds are eight
-    /// different photographs, and nine frames of a buffet line in 46 seconds
-    /// are nine different dishes. So the post is partitioned into moments by
-    /// the test that reads both, and each moment gets one page.
+    /// Best frame first, and one stays only while no frame that stayed is the
+    /// same shot. Nothing chains: three frames of a slow pan, each like the
+    /// next and the ends nothing alike, keep both ends.
     ///
-    /// The partition is COMPLETE linkage, deliberately: a frame joins a moment
-    /// only when it is the same moment as EVERY frame already in it. Single
-    /// linkage chains A to C through B when A and C are nothing alike, which
-    /// is how an over-eager spread gate ate a zoo day here once before — under
-    /// complete linkage that day's five frames stay five, because the pair 28
-    /// seconds apart is outside the window and the rest are minutes apart.
-    ///
-    /// The frame each moment keeps is its worthiest, not its earliest: the
-    /// retake usually IS the keeper — that is why it was taken.
+    /// Clips are judged like stills. A clip and a photo of one kiss are one
+    /// picture to the reader, and it is `SameShot.outranks` that keeps the
+    /// photo when the clip is a small one.
     static func capSingleMomentPosts(
         _ selected: [AssetRecord],
         alwaysKeep: Set<String> = [],
@@ -3892,53 +3882,36 @@ public enum PostCandidateGenerator {
         if EnvironmentFlags.noMomentCap {
             return selected
         }
-        // Videos are exempt for the reason `capRapidSequences` gives: two
-        // clips seconds apart hold different footage by definition.
-        let stills = selected
-            .filter { $0.mediaType != .video }
-            .sorted {
-                $0.creationDate == $1.creationDate
-                    ? $0.stableID < $1.stableID
-                    : $0.creationDate < $1.creationDate
-            }
-        guard stills.count > 1 else { return selected }
-        func vector(_ asset: AssetRecord) -> [Double]? {
-            context.signals[asset.stableID]?.featureVector
+        guard selected.count > 1 else { return selected }
+        let ranked = selected.sorted { lhs, rhs in
+            let pinned = (
+                alwaysKeep.contains(lhs.stableID), alwaysKeep.contains(rhs.stableID)
+            )
+            if pinned.0 != pinned.1 { return pinned.0 }
+            let worth = (
+                context.frameWorth(lhs.stableID), context.frameWorth(rhs.stableID)
+            )
+            return worth.0 == worth.1
+                ? lhs.stableID < rhs.stableID : worth.0 > worth.1
         }
-        var moments: [[AssetRecord]] = []
-        for asset in stills {
-            let candidate = vector(asset)
-            let home = moments.firstIndex { moment in
-                moment.allSatisfy { other in
-                    CoreDedupePolicy.isSameMomentOnPage(
-                        lhsDate: asset.creationDate,
-                        lhsVector: candidate,
-                        rhsDate: other.creationDate,
-                        rhsVector: vector(other),
-                        configuration: context.configuration
-                    )
-                }
-            }
-            if let home {
-                moments[home].append(asset)
-            } else {
-                moments.append([asset])
-            }
-        }
-        guard moments.count < stills.count else { return selected }
-        var keptIDs = Set(selected.filter { $0.mediaType == .video }.map(\.stableID))
-        for moment in moments {
-            let pinned = moment.filter { alwaysKeep.contains($0.stableID) }
-            if !pinned.isEmpty {
-                keptIDs.formUnion(pinned.map(\.stableID))
+        var kept: [AssetRecord] = []
+        for asset in ranked {
+            guard let at = kept.firstIndex(where: {
+                SameShot.isSame($0, asset, in: context.sameShot)
+            }) else {
+                kept.append(asset)
                 continue
             }
-            if let best = moment.max(by: {
-                context.frameWorth($0.stableID) < context.frameWorth($1.stableID)
-            }) {
-                keptIDs.insert(best.stableID)
+            if alwaysKeep.contains(asset.stableID) {
+                kept.append(asset)
+            } else if !alwaysKeep.contains(kept[at].stableID),
+                      SameShot.outranks(
+                          asset.stableID, kept[at].stableID, in: context.sameShot
+                      ) {
+                kept[at] = asset
             }
         }
+        let keptIDs = Set(kept.map(\.stableID))
         return selected.filter { keptIDs.contains($0.stableID) }
     }
 
@@ -5190,7 +5163,7 @@ public enum PostCandidateGenerator {
         return range.lowerBound + generator.index(upperBound: ceiling - range.lowerBound + 1)
     }
 
-    private static func greedySelect(
+    static func greedySelect(
         count: Int,
         from allAssets: [AssetRecord],
         cluster: ClusterCandidate,
@@ -5298,6 +5271,19 @@ public enum PostCandidateGenerator {
             guard gap <= context.configuration.burstMaximumGap else { return threshold }
             return max(threshold, context.configuration.dedupeDistance * 1.5)
         }
+        // ONE SHOT, ONE SEAT, and the seat is not spent on finding out. A
+        // repeat drawn here used to be cut by the page caps afterwards, and
+        // the post shipped a frame short. Every drawn frame takes its other
+        // takes out of the pool at once, whatever the pool's size, and the
+        // seat goes to the next different picture.
+        let oneSeat = !RuleSwitches.isDisabled("gen.sameShotDraw")
+        if oneSeat, !pinned.isEmpty {
+            pool.removeAll { candidate in
+                pinned.contains {
+                    SameShot.isSame($0, candidate, in: context.sameShot)
+                }
+            }
+        }
         if let dupeThreshold {
             for anchor in pinned {
                 guard let anchorVector = context.signals[anchor.stableID]?
@@ -5401,22 +5387,37 @@ public enum PostCandidateGenerator {
                     + experienceVideo
                 return (asset, score)
             }
-            let best = scored.sorted {
+            var best = scored.sorted {
                 $0.1 == $1.1 ? $0.0.stableID < $1.0.stableID : $0.1 > $1.1
-            }.first!
-            selected.append(best.0)
-            if let scene = sceneByAssetID[best.0.stableID] {
+            }.first!.0
+            pool.removeAll { $0.stableID == best.stableID }
+            if oneSeat {
+                let takes = pool.filter {
+                    SameShot.isSame(best, $0, in: context.sameShot)
+                }
+                // The draw chose the shot. Which file of it to show is a
+                // different question with a different answer.
+                for take in takes where SameShot.outranks(
+                    take.stableID, best.stableID, in: context.sameShot
+                ) { best = take }
+                let gone = Set(takes.map(\.stableID))
+                pool.removeAll {
+                    gone.contains($0.stableID)
+                        || SameShot.isSame(best, $0, in: context.sameShot)
+                }
+            }
+            selected.append(best)
+            if let scene = sceneByAssetID[best.stableID] {
                 representedScenes.insert(scene)
             }
-            pool.removeAll { $0.stableID == best.0.stableID }
             if let dupeThreshold,
-               let bestVector = context.signals[best.0.stableID]?.featureVector,
+               let bestVector = context.signals[best.stableID]?.featureVector,
                !bestVector.isEmpty {
                 let dupes = pool.filter { candidate in
                     guard let vector = context.signals[candidate.stableID]?
                         .featureVector, !vector.isEmpty else { return false }
                     let distance = ReplayMath.vectorDistance(vector, bestVector)
-                    let bar = sweepBar(dupeThreshold, candidate, best.0)
+                    let bar = sweepBar(dupeThreshold, candidate, best)
                     return distance.map { $0 < bar } ?? false
                 }
                 if !dupes.isEmpty {
@@ -7900,7 +7901,7 @@ public enum PostCandidateGenerator {
         }
     }
 
-    private static func frameKind(for archetype: PostArchetype) -> FrameKind {
+    static func frameKind(for archetype: PostArchetype) -> FrameKind {
         switch archetype {
         case .photoDump: return .gridCell
         case .seasonRecap: return .card4x5
@@ -7908,7 +7909,7 @@ public enum PostCandidateGenerator {
         }
     }
 
-    private static func bestVideoTrim(
+    static func bestVideoTrim(
         for asset: AssetRecord,
         signal: VisionSignals?
     ) -> VideoTrim {
