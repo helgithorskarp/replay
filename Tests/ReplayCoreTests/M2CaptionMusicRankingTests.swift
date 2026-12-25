@@ -2,26 +2,14 @@ import Foundation
 import Testing
 @testable import ReplayCore
 
-/// The music matcher, the ranker, and what the CAPTION FACT SHEET still owes
-/// the words — the clock, the zones, and a spec that must decode however old
-/// it is.
-///
-/// It was mostly a caption-writer suite. On 2026-08-21 the writer died and
-/// with it the validator tests, the register-ladder tests, the hashtag
-/// fallback and the claim-evidence regressions — seven hundred lines whose
-/// subject no longer exists. What is left is what was never about wording:
-/// the endpoint timezones that decide which DAY a post is, the device-zone
-/// fallback, the decode-never-throws contract, and the music and ranking
-/// tests that always lived here.
+/// The music matcher, the ranker and the caption fact sheet: the endpoint time zones
+/// that decide which day a post is, the device-zone fallback and the rule that decoding
+/// never throws.
 @Suite
 struct M2CaptionMusicRankingTests {
-    /// A SPEC OLDER THAN THE FIELDS ON IT MUST STILL DECODE.
-    ///
-    /// The standing rule (`PersistedReplayState.init(from:)`): a field added
-    /// to a persisted type may never cost a user their index. It cuts the
-    /// other way too — `captionStamp` was REMOVED on 0821 with the writer it
-    /// recorded, and a spec still carrying one has to decode as if it never
-    /// did, or every phone with a queue on it reindexes from nothing.
+    /// A persisted spec must decode however old it is (see
+    /// `PersistedReplayState.init(from:)`). A spec that still carries the retired
+    /// `captionStamp` decodes as if it did not.
     @Test
     func postSpecDecodesWithoutOrWithRetiredCaptionFields() throws {
         let legacy = """
@@ -38,8 +26,7 @@ struct M2CaptionMusicRankingTests {
         #expect(spec.captionInputs == nil)
         #expect(spec.headline == "may 3, 2023")
 
-        // The same spec as a phone that shipped the caption stamp wrote it.
-        // The retired key is simply not read.
+        // The same spec with a caption stamp. The retired key is not read.
         let stamped = """
         {"archetype":"montage","captionNamesNothing":true,"cohesionScore":0.5,
          "cropRects":{},"headline":"may 3, 2023","id":"post:legacy",
@@ -57,10 +44,8 @@ struct M2CaptionMusicRankingTests {
         #expect(restamped.captionFamily == "place-read")
     }
 
-    /// THE CAPTURE ZONE DECIDES THE DATE, not the machine reading the file.
-    ///
-    /// 2024-01-01T00:30Z is still December 31 in Los Angeles, and the rung the
-    /// caption stands on has to be the one the photographer was living in.
+    /// The capture zone decides the date, not the machine reading the file:
+    /// 2024-01-01T00:30Z is still December 31 in Los Angeles.
     @Test
     func theCaptureZoneDecidesWhichDayAPostIsOn() {
         let instant = Date(timeIntervalSince1970: 1_704_069_000) // 2024-01-01T00:30Z
@@ -75,20 +60,15 @@ struct M2CaptionMusicRankingTests {
         )
         inputs.memberLocalYearMonths = [202312, 202401]
         let written = TimePlaceCaption.write(inputs: inputs)
-        // Local December 31 to local January 2. Three days say which days,
-        // where they used to print the two years they touch.
+        // Local December 31 to January 2: three days say which days.
         #expect(written.copy.headline == "Dec 31 to Jan 2, 2024")
         #expect(written.copy.subhead.isEmpty)
         #expect(written.namesNothing)
     }
 
-    /// TWO ENDPOINTS, TWO ZONES. Thirty minutes apart in absolute time, and
-    /// locally December 31 in Los Angeles and January 1 in Tokyo — so the post
-    /// crosses a year and may claim neither month.
-    ///
-    /// The span must be printed ONCE. A month span glued to a year span once
-    /// shipped *"2023 to 2024, 2023 to 2024"* on the owner's own feed. The
-    /// two days now say themselves, and the year is still said once.
+    /// Endpoints in different zones: December 31 in Los Angeles and January 1 in Tokyo,
+    /// thirty minutes apart. The post crosses a year, so it claims neither month, and the
+    /// span and year are printed once.
     @Test
     func endpointTimezonesControlTheRungAndTheEraIsSaidOnce() {
         var inputs = CaptionInputs(
@@ -109,10 +89,8 @@ struct M2CaptionMusicRankingTests {
         #expect(written.copy.subhead.isEmpty)
     }
 
-    /// AN INVALID CAPTURE ZONE FALLS BACK TO THE DEVICE'S, NEVER TO GMT.
-    ///
-    /// 02:00 UTC on January 1 is still December 31 in Honolulu. Nothing here
-    /// is about wording: it is about which date the fact sheet resolves to.
+    /// An invalid capture zone falls back to the device's, never to GMT. 02:00 UTC on
+    /// January 1 is still December 31 in Honolulu.
     @Test
     func missingOrInvalidCaptureZonesUseDeviceTimezoneInsteadOfGMT() {
         var inputs = CaptionInputs(
@@ -476,11 +454,8 @@ struct M2CaptionMusicRankingTests {
         var infeasibleContext = context
         infeasibleContext.assets = sameMonthAssets + candidateAssets
         infeasibleContext.feedState = FeedState(queue: compressed)
-        // An unsatisfiable opening used to abandon the whole feed. Measured on
-        // a real library that is the common case, not the exceptional one — it
-        // published four posts from over a hundred valid candidates — so the
-        // ranker now keeps the best safe partial opening, warns, and continues
-        // under the ongoing constraints, which are asserted below.
+        // An unsatisfiable opening is common on real libraries, so the ranker keeps the best
+        // safe partial opening, warns and continues under the ongoing constraints.
         let stopped = FeedRanker.rank(prepared, context: infeasibleContext)
         #expect(!stopped.posts.isEmpty)
         #expect(!stopped.constraintWarnings.isEmpty)

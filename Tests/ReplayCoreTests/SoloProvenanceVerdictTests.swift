@@ -3,22 +3,13 @@ import Testing
 
 @testable import ReplayCore
 
-/// The two solo arms of the publication verdict, tested on the two frames that
-/// commissioned them.
+/// The two solo arms of the publication verdict: saved media without context and junk
+/// attribution. The learned junk probe can vouch for a saved press photograph or a
+/// lecture slide, and the wall's rescue clause then never asks those checks.
 ///
-/// Both leaked into the feed the owner scrolled on 2026-08-14, and both were
-/// traced through the shipped pipeline against his own evening index before a
-/// line of the fix was written. They are one defect: the learned junk probe
-/// scored the saved press photograph 0.2268 and the lecture slide 0.2171
-/// against a keep bar of 0.30, and the wall's rescue clause returns as soon as
-/// the probe vouches — so `isSavedMediaWithoutContext`, which convicts the
-/// first, and `junkAttribution`, which convicts the second, were never asked.
-///
-/// The fixtures below carry those frames' MEASURED signals, so a future change
-/// that re-opens either hole fails here rather than on his phone. The tests
-/// that matter most are the survivals: the same provenance with somebody
-/// actually in the frame is a photograph a friend sent him, and it keeps its
-/// page.
+/// The fixtures carry realistic measured signals. The survivals matter most: the same
+/// provenance with somebody actually in the frame is a photograph a friend sent, and
+/// keeps its page.
 @Suite("Solo provenance and utility verdicts")
 struct SoloProvenanceVerdictTests {
 
@@ -34,9 +25,8 @@ struct SoloProvenanceVerdictTests {
         return Calendar(identifier: .gregorian).date(from: components)!
     }
 
-    /// A library with a camera vocabulary: 240 attested 4032x3024 frames, well
-    /// clear of `CameraShapes.minimumSample`. Every bar the verdict uses is
-    /// measured off this population by the code under test.
+    /// A library with a camera vocabulary: 240 attested 4032x3024 frames, well over
+    /// `CameraShapes.minimumSample`.
     private static func attestedLibrary() -> [AssetRecord] {
         (0..<240).map { index in
             AssetRecord(
@@ -57,10 +47,8 @@ struct SoloProvenanceVerdictTests {
         }
     }
 
-    /// A background roll big enough for `RollBars` to be measurable, with a
-    /// median top-label confidence of 0.80 — deliberately BELOW the fixtures'
-    /// own 0.87, so `namelessSolo` cannot be what refuses them and each arm is
-    /// tested on its own merits.
+    /// A background library big enough for `RollBars`, with a median top-label confidence
+    /// of 0.80, below the fixtures' 0.87, so `namelessSolo` is not what refuses them.
     private static func backgroundRoll() -> [String: VisionSignals] {
         var signals: [String: VisionSignals] = [:]
         for index in 0..<60 {
@@ -151,9 +139,8 @@ struct SoloProvenanceVerdictTests {
         )
     }
 
-    /// The driver frame's own measured signals: one face filling 0.69% of the
-    /// frame, `people`/`adult` at 0.761, a high aesthetic (press photography is
-    /// well shot — that is the whole problem) and a trace of sponsor text.
+    /// A saved press photograph: a face filling 0.69% of the frame, `people`/`adult` at
+    /// 0.761, a high aesthetic and a trace of sponsor text.
     private static func savedPressPhotographSignal(
         _ id: String, faceArea: Double = 0.0069
     ) -> VisionSignals {
@@ -179,10 +166,8 @@ struct SoloProvenanceVerdictTests {
         return signal
     }
 
-    /// The lecture frame's own measured signals: text geometry covering 0.488
-    /// of the frame, a lecturer's face at 0.23%, and `people`/`adult` at 0.871
-    /// — confidently ABOVE the roll's median, which is exactly why
-    /// `namelessSolo` waved it through.
+    /// A lecture slide: text covering 0.488 of the frame, a face at 0.23%, and
+    /// `people`/`adult` at 0.871, above the median, so `namelessSolo` passes it.
     private static func lectureSlideSignal(
         _ id: String, faceArea: Double = 0.00227
     ) -> VisionSignals {
@@ -229,8 +214,7 @@ struct SoloProvenanceVerdictTests {
 
     @Test("A saved press photograph given a whole page is declined")
     func savedPressPhotographSoloDeclines() {
-        // 1200x1199 is the driver frame's real shape, and no attested camera
-        // in the fixture library ever wrote it.
+        // No attested camera in the fixture library wrote 1200x1199.
         let asset = Self.asset("verstappen", width: 1200, height: 1199, hasCameraMetadata: false)
         let verdict = Self.verdict(
             post: Self.solo("verstappen", labels: ["people", "adult", "machine"]),
@@ -243,9 +227,7 @@ struct SoloProvenanceVerdictTests {
 
     @Test("A photographed lecture slide given a whole page is declined")
     func lectureSlideSoloDeclines() {
-        // A REAL camera wrote this one, with GPS — nothing about its
-        // provenance is suspicious, and that is the point: the acquisition arm
-        // must not be what refuses it.
+        // A real camera wrote this one, with GPS, so the acquisition arm must not refuse it.
         let asset = Self.asset(
             "lecture", width: 4032, height: 3024, hasCameraMetadata: true,
             coordinate: Coordinate(latitude: 63.99, longitude: -22.55)
@@ -261,9 +243,8 @@ struct SoloProvenanceVerdictTests {
 
     @Test("namelessSolo could never have caught the lecture")
     func lectureIsNotNameless() {
-        // The frame names plenty — `people` at 0.871 against a 0.80 median —
-        // which is why point 11 needed an arm of its own rather than a wider
-        // `namelessSolo`. Pinned so nobody 'simplifies' the two into one.
+        // The frame names plenty (`people` at 0.871 against a 0.80 median), so it needs an
+        // arm of its own rather than a wider `namelessSolo`.
         let signal = Self.lectureSlideSignal("lecture")
         let bars = PostVerdict.RollBars.measure(signals: Self.backgroundRoll())
         #expect(PostVerdict.topLabelConfidence(signal)! > bars.topLabelConfidenceMedian!)
@@ -273,10 +254,7 @@ struct SoloProvenanceVerdictTests {
 
     @Test("The same provenance with somebody actually in the frame keeps its page")
     func airDroppedPhotographOfPeopleSurvives() {
-        // Byte for byte the driver's provenance — headerless, a shape no
-        // camera in the library wrote — and a face filling 4% of the frame.
-        // This is the photograph a friend sent him, and the doctrine says it
-        // is a real memory.
+        // The same provenance with a face filling 4% of the frame: a photograph a friend sent.
         let asset = Self.asset("shared", width: 1200, height: 1199, hasCameraMetadata: false)
         let verdict = Self.verdict(
             post: Self.solo("shared", labels: ["people", "adult"]),
@@ -304,11 +282,8 @@ struct SoloProvenanceVerdictTests {
 
     @Test("A headerless dog photograph keeps its page")
     func headerlessDogSurvives() {
-        // The class the blunt fix would have destroyed: 37 shipped frames on
-        // his evening feed are headerless small-format REAL photographs, and
-        // the measured examples are dogs and landscapes. This one is
-        // camera-shaped, so the acquisition arm never sees it, and it names no
-        // screen or document, so the utility arm never sees it either.
+        // Headerless small-format real photographs exist, many of dogs and landscapes. This
+        // one is camera-shaped and names no screen or document, so neither arm sees it.
         let asset = Self.asset("dog", width: 4032, height: 3024, hasCameraMetadata: false)
         var signal = VisionSignals(
             assetID: "dog",
@@ -335,10 +310,7 @@ struct SoloProvenanceVerdictTests {
 
     @Test("A library too small to have a camera vocabulary stands the arm down")
     func smallLibraryStandsAcquisitionArmDown() {
-        // 300 assets, none attested: `CameraShapes` cannot be built, so the
-        // arm refuses to guess. The same frame that declines above publishes
-        // here, and that is the difference between a measured rule and a typed
-        // one.
+        // With no attested assets `CameraShapes` cannot be built, so the arm does not guess.
         let library = (0..<300).map {
             Self.asset("small-\($0)", width: 4032, height: 3024, hasCameraMetadata: nil)
         }
@@ -354,13 +326,9 @@ struct SoloProvenanceVerdictTests {
 
     @Test("A camcorder's shape is not evidence about a still")
     func cameraShapesIgnoreVideo() {
-        // The category error found on 2026-08-14: the vocabulary was built
-        // from every attested asset, so the VIDEO sensor's 1920x1080 sat in a
-        // set that is only ever consulted about a photograph — and a
-        // headerless 1080x1920 still, which is the shape of a phone screen,
-        // read as camera-produced on the strength of a clip. A camcorder shape
-        // can only ever excuse a still, never convict one, so this direction
-        // is the whole point.
+        // The camera vocabulary is consulted about photographs, so video shapes such as
+        // 1920x1080 must not let a headerless 1080x1920 still (a phone screen's shape) pass
+        // as camera-produced.
         var library = Self.attestedLibrary()
         for index in 0..<40 {
             var clip = Self.asset(
@@ -379,8 +347,7 @@ struct SoloProvenanceVerdictTests {
             SavedContentProvenance.verdict(for: screenShaped, shapes: shapes)
                 == .saved
         )
-        // And the still the clips were shot beside is untouched, so this is a
-        // narrowing of the vocabulary and not a widening of the verdict.
+        // The still shot beside the clips is untouched.
         let cameraShaped = Self.asset(
             "real", width: 4032, height: 3024, hasCameraMetadata: false
         )
@@ -392,11 +359,8 @@ struct SoloProvenanceVerdictTests {
 
     @Test("A Live Photo counts as a still, so a Live-Photo roll keeps a vocabulary")
     func livePhotosCountTowardsTheVocabulary() {
-        // The regression the stills-only narrowing could have caused: on the
-        // owner's roll 172 of the 382 attested frames are Live Photos, and
-        // dropping them takes the sample to 111 — under `minimumSample`, which
-        // would stand the whole acquisition arm down. A Live Photo is a still
-        // with a clip stapled to it and its pixels come off the stills sensor.
+        // Live Photos count as stills, since their pixels come off the stills sensor.
+        // Dropping them can take the sample under `minimumSample` and stand the arm down.
         var library = (0..<240).map { index -> AssetRecord in
             var asset = Self.asset(
                 "live-\(index)", width: 4032, height: 3024, hasCameraMetadata: true
@@ -415,10 +379,7 @@ struct SoloProvenanceVerdictTests {
 
     @Test("A multi-frame post is never touched by either arm")
     func multiFramePostsAreUntouched() {
-        // The narrowing that made the fix shippable: inside a post with
-        // company, the probe's rescue costs one frame among several that vouch
-        // for it. Measured on his evening feed, every one of the 183 surviving
-        // posts is frame-for-frame identical and only 6 solos left.
+        // Inside a post with company, the probe's rescue costs only one frame among several.
         var post = Self.solo("verstappen", labels: ["people", "adult", "machine"])
         post.spec.orderedAssetIDs = ["verstappen", "bg-10"]
         post.candidate.orderedAssetIDs = ["verstappen", "bg-10"]
@@ -436,10 +397,8 @@ struct SoloProvenanceVerdictTests {
 
     // MARK: - the third arm: a seat, not a frame
 
-    /// A frame off the owner's own camera, GPS and all, so nothing about its
-    /// provenance is suspicious and nothing about it should be. The garment's
-    /// name is the whole case, and it rides here as a label: a word the
-    /// system's classifier does not offer today, pinned for the one that does.
+    /// A frame off a real camera with GPS. The garment's name is the whole case, carried
+    /// as a label the system classifier does not offer today.
     private static func intimateSignal(_ id: String) -> VisionSignals {
         VisionSignals(
             assetID: id,
@@ -485,7 +444,7 @@ struct SoloProvenanceVerdictTests {
 
     @Test("A starred one is the owner asking for the page")
     func starredIntimateSoloSurvives() {
-        // A star is him saying he wants this frame.
+        // A star means the frame is wanted.
         var asset = Self.ownCamera("hotel")
         asset.isFavorite = true
         let verdict = Self.verdict(
@@ -499,9 +458,8 @@ struct SoloProvenanceVerdictTests {
 
     @Test("The frame is refused a SEAT, not the library")
     func intimateFrameRidesInsideATelling() {
-        // The narrowing that makes this shippable, and the whole argument
-        // for putting it in the solo lane: four-up inside a May telling the
-        // same photograph is context, and the ablated build ships it there.
+        // The rule sits in the solo lane only: among four frames of one telling the same
+        // photograph is context and ships.
         var post = Self.solo("hotel", labels: ["people", "adult", "clothing"])
         post.spec.orderedAssetIDs = ["hotel", "bg-10"]
         post.candidate.orderedAssetIDs = ["hotel", "bg-10"]
@@ -518,9 +476,8 @@ struct SoloProvenanceVerdictTests {
 
     @Test("Beachwear and sportswear are not underwear")
     func theWardrobeIsNotTheIntimateList() {
-        // The generality line: a roll of holidays and five-a-side is made of
-        // these, and every one of them keeps its page. All but the last two
-        // are labels the classifier really gives.
+        // Ordinary holiday and sport labels keep their page. All but the last two are real
+        // classifier labels.
         #expect(!PostVerdict.labelsSpeakIntimateClothing([
             "clothing", "swimsuit", "wetsuit", "suit", "footwear",
             "shorts", "bikini",
@@ -529,8 +486,8 @@ struct SoloProvenanceVerdictTests {
 
     @Test("A label convicts only when it IS the word")
     func aLabelConvictsOnlyWhenItIsTheWord() {
-        // Classifier labels that carry one of the words inside another. A
-        // substring test would take the page off every one of them.
+        // Classifier labels that contain one of the words inside another, which a substring
+        // test would refuse.
         #expect(!PostVerdict.labelsSpeakIntimateClothing([
             "briefcase", "library", "zebra", "branch", "brass_music",
             "celebration",
@@ -542,9 +499,7 @@ struct SoloProvenanceVerdictTests {
 
     @Test("Both arms are ablatable")
     func bothArmsAreAblatable() {
-        // Every rule behind a switch. This asserts the switch NAMES exist and
-        // are the ones the loop will type; the ablation itself is an
-        // environment variable and cannot be set from inside a test process.
+        // Asserts the switch names exist; the ablation itself is an environment variable.
         #expect(!PostVerdict.soloArmSwitchNames.isEmpty)
         #expect(PostVerdict.soloArmSwitchNames.contains("verdict.acquiredSolo"))
         #expect(PostVerdict.soloArmSwitchNames.contains("verdict.utilitySolo"))

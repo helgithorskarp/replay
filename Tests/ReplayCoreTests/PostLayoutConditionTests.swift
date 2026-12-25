@@ -1,15 +1,9 @@
 import Testing
 @testable import ReplayCore
 
-// The conditional-mosaic rules (2026-08-05, the owner's decision, verbatim):
-// "I don't like the posts where we have SPLIT SCREENS. I would rather prefer
-// have it a swipeable post ... because it just looks off sometimes when the
-// DIMENSIONS of the pictures is bad", and "the split screen stuff DOESN'T
-// WORK WITH VIDEO". Hard rule: a post holding ANY clip never tiles — a tiled
-// clip is frozen, `PlaybackController` plays exactly one of two `AVPlayer`s.
-// Conditional rule: tiles only when every frame is portrait, the orientation
-// class the tile itself belongs to. Mosaic is conditioned, never deleted: it
-// is what took the renderer from two effective shapes to three.
+// Mosaic is conditional. A post holding a clip never tiles, since a tiled clip is frozen
+// (`PlaybackController` plays one of two `AVPlayer`s). Otherwise it tiles only when every
+// frame is portrait, the tile's own orientation.
 
 @Test
 func videoExcludesMosaicFromEveryMenu() {
@@ -44,8 +38,7 @@ func agreeingStillDumpStillTilesNaturally() {
 @Test
 func framesTileMeansEveryFramePortrait() {
     #expect(PostLayout.framesTile(dimensions: [(3024, 4032), (1080, 1920)]))
-    // One landscape frame disqualifies the set — the "Emerald Bay crushed
-    // into a tile" case, reference slot 146: [1.331, 0.75, 0.75].
+    // One landscape frame disqualifies the set: it would be crushed into a tile.
     #expect(!PostLayout.framesTile(dimensions: [(4032, 3024), (3024, 4032), (3024, 4032)]))
     // A square is not portrait: it fills 56% of a 9:16 tile, the letterbox
     // look the rule exists to refuse. And all-landscape fails too — the tile
@@ -57,8 +50,7 @@ func framesTileMeansEveryFramePortrait() {
 
 @Test
 func resolveRefusesARequestedMosaicOverVideo() {
-    // A persisted spec that asked for mosaic before the hard rule existed
-    // re-draws as a carousel — the feed must never show a frozen tile.
+    // A persisted spec asking for a mosaic that breaks the rule re-draws as a carousel.
     let resolved = PostLayout.resolve(
         .mosaic,
         archetype: .montage,
@@ -83,8 +75,8 @@ func resolveRefusesARequestedMosaicOverDimensions() {
 
 @Test
 func legacySpecsWithoutTheFieldKeepTheirShape() {
-    // `tileDimensionsAgree == nil` (pre-field persistence) reads as "agrees":
-    // a shipped all-still mosaic must not shift under the reader on upgrade.
+    // `tileDimensionsAgree == nil` (persisted before the field) reads as agreeing, so an
+    // all-still mosaic does not shift on upgrade.
     let spec = PostSpec(
         id: "post:x", archetype: .photoDump,
         orderedAssetIDs: ["a", "b", "c", "d"],

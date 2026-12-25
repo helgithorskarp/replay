@@ -2,29 +2,18 @@ import Foundation
 import Testing
 @testable import ReplayCore
 
-/// THE 10CC CONCERT, AND WHAT CONVICTED IT.
+/// A clip needs an accuser.
 ///
-/// The owner filmed 78 seconds of a band on his own phone. Vision read it
-/// `people 0.80 / adult 0.78 / performance 0.54 / concert 0.52`, aesthetic
-/// 0.75, no text at all. It carried no coordinate and no camera header, it was
-/// the only thing he filmed that night so nothing sat beside it to vouch for
-/// it, and it died `junk.savedImage` in every build with `junkRule` EMPTY —
-/// no semantic rule had anything to say about it. Nothing accused it. It
-/// simply failed to produce papers.
-///
-/// The doctrine it broke is the roll's oldest: *acquired-from-a-screen is
-/// junk; everything else is UNSURE, not keep* — and UNSURE must not be
-/// CONVICTED. Every signal below is the real reading for that clip
-/// (`382BE267` in `library-bloom.json`) and for the saved tweet that must
-/// stay dead beside it (`DA9D0C96`).
+/// A concert clip with no coordinate, a probed and absent camera header and nothing
+/// beside it to vouch for it has no semantic rule against it. Acquired-from-a-screen is
+/// junk; everything else is unsure, and unsure must not be convicted. The signals are
+/// realistic readings for that clip and for a saved tweet that must stay dead.
 @Suite("A clip needs an accuser")
 struct ClipJunkNeedsEvidenceTests {
 
     // MARK: - fixtures
 
-    /// The concert clip's own record: 720x1280, no coordinate, PROBED and
-    /// headerless. The probed header is the point — this is not an unknown,
-    /// it is a measured absence, and a measured absence is still an absence.
+    /// 720x1280, no coordinate, probed and headerless: a measured absence, still only an absence.
     private static func concertClip() -> AssetRecord {
         var asset = AssetRecord(
             stableID: "10cc",
@@ -61,8 +50,7 @@ struct ClipJunkNeedsEvidenceTests {
         )
     }
 
-    /// Twelve frames of a band playing — the clip's own evidence, which says
-    /// nothing about screens.
+    /// Twelve frames of a band playing, nothing about screens.
     private static func bandFrames() -> [VideoFrameSignal] {
         (0..<12).map { index in
             VideoFrameSignal(
@@ -78,7 +66,7 @@ struct ClipJunkNeedsEvidenceTests {
         }
     }
 
-    /// The saved-tweet shape: a quarter of the clip reads `screenshot`.
+    /// A saved tweet: a quarter of the clip reads `screenshot`.
     private static func screenFrames() -> [VideoFrameSignal] {
         (0..<12).map { index in
             VideoFrameSignal(
@@ -103,9 +91,7 @@ struct ClipJunkNeedsEvidenceTests {
         CoreDedupePolicy.isSavedMediaWithoutContext(
             asset,
             signal: signal,
-            // The owner's roll: real captures carry coordinates and headers,
-            // so both norms are armed. This is the state in which the clip
-            // died.
+            // Real captures carry coordinates and headers, so both norms are armed.
             gpsIsNorm: true,
             nearRealCapture: false,
             sessionCompanions: 0,
@@ -121,8 +107,7 @@ struct ClipJunkNeedsEvidenceTests {
     func silenceDoesNotConvictAClip() {
         let clip = Self.concertClip()
         let signal = Self.concertSignal(frames: Self.bandFrames())
-        // The absences are all real — this is not a test that the clip looks
-        // innocent, it is a test that failing to produce papers is not guilt.
+        // Failing to produce provenance is not guilt.
         #expect(clip.hasCameraMetadata == false)
         #expect(clip.coordinate == nil)
         #expect(max(clip.pixelWidth, clip.pixelHeight) < 2000)
@@ -137,9 +122,7 @@ struct ClipJunkNeedsEvidenceTests {
         )
     }
 
-    /// The map to the arm. The clip died with `junkAttribution` EMPTY: no
-    /// semantic rule was involved at all, which is what made the defect
-    /// invisible in every fate dump.
+    /// No semantic rule is involved in this wall: `junkAttribution` stays empty.
     @Test("Nothing semantic ever had an opinion about the concert clip")
     func noSemanticRuleEverNamedIt() {
         #expect(
@@ -183,9 +166,7 @@ struct ClipJunkNeedsEvidenceTests {
 
     // MARK: - nothing behind the wall moved
 
-    /// The narrowing is CLIP-ONLY. A photograph with the identical absences
-    /// is convicted exactly as it was — the 49 photo kills on the reference
-    /// roll are untouched, and this is the test that says so.
+    /// The narrowing is clip-only: a photograph with the same absences is convicted.
     @Test("A photograph with the same absences is convicted exactly as before")
     func photographsAreUntouched() {
         var still = Self.concertClip()
@@ -201,8 +182,8 @@ struct ClipJunkNeedsEvidenceTests {
         #expect(Self.convicted(still, signal))
     }
 
-    /// The rule narrows ONE wall. The metadata prefilter's sub-1100 short-form
-    /// class runs before Vision and is not asked this question at all.
+    /// The metadata prefilter's sub-1100 short-form class runs before Vision and is not
+    /// asked this question.
     @Test("The sub-1100 saved-video class dies before Vision, as before")
     func theShortFormPrefilterStillKills() {
         var save = Self.concertClip()
@@ -212,9 +193,7 @@ struct ClipJunkNeedsEvidenceTests {
             MetadataPrefilter.suspectClass(save, configuration: .default)
                 == .savedImage
         )
-        // …and the concert clip's own 1280 long side is above it, which is
-        // why the Vision wall was the only thing standing between it and the
-        // feed.
+        // The concert clip's 1280 long side is above it.
         #expect(
             MetadataPrefilter.suspectClass(
                 Self.concertClip(), configuration: .default
@@ -224,14 +203,11 @@ struct ClipJunkNeedsEvidenceTests {
 
     // MARK: - the same absence, one stage later
 
-    /// The lone-card bar was the same conviction wearing a probability: the
-    /// probe's LAST scalar is the camera header, and on the concert clip it
-    /// reads 0.0. `probabilityWithoutTheHeader` asks the model the same
-    /// question with that absence taken out of the evidence.
+    /// The probe's last scalar is the camera header, so the lone-card bar could convict on
+    /// its absence. `probabilityWithoutTheHeader` asks with it withheld.
     ///
-    /// The probe here is synthetic and its arithmetic is checkable by hand —
-    /// every weight is zero except the header's, so the two readings differ by
-    /// exactly the header term and nothing else can be confounding them.
+    /// The probe is synthetic: every weight is zero except the header's, so the two readings
+    /// differ by exactly the header term.
     @Test("A conviction a missing header bought does not survive withholding it")
     func theHeaderCanBeWithheld() {
         let scalarCount = JunkProbe.assetScalars(
@@ -260,8 +236,7 @@ struct ClipJunkNeedsEvidenceTests {
         ).count
         var weights = [Double](repeating: 0, count: 2 + scalarCount)
         weights[weights.count - 1] = -4
-        // The embedding itself pushes this one over: bias 2 stands in for
-        // everything the model saw in the picture.
+        // Bias 2 stands in for everything the model saw in the picture.
         let probe = JunkProbe(weights: weights, bias: 2)
         var scalars = [Double](repeating: 0, count: scalarCount)
         scalars[scalarCount - 1] = 0
@@ -273,7 +248,7 @@ struct ClipJunkNeedsEvidenceTests {
     }
 
     /// The withheld value and the fallback `assetScalars` uses when nothing
-    /// can answer the header question are ONE constant, so they cannot drift.
+    /// can answer the header question are one constant, so they cannot drift.
     @Test("Withholding uses the value the scalar block already calls unknown")
     func theWithheldValueIsTheUnknownValue() {
         var unprobed = Self.concertClip()
@@ -287,9 +262,8 @@ struct ClipJunkNeedsEvidenceTests {
 
     // MARK: - the switch
 
-    /// ABLATION: `REPLAY_DISABLE=wall.clipJunkNeedsEvidence` puts the clip
-    /// back on the wall. The switch is an environment flag read once per
-    /// process, so the claim is written to hold in both halves of the sweep.
+    /// `REPLAY_DISABLE=wall.clipJunkNeedsEvidence` puts the clip back on the wall. The switch
+    /// is read once per process, so the claim holds in both halves.
     @Test("The rule ablates")
     func theRuleAblates() {
         #expect(

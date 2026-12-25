@@ -2,17 +2,15 @@ import Testing
 
 @testable import ReplayCore
 
-/// THE FLOOR UNDER THE INDEX WRITE.
-///
-/// A full disk eats the scoring checkpoint twelve times a pass without a word,
-/// and the next launch scans the whole library again. The arithmetic that
-/// refuses such a write lives in Core so that a test can reach it.
+/// The floor under the index write. A full disk must not silently eat the scoring
+/// checkpoint, so the arithmetic that refuses such a write lives in Core where a test
+/// reaches it.
 @Suite("Never-fails floors")
 struct NeverFailsFloorsTests {
 
     @Test("a full volume refuses the write before it starts")
     func storageFloorRefuses() {
-        // The owner's index is 34 MB.
+        // A large index, 34 MB.
         let payload = 34 * 1_000_000
         #expect(!StorageFloor.admitsWrite(
             payloadBytes: payload, availableBytes: 20 * 1_000_000

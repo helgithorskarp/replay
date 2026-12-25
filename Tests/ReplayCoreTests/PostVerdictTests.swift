@@ -3,22 +3,12 @@ import Testing
 
 @testable import ReplayCore
 
-/// The publication verdict, tested on the post that made the case for it.
+/// The publication verdict, shaped after a post of one bare-ceiling frame that passes
+/// every frame, cluster and place gate because none of them sees the assembled post.
 ///
-/// Post 114 of the feed that shipped to his phone — "the start of a long run"
-/// — was ONE frame of a bare ceiling, photographed as renovation
-/// documentation. It had no faces, an empty `captionInputs.labels`, and a
-/// strongest scene label around 0.50 on a roll whose median top label reads
-/// 0.830. It shipped anyway, because the GEOGRAPHY qualified: every gate it
-/// passed was asking about a frame, a cluster or a place, and none of them was
-/// ever handed the assembled post.
-///
-/// So the fixtures here are shaped like that post, and the tests that matter
-/// most are the ones that say what must NOT be refused: a landscape carried by
-/// a confident label, a portrait carried by a face, and — the one that keeps
-/// this general rather than tuned to his roll — the same ceiling frame on a
-/// roll whose own labels are all weak, where 0.50 is a normal reading and the
-/// post is nobody's mistake.
+/// The tests that matter most say what must not be refused: a landscape carried by a
+/// confident label, a portrait carried by a face, and the same ceiling frame in a
+/// library whose labels are all weak, where 0.50 is a normal reading.
 @Suite("Publication verdict")
 struct PostVerdictTests {
 
@@ -34,10 +24,8 @@ struct PostVerdictTests {
         return Calendar(identifier: .gregorian).date(from: components)!
     }
 
-    /// A roll with a KNOWN median top-label confidence (0.80) and a known
-    /// aesthetic floor (0.40), large enough to clear the sample floor. Both
-    /// bars are read off this population by the code under test — nothing here
-    /// is a constant the implementation may also hold.
+    /// A library with a known median top-label confidence (0.80) and aesthetic floor (0.40),
+    /// over the sample floor.
     private static func backgroundRoll() -> [String: VisionSignals] {
         var signals: [String: VisionSignals] = [:]
         for index in 0..<60 {
@@ -156,8 +144,7 @@ struct PostVerdictTests {
     @Test("The ceiling post is declined")
     func theCeilingPostIsDeclined() {
         var signals = Self.backgroundRoll()
-        // Post 114, synthesised: one frame, no faces, empty caption labels, a
-        // perfectly exposed 0.80 photograph of nothing.
+        // One frame, no faces, empty caption labels, a well exposed photograph of nothing.
         signals["ceiling"] = VisionSignals(
             assetID: "ceiling",
             aestheticScore: 0.80,
@@ -180,7 +167,7 @@ struct PostVerdictTests {
     @Test("A frame nothing can name publishes when the interest head is sure of it")
     func theHeadAnswersForANamelessFrame() {
         var signals = Self.backgroundRoll()
-        // A pale dog on a pale sofa, as the classifier tells it.
+        // A pale pet on a pale sofa, as the classifier reports it.
         signals["sofa"] = VisionSignals(
             assetID: "sofa",
             aestheticScore: 0.80,
@@ -207,9 +194,7 @@ struct PostVerdictTests {
 
     @Test("The same ceiling frame survives on a roll whose labels are all weak")
     func theBarIsRelativeToTheRollAndNotAbsolute() {
-        // Everything here reads 0.50; the median top label IS 0.50, so a 0.50
-        // frame is an ordinary frame and the post is nobody's mistake. This is
-        // the test that makes the rule shippable to someone else's camera roll.
+        // Here the median top label is 0.50, so a 0.50 frame is ordinary.
         var signals: [String: VisionSignals] = [:]
         for index in 0..<60 {
             signals["bg-\(index)"] = VisionSignals(
@@ -480,12 +465,8 @@ struct PostVerdictTests {
         #expect(ruling.warning?.contains("publication verdict") == true)
     }
 
-    /// The warning used to promise that a declined post's slot "goes to the
-    /// next-best candidate rather than being lost". It does not: this gate runs
-    /// after the greedy selection loop has closed, and on the reference roll
-    /// the feed went 129 posts in, 125 out. A warning that describes a cost the
-    /// run did not pay is worse than no warning at all, so the sentence is
-    /// pinned here rather than left to drift back.
+    /// The gate runs after the greedy selection has closed, so a declined post's slot is not
+    /// refilled. The warning must not promise a refill.
     @Test("The warning says the feed got shorter, and never promises a refill")
     func theWarningDoesNotPromiseAReplacement() throws {
         var signals = Self.backgroundRoll()
@@ -506,9 +487,7 @@ struct PostVerdictTests {
         let warning = try #require(ruling.warning)
         #expect(warning.contains("SHORTER"))
         #expect(warning.contains("next-best") == false)
-        // The bars it judged by travel with the verdict, so the number in the
-        // diag can be checked against the roll without re-running anything.
-        // Sixty background frames plus the ceiling itself.
+        // The bars used travel with the warning, so they can be checked against the library.
         #expect(warning.contains("0.400"))
         #expect(warning.contains("0.800"))
         #expect(warning.contains("61 scored frames"))
@@ -525,10 +504,10 @@ struct PostVerdictTests {
         #expect(ruling.declined == 0)
     }
 
-    // MARK: - singleMomentPost (wave G, G2)
+    // MARK: - singleMomentPost
 
     /// A frame at `seconds` past a fixed instant, with a vector far from every
-    /// other frame's so the EMBEDDING can never be what convicts.
+    /// other frame's so the embedding can never be what convicts.
     private static func momentAsset(_ id: String, seconds: Double) -> AssetRecord {
         AssetRecord(
             stableID: id,
@@ -547,10 +526,8 @@ struct PostVerdictTests {
         )
     }
 
-    /// THE CONFESSED SIN. Two frames 40 seconds apart — inside one sitting —
-    /// are one moment photographed twice, and no distance can say so: these
-    /// two vectors are orthogonal, which is as far apart as the space goes.
-    /// The clock convicts alone, and only for a PAIR.
+    /// Two frames 40 seconds apart are one moment photographed twice even with orthogonal
+    /// vectors. The clock alone decides, and only for a pair.
     @Test("A pair inside one sitting is not a story")
     func aTwinPairIsDeclined() {
         let frames = ["twin-a", "twin-b"]
@@ -574,8 +551,7 @@ struct PostVerdictTests {
         #expect(ruling.declined == declined)
     }
 
-    /// AND THE SAME PAIR, TWENTY MINUTES APART, IS A POST. The rule is the
-    /// clock's and nothing else's: two sittings is two things.
+    /// The same pair twenty minutes apart is two sittings and survives.
     @Test("A pair across two sittings survives")
     func aSpacedPairSurvives() {
         let frames = ["far-a", "far-b"]
@@ -596,10 +572,8 @@ struct PostVerdictTests {
         #expect(ruling.declined == 0)
     }
 
-    /// THREE FRAMES INSIDE ONE SITTING ARE NOT CONVICTED BY THE CLOCK. L1
-    /// licenses a sitting to give a post up to three frames, and the pair arm
-    /// stops at two on purpose; above a pair the embedding gets a vote, and
-    /// three orthogonal vectors are three photographs.
+    /// A sitting may give a post up to three frames, and the pair arm stops at two. Above
+    /// a pair the embedding gets a vote.
     @Test("Three frames in one sitting need the pixels to agree")
     func aTrioInOneSittingSurvivesWhenThePixelsDisagree() {
         let frames = ["trio-a", "trio-b", "trio-c"]
@@ -622,9 +596,8 @@ struct PostVerdictTests {
         #expect(ruling.declined == 0)
     }
 
-    /// …AND WHEN THEY DO AGREE, IT IS ONE PHOTOGRAPH TOLD THREE WAYS. Same
-    /// three frames, one shared vector: complete linkage closes and the post
-    /// is refused.
+    /// Three frames with one shared vector are one photograph: complete linkage closes and
+    /// the post is refused.
     @Test("Three frames of one photograph are refused")
     func aTrioOfOnePhotographIsDeclined() {
         let frames = ["same-a", "same-b", "same-c"]
@@ -642,11 +615,8 @@ struct PostVerdictTests {
             configuration: .default,
             assets: assets
         )
-        // Ablated, the post still does not reach the reader as it stands — the
-        // frame-level same-moment trim takes two of the three and what is left
-        // is not a montage. The arm's contribution is that the POST is judged
-        // once, as a post, instead of being whittled down and failing
-        // somewhere else.
+        // Ablated, the frame-level same-moment trim still takes two of the three. The arm's
+        // contribution is that the post is judged once, as a post.
         if RuleSwitches.isDisabled("verdict.singleMomentPost") {
             if case .publish = ruling.verdicts[0] {
                 Issue.record("one photograph shipped whole as a three-frame post")
@@ -661,8 +631,7 @@ struct PostVerdictTests {
         }
     }
 
-    /// THE OWNER OUTRANKS THE CLOCK. A favourite anywhere in the pair spares
-    /// it, the same mercy every twin arm in this file grants.
+    /// A favourite anywhere in the pair spares it.
     @Test("A favourite spares the pair")
     func aFavouriteSparesTheTwinPair() {
         let frames = ["fav-a", "fav-b"]

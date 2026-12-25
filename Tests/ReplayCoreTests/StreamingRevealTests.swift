@@ -2,12 +2,7 @@ import Foundation
 import Testing
 @testable import ReplayCore
 
-/// The one invariant StreamingReveal exists to enforce: nothing the reader
-/// has looked at ever moves.
-///
-/// It had no tests at all, and it was false in every configuration the
-/// parity research measured. These pin the two mechanisms that broke it and
-/// the guarantee the pipeline now owes.
+/// `StreamingReveal`'s one invariant: nothing the reader has looked at ever moves.
 @Suite
 struct StreamingRevealTests {
     private func openState(
@@ -21,11 +16,8 @@ struct StreamingRevealTests {
         return state
     }
 
-    /// The lock only ever grew by appending `assembly[lock.count..<target]`
-    /// with a dedup FILTER on the appended slice. A duplicate id in that
-    /// window made the lock shorter than the positions it had consumed, and
-    /// the next call re-read a position it had already taken — the lock and
-    /// the feed drifted apart by one more slot each time.
+    /// A duplicate id in the appended window is filtered out; the lock must not then drift
+    /// from the positions it has consumed.
     @Test
     func lockStopsAtARepeatedIDInsteadOfSilentlyShortening() {
         var configuration = TuningConfiguration()
@@ -39,7 +31,7 @@ struct StreamingRevealTests {
             publishedDepth: 100,
             configuration: configuration
         )
-        // The lock is a prefix or it is nothing: it takes c and stops.
+        // The lock is a prefix, so it takes c and stops.
         #expect(advanced.revealedPostIDs == ["a", "b", "c"])
         #expect(
             Array(["a", "b", "c", "a", "d", "e"].prefix(
@@ -48,9 +40,7 @@ struct StreamingRevealTests {
         )
     }
 
-    /// The violation counter broke out of its loop at the first disagreement,
-    /// so an assembly that shifted a hundred and seventy locked posts by one
-    /// reported "1". The pass-level number this produced was 7.
+    /// The violation counter counts every shifted post, not only the first disagreement.
     @Test
     func everyMovedPostIsCounted() {
         let configuration = TuningConfiguration()
@@ -66,8 +56,7 @@ struct StreamingRevealTests {
         #expect(advanced.movedPostCount == 3)
     }
 
-    /// A locked post the assembly no longer carries at all leaves quietly —
-    /// that is the one legitimate exit, and it must not be counted as a move.
+    /// A locked post the assembly no longer carries leaves without counting as a move.
     @Test
     func aDroppedLockedPostLeavesWithoutAViolation() {
         let configuration = TuningConfiguration()
@@ -83,23 +72,16 @@ struct StreamingRevealTests {
         #expect(advanced.movedPostCount == 0)
     }
 
-    /// THE MITIGATION THE LOCAL-FIRST INDEX RESTS ON.
-    ///
-    /// While the library is known incomplete — a third of the roll still in
-    /// iCloud, waiting for a Wi-Fi + charger pass — opening the feed must not
-    /// freeze twelve posts nobody has looked at. Measured on the owner's roll
-    /// (`recon/local-first-price.md` §3), those twelve posts are 32 to 82
-    /// swipes deep and in every degraded cell they begin with a five-to-eleven
-    /// page run of one recurring subject. Frozen at open, that opening is
-    /// permanent for every user; unfrozen, it lasts one session.
+    /// While the library is known incomplete (part of it still in iCloud), opening the
+    /// feed must not freeze posts nobody has looked at. A partial library's opening can be
+    /// a long run of one subject; frozen at open it is permanent, unfrozen it lasts one session.
     @Test
     func anIncompleteLibraryLocksNothingTheReaderHasNotReached() {
         let configuration = TuningConfiguration()
         #expect(configuration.streamingRevealIncompleteLibraryLookahead == 0)
         var state = StreamingRevealState()
         let assembly = (0..<20).map { "p\($0)" }
-        // The feed is open, and this test is about what the lookahead adds to
-        // it, so nothing is promised at the opening.
+        // The feed is open and nothing is promised at the opening.
         state = StreamingRevealPolicy.open(
             state, assembledQueueIDs: assembly,
             publishedDepth: assembly.count, promisedPosts: 0
@@ -140,10 +122,7 @@ struct StreamingRevealTests {
         #expect(advanced.violationCount == 0)
     }
 
-    /// The complete-library default is untouched: twelve posts of margin, and
-    /// they land the moment the gate opens. This is the behaviour every
-    /// shipped feed has had, and the incomplete-library case must not change
-    /// it — a fully scored library has to produce the same feed it always did.
+    /// A complete library keeps twelve posts of margin, applied the moment the gate opens.
     @Test
     func aCompleteLibraryStillLocksItsFullLookaheadAtOpen() {
         let configuration = TuningConfiguration()
@@ -162,10 +141,8 @@ struct StreamingRevealTests {
         #expect(state.seenDepth == 0)
     }
 
-    /// A zero margin has to mean zero. The lock target was floored at
-    /// `max(1, lookahead)`, which quietly turned "lock nothing" into "freeze
-    /// the opening post before anyone has seen it" — the exact post the whole
-    /// mitigation is about.
+    /// A zero margin locks nothing. A floor of one would freeze the opening post before
+    /// anyone has seen it.
     @Test
     func aZeroLookaheadIsNotSilentlyRaisedToOne() {
         var configuration = TuningConfiguration()
@@ -182,16 +159,9 @@ struct StreamingRevealTests {
         )
     }
 
-    /// THE DEFECT THE LOOKAHEAD-0 MITIGATION DID NOT CLOSE.
-    ///
-    /// `FeedView`'s pager activates the visible post on `onAppear`, before a
-    /// thumb has moved. That reached `recordSeen(depth: 1)`, and at lookahead
-    /// 0 it locked exactly one post — the opener — permanently, because
-    /// `seenDepth` never falls. So launching the app on a local-only feed
-    /// promised position 0 away to an assembly built without a quarter of the
-    /// roll, and the deferred pass that exists to rewrite that opening could
-    /// not touch it. Someone who opened the app once and put the phone down
-    /// had frozen the worst version of their feed.
+    /// `FeedView`'s pager activates the visible post on `onAppear`, before any gesture.
+    /// At lookahead 0 that must not lock the opener: `seenDepth` never falls, so the
+    /// position would be promised to an assembly built without part of the library.
     @Test
     func launchingTheAppDoesNotLockTheOpenerWhileTheLibraryIsIncomplete() {
         let configuration = TuningConfiguration()
@@ -199,7 +169,7 @@ struct StreamingRevealTests {
         var state = StreamingRevealState()
         state.isOpen = true
 
-        // The app opens. Nothing has been read.
+        // The app opens and nothing has been read.
         let activated = StreamingRevealPolicy.recordActivated(
             state: state,
             depth: 1,
@@ -211,7 +181,7 @@ struct StreamingRevealTests {
         #expect(activated.revealedPostIDs.isEmpty)
         #expect(activated.seenDepth == 0)
 
-        // The deferred pass is therefore free to rewrite position 0.
+        // The deferred pass may still rewrite position 0.
         let rebuilt = (100..<120).map { "q\($0)" }
         let rebuiltState = StreamingRevealPolicy.advance(
             state: activated,
@@ -223,9 +193,7 @@ struct StreamingRevealTests {
         #expect(rebuiltState.revealedPostIDs.isEmpty)
         #expect(rebuiltState.violationCount == 0)
 
-        // The reader's FIRST ACTUAL PAGE TURN starts the lock, and it locks
-        // the post they turned away from at the same moment — so nothing
-        // they have read ever moves.
+        // The first page turn starts the lock and locks the post turned away from too.
         let turned = StreamingRevealPolicy.recordSeen(
             state: rebuiltState,
             depth: 2,
@@ -237,18 +205,16 @@ struct StreamingRevealTests {
         #expect(turned.revealedPostIDs == ["q100", "q101"])
     }
 
-    /// Two reruns two minutes apart swapped the post he was READING (0809
-    /// device). Once a reader exists — one real page turn — a rebuild's
-    /// automatic re-activation of the visible post locks through it, clamped
-    /// to one past the turns, so the post under his eyes never moves and
-    /// posts nobody has read are never promised away.
+    /// After one real page turn, a rebuild's re-activation of the visible post locks
+    /// through it, clamped to one past the turns, so the post being read never moves and
+    /// unread posts are not promised.
     @Test
     func anActivationAfterTheFirstTurnLocksThePostUnderTheReadersEyes() {
         let configuration = TuningConfiguration()
         let assembly = (0..<20).map { "p\($0)" }
         var state = StreamingRevealState()
         state.isOpen = true
-        // A real page turn: the reader is two posts in.
+        // A page turn: the reader is two posts in.
         state = StreamingRevealPolicy.recordSeen(
             state: state,
             depth: 2,
@@ -258,8 +224,7 @@ struct StreamingRevealTests {
             libraryIsComplete: false
         )
         #expect(state.seenDepth == 2)
-        // A rebuild reconciles the pager onto the next post: it is under the
-        // reader's eyes and must lock, page turn or not.
+        // A rebuild moves the pager to the next post, which is on screen and must lock.
         let reconciled = StreamingRevealPolicy.recordActivated(
             state: state,
             depth: 3,
@@ -270,8 +235,7 @@ struct StreamingRevealTests {
         )
         #expect(reconciled.seenDepth == 3)
         #expect(reconciled.revealedPostIDs.count >= 3)
-        // A reconciliation that lands the pager DEEPER cannot promise away
-        // posts nobody has read: the claim is clamped to one past the turns.
+        // A reconciliation that lands deeper is clamped to one past the turns.
         let jumped = StreamingRevealPolicy.recordActivated(
             state: state,
             depth: 9,
@@ -283,10 +247,8 @@ struct StreamingRevealTests {
         #expect(jumped.seenDepth == 3)
     }
 
-    /// A settled library is untouched: with a real lookahead margin the
-    /// opener is frozen at open anyway, and nothing is going to rewrite the
-    /// feed under the reader. `recordActivated` must be `recordSeen` verbatim
-    /// there or this becomes a behaviour change for every shipped feed.
+    /// With a real lookahead margin the opener is frozen at open, so `recordActivated`
+    /// must behave exactly as `recordSeen`.
     @Test
     func aCompleteLibraryTreatsAnAutomaticActivationAsARead() {
         let configuration = TuningConfiguration()
@@ -315,9 +277,8 @@ struct StreamingRevealTests {
 
     // MARK: - The opening
 
-    /// The promise of a first open: whatever the rest of the scan turns up,
-    /// the posts the feed opened with are kept, read or not. Everything past
-    /// them stays free to get better.
+    /// On a first open, the posts the feed opened with are kept, read or not. Everything
+    /// past them stays free to improve.
     @Test
     func theFeedOpensOnPostsItPromisesToKeep() {
         let assembly = (0..<40).map { "p\($0)" }
@@ -329,7 +290,7 @@ struct StreamingRevealTests {
         #expect(state.revealedPostIDs == Array(assembly.prefix(DeviceFeedDefaults.openingPosts)))
     }
 
-    /// A roll with six posts in it opens on six.
+    /// A library with six posts opens on six.
     @Test
     func aSmallRollOpensOnEverythingItHas() {
         let assembly = (0..<6).map { "p\($0)" }
@@ -375,8 +336,8 @@ struct StreamingRevealTests {
         #expect(pinned.map(\.id) == ["a", "b", "c"])
     }
 
-    /// The reader went on to `b` while a rebuild was running that had only been
-    /// asked to keep `a`. It told b's photographs again in another post.
+    /// The reader went on to `b` while a rebuild asked only to keep `a` was running, and
+    /// it told b's photographs again in another post.
     @Test
     func aPostReachedDuringARebuildIsStillThereAfterIt() {
         var retold = streamingRevealPost(id: "retold")
@@ -391,13 +352,9 @@ struct StreamingRevealTests {
         #expect(kept[1] == reached)
     }
 
-    /// The pipeline's half of the promise, on a real assembly.
-    ///
-    /// A locked retained queue must come out of the next rerun as an ordered
-    /// prefix of the new feed. Before this, discretionary repairs evicted
-    /// locked posts for adjacency, cooldown and hero-share reasons and the
-    /// candidate generator rebuilt the same post id sixty positions further
-    /// down — measured at 2 to 5 posts per rerun on the owner's roll.
+    /// A locked retained queue must come out of the next rerun as an ordered prefix of the
+    /// new feed: discretionary repairs may not evict locked posts and let the generator
+    /// rebuild them further down.
     @Test
     func aLockedRetainedQueueSurvivesTheNextAssemblyInOrder() {
         let start = streamingRevealDate(2024, 2, 1)
@@ -453,15 +410,12 @@ struct StreamingRevealTests {
         var second = base
         second.signals = signals
         second.feedState.queue = locked
-        // The lock is being tested under a STABLE rules generation; a state
-        // carried across an epoch bump retires by design (stream.rulesEpoch)
-        // and is its own scenario.
+        // The lock is tested under one rules epoch; state carried across an epoch bump
+        // retires by design (`stream.rulesEpoch`).
         second.feedState.rulesEpoch = PipelineRules.epoch
-        // ...and the reveal says so. The repair waiver is scoped to what the
-        // reader has been shown (rank.lockIsTheSeenPrefix), so a test about
-        // a fully-read feed has to be a fully-read feed: an open reveal
-        // holding every locked id is exactly the state the app hands Core
-        // after a reader has walked to the bottom.
+        // The repair waiver covers only what the reader has been shown
+        // (`rank.lockIsTheSeenPrefix`), so a test of a fully read feed needs an open reveal
+        // holding every locked id.
         second.feedState.streamingReveal = openState(
             locked: locked.map(\.id), seenDepth: locked.count
         )
@@ -476,7 +430,7 @@ struct StreamingRevealTests {
         // Nothing here loses its media, so nothing may leave.
         #expect(survivors.count == lockedIDs.count)
         #expect(Array(rerun.state.queue.prefix(survivors.count).map(\.id)) == survivors)
-        // And a post that DID leave may never come back somewhere else.
+        // And a post that did leave may never come back somewhere else.
         let positions = Dictionary(
             rerun.state.queue.enumerated().map { ($1.id, $0) },
             uniquingKeysWith: { first, _ in first }
@@ -485,11 +439,9 @@ struct StreamingRevealTests {
             #expect(positions[id] == index)
         }
 
-        // And the eviction itself, pinned directly. The queue compresses
-        // whenever a post loses its media, so two locked posts that were
-        // legally separated become neighbours — and the retained-queue repair
-        // then threw one of them out for adjacency, telling-limit or recipe
-        // reasons. It is not a repair when the reader has already read it.
+        // The eviction pinned directly: when the queue compresses because a post lost its
+        // media, two locked posts can become neighbours, and repair must not throw out one
+        // the reader has read for adjacency, telling-limit or recipe reasons.
         var withRepeat = second
         var repeated = locked[1]
         repeated.id = locked[1].id + ":second-telling"
@@ -503,37 +455,21 @@ struct StreamingRevealTests {
         #expect(protected.state.queue.prefix(3).map(\.id)
             == [locked[0].id, locked[1].id, repeated.id])
 
-        // Turned off, the same input loses it — which is what shipped.
+        // Turned off, the same input loses it.
         var unprotected = withRepeat
         unprotected.configuration.streamingLockIsAPromise = false
         let repaired = ReplayPipeline.run(unprotected)
         #expect(!repaired.state.queue.contains { $0.id == repeated.id })
     }
 
-    /// THE FEED RE-MINTED ITSELF ON EVERY PASS, AND NOTHING COULD SEE IT.
+    /// The run retires a retained queue whole when its state was minted under older rules,
+    /// and stamps the current `rulesEpoch` on the result. The app's carry to disk must keep
+    /// that stamp, or every rerun retires the queue being read and prunes the locked prefix.
     ///
-    /// The run retires a retained queue whole when the state it was handed
-    /// was minted under older rules, and stamps the current generation on
-    /// the state it returns — once per generation, by design. But the App is
-    /// what carries that state to disk, and its carry copied the queue, the
-    /// telling history and the shown positions by hand and never
-    /// `rulesEpoch`. So the stamp never survived a single pass: every rerun
-    /// read nil, retired the queue the reader was reading, and re-minted it.
-    /// Every protection the retirement has is downstream of the emptying —
-    /// the locked ids were being held against an empty array — and a
-    /// re-minted post carries a new content-derived id, so the reveal then
-    /// pruned the reader's whole locked prefix as condemned media without a
-    /// word. The bug was invisible from both ends.
-    ///
-    /// THE GAP THIS TEST DOES NOT CLOSE: the defect lived in
-    /// `AppModel.apply()`, and `ReplayApp` is not a package target — nothing
-    /// in this suite can run the App. So the carry itself moved into Core
-    /// (`FeedState.carryingPipelineResult`) and this drives two passes
-    /// across it the way a device pass does. It holds exactly as long as the
-    /// App keeps calling that function instead of listing fields by hand
-    /// again; a second hand-written copy anywhere would be invisible here.
-    /// The control at the bottom is that hand-written copy, kept as proof
-    /// this test fails against the code that shipped.
+    /// The carry lives in Core (`FeedState.carryingPipelineResult`) because `ReplayApp` is
+    /// not a package target; this drives two passes across it. It holds only while the app
+    /// calls that function rather than copying fields by hand. The control at the bottom is
+    /// such a hand copy, proof that the test fails without the stamp.
     @Test
     func theCarriedEpochStopsTheFeedRetiringItselfOnEveryRun() {
         let start = streamingRevealDate(2024, 2, 1)
@@ -576,9 +512,7 @@ struct StreamingRevealTests {
             seed: DeviceFeedDefaults.feedSeed
         )
 
-        // PASS ONE: half the roll scored, the feed the reader opens. It
-        // arrives with no epoch at all, the way a first install does, so this
-        // one retirement is the real one.
+        // Pass one: half the library scored, with no epoch, as on a first install.
         var partial = base
         partial.signals = signals.filter {
             (Int($0.key.split(separator: "-")[1]) ?? 0) < 13
@@ -588,12 +522,8 @@ struct StreamingRevealTests {
         #expect(locked.count >= 4)
         #expect(first.state.rulesEpoch == PipelineRules.epoch)
 
-        // What the App puts on disk between passes: the reader's own state,
-        // with the fields the mint owns carried onto it — and a reader who
-        // walked the whole feed. The seen marks matter now: the repair
-        // waiver is scoped to what was actually shown, and with the reveal
-        // retired (this is the settled-feed path) the banked `wasSeen`
-        // tellings are the only evidence there is that anyone read this.
+        // What the app persists between passes, for a reader who walked the whole feed. With
+        // the reveal retired, the banked `wasSeen` tellings are the only evidence of reading.
         let persisted = TellingHistory.markSeen(
             throughDepth: first.state.queue.count,
             in: FeedState().carryingPipelineResult(first.state)
@@ -601,9 +531,8 @@ struct StreamingRevealTests {
         #expect(persisted.rulesEpoch == PipelineRules.epoch)
         #expect(persisted.streamingReveal == nil)
 
-        // PASS TWO: the rest of the roll arrives. The rules have not moved,
-        // so the retained queue must not be retired — nothing about a bigger
-        // pile of evidence makes the reader's feed the wrong generation.
+        // Pass two: the rest of the library arrives under the same rules, so the retained
+        // queue is not retired.
         var second = base
         second.signals = signals
         second.feedState = persisted
@@ -619,10 +548,7 @@ struct StreamingRevealTests {
         #expect(survivors.count == lockedIDs.count)
         #expect(Array(rerun.state.queue.prefix(survivors.count).map(\.id)) == survivors)
 
-        // THE CONTROL — the carry exactly as the App wrote it by hand, three
-        // fields and no epoch. Same evidence, same lock, and the reader's
-        // prefix is gone: a queue re-derived from scratch under the fuller
-        // roll agrees with the one the reader was reading about nothing.
+        // Control: a hand copy of three fields without the epoch loses the reader's prefix.
         var handCopied = FeedState()
         handCopied.queue = first.state.queue
         handCopied.tellingHistory = first.state.tellingHistory
@@ -635,22 +561,13 @@ struct StreamingRevealTests {
 
     // MARK: - The waiver is the reader's (rank.lockIsTheSeenPrefix)
 
-    /// THE WAIVER STOPS WHERE THE READER STOPPED.
+    /// `repairRetainedQueue` waives the telling limit, recipe dedup, per-asset cap, hero
+    /// fraction, adjacency and cooldown for protected ids, because nothing the reader has
+    /// read is repaired. The app locks the whole queue on settled passes, so the waiver
+    /// has to stop at the read prefix.
     ///
-    /// `repairRetainedQueue` waives the telling limit, recipe dedup, the
-    /// per-asset cap, the hero fraction, adjacency and cooldown for every id
-    /// it is handed a protection for. The one argument that buys that waiver
-    /// — it is not a repair when the reader has already read it — reaches
-    /// the read prefix and no further, but the app locks the WHOLE queue on
-    /// every settled pass, so the waiver ran across hundreds of posts nobody
-    /// had scrolled to. It went unnoticed while the epoch stamp was failing
-    /// to reach disk and the retained queue was retired on every run; the
-    /// day the carry landed, the waiver went live at full width.
-    ///
-    /// So: the same impossible post — one recipe told twice — placed once
-    /// inside the prefix the reader walked and once at the bottom of the
-    /// queue they never reached. The first is theirs and stays. The second
-    /// is nobody's and the guards take it.
+    /// The same repeated recipe is placed inside the read prefix, where it stays, and at
+    /// the unread bottom, where the guards take it.
     @Test
     func theRepairWaiverCoversTheSeenPrefixAndNotTheUnreadTail() {
         let (base, locked) = seenScopeFeed()
@@ -667,7 +584,7 @@ struct StreamingRevealTests {
         rerun.feedState.rulesEpoch = PipelineRules.epoch
         rerun.retainedQueueIsLocked = true
         rerun.visionScoringComplete = true
-        // Three posts read, then the phone went in a pocket.
+        // Three posts read, then the reader stopped.
         rerun.feedState.streamingReveal = openState(
             locked: [locked[0].id, locked[1].id, readAgain.id],
             seenDepth: 3
@@ -677,9 +594,8 @@ struct StreamingRevealTests {
         #expect(Array(ids.prefix(3)) == [locked[0].id, locked[1].id, readAgain.id])
         #expect(!ids.contains(unreadAgain.id))
 
-        // AND THE SAME QUEUE READ TO THE BOTTOM KEEPS BOTH. Nothing about
-        // the deep post changed except who had seen it, which is the whole
-        // claim — and it is also the shape the disabled switch restores.
+        // The same queue read to the bottom keeps both. This is also what the disabled switch
+        // restores.
         var readWhole = rerun
         readWhole.feedState.streamingReveal = openState(
             locked: rerun.feedState.queue.map(\.id),
@@ -689,11 +605,9 @@ struct StreamingRevealTests {
         #expect(wholeIDs.contains(unreadAgain.id))
     }
 
-    /// The switch, both sides. `RuleSwitches` reads `REPLAY_DISABLE` once per
-    /// process, so the disabled branch is exercised through the function the
-    /// run calls rather than through an environment this suite cannot set —
-    /// and `REPLAY_DISABLE=rank.lockIsTheSeenPrefix` must put the waiver back
-    /// across the entire retained queue, exactly as it behaved before.
+    /// `RuleSwitches` reads `REPLAY_DISABLE` once per process, so the disabled branch is
+    /// exercised through the function the run calls. `rank.lockIsTheSeenPrefix` off puts
+    /// the waiver back across the whole retained queue.
     @Test
     func theSeenScopeIsAblatableBackToTheWholeQueue() {
         #expect(RuleSwitches.isDisabled("rank.lockIsTheSeenPrefix") == false)
@@ -720,15 +634,9 @@ struct StreamingRevealTests {
         )
     }
 
-    /// The two lives of a feed, and the evidence each one leaves.
-    ///
-    /// While the reveal is alive it is the record. Once it retires — the
-    /// settled feed the app still locks — the only durable trace of a
-    /// reader's thumb is the banked telling: `wasSeen`, written by
-    /// `markSeen` on a page turn and by nothing else. `lastShownPositions`
-    /// is not evidence and must not be read as any: the run rewrites the
-    /// whole map from queue POSITIONS, so every asset in the queue has an
-    /// entry before anyone opens the app.
+    /// While the reveal is alive it is the record of reading. Once it retires, the only
+    /// durable trace is the banked telling's `wasSeen`, written by `markSeen` on a page
+    /// turn. `lastShownPositions` is not evidence: the run rewrites it from queue positions.
     @Test
     func seenEvidenceComesFromTheRevealThenFromTheBankedTellings() {
         let posts = ["a", "b", "c"].map { streamingRevealPost(id: $0) }
@@ -740,8 +648,8 @@ struct StreamingRevealTests {
             }
         }
 
-        // Settled feed, nothing banked as reached: the positions alone say
-        // nothing, and neither does a telling ranking merely recorded.
+        // Settled feed with nothing banked as reached: positions and ranking's own tellings
+        // say nothing.
         #expect(ReplayPipeline.seenPostIDs(in: state).isEmpty)
         state = TellingHistory.record(posts[2], in: state, wasSeen: false)
         #expect(ReplayPipeline.seenPostIDs(in: state).isEmpty)
@@ -757,9 +665,7 @@ struct StreamingRevealTests {
     }
 }
 
-/// A half-scored roll and the feed it minted: the state a reader is handed
-/// when the pass pauses. Same shape as the lock and epoch fixtures above —
-/// 26 days, five frames each, half the roll judged.
+/// A half-scored library and the feed it minted: 26 days, five frames each.
 private func seenScopeFeed() -> (ReplayPipelineInput, [PostSpec]) {
     let start = streamingRevealDate(2024, 2, 1)
     var assets: [AssetRecord] = []

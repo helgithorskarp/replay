@@ -2,28 +2,19 @@ import Foundation
 import Testing
 @testable import ReplayCore
 
-/// A LIFTED PART MAY NOT WEAR THE BAG'S OCCASION.
+/// A lifted part may not wear the bag's occasion.
 ///
-/// `coherenceLoneStrangerPolicy` cuts a lone stranger out of a post that is a
-/// union of strangers. The part is a strict subset, so every claim the bag
-/// made is a claim about frames the part may not hold — and the reference feed
-/// proved it: a photograph taken **2024-08-19** shipped alone under the
-/// headline *"the fourth of july, documented"*, beside the July-4th frame it
-/// had just been cut away from, wearing the identical words.
-///
-/// The remedy is re-derivation and not blanket clearing, so the tests below
-/// come in pairs: the part that is NOT on the holiday loses the claim, and the
-/// part that IS on one keeps it.
+/// `coherenceLoneStrangerPolicy` cuts a stranger out of a mixed post, and the part is a
+/// strict subset, so the bag's claims may not hold for it. Claims are re-derived, not
+/// blanket cleared, so tests come in pairs: a part off the holiday loses it and a part
+/// on it keeps it.
 @Suite(.serialized)
 struct PartCaptionFactsTests {
-    /// The exact defect, in the shape it shipped in.
+    /// An August frame cut from a July 4th post must not keep the holiday.
     @Test
     func aLiftedPartDoesNotInheritTheBagsHoliday() throws {
-        // A July-4th frame and a frame six weeks later, attached to nothing —
-        // no embeddings, forty-six days apart, so the calendar cannot join
-        // them and neither can the subject. The first was taken in Washington:
-        // the anchor is asked again too, and the fourth is only a holiday
-        // under an American clock.
+        // A July 4th frame and one six weeks later, attached by neither calendar nor subject.
+        // The first is in Washington, since the Fourth is a holiday only on an American clock.
         let july = pcAsset(
             "july-fourth", pcDate(2024, 7, 4),
             at: Coordinate(latitude: 38.8895, longitude: -77.0353)
@@ -32,9 +23,8 @@ struct PartCaptionFactsTests {
         let ranked = try pcRank(
             assets: [july, august],
             cluster: "quarter:2024-Q3:residue",
-            // The bag's sheet says the Fourth of July, because its anchor
-            // frame is the Fourth of July. That is true of the bag and false
-            // of half of it.
+            // The bag's sheet says the Fourth because its anchor frame does, which is false of
+            // the other half.
             holiday: "Fourth of July",
             weekday: "Thursday",
             venue: "Regent's Park Zoo"
@@ -46,23 +36,20 @@ struct PartCaptionFactsTests {
         )
         let inputs = try #require(lifted.captionInputs)
         #expect(inputs.holiday == nil)
-        // Re-derived, not merely dropped: 2024-08-19 is a Monday.
+        // Re-derived, not merely dropped.
         #expect(inputs.weekday == "Monday")
-        // A venue is a property of the OCCASION, and a part is by construction
-        // the frames that attached to nothing at that occasion.
+        // A venue belongs to the occasion, and a part is the frames that attached to nothing there.
         #expect(inputs.venueName == nil)
         #expect(!lifted.headline.lowercased().contains("fourth of july"))
         #expect(!lifted.headline.lowercased().contains("zoo"))
-        // And the anchor, which really is the Fourth of July, keeps it.
+        // The anchor, on the Fourth, keeps it.
         let anchor = try #require(
             ranked.posts.first { $0.orderedAssetIDs == ["july-fourth"] }
         )
         #expect(anchor.captionInputs?.holiday == "Fourth of July")
     }
 
-    /// THE OTHER HALF OF THE RULE. Clearing every holiday on every part would
-    /// pass the test above and be wrong: a part whose own frame really is on
-    /// Christmas Day has earned the word.
+    /// A part whose own frame is on Christmas Day keeps the word.
     @Test
     func aLiftedPartKeepsAHolidayItsOwnFrameIsActuallyOn() throws {
         let october = pcAsset("october", pcDate(2024, 10, 3))
@@ -83,10 +70,8 @@ struct PartCaptionFactsTests {
         #expect(lifted.captionInputs?.weekday == "Wednesday")
     }
 
-    /// WHAT STAYS BEHIND IS ASKED TOO. Here the strangers were the earliest
-    /// frames, so the post's first day changed when they left. The holiday used
-    /// to be dropped whenever that happened, and one Christmas morning read
-    /// "December 25, 2024".
+    /// What stays behind is re-asked too: when the strangers were the earliest frames, the
+    /// post's first day changes and the holiday must be re-derived, not dropped.
     @Test
     func whatACutLeavesBehindSaysItsOwnHoliday() throws {
         let morning = pcDate(2024, 12, 25)
@@ -109,12 +94,8 @@ struct PartCaptionFactsTests {
         #expect(post.captionInputs?.weekday == "Wednesday")
     }
 
-    /// THE NAME FOLLOWS THE CUT, IN BOTH DIRECTIONS.
-    ///
-    /// The bag held one frame in each of two cities, so it could say neither.
-    /// Cut in two, each half was in one city and says so. The half that kept
-    /// the bag's identity used to stay silent and the lifted half was cleared
-    /// for good: a post lost its place because of how it had been made.
+    /// The place name follows the cut both ways: a bag over two cities says neither, and
+    /// each half, in one city, says its own.
     @Test
     func bothHalvesOfACutSayTheirOwnTown() throws {
         let london = pcAsset(
@@ -147,16 +128,12 @@ struct PartCaptionFactsTests {
         #expect(headlines == [["in-london"]: "London", ["in-paris"]: "Paris"])
     }
 
-    /// The burst count is a count of frames, and a part holds fewer of them.
-    /// Inherited, it clears both of the burst branch's tests over a single
-    /// photograph and captions it "the same shot, over and over".
+    /// A part holds fewer frames than the burst count it would inherit, which would caption
+    /// one photograph "the same shot, over and over".
     ///
-    /// THE PART ONLY, and the asymmetry is recorded rather than hidden. The
-    /// surviving ANCHOR goes through `refreshCaptionAfterTrim`, which does not
-    /// recompute this field — see the note there for the measurement that says
-    /// why it is left alone for now. So this test asserts the lifted part and
-    /// asserts the anchor's staleness as the KNOWN limit, which is how it will
-    /// fail loudly on the day somebody fixes the other half.
+    /// Only the lifted part is re-derived. The anchor goes through `refreshCaptionAfterTrim`,
+    /// which leaves this field (see its note); the test asserts that staleness as a known
+    /// limit so that fixing it fails here.
     @Test
     func aLiftedPartDoesNotInheritTheBagsBurstCount() throws {
         let winter = pcAsset("winter", pcDate(2024, 1, 15))
@@ -267,8 +244,7 @@ private func pcRank(
         cohesionScore: 0.9,
         noveltySeed: ReplayMath.stableSeed("residue")
     )
-    // No feature vectors: the subject clause of ATTACH never fires, so these
-    // bags are held together by nothing at all.
+    // No feature vectors, so ATTACH's subject clause never fires.
     let signals = Dictionary(uniqueKeysWithValues: assets.map {
         (
             $0.stableID,

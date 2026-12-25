@@ -2,12 +2,8 @@ import Foundation
 import Testing
 @testable import ReplayCore
 
-/// HIS WEIRD POST (0808): a single 1–2 second video as an entire feed post,
-/// captioned with its date. A clip shorter than the codebase's own idea of
-/// one moment (`oneMomentSpan`, 4s — the span at which a whole POST
-/// collapses to a single frame) cannot carry a full-bleed card: there is
-/// nothing to watch. It may still ride inside a multi-frame post, where the
-/// stills carry the page and the clip is a beat.
+/// A clip shorter than one moment (`oneMomentSpan`, 4s) cannot carry a full-bleed post on
+/// its own: there is nothing to watch. It may still ride inside a multi-frame post.
 @Suite(.serialized)
 struct LoneMicroVideoTests {
     private func video(_ id: String, seconds: Double) -> AssetRecord {

@@ -547,11 +547,7 @@ struct DayLensTests {
             deviceTimeZone: TimeZone(identifier: "Atlantic/Reykjavik") ?? .gmt
         )
         #expect(sessions.count == 2, "the gap must split this day into fragments")
-        // Each fragment is a fraction of the day. This used to also assert the
-        // fragments were below `outingMinimumAssets` — true when that floor was
-        // six, false now that an outing may be two frames. What DayLens is for
-        // survives the change: the day is one story, and neither fragment on
-        // its own is it.
+        // Each fragment is a fraction of the day: the day is one story and neither fragment alone is.
         #expect(sessions.allSatisfy { $0.assetIDs.count == 3 })
 
         let context = LensContext(
@@ -613,10 +609,8 @@ struct DayLensTests {
 
 @Suite
 struct UtilityCorroborationTests {
-    /// Measured on a real camera roll, Vision flags `isUtility` on roughly half
-    /// of all photos — most with no text and an aesthetic score near the
-    /// library median. Trusting the flag alone discarded ordinary snapshots and
-    /// starved the feed, so it now requires corroborating evidence.
+    /// Vision flags `isUtility` on roughly half of ordinary photos, most with no text and a
+    /// middling aesthetic score, so the flag alone is not enough and needs corroboration.
     @Test
     func ordinaryPhotoFlaggedUtilityByVisionSurvives() {
         let asset = m2LVAsset("ordinary", m2LVDate(2024, 5, 1, 12), nil)

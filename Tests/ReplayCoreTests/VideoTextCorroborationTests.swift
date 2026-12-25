@@ -3,17 +3,11 @@ import Testing
 
 @testable import ReplayCore
 
-/// THE CLIP'S OWN REPEATS ARE THE CORROBORATION, AND THEY USED TO BE DELETED.
+/// A clip's own repeats are the corroboration. `RecognizedTextGate` needs a second,
+/// independent read of every spoken token, and a clip is sampled twelve times, so the video
+/// adapter's fold must keep a second read rather than only the first.
 ///
-/// `RecognizedTextGate` speaks nothing on the strength of one read: every
-/// token of every spoken phrase needs a second, independent read of the same
-/// characters. A clip is sampled twelve times, so a sign in shot is the
-/// strongest corroboration this pipeline can be handed — and the video
-/// adapter's fold kept the first read of each string and threw the rest away,
-/// which left every clip at the gate with exactly the evidence the gate
-/// refuses.
-///
-/// These are the ablation controls for `vision.textReadRepeatsCorroborate`.
+/// Ablation controls for `vision.textReadRepeatsCorroborate`.
 @Suite(.serialized)
 struct VideoTextCorroborationTests {
     private func line(_ text: String, _ confidence: Double = 1) -> RecognizedTextLine {
@@ -101,7 +95,7 @@ struct VideoTextCorroborationTests {
         #expect(
             RuleSwitches.knownNames.contains("vision.textReadRepeatsCorroborate")
         )
-        // And with the rule ON (the shipping state, and the state a test
+        // And with the rule on (the shipping state, and the state a test
         // process runs in unless REPLAY_DISABLE says otherwise) the fold's
         // first N entries are the dedupe's whole output — proved above — so
         // the disabled branch is the same list truncated at that point.

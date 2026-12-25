@@ -2,13 +2,9 @@ import Foundation
 import Testing
 @testable import ReplayCore
 
-/// EXPOSURE IS A DELIVERY QUESTION. The fatigue ledger asked what a post
-/// CLAIMS (`eventIDs`), so a footnote bag that claims no occasion while
-/// shipping the occasion's own frames paid nothing and charged nothing —
-/// bags climbed over fresh stories, a direct lever of the review's back-half
-/// decay (zero posts over 7 frames after position 98). The named fix
-/// (M2PostGeneration's own comment): fatigue must read `deliveredEventIDs`
-/// — the moments the frames were SHOT at. The fold graph stays on the claim.
+/// Fatigue is a delivery question. A footnote bag claims no occasion (`eventIDs`) while
+/// shipping its frames, so fatigue reads `deliveredEventIDs`, the moments the frames were
+/// shot at. The fold graph stays on the claim.
 struct DeliveredExposureTests {
     private func asset(_ id: String, _ date: Date) -> AssetRecord {
         AssetRecord(stableID: id, creationDate: date)
@@ -57,10 +53,8 @@ struct DeliveredExposureTests {
         )
     }
 
-    /// One June occasion already on screen. Two contenders for the last slot:
-    /// a footnote bag shipping MORE FRAMES OF THAT SAME OCCASION (claiming
-    /// nothing, marginally prettier) and a fresh June story. The bag's frames
-    /// have been seen; the fresh story wins the slot.
+    /// One June occasion is already on screen. A footnote bag with more frames of it loses the
+    /// last slot to a fresh June story.
     @Test
     func aBagPaysExposureForTheFramesItActuallyShips() throws {
         let eventAssets = (0..<4).map {

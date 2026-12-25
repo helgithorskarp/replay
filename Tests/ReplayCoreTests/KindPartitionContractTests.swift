@@ -3,18 +3,11 @@ import Testing
 
 @testable import ReplayCore
 
-/// WHOLE OR PARENT — the shipping contract for a partitioned occasion.
+/// Whole or parent: the shipping contract for a partitioned occasion.
 ///
-/// Kind-split's first cut let kinds REPLACE their unit at generation, so the
-/// parent was deleted before anyone knew whether the partition could ship. It
-/// often could not: kinds die downstream like any candidate, and on lib300 an
-/// occasion lost its telling outright (32 posts became 31, twenty-eight slots
-/// churned, zero kind posts shipped). On the owner's own roll six of nine kind
-/// occasions shipped HALF their partition.
-///
-/// The law, asserted here in all three of its outcomes: per partition group
-/// the feed ships the COMPLETE partition XOR the parent — never a mix, never a
-/// half — and partial survival resolves back to the parent.
+/// Kinds die downstream like any candidate, so a partition that replaced its parent
+/// could lose the occasion or ship half of it. Per partition group the feed ships the
+/// complete partition or the parent, never a mix, and partial survival resolves to the parent.
 @Suite(.serialized)
 struct KindPartitionContractTests {
     private static let contractOn =
@@ -80,9 +73,8 @@ struct KindPartitionContractTests {
         #expect(ledger.kindsByGroup["day:2024-03-04:story-ch0"]?.count == 2)
         #expect(ledger.parentByGroup["day:2024-03-04:story-ch0"] == 2)
         #expect(ledger.parentIndices == [2])
-        // MOVE-ATOMICITY, asked frame by frame. A frame of kind0 may not join
-        // kind1 whoever is currently holding it — the Old Trafford scramble
-        // arrived through a FOREIGN lens' fold, not through a sibling.
+        // A frame of kind0 may not join kind1 whoever currently holds it, including through a
+        // fold from another lens.
         #expect(
             ledger.crossesAKindBoundary(
                 assetID: "f0", host: 1, prepared: prepared
@@ -110,19 +102,13 @@ struct KindPartitionContractTests {
         )
     }
 
-    /// THE CROSS-PASS HOLE, at the ledger.
-    ///
-    /// `M2Pipeline` subtracts every retained id from `prepared` before ranking,
-    /// so on the pass after a parent shipped, the parent is not a candidate at
-    /// all: `parentByGroup` comes back empty and the contract used to read that
-    /// as "generation minted no parent" and stand down. The reader's queue is
-    /// the other half of the feed, so the ledger reads it too.
+    /// `M2Pipeline` subtracts retained ids from `prepared` before ranking, so on a later
+    /// pass a queued parent is not a candidate. The ledger reads the queue too.
     @Test
     func theLedgerSeesAParentTheReaderIsAlreadyHolding() throws {
         let assets = (0..<8).map { kpAsset("f\($0)", kpDate(2024, 3, 4, 12)
             .addingTimeInterval(Double($0) * 60)) }
-        // The candidates of a SECOND pass: the kinds, and no parent, because
-        // the parent is in the queue and was filtered out upstream.
+        // A second pass: the kinds and no parent, which is filtered out because it is queued.
         let prepared = try PostMaterializer.prepare(
             candidates: [
                 kpCandidate(
@@ -152,10 +138,8 @@ struct KindPartitionContractTests {
             ledger.retainedParentGroups == ["day:2024-03-04:story-ch0"],
             "the queued parent was invisible: \(ledger.retainedParentGroups)"
         )
-        // THE RENAME THE WALL WRITES. A retained parent that swallowed a
-        // foreign frame is `occasion:<id>:folded`, and the owner's own queued
-        // parent wore exactly that suffix — a raw-id match would miss the very
-        // posts this was measured on.
+        // A retained parent that swallowed a foreign frame is `occasion:<id>:folded`, which a
+        // raw id match would miss.
         let folded = KindPartitionLedger(
             prepared: prepared,
             retained: [
@@ -166,8 +150,7 @@ struct KindPartitionContractTests {
             ]
         )
         #expect(folded.retainedParentGroups == ["day:2024-03-04:story-ch0"])
-        // And a queue holding a KIND is not a queue holding a parent: the
-        // group is only closed by the whole telling.
+        // A queued kind does not close the group; only the whole telling does.
         let kindOnly = KindPartitionLedger(
             prepared: prepared,
             retained: [
@@ -179,11 +162,8 @@ struct KindPartitionContractTests {
         #expect(kindOnly.retainedParentGroups.isEmpty)
     }
 
-    /// THE DEFECT ITSELF, end to end: on his phone `#114` was a lone
-    /// `story-ch1-kind0` sitting ten slots under `#101`, the whole telling of
-    /// the same trip day, and every rerun of the session re-shipped the pair.
-    /// A kind whose parent the reader is already holding is refused at
-    /// candidacy — it can only ever be a second telling of frames on screen.
+    /// A kind whose parent the reader already holds is refused at candidacy: it can only
+    /// be a second telling of frames on screen.
     @Test(.enabled(if: KindPartitionContractTests.contractOn))
     func aKindIsRefusedBesideTheParentTheReaderIsHolding() throws {
         let (feed, queued) = try kpRankBesideAQueuedParent()
@@ -193,9 +173,7 @@ struct KindPartitionContractTests {
             !clusters.contains { RankingPolicy.isKindTelling($0) },
             "a half shipped beside the parent in the queue: \(clusters)"
         )
-        // Attributed, not merely absent: the asset-use limits could refuse
-        // these frames for their own reasons, and a test that cannot tell the
-        // two apart is not evidence for this rule.
+        // Attributed, not merely absent: asset-use limits could refuse these frames too.
         for candidate in ["day:kind0", "day:kind1"] {
             let reasons = feed.explanations
                 .first { $0.candidateID == candidate }?.rejectedReasons ?? []
@@ -209,9 +187,8 @@ struct KindPartitionContractTests {
 
     // MARK: - The queue that was built before the law
 
-    /// The contract cannot re-rank a settled queue, so the pass that makes a
-    /// retained queue legal again carries the law: parent and half together,
-    /// the half goes.
+    /// The contract cannot re-rank a settled queue, so the pass that makes a retained queue
+    /// legal again applies it: with a parent and one half together, the half goes.
     @Test(.enabled(if: KindPartitionContractTests.contractOn))
     func theQueueRepairTakesTheHalfAndLeavesTheWholeTelling() {
         let queue = [
@@ -221,16 +198,14 @@ struct KindPartitionContractTests {
         ]
         let dropped = ReplayPipeline.kindPartitionRepairs(queue, protectedIDs: [])
         #expect(dropped == ["kind0"], "the repair took \(dropped.sorted())")
-        // SELF-EXTINGUISHING. A repair that fires every run is a post moving
-        // under the reader's thumb every run, and this pass runs three times
-        // per assembly.
+        // The repair extinguishes itself. It runs three times per assembly and must not keep
+        // moving posts under the reader.
         let repaired = queue.filter { !dropped.contains($0.id) }
         #expect(
             ReplayPipeline.kindPartitionRepairs(repaired, protectedIDs: []).isEmpty,
             "the repair fired twice on its own output"
         )
-        // A complete partition with no parent in the queue is the legal state
-        // the contract wants, and nothing touches it.
+        // A complete partition with no parent queued is legal and untouched.
         let wholePartition = [
             kpQueued("kind0", cluster: "day:2024-03-04:story-ch0-kind0"),
             kpQueued("kind1", cluster: "day:2024-03-04:story-ch0-kind1"),
@@ -241,10 +216,8 @@ struct KindPartitionContractTests {
         )
     }
 
-    /// WHAT THE READER HAS SEEN WINS — the era, not the shape. Removing a post
-    /// somebody has looked at is not a repair, so a seen half beside an unseen
-    /// parent takes the PARENT out instead; a tie goes back to the parent,
-    /// which tells the whole occasion.
+    /// What the reader has seen stays: a seen half beside an unseen parent removes the
+    /// parent instead, and a tie goes to the parent.
     @Test(.enabled(if: KindPartitionContractTests.contractOn))
     func theQueueRepairSparesWhatTheReaderHasSeen() {
         let queue = [
@@ -266,7 +239,7 @@ struct KindPartitionContractTests {
             ) == ["kind0"],
             "both seen is a tie, and a tie belongs to the whole telling"
         )
-        // The folded rename again, where the defect was actually measured.
+        // The folded rename again.
         let folded = [
             kpQueued(
                 "parent", cluster: "occasion:day:2024-03-04:story-ch0:folded"
@@ -280,9 +253,7 @@ struct KindPartitionContractTests {
 
     // MARK: - The three outcomes
 
-    /// COMPLETE. Nothing stands in the partition's way, so it ships whole and
-    /// the parent — the same frames, and therefore refused by the ranker's own
-    /// asset-use limits even if the hold ever let it through — stays behind.
+    /// Complete: the partition ships whole and the parent stays behind.
     @Test(.enabled(if: KindPartitionContractTests.contractOn))
     func aPartitionThatCanShipWholeShipsWholeAndTheParentStandsDown() throws {
         let feed = try kpRank(rival: nil)
@@ -297,10 +268,8 @@ struct KindPartitionContractTests {
         kpExpectNoScramble(feed)
     }
 
-    /// HALF. A rival telling spends one kind's frames, that kind dies, and the
-    /// feed is left holding one half of a discovered partition — six of nine
-    /// kind occasions on the owner's roll. The survivor hands its slot back to
-    /// the whole telling, which carries the same occasion.
+    /// Half: a rival spends one kind's frames, that kind dies, and the survivor hands its
+    /// slot back to the whole telling.
     @Test(.enabled(if: KindPartitionContractTests.contractOn))
     func halfAPartitionResolvesBackToTheParent() throws {
         let feed = try kpRank(rival: 0..<4)
@@ -323,11 +292,8 @@ struct KindPartitionContractTests {
         kpExpectNoScramble(feed)
     }
 
-    /// NONE — the lib300 shape, and the failure that made this contract
-    /// necessary. A rival spends two frames of each kind: each four-frame kind
-    /// is left under the shrunken-story floor and refused whole, while the
-    /// eight-frame parent shrinks to four and still stands. Before this, the
-    /// occasion simply vanished from the feed.
+    /// None: a rival spends two frames of each four-frame kind, leaving both under the
+    /// shrunken-story floor, while the eight-frame parent shrinks to four and still stands.
     @Test(.enabled(if: KindPartitionContractTests.contractOn))
     func anOccasionWhosePartitionCannotShipIsStillTold() throws {
         let feed = try kpRank(rival: nil, rivalFrames: ["f0", "f1", "f4", "f5"])
@@ -343,9 +309,8 @@ struct KindPartitionContractTests {
         kpExpectNoScramble(feed)
     }
 
-    /// THE SWITCH. `REPLAY_DISABLE=rank.kindsShipWholeOrNotAtAll` returns the
-    /// pipeline to replace-and-hope: no parent is minted, the ledger is empty,
-    /// and every guard it feeds is inert.
+    /// `REPLAY_DISABLE=rank.kindsShipWholeOrNotAtAll` mints no parent, leaves the ledger
+    /// empty and makes every guard it feeds inert.
     @Test
     func theContractIsAblatable() throws {
         let built = (0..<8).map { kpAsset("f\($0)", kpDate(2024, 3, 4, 12)
@@ -377,17 +342,12 @@ struct KindPartitionContractTests {
 
     // MARK: - Fixture
 
-    /// One day, eight frames, cut into two kinds of four with the parent
-    /// minted beside them — and, optionally, a RIVAL telling of those frames
-    /// already standing in the reader's queue.
+    /// One day of eight frames cut into two kinds of four with the parent beside them,
+    /// optionally with a rival telling already in the reader's queue.
     ///
-    /// The rival is RETAINED rather than competing, which is how a kind dies
-    /// on a real roll and also the only honest way to stage it: a rival in the
-    /// same pass is a telling of the same occasion, so the budget wall folds
-    /// whatever survives into it and there is nothing left for the contract to
-    /// be tested on. Frames the reader has already been shown are simply spent
-    /// — `duplicate-media-recipe` and `feed-asset-use-limit`, exactly the two
-    /// refusals the kinds died of on the owner's roll.
+    /// The rival is retained rather than competing: a rival in the same pass would be
+    /// folded into the same occasion by the budget wall. Retained frames are simply spent
+    /// (`duplicate-media-recipe` and `feed-asset-use-limit`).
     private func kpRank(
         rival: Range<Int>?,
         rivalFrames: [String]? = nil
@@ -432,14 +392,9 @@ struct KindPartitionContractTests {
         )
     }
 
-    /// THE TWO-PASS SHAPE THE PIPELINE ACTUALLY RUNS, which is where the
-    /// contract had its hole. The parent shipped on an earlier pass and sits
-    /// in the reader's queue; this pass is handed the kinds with the parent
-    /// subtracted from the candidate list, exactly as `M2Pipeline` subtracts
-    /// every retained id (`alreadyQueued`) before ranking sees it.
-    ///
-    /// Returns the queue as well, so a test can prove the fixture staged what
-    /// it claims rather than passing on an empty queue.
+    /// The parent shipped on an earlier pass and sits in the queue; this pass gets the
+    /// kinds only, as `M2Pipeline` subtracts retained ids (`alreadyQueued`). Returns the
+    /// queue so a test can prove the fixture staged it.
     private func kpRankBesideAQueuedParent() throws -> (RankingResult, [PostSpec]) {
         let world = kpWorld()
         let earlier = FeedRanker.rank(
@@ -496,11 +451,9 @@ struct KindPartitionContractTests {
         }
     }
 
-    /// One day, eight frames — plus FILLER, so the feed has somewhere else to
-    /// go. The selector stops the moment nothing can be placed at the current
-    /// slot, and adjacency is POSITIONAL: a toy feed of one occasion stalls on
-    /// it and would let this suite mistake "the loop ran out" for "the
-    /// contract refused". Four unrelated months break that.
+    /// One day of eight frames plus four unrelated months of filler. The selector stops
+    /// when nothing can be placed, and adjacency is positional, so a one-occasion feed
+    /// would stall and look like a refusal by the contract.
     private func kpWorld() -> KPWorld {
         let day = kpDate(2024, 3, 4, 12)
         let assets = (0..<8).map {
@@ -530,11 +483,7 @@ struct KindPartitionContractTests {
         var configuration = TuningConfiguration.default
         configuration.openingCount = 0
         configuration.maximumFeedPosts = 40
-        // The two POSITIONAL cooldowns are measured in slots, and this fixture
-        // is shorter than either window — every candidate of the occasion
-        // under test would sit inside it forever and the suite would be
-        // reading the cooldown rather than the contract. Off here; the
-        // gauntlet measures them at feed scale.
+        // The two positional cooldowns are longer than this fixture, so they are off here.
         configuration.assetCooldownPositions = 0
         configuration.semanticEventCooldownPositions = 0
         return KPWorld(
@@ -549,18 +498,14 @@ struct KindPartitionContractTests {
         )
     }
 
-    /// Just the posts that tell the occasion under test — the filler months
-    /// exist to keep the selector moving and are never the subject.
+    /// Only the posts that tell the occasion under test.
     private func kpOccasionPosts(_ feed: RankingResult) -> [String] {
         feed.posts.map(\.provenance.clusterID)
             .filter { $0.contains("2024-03-04") }
     }
 
-    /// THE INVARIANT, said of every feed this suite builds: no shipped post
-    /// holds a frame minted into a different kind of its own partition group.
-    /// This is the Old Trafford defect stated as a property — `[9 posed, 5
-    /// action]` shipping as `[3, 11]` fails it — and it costs nothing to
-    /// assert everywhere.
+    /// No shipped post holds a frame minted into a different kind of its partition group,
+    /// so `[9 posed, 5 action]` may not ship as `[3, 11]`.
     private func kpExpectNoScramble(_ feed: RankingResult) {
         var ownerOfFrame: [String: [String: String]] = [:]
         for post in feed.posts {
@@ -597,13 +542,8 @@ private func kpAsset(_ id: String, _ date: Date) -> AssetRecord {
     return asset
 }
 
-/// Vectors far apart in every direction, so nothing here is refused as a
-/// near-duplicate and the contract is the only rule under test.
-///
-/// Seeded from `stableSeed` and NOT from `hashValue`: Swift's hashing is
-/// per-process randomized, which made this fixture's near-duplicate verdicts
-/// differ between a filtered run and a full one — a test that passes alone and
-/// fails in the suite is worse than no test.
+/// Vectors far apart, so nothing is refused as a near-duplicate. Seeded from
+/// `stableSeed`, since `hashValue` is randomised per process.
 private func kpSignal(_ id: String) -> VisionSignals {
     var vector = [Double](repeating: 0, count: 32)
     let slot = Int(ReplayMath.stableSeed(id) % 30)
@@ -657,8 +597,7 @@ private func kpCandidate(
     )
 }
 
-/// A post the reader is already holding. Only the two fields the contract
-/// reads off a queue are meaningful — its id and the cluster it tells.
+/// A queued post. Only its id and cluster matter to the contract.
 private func kpQueued(_ id: String, cluster: String) -> PostSpec {
     PostSpec(
         id: id,

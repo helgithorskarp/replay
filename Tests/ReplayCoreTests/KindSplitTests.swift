@@ -2,59 +2,45 @@ import Foundation
 import Testing
 @testable import ReplayCore
 
-/// KIND-SPLIT — his point 16, in his words: "smart social media posts that
-/// make sense". Within one occasion, a post is ONE COHERENT KIND of thing.
-/// The canonical example, to be generalized: a football game with four posed
-/// group photos and eight game videos is TWO posts — the group shots as one,
-/// the game clips as another. Kinds are DISCOVERED clusters, never a typed
-/// taxonomy, and a uniform occasion stays exactly one post.
+/// Kind split: within one occasion a post is one coherent kind of thing. A match
+/// with four posed group photos and eight game videos is two posts. Kinds are
+/// discovered clusters, never a typed taxonomy, and a uniform occasion stays one post.
 ///
-/// This suite mirrors `SubSceneChapterTests`' fixture builder (scene/jitter
-/// vector geometry, faces, face area) with `mediaType`/`duration` knobs added,
-/// and keeps that suite's invariant pattern whole: the intended cut happens; a
-/// uniform pool NEVER splits; one channel alone never cuts; nothing below
-/// floor; the result partitions the pool exactly once; the whole idea is
-/// ablatable.
+/// Invariants checked here, on the same fixture geometry as `SubSceneChapterTests`
+/// with `mediaType` and `duration` added: the intended cut happens, a uniform pool
+/// never splits, one channel alone never cuts, nothing is below the floor, the result
+/// partitions the pool exactly once, and the rule is ablatable.
 @Suite(.serialized)
 struct KindSplitTests {
     // MARK: - Fixtures
 
     private static let epoch = Date(timeIntervalSince1970: 1_720_000_000)
 
-    /// The whole idea, on or off. `REPLAY_DISABLE=gen.kindSplit` is read once
-    /// per process, so the tests that assert a SPLIT stand down under the
-    /// ablation and `theRuleIsAblatable` asserts the silence instead. Every
-    /// test that asserts a REFUSAL is left running both ways: refusing is the
-    /// ablated behaviour too, and the suite must stay green under the switch.
+    /// Whether `gen.kindSplit` is on. `REPLAY_DISABLE` is read once per process, so tests
+    /// that assert a split stand down under the ablation and `theRuleIsAblatable` asserts
+    /// the silence. Tests that assert a refusal run both ways.
     private static let splitEnabled = !RuleSwitches.isDisabled("gen.kindSplit")
 
-    /// The sitting guard, on or off — `REPLAY_DISABLE=gen.kindSittingGuard`.
-    /// The hoodie-day fixture asserts SILENCE with it on and the wrong split
-    /// with it off, so both arms are real and the ablation is a harness
-    /// rather than a flag check.
+    /// Whether `gen.kindSittingGuard` is on. The one-sitting fixture asserts silence with
+    /// it on and the split with it off.
     private static let sittingGuardEnabled =
         splitEnabled && !RuleSwitches.isDisabled("gen.kindSittingGuard")
 
-    /// The shipping contract, on or off —
-    /// `REPLAY_DISABLE=rank.kindsShipWholeOrNotAtAll`. Ablated, kinds REPLACE
-    /// their unit at generation exactly as they did on the night that measured
-    /// lib300 32 posts to 31, and the fixtures below assert that older shape
-    /// rather than standing down: an ablation nobody exercises is a flag.
+    /// Whether `rank.kindsShipWholeOrNotAtAll` is on. Ablated, kinds replace their unit
+    /// at generation, and the fixtures below assert that shape.
     private static let wholeOrParentOn =
         splitEnabled && !RuleSwitches.isDisabled("rank.kindsShipWholeOrNotAtAll")
 
-    /// The two MINT-STAGE seams, on or off. Both are repairs to the way kinds
-    /// are drawn rather than to the split itself, so both arms are asserted
-    /// here directly: ablated, each is the exact expression it replaced.
+    /// Two mint-stage rules about how kinds are drawn. Each is asserted both ways:
+    /// ablated, it is the plain expression it replaces.
     private static let wholePartitionPacingOn =
         !RuleSwitches.isDisabled("gen.kindWholePartitionPacing")
     private static let kindDrawFloorOn =
         !RuleSwitches.isDisabled("gen.kindPartitionDrawFloor")
 
-    /// A frame. `look` seeds an orthogonal component so two frames of the same
-    /// scene are near each other and far from another scene's, exactly the
-    /// geometry the 768-d sidecar has on his roll. `faces`/`faceArea` drive the
-    /// cast channel, `video` the form channel.
+    /// A frame. `look` seeds an orthogonal component, so two frames of one scene are near
+    /// each other and far from another scene's, as in the 768-dimensional embeddings.
+    /// `faces` and `faceArea` drive the cast channel, `video` the form channel.
     private func frame(
         _ id: String,
         minute: Double,
@@ -82,13 +68,9 @@ struct KindSplitTests {
         var vector = [Double](repeating: 0, count: 32)
         vector[0] = scene
         vector[1] = scene * 0.7
-        // The jitter axis carries a MAGNITUDE as well as a slot. With a flat
-        // 0.8 every within-cell pair of a uniform-jitter cell came back the
-        // exact same distance, `poolFence` saw `high == low`, and the look
-        // channel fell silent on fixtures where a real 768-d roll has plenty
-        // to say — which is a property of the fixture, not of the rule. The
-        // scene axis still dominates, so two frames of one scene stay near
-        // each other and far from another scene's, exactly as documented.
+        // The jitter axis carries a magnitude as well as a slot. With a flat value every
+        // within-cell pair is equally distant, `poolFence` sees `high == low`, and the look
+        // channel says nothing. The scene axis still dominates.
         vector[3 + (jitter % 28)] = 0.8 - 0.01 * Double(jitter % 28)
         let side = faceArea.squareRoot()
         let signal = VisionSignals(
@@ -126,10 +108,9 @@ struct KindSplitTests {
         )
     }
 
-    /// THE FOOTBALL GAME. Four posed group photos (a 3+ lineup at real face
-    /// area, scene A) INTERLEAVED among eight game videos (nobody in frame,
-    /// scene B), all inside two hours with no gap over four minutes — nothing
-    /// a temporal cutter can see, and two kinds any reader can.
+    /// A football match: four posed group photos (three or more faces, scene A) among
+    /// eight game videos (nobody in frame, scene B), inside two hours with no gap over
+    /// four minutes. No temporal cutter can separate them.
     private func footballGame(
         poses: Int = 4,
         clips: Int = 8,
@@ -199,11 +180,8 @@ struct KindSplitTests {
 
     // MARK: - 1. The football game
 
-    /// THE HEADLINE BEHAVIOUR. Two kinds, exactly, with exactly the right
-    /// members: the poses as one post and the clips as another. Two
-    /// categorical facts carry it — form (photo vs video) and cast (a 3+
-    /// lineup vs the empty pitch) — so it needs no help from the look channel
-    /// at all.
+    /// Two kinds with the right members. Form and cast both separate them, so the look
+    /// channel is not needed.
     @Test(.enabled(if: KindSplitTests.splitEnabled))
     func theFootballGameBecomesPosesAndClips() {
         let built = footballGame()
@@ -216,8 +194,7 @@ struct KindSplitTests {
         #expect(members.contains(clips), "the clips did not land together: \(members)")
     }
 
-    /// TIME PLAYS NO PART. The same game with every pose taken up front is the
-    /// same two kinds — a kind is not a stretch of the clock.
+    /// The same match with every pose taken first is the same two kinds.
     @Test(.enabled(if: KindSplitTests.splitEnabled))
     func theSameGameShotInBlocksFindsTheSameTwoKinds() {
         let scattered = ids(partition(footballGame(interleaved: true)))
@@ -226,11 +203,8 @@ struct KindSplitTests {
         #expect(scattered == blocked, "the clock changed the answer: \(blocked)")
     }
 
-    /// EXACT PARTITION, the third splitter to owe it. Both existing cutters
-    /// (`subSceneChapters`, `timeGapChapters`) return every input frame
-    /// exactly once and kind-split is held to the same contract: the harness's
-    /// must-cluster gate is a coverage gate, and a splitter that dropped a
-    /// frame would pay for it there.
+    /// The partition is exact: the harness's must-cluster gate is a coverage gate, so a
+    /// splitter may not drop a frame.
     @Test(.enabled(if: KindSplitTests.splitEnabled))
     func kindsPartitionTheUnitExactlyOnce() {
         let built = footballGame()
@@ -253,9 +227,8 @@ struct KindSplitTests {
         }
     }
 
-    /// THE ID CONVENTION, at the minting site: `<cluster>:story-ch0-kind<j>`
-    /// for the uncut pool. This exact shape is what makes every existing
-    /// `:story-` mechanism work unchanged — no ranking-side edits at all.
+    /// The id convention is `<cluster>:story-ch0-kind<j>` for the uncut pool, which lets
+    /// the existing `:story-` handling apply without changes in ranking.
     @Test(.enabled(if: KindSplitTests.splitEnabled))
     func theUncutPoolMintsKindSiblings() {
         let built = footballGame(poses: 5, clips: 9)
@@ -280,10 +253,8 @@ struct KindSplitTests {
             ],
             "kind ids: \(Set(candidates.map(\.clusterID)))"
         )
-        // THE UNCUT POOL'S PARENT wears the `ch0` the pool would have worn had
-        // the cutter found a seam, and it carries `:story-ch` deliberately:
-        // `suppressChapterShadows` reads that marker, and a fallback wearing
-        // the bare cluster id would be shadow-suppressed by its own kinds.
+        // The uncut pool's parent carries `ch0` and the `:story-ch` marker, which
+        // `suppressChapterShadows` reads. A bare cluster id would be suppressed by its own kinds.
         #expect(
             Set(candidates.map(\.clusterID)).contains("day:2024-07-03:story-ch0")
                 == Self.wholeOrParentOn,
@@ -304,9 +275,7 @@ struct KindSplitTests {
 
     // MARK: - 2. The uniform-pool law
 
-    /// A UNIFORM DUMP NEVER SPLITS. Fourteen photographs of one thing occupy
-    /// exactly one cell and the rule never gets past R2, whatever the look
-    /// channel might have said about them.
+    /// Fourteen photographs of one thing occupy one cell, so the split is refused.
     @Test
     func aUniformPhotoDumpIsOneKind() {
         var built: [(AssetRecord, VisionSignals?)] = []
@@ -318,7 +287,7 @@ struct KindSplitTests {
         #expect(partition(built).isEmpty, "a uniform dump split")
     }
 
-    /// FORM PURITY IS NOT A SPLIT. Fourteen clips of one thing are one thing.
+    /// Fourteen clips of one thing are one thing.
     @Test
     func aUniformVideoDumpIsOneKind() {
         var built: [(AssetRecord, VisionSignals?)] = []
@@ -335,10 +304,8 @@ struct KindSplitTests {
 
     // MARK: - 3. One channel alone never cuts
 
-    /// LOOK ALONE IS THE TEMPORAL CUTTER'S BUSINESS. Two scene families
-    /// interleaved through one photo shoot, same cast band, is one thing's
-    /// texture — and it occupies one cell, so the rule refuses before the look
-    /// channel is even consulted.
+    /// Two scene families with the same cast band occupy one cell, so the rule refuses
+    /// before the look channel is consulted.
     @Test
     func lookAloneNeverCuts() {
         var built: [(AssetRecord, VisionSignals?)] = []
@@ -355,8 +322,7 @@ struct KindSplitTests {
         #expect(partition(built).isEmpty, "look alone cut the pool")
     }
 
-    /// FORM ALONE NEVER CUTS. Six photos and six clips of the same thing, same
-    /// cast, same scene: one categorical vote, no corroboration, fold.
+    /// Same cast and scene: one categorical vote and nothing to corroborate it.
     @Test
     func formAloneNeverCuts() {
         var built: [(AssetRecord, VisionSignals?)] = []
@@ -376,7 +342,7 @@ struct KindSplitTests {
         #expect(partition(built).isEmpty, "form alone cut the pool")
     }
 
-    /// CAST ALONE NEVER CUTS. A couple and a crowd, same scene, same form.
+    /// A couple and a crowd in the same scene and form: cast alone never cuts.
     @Test
     func castAloneNeverCuts() {
         var built: [(AssetRecord, VisionSignals?)] = []
@@ -396,16 +362,9 @@ struct KindSplitTests {
 
     // MARK: - 4. Mid-pass, the channels that have not spoken yet
 
-    /// ONE CATEGORICAL FACT IS NOT TWO CHANNELS (wave G, G1). With form out of
-    /// membership the cast band is the only categorical channel left, so a
-    /// pool with NO embeddings at all has exactly one vote to cast and the
-    /// rule stays silent — the same posture every one-channel case takes.
-    ///
-    /// This test used to assert the opposite ("two categorical facts carry the
-    /// split with no embeddings at all") and it was TRUE of the two-channel
-    /// cell. It is the honest inverse now: mid-pass, before a single vector
-    /// exists, a day is one telling. That is the safe direction — a split
-    /// nobody can corroborate is a split that does not happen.
+    /// Form does not decide membership, so cast is the only categorical channel. With no
+    /// embeddings there is one vote and the rule stays silent: mid-scan, before any vector
+    /// exists, a day is one telling.
     @Test(.enabled(if: KindSplitTests.splitEnabled))
     func theFootballGameWaitsForVectors() {
         let kinds = partition(footballGame(vectored: false))
@@ -413,15 +372,12 @@ struct KindSplitTests {
             kinds.isEmpty,
             "cast alone cut an unvectored pool: \(kinds.map(\.count))"
         )
-        // …and with the vectors present the very same frames split, so the
-        // silence above is the look channel waiting rather than the rule
-        // failing.
+        // With the vectors present the same frames split.
         #expect(partition(footballGame()).count == 2)
     }
 
-    /// REFUSAL R1. Mid-pass most of a pool may be unscored, and a partition
-    /// drawn over the scored minority is a claim about frames nobody has
-    /// looked at. The rule says nothing until it can see.
+    /// Mid-scan much of a pool may be unscored, and a partition drawn over the scored
+    /// minority would be a claim about frames nobody has looked at.
     @Test
     func aMostlyUnscoredPoolRefusesToPartition() {
         var built = footballGame(poses: 4, clips: 8)
@@ -432,12 +388,8 @@ struct KindSplitTests {
         #expect(partition(built).isEmpty, "R1 did not fire")
     }
 
-    /// THE RESERVE JOINS, IT NEVER FOUNDS. Three clips arrive with no signal
-    /// at all: they cannot vote, they cannot found a kind, and they land with
-    /// the clips because that is the kind their embeddings look most like.
-    /// (Until wave G the fallback for a vector-less straggler was "the largest
-    /// kind OF ITS OWN FORM"; form no longer decides membership anywhere, so
-    /// the fallback is simply the largest kind.)
+    /// Clips with no signals cannot vote or found a kind. They join the kind their
+    /// embeddings look most like, else the largest.
     @Test(.enabled(if: KindSplitTests.splitEnabled))
     func silentFramesJoinTheKindTheyLookLike() {
         let built = footballGame(silentClips: 3)
@@ -450,19 +402,15 @@ struct KindSplitTests {
 
     // MARK: - 5. The floor folds, never aborts
 
-    /// TWO POSES IN A TEN-CLIP DAY ARE TEXTURE, NOT A KIND. The below-floor
-    /// kind's frames MOVE to the nearest kind — never dropped, never left to
-    /// abort the split — and with one kind left the day ships exactly as
-    /// today.
+    /// A below-floor kind's frames move to the nearest kind, and with one kind left the
+    /// day ships whole.
     @Test
     func aBelowFloorKindFoldsBackAndTheDayShipsWhole() {
         let built = footballGame(poses: 2, clips: 10)
         #expect(partition(built, minimum: 3).isEmpty, "a 2-frame kind stood alone")
     }
 
-    /// AND THE FRAMES ARE NEVER LOST ON THE WAY. At a floor of three a
-    /// three-pose kind still stands, so the fold above is the floor talking
-    /// and not the vote.
+    /// At a floor of three a three-pose kind stands.
     @Test(.enabled(if: KindSplitTests.splitEnabled))
     func aKindExactlyAtTheFloorStands() {
         let built = footballGame(poses: 3, clips: 9)
@@ -473,9 +421,7 @@ struct KindSplitTests {
 
     // MARK: - 6. The mountain rule
 
-    /// NEAR-IDENTICAL FRAMES MAY NEVER LAND IN TWO POSTS. Ten near-identical
-    /// shots must never become two identical-feeling posts, whatever their
-    /// bands say — his mountain rule, transposed from the seam to the kind.
+    /// Near-identical shots never land in two posts, whatever their cast bands say.
     @Test
     func nearDuplicatesAcrossKindsFoldTheKinds() {
         var built: [(AssetRecord, VisionSignals?)] = []
@@ -501,40 +447,24 @@ struct KindSplitTests {
 
     // MARK: - 6b. The sitting guard
 
-    /// THE HOODIE DAY — 2020-05-18, and the wrong split the owner's eyes
-    /// caught.
-    ///
-    /// Twenty-three clips of ONE continuous school goofing session, split on
-    /// cast and look into two posts captioned "ten clips" and "five clips",
-    /// forty-one slots apart. Both votes were the same session lying: a friend
-    /// wandering in and out of frame flips the cast band 0 to 1 and back, and
-    /// the within-cell near-duplicates leave the Tukey fence with almost
-    /// nothing to clear, so a typical cross-cell pair reads as an outlier.
-    ///
-    /// The clock is the witness neither channel can be. Every clip here sits
-    /// inside one sitting at the sitting law's own gap, so the two cells are
-    /// in it TOGETHER and the pair folds.
+    /// One continuous session of twenty-three clips. A friend wandering in and out of
+    /// frame flips the cast band, and near-duplicates leave the Tukey fence close to zero,
+    /// so cross-cell pairs read as outliers. The clock shows both cells occupy the same
+    /// sitting, so the pair folds.
     private func hoodieDay() -> [(AssetRecord, VisionSignals?)] {
         var built: [(AssetRecord, VisionSignals?)] = []
         for index in 0..<23 {
-            // The friend wanders in and out: the cast band flaps across one
-            // unbroken run of clips.
+            // The friend wanders in and out, so the cast band flaps within one run of clips.
             let peopled = index.isMultiple(of: 3)
             built.append(
                 frame(
                     "hoodie-\(index)",
-                    // Seventy seconds apart — inside the sitting law's gap
-                    // from first clip to last, which is what makes this ONE
-                    // sitting however the band reads.
+                    // Seventy seconds apart, inside the sitting gap from first clip to last.
                     minute: Double(index) * 70 / 60,
                     scene: peopled ? 1.9 : 0.2,
-                    // THE COLLAPSED FENCE, built on purpose: inside each cell
-                    // the clips are near-duplicates of each other (one shared
-                    // jitter), so the Tukey fence over within-cell pairs sits
-                    // at nothing and every cross-cell pair reads as an
-                    // outlier. Two frames carry their own jitter so the
-                    // channel has the spread `poolFence` requires before it
-                    // will answer at all.
+                    // Near-duplicates inside each cell (one shared jitter) put the Tukey fence at nothing,
+                    // so every cross-cell pair reads as an outlier. Two frames keep their own jitter to give
+                    // `poolFence` the spread it requires.
                     jitter: index < 2 ? 40 + index : (peopled ? 1 : 0),
                     faces: peopled ? 1 : 0,
                     video: true,
@@ -554,10 +484,8 @@ struct KindSplitTests {
         )
     }
 
-    /// …AND THE GUARD IS THE CLOCK, NOT THE CHANNELS. The identical frames,
-    /// identical bands and identical scenes, spread so that each cell keeps to
-    /// its own sittings, still split: the rule refuses a cast-and-look split
-    /// INSIDE one sitting, never a cast-and-look split as such.
+    /// The guard is about the clock: the same frames spread so each cell keeps to its own
+    /// sittings still split.
     @Test(.enabled(if: KindSplitTests.splitEnabled))
     func theSameTwoCellsInSeparateSittingsStillSplit() {
         var built: [(AssetRecord, VisionSignals?)] = []
@@ -580,22 +508,18 @@ struct KindSplitTests {
                 written += 1
                 minute += 1
             }
-            // A pause the sitting law calls a break, so each cell keeps to
-            // sittings the other does not occupy.
+            // A break, so the two cells do not share sittings.
             minute += 10
         }
         let kinds = partition(built)
         #expect(kinds.count == 2, "sitting-disjoint cells folded: \(kinds.map(\.count))")
     }
 
-    /// OLD TRAFFORD MUST STILL SPLIT. Its poses-versus-action cut is carried
-    /// by FORM votes, and the guard never looks at a pair with a form
-    /// difference — a football game's poses and clips are seconds apart by
-    /// construction and would fold under any clock rule that reached them.
+    /// Poses against action must still split. That cut is carried by form votes, and the
+    /// guard ignores pairs that differ in form, since a match's poses and clips are seconds apart.
     @Test(.enabled(if: KindSplitTests.splitEnabled))
     func theFootballGameSplitsInsideOneSitting() {
-        // Every frame within the sitting gap of the next: one sitting, and
-        // exactly the interleaving the brief describes.
+        // Every frame is within the sitting gap of the next.
         var built: [(AssetRecord, VisionSignals?)] = []
         var minute = 0.0
         var poses = 0
@@ -627,17 +551,12 @@ struct KindSplitTests {
         )
     }
 
-    /// THE GUARD IS ABLATABLE, and both arms are real: under
-    /// `gen.kindSittingGuard` the hoodie day splits again, which is the
-    /// behaviour the owner's eyes rejected and the ablation must be able to
-    /// reproduce for measurement.
+    /// Under `gen.kindSittingGuard` the one-sitting fixture splits again.
     @Test(.enabled(if: KindSplitTests.splitEnabled))
     func theSittingGuardIsAblatable() {
         let sizes = partition(hoodieDay()).map(\.count)
         guard Self.sittingGuardEnabled else {
-            // The defect itself, reproduced: twenty-three clips of one
-            // session cut into two posts. This is what the owner's eyes
-            // rejected and what the guard exists to prevent.
+            // With the guard off, the session is cut into two posts.
             #expect(sizes.count == 2, "the ablated guard still folded: \(sizes)")
             return
         }
@@ -646,17 +565,11 @@ struct KindSplitTests {
 
     // MARK: - 7. Chapters first, kinds within
 
-    /// A NIGHT WITH THREE BEATS, ONE OF THEM TWO THINGS AT ONCE, offers the
-    /// feed two chapters, the third chapter's two kinds — and the third
-    /// chapter ITSELF, as the fallback the shipping contract resolves to when
-    /// the partition cannot ship whole.
-    ///
-    /// Five candidates, all siblings of each other, which is the mechanism by
-    /// which more than three same-day tellings may exist at all
-    /// (`occasionDayDisjointTellings` counts non-sibling components). Five is
-    /// not five posts: the parent and its kinds are the same frames, so the
-    /// ranker's asset-use limits let at most one of the two shapes through,
-    /// and `resolveKindPartitions` decides which.
+    /// A night with three beats, the third of two kinds, offers two chapters, the third
+    /// chapter's two kinds, and the third chapter itself as the fallback when the partition
+    /// cannot ship whole. The five are siblings, which is how more than three same-day
+    /// tellings can exist. Parent and kinds are the same frames, so asset-use limits let one
+    /// shape through and `resolveKindPartitions` picks it.
     @Test(.enabled(if: KindSplitTests.splitEnabled))
     func aChapterThatIsTwoThingsOffersItsKindsAndItself() {
         let built = concertNight(mixedBeat: true)
@@ -680,9 +593,8 @@ struct KindSplitTests {
             storyIDs.count == (Self.wholeOrParentOn ? 5 : 4),
             "expected \(Self.wholeOrParentOn ? 5 : 4) siblings, got \(storyIDs)"
         )
-        // THE PARENT IS THERE, and it is exactly the group id both kinds
-        // answer — which is how the ranker finds it without a side table.
-        // Ablated, it is NOT there, which is the replace-and-hope shape.
+        // The parent's id is the group id both kinds answer, so ranking needs no side table.
+        // Ablated, there is no parent.
         let groups = Set(kinds.compactMap(RankingPolicy.kindPartitionGroup))
         #expect(groups.count == 1, "kinds disagreed about their group: \(groups)")
         for group in groups {
@@ -701,9 +613,7 @@ struct KindSplitTests {
         }
     }
 
-    /// THE SAME NIGHT WHOSE THIRD BEAT IS ONE KIND OF THING stays three. The
-    /// contract is "more than three tellings only via REAL kinds", and a beat
-    /// occupying one cell is not one.
+    /// A beat that occupies one cell stays one telling.
     @Test
     func aNightOfUniformBeatsStaysThreeChapters() {
         let built = concertNight(mixedBeat: false)
@@ -728,9 +638,8 @@ struct KindSplitTests {
         )
     }
 
-    /// Three beats separated by the kind of pause a night takes when it moves
-    /// on. The last beat is optionally two things at once: crowd clips and
-    /// friends' poses, interleaved.
+    /// Three beats separated by pauses. The last is optionally two things at once: crowd
+    /// clips and posed friends, interleaved.
     private func concertNight(mixedBeat: Bool) -> [(AssetRecord, VisionSignals?)] {
         var built: [(AssetRecord, VisionSignals?)] = []
         var minute = 0.0
@@ -764,9 +673,8 @@ struct KindSplitTests {
 
     // MARK: - 8. Determinism
 
-    /// SHUFFLE-STABLE AND SEED-INDEPENDENT. Every dictionary is read through
-    /// sorted keys and there is no RNG anywhere, so the answer is a property
-    /// of the frames and not of the order they arrived in.
+    /// Dictionaries are read through sorted keys and there is no RNG, so input order does
+    /// not change the answer.
     @Test(.enabled(if: KindSplitTests.splitEnabled))
     func theSameFramesInAnyOrderGiveTheSamePartition() {
         let built = footballGame()
@@ -781,13 +689,12 @@ struct KindSplitTests {
 
     // MARK: - 9. The floor, discovered
 
-    /// THE FLOOR COMES OFF THE ROLL'S OWN QUICK-SNATCH SIZE — the QUARTILE of
-    /// tellable-event sizes, not the median `chapterFloor` reads, clamped into
-    /// `[2, chapterFloor]`. A kind IS often exactly one capture event's worth,
-    /// which is the argument `chapterFloor` makes in the other direction.
+    /// The floor is the lower quartile of tellable event sizes (not the median that
+    /// `chapterFloor` reads), clamped to `[2, chapterFloor]`, since a kind is often one
+    /// capture event's worth.
     @Test
     func theKindFloorIsTheRollsQuartileNotItsMedian() {
-        // A roll whose tellings run 3,3,3,4,5,5,7,9,12,14: p25 = 3, p50 = 5.
+        // Sizes 3,3,3,4,5,5,7,9,12,14: p25 = 3, p50 = 5.
         let sizes = [3, 3, 3, 4, 5, 5, 7, 9, 12, 14]
         var built: [(AssetRecord, VisionSignals?)] = []
         var events: [CaptureEvent] = []
@@ -821,8 +728,7 @@ struct KindSplitTests {
             kind < chapter,
             "the quartile answered the median's number: kind \(kind), chapter \(chapter)"
         )
-        // A library too small to have an opinion gets the high floor, and the
-        // high floor is silence.
+        // A library too small to have an opinion gets the high floor.
         let bare = context(footballGame())
         #expect(
             PostCandidateGenerator.kindFloor(context: bare)
@@ -831,8 +737,7 @@ struct KindSplitTests {
         )
     }
 
-    /// ENTRY IS ARITHMETIC, NOT A NEW BAR: two kinds must both be able to
-    /// clear the floor or there is nothing to discover.
+    /// Two kinds must both be able to clear the floor.
     @Test
     func aPoolTooSmallForTwoKindsIsNeverAsked() {
         let built = footballGame(poses: 3, clips: 4)
@@ -846,14 +751,8 @@ struct KindSplitTests {
 
     // MARK: - 10. Ablation and shadow semantics
 
-    /// THE SWITCH. `REPLAY_DISABLE=gen.kindSplit` returns `kindPartitions` to
-    /// `[]` before it touches anything, and every call site is written so that
-    /// `[]` reproduces today's behaviour byte for byte: the football pool
-    /// mints its ordinary whole-pool tellings and not one `-kind` id.
-    ///
-    /// Both arms are real assertions, so the suite is a genuine ablation
-    /// harness rather than a flag check: run it plain and the rule is on; run
-    /// it under `REPLAY_DISABLE=gen.kindSplit` and it proves the silence.
+    /// `REPLAY_DISABLE=gen.kindSplit` makes `kindPartitions` return `[]`, and every call
+    /// site treats that as no split. Both arms are asserted.
     @Test
     func theRuleIsAblatable() {
         let built = footballGame(poses: 5, clips: 9)
@@ -884,14 +783,9 @@ struct KindSplitTests {
         #expect(minted.contains { $0.contains("-kind") })
     }
 
-    /// THE PACING CAP, WHICH MUST NOT CUT A PARTITION IN HALF.
-    ///
-    /// The owner's 2024-01-03 trip built exactly these nine units, and
-    /// `prefix(8)` deleted `ch5-kind1` before it was ever drawn — so
-    /// `withdrawHalfPartitions` did its job and took `ch5-kind0` too, and a cap
-    /// meant to save ONE slot cost the trip TWO and handed the day back to its
-    /// parent. Both arms are real: ablated, this is `prefix(cap)` character for
-    /// character, which is the shape that lost the two posts.
+    /// The pacing cap must not cut a partition in half: `prefix(cap)` that drops one kind
+    /// makes `withdrawHalfPartitions` drop its sibling too, losing two posts to save one
+    /// slot. Ablated, the cap is exactly `prefix(cap)`.
     @Test
     func theTripPacingCapCutsAtAGroupBoundary() {
         let units = [
@@ -919,10 +813,8 @@ struct KindSplitTests {
             paced == units.map(\.suffix),
             "the cap cut inside ch5's partition: \(paced)"
         )
-        // THE PROMISE THE CAP ACTUALLY MAKES is kept: the overflow is one
-        // group's kinds and nothing more. A cut that lands on a chapter
-        // boundary takes exactly the cap, and a list under the cap is passed
-        // through untouched.
+        // The overflow is at most one group's kinds. A cut on a chapter boundary takes exactly
+        // the cap, and a list under the cap is untouched.
         let chapterBoundary = ["ch0-kind0", "ch0-kind1", "ch1", "ch2"]
             .map {
                 PostCandidateGenerator.KindMintUnit(
@@ -941,16 +833,9 @@ struct KindSplitTests {
         )
     }
 
-    /// THE DRAW FLOOR, which was punishing the bigger kind. A six-frame kind
-    /// capped back to two died at `2 < 3` while the same two frames shipped
-    /// from a three-frame chapter, because that chapter's `target` was 2 as
-    /// well. Safe only because a thin kind cannot half-tell its occasion: the
-    /// partition resolves to the parent, which is today's feed.
-    ///
-    /// WAVE G moved the small answer from 2 to `storyPairFloor` — a pair is
-    /// not a story — and made the floor answer by archetype. The relief for a
-    /// kind survives as relief: it still reads the SMALL answer rather than
-    /// the ordinary shrunken one.
+    /// The draw floor must not punish a large kind: a thin kind cannot half-tell its
+    /// occasion, because the partition resolves to the parent. A kind reads the small floor,
+    /// and the floor depends on the archetype, since a pair is not a story.
     @Test
     func aKindOfAPartitionMayFinishSmall() {
         let configuration = TuningConfiguration.default
@@ -959,14 +844,10 @@ struct KindSplitTests {
             min(configuration.minimumShrunkenStoryAssets, 6)
         )
         let small = PostCandidateGenerator.smallestStory
-        // On the default profile the shrunken floor and the pair floor now
-        // MEET at three, so this test can no longer see the relief as a
-        // difference — it asserts both answers by name instead. Where a
-        // profile sets a deeper shrunken floor the relief is visible again,
-        // and the `>=` says which way it may lean.
+        // On the default profile the shrunken floor and the pair floor are both three, so both
+        // answers are asserted by name. A profile with a deeper shrunken floor shows the relief.
         #expect(ordinary >= small)
-        // A rich pool that is not a kind keeps the full shrunken floor, on or
-        // off — this rule buys relief for exactly one class.
+        // A rich pool that is not a kind keeps the full shrunken floor.
         #expect(
             PostCandidateGenerator.drawFloor(
                 archetype: .montage,
@@ -975,7 +856,7 @@ struct KindSplitTests {
                 configuration: configuration
             ) == ordinary
         )
-        // And a genuinely small occasion always told small.
+        // A small occasion is told small.
         #expect(
             PostCandidateGenerator.drawFloor(
                 archetype: .montage,
@@ -996,10 +877,8 @@ struct KindSplitTests {
         )
     }
 
-    /// SCRAPS NEVER LEAD — the floor answers by archetype now (wave G, G4).
-    /// A hero is one frame and a then-and-now IS a pair; every story shape
-    /// starts at three, because two frames of one occasion is the near-dupe
-    /// pair his brief calls the cardinal sin.
+    /// The floor depends on the archetype: a hero is one frame and a then-and-now is a pair,
+    /// while story shapes start at three.
     @Test
     func theStoryFloorIsThreeAndTheComparisonFloorIsTwo() {
         let configuration = TuningConfiguration.default
@@ -1022,10 +901,8 @@ struct KindSplitTests {
         #expect(floor(.seasonRecap) == story)
     }
 
-    /// PARENT XOR KINDS. When kinds mint, no whole-pool montage of the parent
-    /// cluster survives — the same doctrine that already holds for chapters,
-    /// working unchanged because a kind id carries `":story-ch"`. Heroes keep
-    /// their taster lane.
+    /// No whole-pool montage of the parent survives beside its kinds, as with chapters,
+    /// because a kind id contains `:story-ch`. Heroes keep their own lane.
     @Test
     func kindsShadowTheirParentAndHeroesRideAnyway() {
         func candidate(

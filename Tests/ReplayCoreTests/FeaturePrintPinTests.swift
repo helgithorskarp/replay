@@ -3,30 +3,20 @@ import Testing
 
 @testable import ReplayCore
 
-/// AN UNPINNED FEATURE PRINT IS A SILENT DEPENDENCY ON A NUMBER APPLE OWNS.
+/// An unpinned feature print depends on a revision the OS chooses.
 ///
-/// `GenerateImageFeaturePrintRequest()` takes the OS's CURRENT revision. Every
-/// fitted distance in this project — `dedupeDistance` 0.30,
-/// `sameMomentPageDistance` 0.45, the whole `copyBars` family — and every one
-/// of `JunkProbe`'s coefficients lives in the space that revision defines. A
-/// bump would break none of them: it would make all of them quietly mean
-/// something else, and the only symptom would be a feed that got worse for a
-/// reason nobody could name.
-///
-/// A comment is not a mechanism, and this project has the receipts on that
-/// (see `RetiredSeedScanTests`, whose retired seed was still being retyped
-/// months after the fix). So: every call site says which revision it wants,
-/// and this scan fails on any that does not.
+/// Every fitted distance (`dedupeDistance`, `sameMomentPageDistance`, `copyBars`) and
+/// every `JunkProbe` coefficient lives in that space, so a bump would silently change
+/// their meaning. Every call site names its revision, and this scan fails on any that
+/// does not.
 @Suite("Feature print pin")
 struct FeaturePrintPinTests {
 
     /// The bare form — the constructor with no revision argument.
     static let bareCall = "GenerateImageFeaturePrintRequest()"
 
-    /// A scanner is allowed to name what it bans: this file carries the needle
-    /// in a string literal, and `FeaturePrintPin`'s own doc block quotes the
-    /// bare call in the paragraph explaining what it costs. Comments are
-    /// stripped, so only this file needs the exemption.
+    /// This file carries the banned call in a string literal, so it is exempt. Comments are
+    /// stripped before the scan.
     static let scannerFile = "FeaturePrintPinTests.swift"
 
     @Test("Every feature-print request names its revision")
@@ -66,10 +56,8 @@ struct FeaturePrintPinTests {
 
     // MARK: - the sidecar's own record
 
-    /// A SIDECAR REMEMBERS WHICH SPACE IT WAS WRITTEN IN, in a companion file
-    /// rather than a header: every device pull already on disk was written
-    /// without one, and a header would strand the entire evidence base this
-    /// project's numbers are made of.
+    /// A sidecar records its space in a companion file, not a header, so sidecars written
+    /// without one stay readable.
     @Test("A sidecar records and reports its revision")
     func theCompanionRoundTrips() throws {
         let directory = FileManager.default.temporaryDirectory
@@ -93,8 +81,7 @@ struct FeaturePrintPinTests {
         // Agreement is silence.
         #expect(FeaturePrintPin.banner(for: sidecar) == nil)
 
-        // And a disagreement shouts, because every distance in the run is then
-        // about a different space.
+        // A disagreement is reported, since every distance in the run is then about another space.
         try Data("99\n".utf8).write(
             to: FeaturePrintPin.revisionCompanion(for: sidecar)
         )

@@ -275,23 +275,9 @@ struct QualityRankingRegressionTests {
 
         #expect(result.posts.first?.archetype != .heroShot)
         #expect(result.posts.prefix(5).filter { $0.archetype == .heroShot }.count <= 1)
-        // THE CAP IS THE CONFIGURATION'S, NOT A NUMBER TYPED HERE.
-        //
-        // This asserted `<= 5` with a comment saying heroes track stories
-        // one-to-one "at the 0.50 fraction". `maximumHeroFraction` has been
-        // 0.65 since the calibration, and 0.65 is not a one-to-one ratio: the
-        // ranker admits a hero while
-        // `heroPostCount < max(1, floor(nonHeroPostCount * f / (1 - f)))`,
-        // which at 0.65 is 1.857 heroes per story, not 1. So the test had been
-        // red for weeks while measuring nothing — a typed constant left behind
-        // by a knob that moved, which is the same failure mode
-        // `TunedProfile`'s shadow assignments had.
-        //
-        // Derived from the shipped formula, the assertion survives the next
-        // recalibration and still fails if the wall itself breaks. Both counts
-        // are read from the finished feed, and `nonHeroPostCount` only grows
-        // during selection, so the final non-hero count is a valid ceiling for
-        // every admission decision the run made.
+        // The cap is the configuration's, derived from the shipped formula: the ranker admits a
+        // hero while `heroPostCount < max(1, floor(nonHeroPostCount * f / (1 - f)))`. The
+        // non-hero count only grows during selection, so its final value is a valid ceiling.
         let fraction = min(0.90, max(0, configuration.maximumHeroFraction))
         let heroes = result.posts.filter { $0.archetype == .heroShot }.count
         let stories = result.posts.count - heroes
@@ -306,9 +292,8 @@ struct QualityRankingRegressionTests {
             maximumHeroFraction \(fraction) ceiling of \(allowed)
             """
         )
-        // …and the wall is BINDING on this fixture. Without this the bound
-        // above passes on any feed that simply ran out of heroes to offer, and
-        // a hero cap nobody's feed ever reaches is a cap nobody is testing.
+        // The wall must bind on this fixture, or the bound above passes on any feed that ran out
+        // of heroes.
         #expect(
             result.explanations.contains {
                 $0.rejectedReasons.contains("hero-feed-cap")
@@ -615,11 +600,8 @@ struct QualityRankingRegressionTests {
             $0.archetype == .heroShot
         }.count
 
-        // With the 0.50 hero fraction (single-moment occasions ship as
-        // heroes by design — the scene-group gate declines their montages,
-        // and the forgotten-video singles are the feed's best recall): six
-        // stories allow up to 6 heroes; the position-by-position fraction
-        // check lags the final ratio during interleaving, landing at 4–6.
+        // Single-moment occasions ship as heroes by design. Eight of them compete with six
+        // stories here, and between four and six are expected to make the feed.
         #expect(ranked.posts.count >= 10)
         #expect((4...6).contains(heroCount))
         #expect(

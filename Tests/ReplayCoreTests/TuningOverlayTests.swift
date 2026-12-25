@@ -3,14 +3,9 @@ import Testing
 
 @testable import ReplayCore
 
-/// THE ROUND TRIP HAS TO BE A NO-OP, or every sweep arm carries a phantom.
-///
-/// `TuningOverlay` sweeps a knob by encoding the whole configuration, merging
-/// one field over it and decoding the result. Every arm of every sweep pays
-/// that round trip, so a single field that does not survive it — a Double
-/// rounded, an Optional dropped, an enum re-spelt — would put the SAME
-/// difference into the arm and into the control, and the difference would then
-/// be invisible in the diff and present in the numbers.
+/// The round trip must be a no-op. `TuningOverlay` sweeps a knob by encoding the whole
+/// configuration, merging one field over it and decoding the result, so a field that does not
+/// survive would put the same difference into the arm and the control.
 @Suite("Tuning overlay")
 struct TuningOverlayTests {
     private func fields(_ configuration: TuningConfiguration) throws -> [String: String] {
@@ -27,7 +22,7 @@ struct TuningOverlayTests {
 
     /// Field-by-field drift, for the message when the equality below fails.
     /// Not the assertion itself: `archetypeMinimumCohesion` is a keyed
-    /// dictionary and `Codable` writes it as a FLAT ARRAY whose element order
+    /// dictionary and `Codable` writes it as a flat array whose element order
     /// Foundation does not promise, so a text comparison reports a difference
     /// that does not exist — and would go on doing so on every run, until
     /// somebody made the test pass by loosening it and lost the real check
@@ -47,7 +42,7 @@ struct TuningOverlayTests {
     func emptyOverlayIsIdentity() throws {
         let before = TuningConfiguration.default
         let after = try TuningOverlay.apply("{}", to: before)
-        // VALUE equality, which `TuningConfiguration: Hashable` gives for free
+        // Value equality, which `TuningConfiguration: Hashable` gives for free
         // and which is both stricter and fairer than comparing encoded text.
         #expect(before == after)
         if before != after {
@@ -111,7 +106,7 @@ struct TuningOverlayTests {
                 "{\"occasionDayDisjointTelling\": 2}", to: .default
             )
         }
-        // …including a typo NESTED inside a group whose own name is right.
+        // …including a typo nested inside a group whose own name is right.
         #expect(throws: TuningOverlay.Failure.self) {
             _ = try TuningOverlay.apply(
                 "{\"rankingWeights\": {\"depthRhythmm\": 0.4}}", to: .default
@@ -168,7 +163,7 @@ struct TuningOverlayTests {
     func knobSurfaceIsComplete() {
         let names = TuningOverlay.knobNames()
         // The hand-mirrored table in replay-diag covered about half of these.
-        // The exact count is not the assertion — that it is LARGE, and that
+        // The exact count is not the assertion — that it is large, and that
         // the knobs the table forgot are in it, is.
         #expect(names.count > 150)
         #expect(names.contains("occasionClaimSpanDays"))

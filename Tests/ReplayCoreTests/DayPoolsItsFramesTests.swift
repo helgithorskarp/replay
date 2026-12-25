@@ -3,15 +3,8 @@ import Testing
 
 @testable import ReplayCore
 
-/// G0, G8 AND G9 — the leftover law, the footnotes bar and the schnitzel class.
-///
-/// The defect these were written for, measured on his live queue on 0821: the
-/// concert of 2025-07-09 was ONE night of 33 shipped frames and it shipped
-/// TWICE, once as the outing's own telling (14 frames) and once as
-/// `day:2025-07-09:footnotes` wearing the night's leftovers (19 frames, eleven
-/// of them clips), the two interleaving in time. Thirteen of 103 posts were
-/// bags like it, and the schnitzel — a plate, no faces, aesthetic 0.696,
-/// Vision's own utility flag FALSE — shipped inside one.
+/// The leftover rule, the footnotes bar and solo food shots. A day with one outing must
+/// not ship twice, once as the outing and again as a bag of its leftovers.
 @Suite("The day pools its frames")
 struct DayPoolsItsFramesTests {
 
@@ -61,12 +54,10 @@ struct DayPoolsItsFramesTests {
         )
     }
 
-    // MARK: - G0, the pool
+    // MARK: - the pool
 
-    /// THE LEVI'S DOUBLE, in miniature. One day, one cluster holding half of
-    /// it, and the half nobody claimed. The loose frames join the telling's
-    /// draw pool BEFORE the draw, so the telling takes the best of the whole
-    /// day and there is no second post about that day to make.
+    /// One day, one cluster holding half of it. Loose frames join the telling's draw pool
+    /// before the draw, so no second post about the day exists.
     @Test
     func looseFramesOfATellingsOwnDayJoinItsPool() {
         let built = (0..<12).map { frame("f-\($0)", minute: Double($0) * 7) }
@@ -92,9 +83,8 @@ struct DayPoolsItsFramesTests {
         }
     }
 
-    /// A DEFERRAL IS WAITING, NOT LOOSE. A frame another cohesive cluster
-    /// holds — including one the compute ceiling held back from generation —
-    /// is never spent as somebody else's pool frame.
+    /// A frame another cohesive cluster holds, including one held back by the compute
+    /// ceiling, is waiting and is never pooled elsewhere.
     @Test
     func aFrameAnotherClusterClaimsIsNotLoose() {
         let built = (0..<12).map { frame("f-\($0)", minute: Double($0) * 7) }
@@ -113,9 +103,7 @@ struct DayPoolsItsFramesTests {
         #expect(pooled[0].assetIDs == cluster.assetIDs)
     }
 
-    /// THE NEAREST TELLING ON THE CLOCK TAKES IT. A day with two outings has
-    /// two hosts, and a loose frame belongs to whichever the shutter puts it
-    /// next to. No place lookup, no semantics.
+    /// A day with two outings has two hosts; a loose frame goes to the nearer on the clock.
     @Test
     func theNearestTellingOnTheClockTakesTheFrame() {
         var built = (0..<4).map { frame("morning-\($0)", minute: Double($0) * 5) }
@@ -137,9 +125,7 @@ struct DayPoolsItsFramesTests {
         #expect(pooled[1].assetIDs.contains("stray"))
     }
 
-    /// A DAY WITH NO TELLING KEEPS ITS LOOSE FRAMES LOOSE. Pooling is what a
-    /// telling does; where there is none there is nothing to pool into, and
-    /// the bag path (at the G8 bar) is still that day's only chance.
+    /// A day with no telling keeps its loose frames, and the bag path is its only chance.
     @Test
     func anUntoldDayPoolsNothing() {
         let built = (0..<4).map { frame("today-\($0)", minute: Double($0) * 5) }
@@ -154,14 +140,11 @@ struct DayPoolsItsFramesTests {
         #expect(pooled[0].assetIDs == ["other"])
     }
 
-    // MARK: - G9, the schnitzel class
+    // MARK: - solo food shots
 
-    /// THE CASE ITSELF, with its measured signals: a plate of schnitzel, no
-    /// faces, three top labels TIED at 0.273 of which exactly one — the
-    /// `tableware` the curated domestic list already held — would have been
-    /// read had `sceneLabels.first` sorted differently. The frame's own top
-    /// labels decide now, so the sort order of three equal numbers cannot
-    /// acquit it.
+    /// A plate of food, no faces, with three top labels tied at 0.273 and only `tableware`
+    /// on the curated domestic list. The rule reads all the top labels, so sort order among
+    /// equal confidences cannot decide.
     @Test
     func theSchnitzelIsUtilityJunk() {
         let plate = frame(
@@ -182,9 +165,7 @@ struct DayPoolsItsFramesTests {
         )
     }
 
-    /// LIFE SPARES IT. The identical plate with two people at the table is a
-    /// restaurant dinner, and it ships. This is the generality clause: the
-    /// rule may not learn "food is junk".
+    /// The same plate with two people at the table is a restaurant dinner and ships.
     @Test
     func aDinnerWithPeopleShips() {
         let dinner = frame(
@@ -202,8 +183,7 @@ struct DayPoolsItsFramesTests {
         )
     }
 
-    /// AND MERCY STANDS. A favourite is the owner speaking, and he outranks
-    /// every detector in the file — the beautiful solo food shot ships.
+    /// A favourite outranks every detector.
     @Test
     func aFavouritePlateShips() {
         let starred = frame(
@@ -221,10 +201,8 @@ struct DayPoolsItsFramesTests {
         )
     }
 
-    /// A PEOPLE-LED FRAME IS NEVER CLAIMED BY THE VOCABULARY BENEATH IT. Half
-    /// the label mass is `people` + `adult`, so the `wood_processed` under
-    /// them never speaks — which is the whole reason the top set is read off
-    /// the frame's own distribution rather than off a fixed depth.
+    /// A frame led by people is never claimed by the vocabulary beneath. The top set is
+    /// read off the frame's own distribution, not a fixed depth.
     @Test
     func utilityWordsBelowTheTopSetDoNotConvict() {
         let signal = VisionSignals(
@@ -240,10 +218,9 @@ struct DayPoolsItsFramesTests {
         #expect(!EventWorthiness.topLabelMassIsUtility(signal))
     }
 
-    // MARK: - G8, the footnotes bar
+    // MARK: - the footnotes bar
 
-    /// A BAG OF NOBODY IS A CONTACT SHEET. Three frames, no faces anywhere:
-    /// the day gets no post rather than a grid of nothing.
+    /// Three frames with no faces make no post.
     @Test
     func aBagWithNoLifeIsRefused() {
         let built = (0..<3).map { frame("dead-\($0)", minute: Double($0) * 40, faces: 0) }
@@ -253,8 +230,7 @@ struct DayPoolsItsFramesTests {
         #expect(admitted.isEmpty != RuleSwitches.isDisabled("gen.dayPoolsItsFrames"))
     }
 
-    /// AND A BAG IS NEVER ONE OF THE BIGGEST POSTS IN THE FEED. The nineteen
-    /// frames that opened his July draw down to the ceiling, best first.
+    /// A bag draws down to the ceiling, best first.
     @Test
     func aDayBagNeverExceedsTheModestDraw() {
         let built = (0..<19).map { frame("many-\($0)", minute: Double($0) * 40) }
@@ -266,16 +242,13 @@ struct DayPoolsItsFramesTests {
             return
         }
         #expect(admitted.count == PostCandidateGenerator.bagDrawCeiling)
-        // …and it comes back in the order it was given, never re-sorted by
-        // quality: a bag is still read in the order the day happened.
+        // It keeps its original order: a bag is read in the order the day happened.
         #expect(admitted == admitted.sorted { $0.creationDate < $1.creationDate })
     }
 
-    // MARK: - G6, the opener is chosen
+    // MARK: - the opener is chosen
 
-    /// A CARD NEVER OPENS A POST THAT HAS A PERSON IN IT. The day starts with
-    /// a beautifully exposed sign and ends with the photograph of his friends;
-    /// the opener used to be whichever came first on the clock.
+    /// A sign never opens a post that has a person in it.
     @Test
     func aPeopledFrameOpensAheadOfAPrettierEmptyOne() {
         let sign = frame("sign", minute: 0, faces: 0)
@@ -290,13 +263,12 @@ struct DayPoolsItsFramesTests {
             ? "sign"
             : "friends"
         #expect(opened?.first?.stableID == expected)
-        // ROTATION ONLY: everything else stays where the archetype put it.
+        // Rotation only: everything else stays where the archetype put it.
         #expect(opened?.count == 2)
         #expect(Set(opened?.map(\.stableID) ?? []) == ["sign", "friends"])
     }
 
-    /// AND AMONG PEOPLED FRAMES, THE ONE WITH THE MOST LIFE IN IT. Three
-    /// faces at real size beat one, whatever the clock says.
+    /// Among peopled frames the one with the most life in it opens.
     @Test
     func theFullestPeopledFrameOpens() {
         let one = frame("one", minute: 0, faces: 1)
@@ -311,14 +283,10 @@ struct DayPoolsItsFramesTests {
         #expect(opened?.first?.stableID == "crowd")
     }
 
-    // MARK: - G5, the re-take of one song
+    // MARK: - the re-take of one song
 
-    /// A NIGHT AT A SHOW IS FILMED THE WAY A NIGHT AT A SHOW IS FILMED: lift
-    /// the phone, nine seconds, put it down, lift it again for the same
-    /// chorus. Every one of those is an alive clip of an experience, so every
-    /// ladder in the file seats all of them and the reader gets one song five
-    /// times. Inside a sitting gap of a clip already seated, a clip is a
-    /// re-take and goes back to the pool.
+    /// At a show the same song gets filmed several times, and every ladder would seat all
+    /// of them. A clip within a sitting gap of a seated clip is a re-take.
     @Test
     func nearInTimeRetakesGoBackToThePool() {
         var built: [(AssetRecord, VisionSignals)] = []
@@ -337,15 +305,12 @@ struct DayPoolsItsFramesTests {
             #expect(kept.count == 3)
             return
         }
-        // The longer of the two re-takes keeps the seat; the next song is a
-        // separate seat, because the rule is greedy around what it already
-        // shows rather than a chain over the whole night.
+        // The longer re-take keeps the seat and the next song gets its own: the rule is greedy
+        // around what is already shown, not a chain over the whole night.
         #expect(kept.map(\.stableID) == ["clip-1", "clip-2"])
     }
 
-    /// AND THE PINNED ANCHOR IS NEVER CUT. The occasion's longest deliberate
-    /// recording is chosen before any cap runs, and this rule may not overrule
-    /// that choice.
+    /// The pinned anchor, the occasion's longest recording, is never cut.
     @Test
     func theAnchorSurvivesTheRetakeCut() {
         var built: [(AssetRecord, VisionSignals)] = []
@@ -361,10 +326,8 @@ struct DayPoolsItsFramesTests {
         #expect(kept.contains { $0.stableID == "clip-0" })
     }
 
-    /// THE ROLLUP KEEPS ITS OWN FLOORS. "March, loose ends" exists because
-    /// eleven months on the real roll held exactly one stray and threw it
-    /// away; holding it to the day bar cost the commuter-year corpus a third
-    /// of its feed. It pays the junk bar and nothing else.
+    /// A monthly rollup such as "March, loose ends" pays only the junk bar. Held to the day
+    /// bar, sparse libraries lose much of their feed.
     @Test
     func aRollupPaysOnlyTheJunkBar() {
         var built = (0..<2).map { frame("stray-\($0)", minute: Double($0) * 4000, faces: 0) }

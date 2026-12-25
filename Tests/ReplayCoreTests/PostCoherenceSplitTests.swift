@@ -2,20 +2,11 @@ import Foundation
 import Testing
 @testable import ReplayCore
 
-/// THE RULE HAS TO REACH EVERY POST, INCLUDING THE ONES BEHIND A SPLIT.
+/// The split rule reaches every post, including those behind a split.
 ///
-/// `splitIncoherentPosts` walks the selected feed with a cursor, and a post
-/// inside the opening window cannot have its parts placed next to it — the
-/// opening is a designed sequence that this pass may add after but never
-/// insert inside. So the parts go to the end of the opening, and the cursor
-/// used to follow them there, jumping over every original post in between.
-/// Those posts were never asked whether they are one thing.
-///
-/// The feed below is seven posts, each of them plainly a union of strangers:
-/// two frames on one day and two more four hundred days away, no embeddings, so
-/// the only relation that can attach them is the calendar and it does not. With
-/// a five-post opening the old cursor split post 0, jumped to the far side of
-/// the opening and split only posts 5 and 6 — four unions shipped whole.
+/// A post inside the opening window cannot have its parts placed next to it, so they go
+/// to the end of the opening. The cursor in `splitIncoherentPosts` must not follow them
+/// there and skip the posts in between. Seven unions of strangers test this.
 @Suite(.serialized)
 struct PostCoherenceSplitTests {
     @Test
@@ -25,8 +16,7 @@ struct PostCoherenceSplitTests {
         var candidates: [PostCandidate] = []
         var clusters: [ClusterCandidate] = []
         for post in 0..<posts {
-            // Two occasions four hundred days apart, two frames each. Distinct
-            // years per post so nothing upstream of the rule merges them.
+            // Distinct years per post, so nothing upstream merges them.
             let near = csDate(2019 + post, 3, 4)
             let far = near.addingTimeInterval(400 * 86_400)
             let frames = [
@@ -49,8 +39,7 @@ struct PostCoherenceSplitTests {
                 csCandidate("bag-\(post)", cluster: cluster, assets: frames)
             )
         }
-        // No feature vectors anywhere: the subject clause of ATTACH never
-        // fires, so these bags are held together by nothing at all.
+        // No feature vectors, so ATTACH's subject clause never fires.
         let signals = Dictionary(uniqueKeysWithValues: assets.map {
             (
                 $0.stableID,
@@ -80,7 +69,7 @@ struct PostCoherenceSplitTests {
             )
         )
 
-        // Every original bag was reached, not just the ones outside the opening.
+        // Every original bag is reached, not just those outside the opening.
         let parts = ranked.posts.filter {
             $0.provenance.clusterID.contains(":part-")
         }
@@ -91,8 +80,7 @@ struct PostCoherenceSplitTests {
         #expect(parts.count == posts)
         #expect(ranked.posts.count == posts * 2)
 
-        // And the invariant the rule exists to hold: nothing that ships is a
-        // union of strangers.
+        // Nothing that ships is a union of strangers.
         let assetsByID = Dictionary(uniqueKeysWithValues: assets.map { ($0.stableID, $0) })
         for post in ranked.posts {
             let frames = post.orderedAssetIDs.compactMap { assetsByID[$0] }
@@ -118,19 +106,9 @@ struct PostCoherenceSplitTests {
         }
     }
 
-    /// THE DEFECT HE READ OFF HIS OWN PHONE: *"a year of baby, which is two
-    /// frames, has just two posts, one from Iceland one from California, no
-    /// correlation."*
-    ///
-    /// Two frames in two components makes the largest component 50%, so
-    /// `isUnionOfStrangers` says yes — and before
-    /// `coherenceLoneStrangerPolicy` the pass could do nothing about it twice
-    /// over: the examination floor was three frames, and even past it both
-    /// components were singletons and nothing met `coherenceMinimumPartFrames`.
-    /// The bag shipped whole under a headline true of neither frame.
-    ///
-    /// Both frames must still reach the feed. Deletion is forbidden here and
-    /// was priced at four points of coverage.
+    /// Two unrelated frames make each component 50%, a union of strangers. With
+    /// `coherenceLoneStrangerPolicy` each becomes its own post despite the three-frame floor
+    /// and singleton components. Neither frame may be deleted.
     @Test
     func aTwoFrameUnionOfStrangersBecomesTwoPosts() throws {
         let iceland = csAsset("baby-iceland", csDate(2025, 7, 4))
@@ -180,12 +158,11 @@ struct PostCoherenceSplitTests {
             Set(ranked.posts.flatMap(\.orderedAssetIDs))
                 == Set(assets.map(\.stableID))
         )
-        // And the two posts do not wear one sentence between them.
+        // The two posts do not share a headline.
         #expect(Set(ranked.posts.map(\.headline)).count == 2)
     }
 
-    /// The exemption that ships WITH the lowered floor: two frames far apart is
-    /// what a `thenAndNow` IS, and splitting one destroys the whole post.
+    /// Two frames far apart are what a `thenAndNow` is, so it is exempt.
     @Test
     func aTwoFrameThenAndNowIsNeverSplit() throws {
         let then = csAsset("then", csDate(2019, 6, 1))
@@ -233,12 +210,8 @@ struct PostCoherenceSplitTests {
         #expect(ranked.posts.first?.orderedAssetIDs.count == 2)
     }
 
-    /// THE 19:31 CRASH ON HIS PHONE (0808): a rerun ranked the same bag again,
-    /// split it again, and minted `#part1` a second time while the first
-    /// `#part1` was still retained in the queue. The pipeline appended blind,
-    /// the feed's diffable snapshot met two identical identifiers, and the app
-    /// died mid-scroll. A rerun may tell new stories, but it may never mint an
-    /// id the queue already holds.
+    /// A rerun may not mint a part id the queue already holds: duplicate identifiers crash
+    /// the feed's diffable snapshot.
     @Test
     func aRerunNeverMintsAPartIDTheQueueAlreadyHolds() throws {
         let iceland = csAsset("baby-iceland", csDate(2025, 7, 4))
@@ -285,19 +258,14 @@ struct PostCoherenceSplitTests {
         )
         #expect(first.posts.count == 2)
 
-        // The pipeline appends the ranked posts and the queue retains them —
-        // but a later pass (a merge, a fold, a trim) can consume the ANCHOR
-        // while the minted part stays. That is the device state at 19:31:
-        // the part in the queue, its base id absent.
+        // A later merge, fold or trim can consume the anchor while the part stays queued.
         var state = FeedState()
         state.queue = first.posts.filter { $0.id.contains("#part") }
         #expect(!state.queue.isEmpty, "the scenario must retain a minted part")
 
-        // The rerun rebuilds the same candidate id from scratch, as every
-        // streamed pass does — and on a streamed pass its MEMBERSHIP drifts,
-        // because assets scored between reruns joined the bag. The part id is
-        // positional (`#part1`), so a different stranger under the same offset
-        // wears the retained post's exact identity with none of its assets.
+        // A rerun rebuilds the same candidate id, its membership drifting as more assets are
+        // scored. Part ids are positional (`#part1`), so a different stranger would wear the
+        // retained post's identity.
         let iceland2 = csAsset("baby-iceland-2", csDate(2025, 7, 6))
         let greece = csAsset("baby-greece", csDate(2025, 9, 21))
         let driftedAssets = [iceland2, greece]

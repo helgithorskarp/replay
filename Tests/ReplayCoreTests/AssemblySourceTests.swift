@@ -2,9 +2,8 @@ import Foundation
 import Testing
 @testable import ReplayCore
 
-/// World A, builder 2 — the front half of assembly: what a post IS before
-/// anything orders it. Occasion claims, file copies, moment-aware packing and
-/// the nameable anchor a bag must have to ship.
+/// The front half of assembly, what a post is before anything orders it: occasion claims,
+/// file copies, moment-aware packing and the nameable anchor a bag needs to ship.
 struct AssemblySourceTests {
 
     // MARK: - helpers
@@ -126,10 +125,8 @@ struct AssemblySourceTests {
 
     @Test("a 1.4x re-save is NOT a scaled derivative")
     func modestRescaleDoesNotFire() {
-        // 4284x5712 beside 3024x4032: same 3:4 shape, 1.417x long edge. His
-        // labels call these two different pictures (2s apart, both `must`,
-        // different clusters), and treating them as copies costs a must
-        // cluster. The 1.5 bar is where that pair sits on the safe side.
+        // 4284x5712 beside 3024x4032 is the same 3:4 shape with a 1.417x long edge and can be
+        // two different pictures, so the bar is 1.5.
         let a = Self.asset("a", "2023-09-01T10:00:00Z", width: 4284, height: 5712)
         let b = Self.asset("b", "2023-09-01T10:00:02Z", width: 3024, height: 4032)
         #expect(AssetCopies.fileRelation(a, b) == nil)

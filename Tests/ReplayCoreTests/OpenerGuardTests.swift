@@ -2,12 +2,8 @@ import Foundation
 import Testing
 @testable import ReplayCore
 
-/// The opening must not be one long run of the same post.
-///
-/// Measured on the owner's roll: the local-only assembly opened with a
-/// ten-page post — ONE distinct post in the reader's first ten swipes — and
-/// the full pass with nothing evicted opened 1, 2, 6 frames and then a
-/// twenty-three frame post at swipe 10.
+/// The opening must not be one long run of the same post, such as a ten-page post that
+/// fills the first ten swipes.
 @Suite
 struct OpenerGuardTests {
     private func post(
@@ -90,8 +86,7 @@ struct OpenerGuardTests {
         return distinct
     }
 
-    /// The measured shape of the local-only opening: a ten-page run at
-    /// position 0, then singles, then more long runs.
+    /// A ten-page run at position 0, then singles, then more long runs.
     @Test
     func aLongRunAtPositionZeroIsMovedBehindTheOpening() {
         let frames = [10, 1, 2, 16, 17, 1, 3, 17, 11, 1, 4, 2]
@@ -137,9 +132,8 @@ struct OpenerGuardTests {
         #expect(guarded.map(\.id) == posts.map(\.id))
     }
 
-    /// THE BACKSTOP. The opening is a designed beam search over month and
-    /// lens diversity; a reorder that bought page variety by flattening month
-    /// variety would trade one monotony for another, so it backs off whole.
+    /// The opening is a designed beam search over month and lens diversity, so a reorder that
+    /// bought page variety by flattening month variety backs off whole.
     @Test
     func aReorderThatWouldFlattenTheOpeningsMonthsIsRefused() {
         var configuration = TuningConfiguration()
@@ -158,9 +152,8 @@ struct OpenerGuardTests {
         #expect(guarded.map(\.id) == posts.map(\.id))
     }
 
-    /// THE GRADED BACKOFF. Moving EVERY long run can break the contract while
-    /// moving two of them does not, and a rule that answers a refusal with
-    /// "then nothing" throws away everything it could have had.
+    /// Moving every long run can break the contract while moving two does not, so the guard
+    /// backs off in grades rather than doing nothing.
     @Test
     func aRefusedFullReorderFallsBackToTheMostTheContractAllows() {
         let configuration = TuningConfiguration()
@@ -196,14 +189,8 @@ struct OpenerGuardTests {
         #expect(Set(guarded.map(\.id)) == Set(posts.map(\.id)))
     }
 
-    /// AND IT DECLINES RATHER THAN TRADE ONE MONOTONY FOR ANOTHER.
-    ///
-    /// This is camroll1's real ranked opening: 9, 11, 1, 10, 26, 1, 8, 1, 9,
-    /// 1, 9, 1 — two distinct posts in ten swipes — where every short post is
-    /// a hero shot and the shipped opening allows exactly one. There is no
-    /// reordering here that raises the count without opening the feed on a
-    /// row of single photographs, so the rule does nothing, and the foreign
-    /// roll's opening is a problem this change does not fix.
+    /// It declines rather than trade one monotony for another: when every short post is a
+    /// hero shot and the opening allows one, no reordering helps.
     @Test
     func aRollWhoseOnlyShortPostsAreHeroesIsLeftAlone() {
         let frames = [9, 11, 1, 10, 26, 1, 8, 1, 9, 1, 9, 1]
@@ -219,17 +206,11 @@ struct OpenerGuardTests {
         #expect(apply(posts).map(\.id) == posts.map(\.id))
     }
 
-    /// AND IT MAY NOT DELIVER A FEED THE RANKER WOULD HAVE REFUSED.
-    ///
-    /// The deferred long runs are re-emitted as one contiguous block, so two
-    /// tellings of one cluster that ranking took care to keep apart arrive
-    /// side by side — the one adjacency every pass upstream treats as a hard
-    /// invariant, broken by the pass that runs after all of them. Found on the
-    /// `commuterYear` generator at seed 33, where two `month:2024-05:footnotes`
-    /// posts ranked two slots apart and shipped adjacent.
+    /// The guard may not produce a feed the ranker would refuse: re-emitting deferred long
+    /// runs as one block can put two tellings of one cluster side by side.
     @Test
     func aReorderThatWouldSitTwoTellingsOfOneClusterTogetherIsRefused() {
-        // Ranked: a long run, three shorts, and two long runs of ONE cluster
+        // Ranked: a long run, three shorts, and two long runs of one cluster
         // with a short between them. Deferring all three long runs closes that
         // gap; the guard has to notice.
         let posts = [
@@ -267,12 +248,8 @@ struct OpenerGuardTests {
     }
 }
 
-/// THE STOREFRONT SPEAKS.
-///
-/// The first dozen posts are what the paywall decision is made on, and a
-/// caption that is only a date earns no seat there while a later post can
-/// print a place. Same covenant as the long-run rule: posts move back, never
-/// drop, and nothing about them is rewritten.
+/// The storefront speaks: in the first dozen posts, a post whose caption is only a date
+/// moves back behind one that names a place. Posts move, never drop or change.
 @Suite
 struct StorefrontNamersTests {
     private let zone = TimeZone(identifier: "Atlantic/Reykjavik") ?? .gmt
@@ -372,8 +349,8 @@ struct StorefrontNamersTests {
         #expect(run(posts).map(\.id) == posts.map(\.id))
     }
 
-    /// SILENCE IS NOT EVIDENCE. A queue written before the field existed says
-    /// nothing about what its captions name, so nothing moves.
+    /// A queue written before the field existed says nothing about what its captions name, so
+    /// nothing moves.
     @Test
     func aPostNobodyAskedIsNeverJudged() {
         let posts = feed(namesNothing: nil)
@@ -393,9 +370,8 @@ struct StorefrontNamersTests {
         )
     }
 
-    /// The opening's own contract outranks the swap. Here the mute frame is
-    /// the first five's only second lens and the one still left to take its
-    /// seat is another day post, so the seat is not for sale.
+    /// The opening's own contract outranks the swap: the mute frame is the first five's only
+    /// second lens.
     @Test
     func aSwapThatCostsTheOpeningItsVarietyIsRefused() {
         let posts = feed()

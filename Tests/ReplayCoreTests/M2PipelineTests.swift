@@ -85,35 +85,13 @@ struct M2PipelineTests {
             #expect(repaired.state.queue.allSatisfy {
                 changedState.hiddenAssetIDs.isDisjoint(with: $0.orderedAssetIDs)
             })
-            // ADJACENCY, UNDER THE LAW THAT ACTUALLY SHIPS.
+            // The adjacency rules that ship:
             //
-            // This block asserted, for every adjacent pair, that the LENSES
-            // differ and that the cluster ids differ. It had been red for
-            // weeks, and it was red because both halves were fossils of rules
-            // the ranker deliberately retired:
-            //
-            //   * "no two adjacent posts share a lens" is retired outright.
-            //     A repeated lens LABEL is not a repeat — two outings from
-            //     different months in a row look nothing alike — and treating
-            //     the label as a wall capped a 400-asset library at eight
-            //     posts, because every candidate it could still offer wore the
-            //     same one. What remains is narrower and is asserted below: an
-            //     unbroken RUN OF THREE single-frame heroes of one lens.
-            //     Content repetition is walled by same-event, same-cluster and
-            //     the semantic cooldown, none of which is a lens test.
-            //
-            //   * "no two adjacent posts share a cluster" stands, but with the
-            //     SIBLING EXEMPTION the rest of the pipeline already encodes
-            //     (`RankingPolicy.areStorySiblings`, and the same exemption in
-            //     `EvaluationHarness`'s Lisbon check). Cohesion split those
-            //     two posts because one segmented evening held two visually
-            //     distinct stories; back to back they read as "that night,
-            //     part two", and refusing the adjacency would be silently
-            //     undoing the splitter.
-            //
-            // A red test that encodes a retired rule teaches the next reader
-            // the wrong law and trains everyone to ignore the suite. This one
-            // now fails only if the shipped adjacency rules break.
+            //   * no unbroken run of three single-frame heroes of one lens. Two posts may share a
+            //     lens label otherwise; content repetition is walled by same-event, same-cluster and
+            //     the semantic cooldown.
+            //   * no two adjacent posts share a cluster, except story siblings
+            //     (`RankingPolicy.areStorySiblings`), which read as part two.
             let queue = repaired.state.queue
             for index in queue.indices.dropFirst() {
                 let previous = queue[index - 1]
@@ -131,13 +109,8 @@ struct M2PipelineTests {
                     """
                 )
             }
-            // The run-of-three hero wall. A PAIR of strong single frames reads
-            // fine — magazines do it deliberately — and the pair rule alone
-            // ended the whole feed, because once the stories ran out every
-            // remaining hero blocked every other and dozens of covered
-            // memories died mutually blocked at the tail. Three is the wall,
-            // and it is off in the degenerate all-hero feed where a run of
-            // heroes is the only feed there is, and for siblings.
+            // A pair of strong single frames reads fine; three is the wall, lifted in an all-hero
+            // feed and for siblings.
             let heroesOnly = queue.allSatisfy { $0.archetype == .heroShot }
             if !heroesOnly {
                 for index in queue.indices.dropFirst(2) {
@@ -344,20 +317,10 @@ struct M2PipelineTests {
 
     // MARK: - The rebuild says it is still moving
 
-    /// A REBUILD MUST NOT BE A HELD BREATH.
-    ///
-    /// The App's pass carries a heartbeat, and its watchdog relaunches a pass
-    /// that has not beaten in two minutes. A rebuild is one synchronous call
-    /// on a detached task, so for the whole of it the pass looked stopped —
-    /// and on 2026-08-19 a pass tail with no beats in it was declared hung and
-    /// cancelled seven seconds from completion, which cost the reader all
-    /// twelve opening captions.
-    ///
-    /// `onStage` is what the App beats on. The assertion is deliberately
-    /// written against `stageTimings` rather than a hand-copied list of stage
-    /// names: the two come from one helper inside `run`, and pinning them to
-    /// each other is what stops a stage being added later that is timed but
-    /// silent — which is exactly the shape of the original bug.
+    /// The app's watchdog relaunches a pass that has not beaten in two minutes, and a
+    /// rebuild is one synchronous call, so `onStage` is what the app beats on. It is
+    /// asserted against `stageTimings`, which comes from the same helper, so no stage can be
+    /// timed but silent.
     @Test
     func everyTimedStageAnnouncesItselfWhileTheRebuildIsStillRunning() {
         let start = m2PRDate(2024, 5, 1)
@@ -411,21 +374,15 @@ struct M2PipelineTests {
         // Announced as each finishes, so no name arrives twice.
         #expect(Set(announced).count == announced.count)
 
-        // AND A RUN THAT IGNORES IT IS THE RUN THAT ALWAYS SHIPPED. Every
-        // harness, simulator and test calls `run` with one argument; the
-        // heartbeat may not have bought them a different feed.
+        // A run that ignores `onStage` yields the same feed.
         let silent = ReplayPipeline.run(input)
         #expect(silent.state.queue.map(\.id) == output.state.queue.map(\.id))
     }
 }
 
-/// The rule that decides whether an occasion has been spent.
-///
-/// A streamed pass ranks its whole feed on every rerun and discards most of
-/// what it ranks, so "a telling was banked" and "a telling was told" are
-/// different facts. Conflating them retired 117 occasions on a real device
-/// pass — banked, holding no post, and sorted permanently past the
-/// generation cap.
+/// Whether an occasion has been spent. A pass ranks its whole feed on every rerun and
+/// discards most of it, so "banked" and "told" differ; conflating them retires occasions
+/// that hold no post.
 @Suite
 struct TellingDeliveryTests {
     @Test
@@ -450,8 +407,8 @@ struct TellingDeliveryTests {
         #expect(delivered["day:1"]?.count == 1)
         // Read, so told even though its post has since left the queue.
         #expect(delivered["day:2"]?.count == 1)
-        // Ranked into an assembly, dropped by the next one, never seen. This
-        // is the ghost: it must not hold its occasion down.
+        // Ranked into one assembly, dropped by the next and never seen: it must not hold its
+        // occasion down.
         #expect(delivered["day:3"] == nil)
     }
 
@@ -484,8 +441,7 @@ struct TellingDeliveryTests {
         #expect(state.tellingHistory["day:2"]?.first?.wasSeen == false)
     }
 
-    /// There is a real feed on a real phone whose records predate the flag.
-    /// It must load, and everything it actually delivers must stay told.
+    /// Records written before the flag exists must load, and what they deliver stays told.
     @Test
     func recordsWrittenBeforeTheFlagExistedStillDecode() throws {
         let legacy = Data("""

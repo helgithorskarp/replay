@@ -2,15 +2,9 @@ import Foundation
 import Testing
 @testable import ReplayCore
 
-/// The one content signal the junk doctrine tolerates: SOMEONE IN THE ROOM.
-///
-/// Measured on camroll1, a foreign 2007-2012 family roll, the semantic walls
-/// and the aesthetic floor kill 130 frames and 18 of them carry a face filling
-/// at least 1.8% of the frame — two newborns in hospital caps, a baby at a
-/// keyboard, a mother reading. 14 of those 18 come off the wall with this
-/// guard; the other four carry text over a quarter of the frame and are
-/// indistinguishable from a meme by every signal the pipeline has, so they
-/// stay condemned. On the owner's own roll the guard moves nothing.
+/// The one content signal junk rules tolerate: somebody in the room. A face filling at
+/// least 1.8% of the frame keeps it off the wall, unless text covers a quarter of the
+/// frame, which no signal can tell from a meme.
 struct BigFaceGuardTests {
     private func asset(_ id: String) -> AssetRecord {
         AssetRecord(
@@ -40,8 +34,7 @@ struct BigFaceGuardTests {
         )
     }
 
-    /// A machine-labelled frame is a utility subject and dies for it — unless
-    /// somebody is standing in it. This is camroll1's `ingest-000229`.
+    /// A machine-labelled frame is junk unless somebody is standing in it.
     private func machineSignal(
         id: String,
         faces: [NormalizedRect],
@@ -123,7 +116,7 @@ struct BigFaceGuardTests {
     }
 
     /// "A confident screenshot is a screenshot even when it is full of
-    /// people" is a measured rule, and a face may not undo it: a photographed
+    /// people" is a rule, and a face may not undo it: a photographed
     /// squad list and a passport spread both carry card portraits above the
     /// area bar at close range.
     @Test

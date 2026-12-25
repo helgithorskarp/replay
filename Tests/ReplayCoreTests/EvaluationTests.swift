@@ -96,21 +96,10 @@ struct EvaluationTests {
         #expect(decoded.assets.first?.creationDate == asset.creationDate)
     }
 
-    /// AN EXCLUDED ASSET IS STILL IN THE LIBRARY, and this pins the boundary
-    /// the phone actually has.
-    ///
-    /// This used to assert `inputAssets == library.assets.count - 1`: the
-    /// harness DELETED a recorded exclusion from the library before Core saw
-    /// it. `AppModel` does not — it keeps every asset in `persisted.assets`,
-    /// records the reason in `ioFailureReasons`, and hands Core the ids as
-    /// `unavailableAssetIDs`, which is a replacement instruction rather than a
-    /// deletion. The difference is not cosmetic: on the reference roll the
-    /// harness's library came out 127 assets shorter than the phone's, and
-    /// every population-derived threshold moved with it (metadata-included
-    /// 13,510 against 13,637). What the ids buy — the post is REPLACED, not
-    /// left as a hole — is pinned by `FeedParityExclusionTests`; what this
-    /// pins is that the harness routes them down that channel instead of
-    /// shortening the library.
+    /// An excluded asset is still in the library. `AppModel` keeps every asset and hands Core
+    /// the ids as `unavailableAssetIDs`, so the harness must do the same: deleting them would
+    /// move every population-derived threshold. `FeedParityExclusionTests` pins that the post
+    /// is replaced.
     @Test
     func snapshotEvaluationRoutesExclusionsWithoutShorteningTheLibrary() throws {
         let library = SyntheticLibraryGenerator.generate(.tiny80AssetLibrary)
@@ -223,10 +212,7 @@ struct EvaluationTests {
             signals: signals
         )
         #expect(first == repeated)
-        // A peopled burst now keeps a few survivors — expressions differ
-        // between "identical" frames, and collapsing to one left portrait
-        // sessions with too little material to form a story. Faceless bursts
-        // still collapse to a single keeper.
+        // A peopled burst keeps a few survivors, since expressions differ; faceless bursts keep one.
         #expect(first.availableAssetIDs.count <= 3)
         #expect(!first.availableAssetIDs.isEmpty)
 
@@ -252,15 +238,8 @@ struct EvaluationTests {
         })
     }
 
-    /// THE TERMINATION GUARANTEE, AFTER THE LADDER IT GUARDED DIED.
-    ///
-    /// This test used to feed a hundred invalid model captions to
-    /// `CaptionResolver` and prove the ladder always came to rest on a valid
-    /// template. There is no ladder, no model attempt and no validator: the
-    /// maker reads a fact sheet and returns. What is worth keeping is the
-    /// property underneath — a post ALWAYS gets words, whatever its sheet
-    /// says — because an empty headline is the one caption failure the feed
-    /// cannot draw around.
+    /// A post always gets words, whatever its fact sheet says: an empty headline is the one
+    /// caption failure the feed cannot draw around.
     @Test
     func everyFactSheetProducesWords() {
         let sheets = [

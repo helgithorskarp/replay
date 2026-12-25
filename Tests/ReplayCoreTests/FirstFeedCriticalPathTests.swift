@@ -1,17 +1,11 @@
 import Foundation
 import Testing
 
-/// NOTHING STANDS BETWEEN A READER AND HIS FIRST FEED EXCEPT HIS OWN PHOTOS.
+/// Nothing stands between a reader and the first feed except their own photos.
 ///
-/// The first open once waited on a bundled model: a load to survive, a phone
-/// to cool down, a budget of looks to spend. The feed is decided now by what
-/// the system's own frameworks read in the pixels and by what the camera wrote
-/// beside them, so there is no model to fetch, to fit into memory or to wait
-/// for on a hot phone.
-///
-/// That is a property of what this package is made of, so it is read off the
-/// package. A dependency added here is a second thing the first feed can wait
-/// for, and this suite makes adding one a decision instead of an accident.
+/// The feed is decided by what the system frameworks read and what the camera wrote, so
+/// there is no model to fetch, fit or wait for. That is a property of the package's
+/// dependencies, so it is read off the package and adding one is a decision.
 @Suite("First feed critical path")
 struct FirstFeedCriticalPathTests {
 
@@ -20,8 +14,7 @@ struct FirstFeedCriticalPathTests {
         .deletingLastPathComponent()   // Tests
         .deletingLastPathComponent()   // repo root
 
-    /// Lines of code, with whole-line comments dropped: the paragraphs in this
-    /// tree quote the calls they are about.
+    /// Lines of code with whole-line comments dropped, since comments quote the calls.
     private static func codeLines(_ url: URL) throws -> [Substring] {
         try String(contentsOf: url, encoding: .utf8)
             .split(separator: "\n")
@@ -42,9 +35,8 @@ struct FirstFeedCriticalPathTests {
         }
     }
 
-    /// Core is where every decision about the feed is made, and it needs
-    /// Foundation and nothing else — not even the frameworks that read pixels,
-    /// which hand their readings in from outside.
+    /// Core is where every feed decision is made and imports only Foundation; pixel readings
+    /// are handed in.
     @Test("the core imports Foundation and nothing else")
     func theCoreImportsOnlyFoundation() throws {
         let core = Self.root.appendingPathComponent("Sources/ReplayCore")

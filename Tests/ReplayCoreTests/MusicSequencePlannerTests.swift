@@ -112,9 +112,7 @@ struct MusicSequencePlannerTests {
         #expect(Set(assigned.map(\.trackID)).count == tracks.count)
     }
 
-    /// The bundle once shipped `pulse.m4a` with no manifest entry at all, while
-    /// the manifest and README described two different catalogues. An audio
-    /// file riding along with no licence record is the failure this pins.
+    /// An audio file without a manifest entry has no licence record.
     @Test
     func shippedManifestAndBundledAudioDescribeTheSameCatalogue() throws {
         let music = musicDirectory()
@@ -137,10 +135,8 @@ struct MusicSequencePlannerTests {
         }
     }
 
-    /// A ~95-post feed is the real workload, and the moods that reach music are
-    /// narrow: warmth holds four discrete values and daytime stills bunch at
-    /// low energy. Under exactly that pressure the planner used to rotate about
-    /// five songs regardless of catalogue size.
+    /// About 95 posts is the real workload, and moods are narrow (four warmth values, low
+    /// energy by day), which must not collapse the rotation to a few songs.
     @Test
     func shippedCatalogueStaysVariedAcrossAFullLengthFeed() throws {
         let manifest = try MusicManifest.decode(

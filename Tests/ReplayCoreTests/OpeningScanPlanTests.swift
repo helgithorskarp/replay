@@ -2,9 +2,9 @@ import Foundation
 import Testing
 @testable import ReplayCore
 
-/// WHAT A FIRST OPEN LOOKS AT FIRST.
+/// What a first open looks at first.
 ///
-/// Every roll here is invented. Times are minutes from an arbitrary Monday.
+/// Every library here is invented. Times are minutes from an arbitrary Monday.
 @Suite("The opening scan plan")
 struct OpeningScanPlanTests {
     private static let start = Date(timeIntervalSince1970: 1_600_000_000)

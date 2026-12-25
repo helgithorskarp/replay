@@ -55,7 +55,7 @@ struct PassRerunTests {
         let after = StreamingRevealPolicy.afterQueueRetirement(state)
         #expect(after?.seenDepth == 0)
         #expect(after?.revealedPostIDs.isEmpty == true)
-        // The feed does NOT close under the reader.
+        // The feed does not close under the reader.
         #expect(after?.isOpen == true)
         // And the evaporation is counted where evaporations are counted.
         #expect(after?.prunedPostCount == 214)

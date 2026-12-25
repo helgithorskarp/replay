@@ -2,14 +2,10 @@ import Foundation
 import Testing
 @testable import ReplayCore
 
-/// Round 14 shipped a saved Twitter video into a month bin — `@Treeez`,
-/// "Which FOOTBALLER made 2020 their year?", 11.3K quote tweets, 196.9K likes
-/// — welded to three photographs of a white dog under "dog took over
-/// january". Every signal below is the REAL Vision output for that clip, read
-/// out of `library-bloom.json` (stableID DA9D0C96), and the shape of the
-/// defect is the whole point: the clip's TOP-LEVEL signal is ONE sampled
-/// frame chosen by aesthetic score, and the prettiest of these twelve is the
-/// football footage the tweet was carrying.
+/// A recording of a screen, such as a saved social post carrying match footage, must not
+/// ship. A clip's top-level signal is one sampled frame chosen by aesthetic score, and the
+/// prettiest frame can be the footage the post was carrying, so the clip's sampled frames
+/// have to be read. The signals below are realistic Vision output for such a clip.
 @Suite
 struct ScreenRecordedClipTests {
     private func frame(
@@ -28,9 +24,8 @@ struct ScreenRecordedClipTests {
         )
     }
 
-    /// The saved tweet, verbatim: four opening frames of the tweet UI at
-    /// `document`/`screenshot` 0.81–0.89, then the football clip it carries,
-    /// then a black tail.
+    /// The saved post: four frames of its interface at `document`/`screenshot` 0.81 to 0.89,
+    /// then the football clip it carries, then a black tail.
     private var savedTweet: VisionSignals {
         let screen = [
             SceneLabel("document", confidence: 0.82),
@@ -104,8 +99,8 @@ struct ScreenRecordedClipTests {
         )
     }
 
-    /// A family evening with the television on in the corner: ONE sampled
-    /// frame reads the screen, the rest read the room.
+    /// A family evening with a television in the corner: one sampled frame reads the screen,
+    /// the rest read the room.
     private var eveningWithATVInIt: VisionSignals {
         VisionSignals(
             assetID: "evening",
@@ -130,9 +125,8 @@ struct ScreenRecordedClipTests {
 
     @Test
     func theClipIsPolledAndNotJustItsPrettiestFrame() {
-        // The top-level signal — the aesthetic pick — says people, carries a
-        // face at company scale and no text at all. Every wall that reads it
-        // alone passes the clip, which is exactly what round 14 shipped.
+        // The top-level signal says people, with a face at company scale and no text, so every
+        // wall that reads it alone passes the clip.
         #expect(!CoreDedupePolicy.isPhotographedScreen(savedTweet))
         #expect(savedTweet.hasBigFace)
         // The clip's own frames say what it is.

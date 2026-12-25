@@ -3,32 +3,15 @@ import Testing
 
 @testable import ReplayCore
 
-/// THE MINT AND THE EXIT ARE ONE JUDGE.
+/// The mint and the exit are one judge.
 ///
-/// The coherence split lifts components out of a union of strangers and mints
-/// them as posts of their own. A lifted part that the end-of-line publication
-/// verdict would decline is a lost slot AND an orphaned frame — on the
-/// measured feed, 10 of 17 end-of-line declines were parts minted here and
-/// shot there — so `rank.verdictAtTheMint` asks the question early: a part
-/// that would decline is never lifted, and its frames stay in the anchor post
-/// that ships.
+/// The coherence split mints posts from components of a mixed post.
+/// `rank.verdictAtTheMint` asks the publication verdict early, so a part that would
+/// decline is never lifted and its frames stay with the anchor.
 ///
-/// That is a prediction only while both ends ask the SAME question. A mint
-/// that calls the bare three-argument gate defaults the whole library away,
-/// and the reduced court gets two things wrong that no counter can see:
-///
-///  1. **THE FAVOURITE MERCY INVERTS.** An arm spares a starred frame by
-///     asking `assetsByID[frame]?.isFavorite`. Against an empty dictionary
-///     that reads `nil`, so a favourited frame is REFUSED at the mint that
-///     the exit would have spared. The owner's star is the one input the
-///     pipeline may never overrule.
-///  2. **TWO ARMS RUN DEAD.** `acquiredSolo` needs the roll's camera
-///     shapes; `singleMomentPost` needs its clock.
-///     Without them the mint waves through exactly the parts the exit exists
-///     to refuse.
-///
-/// Both are properties of one shared `PostVerdict.Context`, and these are the
-/// tests that keep them properties.
+/// Both ends must ask the same question with one shared `PostVerdict.Context`. With the
+/// bare gate the library is empty: `isFavorite` reads nil, so a starred frame is refused
+/// at the mint, and `acquiredSolo` (camera shapes) and `singleMomentPost` (clock) are inert.
 @Suite("Mint verdict agreement")
 struct MintVerdictAgreementTests {
 
@@ -45,7 +28,7 @@ struct MintVerdictAgreementTests {
         return Calendar(identifier: .gregorian).date(from: components)!
     }
 
-    /// Somebody in the room with the camera, twice over.
+    /// Two people in the room with the camera.
     private static let company = [
         NormalizedRect(x: 0.1, y: 0.1, width: 0.3, height: 0.3),
         NormalizedRect(x: 0.5, y: 0.1, width: 0.3, height: 0.3),
@@ -98,9 +81,8 @@ struct MintVerdictAgreementTests {
         }
     }
 
-    /// A roll with known bars — 0.80 median top label, 0.40 aesthetic floor —
-    /// and 300 attested camera stills in one sensor shape, so it also has a
-    /// usable shape vocabulary.
+    /// A library with a 0.80 median top label, a 0.40 aesthetic floor and 300 attested stills
+    /// of one sensor shape.
     private static func roll() -> Library {
         var library = Library()
         for index in 0..<300 {
@@ -196,8 +178,7 @@ struct MintVerdictAgreementTests {
 
     // MARK: - the agreement
 
-    /// One post for the golden set: what it is, which arm it exists for, and
-    /// what that arm is supposed to do with it.
+    /// One post of the golden set and the arm it is there to wake; `nil` for an ordinary post.
     private struct Exhibit {
         var post: PreparedPost
         /// The `PostVerdict.Arm` this post is here to wake; `nil` for the
@@ -206,8 +187,7 @@ struct MintVerdictAgreementTests {
         var verdict: PostVerdict.Verdict
     }
 
-    /// A post per arm, each guilty of exactly one thing, plus two the gate
-    /// must let through.
+    /// A post per arm, each guilty of one thing, plus two that must pass.
     private static func goldenSet(
         in library: inout Library
     ) -> [Exhibit] {
@@ -229,8 +209,7 @@ struct MintVerdictAgreementTests {
 
         exhibit("plain", ["bg-21", "bg-22", "bg-23"], arm: nil, .publish)
 
-        // Nobody in it, nothing on the caption sheet, and a classifier less
-        // sure than it usually is on this roll.
+        // Nobody in it, nothing on the caption sheet, a classifier less sure than usual.
         library.add(
             "ceiling", at: date(2, hour: 3), faces: [],
             labels: [SceneLabel("material", confidence: 0.10)]
@@ -240,7 +219,7 @@ struct MintVerdictAgreementTests {
             .decline(check: "namelessSolo")
         )
 
-        // Its own camera wrote it, and half the frame is writing.
+        // Its own camera wrote it and half the frame is writing.
         library.add(
             "slide", at: date(3, hour: 3), faces: [],
             labels: [SceneLabel("structure", confidence: 0.90)],
@@ -251,8 +230,7 @@ struct MintVerdictAgreementTests {
             .decline(check: "utilitySolo")
         )
 
-        // A shape no camera in this roll ever wrote, header read and absent,
-        // nobody in the room with the camera.
+        // A shape no camera here wrote, header read and absent, nobody in the room.
         library.add(
             "save", at: date(4, hour: 3),
             faces: [NormalizedRect(x: 0.4, y: 0.4, width: 0.02, height: 0.02)],
@@ -273,7 +251,7 @@ struct MintVerdictAgreementTests {
             "intimate", ["undressed"], arm: "intimateSolo",
             .decline(check: "intimateSolo")
         )
-        // The same photograph with the owner's star on it.
+        // The same photograph, starred.
         library.add(
             "undressed-starred", at: date(6, hour: 3), labels: garment,
             starred: true
@@ -282,8 +260,7 @@ struct MintVerdictAgreementTests {
             "starred", ["undressed-starred"], arm: "intimateSolo", .publish
         )
 
-        // Two frames forty seconds apart and as unalike as the space allows:
-        // the clock convicts alone.
+        // Forty seconds apart and maximally unalike: the clock decides alone.
         library.add("pair-a", at: date(7, hour: 3), vectorAxis: 1)
         library.add("pair-b", at: date(7, hour: 3, second: 40), vectorAxis: 2)
         exhibit(
@@ -291,7 +268,7 @@ struct MintVerdictAgreementTests {
             .decline(check: "singleMomentPost")
         )
 
-        // A story carrying one frame from the bottom of the roll.
+        // A story carrying one frame from the bottom of the library.
         library.add("murk", at: date(10, hour: 3), aesthetic: 0.05)
         exhibit(
             "worst", ["bg-31", "murk", "bg-32"], arm: "worstFrame",
@@ -300,13 +277,8 @@ struct MintVerdictAgreementTests {
         return exhibits
     }
 
-    /// A GOLDEN SET, judged twice. Every post the exit rules on gets the same
-    /// verdict from the call the mint makes, given the same context — which is
-    /// the only thing that makes "judged at the mint" a prediction rather than
-    /// a second opinion.
-    ///
-    /// `sittingTwinPost` is excluded and cannot be otherwise — see
-    /// `onlyTheExitSeesTwoPostsAtOnce`.
+    /// Every post gets the same verdict from the mint's call as from the exit's, given the
+    /// same context. `sittingTwinPost` is excluded: see `onlyTheExitSeesTwoPostsAtOnce`.
     @Test("Every post gets the same verdict from the mint's gate and the exit's")
     func mintAndExitAgree() {
         var library = Self.roll()
@@ -331,9 +303,8 @@ struct MintVerdictAgreementTests {
                 atTheMint == atTheExit,
                 "\(exhibit.post.spec.id): mint said \(atTheMint), exit said \(atTheExit)"
             )
-            // An agreement between two courts that both wave everything
-            // through is worth nothing, so the verdict itself is pinned too,
-            // and so is the one arm that may have reached it.
+            // Agreement between two gates that pass everything means nothing, so the verdict and
+            // the arm that reached it are pinned too.
             if RuleSwitches.disabled.isEmpty {
                 #expect(
                     atTheExit == exhibit.verdict,
@@ -345,9 +316,9 @@ struct MintVerdictAgreementTests {
                 )
             }
         }
-        // The same arms fired at both ends, the same number of times.
+        // The same arms fired the same number of times at both ends,
         #expect(mintArms == ruling.arms)
-        // …and not one of them slept through the set.
+        // and every arm fired.
         guard !RuleSwitches.isDisabled("verdict") else { return }
         let silent = PostVerdict.arms.filter {
             $0.id != "sittingTwinPost"
@@ -360,9 +331,8 @@ struct MintVerdictAgreementTests {
         )
     }
 
-    /// The one arm that compares two posts to each other: a sitting that came
-    /// out as two lone heroes. At the mint there is one post and no assembly,
-    /// so this is the only verdict the two ends may differ on.
+    /// `sittingTwinPost` compares two posts, a sitting that came out as two lone heroes. The
+    /// mint sees one post, so this verdict alone may differ.
     @Test("Two heroes from one sitting are the exit's alone to judge")
     func onlyTheExitSeesTwoPostsAtOnce() {
         guard !RuleSwitches.isDisabled("verdict"),
@@ -400,8 +370,7 @@ struct MintVerdictAgreementTests {
 
     // MARK: - the inverted mercy
 
-    /// The defect itself, pinned in both directions: the reduced court refuses
-    /// a starred frame, and the full one spares it.
+    /// Without a library the gate refuses a starred frame; with it, the frame is spared.
     @Test("A favourited frame the exit spares is not refused at the mint")
     func theFavouriteMercyIsNotInverted() {
         guard !RuleSwitches.isDisabled("verdict"),
@@ -418,15 +387,14 @@ struct MintVerdictAgreementTests {
         )
         let post = Self.post("starred", frames: ["hotel"])
 
-        // THE REDUCED COURT — the three-argument gate. No library, so
-        // `isFavorite` reads nil and the mercy cannot apply.
+        // The three-argument gate has no library, so the mercy cannot apply.
         #expect(
             PostVerdict.assess(
                 post: post, signals: library.signals, configuration: .default
             ) == .decline(check: "intimateSolo")
         )
 
-        // THE FULL COURT — the context both ends of the gate share.
+        // The context both ends share.
         let context = PostVerdict.Context(
             signals: library.signals, assets: library.assets
         )
@@ -435,7 +403,7 @@ struct MintVerdictAgreementTests {
             post, signals: library.signals, context: context, tally: &arms
         )
         #expect(atTheMint == .publish, "the owner's star was overruled")
-        // Overruled by the star, not asleep: the arm is counted before mercy.
+        // Spared by the star, not inert: the arm is counted before mercy.
         #expect(arms.firings["intimateSolo"] == 1)
 
         // And the exit agrees with the mint, which is the whole property.
@@ -448,9 +416,7 @@ struct MintVerdictAgreementTests {
 
     // MARK: - the arms a missing library puts to sleep
 
-    /// A provenance arm needs the roll's camera-shape vocabulary, and without
-    /// a library it cannot fire at all. This is the arm that moved a frame on
-    /// the reference roll.
+    /// A provenance arm needs the library's camera shapes and is inert without them.
     @Test("The acquisition arm is awake at the mint")
     func theAcquisitionArmIsAwake() {
         guard !RuleSwitches.isDisabled("verdict"),
@@ -481,8 +447,7 @@ struct MintVerdictAgreementTests {
         )
     }
 
-    /// The arm that reads the clock, which is a fact about the library and not
-    /// about the pixels.
+    /// The clock arm reads facts about the library.
     @Test("The clock arm is awake at the mint")
     func theClockArmIsAwake() {
         guard !RuleSwitches.isDisabled("verdict"),

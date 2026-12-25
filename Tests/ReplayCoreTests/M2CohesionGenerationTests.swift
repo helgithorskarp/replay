@@ -58,9 +58,8 @@ struct M2CohesionGenerationTests {
             )
         }
         let splitOutlier = "split-document"
-        // Euclidean scale: a pollutant inside a real story measures ~1.0
-        // from the story centroid (unit-normalized feature prints), not the
-        // 0.4 the old dimension-normalized metric implied.
+        // Euclidean scale: with unit-normalised feature prints a pollutant inside a real story
+        // measures about 1.0 from the story centroid.
         splitSignals[splitOutlier] = m2CGSignal(
             splitOutlier,
             vector: [1.4, 1.6],
@@ -253,9 +252,7 @@ struct PostWorthinessTests {
         AssetRecord(stableID: id, creationDate: Date(timeIntervalSince1970: 1_700_000_000))
     }
 
-    /// The Tums case from a real device feed: four photos of a heartburn-tablet
-    /// box grouped perfectly — and must still generate nothing but, at most, an
-    /// exceptional hero.
+    /// Four photos of a tablet box group perfectly and must generate at most an exceptional hero.
     @Test
     func utilitySubjectClusterGeneratesNoStories() {
         let ids = (0..<5).map { "tums-\($0)" }
@@ -315,11 +312,8 @@ struct PostWorthinessTests {
 
 @Suite
 struct CalendarBucketDumpTests {
-    /// Real-device bug: the anniversary lens groups by month+day across YEARS
-    /// (by design, for then-and-now), and photo dumps were allowed from any
-    /// lens — so a saved 2024 football image landed inside a 2025 family-trip
-    /// post dated the same July day. Calendar buckets may only tell their own
-    /// honest framings.
+    /// The anniversary lens groups by month and day across years, so a calendar bucket may only
+    /// tell its own framings: a saved image from one year may not enter another year's trip post.
     @Test
     func crossYearAnniversaryClusterNeverDumps() {
         var assets: [AssetRecord] = []
@@ -364,12 +358,9 @@ struct CalendarBucketDumpTests {
     }
 }
 
-/// A frame nobody has scored yet carries NO OPINION about its cluster's
-/// cohesion — it used to enter as a PERFECT member (fit 1, distance 0), so a
-/// half-scored cluster outscored a fully-scored one and stole its generation
-/// slot during every streamed pass. Measured on his 0808 index: 146 unscored
-/// assets were entering cohesion as perfect fits with the readiness gate
-/// already stood down.
+/// A frame nobody has scored carries no opinion about cohesion. Counted as a perfect
+/// member, a half-scored cluster would outrank a fully scored one and take its
+/// generation slot on streamed passes.
 @Suite
 struct CohesionNeutralFitTests {
     @Test
@@ -398,7 +389,7 @@ struct CohesionNeutralFitTests {
             cluster: scoredOnly, signals: signals
         ).clusters[0].cohesionScore ?? 0
 
-        // ...plus six unscored ghosts: the score may not move UP.
+        // ...plus six unscored ghosts: the score may not move up.
         let ghostIDs = (0..<6).map { "ghost-\($0)" }
         let mixed = ClusterCandidate(
             id: "mixed",

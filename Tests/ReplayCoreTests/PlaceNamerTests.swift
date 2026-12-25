@@ -2,12 +2,10 @@ import Foundation
 import Testing
 @testable import ReplayCore
 
-/// WHAT A POST MAY SAY ABOUT WHERE IT WAS.
-///
-/// The gazetteer knows what is near a coordinate. That is not the same as
-/// where the day happened: a landmark a hundred metres off is not the lunch
-/// somebody photographed, the classifier's word "pool" is not the name of a
-/// water park, and a neighbouring town's name is no news about home.
+/// What a post may say about where it was. The gazetteer knows what is near a
+/// coordinate, which is not where the day happened: a landmark 100 m off is not the
+/// lunch in the picture, "pool" is not a water park, and a neighbouring town is no news
+/// about home.
 @Suite
 struct PlaceNamerTests {
     private typealias Fixture = GazetteerFixture
@@ -126,8 +124,8 @@ struct PlaceNamerTests {
 
     // MARK: - landmarks
 
-    /// Three pictures of lunch, a hundred metres from Nelson. A radius is a
-    /// coincidence with a small number on it, and the city is still true.
+    /// Lunch photographed 100 m from a monument: proximity alone does not name it, and the
+    /// city is still true.
     @Test func anUnwitnessedLandmarkFallsBackToTheCity() throws {
         let answer = try name(Self.westminster, [
             Frame(latitude: 51.5085, longitude: -0.1285, sign: "PASTA OF THE DAY"),
@@ -187,8 +185,8 @@ struct PlaceNamerTests {
 
     // MARK: - grounds
 
-    /// Inside the gates the camera's own position is the witness. The labels
-    /// of a water slide are "pool" and "sky", and one post printed "Pool".
+    /// Inside the gates the camera's position is enough. A water slide's labels are only
+    /// "pool" and "sky".
     @Test func theMiddleOfAThemeParkNeedsNoLabel() throws {
         let answer = try name(Self.waterPark, [
             Frame(latitude: 52.9920, longitude: -1.8930, labels: ["pool", "sky"]),
@@ -197,8 +195,7 @@ struct PlaceNamerTests {
         #expect(answer.venue == "Alton Towers")
     }
 
-    /// Downtown the same three hundred metres is a different street. Tivoli
-    /// stands beside the middle of Copenhagen, and so does everybody's lunch.
+    /// Downtown, 300 m is a different street, so a ground there needs a witness.
     @Test func aGroundDowntownNeedsAWitness() throws {
         let rows = [
             Fixture.town("Copenhagen", 55.67594, 12.56553, population: 1_153_615),
@@ -226,8 +223,7 @@ struct PlaceNamerTests {
         #expect(anotherDay.venue == nil)
     }
 
-    /// "car" is not "carnival". The labels used to match inside each other,
-    /// both ways, so a parked car vouched for a fairground.
+    /// Labels match as whole words: "car" must not vouch for "carnival".
     @Test func aLabelIsAWholeWord() throws {
         let answer = try name(Self.waterPark, [
             Frame(latitude: 52.9945, longitude: -1.8924, labels: ["car", "bride"]),
@@ -235,9 +231,8 @@ struct PlaceNamerTests {
         #expect(answer.venue == nil)
     }
 
-    /// A picture somebody filed under a place carries that place's one point.
-    /// Two days of exactly that point is a label, however near the pitch it
-    /// falls, and it says nothing about where the camera stood.
+    /// A picture filed under a place carries that place's one point. The same point on two
+    /// days is a label, not where the camera stood.
     @Test func aCoordinateRepeatedOnTwoDaysIsALabelAndNotAPosition() throws {
         let rows = [
             Fixture.london,
@@ -302,8 +297,8 @@ struct PlaceNamerTests {
         #expect(try name(rows, [london, paris, cannes, Frame()]).town == nil)
     }
 
-    /// THE NAME MUST BE TRUE OF THE POST, NOT OF ITS GEOTAGS. One located
-    /// frame in four does not put the other three there.
+    /// The name must be true of the post, not only of its geotagged frames: one located
+    /// frame in four does not place the other three.
     @Test func framesWithNoPositionStillCount() throws {
         let london = Frame(latitude: 51.5085, longitude: -0.1257)
         #expect(try name([Fixture.london], [london, Frame(), Frame(), Frame()]).town == nil)
@@ -346,7 +341,7 @@ struct PlaceNamerTests {
         #expect(inputs.venueName == "Alton Towers")
     }
 
-    /// What the owner wrote, and what a sign in the picture says, are better
+    /// What the reader wrote, and what a sign in the picture says, are better
     /// words than a gazetteer's. The caller settles those; this leaves them.
     @Test func aPinAndAReadSignOutrankTheGazetteer() throws {
         let (namer, assets) = try namer(
@@ -366,9 +361,8 @@ struct PlaceNamerTests {
 
     // MARK: - home
 
-    /// HOME IS NOT A CAPTION, under any name. A house can stand where two
-    /// filed towns meet, and what is taken around it resolves to either:
-    /// comparing names is not enough, so the distance is asked too.
+    /// Home is never a caption. A house between two filed towns resolves to either, so
+    /// distance is checked as well as the name.
     @Test func homeUnderANeighbouringNameStaysSilent() throws {
         let rows = [Fixture.cannes, Fixture.antibes]
         let home = livingAt(43.5600, 7.0450)
@@ -385,9 +379,8 @@ struct PlaceNamerTests {
         #expect(try name(rows, [nextTown], home: home).town == "Antibes")
     }
 
-    /// `homeIndex` is only the place with the most days, and three days in
-    /// London make London that on a small roll. Nobody lives there on the
-    /// strength of a weekend.
+    /// `homeIndex` is only the place with the most days; on a small library a weekend away
+    /// can win it.
     @Test func aMostVisitedPlaceIsNotYetAHome() throws {
         let weekend = (0..<3).map {
             Frame(latitude: 51.5085, longitude: -0.1257, day: $0)

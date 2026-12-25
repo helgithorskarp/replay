@@ -2,14 +2,10 @@ import Foundation
 import Testing
 @testable import ReplayCore
 
-/// THE SPLITTING CONCEPT (his brief, 0808): a long experience splits into
-/// several posts ONLY along its real seams — moments that are genuinely
-/// different beats — and near-duplicate frames stay together on one side of
-/// a seam. A 19-frame day with a 100-minute pause and a scene change is two
-/// posts; ten near-identical mountain shots are ONE post no matter how long
-/// they span. The old arithmetic (`count / target >= 2`) required 24 frames
-/// before it would even look for a seam, so his 19-frame arena day and every
-/// 12–23 frame occasion shipped as one long carousel.
+/// A long experience splits into several posts only along real seams: a 19-frame day with
+/// a 100-minute pause and a scene change is two posts, while ten near-identical mountain
+/// shots are one however long they span. A frame-count gate must not stop the search
+/// for seams.
 @Suite(.serialized)
 struct SeamChapterTests {
     private func frame(
@@ -39,11 +35,8 @@ struct SeamChapterTests {
         return (asset, signal)
     }
 
-    /// Vectors: the beat lives in dims 0–1 (the scene), each frame gets its
-    /// own orthogonal component (dim 3+index) so no two frames read as
-    /// near-duplicates at the library's dedupe scale — beats separate at
-    /// centroid scale, frames separate at frame scale, exactly like a real
-    /// roll.
+    /// The scene lives in dims 0 and 1 and each frame has its own orthogonal component, so
+    /// beats separate at centroid scale and no two frames read as near-duplicates.
     private func beatVector(_ base: Double, frame index: Int) -> [Double] {
         var vector = [Double](repeating: 0, count: 32)
         vector[0] = base
@@ -111,10 +104,8 @@ struct SeamChapterTests {
         )
     }
 
-    /// A visually consistent event with a real pause still splits — the
-    /// concert law, measured before this run: arrival, set and encore look
-    /// the same from first frame to last, and a visual merge across a long
-    /// pause folded whole nights back into one post (concert clips 17 -> 3).
+    /// A visually consistent event with a real pause still splits: arrival, set and encore
+    /// look the same, and a visual merge across a long pause folds whole nights into one post.
     @Test
     func aSameSceneEventStillSplitsAtARealPause() {
         let (cluster, context) = makeScenario(beatBBase: 0.21, gapMinutes: 100)
@@ -127,10 +118,8 @@ struct SeamChapterTests {
         #expect(chapters.count >= 2, "the concert law broke: \(chapters)")
     }
 
-    /// THE MOUNTAIN RULE, his words: ten near-identical shots must never
-    /// become two identical-feeling posts. When the frames flanking a
-    /// proposed cut sit inside the library's own lookalike radius, the cut
-    /// is refused no matter how long the pause was.
+    /// Ten near-identical shots never become two posts: a cut whose flanking frames are within
+    /// the library's lookalike radius is refused however long the pause.
     @Test
     func aLookalikeRunNeverStraddlesASeam() {
         var (cluster, context) = makeScenario(beatBBase: 0.2, gapMinutes: 100)

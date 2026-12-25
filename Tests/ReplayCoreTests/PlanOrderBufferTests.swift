@@ -2,17 +2,9 @@ import Foundation
 import Testing
 @testable import ReplayCore
 
-/// The fold that makes scoring four assets at once safe.
-///
-/// The Vision pass runs wide and commits narrow: workers finish in whatever
-/// order the machine gives them, and `PlanOrderBuffer` releases their results
-/// strictly in the order the plan asked for. Every invariant the indexing pass
-/// defends lives in that second order — the journal replaying a serial prefix
-/// after a crash, the pipeline reruns firing at identical scored counts with
-/// identical signal sets, the calibration gate becoming ready at the same asset
-/// it always did — and a bug here would move the feed's reading ORDER, which is
-/// exactly the failure class the coverage gate cannot see. It cost 158 slots
-/// once already.
+/// The fold that makes scoring four assets at once safe. Workers finish in any order and
+/// `PlanOrderBuffer` releases results strictly in plan order. The journal replay, rerun
+/// counts, calibration gate and the feed's reading order all depend on that.
 @Suite
 struct PlanOrderBufferTests {
     /// Completion order is not commit order, and only commit order is
@@ -67,7 +59,7 @@ struct PlanOrderBufferTests {
 
         #expect(buffer.isEmpty)
         #expect(buffer.nextReady() == nil)
-        // Even the result that WOULD have been next is gone: an abandoned pass
+        // Even the result that would have been next is gone: an abandoned pass
         // writes nothing, including work it already held.
         buffer.insert(2, at: 2)
         #expect(buffer.nextReady() == nil)

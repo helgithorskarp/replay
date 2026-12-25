@@ -2,13 +2,8 @@ import Foundation
 import Testing
 @testable import ReplayCore
 
-/// The state every real feed is actually built in: a pass that is still
-/// scoring. Until 0812 nothing tested it — the harness could only express
-/// "everything scored" or "nothing scored", so every gate keyed on
-/// `visionScoringComplete` ran its settled branch in the tests and its
-/// mid-pass branch on the phone. That gap is why a device feed came back 37%
-/// one-frame posts with the siblings of those frames sitting unscored beside
-/// them, while every gate stayed green.
+/// The state real feeds are built in: a pass that is still scoring. Every gate keyed on
+/// `visionScoringComplete` must be tested on its mid-pass branch too.
 private func midPassTrack() -> MusicTrack {
     MusicTrack(
         id: "midpass-track",
@@ -36,11 +31,8 @@ struct MidPassGroupingTests {
         return calendar.date(from: components) ?? Date(timeIntervalSince1970: 0)
     }
 
-    /// A morning of nine frames with one of them scored is not a day that
-    /// happened once. Telling it as a lone card banks the day in the telling
-    /// history, and the grouped morning that arrives when the other eight
-    /// finish scoring then sorts told-last behind its own stand-in — which is
-    /// how "August in Keflavík" shipped as a single portrait.
+    /// A morning of nine frames with one scored is not a lone card. Telling it as one banks the
+    /// day, and the grouped morning then sorts told-last behind its own stand-in.
     @Test
     func anUnscoredDayIsNotToldAsALoneCardWhileItsFramesAreStillArriving() {
         let day = midPassDate(2020, 8, 24, 9)
@@ -55,7 +47,7 @@ struct MidPassGroupingTests {
                 )
             )
         }
-        // Exactly one of the nine has been looked at, as on his phone.
+        // Exactly one of the nine has been looked at.
         let signals: [String: VisionSignals] = [
             "keflavik-0": VisionSignals(
                 assetID: "keflavik-0",
@@ -65,11 +57,8 @@ struct MidPassGroupingTests {
                 featureVector: [0.2, 0.4]
             )
         ]
-        // The lone arm only runs with a probe configured, so a fixture without
-        // one cannot fail this test however broken the rule is. A probe of
-        // zero weights and a hard-negative bias vouches for every frame, which
-        // isolates the coverage question from the probe's own taste — the same
-        // fixture `GenerationCapScalingTests` uses for the same reason.
+        // The lone arm runs only with a probe configured. Zero weights and a hard-negative bias
+        // vouch for every frame, as in `GenerationCapScalingTests`.
         var configuration = TuningConfiguration.default
         configuration.junkProbe = JunkProbe(
             weights: Array(
@@ -140,9 +129,8 @@ struct MidPassGroupingTests {
         #expect(gap(spacingSeconds: 60, count: 3) == ceiling)
     }
 
-    /// Scoring a moment through rather than sampling across it. The old plan
-    /// spread every prefix evenly over the library — a deliberate property,
-    /// and the reason no occasion was ever complete at partial coverage.
+    /// Moments are scored through rather than sampled across, so occasions are complete at
+    /// partial coverage.
     @Test
     func theScoringPlanCompletesMomentsInsteadOfSamplingAcrossThem() {
         let start = midPassDate(2024, 3, 2, 10)
@@ -176,7 +164,7 @@ struct MidPassGroupingTests {
             assets: assets,
             referenceDate: midPassDate(2026, 1, 1)
         )
-        // Take the first moment's worth of the plan and ask how much of ONE
+        // Take the first moment's worth of the plan and ask how much of one
         // occasion it holds. Spread-by-frame answers "one frame from each";
         // spread-by-moment answers "all of one".
         let prefix = plan.orderedAssetIDs.prefix(5)

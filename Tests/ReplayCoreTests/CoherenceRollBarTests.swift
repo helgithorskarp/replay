@@ -2,52 +2,31 @@ import Foundation
 import Testing
 @testable import ReplayCore
 
-/// THE BAR IS A PROPERTY OF THE LIBRARY, AND THE FOREIGN DAY IS A FACT.
+/// The attach bar is a property of the library, and a foreign day is a fact.
 ///
-/// Two defects the owner named on 0814 share one mechanism. His
-/// *"California's Great America day"* shipped nine frames of a theme park and
-/// three frames of a concert five days later under one headline, and neither
-/// half of the grouping rule could see it:
-///
-///  * the SUBJECT clause was a typed constant, 0.90, which on his roll is the
-///    1.81st percentile of random cross-day pairs — 1.8% of any two unrelated
-///    photographs satisfy it, so a twelve-frame post making twenty-seven
-///    cross-day pairs was welded into one component by coincidence roughly two
-///    times in five. His was: the two links that bridged five days measured
-///    0.892 and 0.888;
-///  * and the PROPORTION test that decides whether a post is a bag reads 75%
-///    dominant with no lone frame on a nine-plus-three split, which is
-///    coherent by that predicate and wrong by eye.
-///
-/// So the distance is now measured off the reader's own cross-day distribution
-/// at a stated rarity, and a component that shares no capture day with the
+/// A typed subject distance of 0.90 can be satisfied by coincidence between unrelated
+/// photographs, welding two occasions into one post, and a dominant-share test passes a
+/// nine-plus-three split. So the distance is read off the library's own cross-day
+/// distribution at a stated rarity, and a component that shares no capture day with the
 /// dominant one is its own telling whatever its share.
 @Suite
 struct CoherenceRollBarTests {
-    /// The bar is the rarity quantile of the library's own CROSS-DAY pairs.
-    ///
-    /// The library below is built so the two answers are far apart and only
-    /// one of them can be right: same-day pairs are near-identical (0.02
-    /// apart) while cross-day pairs are either far (√2) or, for one blob of
-    /// frames, 0.60. If the sampler counted same-day pairs the bar would come
-    /// back near 0.02; reading only cross-day pairs it lands at 0.60.
+    /// The bar is the rarity quantile of the library's cross-day pairs. Same-day pairs here
+    /// are 0.02 apart while cross-day pairs are √2 or, for one blob, 0.60, so only a sampler
+    /// that skips same-day pairs lands at 0.60.
     @Test
     func theBarIsReadOffCrossDayPairsAndNotSameDayOnes() {
         let frames = rbLibrary()
         let bar = PostCoherence.attachDistanceBar(frames: frames, rarity: 0.01)
         let measured = try! #require(bar)
-        // The blob is the only cross-day population under √2, and it is wide
-        // enough to own the 1% tail.
+        // The blob is the only cross-day population under √2 and owns the 1% tail.
         #expect(measured > 0.5)
         #expect(measured < 0.7)
-        // And nothing like the same-day distances, which are two orders of
-        // magnitude tighter and must never have been in the population.
+        // Same-day distances are far tighter and must not be in the population.
         #expect(measured > 0.1)
     }
 
-    /// A rarity is a claim about evidence, so a tighter rarity must never
-    /// return a LOOSER distance. Monotonicity is the property that makes the
-    /// knob mean anything at all.
+    /// A tighter rarity must never return a looser distance.
     @Test
     func aTighterRarityNeverReturnsALooserBar() {
         let frames = rbLibrary()
@@ -60,8 +39,7 @@ struct CoherenceRollBarTests {
         #expect(tight <= loose)
     }
 
-    /// The feed is compared parse-for-parse between runs, so the sampler may
-    /// not introduce a difference of its own.
+    /// Runs are compared parse for parse, so the sampler may add no difference of its own.
     @Test
     func theSamplerIsDeterministic() {
         let frames = rbLibrary()
@@ -70,10 +48,8 @@ struct CoherenceRollBarTests {
         #expect(first == second)
     }
 
-    /// A LIBRARY TOO THIN TO SAY MUST SAY SO, and the caller keeps its
-    /// constant. Six frames cannot support a 1% quantile, and inventing one
-    /// from them would let a brand-new roll's first eight photographs decide
-    /// how the whole feed groups.
+    /// Too thin a library says so and the caller keeps its constant: six frames cannot
+    /// support a 1% quantile.
     @Test
     func aThinLibraryRefusesToGuess() {
         let frames = (0..<6).map { index in
@@ -84,7 +60,7 @@ struct CoherenceRollBarTests {
             )
         }
         #expect(PostCoherence.attachDistanceBar(frames: frames, rarity: 0.01) == nil)
-        // A roll shot entirely on one day has no cross-day pair at all.
+        // A library shot on one day has no cross-day pair.
         let oneDay = (0..<400).map { index in
             PostCoherence.Frame(
                 dayKey: "2025-01-01",
@@ -95,17 +71,12 @@ struct CoherenceRollBarTests {
         #expect(PostCoherence.attachDistanceBar(frames: oneDay, rarity: 0.01) == nil)
     }
 
-    /// A SPACE WHERE THE CONSTANT WAS NEVER A BAR KEEPS THE CONSTANT.
-    ///
-    /// The evaluation harness's synthetic libraries carry three-dimensional
-    /// stand-in vectors whose whole cross-day range sits under 0.84 — every
-    /// pair satisfies a 0.90 clause and the coherence pass has never fired on
-    /// them. Reading a 1% quantile there does not sharpen that bar, it replaces
-    /// the rule, so the measurement declines and says so.
+    /// The harness's synthetic libraries use three-dimensional vectors whose whole
+    /// cross-day range is under 0.84. A 1% quantile there would replace the 0.90 rule
+    /// rather than sharpen it, so the measurement declines.
     @Test
     func aLibraryWhereTheConstantIsNotATailBarKeepsTheConstant() {
-        // Every frame within 0.02 of the origin: the median cross-day distance
-        // is far below any constant the relation ships with.
+        // Every frame within 0.02 of the origin, far below any constant in the relation.
         let frames = (0..<400).map { index -> PostCoherence.Frame in
             let date = rbDate(2020, 1, 1).addingTimeInterval(Double(index) * 86_400)
             var vector = Array(repeating: 0.0, count: 8)
@@ -122,7 +93,7 @@ struct CoherenceRollBarTests {
                 frames: frames, rarity: 0.01, replacing: 0.90
             ) == nil
         )
-        // And on a library where the constant IS a tail bar, it speaks.
+        // And on a library where the constant is a tail bar, it speaks.
         #expect(
             PostCoherence.attachDistanceBar(
                 frames: rbLibrary(), rarity: 0.01, replacing: 0.90
@@ -130,20 +101,16 @@ struct CoherenceRollBarTests {
         )
     }
 
-    /// HIS POST, AS A RELATION. Nine frames of one day, three of a day five
-    /// days later, and one cross-occasion pair that looks alike enough to
-    /// satisfy the old constant and not the measured bar.
-    ///
-    /// Both halves of the fix are asserted here because either one alone
-    /// leaves the post shipping: at the constant there is nothing to lift, and
-    /// at the measured bar the proportion test still passes the post.
+    /// Nine frames of one day, three of a day five days later, and one cross-occasion pair
+    /// alike enough for the constant but not for the measured bar. Both halves are asserted,
+    /// since either alone leaves the post shipping.
     @Test
     func theForeignOccasionIsInvisibleToProportionAndVisibleToTheDay() {
         let frames = rbGreatAmericaShape()
         let atConstant = PostCoherence.attachComponents(
             frames: frames, attachHours: 8, attachDistance: 0.90
         )
-        // ONE component: the coincidental link welds the two occasions.
+        // One component: the coincidental link welds the two occasions.
         #expect(atConstant.count == 1)
         #expect(
             PostCoherence.dayDisjointParts(
@@ -155,8 +122,8 @@ struct CoherenceRollBarTests {
             frames: frames, attachHours: 8, attachDistance: 0.60
         )
         #expect(atMeasured.map(\.count) == [9, 3])
-        // AND THE PROPORTION TEST STILL PASSES IT — 75% dominant, no lone
-        // frame. This is the assertion that justifies the second clause.
+        // The proportion test still passes it (75% dominant, no lone frame), which is why the
+        // day clause exists.
         #expect(
             !PostCoherence.isUnionOfStrangers(
                 components: atMeasured, frameCount: frames.count, dominantShare: 0.70
@@ -169,9 +136,8 @@ struct CoherenceRollBarTests {
         #expect(lifted.first?.count == 3)
     }
 
-    /// The day clause convicts on SIZE, never on share, and never on a lone
-    /// frame — a single stranger is the residue arm's business and stays with
-    /// its anchor rather than becoming a one-frame post.
+    /// The day clause decides on size, never on share, and never on a lone frame, which
+    /// stays with its anchor.
     @Test
     func aLoneForeignFrameIsNotLiftedByTheDayClause() {
         var frames = rbGreatAmericaShape()
@@ -187,12 +153,11 @@ struct CoherenceRollBarTests {
         )
     }
 
-    /// A component that SHARES a day with the dominant one is not foreign,
-    /// however far apart the two look. An evening that runs past midnight and
-    /// back is the case, and splitting it would be the bug.
+    /// A component that shares a day with the dominant one is not foreign, however far apart
+    /// they look.
     @Test
     func aComponentSharingACaptureDayIsNeverLifted() {
-        // Two islands eleven hours apart on ONE local day, nothing visual
+        // Two islands eleven hours apart on one local day, nothing visual
         // between them: the temporal clause cannot bridge eleven hours, so
         // they are separate components — but they are the same day.
         let day = "2025-07-04"
@@ -230,20 +195,13 @@ struct CoherenceRollBarTests {
     }
 }
 
-/// THE TWO MECHANISMS, THROUGH THE RANKER.
-///
-/// The relation tests above prove the arithmetic. These prove the feed acts on
-/// it, and they are separate because the pass has three ways to walk past a
-/// post before the relation is ever consulted.
+/// The same two mechanisms through the ranker, which has ways to skip a post before the
+/// relation is consulted.
 @Suite(.serialized)
 struct CoherenceRollBarRankingTests {
-    /// A twelve-frame post of two occasions ships as one post while the bar is
-    /// a constant, and as two the moment the bar is read off the library.
-    ///
-    /// The library underneath is engineered so its own 1% cross-day quantile is
-    /// 0.60 — nothing in the test names that number, the pass measures it — and
-    /// the coincidental cross-occasion link sits at 0.88, under the constant
-    /// and over the measurement.
+    /// A twelve-frame post of two occasions ships as one while the bar is a constant and as
+    /// two once it is read off the library. The library's own 1% quantile is 0.60 and the
+    /// coincidental link sits at 0.88.
     @Test
     func aForeignOccasionLeavesThePostWhenTheBarIsReadOffTheLibrary() throws {
         func run(rarity: Double) throws -> [PostSpec] {
@@ -290,24 +248,20 @@ struct CoherenceRollBarRankingTests {
         let measured = try run(rarity: 0.01)
         #expect(measured.count == 2)
         #expect(measured.map(\.orderedAssetIDs.count).sorted() == [3, 9])
-        // NO FRAME LEAVES THE FEED. This is a re-shaping, and deletion here
-        // was priced at four points of coverage.
+        // No frame leaves the feed: this reshapes and does not delete.
         #expect(
             Set(measured.flatMap(\.orderedAssetIDs)) == Set(rbPostIDs)
         )
-        // The lifted part is the foreign DAY, not an arbitrary three frames.
+        // The lifted part is the foreign day, not an arbitrary three frames.
         let part = try #require(
             measured.first { $0.orderedAssetIDs.count == 3 }
         )
         #expect(part.orderedAssetIDs.allSatisfy { $0.hasPrefix("concert") })
     }
 
-    /// THE LEFTOVER BAG BINDS ON A PLACE, NOT ON A CALENDAR.
-    ///
-    /// Three posts too thin to be a page, in one month, in a run. When all
-    /// three sit in one place cell they are one bag. When the third is
-    /// somewhere else, looks like nothing else and is about nothing else, it
-    /// stays the post it was — the month alone may not gather it.
+    /// The leftover bag binds on a place, not a calendar. Of three thin posts in one month,
+    /// those in one place cell are bagged; one that is elsewhere, looks unlike and is about
+    /// nothing else stays as it was.
     @Test
     func aThinPostThatSharesOnlyTheMonthIsNotBagged() throws {
         func run(thirdIsElsewhere: Bool) throws -> [PostSpec] {
@@ -322,10 +276,8 @@ struct CoherenceRollBarRankingTests {
                     let elsewhere = thirdIsElsewhere && post == 2
                     var asset = AssetRecord(
                         stableID: "thin\(post)-\(frame)",
-                        // Twenty minutes apart, not two: a pair inside one
-                        // sitting is a twin pair to the publication gate now
-                        // (wave G, G2), and this test is about where a thin
-                        // post is GATHERED, not about whether it is a retake.
+                        // Twenty minutes apart: a pair inside one sitting would be refused by the publication
+                        // gate, and this test is about where a thin post is gathered.
                         creationDate: rbDate(2024, 6, day)
                             .addingTimeInterval(Double(frame) * 1_200)
                     )
@@ -338,8 +290,7 @@ struct CoherenceRollBarRankingTests {
                         assetID: asset.stableID,
                         aestheticScore: 0.8,
                         sceneLabels: [SceneLabel("outdoor", confidence: 0.85)],
-                        // Orthogonal: the look rung must never be what binds
-                        // these, or the test proves nothing about the place.
+                        // Orthogonal, so look never binds these.
                         featureVector: rbBasis(post * 4 + frame, dimension: 32)
                     )
                 }
@@ -384,8 +335,7 @@ struct CoherenceRollBarRankingTests {
         let split = try run(thirdIsElsewhere: true)
         let partial = split.filter { $0.provenance.clusterID.contains(":merged") }
         #expect(partial.count == 1)
-        // Four frames, not six: the third post shared the calendar and nothing
-        // else, so it was left where it was.
+        // Four frames: the third post shared only the calendar and was left where it was.
         #expect(partial.first?.orderedAssetIDs.count == 4)
         #expect(
             split.contains {
@@ -400,14 +350,13 @@ struct CoherenceRollBarRankingTests {
 
 // MARK: - fixtures
 
-/// A library whose cross-day distance distribution is known by construction:
+/// A library with a known cross-day distribution:
 ///
-///  * 200 frames, one per day, mutually √2 apart — the roll's "unrelated";
-///  * each with a SAME-DAY sibling 0.02 away. Those 200 pairs are the trap:
-///    counted, they would drag the 1% quantile to 0.02 and the subject clause
-///    would attach nothing ever again;
-///  * a 70-frame blob, every member on its own day, mutually 0.60 apart. It is
-///    2.2% of the cross-day pairs, so it owns the 1% tail and nothing else can.
+///  * 200 frames, one per day, mutually √2 apart;
+///  * each with a same-day sibling 0.02 away, which counted would drag the 1% quantile
+///    to 0.02;
+///  * a 70-frame blob, each on its own day, mutually 0.60 apart: 2.2% of the cross-day
+///    pairs, so it alone owns the 1% tail.
 private func rbLibrary() -> [PostCoherence.Frame] {
     let dimension = 512
     let base = rbDate(2020, 1, 1)
@@ -444,8 +393,8 @@ private func rbLibrary() -> [PostCoherence.Frame] {
     return frames
 }
 
-/// Nine frames of July 4 and three of July 9, plus one cross-occasion pair at
-/// 0.88 — under the shipped constant, over a bar this library would measure.
+/// Nine frames of July 4, three of July 9 and one cross pair at 0.88, under the typed
+/// constant and over the bar this library would measure.
 private func rbGreatAmericaShape() -> [PostCoherence.Frame] {
     let dimension = 24
     var frames: [PostCoherence.Frame] = []
@@ -461,8 +410,7 @@ private func rbGreatAmericaShape() -> [PostCoherence.Frame] {
         )
     }
     for index in 0..<3 {
-        // The first concert frame sits 0.88 from one park frame — the
-        // coincidence that bridged five days on his roll measured 0.888.
+        // The first concert frame sits 0.88 from one park frame.
         var vector = Array(repeating: 0.0, count: dimension)
         if index == 0 {
             vector[0] = 1 - 0.88 * 0.88 / 2
@@ -487,10 +435,8 @@ private func rbGreatAmericaShape() -> [PostCoherence.Frame] {
 private let rbPostIDs: [String] =
     (0..<9).map { "park-\($0)" } + (0..<3).map { "concert-\($0)" }
 
-/// A library the measurement can read: 470 frames whose own 1% cross-day
-/// quantile is 0.60, plus the twelve frames of the post under test. The filler
-/// carries vision signals and belongs to no candidate — it is the LIBRARY, and
-/// the bar is a fact about the library rather than about the feed.
+/// 470 frames whose 1% cross-day quantile is 0.60, plus the twelve of the post under
+/// test. The filler belongs to no candidate: the bar is a fact about the library.
 private func rbRankingLibrary() -> ([AssetRecord], [String: VisionSignals]) {
     var assets: [AssetRecord] = []
     var signals: [String: VisionSignals] = [:]

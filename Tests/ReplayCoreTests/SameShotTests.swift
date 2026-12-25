@@ -2,11 +2,10 @@ import Foundation
 import Testing
 @testable import ReplayCore
 
-/// NO PICTURE TWICE: the rule, the plates it reads, and every door that asks.
+/// No picture twice: the rule, the plates it reads and every caller that asks.
 ///
-/// The pictures are drawn here, so a crop is a crop of the same scene and an
-/// exposure change is the same scene brighter — nothing in this file came off
-/// anybody's camera roll.
+/// The pictures are drawn here, so a crop is a crop of the same scene and an exposure change
+/// is the same scene brighter.
 @Suite("Same shot")
 struct SameShotTests {
     // MARK: The rule

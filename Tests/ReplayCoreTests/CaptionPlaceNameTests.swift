@@ -2,14 +2,12 @@ import Foundation
 import Testing
 @testable import ReplayCore
 
-/// "When I said place aware I did not mean once in a while say x KM out from…
-/// I meant like if I'm at a place NAME THAT PLACE." A post whose frames sit
-/// on a named venue captions with the venue's name; anywhere else, the
-/// locality answers. Names come from the bundled offline gazetteer through
-/// the generation context — no network, identical on Mac and phone.
+/// A post whose frames sit on a named venue captions with the venue's name, and
+/// otherwise with the locality. Names come from the bundled offline gazetteer through
+/// the generation context, with no network.
 @Suite(.serialized)
 struct CaptionPlaceNameTests {
-    /// The roll's namer over one stadium and the town around it.
+    /// A namer over one stadium and the town around it.
     private func namer(
         _ assets: [AssetRecord], _ signals: [String: VisionSignals],
         placeIdentity: PlaceIdentity = .empty
@@ -57,16 +55,9 @@ struct CaptionPlaceNameTests {
         return (asset, signal)
     }
 
-    /// Standing NEAR a stadium while photographing dinner: the venue must
-    /// stay silent. His device verdict, verbatim: "really annoying when i
-    /// was just in some random ass place and it said i was in some idk
-    /// museum" — a venue claim needs the FRAMES to corroborate the kind
-    /// (a stadium claim needs crowd/sport/arena evidence), else the
-    /// locality alone answers. A wrong venue is a trust-killer.
-    ///
-    /// The frames stand 310 m from the centre circle, across the road. They
-    /// used to stand on the grass, and nobody eats dinner there by accident:
-    /// inside the ground's core the camera's position is evidence enough.
+    /// Standing near a stadium while photographing dinner: a venue claim needs the frames to
+    /// corroborate its kind (crowd, sport or arena), or the locality answers. These frames
+    /// are 310 m from the centre circle; inside the ground's core position alone is enough.
     @Test
     func aVenueWithoutCorroboratingFramesStaysSilent() throws {
         var assets: [AssetRecord] = []
@@ -110,9 +101,9 @@ struct CaptionPlaceNameTests {
         }
     }
 
-    /// Six frames on Wembley Way: the caption inputs carry the stadium's
+    /// Six frames on the approach to the stadium: the caption inputs carry its
     /// name as the venue and the locality beside it — not a label kind, not
-    /// a distance, the NAME.
+    /// a distance, the name.
     @Test
     func framesOnAVenueCarryItsNameIntoCaptionInputs() throws {
         var assets: [AssetRecord] = []
@@ -152,12 +143,9 @@ struct CaptionPlaceNameTests {
         }
     }
 
-    /// Nobody writes "went to" about the town they live in, and a fifth of one
-    /// measured feed was headlined with it. When the
-    /// roll's home place is genuinely home — a month of distinct days and a
-    /// quarter of everywhere the roll goes — its locality never reaches the
-    /// caption inputs. The venue still speaks: a named stadium is content
-    /// wherever it stands.
+    /// When the home place is genuinely home (a month of distinct days and a quarter of
+    /// everywhere the library goes), its locality never reaches the caption inputs. A named
+    /// venue still does.
     @Test
     func theHomeLocalityIsNeverACaption() throws {
         var assets: [AssetRecord] = []
@@ -175,8 +163,7 @@ struct CaptionPlaceNameTests {
             features: ClusterFeatures(),
             cohesionScore: 0.8
         )
-        // Forty distinct days at the frames' own coordinates: the roll
-        // demonstrably lives here.
+        // Forty distinct days at the frames' coordinates.
         let home = PlaceIdentity.Place(
             centre: Coordinate(latitude: 51.5561, longitude: -0.2796),
             dayIndices: Array(0..<40),

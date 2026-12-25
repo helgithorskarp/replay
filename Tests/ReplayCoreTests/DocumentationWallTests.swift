@@ -2,9 +2,9 @@ import Foundation
 import Testing
 @testable import ReplayCore
 
-/// Pins the documentation wall to signals measured from a real library where
-/// these classes shipped into posts: a passport spread whose card portraits
-/// register as faces, and an ID badge with structure/wood vocabulary.
+/// Pins the documentation wall to realistic signals for two classes: a passport spread
+/// whose card portraits register as faces, and an ID badge with structure and wood
+/// vocabulary.
 struct DocumentationWallTests {
     private func asset(_ id: String) -> AssetRecord {
         AssetRecord(

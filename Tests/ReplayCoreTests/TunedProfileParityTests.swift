@@ -3,21 +3,10 @@ import Testing
 
 @testable import ReplayCore
 
-/// PARITY IS PERMANENT.
-///
-/// `TunedProfile.configuration()` is the configuration the APP runs
-/// (`AppModel`); `TuningConfiguration.default` is the configuration the
-/// harness, `replay-eval`, `replay-diag` and every measured verdict run. The
-/// doc comment on `TunedProfile` has claimed they are byte-identical since
-/// `2c87b92` — and for a fortnight they were not: `occasionAssetsPerTelling`
-/// was calibrated 3 -> 20 against the owner's own verdicts on 2026-08-15
-/// (`91636647`) in `TuningConfiguration` only, while `TunedProfile` went on
-/// assigning 3 over the top of it. His phone ran the pre-calibration occasion
-/// budget; every number that judged the feed came from the calibrated one.
-///
-/// A sentence in a doc comment cannot notice that. This can. A divergence that
-/// is ever genuinely wanted belongs HERE, as a named exception with its reason
-/// written down — never as a quiet assignment nobody re-reads.
+/// The app runs `TunedProfile.configuration()`; the harness and diagnostics run
+/// `TuningConfiguration.default`. A quiet assignment in one would leave every measurement
+/// describing a feed no phone builds. A wanted divergence belongs here as a named
+/// exception with its reason.
 @Suite("TunedProfile parity")
 struct TunedProfileParityTests {
     /// Fields allowed to differ, each with the reason it may.
@@ -55,8 +44,7 @@ struct TunedProfileParityTests {
         )
     }
 
-    /// The one that actually bit, asserted by name so a re-introduction reads
-    /// as the regression it is rather than as an anonymous field diff.
+    /// The occasion budget, asserted by name.
     @Test("the calibrated occasion budget reaches the phone")
     func occasionBudgetIsTheCalibratedOne() {
         #expect(TuningConfiguration.default.occasionAssetsPerTelling == 20)
@@ -66,7 +54,7 @@ struct TunedProfileParityTests {
         )
     }
 
-    /// The encoding the parity test reads has to be able to SEE a divergence.
+    /// The encoding the parity test reads has to be able to see a divergence.
     /// A `TuningConfiguration` whose `Codable` conformance quietly stopped
     /// carrying a field would make the test above pass by blindness.
     @Test("the parity check can see a divergence when there is one")

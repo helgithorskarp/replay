@@ -2,22 +2,16 @@ import Foundation
 import Testing
 @testable import ReplayCore
 
-/// Four camera photos of a TV showing a football game's transfer-market UI
-/// shipped as a feed post captioned "made it to Hub Store Newitem" on
-/// 2026-08-15. Every signal below is the REAL Vision output for those frames,
-/// read out of the device snapshot (`index-noon.json`, stableIDs 7EE5BE71,
-/// A1A934CD, A2954111, 5C200ECD). They defeated every wall at once, and each
-/// test here pins the specific hole they went through.
+/// Camera photos of a TV showing a game's menu must not ship as a post. The signals are
+/// realistic Vision output, and each test pins one way they pass the other walls.
 ///
-/// WHY THE CLASSIFIER CANNOT SAVE US: the screen shows a grid of player
-/// cards, so the top labels are `people` and `adult` — the classifier reads
-/// the screen's CONTENT, and the screen itself surfaces only at position four
-/// (`consumer_electronics` 0.33, `screenshot` 0.21, `sign` 0.28), under the
-/// old arm's prefix(3)/0.34 window. The faces are the card portraits: three
-/// to seven rects, every one under 0.7% of the frame.
+/// The classifier reads the screen's content: the top labels are `people` and `adult`,
+/// and the screen surfaces only at fourth place (`consumer_electronics` 0.33,
+/// `screenshot` 0.21, `sign` 0.28), outside a top-three window. The faces are card
+/// portraits, each under 0.7% of the frame.
 @Suite
 struct PhotographedScreenTests {
-    /// stableID 7EE5BE71: TV across a desk, FUT "Send To Transfer List".
+    /// A TV across a desk showing a transfer menu.
     private var fifaTV: VisionSignals {
         VisionSignals(
             assetID: "fifa-tv",
@@ -41,8 +35,7 @@ struct PhotographedScreenTests {
         )
     }
 
-    /// stableID A1A934CD: the same screen closer up — seven card portraits,
-    /// `sign` at 0.28 in fourth place.
+    /// The same screen closer: seven card portraits, `sign` at 0.28 in fourth place.
     private var fifaCards: VisionSignals {
         VisionSignals(
             assetID: "fifa-cards",
@@ -67,9 +60,8 @@ struct PhotographedScreenTests {
         )
     }
 
-    /// stableID A2954111: one card zoomed — a single sub-percent face, and
-    /// `computer` at 0.38, which IS corroborating screen vocabulary. Only the
-    /// blanket faces-veto kept the utility bit from converting.
+    /// One card zoomed: a sub-percent face and `computer` at 0.38, corroborating screen
+    /// vocabulary that a blanket faces veto would ignore.
     private var fifaZoom: VisionSignals {
         VisionSignals(
             assetID: "fifa-zoom",
@@ -91,9 +83,7 @@ struct PhotographedScreenTests {
         )
     }
 
-    /// A real group photo shot from across a room: four faces of company
-    /// size, indoors, with a TV visible behind them. The widened arm must
-    /// not touch it — company is what protects a frame.
+    /// Four faces of company size with a TV behind them: company protects a frame.
     private var groupWithTV: VisionSignals {
         VisionSignals(
             assetID: "group-tv",

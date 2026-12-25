@@ -2,8 +2,7 @@ import Foundation
 import Testing
 @testable import ReplayCore
 
-/// The launch position, which had no rule and therefore no test: the feed
-/// resumed unconditionally and his complaint was the consequence.
+/// The launch position: the feed may not simply resume wherever it was left.
 @Suite
 struct FeedOpenPolicyTests {
     private let configuration = TuningConfiguration.default
@@ -65,8 +64,7 @@ struct FeedOpenPolicyTests {
         #expect(opening(awaySeconds: -60) == .top)
     }
 
-    /// `REPLAY_DISABLE=feed.opensAtTheTop` — the behaviour every build before
-    /// this one had, kept whole for the ablation.
+    /// `REPLAY_DISABLE=feed.opensAtTheTop` resumes unconditionally, kept for the ablation.
     @Test
     func theSwitchRestoresResumeAlways() {
         #expect(
@@ -85,9 +83,7 @@ struct FeedOpenPolicyTests {
     }
 }
 
-/// The other half of "where did my feed go": the epoch retirement, which
-/// empties the whole retained queue and, until the App could see it coming,
-/// did so without a word in any trace.
+/// The epoch retirement empties the whole retained queue, and the app must see it coming.
 @Suite
 struct QueueRetirementSignalTests {
     @Test

@@ -498,8 +498,8 @@ struct FeedEditorTests {
             #expect(gone.allSatisfy { !selected.contains($0) })
             return selected
         }
-        // The plain one goes, and the clip that would do inside a story: alone
-        // it needs more. What the reader loved stays whatever anybody thinks.
+        // The plain one goes, and the clip that would do inside a story: alone it needs more.
+        // What the reader loved stays.
         #expect(left(postBar: 0.52) == [1, 2, 4, 5])
         // Without a bar there was no first look, so there is no second one.
         #expect(left(postBar: 0) == Array(prepared.indices))

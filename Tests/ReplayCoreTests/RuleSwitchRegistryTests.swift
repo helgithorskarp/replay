@@ -3,30 +3,16 @@ import Testing
 
 @testable import ReplayCore
 
-/// THE REGISTRY IS A TRANSCRIPTION, AND THIS IS WHAT KEEPS IT ONE.
+/// `RuleSwitches.knownNames` makes a misspelled `REPLAY_DISABLE` fail loudly. A list that
+/// drifts from the source refuses a real switch or accepts a dead name, so it is re-derived
+/// from the source and compared both ways.
 ///
-/// `RuleSwitches.knownNames` exists so a misspelled `REPLAY_DISABLE` fails
-/// loudly in the harness instead of silently ablating nothing. A registry that
-/// drifts from the tree turns that guarantee inside out: a real switch missing
-/// from the list makes a legitimate ablation refuse to start, and a retired
-/// switch left in the list keeps accepting a name no rule answers to any more.
-/// Both failures are invisible until a sweep is already running, so the check
-/// re-derives the list from the SOURCE and compares in both directions.
-///
-/// It also prints the count, because the count is now a budget. From
-/// 2026-08-20 adding switch N+1 requires retiring one (TUNING.md, "The rule
-/// budget"), and a number nobody can see is a budget nobody keeps.
+/// The count is a budget: adding a switch requires retiring one (TUNING.md, "The rule
+/// budget").
 @Suite("Rule switch registry")
 struct RuleSwitchRegistryTests {
-    /// Every `RuleSwitches.isDisabled("…")` literal in `Sources/`.
-    ///
-    /// A hand scan rather than a regex: the call is always
-    /// `isDisabled(` + optional whitespace/newlines + a plain string literal,
-    /// because the argument is a compile-time constant by construction (a
-    /// switch name computed at runtime could never appear in this registry,
-    /// and `M2Captions` is the only site that wraps the literal onto its own
-    /// line). Anything else is not a switch this test can vouch for, and the
-    /// scan says so by finding nothing rather than by guessing.
+    /// Every `RuleSwitches.isDisabled("...")` literal in `Sources/`. A switch name is a
+    /// compile-time constant, so a hand scan for the call and a plain literal is enough.
     static func namesInSources() -> Set<String> {
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()   // ReplayCoreTests
@@ -91,9 +77,7 @@ struct RuleSwitchRegistryTests {
 
     @Test("a misspelling is unknown, and the real name is not")
     func misspellingsAreUnknown() {
-        // The two shapes that actually happened: the KNOB's name typed where
-        // the switch's was meant, and the CHECK LABEL typed where the switch's
-        // was meant. Both parse, both match nothing.
+        // A knob name or a check label typed where the switch name was meant parses but matches nothing.
         #expect(RuleSwitches.knownNames.contains("rank.occasionClaimSpan"))
         #expect(!RuleSwitches.knownNames.contains("rank.occasionClaimSpanDays"))
         #expect(RuleSwitches.knownNames.contains("verdict.sittingTwinPosts"))
@@ -119,13 +103,8 @@ struct RuleSwitchRegistryTests {
 
     @Test("validation agrees with the environment it was given")
     func validationAgreesWithTheEnvironment() {
-        // `REPLAY_DISABLE` is read once per process and cannot be changed from
-        // inside one, so this asserts the INVARIANT rather than a fixture: a
-        // failure message exists exactly when an unknown name does. Run
-        // normally the set is empty and there is no message; run under an
-        // ablation sweep the same assertion still holds, which is the point —
-        // a test that only passes with a clean environment is a test the sweep
-        // would have to skip.
+        // `REPLAY_DISABLE` is read once per process, so this asserts the invariant: a failure
+        // message exists exactly when an unknown name does, which holds under a sweep too.
         let unknown = RuleSwitches.unknownDisabledNames
         #expect(unknown.allSatisfy { !RuleSwitches.knownNames.contains($0) })
         #expect((RuleSwitches.validationFailure() != nil) == !unknown.isEmpty)
@@ -136,13 +115,8 @@ struct RuleSwitchRegistryTests {
 
     @Test("validation is a REPORT, so nothing in the library can trap on it")
     func validationNeverTraps() {
-        // The loudness is the harness's to act on: `validationFailure()`
-        // returns a message and `replay-diag` exits on it. Library code —
-        // which is what the phone runs — asks `isDisabled` and gets the same
-        // `false` it always got for a name no rule answers to. A phone that
-        // refused to build a feed because a diagnostics variable was
-        // misspelt would be a worse bug than the one this closes, and nothing
-        // on the phone sets the variable at all.
+        // Only the harness acts on it: `replay-diag` exits on `validationFailure()`, while library
+        // code just gets `false` for an unknown name.
         #expect(!RuleSwitches.isDisabled("nonsense.atAll"))
         #expect(!RuleSwitches.isDisabled(""))
         #expect(!RuleSwitches.isDisabled("rank.occasionClaimSpanDays"))

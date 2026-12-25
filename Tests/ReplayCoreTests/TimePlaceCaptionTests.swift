@@ -2,16 +2,8 @@ import Foundation
 import Testing
 @testable import ReplayCore
 
-/// THE CAPTION LAW AFTER THE VOICE DIED (0821).
-///
-/// This suite is the successor to `CaptionDateLastResortTests`, and the
-/// inversion is the point: the date used to be the LAST resort, the line the
-/// writer printed when a ladder of twelve invented registers had all declined.
-/// It is now the first and only one, beside a place name the pipeline
-/// derived. What survives from the old suite is the half that was never about
-/// prose — **a date claim must be true of every member** — because that is the
-/// rule that shipped "eleven frames from January" over January-to-June frames
-/// and "the fourth of july, documented" over a photograph taken in August.
+/// Captions are a place name the pipeline derived and a date. A date claim must be true
+/// of every member.
 @Suite
 struct TimePlaceCaptionTests {
 
@@ -67,8 +59,7 @@ struct TimePlaceCaptionTests {
         #expect(written.copy.family == "date-month")
     }
 
-    /// A NIGHT AWAY IS TWO DAYS, NOT A MONTH. Two days in April used to read
-    /// "April 2026", which is true and says nothing.
+    /// Two days in April say which days, not just "April 2026".
     @Test func aFewDaysSayWhichDays() {
         let written = TimePlaceCaption.write(
             inputs: inputs(
@@ -79,8 +70,7 @@ struct TimePlaceCaptionTests {
         #expect(written.copy.family == "date-days")
     }
 
-    /// The first and last day may stand a week apart and no more: a range
-    /// longer than that reads as one long trip over what is a collection.
+    /// A range may span a week at most; longer reads as one long trip over a collection.
     @Test func aWeekApartIsTheLongestRange() {
         #expect(
             TimePlaceCaption.write(inputs: inputs(spanDays: 8))
@@ -103,7 +93,7 @@ struct TimePlaceCaptionTests {
         #expect(written.copy.family == "date-days")
     }
 
-    /// Four days over a new year used to print two whole years.
+    /// A range across a new year stays short and says the year once.
     @Test func aRangeAcrossANewYearIsShortAndSaysTheYearOnce() {
         let written = TimePlaceCaption.write(
             inputs: inputs(
@@ -114,8 +104,8 @@ struct TimePlaceCaptionTests {
         #expect(written.copy.headline == "Dec 30 to Jan 2, 2026")
     }
 
-    /// A member outside the two printed months is a member the range would
-    /// lie about, so the range stands down and the wider rung answers.
+    /// A member outside the two printed months would make the range false, so the wider
+    /// rung answers.
     @Test func aRangeMustHoldEveryMember() {
         let written = TimePlaceCaption.write(
             inputs: inputs(
@@ -126,8 +116,7 @@ struct TimePlaceCaptionTests {
         #expect(written.copy.headline == "April to June 2025")
     }
 
-    /// ONE LINE, AND THE FRAME COUNT IS ON IT TOO. Two long month names push
-    /// the count off the edge of the phone, so they are said short.
+    /// The frame count shares the line, so two long month names are abbreviated.
     @Test func twoLongMonthsAreSaidShort() {
         #expect(
             TimePlaceCaption.write(
@@ -145,8 +134,7 @@ struct TimePlaceCaptionTests {
         )
     }
 
-    /// One winter is two months of two years, not "2023 to 2024". Beyond half
-    /// a year the two years are the honest answer again.
+    /// One winter names its months; beyond half a year the two years are the honest answer.
     @Test func oneWinterNamesItsMonths() {
         let winter = TimePlaceCaption.write(
             inputs: inputs(
@@ -166,10 +154,7 @@ struct TimePlaceCaptionTests {
         #expect(year.copy.family == "date-years")
     }
 
-    /// A MEMBER SITTING IN ANOTHER MONTH IS ANOTHER MONTH, whatever the
-    /// endpoints say. The old suite proved the writer would not CLAIM one
-    /// month over two; the new one proves it names the span instead of
-    /// silently anchoring.
+    /// A member in another month means the span is named, whatever the endpoints say.
     @Test func membersInTwoMonthsMayNotClaimOne() {
         let written = TimePlaceCaption.write(
             inputs: inputs(
@@ -180,8 +165,7 @@ struct TimePlaceCaptionTests {
         #expect(written.copy.family == "date-months")
     }
 
-    /// The endpoints agree and a member in between does not. The endpoint
-    /// reading would say "April 2024"; the member reading is the law.
+    /// The endpoints agree and a member between them does not: members decide.
     @Test func aMemberBetweenTheEndpointsMovesTheRung() {
         var endpointsAgree = inputs(month: 4, spanDays: 40, months: [202404])
         endpointsAgree.endDate = endpointsAgree.startDate
@@ -202,8 +186,7 @@ struct TimePlaceCaptionTests {
         #expect(written.copy.family == "date-years")
     }
 
-    /// A legacy payload carries no member months at all. It reads its own
-    /// endpoints, which is the reading it was written under.
+    /// A legacy payload has no member months and reads its own endpoints.
     @Test func legacyPayloadsFallBackToTheEndpoints() {
         var value = inputs(month: 3, spanDays: 70)
         value.memberLocalYearMonths = []
@@ -224,10 +207,7 @@ struct TimePlaceCaptionTests {
         #expect(written.copy.family == "date-holiday")
     }
 
-    /// THE FOURTH OF JULY, DOCUMENTED — the headline a photograph taken
-    /// 2024-08-19 shipped under, because a holiday derived from an anchor was
-    /// inherited by a post that had since grown a second day. A holiday is a
-    /// property of ONE day, so a post covering more than one may not wear it.
+    /// A holiday belongs to one day, so a post covering more than one day does not carry it.
     @Test func aHolidayNeverSurvivesASecondDay() {
         let written = TimePlaceCaption.write(
             inputs: inputs(
@@ -235,15 +215,13 @@ struct TimePlaceCaptionTests {
                 months: [202407], holiday: "Fourth of July"
             )
         )
-        // "July 2024" until three days began to say which three. The law is
-        // the one it always was: the days are printed, the holiday is not.
+        // The days are printed and the holiday is not.
         #expect(written.copy.headline == "July 4 to 6, 2024")
         #expect(!written.copy.headline.lowercased().contains("fourth"))
     }
 
-    /// AN AMERICAN HOLIDAY, SAID WHERE AMERICA IS. The same date is an
-    /// ordinary day in Paris, and a frame that cannot say which country's
-    /// clock it was taken on prints the date and claims nothing.
+    /// The Fourth of July is claimed only on an American clock. Elsewhere, or with no
+    /// country known, the date is printed alone.
     @Test func theFourthOfJulyNeedsAnAmericanClock() {
         func said(_ zone: String?) -> String? {
             CaptionOccasionFacts.holiday(month: 7, day: 4, zoneIdentifier: zone)
@@ -262,9 +240,8 @@ struct TimePlaceCaptionTests {
         )
     }
 
-    /// A post is re-cut and its sheet still says what the old frames said. The
-    /// day it covers now decides both facts, on the clock it was taken on: one
-    /// day has them, two days have neither.
+    /// A post re-cut to new frames recomputes the holiday from the day it now covers, on
+    /// the clock it was taken on: one day has one, two days have none.
     @Test func aReCutPostIsAskedWhatDayItIs() {
         func restated(
             _ date: String, hours: Double, zone: String
@@ -313,11 +290,8 @@ struct TimePlaceCaptionTests {
         #expect(written.copy.headline == "Loro Parque")
     }
 
-    /// Some names are filed under a small letter ("la Rambla"). A headline
-    /// opens with a capital, and a name that already has one is untouched.
-    ///
-    /// This said "zoo" to "Zoo" while a caption could still print the
-    /// classifier's own noun. No such noun reaches a caption any more.
+    /// Some names are filed with a lower-case first letter ("la Rambla"). A headline opens
+    /// with a capital, and a name that has one is untouched.
     @Test func aNameGetsItsCapitalAndNothingElse() {
         #expect(
             TimePlaceCaption.write(inputs: inputs(place: "la Rambla"))
@@ -329,10 +303,9 @@ struct TimePlaceCaptionTests {
         )
     }
 
-    /// Home suppression, the majority vote and the venue corroboration all
-    /// happen upstream, in `makeCaptionInputs`. What reaches this file when
-    /// they refuse is a fact sheet with no place on it — and the caption is
-    /// then the date, with nothing invented to fill the hole.
+    /// Home suppression, the majority vote and venue corroboration happen upstream in
+    /// `makeCaptionInputs`. When they refuse, the fact sheet has no place and the date
+    /// headlines.
     @Test func aSuppressedPlaceLeavesTheDateToHeadline() {
         let written = TimePlaceCaption.write(inputs: inputs())
         #expect(written.copy.headline == "January 4, 2024")
@@ -341,9 +314,7 @@ struct TimePlaceCaptionTests {
 
     // MARK: - the two laws that outrank the ladder
 
-    /// NEVER THE ERA TWICE. Structural rather than guarded: a place headlines
-    /// and the date sits under it, or the date headlines and there is no
-    /// second line at all.
+    /// A place headlines with the date under it, or the date headlines alone.
     @Test func theEraIsNeverPrintedTwice() {
         let cases = [
             inputs(),
@@ -370,9 +341,8 @@ struct TimePlaceCaptionTests {
         }
     }
 
-    /// `namesNothing` IS THE PLACE, and nothing else. It is read by
-    /// `mutedHero` and by all four arms of `OpenerGuard`, so this is a
-    /// statement about which posts exist rather than about words.
+    /// `namesNothing` means no place. `mutedHero` and `OpenerGuard` read it, so it decides
+    /// which posts exist.
     @Test func namesNothingIsExactlyWhetherAPlaceIsPrinted() {
         #expect(TimePlaceCaption.write(inputs: inputs()).namesNothing)
         #expect(
@@ -385,9 +355,7 @@ struct TimePlaceCaptionTests {
         )
     }
 
-    /// NOTHING A MODEL OR A TEMPLATE EVER SAID. Every word a caption can now
-    /// print comes from one of three closed sets: a place name, the calendar
-    /// vocabulary, or digits.
+    /// Every printed word comes from a place name, the calendar vocabulary or digits.
     @Test func noWordThatIsNotAFact() {
         let prose = [
             "seen here", "documented", "briefly", "worth keeping",
@@ -414,9 +382,7 @@ struct TimePlaceCaptionTests {
 
     // MARK: - the moved vocabulary
 
-    /// ONE SPAN, SPOKEN ONCE — the guard that survived the demolition,
-    /// bought by *"the white dog — 2018 to 2021 2018 to 2021"* on the owner's
-    /// own feed.
+    /// A span is said once: never "2018 to 2021 2018 to 2021".
     @Test func spannedCollapsesWhenTheTwoFactsAreOne() {
         #expect(
             TimePlaceCaption.spanned("2018 to 2021", "2018 to 2021")
@@ -433,7 +399,7 @@ struct TimePlaceCaptionTests {
         )
     }
 
-    /// The inclusive LOCAL day count, not the raw interval: a post running
+    /// The inclusive local day count, not the raw interval: a post running
     /// 09:00 to 23:00 spans 0.6 of a day and is one day; a post running 23:50
     /// to 00:10 spans 0.01 of a day and is two.
     @Test func theDayCountCountsLocalDates() {

@@ -2,22 +2,9 @@ import Foundation
 import Testing
 @testable import ReplayCore
 
-/// The behaviour that had to SURVIVE deleting `AppModel.apply()`'s second
-/// ranking pass.
-///
-/// That pass was a duplicate of `ReplayPipeline.run`'s own ranking, and it was
-/// load-bearing for exactly one thing: it filtered the prepared posts by the
-/// App's hidden-post and unavailable-media sets *before* ranking them, so a
-/// dismissed post was REPLACED rather than leaving a hole. Everything else it
-/// did was duplicated or worse — it ranked over the compact 64-d prints rather
-/// than the sidecar's 768-d ones, and it discarded `OpenerGuard` and
-/// `FeedCaptionVariety` along with the rest of Core's post-ranking work.
-///
-/// So the two sets moved into the pipeline input. These tests pin the part
-/// that is easy to get wrong and impossible to see in coverage: not that the
-/// excluded post is gone (any post-hoc filter does that) but that the feed is
-/// the SAME LENGTH afterwards, because the ranker was told in time to pick
-/// something else.
+/// Hidden posts and unavailable media are inputs to the pipeline, so ranking picks
+/// something else. These pin that the feed stays the same length, not merely that the
+/// excluded post is gone.
 @Suite
 struct FeedParityExclusionTests {
     /// A library with enough independent days that ranking has real
@@ -80,16 +67,9 @@ struct FeedParityExclusionTests {
         )
     }
 
-    /// THE PROMISE THE APP USED TO KEEP BY ITSELF.
-    ///
-    /// `apply()` had a branch that ignored Core's repaired queue and kept
-    /// `persisted.feedState.queue` verbatim whenever the reader could see it,
-    /// so that late junk, dedupe and cohesion demotions could not yank a post
-    /// out from under them. Shipping Core's queue means that promise has to be
-    /// made to Core instead — which is what `retainedQueueIsLocked` says. It
-    /// was only ever set for the streaming reveal before; a settled feed is
-    /// just as visible, so the App now sets it there too. This pins the
-    /// behaviour that swap depends on.
+    /// A settled feed is as visible as a streaming one, so the app sets
+    /// `retainedQueueIsLocked` there too: late junk, dedupe and cohesion demotions may not
+    /// remove a post the reader can see.
     @Test
     func aLockedRetainedQueueSurvivesARerunAsAnOrderedPrefix() {
         let (assets, signals) = library()
@@ -148,9 +128,7 @@ struct FeedParityExclusionTests {
         })
     }
 
-    /// THE ONE THE SECOND RANKING PASS USED TO BUY. Hiding a post must cost
-    /// the reader that post and nothing else: the feed keeps its length,
-    /// because the ranker filled the slot.
+    /// Hiding a post costs only that post: the ranker fills the slot.
     @Test
     func hidingAPostBackfillsItsSlotRatherThanLeavingAHole() {
         let (assets, signals) = library()
@@ -196,21 +174,10 @@ struct FeedParityExclusionTests {
         }
     }
 
-    /// Media that went away has to behave the same way: no post may carry it,
-    /// and losing it must not cascade into a shorter feed.
-    ///
-    /// The bound is "at most one post", not "exactly as many": unlike hiding a
-    /// post, condemning its frames genuinely removes content, so if those
-    /// frames were the only thing a day held there is nothing left to tell.
-    /// The day has to hold MORE than one post's worth for the ranker to have
-    /// something to re-cut, and the real claim is checked directly below — the
-    /// feed is RE-PLANNED, not post-filtered.
-    ///
-    /// Six a day was that number until 0821, when the day began pooling its
-    /// own loose frames into its telling (wave G, G0) and one post came to
-    /// hold the whole six — leaving nothing behind, so the re-plan had nothing
-    /// to prove itself on. Twelve restores the fixture's premise; the claim is
-    /// unchanged.
+    /// Media that went away may not be carried by any post, and losing it must not cascade.
+    /// The bound is at most one post, since condemning frames removes content. Each day holds
+    /// twelve frames, more than one post's worth, so the ranker has something to re-cut; the
+    /// claim is that the feed is re-planned, not filtered afterwards.
     @Test
     func unavailableMediaIsBarredAndItsSlotBackfilled() {
         let (assets, signals) = library(framesPerDay: 12)
@@ -266,8 +233,7 @@ struct FeedParityExclusionTests {
         #expect(withNil.state.queue.map(\.id) == withEmpty.state.queue.map(\.id))
     }
 
-    /// THE LAW: new persisted fields are Optional, so a container written by
-    /// the shipped build still decodes.
+    /// New persisted fields are optional, so an older container still decodes.
     @Test
     func feedStateDecodesWithoutHiddenPostIDs() throws {
         let legacy = """
@@ -281,11 +247,9 @@ struct FeedParityExclusionTests {
         #expect((decoded.hiddenPostIDs ?? []).isEmpty)
     }
 
-    /// The invariant `AppModel.apply()` now rests on: with an empty retained
-    /// queue, the state the pipeline returns IS the ranking it just produced —
-    /// opener guard, caption variety and music sequencing included. If these
-    /// two ever diverge, shipping `output.state.queue` stops meaning shipping
-    /// the feed the harness scores.
+    /// With an empty retained queue the returned state is the ranking just produced, opener
+    /// guard and music sequencing included, so shipping `output.state.queue` is shipping the
+    /// feed the harness scores.
     @Test
     func shippedQueueIsExactlyTheRankedFeedOnAColdStart() {
         let (assets, signals) = library()

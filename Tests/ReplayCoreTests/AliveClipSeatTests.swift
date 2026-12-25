@@ -2,22 +2,12 @@ import Foundation
 import Testing
 @testable import ReplayCore
 
-/// THE CROWD VIDEO, AND WHAT IT KEPT LOSING TO.
+/// A clip with people in it must not lose every seat to prettier footage.
 ///
-/// 8.8 seconds at Levi's Stadium, 04:08, two faces, a hand across the lens,
-/// his friend mid-scream. Aesthetic **0.099**. It survives every junk wall and
-/// its cluster is told — and it shipped nowhere, because every seat contest in
-/// the pipeline breaks its ties on the aesthetic score, and 0.099 loses all of
-/// them. The owner's verdict was four words: *look at it bro, it's a clear
-/// memory*.
-///
-/// It sat in a chain with two other recordings of the same crowd, and the
-/// numbers are why the boolean form of this fix was not enough: `372ABCAB`
-/// (18.4 s, 0.709) and `2018D227` (9.7 s, 0.351) both read `crowd` well over
-/// the label bar, so all three are experience moments and the tie fell through
-/// to exposure. What separates them is that those two are faceless PANS of the
-/// stand and this one has his friends in it. Every signal below is the real
-/// reading for those three clips out of `library-bloom.json`.
+/// Seat contests break ties on the aesthetic score, so a dark clip with friends in it
+/// (about 0.099) loses to faceless pans of the same crowd (0.709 and 0.351). All three
+/// read `crowd` over the label bar and count as experience moments; what separates them
+/// is that one has people in it.
 @Suite("Alive clips win seats")
 struct AliveClipSeatTests {
 
@@ -50,8 +40,7 @@ struct AliveClipSeatTests {
         return asset
     }
 
-    /// The owner's clip: dark, two faces at the roll's own frame scale, crowd
-    /// 0.45.
+    /// Dark, two faces at the library's own face scale, crowd 0.45.
     private static var aliveSignal: VisionSignals {
         VisionSignals(
             assetID: "alive",
@@ -70,8 +59,7 @@ struct AliveClipSeatTests {
         )
     }
 
-    /// The pretty pan that kept beating it: eighteen seconds of the stand,
-    /// nobody in it, aesthetic 0.709.
+    /// Eighteen seconds of the stand, nobody in it, aesthetic 0.709.
     private static var prettyPanSignal: VisionSignals {
         VisionSignals(
             assetID: "pan",
@@ -86,9 +74,8 @@ struct AliveClipSeatTests {
         )
     }
 
-    /// The other pan, at 0.351 — above `isExperienceMoment`'s own 0.15 guard,
-    /// so it holds an experience seat under the old rule too. This is the one
-    /// the swap actually displaces.
+    /// The other pan at 0.351, above `isExperienceMoment`'s 0.15 guard. This is the one the
+    /// swap displaces.
     private static var dimPanSignal: VisionSignals {
         VisionSignals(
             assetID: "dimpan",
@@ -119,8 +106,7 @@ struct AliveClipSeatTests {
         )
     }
 
-    /// A pocket video: dark AND empty. The guard `isExperienceMoment` opens
-    /// with exists for exactly this, and aliveness must not readmit it.
+    /// A pocket video, dark and empty: aliveness must not readmit it.
     private static var pocketSignal: VisionSignals {
         VisionSignals(
             assetID: "pocket",
@@ -163,8 +149,7 @@ struct AliveClipSeatTests {
             uniqueKeysWithValues: Self.scene.map { ($0.0.stableID, $0.0) }
         )
         guard !RuleSwitches.isDisabled("rank.aliveClipsWinSeats") else { return }
-        // All three clips are experience moments by the OLD definition — which
-        // is precisely why the boolean tied them and exposure decided.
+        // All three are experience moments by that test alone, so it ties them.
         #expect(CoreDedupePolicy.isExperienceMoment(Self.aliveSignal) == false)
         #expect(CoreDedupePolicy.isExperienceMoment(Self.prettyPanSignal))
         #expect(CoreDedupePolicy.isExperienceMoment(Self.dimPanSignal))
@@ -183,8 +168,7 @@ struct AliveClipSeatTests {
                 byID["dimpan"]!, context: context
             ) == 1
         )
-        // A photograph is never in this contest, which is what makes the clip
-        // beat the still of the same scene.
+        // A photograph is never in this contest.
         #expect(
             PostCandidateGenerator.experienceSeatTier(
                 byID["still"]!, context: context
@@ -250,11 +234,8 @@ struct AliveClipSeatTests {
 
     // MARK: - the last wall
 
-    /// The publication verdict's aesthetic floor is the final gate, and it was
-    /// the one that actually took the clip off the page after it had won its
-    /// seat back. The junk wall's own aesthetic floor has spared people-
-    /// together since it was written; this is the second copy of the same
-    /// question agreeing with the first.
+    /// The publication verdict's aesthetic floor is the final gate and spares people-together
+    /// as the junk wall's floor does.
     @Test("The publication verdict does not trim an alive clip for exposure")
     func theVerdictSparesTheAliveClip() {
         var signals: [String: VisionSignals] = [:]
@@ -338,10 +319,8 @@ struct AliveClipSeatTests {
             assets: assets,
             faceAreaBar: CoreDedupePolicy.companyFaceMinimumArea
         )
-        // What the reader is actually left holding. A decline is not a
-        // gentler outcome than a trim here — with the mercy off, this post
-        // loses BOTH dark clips and falls under the montage floor, so the
-        // whole telling goes rather than one frame of it.
+        // Without the mercy this post loses both dark clips and falls under the montage floor,
+        // so the whole telling goes.
         let survives: Bool
         switch ruling.verdicts[0] {
         case .publish: survives = true
@@ -361,8 +340,7 @@ struct AliveClipSeatTests {
         }
     }
 
-    /// The mercy is a CLIP mercy, and narrow on purpose: a dark photograph
-    /// with faces in it is judged exactly as it was.
+    /// The mercy is for clips only: a dark photograph with faces is still judged on exposure.
     @Test("A dark photograph is still judged on exposure")
     func stillsAreUntouched() {
         var dark = Self.stillSignal
@@ -380,9 +358,9 @@ struct AliveClipSeatTests {
 
     // MARK: - the switch
 
-    /// ABLATION: `REPLAY_DISABLE=rank.aliveClipsWinSeats` returns every seat
-    /// contest to `isExperienceMoment` alone, which is aesthetic-guarded. The
-    /// switch is read once per process, so the claim holds in both halves.
+    /// `REPLAY_DISABLE=rank.aliveClipsWinSeats` returns every seat contest to
+    /// `isExperienceMoment` alone. The switch is read once per process, so the claim holds
+    /// in both halves.
     @Test("The rule ablates")
     func theRuleAblates() {
         let context = Self.context(Self.scene)
@@ -397,9 +375,7 @@ struct AliveClipSeatTests {
         )
     }
 
-    /// One question, every stage. Generation reads the bar off the context and
-    /// the ranker is handed the same one — a bar re-derived from a different
-    /// asset list would answer a different question.
+    /// Generation reads the bar off the context and ranking is handed the same one.
     @Test("Generation and the ranker ask aliveness at one bar")
     func oneBarForEveryStage() {
         let context = Self.context(Self.scene)
@@ -417,20 +393,15 @@ struct AliveClipSeatTests {
                 alive, signal: Self.aliveSignal, faceBar: ranking.faceAreaBar
             ) == PostCandidateGenerator.isAliveClip(alive, context: context)
         )
-        // An un-threaded caller falls back to the ceiling the discovered bar
-        // is capped at, never to nothing.
+        // A caller that does not pass it falls back to the cap of the discovered bar.
         let unthreaded = RankingContext(assets: [], signals: [:], clusters: [])
         #expect(unthreaded.faceAreaBar == CoreDedupePolicy.companyFaceMinimumArea)
     }
 
     // MARK: - H3 — a clip's life is the life anywhere in it
 
-    /// HIS MISSING CONCERT VIDEO, in its own numbers. `AF171A43` is sixteen
-    /// seconds of the crowd he was standing in: the top-level `faceRects` are
-    /// EMPTY because they are frame zero's answer, and t=5.3 s carries two
-    /// faces and t=6.6 s carries one. The stage washes that shipped in its
-    /// place carry none in any sampled frame at all — which is what makes the
-    /// distinction a law rather than a rescue.
+    /// A clip's top-level `faceRects` are frame zero's answer. A sixteen-second crowd clip
+    /// can have none there and faces in later samples, while stage washes have none anywhere.
     @Test("A clip is alive if any sampled frame of it is")
     func lifeAnywhereInTheClipCounts() {
         let asset = Self.clip("late-life", seconds: 15.9, at: 0)
@@ -465,9 +436,7 @@ struct AliveClipSeatTests {
         #expect(alive != RuleSwitches.isDisabled("rank.clipLifeIsTheWholeClip"))
     }
 
-    /// THE STAGE WASH STAYS A STAGE WASH. Nobody in any sampled frame is
-    /// nobody, and reading the whole clip must not turn every crowd label
-    /// into life.
+    /// Nobody in any sampled frame is still nobody.
     @Test("A clip with nobody in any sampled frame is still not alive")
     func aClipWithNoFaceAnywhereIsNotAlive() {
         let asset = Self.clip("wash", seconds: 16.8, at: 30)

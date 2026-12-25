@@ -2,12 +2,9 @@ import Foundation
 import Testing
 @testable import ReplayCore
 
-/// PAPERWORK NEVER SHIPS.
-///
-/// A passport's data page is a portrait, sharply lit, and that is all the
-/// learned probe can see, so left to itself the probe vouches for one. Every
-/// document here is invented; the label readings are the shape Vision gives a
-/// photographed data page.
+/// Paperwork never ships. A passport data page is a sharply lit portrait, which the
+/// learned probe alone would vouch for. Every document here is invented; the label
+/// readings are the shape Vision gives a photographed data page.
 @Suite("Paperwork never ships")
 struct PersonalDocumentTests {
     private static func signal(
@@ -81,7 +78,7 @@ struct PersonalDocumentTests {
 
     @Test("A flash-lit group that Vision half-reads as a document is spared")
     func groupsAreSpared() {
-        // Not flagged as utility: the flag is what separates a photograph OF
+        // Not flagged as utility: the flag is what separates a photograph of
         // paper from people under a flash.
         #expect(!PersonalDocument.isPresent(in: Self.signal(
             faces: 7,

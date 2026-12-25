@@ -3,31 +3,11 @@ import Testing
 
 @testable import ReplayCore
 
-/// A RETIRED CONSTANT THAT STILL COMPILES IS NOT RETIRED.
-///
-/// `0x52_45_50_4C_41_59` is the ranking seed `AppModel` used before
-/// `DeviceFeedDefaults` existed. Its retirement is the most expensive lesson
-/// this project has on record: while the App seeded with it and `replay-diag`
-/// seeded with `42`, the loop and the phone drew 1,225 candidates and 158
-/// posts against 1,206 and 156, at must 337/360 against 334/360 — so every
-/// number quoted for months was true of a pipeline nobody shipped. The fix was
-/// a shared constant, and the fix did not hold: on 2026-08-20 the literal was
-/// still being RETYPED in `replay-stream-sim` (main.swift:201) and still
-/// arriving at `ReplayPipelineInput.seed` from four test fixtures and from
-/// `replay-eval`, which handed its SYNTHETIC-CORPUS seed straight through as
-/// the ranking seed.
-///
-/// A comment is not a mechanism. This is the mechanism: the literal may exist
-/// in exactly one declaration, and every other site has to say
-/// `DeviceFeedDefaults.feedSeed` — or, when it genuinely means "which
-/// synthetic library", `SyntheticLibraryGenerator.defaultSeed`.
-///
-/// PROSE IS EXEMPT, deliberately. `DeviceFeedDefaults` and `AppModel` both
-/// quote the retired value in the paragraphs that explain what it cost, and a
-/// check that forced those paragraphs to launder the number would be a check
-/// against the one habit that keeps this codebase honest. Comments are
-/// stripped before the scan; the ban is on USING the seed, not on remembering
-/// it.
+/// `0x52_45_50_4C_41_59` is a retired ranking seed. A shared constant only holds if no
+/// one retypes the literal: the app, the diagnostics and the simulators must all draw
+/// the same feed. It may be declared once, and every other site says
+/// `DeviceFeedDefaults.feedSeed`, or `SyntheticLibraryGenerator.defaultSeed` when it
+/// means which synthetic library. Comments are stripped before the scan.
 @Suite("Retired seed scan")
 struct RetiredSeedScanTests {
     /// The retired seed, with the underscores taken out, in the two spellings
@@ -35,20 +15,11 @@ struct RetiredSeedScanTests {
     static let retiredHex = "0x5245504c4159"
     static let retiredDecimal = "90457653395801"
 
-    /// The one file allowed to declare it, and why.
-    ///
-    /// `SyntheticLibraryGenerator.defaultSeed` is a different constant that
-    /// happens to share the value: it decides WHICH SYNTHETIC LIBRARY EXISTS,
-    /// never which posts ship. Conflating the two is precisely the fork this
-    /// test exists to prevent, so the corpus seed keeps the literal and the
-    /// feed seed keeps its own name.
+    /// `SyntheticLibraryGenerator.defaultSeed` happens to share the value but chooses which
+    /// synthetic library exists, not which posts ship.
     static let allowedFiles: Set<String> = ["SyntheticLibraryGenerator.swift"]
 
-    /// A scanner has to be allowed to name what it bans. This file carries the
-    /// needle in a string literal and the message in a multi-line one, and the
-    /// stripper below deliberately keeps string contents — so it would
-    /// otherwise convict itself, which is the least useful failure a test can
-    /// have.
+    /// This file carries the value in string literals, so the scan must skip it.
     static let scannerFile = "RetiredSeedScanTests.swift"
 
     /// Every Swift file in the tree that anything actually builds.
@@ -167,9 +138,7 @@ struct RetiredSeedScanTests {
             what the last divergence cost.
             """
         )
-        // The other direction: if the one legitimate declaration disappears,
-        // the scan above is vacuously green and this test has stopped
-        // protecting anything.
+        // If the legitimate declaration disappears the scan is vacuously green.
         #expect(
             declarations.sorted() == Self.allowedFiles.sorted(),
             """

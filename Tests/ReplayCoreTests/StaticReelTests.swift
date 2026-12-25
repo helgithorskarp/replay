@@ -2,12 +2,9 @@ import Foundation
 import Testing
 @testable import ReplayCore
 
-/// "Stanford, no regrets" shipped as storefront slot four: seven takes of
-/// two students rehearsing against one beige wall, one face per clip, every
-/// clip on its own page. Membership was right to keep the session (the
-/// camera never stopped) and the clips own their pages by the owner's own
-/// law — so ranking prices the shape instead. These pin the signature the
-/// price is keyed on.
+/// A static reel: several takes of the same faces against one wall, a clip to a page.
+/// Membership keeps the session and clips keep their own pages, so ranking prices the
+/// shape. These pin the signature the price is keyed on.
 struct StaticReelTests {
     private func clip(_ id: String, minute: Int) -> AssetRecord {
         AssetRecord(
@@ -32,8 +29,7 @@ struct StaticReelTests {
 
     @Test
     func sevenTakesOfOneWallReadAsOneFraming() {
-        // The rehearsal wall: the face sits in the same fifth of the frame,
-        // take after take.
+        // The face sits in the same fifth of the frame, take after take.
         let pool = (0..<7).map { clip("take-\($0)", minute: $0) }
         let signals = Dictionary(uniqueKeysWithValues: (0..<7).map {
             ("take-\($0)", face("take-\($0)", x: 0.4, y: 0.2, w: 0.18))

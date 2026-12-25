@@ -213,7 +213,7 @@ struct EventLensTests {
         var assets: [AssetRecord] = []
         var signals: [String: VisionSignals] = [:]
 
-        // 2024, July 5: a real family moment.
+        // July 5 of one year: a family moment.
         var familyIDs: [String] = []
         for index in 0..<4 {
             let asset = evsAsset("family-\(index)", evsDate(2024, 7, 5, 12, index * 6), home)
@@ -223,7 +223,7 @@ struct EventLensTests {
                 asset.stableID, score: 0.72, faces: 2, labels: ["people", "garden"]
             )
         }
-        // 2024, July 5, hours later: a utility errand — coherent, unworthy.
+        // Hours later: a utility errand, coherent but unworthy.
         for index in 0..<3 {
             let asset = evsAsset("errand-\(index)", evsDate(2024, 7, 5, 19, index * 5), home)
             assets.append(asset)

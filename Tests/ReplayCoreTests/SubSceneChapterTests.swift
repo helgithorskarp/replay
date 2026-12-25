@@ -2,32 +2,19 @@ import Foundation
 import Testing
 @testable import ReplayCore
 
-/// SUB-SCENE CHAPTERS — his core ask, in his words: "you see all the stuff i
-/// took in an old trafford trip, can i break this down to get as many posts as
-/// possible making them as good as possible… has to generalize to all
-/// camerarolls".
-///
-/// Measured on his roll before this suite existed: the pipeline's only
-/// occasion cut was `timeGapChapters`, a shutter-pause rule. Nine clusters in
-/// the whole roll ever reached it and eight of the nine found no cut at all,
-/// so his zoo day shipped as ONE 25-frame carousel spanning 09:47 to 19:11.
-/// A pause is not the only thing that changes when a day moves on: where you
-/// stand moves, what you are looking at changes, and who is in the frame
-/// changes. This suite is about a cut that reads all four.
-///
-/// The bars are never typed. A break has to be real on the LIBRARY's own
-/// scale, and then it has to be an outlier on the POOL's own scale — so a
-/// uniform pool has no bars to clear and never splits, and a varied one
-/// splits where it actually changed.
+/// Sub-scene chapters: a long day is told as several posts, on any library. A pause
+/// is not the only thing that changes when a day moves on; place, scene and who is in
+/// frame change too, and the cut reads all four. No bar is typed: a break has to be
+/// real on the library's own scale and an outlier on the pool's own, so a uniform pool
+/// never splits.
 @Suite(.serialized)
 struct SubSceneChapterTests {
     // MARK: - Fixtures
 
     private static let epoch = Date(timeIntervalSince1970: 1_720_000_000)
 
-    /// A frame. `look` seeds an orthogonal component so two frames of the same
-    /// scene are near each other and far from another scene's, exactly the
-    /// geometry the 768-d sidecar has on his roll.
+    /// A frame. `look` seeds an orthogonal component, so two frames of one scene are near
+    /// each other and far from another scene's, as in the 768-dimensional embeddings.
     private func frame(
         _ id: String,
         minute: Double,
@@ -79,17 +66,10 @@ struct SubSceneChapterTests {
         )
     }
 
-    /// A day that moved on: three beats, each its own scene, its own patch of
-    /// ground and its own cast, separated by the kind of pause a day takes
-    /// when it walks somewhere else. Frames inside a beat are 3 minutes apart.
-    ///
-    /// Nine frames a beat, not seven, and the difference is the pacing law
-    /// rather than the seam rule: chapters are capped at roughly one per
-    /// `chapterTargetAssets` frames, so a 21-frame pool is allowed two
-    /// chapters however many beats it really had. That cap is measured — see
-    /// the ceiling comment in `subSceneChapters` for what happened on his roll
-    /// without it — so the fixture asks the question at a size where three
-    /// chapters are a pacing-legal answer.
+    /// A day with three beats, each with its own scene, ground and cast, separated by
+    /// walking pauses; frames inside a beat are 3 minutes apart. Nine frames a beat keeps
+    /// three chapters legal under the pacing cap of about one chapter per
+    /// `chapterTargetAssets` frames (see `subSceneChapters`).
     private func threeBeatDay(perBeat: Int = 9) -> [(AssetRecord, VisionSignals)] {
         var built: [(AssetRecord, VisionSignals)] = []
         let beats: [(scene: Double, faces: Int, lat: Double)] = [
@@ -121,8 +101,7 @@ struct SubSceneChapterTests {
 
     // MARK: - The seam rule
 
-    /// The headline behaviour: a day with three real beats becomes three
-    /// chapters, not one carousel.
+    /// A day with three real beats becomes three chapters.
     @Test
     func aDayWithThreeRealBeatsCutsIntoThree() {
         let built = threeBeatDay()
@@ -138,10 +117,8 @@ struct SubSceneChapterTests {
         )
     }
 
-    /// THE UNIFORM-POOL LAW. One continuous shoot — same scene, same cast,
-    /// same ground, even spacing — has no bars to clear, so it never splits
-    /// however many frames it holds. This is what keeps the rule from
-    /// shredding a roll that simply kept shooting.
+    /// One continuous shoot (same scene, cast and ground, even spacing) never splits,
+    /// however many frames it holds.
     @Test
     func aUniformShootNeverSplits() {
         var built: [(AssetRecord, VisionSignals)] = []
@@ -168,10 +145,8 @@ struct SubSceneChapterTests {
         )
     }
 
-    /// A pause ALONE is not a seam when nothing else changed. Two halves of
-    /// one scene, one patch of ground, one cast, separated by a wait that is
-    /// long for the pool but not long by any standard — the coffee break in
-    /// the middle of a shoot — stay one chapter.
+    /// A pause alone is not a seam when nothing else changed: a coffee break in the middle
+    /// of a shoot stays one chapter.
     @Test
     func aPauseAloneDoesNotCutWhenNothingElseChanged() {
         var built: [(AssetRecord, VisionSignals)] = []
@@ -200,11 +175,8 @@ struct SubSceneChapterTests {
         )
     }
 
-    /// THE CONCERT LAW, kept from the seam rule this replaces: a pause so long
-    /// it is a break by any standard is a seam on its own evidence. Arrival,
-    /// set and encore look the same from first frame to last, and a rule that
-    /// demanded a scene change folded whole nights back into one post
-    /// (measured then: concert clips in the feed 17 -> 3).
+    /// A pause long enough to be a break by any standard is a seam on its own. Arrival,
+    /// set and encore of a concert can look the same from first frame to last.
     @Test
     func aVeryLongPauseCutsEvenWhenTheSceneNeverChanges() {
         var built: [(AssetRecord, VisionSignals)] = []
@@ -233,9 +205,7 @@ struct SubSceneChapterTests {
         )
     }
 
-    /// No chapter smaller than the floor. A seam that would strand three
-    /// frames on one side is not taken — a two-frame "chapter" is not a
-    /// telling of anything.
+    /// No chapter is smaller than the floor.
     @Test
     func noChapterLandsBelowTheFloor() {
         let built = threeBeatDay()
@@ -251,8 +221,7 @@ struct SubSceneChapterTests {
         )
     }
 
-    /// Every frame survives the cut, once, in time order — a chapter rule that
-    /// drops or duplicates material would quietly cost coverage.
+    /// Every frame survives the cut, once, in time order.
     @Test
     func chaptersPartitionThePoolExactlyOnce() {
         let built = threeBeatDay()
@@ -268,9 +237,8 @@ struct SubSceneChapterTests {
         }
     }
 
-    /// GENERALITY, both ends. The rule reads the pool's own distribution, so
-    /// the same code has to behave on a tiny pool and on a huge one. A
-    /// 900-frame uniform shoot is still one thing.
+    /// The rule reads the pool's own distribution, so a 900-frame uniform shoot is still
+    /// one thing.
     @Test
     func aVeryLargeUniformPoolStillNeverSplits() {
         var built: [(AssetRecord, VisionSignals)] = []
@@ -297,9 +265,7 @@ struct SubSceneChapterTests {
         )
     }
 
-    /// The switch. `REPLAY_DISABLE=gen.subSceneChapters` has to return the
-    /// call site to the shutter-pause rule, so the ablation harness can price
-    /// the whole idea.
+    /// `REPLAY_DISABLE=gen.subSceneChapters` returns the call site to the shutter-pause rule.
     @Test
     func theRuleIsAblatable() {
         #expect(RuleSwitches.isDisabled("gen.subSceneChapters") == false)
@@ -307,10 +273,8 @@ struct SubSceneChapterTests {
 
     // MARK: - The gates (item 2)
 
-    /// The size gate was an absolute twelve scored frames. On his roll that
-    /// let thirty clusters in the WHOLE library even ask for chapters. The
-    /// floor has to come from the roll's own post sizes, and never sink below
-    /// what a post needs to be a post.
+    /// The size gate for chapters comes from the library's own post sizes and never sinks
+    /// below what a post needs. A fixed count shuts most clusters out.
     @Test
     func theChapterEntryFloorIsDiscoveredNotTyped() {
         let built = threeBeatDay()
@@ -321,11 +285,8 @@ struct SubSceneChapterTests {
         #expect(floor <= 12, "the floor is still the old absolute: \(floor)")
     }
 
-    /// ALIVENESS AT THE ROLL'S OWN SCALE. `isLiveFrame` demanded a face over
-    /// 1% of frame area. A stadium, a zoo, a stage — the whole class of day
-    /// where people are far away — read as scenery, and scenery is what shut
-    /// the chapter branch off entirely for his zoo day. The bar has to be a
-    /// percentile of the roll's own face sizes.
+    /// "Alive" is judged against a percentile of the library's own face sizes. A fixed
+    /// share of the frame reads a stadium, zoo or stage, where people are far away, as scenery.
     @Test
     func aRollOfDistantFacesStillReadsAsAlive() {
         var built: [(AssetRecord, VisionSignals)] = []
@@ -348,9 +309,8 @@ struct SubSceneChapterTests {
         )
     }
 
-    /// The other end of the same bar: a roll with NO faces at all is still
-    /// scenery, and must still be treated as scenery. A percentile of an empty
-    /// distribution must not quietly promote empty frames to alive.
+    /// A library with no faces stays scenery: a percentile of an empty distribution must
+    /// not promote empty frames to alive.
     @Test
     func aRollWithNoFacesIsStillScenery() {
         var built: [(AssetRecord, VisionSignals)] = []
@@ -374,13 +334,9 @@ struct SubSceneChapterTests {
 
     // MARK: - Recap variety (item 3)
 
-    /// THE SAME DISEASE AS THE LOOK FENCE, in a second place. `thenAndNow`
-    /// vetoes any cross-year pair further apart than a typed 0.60. Measured on
-    /// his roll in the 768-d space the device runs in: across both anniversary
-    /// clusters, 695 candidate pairs, the CLOSEST is 0.681 and the median is
-    /// 1.12 — not one pair in the library can ever clear the bar, which is why
-    /// the archetype has produced nothing. The bar has to be read off what
-    /// this anniversary can actually offer, and may only ever relax.
+    /// `thenAndNow` vetoes cross-year pairs that look too different. In a real embedding
+    /// space the closest anniversary pair can sit above any typed bar, so the bar is read
+    /// off what the anniversary offers and may only relax.
     @Test
     func aThenAndNowPairIsJudgedAgainstWhatTheAnniversaryCanOffer() {
         let far = PostCandidateGenerator.thenAndNowPairBar(
@@ -395,20 +351,15 @@ struct SubSceneChapterTests {
             far < 1.10,
             "the bar relaxed all the way to an unrelated pair: \(far)"
         )
-        // It may never TIGHTEN: a cluster whose frames are genuinely
-        // near-identical must not have its bar pulled below the configured
-        // radius and start refusing real pairs.
+        // It never tightens: near-identical frames must not pull the bar below the configured radius.
         let near = PostCandidateGenerator.thenAndNowPairBar(
             distances: [0.05, 0.06, 0.07, 0.08], configured: 0.60
         )
         #expect(near >= 0.60, "the bar tightened below the configured radius")
     }
 
-    /// tripRecap / seasonRecap / thenAndNow carried absolute 8-to-12 frame
-    /// floors with no proportional arm, and produced ZERO posts on his roll —
-    /// tripRecap never even minted a candidate. The recaps that summarise ONE
-    /// occasion get the same proportional arm montage has, floored where a
-    /// recap stops being one.
+    /// Recaps that summarise one occasion get a proportional frame floor like montage's,
+    /// so an absolute 8 to 12 frames does not shut them out.
     @Test
     func aRecapAsksForAShareOfWhatQualifiedNotAFixedTwelve() {
         let small = PostCandidateGenerator.recapFrameRange(
@@ -428,11 +379,8 @@ struct SubSceneChapterTests {
         )
     }
 
-    /// A SEASON IS NOT AN OCCASION, so a season recap does not get the arm.
-    /// It claims a quarter of the year's tellings to print one frame from
-    /// each, and on his roll letting one through cost the feed nine posts
-    /// (134 -> 125) — two of them sub-scene chapters. The absolute floor was
-    /// protecting the feed from the archetype by accident, and it stays.
+    /// A season is not an occasion and keeps the absolute floor: it claims a quarter of a
+    /// year's tellings to show one frame of each, which costs the feed other posts.
     @Test
     func aSeasonRecapKeepsItsAbsoluteFloor() {
         let small = PostCandidateGenerator.recapFrameRange(
@@ -451,22 +399,13 @@ struct SubSceneChapterTests {
         )
     }
 
-    // MARK: - the undeniable pause (wave G, G7)
+    // MARK: - the undeniable pause
 
-    /// THE UNIVERSAL DAY. Fourteen frames over 8.6 hours with intra-day gaps
-    /// of 42, 133, 120 and 205 MINUTES — five obvious sittings — shipped as
-    /// ONE post on his live queue. Every one of those gaps WAS found as a
-    /// seam; all of them were then thrown away downstream, by a ceiling that
-    /// lets a pool hold about one chapter per pacing target and by a size
-    /// floor that will not leave a beat of three beside a beat of nine.
-    ///
-    /// The fixture is that day's clock, with the look and cast channels held
-    /// deliberately SILENT — one scene, one cast, no coordinates — so the
-    /// pause is the only witness and the test cannot pass on some other
-    /// channel's evidence.
+    /// Fourteen frames over 8.6 hours with gaps of 42, 133, 120 and 205 minutes, five
+    /// sittings. The seams are found but the pacing ceiling and size floor can discard them
+    /// all. Look, cast and place are silent, so the pause is the only evidence.
     private func universalDay() -> [(AssetRecord, VisionSignals)] {
-        // The recorded shape: three quick frames, 12 minutes, two more, then
-        // the four long pauses.
+        // Three quick frames, 12 minutes, two more, then the four long pauses.
         let gaps: [Double] = [
             0.2, 0.1, 12, 0.5, 42, 133, 0.1, 0.6, 120, 205, 2, 0.3, 1.2, 21
         ]
@@ -491,9 +430,7 @@ struct SubSceneChapterTests {
             context: context(built)
         )
         guard !RuleSwitches.isDisabled("gen.subSceneChapters") else { return }
-        /// The longest pause any single chapter still swallows. The whole
-        /// point of the arm is that this number is small: a telling may not
-        /// span a gap the day itself calls a break.
+        /// The longest pause inside any one chapter.
         func longestSwallowedGap(_ cut: [[AssetRecord]]) -> Double {
             var worst = 0.0
             for chapter in cut where chapter.count >= 2 {
@@ -509,7 +446,7 @@ struct SubSceneChapterTests {
         }
         // The partition invariant, as every splitter in this file owes it.
         #expect(chapters.flatMap { $0 }.count == built.count)
-        /// The shortest pause the cutter chose to CUT at.
+        /// The shortest pause the cutter chose to cut at.
         func shortestCutGap(_ cut: [[AssetRecord]]) -> Double {
             var best = Double.infinity
             for index in 1..<max(1, cut.count) {
@@ -521,40 +458,30 @@ struct SubSceneChapterTests {
             return best
         }
         if RuleSwitches.isDisabled("gen.pauseUndeniable") {
-            // THE DEFECT, REPRODUCED. Without the arm the cutter is free to
-            // spend its budget on a shorter pause than one it leaves inside a
-            // chapter — the day's own strongest evidence losing to the day's
-            // own arithmetic, which is the eight-hour Universal carousel in
-            // miniature.
+            // Without this arm the cutter may spend its budget on a shorter pause than one it
+            // leaves inside a chapter.
             #expect(
                 shortestCutGap(chapters) < longestSwallowedGap(chapters),
                 "the ablated cutter already cut the longest pauses: \(chapters.map(\.count))"
             )
             return
         }
-        // THE ARM'S WHOLE PROMISE, and it needs no number: every pause the
-        // cutter CUT at is at least as long as every pause it left inside a
-        // chapter. The budget may still force a beat to be swallowed — a day
-        // may only be told three times — but it is always the SHORTEST break
-        // that gets swallowed, never the longest.
+        // Every pause cut at is at least as long as every pause left inside a chapter. The
+        // budget may force a beat to be swallowed, but always the shortest break.
         #expect(chapters.count >= 3, "sizes: \(chapters.map(\.count))")
         #expect(
             shortestCutGap(chapters) >= longestSwallowedGap(chapters),
             "the cutter spent on a shorter pause than one it kept: \(chapters.map(\.count))"
         )
-        // AND NEVER MORE CHAPTERS THAN THE DAY MAY TELL. Beats are the unit
-        // tellings are cut from; when there are more beats than tellings the
-        // weakest seams are dropped, which merges ADJACENT beats and never
-        // welds a morning to an evening.
+        // Never more chapters than the day may tell. With more beats than tellings the weakest
+        // seams are dropped, merging adjacent beats.
         #expect(
             chapters.count
                 <= max(2, TuningConfiguration.default.occasionDayDisjointTellings)
         )
     }
 
-    /// AND A DAY THAT NEVER STOPS IS NEVER CUT BY THIS ARM. The same fourteen
-    /// frames at an even three minutes apart: no gap is ten times the median,
-    /// so the undeniable bar never speaks and the pool stays whole.
+    /// At an even three minutes no gap is ten times the median, so this arm stays silent.
     @Test
     func anEvenlyPacedDayHasNoUndeniablePause() {
         let built = (0..<14).map {
@@ -568,19 +495,8 @@ struct SubSceneChapterTests {
     }
 }
 
-/// THE ONE TELLING LAW (wave 4b) — the trip/occasion chapter fork, converged.
-///
-/// Two field-for-field copies of one minting loop stood in `generateInternal`,
-/// and the copy had gone stale: the occasion path learned the Levi's-Stadium
-/// lesson and grew `mergeSimilarChapters` as corroboration; the trip path,
-/// which cuts a rich trip day the same way, merged only when the seam cutter
-/// was ABLATED — which on every real run means never. They also disagreed
-/// about the entry floor, about whether an uncut pool may be asked the kind
-/// question, and about when a partition may be a single telling.
-///
-/// These tests pin the CONVERGENCE rather than any one number: one predicate
-/// answers the entry question, one expression corroborates seams for both
-/// sources, and one formula prices heroes.
+/// The trip and occasion chapter paths share one rule: one predicate answers the entry
+/// question, one expression corroborates seams and one formula prices heroes.
 @Suite(.serialized)
 struct OneTellingLawTests {
     private static let epoch = Date(timeIntervalSince1970: 1_720_000_000)
@@ -605,8 +521,8 @@ struct OneTellingLawTests {
         return (asset, signal)
     }
 
-    /// A library whose tellable events have a known size distribution, so the
-    /// discovered entry floor can be checked against the quartile it claims.
+    /// A library with a known distribution of tellable event sizes, to check the entry
+    /// floor against its quartile.
     private func context(eventSizes: [Int]) -> PostGenerationContext {
         var built: [(AssetRecord, VisionSignals)] = []
         var events: [CaptureEvent] = []
@@ -640,12 +556,8 @@ struct OneTellingLawTests {
         return ctx
     }
 
-    /// ONE QUESTION, ONE ANSWER. Three sites asked "is this set big enough to
-    /// be asked whether it is SEVERAL posts?" and answered three ways: the
-    /// footnote bag with `max(2 * minimumChapterAssets, occasionChapterMinimum-
-    /// Assets)`, a trip day with `2 * minimumChapterAssets` spelled apart, and
-    /// an occasion with the only discovered one. The knob is gone and so are
-    /// the two spellings.
+    /// Whether a set is big enough to be asked if it is several posts has one answer for
+    /// footnotes, trips and occasions.
     @Test
     func theEntryQuestionHasOneAnswerAtEverySite() {
         let ctx = context(eventSizes: [3, 3, 4, 4, 5, 6, 6, 7, 9, 12])
@@ -670,12 +582,8 @@ struct OneTellingLawTests {
         }
     }
 
-    /// THE FLOOR IS AN UPPER-QUANTILE QUESTION. It used to be `2 *
-    /// chapterFloor`, and `chapterFloor` is a MINIMUM taken from the MEDIAN —
-    /// a minimum doubled is not an answer to "is this set big". On his roll
-    /// that read eight, and eight-frame afternoons cut into two four-frame
-    /// chapters that arrived as near-identical siblings. Entry takes the
-    /// roll's own upper quartile instead, and doubles that.
+    /// Entry is twice the library's upper quartile. Twice the median-based `chapterFloor`
+    /// lets an eight-frame afternoon cut into two near-identical halves.
     @Test
     func theEntryFloorIsTwiceTheRollsUpperQuartileTelling() {
         // p75 of [3,3,4,4,5,6,6,7,9,12] is 6.75 -> 7, so entry is 14.
@@ -692,15 +600,13 @@ struct OneTellingLawTests {
         )
     }
 
-    /// SEAMS PROPOSE, THE MERGE CORROBORATES — for BOTH sources. The trip
-    /// path's retracted no-corroboration theory survives one wave as the
-    /// control that prices its retraction, and nothing else.
+    /// Seams propose and the merge corroborates, for both sources. The uncorroborated arm
+    /// remains only as a control.
     @Test
     func corroborationIsOneExpressionForBothChapterSources() {
         var built: [(AssetRecord, VisionSignals)] = []
-        // Seven frames a minute apart and one long tail, so the occasion's own
-        // p90 pause is the tail rather than the boundary the cutter proposed —
-        // which is exactly the stage-light shape: a cut where nothing paused.
+        // Seven frames a minute apart and one long tail: the occasion's p90 pause is the tail,
+        // not the proposed boundary, which is a cut where nothing paused.
         for index in 0..<8 {
             built.append(frame("m-\(index)", minute: index == 7 ? 20 : Double(index)))
         }
@@ -716,7 +622,7 @@ struct OneTellingLawTests {
         #expect(
             PostCandidateGenerator.corroboratedChapters(cuts, context: ctx).count == 1
         )
-        // The fork's behaviour, kept only as the control.
+        // The uncorroborated behaviour, kept only as the control.
         #expect(
             PostCandidateGenerator.corroboratedChapters(
                 cuts, context: ctx, legacyWithheld: true
@@ -724,11 +630,8 @@ struct OneTellingLawTests {
         )
     }
 
-    /// ONE HERO FORMULA. Two hand-written expressions of `maximumHeroFraction`
-    /// lived in the ranker and the second silently replaced the first
-    /// everywhere outside the opening beam, so moving the knob moved two rules
-    /// by two different amounts. Rounding is the only licensed difference
-    /// between the two askings.
+    /// `maximumHeroFraction` is applied by one formula everywhere; rounding is the only
+    /// difference between the two askings.
     @Test
     func theHeroCeilingIsOneFormulaWithOneLicensedDifference() {
         var configuration = TuningConfiguration.default
@@ -744,9 +647,7 @@ struct OneTellingLawTests {
                 nonHeroPosts: 10, rounding: .up, configuration: configuration
             ) == 19
         )
-        // A hero-free feed still gets its first hero: a fraction of nothing is
-        // nothing, and a feed that can never open with a photograph is not
-        // what the fraction was written to say.
+        // A hero-free feed still gets its first hero.
         #expect(
             RankingPolicy.heroCeiling(
                 nonHeroPosts: 0, rounding: .down, configuration: configuration
@@ -754,9 +655,8 @@ struct OneTellingLawTests {
         )
     }
 
-    /// THE SWITCHES THIS WAVE ADDED ARE REAL SWITCHES. A misspelt ablation is
-    /// a control run wearing an experiment's label; the registry is what stops
-    /// that, so every arm of the one telling law has to be in it.
+    /// Every rule switch named here is registered, since a misspelt ablation is silently
+    /// a control run.
     @Test
     func everyArmOfTheOneTellingLawIsAblatable() {
         for name in [

@@ -2,13 +2,8 @@ import Foundation
 import Testing
 @testable import ReplayCore
 
-/// WHICH TOWN IS THIS, and whose ground.
-///
-/// The picker used to divide distance by the LOGARITHM of the population, and
-/// a logarithm says a metropolis is less than twice a parish: any district
-/// half a kilometre away beat the city it stands in. The middle of London read
-/// "Holborn", and just under half of all printed places agreed with a trusted
-/// reference.
+/// Which town is this, and whose ground. Weighting distance by the logarithm of
+/// population lets any district half a kilometre away beat the city it stands in.
 @Suite
 struct PlaceNameResolverTests {
     private typealias Fixture = GazetteerFixture
@@ -22,8 +17,7 @@ struct PlaceNameResolverTests {
 
     // MARK: - the town
 
-    /// Covent Garden: Holborn's point is nearer than London's, and nobody
-    /// says they went to Holborn.
+    /// A district's point can be nearer than its city's.
     @Test func aDistrictYieldsToItsCity() throws {
         let answer = try town(
             [Fixture.london, Fixture.holborn], at: 51.5145, -0.1220
@@ -32,7 +26,7 @@ struct PlaceNameResolverTests {
         #expect(answer.isInATown)
     }
 
-    /// A district whose own ground holds the middle of a far bigger city IS
+    /// A district whose own ground holds the middle of a far bigger city is
     /// the middle of that city.
     @Test func theMiddleOfABiggerCityIsThatCity() throws {
         let answer = try town(
@@ -45,8 +39,7 @@ struct PlaceNameResolverTests {
         #expect(answer.name == "Berlin")
     }
 
-    /// Copacabana is seven kilometres from the point the file files Rio
-    /// under, with a population of its own, and it is still Rio.
+    /// A crowded quarter kilometres from the city's filed point is still the city.
     @Test func aCrowdedQuarterOfAMetropolisYieldsToIt() throws {
         let answer = try town(
             [
@@ -82,8 +75,7 @@ struct PlaceNameResolverTests {
         #expect(harvardSquare.name == "Cambridge")
     }
 
-    /// Eight kilometres of country road from a village of three thousand is
-    /// not that village. It used to be, out to twenty.
+    /// Eight kilometres from a village of three thousand is not that village.
     @Test func aVillageDoesNotNameASpotFarOutsideIt() throws {
         let rows = [Fixture.town("Fairford", 51.70816, -1.78128, population: 3_236)]
         let far = try town(rows, at: 51.7800, -1.7813)

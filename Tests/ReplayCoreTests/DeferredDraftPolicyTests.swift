@@ -35,11 +35,9 @@ struct DeferredDraftPolicyTests {
         )
     }
 
-    /// THE USER THIS EXISTS FOR: a metered plan and no charger on Wi-Fi, so
-    /// `DeferredFetchGate` never clears a pass and the deferred count never
-    /// moves. Without an expiry their feed is provisional for the life of the
-    /// install — lookahead 0 forever and a wholesale rebuild past their lock
-    /// on every pass, i.e. a different feed every launch.
+    /// A metered plan and no charger on Wi-Fi: `DeferredFetchGate` never clears a pass, so
+    /// without an expiry the feed stays provisional for ever and is rebuilt past the lock on
+    /// every launch.
     @Test
     func aDraftThatNeverProgressesExpires() {
         var state = DeferredDraftPolicy.advance(
@@ -93,9 +91,7 @@ struct DeferredDraftPolicyTests {
         )
     }
 
-    /// AND EXPIRY IS FINAL. A feed that has already finalized — reveal
-    /// retired, lock released, append-only like every settled library — must
-    /// not go provisional again, because the next pass would then be free to
+    /// Expiry is final: a finalized feed must not go provisional again, or the next pass could
     /// rebuild posts the reader has read.
     @Test
     func anExpiredDraftIsNeverRestampedByLateProgress() {

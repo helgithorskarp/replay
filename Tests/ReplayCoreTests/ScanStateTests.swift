@@ -3,17 +3,10 @@ import Testing
 
 @testable import ReplayCore
 
-/// A RELAUNCH MAY NEVER COST SCAN STATE — the two decisions that enforce it.
+/// A relaunch may never cost scan state: scored assets are not planned again.
 ///
-/// Both were paid for by the 0821 trace off the owner's phone, where three
-/// launches loaded a checkpoint with 2,564 scored assets and then planned all
-/// 2,564 again. The night was spent hunting a watchdog; the watchdog was
-/// innocent. What the trace could not say was that a Start Over had happened,
-/// that the pass-starter had run twice in one turn, or which of five
-/// subtractions had emptied the checkpoint.
-///
-/// The priorities here are the App's own ladder (`AppModel.indexPriority`):
-/// manual 5, exclusionsChanged 4, initial 3, libraryChange 2, background 1.
+/// The priorities are the app's ladder (`AppModel.indexPriority`): manual 5,
+/// exclusionsChanged 4, initial 3, libraryChange 2, background 1.
 @Suite("Scan state")
 struct ScanStateTests {
 
@@ -27,10 +20,9 @@ struct ScanStateTests {
 
     // MARK: - one launch per turn
 
-    /// THE DOUBLE LAUNCH, IN ONE TEST. Two calls in the same turn: `isIndexing`
-    /// is still false for both, because the pass sets it a hop later. The
-    /// second must not make a task — the handle it would take is the only one
-    /// Start Over and the watchdog have on the pass that is running.
+    /// Two calls in one turn: `isIndexing` is still false for both, since the pass sets it
+    /// a hop later. The second must not make a task, or it would take over the only handle
+    /// Start Over and the watchdog have.
     @Test
     func aSecondLaunchInTheSameTurnMakesNoSecondPass() {
         let first = PassLaunchGate.decide(
@@ -53,10 +45,8 @@ struct ScanStateTests {
         #expect(second == .alreadyInFlight)
     }
 
-    /// A REASON MAY STILL BE RAISED INTO A LAUNCH THAT HAS NOT STARTED. The
-    /// tap that asks for a rebuild by hand arrives one hop after the phase
-    /// change that started an ordinary pass; it must be carried, not dropped,
-    /// and not answered with a second task.
+    /// A stronger reason arriving before the launch starts is carried into it, not dropped
+    /// and not given a second task.
     @Test
     func aHigherReasonIsRaisedIntoTheLaunchAlreadyMade() {
         #expect(
@@ -70,12 +60,9 @@ struct ScanStateTests {
         )
     }
 
-    /// THE INTRO'S DOUBLE START. `requestPhotoPermission` sets
-    /// `phase = .indexing`, whose `didSet` starts the pass, and then starts
-    /// one itself with the same reason. Before the pass has read the library
-    /// those are one request — and answering the second by retaining a pending
-    /// reason bought a whole second pass on the far side of the first, which
-    /// is exactly the first-open time this wave exists to give back.
+    /// `requestPhotoPermission` sets `phase = .indexing`, whose `didSet` starts the pass,
+    /// and then starts one itself with the same reason. Before the library is read these are
+    /// one request, and a pending reason would buy a whole second pass.
     @Test
     func theSameRequestBeforeTheFetchIsOneRequest() {
         #expect(
@@ -89,10 +76,8 @@ struct ScanStateTests {
         )
     }
 
-    /// AND AFTER THE FETCH IT IS TWO. The running pass drew its plan against
-    /// the roll as it was; a change arriving now is a photograph it will never
-    /// see, so it goes to the tail — the behaviour that has always been there,
-    /// unchanged by the gate above it.
+    /// After the fetch a new change is photographs the running pass will never see, so it
+    /// queues behind.
     @Test
     func aChangeAfterTheFetchStillQueuesBehindThePass() {
         #expect(
@@ -104,10 +89,7 @@ struct ScanStateTests {
                 incomingPriority: Reason.initial
             ) == .queueBehindRunningPass
         )
-        // A DIFFERENT reason is never folded away, fetch or no fetch: a
-        // library change during an initial pass is new photographs, and a
-        // manual rebuild is the reader asking for something the running pass
-        // is not doing.
+        // A different reason is never folded away, fetched or not.
         #expect(
             PassLaunchGate.decide(
                 passIsRunning: true,
@@ -130,8 +112,8 @@ struct ScanStateTests {
 
     // MARK: - what may re-plan a scored roll
 
-    /// A file that did not open says nothing about any photo. Taking it for an
-    /// empty one would read the whole roll again on every launch.
+    /// A file that did not open says nothing about any photo; treating it as empty would
+    /// rescan the whole library.
     @Test
     func aVectorFileThatDidNotOpenCostsNobodyAnything() {
         #expect(ScanStateGuard.vectorsToReadAgain(
@@ -139,8 +121,8 @@ struct ScanStateTests {
         ).isEmpty)
     }
 
-    /// No file, an empty one and one with holes are all the same work: exactly
-    /// the photos without a vector, and not the ones that failed to read.
+    /// A missing, empty or holed file plans exactly the photos without a vector, and not
+    /// those that failed to read.
     @Test
     func onlyThePhotosWithoutAVectorAreReadAgain() {
         #expect(ScanStateGuard.vectorsToReadAgain(
@@ -156,21 +138,11 @@ struct ScanStateTests {
 
     // MARK: - the heartbeat the hunt was about
 
-    /// THE HYPOTHESIS THAT SENT THE NIGHT WRONG, PINNED SO IT STAYS FALSE.
+    /// A hang detector firing right after launch would mean the heartbeat survived the
+    /// previous process. `lastPassHeartbeat` is an in-memory optional that starts nil and
+    /// the watchdog's arm is `if let`, so it cannot.
     ///
-    /// A 120-second hang detector firing 0.1 seconds into a process can only
-    /// mean one thing, and the one thing it can mean is that the heartbeat
-    /// survived the previous process — persisted, or held somewhere a launch
-    /// does not clear. So the tree was read for that, and it is not there:
-    /// `lastPassHeartbeat` is an in-memory optional that starts nil, the
-    /// watchdog's arm is `if let`, and a fresh process therefore cannot
-    /// convict anybody of a silence it never heard. (What actually fired was
-    /// the ordinary starter under a misleading name — see the App's
-    /// `ensurePassAlive`.)
-    ///
-    /// A scan rather than a comment, because "nothing persists this" is a
-    /// property of the whole tree and the cheapest way to break it is to add
-    /// a line somewhere else.
+    /// A source scan rather than a comment, because one added line elsewhere would break it.
     @Test
     func thePassHeartbeatCannotOutliveItsProcess() throws {
         let root = URL(fileURLWithPath: #filePath)
@@ -193,8 +165,7 @@ struct ScanStateTests {
             0821 night went looking for and did not find.
             """
         )
-        // Every file that can put a value somewhere a launch would read it
-        // back: the snapshot, the journal, the sidecar, the defaults.
+        // Every file that can put a value where a launch would read it back.
         let persistence = try String(
             contentsOf: app.appendingPathComponent("Infrastructure")
                 .appendingPathComponent("AppPersistence.swift"),
@@ -204,8 +175,7 @@ struct ScanStateTests {
         #expect(!model.contains("UserDefaults.standard.set(lastPassHeartbeat"))
     }
 
-    /// EVERY ARM THAT CAN GROW THE PLAN HAS A NAME. The trace writes the raw
-    /// value, so the codes are a contract with every pull already taken.
+    /// The trace writes the raw value, so the codes are a contract with every existing trace.
     @Test
     func everyPlanGrowthCauseKeepsItsCode() {
         #expect(PlanGrowthCause.deferredRelease.rawValue == 0)

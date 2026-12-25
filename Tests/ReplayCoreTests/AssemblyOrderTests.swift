@@ -3,14 +3,9 @@ import Testing
 
 @testable import ReplayCore
 
-/// The assembly-order pass, tested where a generation cannot look.
-///
-/// A generation says the feed came out at must 336 and its ending is fixed. It
-/// cannot say whether the sequencer would still hold the opening on a roll that
-/// is nothing but leftovers, whether it refuses a permutation that costs an
-/// invariant, or whether two runs of one input agree. These are the properties
-/// the whole control-equality discipline rests on, and they are cheap to state
-/// directly.
+/// The assembly-order pass, tested where a whole generation cannot look: whether it
+/// holds the opening on a library of leftovers, refuses a permutation that costs an
+/// invariant, and agrees with itself on one input.
 @Suite("Assembly order")
 struct AssemblyOrderTests {
 
@@ -63,9 +58,8 @@ struct AssemblyOrderTests {
 
     @Test("the arriving page is the packed page, not the pre-packing grouping")
     func arrivingPageIsPacked() {
-        // Four portrait stills. As a carousel they were one to a page; the
-        // packer draws them as one quad, so the reader arrives on four at once
-        // and every spacing rule keyed to the arriving page has to see four.
+        // Four portrait stills. As a carousel they are one to a page; the packer draws one
+        // quad, so the reader arrives on four, and spacing rules must see four.
         let ids = (0..<4).map { "frame-\($0)" }
         let assets = Dictionary(
             uniqueKeysWithValues: ids.enumerated().map {
@@ -117,9 +111,8 @@ struct AssemblyOrderTests {
 
     @Test("the page-shape key is the packed page, not the pre-packing grouping")
     func pageShapeKeyIsPacked() {
-        // The same four portrait stills as above. A key read off `drawnLayout`
-        // would call this a smaller post; the packer draws a quad, and the
-        // reader arrives on four. Form spacing has to space what is drawn.
+        // The same four stills. A key read off `drawnLayout` would call this a smaller post,
+        // but the packer draws a quad and spacing has to space what is drawn.
         let ids = (0..<4).map { "frame-\($0)" }
         let assets = Dictionary(
             uniqueKeysWithValues: ids.enumerated().map {
@@ -135,11 +128,9 @@ struct AssemblyOrderTests {
 
     @Test("a post drawn one frame to a page is solo whatever it holds")
     func pageShapeKeyIsSoloWhenEveryPageHoldsOne() {
-        // Three 3:4 portraits: stacked full width they are 1,761pt of a 956pt
-        // page, and a three-up collage does not exist, so the packer gives each
-        // its own page. Three swipes, one photograph each — which is the same
-        // thing to read as three separate one-frame posts, and the shape 61% of
-        // his feed arrives in.
+        // Three 3:4 portraits stacked full width are 1,761pt of a 956pt page and there is no
+        // three-up collage, so each gets its own page. Three swipes of one photograph each
+        // reads like three one-frame posts.
         let ids = ["one", "two", "three"]
         let assets = [
             "one": Self.asset("one", day: 2, width: 3024, height: 4032),
@@ -162,10 +153,8 @@ struct AssemblyOrderTests {
 
     @Test("the form register reads the page count it is given")
     func formRegisterHonoursPageCount() {
-        // The whole point of the register is page BANDS. A post drawn as two
-        // packed pages is `-short` however many frames it holds; before the
-        // debt was named, a twenty-frame carousel was `-long` on a page count
-        // the phone had stopped drawing.
+        // The register reads page bands: a post drawn as two packed pages is `-short`
+        // however many frames it holds.
         let long = RankingPolicy.formRegister(
             layout: .carousel, frameCount: 20, videoCount: 0
         )
@@ -206,11 +195,8 @@ struct AssemblyOrderTests {
 
     // MARK: - the sequencer, end to end through the pipeline
 
-    /// A roll the pipeline actually builds a feed out of, and one it has never
-    /// been calibrated on. `commuterYear` is the generator's densest scenario;
-    /// the properties below are asserted on ITS feed, not on his, because a
-    /// fixture cut from the roll the change was developed against proves
-    /// nothing (NIGHT-ORDERS, the overfitting law, clause 2).
+    /// A library the sequencer has not been calibrated on. `commuterYear` is the
+    /// generator's densest scenario.
     private static func track() -> MusicTrack {
         MusicTrack(
             id: "t", filename: "t.m4a", moodTags: ["chill"], bpm: 90,
@@ -274,47 +260,24 @@ struct AssemblyOrderTests {
         }
     }
 
-    // MARK: - the shape of the page, which is the thing he sees first
+    // MARK: - the shape of the page
 
-    /// His biggest unfixed complaint, stated as a property: "all of them are
-    /// build up in the exact same way so the feed would feel repateative".
+    /// Form repetition is how many frames the arriving page holds. Occasion, subject and
+    /// look spacing cannot see it: three six-cell grids of different things from different
+    /// months pass all three.
     ///
-    /// The repetition he means is FORM — how many frames the page he lands on
-    /// holds — and no term in the delay pass could see it: occasion spaces by
-    /// event id, subject by a label vocabulary, look by pixels. Three posts
-    /// drawn as the same six-cell grid, from three different months, of three
-    /// different things, satisfied all three walls and arrived in one
-    /// screenful.
-    ///
-    /// Stated as an A/B rather than as a bar, because a bar cannot be honest
-    /// here. A roll whose packer produced one shape for 60% of its posts cannot
-    /// be spaced below its own share, and where that share lands is a property
-    /// of the library, not of the rule; the quota that would pass on his roll
-    /// would be arithmetic on the generator's. What IS the rule's promise, on
-    /// any roll, is that the feed comes out less repetitive in FORM and
-    /// identical in everything else — same posts, same frames, a permutation.
-    /// `sequenceShapeWeight` at zero is the whole rule off, both halves, which
-    /// is what makes the comparison a control rather than a memory of one.
+    /// Stated as an A/B, since a library whose packer draws one shape for 60% of posts
+    /// cannot be spaced below that share. The promise is a less repetitive permutation of
+    /// the same posts and frames; `sequenceShapeWeight` at zero turns the rule off as the control.
     @Test("spacing by page shape breaks up the runs, and moves nothing else")
     func sequencerSpreadsPageShape() throws {
-        /// RUNS COUNTED AS PAIRS, which is the run statistic that is a
-        /// property of the rule rather than of the seed order.
-        ///
-        /// His complaint is a stretch of posts built the same way — nine long
-        /// on his own feed — and the direct reading of "breaks up the runs" is
-        /// how many neighbours still share a build. This test asserted the
-        /// LONGEST run until 2026-08-14, and a longest is one order statistic
-        /// over one feed: the delay pass deliberately stands down for a form
-        /// the roll is mostly made of (`afford` yields a gap of 1 once
-        /// `slotsLeft / remaining` is 1), and the note at that code records
-        /// that forcing 2 instead measured WORSE on his roll — his longest run
-        /// of one shape went 5 -> 8. A rule that declines to bind the majority
-        /// form cannot promise the maximum, and must not be asked to.
+        /// Repeats are counted as pairs, not as the longest run. A longest run is one order
+        /// statistic, and the delay pass deliberately stands down for a form that dominates the
+        /// library (`afford` yields a gap of 1), so it cannot promise a maximum.
         func adjacentRepeats(_ keys: [String]) -> Int {
             zip(keys, keys.dropFirst()).reduce(0) { $0 + ($1.0 == $1.1 ? 1 : 0) }
         }
-        /// Screenfuls that hold two posts built the same way, counted over the
-        /// five slots a reader has in recent memory.
+        /// Screenfuls (five slots) that hold two posts built the same way.
         func repeatsWithinAScreenful(_ keys: [String]) -> Int {
             var total = 0
             for index in keys.indices {
@@ -326,64 +289,10 @@ struct AssemblyOrderTests {
             return total
         }
 
-        /// AND THE ADJACENT PAIR COUNT IS A NEAR-MAXIMUM, so it gets the same
-        /// treatment the longest run got: measured across rolls, never
-        /// promised on one.
-        ///
-        /// Until 2026-08-20 this test ranked with `0x52_45_50_4C_41_59`, the
-        /// seed `AppModel` retired when `DeviceFeedDefaults` was written — so
-        /// it was asserting a property of a pipeline nobody ships. Re-measured
-        /// at `DeviceFeedDefaults.feedSeed` across the same eight generator
-        /// seeds the note below was built from (control -> spread):
-        ///
-        ///     corpus  dom     longest    adjacent   within-five
-        ///         21  48%     5 ->  5    13 -> 14    66 -> 61
-        ///         33  51%    10 ->  5    20 -> 14    66 -> 60
-        ///         47  48%     3 ->  5    14 -> 16    67 -> 61
-        ///         59  48%     5 ->  4    12 -> 10    59 -> 51
-        ///         71  40%     4 ->  3    14 -> 10    56 -> 47
-        ///         83  44%     4 ->  3    10 -> 10    64 -> 47
-        ///         97  57%     8 ->  4    20 -> 16    81 -> 59
-        ///        109  42%     5 ->  3    15 ->  6    59 -> 44
-        ///
-        /// Within-five improves on 8 of 8 — that is the rule's promise, and it
-        /// is asserted per roll below. Adjacent pairs improve on 5, tie on 1
-        /// and worsen on 2, for a total of 118 -> 96: an aggregate that holds
-        /// over rolls and not over any given one, which is exactly what a
-        /// statistic dominated by the majority form does. So it is asserted as
-        /// a total across rolls. Asserting it per roll is what made this test
-        /// green only under a retired seed.
-        ///
-        /// AND THE POPULATION IS THE EIGHT, NOT A SUBSET OF IT. The loop below
-        /// ran three of them (47, 71, 109) for speed, which is two of the
-        /// adjacent rule's losers plus its one tie — a sample that could only
-        /// hold while ranking happened to be arranged as it was. It stopped
-        /// holding on 2026-08-21, when `captionNamesNothing` was redefined
-        /// from a vocabulary test to a fact and the feeds moved underneath it:
-        /// 27 -> 30 on those three, while the eight the claim was MADE on read
-        /// 89 -> 81 and within-five 482 -> 437, improving on 8 of 8. Re-measured
-        /// at the new definition, per roll (adjacent, within-five):
-        ///
-        ///     21  12 -> 10   65 -> 58        71   9 -> 10   51 -> 45
-        ///     33  12 -> 10   61 -> 54        83  10 ->  6   52 -> 45
-        ///     47  11 -> 13   62 -> 61        97  16 -> 14   78 -> 72
-        ///     59  12 -> 11   59 -> 58       109   7 ->  7   54 -> 44
-        ///
-        /// A cross-roll claim is asserted over the rolls it was measured on.
-        ///
-        /// RE-MEASURED 2026-08-22, wave G, when the day pooled its frames and
-        /// the scrap floors rose — the feeds moved underneath the table again,
-        /// and the loop now PRINTS its own numbers (`SPREAD corpus=…`) so the
-        /// next wave reads them instead of re-deriving them:
-        ///
-        ///     21  14 -> 14   70 -> 69        71  16 -> 10   64 -> 55
-        ///     33  19 -> 17   81 -> 75        83  10 -> 11   59 -> 58
-        ///     47  14 ->  8   64 -> 55        97  17 -> 13   79 -> 68
-        ///     59  15 -> 13   72 -> 62       109  17 -> 15   60 -> 63
-        ///
-        /// Within-five improves on 7 of 8 and ties nowhere; 109 is the one
-        /// loser, at three. Adjacent improves on 6, worsens on 1, ties on 1.
-        /// The aggregate claim stands on both.
+        /// The adjacent-pair count is dominated by the majority form, so it is asserted as a
+        /// total across the eight generator seeds, not per library. Within-five is the rule's
+        /// promise and is asserted per seed. The loop prints its numbers (`SPREAD corpus=...`)
+        /// so a change in the feeds can be read off them.
         var adjacentBefore = 0
         var adjacentAfter = 0
         var withinBefore = 0
@@ -400,13 +309,9 @@ struct AssemblyOrderTests {
             let assets = Dictionary(
                 uniqueKeysWithValues: on.assets.map { ($0.stableID, $0) }
             )
-            /// The key read the way the READER reads it, off the page he is
-            /// actually shown: the packed page after the template composer has
-            /// had it, because a six-up that no template can hold is cut into
-            /// two or three and then the reader arrives on one photograph, not
-            /// six. Built here from the run's own candidates and the page
-            /// systems rather than borrowed from the implementation, so the
-            /// test cannot agree with a bug.
+            /// The key is read off the page the reader is shown: the packed page after the template
+            /// composer, which may cut a six-up that no template holds. It is rebuilt here from the
+            /// candidates and page systems, so the test cannot share a bug with the implementation.
             func former(_ output: ReplayPipelineOutput) -> (PostSpec) -> String {
                 var hints: [String: CropHint] = [:]
                 for candidate in output.candidates {
@@ -433,8 +338,7 @@ struct AssemblyOrderTests {
             }
             let spreadForm = former(spreadRun)
             let controlForm = former(controlRun)
-            // A PERMUTATION, and this half is not negotiable: spacing may not
-            // buy its order with a post or a frame.
+            // A permutation: spacing may not buy its order with a post or a frame.
             #expect(spread.count == control.count)
             #expect(
                 spread.flatMap(\.orderedAssetIDs).count
@@ -446,24 +350,8 @@ struct AssemblyOrderTests {
             let before = control.map(controlForm)
             #expect(Set(after) == Set(before), "the same shapes, differently placed")
             #expect(Set(after).count > 1, "a roll with one shape proves nothing")
-            // NEVER WORSE ON ANY ROLL, and better in aggregate. Re-measured
-            // 0820 against the ONE PAGE plan, which is the page the reader is
-            // shown rather than the pre-packing grouping:
-            //
-            //     seed   within-five        adjacent
-            //       47    59 ->  59         14 -> 14
-            //       71    55 ->  48         12 ->  7
-            //      109    58 ->  48         15 ->  8
-            //
-            // 47 ties, and it ties because half its 49 posts wear ONE shape
-            // (t3:24) — the regime where the metric is dominated by the
-            // majority form and the arrangement has no room to breathe. That is
-            // the same regime the adjacent count has always been asserted
-            // across rolls for, so within-five now gets the same treatment:
-            // never worse on any roll, and strictly better across them.
-            // The table in the doc block above is this line's output, and it
-            // has had to be re-measured twice already. Printing it means the
-            // next wave reads the numbers instead of guessing them.
+            // Never worse within five on any seed and strictly better across them. A library where
+            // half the posts share one shape can only tie.
             print(
                 "SPREAD corpus=\(corpus) posts=\(spread.count)"
                     + " adjacent=\(adjacentRepeats(before))->\(adjacentRepeats(after))"
@@ -481,17 +369,10 @@ struct AssemblyOrderTests {
 
     @Test("the cover re-pick re-asserts the spacing it runs after")
     func coverRepickNeverRaisesTheSpacingResidual() {
-        // THE PASS THAT RUNS LAST AND USED TO BE GRADED BY NOTHING.
-        //
-        // `repickCovers` rotates a post's frames so it stops arriving on a
-        // picture the screenful already shows. A rotation changes the ARRIVING
-        // PAGE — a six-up can become a solo, a page of the dog can become a
-        // page of the room — so it can hand back the very subject and shape
-        // repeats `spreadRepetition` and `globalSequence` just paid to remove.
-        // Nothing recomputed the plan afterwards, so nothing could see it.
-        //
-        // The residual is now counted on the ONE page plan before the pass and
-        // again after it, and the pass may never raise it.
+        // `repickCovers` runs last and rotates frames so a post stops arriving on a picture
+        // already on screen. That changes the arriving page, so it could bring back the
+        // repeats the earlier passes removed. The residual is counted on the page plan before
+        // and after, and the pass may never raise it.
         var fired = 0
         for corpus in [47, 71, 109] as [UInt64] {
             var input = Self.syntheticRoll(seed: corpus)
@@ -534,8 +415,8 @@ struct AssemblyOrderTests {
         let byID = Dictionary(
             uniqueKeysWithValues: input.assets.map { ($0.stableID, $0.creationDate) }
         )
-        /// A post is a leftover when it may not claim an occasion: the exact
-        /// span test `claimsOccasion` runs, read off the shipped feed.
+        /// A leftover is a post that may not claim an occasion, by the same span test as
+        /// `claimsOccasion`.
         func isBag(_ post: PostSpec) -> Bool {
             let cluster = post.provenance.clusterID
             if cluster.hasPrefix("month:") || cluster.hasPrefix("quarter:")
@@ -559,8 +440,7 @@ struct AssemblyOrderTests {
             worst = max(worst, posts[start..<(start + window)].filter(isBag).count)
         }
         #expect(worst <= quota, "a screenful held more leftovers than the quota")
-        // …and the ending in particular, which is the whole reason this pass
-        // exists: the last screenful may not be made of them.
+        // The last screenful may not be made of leftovers.
         #expect(
             posts.suffix(window).filter(isBag).count <= quota,
             "the feed still ends on its leftover class"

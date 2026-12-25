@@ -3,9 +3,8 @@ import Testing
 
 @testable import ReplayCore
 
-/// The overnight pass, on the phone that needs it: a scan somebody walked away
-/// from has to be let in, or a big roll that cannot finish in one sitting never
-/// finishes at all.
+/// A scan somebody walked away from must be let into the overnight window, or a large
+/// library never finishes.
 @Suite("Background window admission")
 struct BackgroundWindowAdmissionTests {
 

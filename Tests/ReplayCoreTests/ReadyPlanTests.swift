@@ -14,8 +14,8 @@ struct ReadyPlanTests {
         )
     }
 
-    /// The case that was broken: a post long enough to fill the window by
-    /// itself pushed out the opening of the one after it.
+    /// A post long enough to fill the window by itself must not push out the opening of the
+    /// next one.
     @Test
     func theNextPostIsReadyHoweverLongThisOneIs() {
         for page in 0..<9 {

@@ -3,12 +3,11 @@ import Testing
 
 @testable import ReplayCore
 
-/// THE POSTS A FEED OPENED WITH, THROUGH THE REST OF THE SCAN.
+/// The posts a feed opened with, through the rest of the scan.
 @Suite("The opening keeps its photographs")
 struct OpeningSurvivesTheScanTests {
-    /// Every photograph the feed opened with gets a sharper copy of itself
-    /// later in the scan. Dedupe prefers the copy, and used to take the post
-    /// with it.
+    /// Every photograph the feed opened with gets a sharper copy later in the scan. Dedupe
+    /// prefers the copy, which must not take the post with it.
     @Test("a better copy that arrives later does not take a shown post away")
     func lateTwins() throws {
         let days = 30, frames = 4, opened = 20

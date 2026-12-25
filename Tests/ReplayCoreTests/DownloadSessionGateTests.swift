@@ -2,25 +2,16 @@ import Foundation
 import Testing
 @testable import ReplayCore
 
-/// THE LEAK ON HIS PHONE (post "everyone, at the what", 0808): a saved TikTok
-/// video (576x1024, headerless) and a saved 959x959 photo formed an entire
-/// 2-frame feed post. Every wall judged each frame ALONE — the probe rescued
-/// the video because a dog and a person look like a memory, and the photo
-/// escaped through the "several photos in one sitting is a camera burst"
-/// hatch. But the SESSION is the provenance: his real capture sessions carry
-/// camera headers; that one was 4 items, zero camera-shaped — a download
-/// binge. Acquired media travels in packs, and the pack is the tell.
+/// A download session is provenance. A saved video and a saved photo can each pass every
+/// frame-level wall, but a real capture session carries camera headers, and a session
+/// with none is a batch of downloads.
 ///
-/// The rule is armed only when camera attestation is this library's norm — a
-/// roll that is itself mostly re-encoded shares (a WhatsApp-export roll) has
-/// no norm to deviate from, and the rule stands down entirely.
+/// The rule is armed only when camera attestation is this library's norm; a library of
+/// re-encoded shares has no norm to deviate from.
 @Suite(.serialized)
 struct DownloadSessionGateTests {
-    /// A library whose sessions are overwhelmingly camera-attested, plus one
-    /// all-suspect session: every member carries the download-session flag.
-    /// (With no probe configured nothing is condemned here — the probe
-    /// arbitrates frame fates on device; the FLAG is what post assembly's
-    /// structural rules read.)
+    /// Camera-attested sessions plus one all-suspect session, whose members carry the
+    /// download-session flag, which post assembly reads.
     @Test
     func aDownloadBingeSessionIsFlaggedWholesale() {
         var assets: [AssetRecord] = []
@@ -53,12 +44,8 @@ struct DownloadSessionGateTests {
             sessions: sessions,
             signals: dsSignals(assets)
         )
-        // With the attestation norm armed by evidence (24-of-24 probed
-        // camera-true — `wall.evidenceArmsTheNorm`), the probed-foreign lane
-        // reaches some binge members FIRST and condemns them outright, which
-        // is the stronger form of the same conviction; the survivors carry
-        // the session flag for assembly's structural rules. The law this
-        // test pins is the SESSION's: nothing from the binge ships clean.
+        // With the norm armed by evidence (`wall.evidenceArmsTheNorm`), the probed-foreign
+        // lane condemns some members outright first. Either way nothing from the session ships clean.
         for id in ["tiktok-video", "saved-square", "saved-wide", "saved-mid"] {
             #expect(
                 result.downloadSessionAssetIDs.contains(id)
@@ -71,10 +58,7 @@ struct DownloadSessionGateTests {
         #expect(!result.downloadSessionAssetIDs.contains("norm-0-a"))
     }
 
-    /// The other boundary from his roll: a real night out where friends'
-    /// WhatsApp shares landed between his own live photos. The session is
-    /// attested, so the shares are memories somebody sent him — riders, not
-    /// junk. This gate must not touch them.
+    /// Friends' shares that land inside an attested night out are memories and pass.
     @Test
     func aMixedSessionKeepsItsShares() {
         var assets: [AssetRecord] = []
@@ -102,13 +86,8 @@ struct DownloadSessionGateTests {
         assets.append(contentsOf: evening)
         sessions.append(dsSession("evening", evening))
 
-        // Real friends' shares carry the thing they were sent FOR: faces.
-        // The fixture used to survive on the norm standing down (fewer than
-        // 50 probed large photos), which pinned the gate's floor rather than
-        // the doctrine — with evidence-based arming the norm arms here, and
-        // the shares must survive by their DESIGNED escape: a group of
-        // real-sized faces with no caption text is a moment somebody shared
-        // because it matters.
+        // Real shares carry what they were sent for: a group of real-sized faces and no caption
+        // text is their designed escape.
         var signals = dsSignals(assets)
         for id in ["friend-share-1", "friend-share-2"] {
             signals[id] = VisionSignals(
@@ -133,9 +112,7 @@ struct DownloadSessionGateTests {
         #expect(!result.downloadSessionAssetIDs.contains("friend-share-2"))
     }
 
-    /// GENERALITY: a roll that is ITSELF mostly unattested (every frame came
-    /// through a messenger re-encode) has no attestation norm, and the rule
-    /// must stand down — otherwise it condemns someone's whole library.
+    /// A library that is itself mostly unattested has no norm, and the rule stands down.
     @Test
     func anUnattestedNormLibraryStandsDown() {
         var assets: [AssetRecord] = []
@@ -168,8 +145,7 @@ struct DownloadSessionGateTests {
         #expect(result.downloadSessionAssetIDs.isEmpty)
     }
 
-    /// The owner's explicit choice outranks provenance: a favourited frame
-    /// inside a download binge stays.
+    /// A favourited frame inside a download session stays.
     @Test
     func aFavouriteEscapesTheBinge() {
         var assets: [AssetRecord] = []
@@ -202,8 +178,7 @@ struct DownloadSessionGateTests {
         )
         #expect(result.availableAssetIDs.contains("kept-meme"))
         #expect(!result.downloadSessionAssetIDs.contains("kept-meme"))
-        // Flagged — or already condemned outright by an older wall, which is
-        // the same protection expressed more strongly.
+        // Flagged, or already condemned by an older wall.
         for id in ["dropped-meme", "dropped-save"] {
             #expect(
                 result.downloadSessionAssetIDs.contains(id)
@@ -232,8 +207,7 @@ struct DownloadSessionGateTests {
     }
 }
 
-/// Twelve unambiguous camera sessions: the attestation norm every test above
-/// deviates from (or fails to).
+/// Twelve camera sessions: the attestation norm the tests deviate from.
 private func buildAttestedNorm(
     _ assets: inout [AssetRecord], _ sessions: inout [Session]
 ) {

@@ -3,20 +3,11 @@ import Testing
 
 @testable import ReplayCore
 
-/// H1 — A PHOTOSHOOT IS ONE POST.
+/// A photoshoot is one post.
 ///
-/// The defect, measured on the feed the owner judged on 0822: his Meta-sign
-/// shoot is thirty-three frames inside thirty-five seconds. The near-dupe
-/// wall collapsed thirty-one of them, correctly, and the two that survived
-/// are the two SHOTS — five people, then two. The feed shipped them as
-/// separate one-frame heroes twenty-four slots apart, one of them out of a
-/// month footnotes bag. His January family shoot is the same shape at
-/// fifty-seven seconds — three faces, then four — and neither frame shipped
-/// at all: every candidate either event ever produced was a one-frame hero,
-/// because at two frames no story archetype was offered.
-///
-/// So the law is about what survives dedupe inside one sitting: retakes
-/// collapse, distinct shots ship together.
+/// After near-duplicate removal, the survivors of one short sitting can be distinct
+/// shots (five people, then two). Without this rule they ship as separate one-frame
+/// heroes far apart, or not at all. Retakes collapse; distinct shots ship together.
 @Suite("The photoshoot law")
 struct PhotoshootLawTests {
 
@@ -71,10 +62,8 @@ struct PhotoshootLawTests {
 
     // MARK: - The law fires
 
-    /// HIS META SHOOT, in its own numbers: two dedupe survivors twenty-six
-    /// seconds apart, five faces then two, every face at roughly a tenth of a
-    /// percent of the frame. The wide shot is exactly why the roll's life bar
-    /// must not be the cast test's bar.
+    /// Two survivors 26 seconds apart, five faces then two, each about a tenth of a percent
+    /// of the frame. The cast test must not use the library's life bar.
     @Test
     func theMetaShootIsOneShootOfTwoShots() {
         let built = [
@@ -94,9 +83,8 @@ struct PhotoshootLawTests {
         }
     }
 
-    /// HIS JANUARY FAMILY, fifty-seven seconds and three faces then four. The
-    /// old face mercy in the publication gate asked for a 1.5x ratio and
-    /// convicted this pair, because four over three is 1.33.
+    /// Three faces then four, 57 seconds apart: a 1.33 ratio, which a 1.5x face mercy in
+    /// the publication gate would refuse.
     @Test
     func aThreeToFourCastChangeIsAShootAndNotATwin() {
         let built = [
@@ -113,13 +101,9 @@ struct PhotoshootLawTests {
         )
     }
 
-    /// THE SAME CAST STANDING SOMEWHERE ELSE IS NOT A SHOT CHANGE, and this
-    /// is a REMOVED arm rather than a missing one. An arrangement clause was
-    /// built here — same count, faces moved further than `retakeFaceRectSpread`
-    /// — and measured off again: it carried no case on his roll the count arm
-    /// did not already carry, and it produced a false one (two frames of a
-    /// room five seconds apart where one person had shifted, which the
-    /// publication gate then had no arm left to convict).
+    /// The same cast standing elsewhere is not a shot change. There is deliberately no
+    /// arrangement clause: the count arm covers the real cases, and a moved-faces clause
+    /// pairs two frames of one room where a person shifted.
     @Test
     func theSameCountRearrangedIsNotAShootOnItsOwn() {
         let built = [
@@ -135,9 +119,7 @@ struct PhotoshootLawTests {
 
     // MARK: - The law stands down
 
-    /// A RE-TAKE IS STILL A RE-TAKE. Same cast, same places, one second
-    /// apart: nothing changed, so there is no shoot and every twin rule keeps
-    /// its target.
+    /// Same cast, same places, one second apart: a retake.
     @Test
     func oneShotFiredTwiceIsNotAShoot() {
         let built = [
@@ -151,9 +133,8 @@ struct PhotoshootLawTests {
         )
     }
 
-    /// NOBODY IN EITHER FRAME IS NEVER A CAST CHANGE. A landscape
-    /// photographed twice is a re-take; if this said otherwise every pair of
-    /// scenery frames in the library would become a "shoot".
+    /// Nobody in either frame is never a cast change, or every pair of scenery frames would
+    /// be a shoot.
     @Test
     func sceneryPhotographedTwiceIsNotAShoot() {
         let built = [
@@ -167,10 +148,8 @@ struct PhotoshootLawTests {
         )
     }
 
-    /// THE SITTING IS THE UNIT. Two genuinely different pictures four minutes
-    /// apart are two moments of a day, not two set-ups of one shoot —
-    /// `sittingChainGap` is what the rest of the pipeline means by "still the
-    /// same beat" and this rule may not mean anything wider.
+    /// Two different pictures four minutes apart are two moments, not one shoot.
+    /// `sittingChainGap` bounds "the same beat".
     @Test
     func acrossASittingGapThereIsNoShoot() {
         let built = [
@@ -182,10 +161,8 @@ struct PhotoshootLawTests {
         #expect(!PostCandidateGenerator.isPhotoshoot(built.map(\.0), context: ctx))
     }
 
-    /// THE CAMERA MAY NOT HAVE TRAVELLED. Inside the clock window but a
-    /// hundred kilometres apart is a clock that is lying — an import, a
-    /// restored file, a wrong timestamp — and the place clause is the
-    /// segmenter's own `occasionMergeMaximumKilometers`.
+    /// Inside the clock window but 100 km apart means a wrong clock; the limit is the
+    /// segmenter's `occasionMergeMaximumKilometers`.
     @Test
     func aSittingCannotCrossThePlaceBar() {
         let built = [

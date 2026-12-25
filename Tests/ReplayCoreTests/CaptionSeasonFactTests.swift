@@ -2,13 +2,9 @@ import Foundation
 import Testing
 @testable import ReplayCore
 
-/// THE SEASON IS A FACT ABOUT THE FRAMES, NOT A DEFAULT. Only the season and
-/// trip lenses ever filled `ClusterFeatures.season`; every day/outing/hero
-/// cluster shipped the `.winter` placeholder, which the calendar guard then
-/// treated as truth — "winter zoo day" sailed over a May afternoon at a
-/// tropical zoo (his 0809 feed, pos 3) while a correct "spring" word would
-/// have been rejected as a contradiction. The pipeline must derive the season
-/// from the post's own members; no test may hand it the answer.
+/// The season is a fact about the frames. Only season and trip lenses fill
+/// `ClusterFeatures.season`, so other clusters carry the `.winter` default and the
+/// pipeline must derive the season from the post's own members.
 @Suite(.serialized)
 struct CaptionSeasonFactTests {
     private func frame(_ id: String, minute: Double) -> (AssetRecord, VisionSignals) {
@@ -36,9 +32,7 @@ struct CaptionSeasonFactTests {
         return (asset, signal)
     }
 
-    /// Music warmth read the same placeholder: every non-season cluster was
-    /// scored as winter (cold base 0.32). A sunny outdoor May post must carry
-    /// the warm base.
+    /// Music warmth reads the season too: a sunny May post must get the warm base.
     @Test
     func aMayPostIsNotScoredWithWinterMusicWarmth() {
         var assets: [AssetRecord] = []
@@ -74,9 +68,7 @@ struct CaptionSeasonFactTests {
         )
     }
 
-    /// A May day cluster whose features carry the untouched default must still
-    /// caption itself as spring — the season has to be recomputed from the
-    /// members the post actually ships.
+    /// A May cluster with the untouched default still captions itself as spring.
     @Test
     func aMayDayClusterCaptionsItselfAsSpringNotTheDefaultWinter() {
         var assets: [AssetRecord] = []

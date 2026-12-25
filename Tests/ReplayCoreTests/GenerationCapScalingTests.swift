@@ -2,31 +2,23 @@ import Foundation
 import Testing
 @testable import ReplayCore
 
-/// Grouping must not degrade as the roll grows.
+/// Grouping must not degrade as the library grows.
 ///
-/// The measured defect: `postGenerationMaximumClusters` was an ABSOLUTE 480,
-/// and the harness library already builds 538 cohesive clusters while the
-/// device snapshot builds 606 — so 58 and 126 real occasions respectively
-/// never reached `PostCandidateGenerator.generate`. A cluster that falls off
-/// that cap does not vanish quietly: its day is then "uncovered", and
-/// `fillUncoveredDays` mints a single-frame `day:<key>:uncovered-lone` post
-/// for it. That is the owner's reported symptom exactly — "pictures that were
-/// grouped became standalone posts" — and it gets worse, not better, with roll
-/// size, because cluster count scales with asset count while 480 does not.
+/// A fixed cluster limit keeps real occasions from `PostCandidateGenerator.generate`, and
+/// `fillUncoveredDays` then mints a single-frame post for each, so grouped pictures turn
+/// into standalone posts. Cluster count scales with asset count.
 @Suite
 struct GenerationCapScalingTests {
 
     // MARK: - The cap scales with the library
 
-    /// The limit is now derived from the library's own cluster count, with the
-    /// old 480 kept as a FLOOR (small rolls behave exactly as before) and an
-    /// absolute ceiling that exists only to bound generation compute.
+    /// The limit derives from the library's cluster count, with 480 as a floor and an
+    /// absolute ceiling that only bounds compute.
     @Test
     func generationLimitScalesWithClusterCountInsteadOfTruncatingAtOneCount() {
         let configuration = TuningConfiguration.default
 
-        // A small roll is untouched: the floor still governs, so nothing that
-        // already worked changes shape.
+        // A small library is governed by the floor.
         #expect(
             ReplayPipeline.generationClusterLimit(
                 cohesiveClusterCount: 100,
@@ -34,8 +26,7 @@ struct GenerationCapScalingTests {
             ) == configuration.postGenerationMaximumClusters
         )
 
-        // His two measured libraries. Every cohesive cluster must reach
-        // generation; being over 480 is not a reason to delete an occasion.
+        // Every cohesive cluster of a large library reaches generation.
         #expect(
             ReplayPipeline.generationClusterLimit(
                 cohesiveClusterCount: 538,
@@ -49,7 +40,7 @@ struct GenerationCapScalingTests {
             ) >= 606
         )
 
-        // RELATIVE, not absolute: twice the clusters admits twice as many.
+        // Relative, not absolute: twice the clusters admits twice as many.
         let single = ReplayPipeline.generationClusterLimit(
             cohesiveClusterCount: 1_000,
             configuration: configuration
@@ -102,7 +93,8 @@ struct GenerationCapScalingTests {
         #expect(admitted.map(\.id) == again.map(\.id))
     }
 
-    // MARK: - A capped-out day is deferred, not uncovered
+    // What still falls off the ceiling is deferred, not minted as a standalone post: untold
+    // sorts first, so it is told on a later pass.
 
     /// Whatever still falls off the ceiling must not come back as a standalone
     /// post. Being capped out means "not this pass", and the priority order
@@ -134,7 +126,7 @@ struct GenerationCapScalingTests {
         #expect(unfiltered.contains { $0.clusterID == "day:2025-03-04:uncovered-lone" })
         #expect(unfiltered.contains { $0.clusterID == "day:2025-03-09:uncovered-lone" })
 
-        // The fix: the deferred day is skipped, the other one is untouched.
+        // The deferred day is skipped, the other untouched.
         let filtered = PostCandidateGenerator.fillUncoveredDays(
             [],
             context: context,
@@ -215,9 +207,8 @@ private func capSignal(_ id: String) -> VisionSignals {
     )
 }
 
-/// The lone path only runs when a junk probe is configured. A probe of zero
-/// weights and a hard-negative bias vouches for everything, which isolates the
-/// coverage question from the probe's own judgement.
+/// The lone path runs only with a probe configured. Zero weights and a hard-negative bias
+/// vouch for everything, isolating the coverage question.
 private func capConfiguration() -> TuningConfiguration {
     var configuration = TuningConfiguration.default
     let scalars = JunkProbe.assetScalars(

@@ -3,17 +3,15 @@ import Testing
 
 @testable import ReplayCore
 
-/// The overnight pass, tested where a device cannot be asked.
-///
-/// The failures here are ones a phone never reports: a schedule that postpones
-/// itself for ever, a library with work left that reads as settled, and a
-/// window spent re-deriving a finished feed.
+/// The overnight pass. A phone never reports these failures: a schedule that postpones
+/// itself for ever, remaining work that reads as settled, and a window spent
+/// re-deriving a finished feed.
 @Suite("Background pass policy")
 struct BackgroundPassPolicyTests {
 
     // MARK: - fixtures
 
-    /// A large roll interrupted part-way through its first scan.
+    /// A large library interrupted part-way through its first scan.
     private static var midFirstPass: BackgroundPassPolicy.WorkState {
         BackgroundPassPolicy.WorkState(
             unscoredAssetCount: 3_500,
@@ -102,14 +100,9 @@ struct BackgroundPassPolicyTests {
 
     // MARK: - the postponement invariant
 
-    /// THE BUG THAT MADE THE WHOLE FEATURE DEAD CODE. `scheduleNextPass()`
-    /// runs on every transition to `.active`. If each of those replaced the
-    /// pending request with a fresh one dated from that moment, a user who
-    /// opens Replay once a day never reaches the floor — which is precisely
-    /// what shipped, and it looked fine because the plist was correct.
-    ///
-    /// Simulated here: the request is submitted, then the app is opened once
-    /// an hour for a day. The pending request must survive every one of them.
+    /// `scheduleNextPass()` runs on every transition to `.active`. If each replaced the
+    /// pending request with one dated from that moment, someone who opens the app daily
+    /// would never reach the floor. Here the app is opened hourly for a day.
     @Test("Opening the app cannot postpone an outstanding request")
     func openingTheAppNeverPostpones() {
         let state = Self.settled
@@ -130,7 +123,7 @@ struct BackgroundPassPolicyTests {
         #expect(pendingBeginsIn <= 0)
     }
 
-    /// The one direction replacement is allowed: the state got MORE urgent.
+    /// The one direction replacement is allowed: the state got more urgent.
     @Test("A day-out request is replaced when scoring turns out to be waiting")
     func urgencyReplacesAPendingRequest() {
         let pendingBeginsIn = BackgroundPassPolicy.settledDelay - 60
@@ -144,9 +137,7 @@ struct BackgroundPassPolicyTests {
         )
     }
 
-    /// Both directions. A pending request that still demands connectivity for
-    /// a queue that has since drained is strictly harder for the system to
-    /// satisfy than the one we now want, so it has to go too.
+    /// A pending request with a stricter network requirement than needed is replaced too.
     @Test("A mismatched network requirement is replaced either way")
     func networkRequirementMismatchIsReplaced() {
         let needsNetwork = BackgroundPassPolicy.request(

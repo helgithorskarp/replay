@@ -2,28 +2,11 @@ import Foundation
 import Testing
 @testable import ReplayCore
 
-/// THE SECOND LINE, AUDITED (round 13) — and what outlived the writer.
+/// Two rules of the second line:
 ///
-/// Four defects the round-13 audit read off the owner's own rendered feed,
-/// every one of them in the SUBHEAD. Three of the four were properties of a
-/// template writer that no longer exists — a named second line shipping twice,
-/// a post shrugging "no notes" at Christmas, an amputated compound head
-/// (*"the yellow high-visibility — 2023"*) — and they went out with it on
-/// 2026-08-21, along with the `FeedCaptionVariety` pass that policed the
-/// first of them.
-///
-/// TWO SURVIVE, because neither was ever about wording:
-///
-///   * slot 43 printed *"the white dog — 2018 to 2021 2018 to 2021"*: a post
-///     that crosses a new year has no month to name, the month span collapses
-///     TO the year span, and any line that glues the two prints the era
-///     twice. `spanned` is the one implementation of that law and every rung
-///     of the new ladder goes through it.
-///   * five subheads were REPORTED as one day behind their members and are
-///     not a defect: they are one day behind the members' UTC timestamps,
-///     which is what a Californian evening looks like from GMT. The honest
-///     local date is the rung everything else stands on, and an "off-by-one
-///     fix" applied to it would break every post in the feed.
+///   * a span is said once: across a new year the month span collapses to the year span,
+///     and gluing both prints the era twice. `spanned` is the one implementation.
+///   * a date is the members' local day, which can be a day behind their UTC timestamps.
 @Suite
 struct SubheadHonestyTests {
     private func inputs(
@@ -57,8 +40,7 @@ struct SubheadHonestyTests {
 
     // MARK: - 1. One span, spoken once
 
-    /// The exact shipped shape, asked of the helper every site now goes
-    /// through. A cross-year post's two span facts are ONE fact.
+    /// A cross-year post's two span facts are one fact.
     @Test
     func aCollapsedSpanIsSaidOnce() {
         #expect(
@@ -76,10 +58,7 @@ struct SubheadHonestyTests {
         )
     }
 
-    /// End to end, over the post that shipped it: five frames of one dog
-    /// collected from 2018 to 2021, at a place — so the place headlines and
-    /// the span is the whole of the second line, which is exactly the shape
-    /// slot 43 doubled.
+    /// End to end: a place headlines and the span is the whole second line.
     @Test
     func aCrossYearPostNeverPrintsItsEraTwice() {
         let facts = inputs(
@@ -103,7 +82,7 @@ struct SubheadHonestyTests {
         }
     }
 
-    /// And with no place to headline, the span IS the headline and there is
+    /// And with no place to headline, the span is the headline and there is
     /// no second line at all — the strongest form of the same law.
     @Test
     func aDateOnlyPostHasNoSecondLineToDoubleWith() {
@@ -120,8 +99,7 @@ struct SubheadHonestyTests {
 
     // MARK: - 2. The date is the members' local day
 
-    /// A Californian evening, timestamped the following morning in UTC. The
-    /// caption dates it by the members' own clock or it dates it wrong.
+    /// An evening in California is timestamped the next morning in UTC.
     @Test
     func aCaptionDatesAPostByItsMembersLocalDay() {
         let evening = inputs(

@@ -2,12 +2,9 @@ import Foundation
 import Testing
 @testable import ReplayCore
 
-/// THE ENDING MUST HOLD SOMETHING BIG. His delivered feed had zero posts over
-/// 7 frames after position 98 — 82 consecutive small posts, "the feed just
-/// runs out of breath". The closing reserve exists to make the ending a
-/// decision, but its strength key was size-blind and its candidate pool was
-/// the back half only — which by construction is where the big posts are NOT.
-/// A feed with depth to spend must spend some of it at the end.
+/// The ending must hold something big. The closing reserve makes the ending a decision,
+/// so its strength must see size and its pool must reach beyond the back half, where the
+/// big posts are not.
 struct ClosingReserveDepthTests {
     private func asset(_ id: String, _ date: Date) -> AssetRecord {
         AssetRecord(stableID: id, creationDate: date)
@@ -80,10 +77,8 @@ struct ClosingReserveDepthTests {
             candidates.append(candidate)
         }
 
-        // Six deep stories with staggered quality, spread across years so no
-        // month wall binds them — greedy selection spreads them through the
-        // first half and spends every one before the tail, the delivered
-        // feed's exact shape (last big post at position 98 of 181).
+        // Six deep stories with staggered quality across years, so greedy selection spends them
+        // all in the first half.
         for (index, when) in [
             date(2022, 3, 5), date(2023, 6, 12), date(2024, 9, 20),
             date(2025, 1, 8), date(2022, 10, 2), date(2023, 11, 15)
@@ -92,8 +87,7 @@ struct ClosingReserveDepthTests {
                      aesthetic: 0.85 - Double(index) * 0.03,
                      lens: .outing, eventID: "event-deep-\(index)")
         }
-        // Twenty-four small stories across distinct months — two frames each
-        // so the hero-flood cap has nothing to cull.
+        // Twenty-four two-frame stories across distinct months, so the hero-flood cap culls nothing.
         for index in 0..<24 {
             let when = date(2022 + index / 8, 1 + (index * 5) % 12, 3 + index % 20)
             makePost("small-\(index)", day: when, frames: 2,

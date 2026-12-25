@@ -3,36 +3,25 @@ import Testing
 
 @testable import ReplayCore
 
-/// FOUR PROXIES THAT STOPPED STANDING FOR THE THING THEY MEASURE.
+/// Four places where ranking could read a proxy that no longer stands for what it judges:
 ///
-/// Ranking is where the feed's opinions live, and an opinion is only worth the
-/// quantity it reads. Each suite below names one place where the quantity had
-/// drifted away from the judgement it was standing in for:
-///
-///  * depth counted FRAMES when what it meant was a day that happened;
-///  * that count was mapped through a fixed ten-frame ramp, so a roll whose
-///    deepest afternoon is four frames had no deep posts at all;
-///  * the opening was picked by how many posts could follow it, with quality
-///    demoted to a tiebreak — a feasibility heuristic wearing the storefront's
-///    clothes;
-///  * and a post the publication verdict REFUSED was still reported upward as
-///    a candidate this stage minted, so a post nobody may see stayed nameable.
+///  * depth counting frames when it means a day that happened;
+///  * depth mapped through a fixed ten-frame ramp, so shallow libraries have no deep posts;
+///  * the opening picked by how many posts can follow it, with quality as a tiebreak;
+///  * a post the publication verdict refused still reported as minted.
 @Suite("Ranking proxies")
 struct RankingProxyTests {
 
     // MARK: - 1. depth is a day, not a frame count
 
-    /// The reference feed opened with twenty-two dog photographs inside its
-    /// first ten posts, because a twelve-frame catalogue of one dog assembled
-    /// out of twelve different months scored exactly as deep as a twelve-frame
-    /// afternoon. The rollup has no occasion at all: its depth is one frame
-    /// per day, twelve times over.
+    /// A twelve-frame catalogue of one pet drawn from twelve months is not as deep as a
+    /// twelve-frame afternoon. A rollup's depth is one frame per day.
     @Test("A multi-year rollup is shallower than an afternoon of the same size")
     func rollupScoresShallowerThanAnAfternoonOfEqualFrameCount() throws {
         let afternoon = (0..<10).map {
             rpAsset("afternoon-\($0)", rpDate(2023, 6, 10, 12).addingTimeInterval(Double($0) * 240))
         }
-        // One frame a month for ten months: ten days, never twice in a day.
+        // One frame a month for ten months.
         let rollup = (0..<10).map {
             rpAsset("rollup-\($0)", rpDate(2021 + $0 / 12, 1 + $0 % 12, 4, 12))
         }
@@ -47,13 +36,9 @@ struct RankingProxyTests {
 
     // MARK: - 2. the ramp is the roll's own ladder
 
-    /// `clamp01((depth - 1) / 9)` said ten frames in a day is a full story and
-    /// everything under it is a fraction of one. That is a claim about
-    /// photography in general, and it is false about most rolls: on a library
-    /// whose deepest day is four frames, EVERY post scored below a third of
-    /// the depth weight and the component stopped separating anything. The
-    /// only thing that has to be discovered is where a roll's full telling
-    /// sits; the shape of the ramp was never the problem.
+    /// A fixed ramp (`(depth - 1) / 9`) keeps every post of a library whose deepest day is
+    /// four frames below a third of the depth weight. Where a full telling sits is read off
+    /// the library.
     @Test("The deepest day a roll actually holds earns near the full depth value")
     func theDeepestDayOnAShallowRollIsScoredAsDeep() throws {
         let ranked = rpRank(groups: rpLadder(sizes: [1, 2, 3, 4]))
@@ -65,9 +50,7 @@ struct RankingProxyTests {
         )
     }
 
-    /// The other half of the same claim: the identical four-frame day is an
-    /// ordinary post on a roll that holds thirty-frame days, and has to score
-    /// like one. A ladder whose top is the roll's own says both with one rule.
+    /// The same four-frame day is ordinary in a library with thirty-frame days.
     @Test("The same four-frame day is ordinary on a roll that goes deeper")
     func theSameDayIsScoredShallowOnADeeperRoll() throws {
         let shallow = rpRank(groups: rpLadder(sizes: [1, 2, 3, 4]))
@@ -80,10 +63,8 @@ struct RankingProxyTests {
         )
     }
 
-    /// The ladder's top is READ OFF the roll, so the same shape of library
-    /// must score the same at 300 posts and at 15,000. A ramp with a 9 written
-    /// into it cannot say that; one whose top is a percentile of the roll's
-    /// own depths can.
+    /// The ladder's top is a percentile of the library's own depths, so it reads the same at
+    /// 300 candidates and at 15,000.
     @Test("The depth ladder reads the same at 300 candidates and at 15,000")
     func theDepthLadderIsScaleFree() {
         let small = FeedRanker.DepthScale.measure((0..<300).map { $0 % 12 + 1 })
@@ -96,16 +77,8 @@ struct RankingProxyTests {
         }
     }
 
-    /// THE ONE PROPERTY A DEPTH LADDER MAY NOT GIVE UP, and the one a plain
-    /// midrank percentile takes away on the first try.
-    ///
-    /// A hero is the zero-depth baseline: a lone photograph earns nothing from
-    /// this component, ever. His roll is sparse — most candidates are one
-    /// frame — so a midrank hands the shallowest group half of its own mass,
-    /// which on the reference roll paid single-frame posts a depth bonus they
-    /// had never had and shipped three more of them (39 -> 42 singles).
-    /// Single-frame posts are his standing complaint; a rule that pays them is
-    /// wrong however good its statistics are.
+    /// A lone photograph earns nothing from depth, ever. Libraries are bottom-heavy, so a
+    /// midrank percentile would give single-frame posts half their group's mass.
     @Test("The shallowest posts a roll holds earn no depth at all")
     func theShallowestPostEarnsNoDepth() throws {
         let ranked = rpRank(groups: rpLadder(sizes: [1, 2, 3, 4]))
@@ -113,18 +86,9 @@ struct RankingProxyTests {
         #expect(shallowest == 0, "a one-frame post was paid \(shallowest) for depth")
     }
 
-    /// WHY THIS IS A RAMP WITH A DISCOVERED TOP AND NOT A PERCENTILE, paid for
-    /// in the measurement that rejected the percentile.
-    ///
-    /// His roll is bottom-heavy: most candidates are one frame, a few are
-    /// deep. On a roll like that a two-frame post is genuinely deeper than
-    /// ninety per cent of everything — so a percentile pays it ninety per cent
-    /// of the depth weight. That is a true statistic and the wrong reward.
-    /// What this component buys is A FULLER STORY, and two frames is not one
-    /// on any roll; what varies between libraries is only WHERE full sits.
-    /// Shipped as a percentile it cost four single-frame posts on the
-    /// reference roll (39 -> 43) and a whole moment, which is the complaint
-    /// this whole run exists to reduce.
+    /// A ramp with a discovered top rather than a percentile: in a bottom-heavy library a
+    /// percentile pays a two-frame post most of the depth weight. A fuller story earns it,
+    /// and libraries differ only in where "full" sits.
     @Test("On a bottom-heavy roll a two-frame post is still a shallow post")
     func aTwoFramePostIsShallowEvenWhenItBeatsMostOfTheRoll() {
         let scale = FeedRanker.DepthScale.measure(Array(repeating: 1, count: 20) + [2, 20])
@@ -143,12 +107,8 @@ struct RankingProxyTests {
 
     // MARK: - 3. the opening is chosen for what it is, not for what may follow
 
-    /// The finished beam used to be sorted by successor count FIRST, with the
-    /// composite score as a tiebreak. Successor count answers "can the feed
-    /// continue past this?" — a real question, worth exactly one bit. Spending
-    /// the whole ordering on it let a duller opening beat a better one because
-    /// it left forty continuations instead of twelve, and the opening is the
-    /// storefront.
+    /// Successor count answers one question, whether the feed can continue past an opening.
+    /// Among openings that can, the composite score decides.
     @Test("Among openings the feed can continue past, the better one wins")
     func qualityLeadsAmongContinuableOpenings() {
         #expect(
@@ -159,9 +119,7 @@ struct RankingProxyTests {
         )
     }
 
-    /// The one bit successor count is worth. An opening nothing can follow
-    /// ends the feed there, so it loses to any opening that can continue no
-    /// matter how much better it scores.
+    /// An opening nothing can follow ends the feed, so it loses to any that can continue.
     @Test("An opening nothing can follow loses to one that can")
     func aDeadEndOpeningLosesToAContinuableOne() {
         #expect(
@@ -190,10 +148,8 @@ struct RankingProxyTests {
 
     // MARK: - 4. a refused post is not a minted candidate
 
-    /// `mintedCandidates` exists so a caller can look up a post ranking CUT
-    /// rather than received. A post the publication verdict declined is not in
-    /// `posts` at all — reporting its candidate upward invites every reader of
-    /// that list to treat a refused post as one of this pass's outputs.
+    /// `mintedCandidates` lets a caller look up a post ranking cut, so a post the verdict
+    /// declined may not appear in it.
     @Test("A minted part the verdict declined is not reported as minted")
     func aDeclinedMintedPartIsNotReportedUpward() throws {
         let ranked = rpSplitRoll()
@@ -203,11 +159,8 @@ struct RankingProxyTests {
         let declined = ranked.explanations.filter {
             $0.rejectedReasons.contains { $0.hasPrefix("publication-verdict.") }
         }
-        // The verdict now runs AT THE MINT: a part that would decline is
-        // never lifted at all, so no publication-verdict rejection is
-        // recorded for it — the refusal shows in the coherence warning and
-        // the part's frames stay with the anchor. Either door proves the
-        // fixture exercised a refusal.
+        // The verdict runs at the mint, so a part that would decline is never lifted: the
+        // refusal shows in the coherence warning and its frames stay with the anchor.
         let refusedAtMint = ranked.constraintWarnings.contains {
             $0.contains("judged at the mint and never lifted")
                 && !$0.contains("0 parts the publication verdict")
@@ -344,12 +297,9 @@ private func rpLadder(sizes: [Int]) -> [(String, [AssetRecord])] {
     }
 }
 
-/// Eight bags, each three frames on one day plus two more four hundred days
-/// away with no feature vectors to attach them — so every bag is a union of
-/// strangers and the far pair is lifted out as a minted part. The far pair of
-/// bag 0 is scored far below the roll's own fifth percentile, which is what
-/// gets its minted part refused rather than trimmed: a two-frame part cannot
-/// lose both its frames and remain a post.
+/// Eight bags of three frames on one day plus two frames 400 days away with no feature
+/// vectors, so the far pair is lifted as a minted part. Bag 0's pair is scored far below
+/// the fifth percentile, so its part is refused rather than trimmed.
 private func rpSplitRoll() -> RankingResult {
     var assets: [AssetRecord] = []
     var clusters: [ClusterCandidate] = []

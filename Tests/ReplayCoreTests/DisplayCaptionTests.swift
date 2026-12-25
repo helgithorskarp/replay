@@ -36,8 +36,8 @@ struct DisplayCaptionTests {
         #expect(date(inputs(), region) == "January 4, 2024")
     }
 
-    /// `is_IS` and `ja_JP` are phones set to another language entirely. The app
-    /// speaks English to them all the same, so the words stay English.
+    /// `is_IS` and `ja_JP` are phones set to other languages. The app speaks English, so the
+    /// words stay English.
     @Test(arguments: ["en_GB", "en_IS", "en_DE", "en_FR", "en_AU", "en_IN", "is_IS"])
     func theDayComesFirstEverywhereElse(region: String) {
         #expect(date(inputs(), region) == "4 January 2024")

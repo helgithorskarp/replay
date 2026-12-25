@@ -3,14 +3,11 @@ import Testing
 
 @testable import ReplayCore
 
-/// ONE PROVENANCE VERDICT — the tri-state, unpacked in exactly one place.
+/// One provenance verdict, derived in one place.
 ///
-/// `hasCameraMetadata` is `true` / `false` / `nil`, and those are three
-/// different facts: a camera named itself, a reader looked and found nothing,
-/// nobody has looked. Eleven sites unpacked it, in six spellings, and two of
-/// those spellings disagree about 3,153 assets of the reference roll and about
-/// four fifths of a real phone's. This pins the single derivation and the
-/// questions the tree used to ask by hand.
+/// `hasCameraMetadata` is `true`, `false` or `nil`: a camera named itself, a reader
+/// looked and found nothing, or nobody has looked. Most of a phone's library can be
+/// `nil`, so the readings must agree. This pins the derivation and its questions.
 @Suite("Provenance verdict")
 struct ProvenanceVerdictTests {
 
@@ -49,9 +46,8 @@ struct ProvenanceVerdictTests {
         }
         let shot = Self.asset("s", hasCameraMetadata: true, screenshot: true)
         #expect(shot.provenance.standing == .stated)
-        // A screenshot of a photograph carries the photograph's header often
-        // enough that the reverse order would let the screen flag be argued
-        // away by EXIF the screen never wrote.
+        // A screenshot of a photograph often carries the photograph's header, so the screen
+        // flag must win over EXIF.
         #expect(shot.provenance.headerAttested)
     }
 
@@ -63,9 +59,8 @@ struct ProvenanceVerdictTests {
         #expect(!Self.asset("f", hasCameraMetadata: false).provenance.attestsCapture)
     }
 
-    /// The distinction the whole doctrine rests on: an unread header is a
-    /// QUESTION and a read-and-absent one is an ANSWER, and only the answer
-    /// may ever convict.
+    /// An unread header is a question and a read, absent one is an answer; only the answer
+    /// may convict.
     @Test("Unread is not absent, and only absent convicts")
     func unreadIsNotAbsent() {
         let unread = Self.asset("u").provenance
@@ -97,8 +92,7 @@ struct ProvenanceVerdictTests {
         )
     }
 
-    /// The vouching arm is ONE-DIRECTIONAL by construction: a confident
-    /// estimate may spare a file, never accuse one.
+    /// A confident estimate may spare a file, never accuse one.
     @Test("A confident estimate vouches and never accuses")
     func vouchingIsOneDirectional() {
         let confident = Self.asset("v", likelihood: 0.9).provenance
@@ -108,7 +102,7 @@ struct ProvenanceVerdictTests {
         // Doubt does not become a verdict: the doubtful frame is still not
         // "proven headerless" to anything that convicts.
         #expect(!doubtful.headerProvenAbsent)
-        // A READ absence is never vouched by any estimate.
+        // A read absence is never vouched by any estimate.
         #expect(
             !Self.asset("f", hasCameraMetadata: false, likelihood: 0.99)
                 .provenance.attestsCapture(vouchingAt: 0.8)
@@ -117,9 +111,7 @@ struct ProvenanceVerdictTests {
 
     // MARK: - the four hand-copied disjunctions, now one
 
-    /// `AssetCopies`, `SavedContentProvenance` and the publication verdict all
-    /// used to write the stated-acquisition disjunction out for themselves. A
-    /// fourth `SourceHint` would have reached three of them.
+    /// Every consumer of stated acquisition must agree, including with a new `SourceHint`.
     @Test("Every consumer of stated acquisition gives the same answer")
     func oneDisjunction() {
         let matrix: [(String, AssetRecord, Bool)] = [
@@ -150,10 +142,7 @@ struct ProvenanceVerdictTests {
 
     // MARK: - the nil/false collapse in the copy relation
 
-    /// `videoRelation` asked
-    /// `(lhs.hasCameraMetadata == true) != (rhs.hasCameraMetadata == true)`,
-    /// which reads an UNREAD header as a proven-absent one. On the reference
-    /// roll that is 3,153 assets; on a phone it is four fifths of them.
+    /// `videoRelation` must not read an unread header as a proven-absent one.
     @Test("Two clips are only a provenance split when both sides answered")
     func answersDiffer() {
         let attested = Self.asset("t", media: .video, hasCameraMetadata: true).provenance
@@ -164,7 +153,7 @@ struct ProvenanceVerdictTests {
         #expect(ProvenanceVerdict.answersDiffer(attested, absent))
         #expect(ProvenanceVerdict.answersDiffer(absent, attested))
         #expect(ProvenanceVerdict.answersDiffer(screen, attested))
-        // The collapse this retires: a camera clip beside an unprobed one.
+        // A camera clip beside an unprobed one is not a split.
         #expect(!ProvenanceVerdict.answersDiffer(attested, unread))
         #expect(!ProvenanceVerdict.answersDiffer(unread, attested))
         #expect(!ProvenanceVerdict.answersDiffer(unread, unread))
@@ -172,7 +161,7 @@ struct ProvenanceVerdictTests {
     }
 
     /// The relation itself, over two files of one clip: equal size and equal
-    /// duration, one probed and one not, is NOT a copy pair.
+    /// duration, one probed and one not, is not a copy pair.
     @Test("An unprobed clip is not a copy of the camera clip beside it")
     func unprobedClipIsNotACopy() {
         func clip(_ id: String, header: Bool?, long: Int) -> AssetRecord {
@@ -203,16 +192,13 @@ struct ProvenanceVerdictTests {
 
     // MARK: - the device-shaped roll
 
-    /// FOUR FIFTHS OF A REAL ROLL HAS NO HEADER VERDICT, and until the harness
-    /// could say so every gate keyed on this field was measured on a library
-    /// nobody owns. This is that state in miniature: the walls run, the prior
-    /// fills the probe's feature, and nothing that CONVICTS moves — a guess
-    /// never sends a frame to the wall.
+    /// A library whose headers are mostly unread: the prior fills the probe's feature, and
+    /// nothing that convicts moves.
     @Test("A roll whose headers are mostly unread convicts nothing new")
     func deviceShapedRoll() {
         var assets: [AssetRecord] = []
         for index in 0..<500 {
-            // 19% read, the owner's own measured rate; the rest evicted.
+            // 19% read, the rest unread.
             let read: Bool? = index % 100 < 19 ? (index % 3 != 0) : nil
             assets.append(
                 Self.asset(
@@ -248,19 +234,10 @@ struct ProvenanceVerdictTests {
 
     // MARK: - the grep acceptance
 
-    /// THE TRI-STATE IS UNPACKED IN ONE PLACE, and this is the mechanism that
-    /// keeps it there. A comment is not a mechanism: the eleven readings grew
-    /// one call site at a time, each of them locally reasonable.
+    /// The tri-state is unpacked in one place, and this check keeps it there.
     ///
-    /// Three files may name the field. `ProvenanceVerdict` is the derivation.
-    /// `Models` declares it and codes it. `LibraryIngest` is the WRITER — it
-    /// is where the Photos framework's answer arrives — and a writer is not a
-    /// reading.
-    ///
-    /// Prose is exempt, deliberately: half this codebase's value is in the
-    /// paragraphs explaining what a field cost, and a check that forced those
-    /// paragraphs to launder the name would be a check against the one habit
-    /// that keeps it honest.
+    /// `ProvenanceVerdict` derives it, `Models` declares and codes it, and `LibraryIngest`
+    /// writes it. Comments may name the field freely.
     @Test("hasCameraMetadata is read only inside the verdict builder")
     func oneDerivationSite() throws {
         let allowed: Set<String> = [
@@ -268,21 +245,15 @@ struct ProvenanceVerdictTests {
             "ProvenanceVerdict.swift",
             // The declaration and its Codable.
             "Models.swift",
-            // THE EARNERS. Reading the header out of an original file, and
-            // remembering which originals still owe one, is the field's
-            // LIFECYCLE, not a provenance policy: `LibraryIngest` takes the
-            // Photos database's answer, `AppModel` pays the per-asset
-            // round-trip that earns the rest and clears the ones a new reader
-            // version invalidates, and `AppPersistence` writes them down. None
-            // of them decides anything about a frame.
+            // The field's lifecycle: `LibraryIngest` takes the Photos database's answer, `AppModel`
+            // reads it from original files and clears answers a new reader version invalidates,
+            // and `AppPersistence` writes them down. None of them decides anything about a frame.
             "LibraryIngest.swift",
             "AppModel.swift",
             "AppPersistence.swift",
         ]
-        // The harness lever that UNFILLS the field, so a device-shaped roll
-        // (four fifths unread) is expressible from a command line instead of a
-        // throwaway script. Allowed by PATH, not by basename: every binary in
-        // this tree has a `main.swift`, and exactly one of them writes here.
+        // The harness lever that blanks the field to imitate a phone. Allowed by path, since
+        // every binary has a `main.swift`.
         let allowedPathSuffix = "Sources/ReplayDiag/main.swift"
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()

@@ -2,27 +2,15 @@ import Foundation
 import Testing
 @testable import ReplayCore
 
-/// THE DEFECT HE READ OFF HIS OWN PHONE: *"I saw the exact same pictures
-/// twice."*
+/// The same pictures must not be seen twice across posts.
 ///
-/// Measured on the 178-post device queue: 27 pairs of frames sitting in
-/// DIFFERENT posts at cosine > 0.92 within 48 hours of each other — one of
-/// them an identical photograph (cosine 1.000, a duplicate save carrying a
-/// different asset id) shipped in two posts, three "baby" posts sharing
-/// near-identical frames, a hero shot reappearing inside a day dump, three
-/// concert posts sharing frames.
-///
-/// Every existing guard walks past this class:
-/// `duplicate-media-recipe` compares exact asset-id SETS, `feed-asset-use-limit`
-/// counts exact ids, and `semantic-event-cooldown` compares LABELS — it fired
-/// eight times on his whole feed. The fixtures below therefore give the two
-/// posts DISJOINT scene labels on purpose: the point is that nothing in the
-/// label vocabulary can see the repeat, and only the pictures can.
+/// `duplicate-media-recipe` compares asset-id sets, `feed-asset-use-limit` counts exact
+/// ids and `semantic-event-cooldown` compares labels, so duplicate saves and lookalike
+/// frames pass all three. The fixtures give the two posts disjoint scene labels: only
+/// the pictures can see the repeat.
 @Suite(.serialized)
 struct NearDuplicateMediaTests {
-    /// The pair that shipped as posts 71 and 152: one photograph, two posts.
-    /// Two candidates whose OPENERS are the same picture minutes apart may not
-    /// both ship it — the cover is the frame the reader cannot miss.
+    /// Two candidates whose openers are the same picture minutes apart may not both ship it.
     @Test
     func twoPostsMayNotBothOpenOnTheSamePicture() throws {
         let noon = ndDate(2024, 6, 12)
@@ -57,12 +45,8 @@ struct NearDuplicateMediaTests {
         #expect(ndCrossPostNearDuplicatePairs(ranked, posts: [first, second]) == 0)
     }
 
-    /// THE ARM THAT DOES THE MEASURED WORK. A cover that is merely SIMILAR to
-    /// a shown frame is not evidence enough to kill a post — reading the cover
-    /// at the fitted page bar cost nine `must` clusters — but a post whose
-    /// DOMINANT SHARE of frames are pictures the feed already showed is a
-    /// repeat whatever its cover is. Three of four frames is over
-    /// `coherenceDominantShare`.
+    /// A merely similar cover is not enough to drop a post. A post whose dominant share of
+    /// frames (`coherenceDominantShare`) has been shown is a repeat whatever its cover.
     @Test
     func aPostMadeMostlyOfShownPicturesIsRefused() throws {
         let noon = ndDate(2024, 6, 12)
@@ -93,11 +77,8 @@ struct NearDuplicateMediaTests {
         )
     }
 
-    /// COVERAGE IS PROTECTED. One shared rider frame inside an otherwise
-    /// different post is not the feed repeating itself, and refusing the post
-    /// over it would re-buy a measured loss — the frame-level lookalike spend
-    /// cost 22 covered memories the first time it ran flat. Five frames, one of
-    /// them a lookalike, is a fifth of a post.
+    /// One shared frame, a fifth of the post, is not a repeat, and refusing it would cost
+    /// coverage.
     @Test
     func oneSharedRiderFrameDoesNotKillAPost() throws {
         let noon = ndDate(2024, 6, 12)
@@ -127,11 +108,8 @@ struct NearDuplicateMediaTests {
         )
     }
 
-    /// CHAPTER SIBLINGS OF ONE OCCASION LEGITIMATELY SHARE VISUAL TERRITORY.
-    /// `…:story-ch0` and `…:story-ch1` are two beats of one evening, cut apart
-    /// by the generator on purpose; they are already exempt from
-    /// `adjacent-same-lens`, `adjacent-same-event`, `semantic-event-cooldown`
-    /// and the `occasion-already-told` spend, and this rule joins that list.
+    /// `...:story-ch0` and `...:story-ch1` are two beats of one evening and may share visual
+    /// territory, as they are exempt from the adjacency and cooldown rules.
     @Test
     func storySiblingsMayShareTheirPictures() throws {
         let noon = ndDate(2024, 6, 12)
@@ -161,9 +139,7 @@ struct NearDuplicateMediaTests {
         )
     }
 
-    /// The retained queue is the other half of the wall: a rerun ranks fresh
-    /// candidates against posts the reader already holds, and a picture already
-    /// sitting in the queue is exactly as shown as one picked this pass.
+    /// A picture already in the retained queue is as shown as one picked this pass.
     @Test
     func aRetainedQueuePostSpendsItsPictureToo() throws {
         let noon = ndDate(2024, 6, 12)
@@ -289,8 +265,8 @@ private func ndRank(
     )
 }
 
-/// The measurement the defect was counted with, run over what shipped: pairs of
-/// frames in DIFFERENT posts inside the lookalike radius and the occasion's own
+/// Counts, over the ranked feed, pairs of
+/// frames in different posts inside the lookalike radius and the occasion's own
 /// clock reach.
 private func ndCrossPostNearDuplicatePairs(
     _ ranked: RankingResult,
