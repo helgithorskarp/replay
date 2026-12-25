@@ -1280,7 +1280,7 @@ private struct IndexingView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
             field.total > 0
-                ? "\(field.total.formatted()) photos. \(model.waitLine.text)"
+                ? "\(AppModel.counted(field.total, "photo")). \(model.waitLine.text)"
                 : model.waitLine.text
         )
         .accessibilityAddTraits(.updatesFrequently)
