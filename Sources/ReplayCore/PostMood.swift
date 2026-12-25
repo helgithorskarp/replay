@@ -41,7 +41,7 @@ enum PostMood {
                     + 0.10 * lively + 0.10 * open * (1 - night)
             ),
             warmth: ReplayMath.clamp01(
-                (season == .winter ? 0.32 : 0.56) + 0.18 * tender + 0.16 * open * (1 - night)
+                (season == .winter ? 0.34 : 0.62) + 0.18 * tender + 0.16 * open * (1 - night)
                     - 0.12 * lively
             ),
             night: ReplayMath.clamp01(night)
