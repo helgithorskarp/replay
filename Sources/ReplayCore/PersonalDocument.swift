@@ -25,16 +25,25 @@ import Foundation
 ///
 /// Beyond what the other walls catch, the picture arm takes only a few frames:
 /// paper, cards, slides, menus, shop shelves.
-/// one looked at was paper, a card, a slide, a menu or a shop shelf.
 public enum PersonalDocument {
     static func isPresent(in signal: VisionSignals) -> Bool {
-        if (signal.recognizedText ?? []).contains(where: {
-            isMachineReadable($0.text) || isPaymentCard($0.text)
-        }) { return true }
+        if isWritten(in: signal.recognizedText ?? []) { return true }
         guard signal.isUtility else { return false }
         return signal.sceneLabels.reduce(0) { sum, label in
             paper.contains(label.label) ? sum + label.confidence : sum
         } >= paperShare
+    }
+
+    /// Whether these words are a passport's strip or a card's number, also when
+    /// some of it was misread: a blurred strip, a card on its side.
+    public static func isWritten(in lines: [RecognizedTextLine]) -> Bool {
+        if lines.contains(where: {
+            isMachineReadable($0.text) || isPaymentCard($0.text)
+        }) { return true }
+        guard !RuleSwitches.isDisabled("wall.misreadPapers") else { return false }
+        return lines.contains {
+            isMisreadStrip($0.text) || isGroupedLikeACard($0.text)
+        } || holdsACardInPieces(lines)
     }
 
     /// These posts without the ones that show somebody's papers.
@@ -88,5 +97,64 @@ public enum PersonalDocument {
             return sum + (doubled > 9 ? doubled - 9 : doubled)
         }
         return sum % 10 == 0
+    }
+
+    /// A strip some of whose characters were misread. One in five may be wrong.
+    ///
+    /// Either it still has its padding, or it is one long word of capitals and
+    /// digits: the second line of a passport, whose padding is short.
+    static func isMisreadStrip(_ text: String) -> Bool {
+        func belongs(_ character: Character) -> Bool {
+            isFiller(character) || character.isNumber || character.isUppercase
+        }
+        func isMostlyItsOwn(_ run: some Collection<Character>) -> Bool {
+            run.count(where: belongs) * 5 >= run.count * 4
+        }
+        let run = text.filter { !$0.isWhitespace }
+        if run.count >= 20, run.count(where: isFiller) >= 3,
+           run.count(where: { $0.isNumber || $0.isUppercase }) >= 8,
+           isMostlyItsOwn(run) { return true }
+        return text.split(whereSeparator: \.isWhitespace).contains { word in
+            word.count >= 28 && word.count(where: \.isNumber) >= 10
+                && word.count(where: \.isUppercase) >= 5 && isMostlyItsOwn(word)
+        }
+    }
+
+    /// What a chevron is read as.
+    private static func isFiller(_ character: Character) -> Bool {
+        "<«‹£".contains(character)
+    }
+
+    /// Four groups of four, or four, six and five, most of them digits. Nothing
+    /// else is written like that, so it need not pass the checksum, which one
+    /// misread digit breaks.
+    static func isGroupedLikeACard(_ text: String) -> Bool {
+        let groups = Self.groups(of: text)
+        return cardShapes.contains(groups.map(\.count))
+            && groups.joined().allSatisfy {
+                $0.isASCII && ($0.isLetter || $0.isNumber)
+            }
+            && groups.joined().count(where: \.isNumber) >= 10
+    }
+
+    /// A card's number over several lines. Each may be anything by itself, so
+    /// together they have to pass the checksum.
+    static func holdsACardInPieces(_ lines: [RecognizedTextLine]) -> Bool {
+        let groups = lines.map(\.text).filter {
+            $0.allSatisfy { $0.isASCII && $0.isNumber || " -".contains($0) }
+        }.flatMap { Self.groups(of: $0) }
+        return cardShapes.contains { shape in
+            groups.indices.contains { start in
+                let piece = groups[start...].prefix(shape.count)
+                return piece.map(\.count) == shape
+                    && isPaymentCard(piece.joined())
+            }
+        }
+    }
+
+    private static let cardShapes = [[4, 4, 4, 4], [4, 6, 5]]
+
+    private static func groups(of text: String) -> [Substring] {
+        text.split { " -".contains($0) }
     }
 }

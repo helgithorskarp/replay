@@ -60,15 +60,41 @@ struct PersonalDocumentTests {
             in: Self.signal(text: ["4111 1111 1111 1111"])
         ))
         #expect(!PersonalDocument.isPresent(
-            in: Self.signal(text: ["4111 1111 1111 1112"])
+            in: Self.signal(text: ["4111111111111112"])
         ))
+    }
+
+    @Test("A blurred strip is still a strip", arguments: [
+        // A small letter, a pound sign and a bracket where there were chevrons.
+        "P<UTOERIKSSON<<ANNA<MARIA<<<<<<<cc<<<<<<<<<",
+        "P£UTOERIKSSON££ANNA£MARIA£££££££",
+        "L898902C36UTO7408122F1204159ZE184226B<ccec10",
+    ])
+    func misreadStrip(line: String) {
+        #expect(PersonalDocument.isPresent(in: Self.signal(text: [line])))
+    }
+
+    @Test("A card is known by its groups when a digit was misread", arguments: [
+        ["4111 1111 1111 1112"],
+        ["4I11 1111 11l1 1111"],
+        ["3782 822463 1O005"],
+        // Its number over several lines, and what stands between them when the
+        // card lies on its side.
+        ["4111", "1111", "1111", "1111"],
+        ["EXAMPLE BANK", "4111 1111", "1111", "12/29", "1111", "A CARDHOLDER"],
+    ])
+    func misreadCard(lines: [String]) {
+        #expect(PersonalDocument.isPresent(in: Self.signal(text: lines)))
     }
 
     @Test("Photographs that merely contain writing are left alone", arguments: [
         ["WELCOME TO THE", "THEATRE OF DREAMS"],
         ["<3 <3 <3"],
         ["GATE 12", "10:45"],
-        ["354 555 0199 0000"]
+        ["354 555 0199 0000"],
+        ["2019", "2020", "2021", "2022"],
+        ["www.example.com/summer/festival/tickets/2024"],
+        ["1234 5678 9012"]
     ])
     func ordinaryWriting(lines: [String]) {
         #expect(!PersonalDocument.isPresent(
