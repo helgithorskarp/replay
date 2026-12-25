@@ -1,0 +1,125 @@
+import Foundation
+import ImageIO
+import ReplayCore
+import Testing
+import UIKit
+@testable import Replay
+
+/// The earth behind the pages of words, and the picture of it that is sent.
+@Suite("The earth of the feed") @MainActor
+struct EarthPageTests {
+    private static let lisbon = Coordinate(latitude: 38.72, longitude: -9.14)
+    private static let paris = Coordinate(latitude: 48.85, longitude: 2.35)
+    private static let london = Coordinate(latitude: 51.51, longitude: -0.13)
+    private static let kyoto = Coordinate(latitude: 35.01, longitude: 135.77)
+
+    /// One photograph a year, the first one the oldest.
+    private func records(_ places: [Coordinate?]) -> [String: AssetRecord] {
+        Dictionary(uniqueKeysWithValues: places.enumerated().map { year, place in
+            let date = Date(timeIntervalSince1970: 1_500_000_000 + Double(year) * 31_600_000)
+            return ("\(year)", AssetRecord(
+                stableID: "\(year)", creationDate: date, coordinate: place, mediaType: .photo
+            ))
+        })
+    }
+
+    private func post(_ assetIDs: [String]) -> PostSpec {
+        PostSpec(
+            id: assetIDs.joined(), archetype: .photoDump, orderedAssetIDs: assetIDs,
+            cropRects: [:], headline: "A place", subhead: "A day",
+            trackID: "track", seed: 1,
+            provenance: PostProvenance(
+                lens: .hero, clusterID: "cluster", candidateID: "candidate"
+            ),
+            cohesionScore: 1
+        )
+    }
+
+    @Test("Only the places of the posts are lit, the oldest first")
+    func onlyTheFeed() async {
+        let records = records([Self.kyoto, Self.paris, nil, Self.lisbon])
+        let survey = await LibrarySurvey.of([post(["3", "2"]), post(["1"])], in: records)
+        #expect(survey.lights == [Self.paris, Self.lisbon].map {
+            GlobeModel.unit(latitude: $0.latitude, longitude: $0.longitude)
+        })
+    }
+
+    @Test("The lights come on once, and stay on when more posts arrive")
+    func once() async {
+        let records = records([Self.kyoto, Self.paris, Self.lisbon])
+        let earth = FeedEarth()
+        await earth.know([post(["0", "1"])], in: records)
+        #expect(earth.globe.starsShown == 0, "dark until somebody stands before it")
+        await earth.lightUp(atOnce: true)
+        #expect(earth.globe.starsShown >= 2)
+        await earth.know([post(["0", "1"]), post(["2"])], in: records)
+        #expect(earth.globe.starPositions.count == 3)
+        #expect(earth.globe.starsShown >= 3, "the new place is lit as well")
+    }
+
+    @Test("Without a place the earth is dark and shows the reader's own side")
+    func nowhere() async {
+        let earth = FeedEarth()
+        await earth.know([post(["0"])], in: records([nil]))
+        #expect(earth.globe.starPositions.isEmpty)
+        #expect(earth.globe.globeAlpha == 1)
+    }
+
+    @Test("The reader's part of the world is where their clock is, summer or not")
+    func reader() throws {
+        let globe = GlobeModel()
+        let london = try #require(TimeZone(identifier: "Europe/London"))
+        let july = Date(timeIntervalSince1970: 1_752_000_000)
+        globe.faceTheReader(zone: london, now: july)
+        #expect(globe.spinLongitude == 0)
+        let kyoto = try #require(TimeZone(identifier: "Asia/Tokyo"))
+        globe.faceTheReader(zone: kyoto, now: july)
+        #expect(globe.spinLongitude == 135)
+        #expect((20...30).contains(globe.viewLatitude))
+    }
+
+    @Test("The picture to send is a story's size, lit, and says who made it")
+    func picture() async throws {
+        let records = records([Self.london, Self.paris, Self.lisbon])
+        let survey = await LibrarySurvey.of([post(["0", "1", "2"])], in: records)
+        let words = EarthPicture.Words(posts: "1 post", places: 3, photographs: "3 photos")
+        let lit = try #require(await EarthPicture.draw(survey, words: words))
+        #expect(lit.width == 1080 && lit.height == 1920)
+        let dark = try #require(await EarthPicture.draw(LibrarySurvey(), words: words))
+        #expect(try warmth(of: lit) > 100)
+        #expect(try warmth(of: dark) == 0, "no light is invented")
+
+        let folder = try ShareFolder.make()
+        defer { ShareFolder.remove(folder) }
+        let file = try ExportService.write(lit, at: folder.appending(path: "Replay"))
+        let source = try #require(CGImageSourceCreateWithURL(file as CFURL, nil))
+        let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil)
+        let known = try #require(properties as? [CFString: Any])
+        #expect(ReplayMark.isPresent(in: known))
+    }
+
+    @Test("A place or two is no number worth saying")
+    func words() {
+        let few = EarthPicture.Words(posts: "9 posts", places: 2, photographs: "80 photos")
+        #expect(few.lines == ["9 posts", "80 photos"])
+        let many = EarthPicture.Words(posts: "52 posts", places: 38, photographs: "80 photos")
+        #expect(many.lines == ["52 posts from 38 places", "80 photos"])
+    }
+
+    /// How many pixels are clearly warm: nothing else in the picture is.
+    private func warmth(of image: CGImage) throws -> Int {
+        var bytes = [UInt8](repeating: 0, count: image.width * image.height * 4)
+        let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+        let canvas = CGContext(
+            data: &bytes, width: image.width, height: image.height, bitsPerComponent: 8,
+            bytesPerRow: image.width * 4, space: space,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )
+        try #require(canvas).draw(
+            image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height)
+        )
+        return stride(from: 0, to: bytes.count, by: 4).count {
+            Int(bytes[$0]) - Int(bytes[$0 + 2]) > 30
+        }
+    }
+}
