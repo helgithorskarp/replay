@@ -58,6 +58,7 @@ final class Opening {
     @ObservationIgnored private var told: Set<String> = []
     @ObservationIgnored private var lately: [Int] = []
     @ObservationIgnored private var openedAt = -Double.infinity
+    @ObservationIgnored private var closedAt = -Double.infinity
     /// Waits behind its closed circle for its turn.
     @ObservationIgnored private var next: OpeningPicture?
     @ObservationIgnored private var preparedAt = -Double.infinity
@@ -270,8 +271,9 @@ final class Opening {
     }
 
     /// Nothing to show just now: the number stands again, over the whole earth.
+    /// Not for the moment the next photograph needs to be drawn.
     private func comeBack(_ model: AppModel) async {
-        if !isReadoutShown, now - openedAt > 1.2 {
+        if !isReadoutShown, now - closedAt > 1.2 {
             if !globe.isTurned { globe.flyToOverview(duration: 1.8) }
             withAnimation(ReplayStyle.reducedMotion) { isReadoutShown = true }
         }
@@ -332,6 +334,7 @@ final class Opening {
     private func close(_ id: String) {
         guard shown.contains(where: { $0.id == id && $0.isOpen }) else { return }
         isEarthHidden = false
+        closedAt = now
         setOpen(false, id)
         globe.extinguishFlare()
         Task {
