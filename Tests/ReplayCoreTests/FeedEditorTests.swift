@@ -147,12 +147,15 @@ struct FeedEditorTests {
         let assets = frames.map {
             AssetRecord(
                 stableID: $0.id, creationDate: start.addingTimeInterval($0.second),
+                coordinate: $0.latitude.map { Coordinate(latitude: $0, longitude: 0) },
                 mediaType: .photo, isFavorite: $0.loved
             )
         }
         let signals = Dictionary(uniqueKeysWithValues: frames.map {
             ($0.id, VisionSignals(
-                assetID: $0.id, aestheticScore: $0.look, faceRects: $0.faces,
+                assetID: $0.id, aestheticScore: $0.look,
+                faceRects: $0.faces,
+                sceneLabels: $0.label.map { [SceneLabel($0, confidence: 0.8)] } ?? [],
                 featureVector: $0.vector
             ))
         })
@@ -225,7 +228,7 @@ struct FeedEditorTests {
             Frame(id: "concert", second: 0, worth: 0.67, axis: 0),
             Frame(id: "dog", second: day, worth: 0.64, axis: 2),
             Frame(id: "friends", second: 2 * day, worth: 0.70, axis: 4, faces: [Self.face]),
-            Frame(id: "friends-again", second: 20 * day, worth: 0.75, axis: 6, faces: [Self.face]),
+            Frame(id: "friends-again", second: 2.4 * day, worth: 0.75, axis: 6, faces: [Self.face]),
             Frame(id: "painting", second: 30 * day, worth: 0.53, axis: 8),
             Frame(id: "painting-close", second: 30 * day + 40, worth: 0.34, axis: 10),
             Frame(id: "dog-in-spring", second: 80 * day, worth: 0.80, axis: 12),
@@ -237,13 +240,51 @@ struct FeedEditorTests {
         ])
     }
 
-    @Test("Two faces months apart are two strangers, and a favourite is the strongest thing there is")
-    func looseEndsAcrossMonths() {
+    @Test("Two faces days apart are two strangers, and a favourite is the strongest thing there is")
+    func looseEndsAcrossDays() {
         let day = 86_400.0
         #expect(things([
-            Frame(id: "spring", second: 0, worth: 0.80, axis: 0, faces: [Self.face]),
-            Frame(id: "summer", second: 70 * day, worth: 0.60, axis: 2, faces: [Self.face], loved: true),
-        ]) == [["summer"], ["spring"]])
+            Frame(id: "somebody", second: 0, worth: 0.80, axis: 0, faces: [Self.face]),
+            Frame(id: "somebody-else", second: 4 * day, worth: 0.60, axis: 2, faces: [Self.face], loved: true),
+        ]) == [["somebody-else"], ["somebody"]])
+    }
+
+    @Test("A child is the same child two weeks later, not a year later")
+    func looseEndsOfOneChild() {
+        let day = 86_400.0
+        func pair(_ label: String, apart: Double) -> [[String]] {
+            things([
+                Frame(id: "early", second: 0, worth: 0.80, axis: 0,
+                      faces: [Self.face], label: label),
+                Frame(id: "late", second: apart * day, worth: 0.60, axis: 2,
+                      faces: [Self.face], label: label),
+            ])
+        }
+        #expect(pair("child", apart: 14) == [["early", "late"]])
+        #expect(pair("baby", apart: 14) == [["early", "late"]])
+        #expect(pair("child", apart: 400) == [["early"], ["late"]])
+        #expect(pair("adult", apart: 14) == [["early"], ["late"]])
+    }
+
+    @Test("Two gardens are one thing in one town, not in two cities")
+    func looseEndsFarApart() {
+        let day = 86_400.0
+        func gardens(_ latitude: Double, hours: Double) -> [[String]] {
+            things([
+                Frame(id: "roses", second: 0, worth: 0.80, axis: 0, latitude: 51.5),
+                Frame(id: "hedges", second: hours * 3_600, worth: 0.60, axis: 2,
+                      latitude: latitude),
+            ], subjects: ["roses": "plant", "hedges": "plant"])
+        }
+        #expect(gardens(51.6, hours: 72) == [["roses", "hedges"]])
+        #expect(gardens(52.9, hours: 72) == [["roses"], ["hedges"]])
+        // Nor are two pictures an hour apart, when the hour was a journey.
+        #expect(gardens(52.0, hours: 1) == [["roses"], ["hedges"]])
+        // The same dog moves house and stays the same dog.
+        #expect(things([
+            Frame(id: "sofa", second: 0, worth: 0.80, axis: 0, latitude: 51.5),
+            Frame(id: "beach", second: 60 * day, worth: 0.60, axis: 2, latitude: 43.5),
+        ], subjects: ["sofa": "dog", "beach": "dog"]) == [["sofa", "beach"]])
     }
 
     @Test("Two pictures that look alike are one thing, whatever the classifier called them")
