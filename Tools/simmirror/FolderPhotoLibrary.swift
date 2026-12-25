@@ -105,6 +105,10 @@ final class PhotoLibraryAdapter: NSObject {
     /// `REPLAY_ACCESS=ask|denied|limited` walks the permission screens.
     nonisolated private static let access =
         ProcessInfo.processInfo.environment["REPLAY_ACCESS"] ?? ""
+    /// `REPLAY_READ_MS=300` reads photographs about as slowly as a phone.
+    nonisolated private static let readPause: Duration? =
+        ProcessInfo.processInfo.environment["REPLAY_READ_MS"]
+            .flatMap(Int.init).map { .milliseconds($0) }
     private var hasAsked = false
 
     var authorizationStatus: PHAuthorizationStatus {
@@ -216,6 +220,7 @@ final class PhotoLibraryAdapter: NSObject {
         assetID: String, siblingIDs: [String] = [],
         longestSide: CGFloat = 512, allowNetwork: Bool = false
     ) async -> (deliveredAssetID: String, image: CGImage)? {
+        if let pause = Self.readPause { try? await Task.sleep(for: pause) }
         for id in [assetID] + siblingIDs {
             if let image = Self.image(for: id, longestSide: longestSide) {
                 return (id, image)
