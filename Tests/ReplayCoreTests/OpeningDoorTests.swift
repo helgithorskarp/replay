@@ -65,8 +65,11 @@ struct OpeningDoorTests {
             _ = clock.waited(at: now)
         }
         #expect(abs(clock.waited - 10) < 0.001)
+        // Nobody asks while the last words are read, and that is waiting too.
+        now += 6
+        #expect(abs(clock.waited(at: now) - 16) < 0.001)
         // Two minutes in another app.
-        #expect(clock.waited(at: now + 120) < 13)
+        #expect(clock.waited(at: now + 120) < 27)
         // One that is resumed has had its patience tried already.
         var resumed = OpeningClock(at: 7, waited: door.patience)
         #expect(resumed.waited(at: 8) == door.patience + 1)

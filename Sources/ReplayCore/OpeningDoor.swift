@@ -123,8 +123,9 @@ public struct OpeningDoor: Sendable {
 /// An app that was left stands still sooner or later. The time it slept through was
 /// spent somewhere else, and is no reason to open on less.
 public struct OpeningClock: Sendable {
-    /// While photographs are looked at it is asked many times a second.
-    static let longestPause: TimeInterval = 2
+    /// While photographs are looked at it is asked many times a second, and while
+    /// the last words are read after some seconds.
+    static let longestPause: TimeInterval = 10
 
     public private(set) var waited: TimeInterval
     private var last: TimeInterval
