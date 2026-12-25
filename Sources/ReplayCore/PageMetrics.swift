@@ -140,10 +140,13 @@ public enum PageMetrics {
     }
 
     /// The two shades at full strength, and the only copy of their numbers.
-    /// The one at the top comes and goes with the words there.
+    /// The one at the top comes and goes with the words there. It is as black
+    /// under the clock and the name as a white sky needs, and runs out softly.
     public static let topScrim: [ScrimStop] = [
-        ScrimStop(distance: 0, alpha: 0.52),
-        ScrimStop(distance: 89, alpha: 0.16),
+        ScrimStop(distance: 0, alpha: 0.56),
+        ScrimStop(distance: 56, alpha: 0.5),
+        ScrimStop(distance: 90, alpha: 0.4),
+        ScrimStop(distance: 130, alpha: 0.16),
         ScrimStop(distance: 178, alpha: 0),
     ]
 
@@ -166,7 +169,11 @@ public enum PageMetrics {
         return [
             ScrimStop(distance: 0, alpha: 0.62),
             ScrimStop(distance: words, alpha: 0.54),
-            ScrimStop(distance: words + 26, alpha: 0.22),
+            // Round at both ends: a straight ramp shows its corners on a wall.
+            ScrimStop(distance: words + 10, alpha: 0.46),
+            ScrimStop(distance: words + 20, alpha: 0.32),
+            ScrimStop(distance: words + 32, alpha: 0.17),
+            ScrimStop(distance: words + 45, alpha: 0.06),
             ScrimStop(distance: words + 60, alpha: 0),
         ]
     }

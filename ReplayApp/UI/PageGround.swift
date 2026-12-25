@@ -23,22 +23,23 @@ struct CaptionGrowth: DynamicProperty {
         )
         let font = UIFont.preferredFont(forTextStyle: .footnote, compatibleWith: type)
         let line = font.lineHeight.rounded(.up)
-        // The accessibility sizes let the place and the date take two lines each.
         let isLarge = typeSize.isAccessibilitySize
-        let lines: CGFloat = isLarge ? 4 : takesTwoLines(font.pointSize, on: pageWidth) ? 3 : 2
+        let room = pageWidth - ReplayStyle.margin
+            - (isLarge ? ReplayStyle.margin : CaptionPlace.besideTheCapsule)
+        func height(_ words: String, _ weight: UIFont.Weight) -> CGFloat {
+            let font = UIFont.systemFont(ofSize: font.pointSize, weight: weight)
+            let width = (words as NSString).size(withAttributes: [.font: font]).width
+            return width > room ? 2 * line : line
+        }
+        // The accessibility sizes give the date a second line too, and any date
+        // is about as long as this one.
+        var words = isLarge ? height("28 to 30 September 2025", .regular) : line
+        if let place, !place.isEmpty {
+            words += height(place, .semibold) + PageMetrics.copyGap
+        }
         let glass = ReplayStyle.glass
-        let top = CaptionPlace.top(
-            ofWords: lines * line + PageMetrics.copyGap, isLarge: isLarge, on: glass
-        )
+        let top = CaptionPlace.top(ofWords: words, isLarge: isLarge, on: glass)
         return max(0, top - (glass.height - glass.captionTop))
-    }
-
-    @MainActor private func takesTwoLines(_ size: CGFloat, on pageWidth: CGFloat) -> Bool {
-        guard let place else { return false }
-        let name = (place as NSString).size(
-            withAttributes: [.font: UIFont.systemFont(ofSize: size, weight: .semibold)]
-        )
-        return name.width > pageWidth - ReplayStyle.margin - CaptionPlace.besideTheCapsule
     }
 }
 

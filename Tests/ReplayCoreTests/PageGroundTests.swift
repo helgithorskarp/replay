@@ -97,7 +97,7 @@ struct PageGroundTests {
             for y in stride(from: phone.captionTop, through: phone.captionFoot, by: 4) {
                 #expect(contrast(at: y) >= 4.45, "\(light) at \(y)")
             }
-            #expect(shade.top == 1 || contrast(at: phone.wordmarkCentre) >= 2.95, "\(light)")
+            #expect(contrast(at: phone.wordmarkCentre) >= 2.95, "\(light)")
         }
     }
 

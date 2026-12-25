@@ -22,9 +22,7 @@ public struct PageShade: Codable, Hashable, Sendable {
     ) -> PageShade {
         // None where white type reads by itself, and from there on as much as
         // keeps the picture behind it that dark. The caption needs 4.5 to 1,
-        // the wordmark, which is large type, 3 to 1. Over a white sky all of
-        // the shade is not enough for the wordmark, and it reads by the shadow
-        // it carries.
+        // the wordmark, which is large type, 3 to 1.
         func strength(under words: PageBox, brightest most: Double, at y: Double) -> Double {
             guard let light = brightest(
                 in: words.inset(by: -8, -12), composition, frames, page
