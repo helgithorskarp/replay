@@ -118,8 +118,9 @@ public enum WaitStories {
 
     /// The globe's stories, in the order it tells them.
     public static func tellable(_ queue: [PostSpec]) -> [PostSpec] {
-        // With so few there would be nothing else to tell.
-        guard queue.count > kept * 2 else { return queue.reversed() }
+        // An early arrangement has few posts, all of them from the best days. The
+        // feed is going to open with those, so there is nothing to tell yet.
+        guard queue.count > kept * 2 else { return [] }
         return queue.suffix(kept).reversed()
     }
 

@@ -97,6 +97,7 @@ extension AppModel {
     func beginWaitStories(with queue: [PostSpec], passGen: Int) {
         guard phase == .indexing, waitStories.isEmpty, !isReadingStories else { return }
         let stories = WaitStories.tellable(queue)
+        guard !stories.isEmpty else { return }
         // One photograph of each, read like any other before it is shown.
         let faces = stories.prefix(WaitStories.kept).compactMap { post in
             post.orderedAssetIDs.max {
@@ -118,8 +119,7 @@ extension AppModel {
     }
 
     /// The feed will open with the first of these, unless a better arrangement
-    /// comes along, and from here on the globe tells none of them. With so few
-    /// that there would be nothing else to tell, it does.
+    /// comes along, and from here on the globe tells none of them.
     func keepOffTheGlobe(theOpeningOf queue: [PostSpec]) {
         guard queue.count > WaitStories.kept * 2 else { return }
         photographsKeptOffTheGlobe = Set(

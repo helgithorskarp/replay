@@ -30,6 +30,8 @@ struct FirstMinute {
         var looked = 0
         var looksSpent = 0
         var arrangements = 0
+        /// Photographs the globe showed.
+        var told = 0
         /// How long it said "Finishing your feed".
         var finishing = 0.0
         var opening: [PostSpec] = []
@@ -44,6 +46,9 @@ struct FirstMinute {
     private func arrangingSeconds(looked: Int) -> Double {
         0.2 + 8e-5 * Double(assets.count) + 0.002 * Double(looked)
     }
+
+    /// A flight, a photograph and the light falling to its date.
+    private static let storySeconds = 8.7
 
     private enum Job { case look(String), inside(String), words(String) }
 
@@ -96,6 +101,10 @@ struct FirstMinute {
         // Only the words of the opening are missing.
         var isFinishing = false
         var days = OpeningDays()
+        // What the globe tells meanwhile, which then leaves the opening.
+        var stories: [PostSpec] = []
+        var storyAt = Double.infinity
+        var told = Set<String>()
         var resumesAt = 0.0
         var reveal = StreamingRevealState()
         var reader = 0
@@ -152,6 +161,28 @@ struct FirstMinute {
             let nothingIsLeft = line.isEmpty && known.count == asked.count
             let published = cleared(queue)
 
+            while !isOpen, storyAt <= now {
+                storyAt = stories.isEmpty ? .infinity : now + Self.storySeconds
+                guard !stories.isEmpty else { break }
+                let story = stories.removeFirst()
+                if let face = story.orderedAssetIDs.max(by: {
+                    (known[$0]?.aestheticScore ?? 0) < (known[$1]?.aestheticScore ?? 0)
+                }) { told.insert(face) }
+            }
+            if !isOpen, let made = making, made.ready <= now, !made.isRead {
+                if stories.isEmpty {
+                    stories = WaitStories.tellable(made.posts)
+                    storyAt = stories.isEmpty ? .infinity
+                        : now + wordSeconds * Double(min(stories.count, WaitStories.kept))
+                }
+                making?.posts = WaitStories.holdingBack(made.posts, told: told)
+                if made.posts.count > WaitStories.kept * 2 {
+                    let first = Set((making?.posts ?? []).prefix(WaitStories.kept)
+                        .flatMap(\.orderedAssetIDs))
+                    stories.removeAll { !first.isDisjoint(with: $0.orderedAssetIDs) }
+                }
+            }
+
             if let made = making, made.ready <= now {
                 if !isOpen {
                     let opening = made.posts.prefix(DeviceFeedDefaults.openingPosts)
@@ -193,6 +224,7 @@ struct FirstMinute {
                                 publishedDepth: cleared(queue)
                             )
                             outcome.openedAt = now
+                            outcome.told = told.count
                             outcome.looked = made.looked
                             outcome.looksSpent = known.count
                             outcome.finishing = isFinishing ? now - outcome.finishing : 0
@@ -318,6 +350,7 @@ struct FirstMinute {
 
             var next = min(turnsAt > now ? turnsAt : .infinity, resumesAt > now ? resumesAt : .infinity)
             if let ready = making?.ready, ready > now { next = min(next, ready) }
+            if !isOpen { next = min(next, storyAt) }
             for lane in lanes { next = min(next, lane?.until ?? .infinity) }
             guard next < 3_600 else { break }
             now = next

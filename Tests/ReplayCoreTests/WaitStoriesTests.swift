@@ -24,9 +24,12 @@ struct WaitStoriesTests {
         #expect(told == (20..<30).reversed().map { "post-\($0)" })
     }
 
-    @Test func aSmallLibraryTellsWhatItHas() {
-        #expect(WaitStories.tellable(queue(20)).count == 20)
+    /// What the globe tells is held back from the opening, so an early arrangement
+    /// with nothing but the best posts in it must not be told.
+    @Test func aShortFeedIsKeptForTheFeed() {
+        #expect(WaitStories.tellable(queue(20)).isEmpty)
         #expect(WaitStories.tellable([]).isEmpty)
+        #expect(WaitStories.tellable(queue(21)).count == 10)
     }
 
     @Test func whatTheGlobeHasShownLeavesTheOpening() {

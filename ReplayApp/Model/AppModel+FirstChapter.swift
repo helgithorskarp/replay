@@ -161,6 +161,7 @@ extension AppModel {
             var search: Task<Void, Never>?
             door.days.arrangeAgain()
             door.missing = nil
+            waitIsFinishing = false
 
             // From here on only words are missing, so every lane reads. If too much
             // of it is turned away, the next chapter takes up what was left.
@@ -186,7 +187,6 @@ extension AppModel {
                 placing: { queue in
                     door.arranged = looked
                     door.posts = queue.count
-                    self.waitIsFinishing = false
                     finishIfItStands()
                     self.updateWaitLine()
                     self.beginWaitStories(with: queue, passGen: passGen)

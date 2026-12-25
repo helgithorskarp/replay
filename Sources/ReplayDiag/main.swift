@@ -496,26 +496,10 @@ if let openingFrames {
         assets: MetadataPrefilter.run(
             assets: leveredAssets, configuration: configuration
         ).includedAssets.filter { wholeRollSignals[$0.stableID] != nil },
-        limit: openingFrames,
-        framesPerOccasion: environment["REPLAY_OPENING_DEPTH"].flatMap(Int.init)
-            ?? OpeningScanPlan.framesPerOccasion
+        limit: openingFrames
     ))
     leveredSignals = leveredSignals.filter { chapter.contains($0.key) }
     leveredEmbeddings = leveredEmbeddings.filter { chapter.contains($0.key) }
-    for (id, signal) in leveredSignals {
-        if environment["REPLAY_OPENING_GLANCE"] != nil, let first = signal.videoFrames.first {
-            var glance = signal
-            glance.aestheticScore = first.aestheticScore
-            glance.isUtility = first.isUtility
-            glance.faceRects = first.faceRects
-            glance.sceneLabels = first.sceneLabels
-            glance.textRegionCount = first.textRegionCount
-            glance.textRegionCoverage = first.textRegionCoverage
-            glance.videoFrames = []
-            leveredSignals[id] = glance
-        }
-        if environment["REPLAY_OPENING_NOSAL"] != nil { leveredSignals[id]?.salientRects = nil }
-    }
     let clips = leveredAssets.count {
         chapter.contains($0.stableID) && $0.mediaType == .video
     }
@@ -552,25 +536,6 @@ var input = ReplayPipelineInput(
     page: page
 )
 var out = ReplayPipeline.run(input)
-if openingFrames != nil, let posts = environment["REPLAY_OPENING_DEEPEN"].flatMap(Int.init) {
-    let readable = MetadataPrefilter.run(
-        assets: leveredAssets, configuration: configuration
-    ).includedAssets.filter { wholeRollSignals[$0.stableID] != nil }
-    var looked = Set(leveredSignals.keys)
-    for _ in 0..<(environment["REPLAY_OPENING_ROUNDS"].flatMap(Int.init) ?? 1) {
-        let more = OpeningScanPlan.rest(
-            ofDaysWith: out.state.queue.prefix(posts).flatMap(\.orderedAssetIDs),
-            assets: readable, looked: looked
-        )
-        looked.formUnion(more)
-        input.signals = wholeRollSignals.filter { looked.contains($0.key) }
-        input.fullEmbeddings = wholeRollEmbeddings.filter { looked.contains($0.key) }
-        input.plates = plates.filter { looked.contains($0.key) }
-        out = ReplayPipeline.run(input)
-    }
-    let clips = leveredAssets.count { looked.contains($0.stableID) && $0.mediaType == .video }
-    print("opening: \(looked.count) frames looked at, \(clips) of them clips")
-}
 if openingFrames != nil,
    let shown = environment["REPLAY_OPENING_SHOWN"].flatMap(Int.init) {
     var state = out.state
