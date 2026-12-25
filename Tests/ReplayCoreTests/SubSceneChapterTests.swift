@@ -99,6 +99,57 @@ struct SubSceneChapterTests {
         return built
     }
 
+    // MARK: - A trip's days
+
+    /// A trip to Kyoto read by somebody who lives in London, where it is eight
+    /// hours earlier. The hours are Kyoto's, counted from midnight of the first day.
+    private func kyotoDays(
+        _ frames: [(id: String, hour: Double, placed: Bool)]
+    ) -> [String: String] {
+        let midnight = Date(timeIntervalSince1970: 1_712_070_000)
+        let assets = frames.map {
+            AssetRecord(
+                stableID: $0.id,
+                creationDate: midnight.addingTimeInterval($0.hour * 3_600),
+                timeZoneIdentifier: $0.placed ? "Asia/Tokyo" : nil
+            )
+        }
+        return PostCandidateGenerator.tripDays(
+            assets,
+            context: PostGenerationContext(
+                assets: assets, signals: [:],
+                deviceTimeZone: TimeZone(identifier: "Europe/London")!
+            )
+        )
+    }
+
+    @Test("A picture a friend passed on belongs to the day it was where the trip was")
+    func aPassedOnPictureReadsTheTripsClock() {
+        let days = kyotoDays([
+            ("temple", 15, true), ("dinner", 20, true),
+            // Breakfast on the second day: in London it is still the evening before.
+            ("breakfast", 24 + 7, false), ("garden", 24 + 10, true),
+        ])
+        #expect(days["temple"] == "2024-04-03" && days["dinner"] == "2024-04-03")
+        #expect(days["breakfast"] == "2024-04-04" && days["garden"] == "2024-04-04")
+    }
+
+    @Test("A day only passed-on pictures tell is left as it was")
+    func aDayOfPassedOnPicturesStays() {
+        // Nobody with a clock was up on what London calls the second day, and supper is
+        // no part of the third one.
+        let days = kyotoDays([
+            ("temple", 15, true), ("friends", 24 + 20, false), ("supper", 48 + 1, false),
+            ("airport", 72 + 12, true),
+        ])
+        #expect(days["friends"] == "2024-04-04" && days["supper"] == "2024-04-04")
+        // One with a place never asks a neighbour what day it is.
+        #expect(days["airport"] == "2024-04-06")
+        // A trip nobody has a clock for is read at home.
+        #expect(kyotoDays([("a", 7, false), ("b", 20, false)])
+            == ["a": "2024-04-02", "b": "2024-04-03"])
+    }
+
     // MARK: - The seam rule
 
     /// A day with three real beats becomes three chapters.

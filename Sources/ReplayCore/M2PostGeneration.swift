@@ -4736,6 +4736,50 @@ public enum PostCandidateGenerator {
         var legacyForkBehaviour: Bool = false
     }
 
+    /// The day of the trip each frame belongs to.
+    ///
+    /// A picture without a place, one a friend passed on, carries no clock of its
+    /// own, and on the reader's clock at home an evening abroad can be the next
+    /// morning already. Where the trip has pictures of that next day the evening
+    /// would open their chapter, so it reads the clock of the frame nearest to it in
+    /// time that has one. A day only passed-on pictures tell is a chapter of its own
+    /// and stays one.
+    static func tripDays(
+        _ pool: [AssetRecord], context: PostGenerationContext
+    ) -> [String: String] {
+        func day(_ asset: AssetRecord, _ fallback: TimeZone) -> String {
+            let parts = ReplayMath.localComponents(
+                asset.creationDate,
+                timeZone: ReplayMath.timeZone(for: asset, fallback: fallback),
+                components: [.year, .month, .day]
+            )
+            return String(
+                format: "%04d-%02d-%02d",
+                parts.year ?? 0, parts.month ?? 0, parts.day ?? 0
+            )
+        }
+        let clocks = pool.filter {
+            $0.timeZoneIdentifier.flatMap(TimeZone.init(identifier:)) != nil
+        }
+        var days: [String: String] = [:]
+        for asset in pool { days[asset.stableID] = day(asset, context.deviceTimeZone) }
+        let told = Set(clocks.compactMap { days[$0.stableID] })
+        for asset in pool where told.contains(days[asset.stableID] ?? "") {
+            func away(_ clock: AssetRecord) -> TimeInterval {
+                abs(clock.creationDate.timeIntervalSince(asset.creationDate))
+            }
+            let nearest = clocks.min {
+                let left = away($0), right = away($1)
+                return left == right ? $0.stableID < $1.stableID : left < right
+            }
+            guard let nearest else { continue }
+            days[asset.stableID] = day(
+                asset, ReplayMath.timeZone(for: nearest, fallback: context.deviceTimeZone)
+            )
+        }
+        return days
+    }
+
     /// Source one: a trip's days, each cut again at its own pauses when it is big
     /// enough to carry several full chapters.
     ///
@@ -4751,20 +4795,6 @@ public enum PostCandidateGenerator {
         context: PostGenerationContext
     ) -> ChapterSource? {
         let floor = max(2, context.configuration.minimumStoryAssets)
-        func dayKey(_ asset: AssetRecord) -> String {
-            let zone = ReplayMath.timeZone(
-                for: asset, fallback: context.deviceTimeZone
-            )
-            let parts = ReplayMath.localComponents(
-                asset.creationDate,
-                timeZone: zone,
-                components: [.year, .month, .day]
-            )
-            return String(
-                format: "%04d-%02d-%02d",
-                parts.year ?? 0, parts.month ?? 0, parts.day ?? 0
-            )
-        }
         let pool: [AssetRecord]
         if clusterEventIDs.count > 1, !context.events.isEmpty {
             let worthyIDs = Set(
@@ -4776,7 +4806,8 @@ public enum PostCandidateGenerator {
         } else {
             pool = assets
         }
-        let chapters = Dictionary(grouping: pool, by: dayKey)
+        let days = tripDays(pool, context: context)
+        let chapters = Dictionary(grouping: pool) { days[$0.stableID] ?? "" }
             .filter { $0.value.count >= floor }
             .sorted { $0.key < $1.key }
             .map { (key: $0.key, value: $0.value) }
