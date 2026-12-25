@@ -28,9 +28,10 @@ extension FeedRanker {
     /// On test libraries four of five posts this far down were weak. Of the next ones,
     /// down from half the distance, every third was good, and that is too many.
     private static let clearlyBehind = 0.75
-    /// Never more than one in ten of the posts the first opening does not promise: where
-    /// many are behind, that is the library, and a small one keeps what it has.
+    /// Never more than one in ten of the posts after the first twenty: where many are
+    /// behind, that is the library, and a small one keeps what it has.
     private static let mostlyKept = 10
+    private static let allKept = 20
     /// New photographs have a place in the feed however plain they are.
     static let stillNew: TimeInterval = 28 * 86_400
 
@@ -43,7 +44,7 @@ extension FeedRanker {
         _ posts: [LastingPost], after earlier: [Double] = [], isFinished: Bool = false
     ) -> Set<Int> {
         let all = (isFinished ? earlier : earlier + posts.map(\.appeal)).sorted()
-        let more = all.count - DeviceFeedDefaults.openingPosts
+        let more = all.count - allKept
         guard more > 0 else { return [] }
         let spared = isFinished ? posts.count : more / mostlyKept
         let lower = all[(all.count - 1) / 4], upper = all[(all.count - 1) * 3 / 4]
