@@ -89,6 +89,27 @@ final class ComingBackTests: XCTestCase {
         XCTAssertEqual(prompt, 2)
     }
 
+    /// The rules changed while the first feed was still being made. Neither
+    /// the old posts nor the promise made with them may hold up the new ones.
+    @MainActor
+    func testAnUnfinishedFeedOfOldRulesIsBegunAgain() {
+        let model = finishedModel()
+        var state = model.persisted
+        state.checkpoint.lastCompletedAt = nil
+        state.feedState.streamingReveal = StreamingRevealState()
+        state.feedState.streamingReveal?.isOpen = true
+        model.replacePersistedStateForTesting(state)
+        model.forgetRetiredDraft()
+        XCTAssertEqual(model.persisted.feedState.queue.count, 6, "same rules, same feed")
+
+        state.feedState.rulesEpoch = PipelineRules.epoch - 1
+        model.replacePersistedStateForTesting(state)
+        model.forgetRetiredDraft()
+        XCTAssertTrue(model.posts.isEmpty)
+        XCTAssertTrue(model.isMakingFirstChapter)
+        XCTAssertEqual(model.persisted.signals.count, 24, "nothing is looked at again")
+    }
+
     // MARK: The order of a visit
 
     @MainActor

@@ -55,9 +55,10 @@ extension AppModel {
             checkLibrary()
             return
         }
+        if !isFinished { forgetRetiredDraft() }
         // A first pass cut short after its gate opened: that feed is up while
         // the rest of it is made behind it.
-        if !isFinished, !posts.isEmpty, !savedFeedIsRetired,
+        if !isFinished, !posts.isEmpty,
            persisted.feedState.streamingReveal?.isOpen == true {
             hasStableFirstFeed = true
             phase = .ready
@@ -66,6 +67,17 @@ extension AppModel {
             phase = .indexing
         }
         launchIndex(reason: .initial)
+    }
+
+    /// A feed that was still being made when the rules changed. It is begun
+    /// again from what is known about the photographs, or the new one would
+    /// have to outgrow the old one before anybody was let in.
+    func forgetRetiredDraft() {
+        guard savedFeedIsRetired else { return }
+        persisted.feedState.streamingReveal = nil
+        revealedSpecsByID.removeAll()
+        setQueue([])
+        publishPersistedState()
     }
 
     private func markOpenedFromDisk(isFinished: Bool) {
