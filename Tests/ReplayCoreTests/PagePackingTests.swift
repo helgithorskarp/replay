@@ -84,6 +84,22 @@ func sixPortraitFramesBecomeAPictureAQuadAndAPictureAndNeverAContactSheet() {
 }
 
 @Test
+func aPostTheFeedOpensOnNeverBeginsWithSmallTiles() {
+    func pages(_ aspects: [Double], opensLarge: Bool) -> [Int] {
+        PagePacker.plan(
+            assetIDs: ids(aspects.count), layout: .carousel, archetype: .montage,
+            geometry: geometry(aspects), opensLarge: opensLarge
+        ).map(\.assetIDs.count)
+    }
+    let four = Array(repeating: 0.75, count: 4)
+    #expect(pages(four, opensLarge: false) == [4])
+    #expect(pages(four, opensLarge: true).first == 1)
+    // Two wide pictures on one page are each as large as they would be alone.
+    let wide = [1.5, 1.5]
+    #expect(pages(wide, opensLarge: true) == pages(wide, opensLarge: false))
+}
+
+@Test
 func videoNeverTiles() {
     // Five portrait stills with a clip third: the clip takes a whole page and
     // nothing around it is allowed to swallow it.

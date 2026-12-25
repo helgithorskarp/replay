@@ -892,6 +892,7 @@ public final class PageLaw: @unchecked Sendable {
         let id: String
         let order: [String]
         let layout: PostLayout
+        let opensLarge: Bool
     }
     private var cache: [Key: [PlannedPage]] = [:]
     private let lock = NSLock()
@@ -911,7 +912,8 @@ public final class PageLaw: @unchecked Sendable {
     /// The pages of this post, in order, as the reader swipes them.
     public func pages(of spec: PostSpec) -> [PlannedPage] {
         let key = Key(
-            id: spec.id, order: spec.orderedAssetIDs, layout: spec.drawnLayout
+            id: spec.id, order: spec.orderedAssetIDs, layout: spec.drawnLayout,
+            opensLarge: spec.opensLarge ?? false
         )
         lock.lock()
         if let cached = cache[key] {
@@ -999,7 +1001,8 @@ public enum PagePacker {
         var oneTakePerPage: Bool = true
         /// A post with more pages behind it opens on a full-width page, so the
         /// best frame is not shown at a quarter of its size. A one-page post
-        /// may still be a collage.
+        /// may still be a collage, unless the feed opens on it
+        /// (`PostSpec.opensLarge`).
         var opensOnAPicture: Bool = true
 
         static var live: PackRules {
@@ -1025,11 +1028,13 @@ public enum PagePacker {
         layout: PostLayout,
         archetype: PostArchetype,
         geometry: (String) -> FrameGeometry?,
-        pageAspect: Double = PageShape.referencePageAspect
+        pageAspect: Double = PageShape.referencePageAspect,
+        opensLarge: Bool = false
     ) -> [PlannedPage] {
         plan(
             assetIDs: assetIDs, layout: layout, archetype: archetype,
-            geometry: geometry, pageAspect: pageAspect, rules: .live
+            geometry: geometry, pageAspect: pageAspect, rules: .live,
+            opensLarge: opensLarge
         )
     }
 
@@ -1039,7 +1044,8 @@ public enum PagePacker {
         archetype: PostArchetype,
         geometry: (String) -> FrameGeometry?,
         pageAspect: Double = PageShape.referencePageAspect,
-        rules: PackRules
+        rules: PackRules,
+        opensLarge: Bool = false
     ) -> [PlannedPage] {
         guard !assetIDs.isEmpty else { return [] }
         let frames = assetIDs.map(geometry)
@@ -1170,7 +1176,7 @@ public enum PagePacker {
                         if rules.oneTakePerPage, size > 1,
                            repeatsWithin(i..<(i + size)) { continue }
                         // The first page of a longer post is full width.
-                        if rules.opensOnAPicture, i == 0, size < n,
+                        if rules.opensOnAPicture, i == 0, size < n || opensLarge,
                            !shape.isFullWidth {
                             continue
                         }
@@ -1352,7 +1358,8 @@ public extension PostSpec {
             layout: drawnLayout,
             archetype: archetype,
             geometry: geometry,
-            pageAspect: pageAspect
+            pageAspect: pageAspect,
+            opensLarge: opensLarge ?? false
         )
     }
 }

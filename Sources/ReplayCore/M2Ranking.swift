@@ -1381,6 +1381,9 @@ public enum FeedRanker {
             warnings.append(edit.report(storefront: storefront))
             warnings.append(ownLife.report)
         }
+        if storefront > 0 {
+            openLarge(selected, behind: context.feedState.queue.count, in: &prepared)
+        }
         // The first screen is a designed opening like the opening slots, so both
         // spacing passes hold it in place.
         var arranged = context

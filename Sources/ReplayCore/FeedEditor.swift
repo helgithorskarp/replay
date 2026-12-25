@@ -1030,6 +1030,20 @@ extension FeedRanker {
         return order.count
     }
 
+    /// How many posts at the top never begin with a page of small tiles. The first
+    /// pictures are what a reader judges the feed by, and a tile of four is drawn at a
+    /// quarter of the page. Further down a page of four is a welcome change of pace.
+    static let postsOpeningLarge = 3
+
+    /// Marks them, counting the posts that already wait in front of the reader.
+    static func openLarge(
+        _ selected: [Int], behind queued: Int, in prepared: inout [PreparedPost]
+    ) {
+        for index in selected.prefix(max(0, postsOpeningLarge - queued)) {
+            prepared[index].spec.opensLarge = true
+        }
+    }
+
     /// Which cards come first, in order. Everything it weighs is on the cards,
     /// so the rule can be read, and tested, without a library.
     static func storefrontOrder(
