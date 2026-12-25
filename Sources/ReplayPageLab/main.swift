@@ -1,24 +1,17 @@
 import Foundation
 import ReplayCore
 
-// THE INSTRUMENT FOR THE TEMPLATE LIBRARY.
+// The instrument for the template library.
 //
-// It walks a feed's pages through `FeedPageComposer` — the same ledger the
-// phone runs, with the same feed-wide anti-repetition — and prints what each
-// page becomes and what it measures. It exists for two reasons and both are
-// about not being believed:
+// It walks a feed's pages through `FeedPageComposer`, the same ledger the
+// phone runs, with the same feed-wide anti-repetition, and prints what each
+// page becomes and what it measures:
 //
-// 1. PORT FIDELITY. The library was designed, rendered and judged in Python
-//    (`Tools/loop/work/run-0806/recon/templates/FINAL/`). A Swift
-//    transcription of a 700-line solver that is *nearly* right is worthless,
-//    because every sheet the design was approved on would then be a sheet of a
-//    different library. Running this over the same ten posts and diffing the
-//    39 template names against `roll.py` is the only proof that what ships is
-//    what was judged.
-// 2. AFTER-NUMBERS, taken with the shipping geometry on BOTH sides. The
-//    "today" column here is `PageShape.photoPlacements`, the real page the app
-//    draws right now — not a transcription of it, and not the pre-2026-08-06
-//    geometry the design's own before/after was taken against.
+// 1. Port fidelity. The library was designed and judged in Python, and diffing
+//    the template names this picks against `roll.py` checks that the Swift
+//    transcription is that library.
+// 2. After numbers. The "today" column is `PageShape.photoPlacements`, the
+//    page the app draws, not a transcription of it.
 //
 // USAGE
 //   replay-pagelab <pages.json> [--names] [--json <out>]
@@ -95,27 +88,17 @@ struct Input: Decodable {
 
 let arguments = Array(CommandLine.arguments.dropFirst())
 
-// MARK: - HIS OWN QUEUE, drawn through the shipping composer
+// MARK: - A device queue, drawn through the shipping composer
 //
 //     replay-pagelab --queue <device-index.json> --sheet <posts.json>
 //                    [--facts <facts.json>] [--page-aspect 0.4603]
 //
-// THE PAGES HE IS ACTUALLY LOOKING AT, and there was no way to draw them. A
-// device index carries the FEED — `feedState.queue` is the posts his phone is
-// showing, with their asset ids, their crop rects and the caption facts they
-// were written from — and every instrument in this project rebuilds a feed
-// from a library instead, which answers a different question: what would the
-// pipeline make of this roll today, not what is on his screen tonight.
+// A device index carries the feed on screen (`feedState.queue`, with asset ids,
+// crop rects and caption facts), whereas other instruments rebuild a feed from
+// a library. This draws the queue itself through `FeedPagePlanner`, with the
+// same composer ledger, and writes the dump `Tools/loop/render-pages.py` draws.
 //
-// For a wave about the LOOK that difference is the whole thing. He names posts
-// by where they sit in his queue ("the Carmel one, post 10"), and a mockup of
-// some other grouping of the same photographs is a mockup of a page he never
-// saw. This reads the queue, runs `FeedPagePlanner` — the same planner the
-// phone runs, with the same composer ledger — and writes the dump
-// `Tools/loop/render-pages.py` already knows how to draw.
-//
-// It decodes SECTION BY SECTION rather than as one type, for the reason
-// `DeviceIndexDecodeTests` exists: the index has no version field, so one
+// It decodes section by section, because the index has no version field and one
 // section that fails to decode must not take the others with it.
 if let queueFlag = arguments.firstIndex(of: "--queue"),
    arguments.count > queueFlag + 1 {
@@ -151,10 +134,9 @@ if let queueFlag = arguments.firstIndex(of: "--queue"),
         else { return PageShape.referencePageAspect }
         return value
     }()
-    // AN ID IN THIS FILE IS THE LOOK-SCOPED ONE — `<assetID>/L0/001` — all
-    // the way down: the queue speaks it, `assets[].stableID` is it, and
-    // `signals`/`cropHints` are keyed by it. Only the frame FILES on disk are
-    // named by the bare asset id, and the sheet renderer is what strips it.
+    // Ids here are the long form, `<assetID>/L0/001`, everywhere: the queue,
+    // `assets[].stableID`, `signals` and `cropHints`. Only the frame files on disk
+    // are named by the bare id, and the sheet renderer strips it.
     let posts = feedState.queue
     let planned = FeedPagePlanner.plan(
         posts: posts,
@@ -323,10 +305,9 @@ func deadBand(_ rects: [(y: Double, height: Double)]) -> Double {
     return worst / PageMetrics.height
 }
 
-/// The page AS THE APP DRAWS IT TODAY, through the shipping
-/// `PageShape.photoPlacements` — cells, aspect-fit, and last night's
-/// shoulder-to-shoulder offset that pushes the letterbox slack to the page's
-/// edges. Not a transcription: the function itself.
+/// The page as the app draws it, through the shipping
+/// `PageShape.photoPlacements`: cells, aspect-fit, and the shoulder-to-shoulder
+/// offset that pushes the letterbox slack to the page's edges.
 func today(shape: PageShape, frames: [InputFrame])
     -> (fill: Double, dead: Double, deadCentred: Double) {
     let geometries = frames.map(\.geometry)
@@ -369,10 +350,9 @@ struct PageResult {
     let todayDeadCentred: Double
 }
 
-// PROPOSALS MODE. Solve `PageTemplateLibrary.proposals` — the shapes drawn for
-// approval and deliberately not in the library — over the same frames, and dump
-// their geometry so a renderer draws what would ship rather than a picture of
-// it. Nothing about the shipping feed is touched by this flag.
+// Proposals mode: solve `PageTemplateLibrary.proposals`, the shapes drawn for
+// approval and not in the library, over the same frames and dump their
+// geometry. The shipping feed is not touched by this flag.
 if let index = arguments.firstIndex(of: "--proposals"),
    arguments.count > index + 1 {
     var out: [[String: Any]] = []

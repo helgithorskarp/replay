@@ -8,11 +8,9 @@ import Vision
 
 /// Builds a Replay test library from the Mac Photos library over a date range.
 ///
-/// The device only carries what the phone has indexed — both pulls from the
-/// owner's iPhone begin in December 2023 — so the years before that are
-/// unreachable from a device container and the pipeline has never been measured
-/// on them. They are the best generalization test available: the same person's
-/// photography, a different era, and (per the owner) a far higher junk ratio.
+/// A device container only carries what the phone has indexed. This reaches
+/// further back in the Mac library, a different era of the same photography and
+/// a useful generalization test.
 ///
 /// Signals come from the same five Vision requests the app runs, so a library
 /// built here is directly comparable to a device pull.

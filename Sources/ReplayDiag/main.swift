@@ -1,20 +1,13 @@
 import Foundation
 import ReplayCore
 
-// A MISSPELLED ABLATION IS A CONTROL RUN WEARING AN EXPERIMENT'S LABEL, and
-// this is the first thing this binary does about it.
+// Refuse to start on a `REPLAY_DISABLE` name that matches no rule: a
+// misspelled ablation is a control run labelled as an experiment, and its
+// unchanged numbers read as "the rule is free".
 //
-// `REPLAY_DISABLE` was a free-form string set: `rank.occasionClaimSpanDays`
-// (the knob's name) and `verdict.sittingTwinPost` (the check label) both
-// parsed cleanly, matched no rule, and produced a run whose numbers were the
-// unablated pipeline's. Filed as "the rule is free", that is evidence for
-// deleting a rule that was never actually taken off. Refusing to start costs
-// one re-run; a wrong number costs a merge.
-//
-// Harness only. `RuleSwitches.validationFailure()` is never called from app
-// code — a phone that will not build a feed because a diagnostics variable is
-// misspelt would be a worse bug than the one this closes, and nothing on the
-// phone sets the variable at all.
+// Harness only. The app never calls `RuleSwitches.validationFailure()`: a
+// phone that will not build a feed over a misspelt diagnostics variable would
+// be worse.
 if let failure = RuleSwitches.validationFailure() {
     FileHandle.standardError.write(Data((failure + "\n").utf8))
     exit(2)
@@ -120,20 +113,10 @@ func doubleKnob(_ name: String, _ apply: (Double) -> Void) {
         print("knob \(name) = \(value)")
     }
 }
-// The learned junk probe rides in as a file rather than a knob: it is a model,
-// and a generation that cannot say which weights filtered it is not
-// reproducible.
-//
-// It defaults to the weights the APP BUNDLES. The app has always loaded
-// `ReplayApp/Resources/JunkProbe.weights.json` from its bundle; the harness used
-// to load a probe only when `REPLAY_PROBE` was set, so a run that merely forgot
-// to source the profile scored must 301/360 83% with 150 junk frames against the
-// shipped 337/360 93% with 24 — a ten-point, six-times-the-junk measurement of a
-// pipeline nobody ships. That is not a slow path or a rough edge: it is how a
-// false number reaches a merge decision, which is the same failure the promoted
-// knobs closed in `2c87b92`. The default is now the phone's model and the
-// environment variable is an override, so the harness is the app unless someone
-// deliberately says otherwise.
+// The learned junk probe is read from a file, so a run can say which weights
+// filtered it. The default is the weights the app bundles
+// (`ReplayApp/Resources/JunkProbe.weights.json`), so a plain run measures what
+// ships; `REPLAY_PROBE` overrides it.
 let bundledProbePath = "ReplayApp/Resources/JunkProbe.weights.json"
 let probePath = environment["REPLAY_PROBE"] ?? bundledProbePath
 let probeURL = URL(fileURLWithPath: NSString(string: probePath).expandingTildeInPath)
@@ -325,24 +308,18 @@ doubleKnob("experienceVideoBonusSpan") { configuration.experienceVideoBonusSpan 
 doubleKnob("experienceVideoDurationKnee") { configuration.experienceVideoDurationKnee = $0 }
 doubleKnob("heroSubjectlessMinimumAesthetic") { configuration.heroSubjectlessMinimumAesthetic = $0 }
 
-// THE TABLE ABOVE IS RETIRED BY THE LINE BELOW, and it is left standing only
-// so the sweep scripts that already type `REPLAY_CFG_<name>` keep working.
-//
-// Every knob it does not mirror — 97 of them when this was counted — was
-// unreachable from a sweep, which is not the same as unimportant and is
-// invisible from the sweep's side. `REPLAY_CFG_JSON` encodes the whole
-// configuration, merges a sparse object over it and decodes the result, so a
-// knob added tomorrow is sweepable the moment it exists and no one has to
-// remember to transcribe it here. It runs LAST so an overlay is the final
-// word over any single-knob variable in the same environment.
+// The table above stays so that sweep scripts using `REPLAY_CFG_<name>` keep
+// working. It mirrors only some knobs; `REPLAY_CFG_JSON` reaches all of them:
+// it encodes the whole configuration, merges a sparse object over it and
+// decodes the result. It runs last, so the overlay wins over any single-knob
+// variable.
 //
 //     REPLAY_CFG_JSON='{"occasionDayDisjointTellings":2}'
 //     REPLAY_CFG_JSON='{"rankingWeights":{"depthRhythm":0.4}}'
 //     REPLAY_CFG_JSON=sweep/arm-7.json
 //
-// An unknown key exits non-zero for the same reason a misspelled
-// REPLAY_DISABLE does: a sweep arm that silently collapses onto the control is
-// how a knob gets reported flat.
+// An unknown key exits non-zero, because a sweep arm that silently collapses
+// onto the control reads as a flat knob.
 if let raw = environment["REPLAY_CFG_JSON"] {
     do {
         let text = try TuningOverlay.text(from: raw)
@@ -358,62 +335,33 @@ if let raw = environment["REPLAY_CFG_JSON"] {
 
 PostGenerationTrace.clusterID = ProcessInfo.processInfo
     .environment["REPLAY_TRACE_GEN"]
-// REPLAY_STRIP_SIGNALS=1 simulates a fresh install's very first pipeline run:
-// metadata only, no Vision signals, no embeddings, scoring incomplete. This is
-// the run whose promisePlan fixes the device's entire scoring order, so being
-// able to reproduce it on a Mac library is how scoring-order skew gets
-// measured instead of guessed at.
+// REPLAY_STRIP_SIGNALS=1 simulates a fresh install's first run: metadata only,
+// no Vision signals or embeddings, scoring incomplete. That run's promisePlan
+// fixes the device's scoring order.
 let stripSignals = environment["REPLAY_STRIP_SIGNALS"] == "1"
 if stripSignals { print("STRIPPED signals: simulating fresh-install metadata-only run") }
-// MID-PASS IS THE STATE EVERY REAL FEED IS BUILT IN, and until now the harness
-// could not express it: signals were either all present (`visionScoringComplete
-// = true`) or all absent. A device snapshot pulled off a phone carries a
-// PARTIAL signal set — 2,771 of 15,445 on the owner's roll — and handing that
-// to the pipeline while claiming scoring is finished measures a library nobody
-// has. Every gate keyed on `visionScoringComplete` (the streaming cluster
-// readiness wall, the uncovered-day lone arm, evidence fractions) then runs in
-// its settled branch here and its mid-pass branch on the phone, which is how a
-// mid-pass defect ships with a green gate.
+// Every real feed is built mid-pass, with a partial signal set. This sets
+// `visionScoringComplete = false` so the gates keyed on it (cluster readiness,
+// the uncovered-day lone arm, evidence fractions) take the branch they take on
+// the phone.
 let visionIncomplete = environment["REPLAY_VISION_INCOMPLETE"] == "1"
 if visionIncomplete {
     print("MID-PASS: visionScoringComplete=false — scoring gates run as they do on device")
 }
 
-// THE TWO FRACTIONS: A DEVICE-SHAPED STATE, EXPRESSIBLE.
+// Two fractions reproduce a phone's partial state from the command line.
+// `REPLAY_VISION_INCOMPLETE` only says the pass is unfinished; these make the
+// inputs unfinished too.
 //
-// `REPLAY_VISION_INCOMPLETE` says the pass is unfinished; it does not make the
-// INPUTS unfinished, and those are two different libraries. Every partial
-// state the loop has ever needed to reproduce was made by hand, with a
-// throwaway Python script that mutated a snapshot on disk — which means the
-// state that shipped a defect could never be re-run from a command line, and
-// the harness's own gates were all measured on a library nobody owns.
+//   REPLAY_SIGNAL_FRACTION=0.18       how much of the library Vision has scored.
+//   REPLAY_HEADER_NIL_FRACTION=0.81   how much has no camera-header result,
+//                                     because the original is only in iCloud.
+//                                     The provenance rules are keyed on it.
 //
-// Two fractions, because two different things go missing on a phone and
-// each one arms a different set of rules:
-//
-//   REPLAY_SIGNAL_FRACTION=0.18       how much of the roll Vision has scored.
-//                                     (His device mid-pass: 2,771 of 15,445.)
-//   REPLAY_HEADER_NIL_FRACTION=0.81   how much of the roll has NO camera-header
-//                                     verdict, because the original is evicted
-//                                     to iCloud and nobody will pay 49 GB to
-//                                     read one bit per asset. This is the one
-//                                     the whole provenance stack is keyed on,
-//                                     and every harness library ever built
-//                                     answers it 0% — which is exactly why the
-//                                     tri-state was read eleven different ways
-//                                     without anything failing.
-//
-// DETERMINISTIC AND STABLE UNDER RE-RUN: membership is a hash of the stable ID
-// against the fraction, so the same fraction always removes the same assets,
-// two fractions of the same roll nest (0.5 ⊂ 0.8), and a lever is reproducible
-// from the command line alone. Random sampling would make every measurement a
-// distribution and every bug report unreproducible.
-//
-// WHICH ASSETS SURVIVE IS NOT ARBITRARY EITHER: the scorer works newest-first,
-// so a partial signal set on a real device is a PREFIX of the roll in reverse
-// chronological order, not a scatter. `REPLAY_SIGNAL_FRACTION` reproduces that
-// shape; the header one is hash-scattered, because eviction is not
-// chronological.
+// Membership is a hash of the stable ID against the fraction, so runs repeat
+// and two fractions of one library nest. The scorer works newest first, so the
+// signal fraction keeps a newest-first prefix; eviction is not chronological,
+// so the header fraction is scattered.
 func fractionLever(_ name: String) -> Double? {
     guard let raw = environment[name], let value = Double(raw) else { return nil }
     return min(1, max(0, value))
@@ -429,20 +377,12 @@ func stableFraction(_ id: String) -> Double {
     }
     return Double(hash % 1_000_000) / 1_000_000
 }
-// CALIBRATION IS PINNED BY DEFAULT, because the app pins unconditionally.
+// Calibration is pinned by default, as the app pins it: every
+// distribution-calibrated threshold comes from some population, and the app
+// hands Core a deterministic stratified sample of 1,000 assets. An unpinned
+// harness derives different thresholds from the phone's.
 //
-// Every distribution-calibrated threshold in the pipeline is computed from
-// some population. `AppModel.currentCalibration()` always hands Core a
-// deterministic stratified 1,000-asset sample; this harness used to hand it
-// nothing at all unless REPLAY_CAL_SAMPLE was set, so the loop and the phone
-// were deriving their thresholds from different populations — the derived
-// library long side came out 5712 here and 4032 there. Measured on the gate
-// library, matching the app is also simply better: nice +2, overall +2,
-// junk -1. And a threshold read off a pinned sample is the only kind that is
-// reproducible at all.
-//
-// REPLAY_CAL_SAMPLE=<n> overrides the size; REPLAY_CAL_SAMPLE=0 restores the
-// old unpinned behaviour for anyone measuring what the pin costs.
+// REPLAY_CAL_SAMPLE=<n> overrides the size; 0 turns the pin off.
 let calibrationSampleSize = environment["REPLAY_CAL_SAMPLE"].flatMap(Int.init)
     ?? DeviceFeedDefaults.calibrationSampleSize
 let calibration: CalibrationPopulation? = {
@@ -465,30 +405,14 @@ let calibration: CalibrationPopulation? = {
 let referenceDate = ProcessInfo.processInfo.environment["REPLAY_REF_DATE"]
     .flatMap(Double.init)
     .map(Date.init(timeIntervalSince1970:)) ?? Date()
-// REPLAY_DEVICE_TZ pins the phone's own zone; the owner's home zone by
-// default, NOT `.current`.
-//
-// `.current` is the zone of whatever Mac the harness happens to be running
-// on, and it is the zone every frame with no capture metadata of its own
-// falls back to. Running the identical binary and library from eight hours
-// further west re-dates those frames a day backwards: two posts came
-// out headlined "June 29" over frames shot on June 30, and quality.py — which
-// reads the manifest's own +00:00 offset — called them false. Nobody was
-// wrong; the generation simply was not a function of its inputs.
-//
-// This used to say `UTC`, which agreed with the app's `.current` only because
-// of where both were run. Naming the zone says what is meant
-// and keeps the agreement true for a reason instead of by coincidence; the
-// zone is UTC+0 year-round, so nothing about this run changes.
-// THE REAL MANIFEST, because that is what the phone loads.
-//
-// This used to be a single invented track. Music does not decide which posts
-// ship — measured zero difference in membership, order and copy on the gate
-// library — but it decides which track each post carries, and one fake track
-// means the loop could never see a sequencing bug at all. REPLAY_MUSIC_MANIFEST
-// overrides the path. The invented track survives as the FALLBACK, because an
-// empty track list makes PostMaterializer throw and the feed comes out empty:
-// a missing manifest must degrade to a measurable run, not a silent zero.
+// REPLAY_DEVICE_TZ pins the phone's zone, which frames with no capture zone of
+// their own fall back to. The default is a named zone and not `.current`, so a
+// run does not depend on where the Mac is.
+// The real music manifest, because that is what the phone loads. Music does
+// not decide which posts ship, only which track each carries, and a single
+// invented track cannot show a sequencing bug. REPLAY_MUSIC_MANIFEST overrides
+// the path. The invented track is the fallback, because with no tracks
+// PostMaterializer throws and the feed comes out empty.
 let fallbackTrack = MusicTrack(
     id: "t", filename: "t.m4a", moodTags: ["chill"], bpm: 90,
     energy: 0.5, valence: 0.5, loopable: true, license: "CC0"
@@ -506,7 +430,7 @@ let musicTracks: [MusicTrack] = {
     print("music: \(manifest.tracks.count) tracks from \(path)")
     return manifest.tracks
 }()
-// The gazetteer the APP BUNDLES, exactly like the probe above: the harness is
+// The gazetteer the app bundles, like the probe above: the harness is
 // the app unless someone deliberately says otherwise. REPLAY_GAZETTEER
 // overrides for ablation ("" disables).
 let placeNames: PlaceNameResolver? = {
@@ -528,8 +452,8 @@ let placeNames: PlaceNameResolver? = {
     print("gazetteer: loaded [\(environment["REPLAY_GAZETTEER"] == nil ? "bundled" : "REPLAY_GAZETTEER")]")
     return resolver
 }()
-// The two levers applied, in the order the device produces them: the roll
-// first (headers), then what has been scored.
+// The two levers, in the order the device produces them: headers first, then
+// what has been scored.
 var leveredAssets = snap.assets
 if let fraction = fractionLever("REPLAY_HEADER_NIL_FRACTION") {
     var blanked = 0
@@ -550,9 +474,8 @@ if let fraction = fractionLever("REPLAY_HEADER_NIL_FRACTION") {
 var leveredSignals = stripSignals ? [:] : snap.signals
 var leveredEmbeddings = stripSignals ? [:] : fullEmbeddings
 if let fraction = fractionLever("REPLAY_SIGNAL_FRACTION"), !stripSignals {
-    // Newest-first, because that is the order the device scores in: a
-    // mid-pass roll is a recent prefix, not a scatter, and a rule that behaves
-    // differently on old frames would be measured wrong by a scatter.
+    // Newest first, the order the device scores in: a mid-pass library is a recent
+    // prefix, and a scatter would measure old-frame rules wrongly.
     let newestFirst = snap.assets.sorted {
         $0.creationDate == $1.creationDate
             ? $0.stableID > $1.stableID
@@ -569,17 +492,16 @@ if let fraction = fractionLever("REPLAY_SIGNAL_FRACTION"), !stripSignals {
             + " \(snap.assets.count) assets scored (newest first)"
     )
 }
-// THE FIRST CHAPTER, AS A STRANGER GETS IT.
+// The first chapter, as a new reader gets it.
 //
 //   REPLAY_OPENING=800        only the first 800 frames of the opening plan
 //                             have been looked at, and the feed is built from
-//                             them by the same final passes as a whole roll.
+//                             them by the same final passes as a whole library.
 //   REPLAY_OPENING_SHOWN=20   the first 20 of those posts have been shown; the
-//                             rest of the roll then arrives, and the feed that
-//                             comes out is the one the scan ends with.
+//                             rest of the library then arrives, and the output
+//                             is the feed the scan ends with.
 //
-// The plan is drawn over the frames this snapshot has pixels for: the others
-// were never on the phone it came from.
+// The plan is drawn over the frames this snapshot has pixels for.
 let openingFrames = environment["REPLAY_OPENING"].flatMap(Int.init)
 let wholeRollSignals = leveredSignals
 let wholeRollEmbeddings = leveredEmbeddings
@@ -609,8 +531,7 @@ var input = ReplayPipelineInput(
     configuration: configuration,
     // Shared with the App by name, never retyped. See DeviceFeedDefaults.
     seed: DeviceFeedDefaults.feedSeed,
-    // A pulled device container is NOT necessarily a finished pass — the one
-    // this was written for had 2,771 of 15,445 assets scored — so
+    // A pulled device container is not necessarily a finished pass, so
     // REPLAY_VISION_INCOMPLETE exists to say so.
     visionScoringComplete: !stripSignals && !visionIncomplete,
     calibration: openingFrames == nil ? calibration : nil,
@@ -639,9 +560,7 @@ if openingFrames != nil,
         + " photographs and their place through the rest of the scan")
     out.rankingResult.posts = out.state.queue
 }
-// Per-stage cost, largest first — recorded since forever, surfaced never,
-// which is why perf claims about this pipeline kept being measured with a
-// wall clock and a prayer.
+// Per-stage cost, largest first.
 for (stage, seconds) in out.stageTimings.sorted(by: { $0.value > $1.value }) {
     let padded = stage.padding(toLength: 24, withPad: " ", startingAt: 0)
     print("stage \(padded) \(String(format: "%8.3f", seconds)) s")
@@ -677,11 +596,9 @@ if let clusterPrefix = ProcessInfo.processInfo.environment["REPLAY_TRACE_CLUSTER
         print("CTRACE \(mark) \(candidate.id.prefix(60)) frames=\(candidate.orderedAssetIDs.count) rejected=\(fate?.rejectedReasons.sorted() ?? [])")
     }
 }
-// REPLAY_TRACE_DAY=<yyyy-MM-dd> answers the loop's most common question: a day
-// holds N usable frames and ships one — was a story candidate never built, or
-// was it built and ranked out? Every candidate touching the day is listed with
-// its size and its rejection reasons, so generation and ranking stop being
-// indistinguishable from the outside.
+// REPLAY_TRACE_DAY=<yyyy-MM-dd> answers why a day with many usable frames ships
+// only one: was a story candidate never built, or built and ranked out? Every
+// candidate touching the day is listed with its size and rejection reasons.
 if let traceDay = ProcessInfo.processInfo.environment["REPLAY_TRACE_DAY"] {
     let formatter = DateFormatter()
     formatter.dateFormat = "yyyy-MM-dd"
@@ -748,10 +665,9 @@ if let tracePrefix = ProcessInfo.processInfo.environment["REPLAY_TRACE_ASSET"] {
 }
 // Which worthy events never reached a candidate — the recall question the
 // ground-truth loop keeps asking.
-// DELIVERY, not claim: "did anything at all get built that holds this
-// event's frames". A bag no longer claims the occasions it was never built
-// from, and reading the claim here made 58 events look orphaned that a
-// footnote post was carrying all along.
+// Delivery, not claim: whether anything built holds this event's frames. A bag
+// does not claim the occasions it was not built from, so claims alone would
+// make events look orphaned.
 var candidateEventIDs: Set<String> = []
 for candidate in out.candidates {
     candidateEventIDs.formUnion(candidate.deliveredEventIDs)
@@ -785,7 +701,7 @@ for decision in out.dedupeResult.decisions {
 }
 print("dispositions:", decisionCounts.sorted { $0.value > $1.value })
 // The third way, counted: frames the learned probe convicted with no
-// provenance evidence behind it. They are NOT condemned — the number is the
+// provenance evidence behind it. They are not condemned; the number is the
 // size of the doubt the interest floor then has to arbitrate.
 let unsure = Set(out.dedupeResult.unsureAssetIDs)
 let unsureShipped = Set(
@@ -802,12 +718,8 @@ for decision in out.dedupeResult.decisions {
     attribution[rule, default: 0] += 1
 }
 print("junk attribution:", attribution.sorted { $0.value > $1.value })
-// ALL OF THEM, one per line. `.prefix(6)` silently ate the rest, and the
-// warnings are not ordered by importance — they are ordered by the stage that
-// wrote them. Hunting a one-frame feed change through this wave cost an hour
-// on exactly that: the coherence split's own line, which names the parts the
-// mint refused and why, sits past the sixth warning on every real roll, so an
-// instrument that reports "no coherence line" was reporting the truncation.
+// Every warning, one per line. They are ordered by the stage that wrote them,
+// not by importance, so a truncated list reads as "no such warning".
 print("warnings: \(out.rankingResult.constraintWarnings.count)")
 for warning in out.rankingResult.constraintWarnings {
     print("  · \(warning)")
@@ -863,7 +775,7 @@ where cluster.lens == .trip || cluster.lens == .anniversary {
     )
 }
 
-// A story that spans places the user travelled between is the most visible
+// A story that spans places the reader travelled between is the most visible
 // kind of incoherence, so report it directly.
 let byID = Dictionary(uniqueKeysWithValues: snap.assets.map { ($0.stableID, $0) })
 // The copy relation's bars, measured on this snapshot exactly as the
@@ -890,12 +802,9 @@ for post in out.rankingResult.posts {
 }
 print("posts spanning >1 coarse region: \(spanning) / \(out.rankingResult.posts.count)")
 
-// WHAT THE FEED READ OFF ITS OWN PIXELS.
-//
-// A caption that names a place has to be auditable back to the reads that
-// support it, or the claim "no caption is fabricated" is unverifiable. This
-// prints every post whose frames carry recognised text and what the gate did
-// with it, so any spoken name can be traced to the confidences behind it.
+// What the feed read off its own pixels. A caption that names a place has to
+// be traceable to the reads that support it, so this prints every post whose
+// frames carry recognised text and what the gate did with it.
 var readPosts = 0
 for (position, post) in out.rankingResult.posts.enumerated() {
     let frames = post.orderedAssetIDs.compactMap { byID[$0] }
@@ -911,7 +820,7 @@ for (position, post) in out.rankingResult.posts.enumerated() {
         }
     )
     guard !reading.isEmpty else { continue }
-    // Whether the caption actually SAYS it. A merged month telling drops a
+    // Whether the caption actually says it. A merged month telling drops a
     // read place on purpose (`refreshCaptionAfterMerge`: the post is no
     // longer about one occasion), so "read" and "spoken" are different
     // numbers and printing only the first would overstate the win.
@@ -939,10 +848,8 @@ let postMix = Dictionary(
 ).mapValues(\.count)
 print("posts by lens/archetype:", postMix.sorted(by: { $0.key < $1.key }))
 
-// SWIPES and FILL, in the pipeline's own summary. The feed shipped 663 pages
-// for 745 frames with a median page 39% blurred plate and no stage anywhere
-// computed either number — which is how a change that made the scroll 19%
-// longer passed every gate it was watched by.
+// Swipes and fill, so a change that makes the scroll longer or the pages
+// emptier is visible.
 do {
     let plans = out.rankingResult.posts.map { post in
         post.pagePlan(
@@ -1015,32 +922,23 @@ for post in out.rankingResult.posts.prefix(14) {
 // so the refinement loop can audit content without re-running the pipeline.
 if let dumpPath = CommandLine.arguments.dropFirst(2).first {
     var rows: [[String: Any]] = []
-    // THE DRAWN PLAN, and why the packer's own plan is not it.
+    // The drawn plan beside the packer's. `PagePacker.plan` reports the fill of an
+    // aspect-fit page, but a composed slot is filled by its crop, so `pages` is the
+    // packer's grouping and `drawn` is what the reader swipes, composed through the
+    // same `FeedPageComposer` ledger the phone runs, in feed order.
     //
-    // `PagePacker.plan` reports the fill of an ASPECT-FIT page, and since the
-    // template library shipped that is not what a multi-frame page draws: a
-    // composed slot is FILLED by its crop. An instrument that reports the
-    // packer's number for a composed page is reporting a page nobody sees. So
-    // the dump carries both — `pages` is the packer's grouping, `drawn` is
-    // what the reader swipes, composed through the same `FeedPageComposer`
-    // ledger the phone runs, in feed order.
-    //
-    // The crop hints come from the CANDIDATES, which is where the pipeline put
-    // them: an `IndexSnapshot` carries `faceRects` on its signals but no
-    // `CropHint`, and re-deriving them here would be a second answer.
+    // Crop hints come from the candidates: an `IndexSnapshot` carries `faceRects`
+    // but no `CropHint`.
     var hintsByID: [String: CropHint] = [:]
     for prepared in out.preparedPosts {
         for (id, hint) in prepared.candidate.cropHints { hintsByID[id] = hint }
     }
-    // THE PAGE THIS DUMP IS ABOUT, and until 0821 it was always the reference
-    // one. `FeedPagePlanner.plan` takes a page aspect — the phone hands it the
-    // device's own — and this instrument never passed it, so every audit sheet
-    // ever judged was the 440x956 page and not the page on his phone. They are
-    // the same on his 16 Pro Max and 22% apart on an SE, which is exactly the
-    // class of defect `fitted(toPageAspect:)` exists to catch.
+    // The page aspect this dump is planned for. The phone hands
+    // `FeedPagePlanner.plan` its own, and a short screen differs from the default
+    // reference page enough to matter.
     //
     //     --page-aspect 0.4603      the reference (default)
-    //     --page-aspect 0.46025     his phone, 440x956 (identical)
+    //     --page-aspect 0.46025     440x956
     //     --page-aspect 0.5622      an SE, 375x667
     let pageAspect: Double = {
         guard let flag = CommandLine.arguments.firstIndex(of: "--page-aspect"),
@@ -1084,10 +982,9 @@ if let dumpPath = CommandLine.arguments.dropFirst(2).first {
                 "date": asset.map {
                     ISO8601DateFormatter().string(from: $0.creationDate)
                 } ?? "",
-                // The file's shape, so an offline instrument can ask what the
-                // page LOOKS like without re-reading the library: a 16:9 clip
-                // drawn full bleed is a sliver over a blurred plate of itself,
-                // and nothing in posts.json used to say so.
+                // The file's shape, so an offline instrument can ask what the page looks like
+                // without re-reading the library: a 16:9 clip drawn full bleed is a sliver
+                // over a blurred plate of itself.
                 "w": asset?.pixelWidth ?? 0,
                 "h": asset?.pixelHeight ?? 0,
                 "video": asset?.mediaType == .video,
@@ -1098,7 +995,7 @@ if let dumpPath = CommandLine.arguments.dropFirst(2).first {
                 } ?? []
             ])
         }
-        // The PAGES the reader swipes, each with its shape and its FILL — the
+        // The pages the reader swipes, each with its shape and its fill: the
         // share of the page the photographs cover, aspect-fit and uncropped.
         // Dumped rather than re-derived for the same reason `layout` is: the
         // off-device renderer draws what the pipeline decided, and an
@@ -1115,12 +1012,11 @@ if let dumpPath = CommandLine.arguments.dropFirst(2).first {
         )
         let plan = post.pagePlan(geometry: geometry)
         rows.append([
-            // The post's own id, so a sheet can join this row to the caption
-            // FACT SHEET (`REPLAY_CAPTION_FACTS`) and draw the place and the
-            // date a page actually carries instead of re-deriving them.
+            // The post's id, so a sheet can join this row to the caption fact sheet
+            // (`REPLAY_CAPTION_FACTS`).
             "id": post.id,
             "archetype": post.archetype.rawValue,
-            // The DRAWN shape, so an offline instrument reads what the phone
+            // The drawn shape, so an offline instrument reads what the phone
             // draws instead of re-deriving it from the archetype and silently
             // disagreeing with the app.
             "layout": post.drawnLayout.rawValue,
@@ -1132,30 +1028,22 @@ if let dumpPath = CommandLine.arguments.dropFirst(2).first {
                     "fill": (page.fill * 1000).rounded() / 1000,
                 ] as [String: Any]
             },
-            // WHAT THE READER ACTUALLY SWIPES: the same pages after the
-            // template ledger has had them. `fill` here is the DRAWN share of
-            // the page — a composed page's own, a solo clip's window, and the
-            // aspect-fit number only where nothing composed.
+            // What the reader actually swipes: the same pages after the template ledger
+            // has had them. `fill` here is the drawn share of the page: a composed page's
+            // own, a solo clip's window, and the aspect-fit number where nothing
+            // composed.
             "drawn": (drawnPlan.indices.contains(postIndex)
                 ? drawnPlan[postIndex] : []).map { page in
-                // WHERE THE PICTURE BEGINS, in points down the page — the one
-                // number the 0821 anchor law is about, and the one no
-                // instrument could read. It is asked of whichever path
-                // actually draws this page (a composition's own rectangles, a
-                // lone clip's window, or the packer's cells through
-                // `photoPlacements`) rather than re-derived, because an audit
-                // that re-implements the placement is an audit that agrees
-                // with itself and not with the phone.
+                // Where the picture begins, in points down the page. It is asked of whichever
+                // path draws the page (a composition's rectangles, a lone clip's window, or
+                // the packer's cells through `photoPlacements`) and not re-derived, so an
+                // audit cannot disagree with the phone.
                 let pageHeight = PageMetrics.width / max(1e-9, pageAspect)
                 var blockTop = -1.0
                 var blockHeight = -1.0
-                // AND WHERE EVERY PHOTOGRAPH ON AN UNCOMPOSED PAGE IS DRAWN,
-                // as fractions of the page. `rects` already says this for a
-                // composed page and `window` for a lone clip; the packer's own
-                // cells said it NOWHERE, so every audit sheet re-derived the
-                // aspect-fit placement in Python and believed itself. That
-                // transcription is what drew a centre crop over his Levi's
-                // pages. One answer, dumped from the function that draws.
+                // Where every photograph on an uncomposed page is drawn, as fractions of the
+                // page, dumped from the function that draws. `rects` covers a composed page
+                // and `window` a lone clip.
                 var boxes: [[Double]] = []
                 if let composition = page.composition {
                     blockTop = (composition.rects.map(\.y).min() ?? 0) * pageHeight
@@ -1197,19 +1085,16 @@ if let dumpPath = CommandLine.arguments.dropFirst(2).first {
                     "first": page.firstFrameIndex,
                     "template": page.composition?.templateName ?? "",
                     "top": (blockTop * 100).rounded() / 100,
-                    // AND HOW TALL THE BLOCK IS, so the audit can check the
-                    // anchor law as a formula rather than re-deriving a
-                    // placement: top == max(0, min(stageTop, page - block)).
+                    // And how tall the block is, so the anchor rule can be checked as a formula:
+                    // top == max(0, min(stageTop, page - block)).
                     "block": (blockHeight * 100).rounded() / 100,
                     "fill": ((page.composition?.fill
                         ?? page.soloWindow?.fill ?? page.fill) * 1000)
                         .rounded() / 1000,
                 ]
-                // WHERE EACH PHOTOGRAPH SITS AND WHAT IS KEPT OF IT — the
-                // composed page's own answer, so an off-device instrument can
-                // audit placement without re-implementing the solver and
-                // silently disagreeing with the phone. Fractions of the page,
-                // origin top-left, in the page's frame order.
+                // Where each photograph sits and what is kept of it, as the composed page
+                // says, so an off-device instrument need not re-implement the solver.
+                // Fractions of the page, origin top-left, in the page's frame order.
                 if let composition = page.composition {
                     row["rects"] = composition.rects.map {
                         [$0.x, $0.y, $0.width, $0.height]
@@ -1240,12 +1125,9 @@ if let dumpPath = CommandLine.arguments.dropFirst(2).first {
                     row["window"] = [
                         "x": window.rect.x, "y": window.rect.y,
                         "w": window.rect.width, "h": window.rect.height,
-                        // THE WINDOW'S ORIGIN, and it was missing. The crop's
-                        // SIZE alone cannot be drawn: `TemplateCropSolver`
-                        // slides the window off centre to keep a face whole, so
-                        // an instrument assuming a centred crop draws a page the
-                        // phone does not. Same fields as `crops` above, in the
-                        // same space.
+                        // The window's origin too: `TemplateCropSolver` slides the crop off centre to
+                        // keep a face whole, so its size alone cannot be drawn. Same fields and space
+                        // as `crops` above.
                         "cropX": window.crop.x, "cropY": window.crop.y,
                         "cropW": window.crop.width, "cropH": window.crop.height,
                     ]
@@ -1253,11 +1135,8 @@ if let dumpPath = CommandLine.arguments.dropFirst(2).first {
                 return row
             },
             "lens": post.provenance.lens.rawValue,
-            // WHERE THE POST CAME FROM. A month bag, a subject catalogue and
-            // a day telling are three different claims about scope, and an
-            // instrument that reads only `lens` cannot tell them apart —
-            // which is how a 340-day bag was diagnosed for hours as a broken
-            // day lens instead of a merge that never rewrote its provenance.
+            // Where the post came from. A month bag, a subject catalogue and a day telling
+            // claim different scopes, and `lens` alone cannot tell them apart.
             "clusterID": post.provenance.clusterID,
             "headline": post.headline,
             "subhead": post.subhead,
@@ -1265,7 +1144,7 @@ if let dumpPath = CommandLine.arguments.dropFirst(2).first {
             // the writer could find nothing to say about without re-deriving
             // the vocabulary and disagreeing with the engine.
             "captionNamesNothing": post.captionNamesNothing ?? false,
-            // The branch LIST the headline came out of, when it came out of
+            // The branch list the headline came out of, when it came out of
             // one. Repetition of FORM is the defect that is hardest to count
             // from the text alone — twelve ways of saying "I took this twice"
             // share no words — and this is the writer telling the instrument
@@ -1275,9 +1154,8 @@ if let dumpPath = CommandLine.arguments.dropFirst(2).first {
             "members": members
         ])
     }
-    // The discard pile rides along so every render shows the kills next to
-    // the feed: recall bugs (real memories filtered) are as visible as
-    // precision bugs (junk shipped).
+    // The discard pile rides along so every render shows what was filtered next to
+    // the feed.
     var discardsByReason: [String: [String]] = [:]
     for decision in out.dedupeResult.decisions {
         switch decision.disposition {
@@ -1315,19 +1193,11 @@ if let dumpPath = CommandLine.arguments.dropFirst(2).first {
     try! data.write(to: URL(fileURLWithPath: dumpPath))
     print("dumped \(rows.count) rows (incl. discards) to \(dumpPath)")
 
-    // THE FACT SHEET EACH POST'S WORDS WERE WRITTEN FROM.
-    //
-    // `posts.json` carries the sentence and not the facts behind it, so every
-    // question about whether a caption is TRUE of its post has had to be
-    // inferred from the words — which is how a photograph taken 2024-08-19
-    // shipped headlined "the fourth of july, documented" and the only way to
-    // see it was to read 175 headlines by eye. `PostSpec.captionInputs` is the
-    // sheet the writer was handed; dumped here it makes the claim checkable
-    // against the frames the post actually ships.
-    //
-    // Off unless asked for, and a separate file, so the shape of `posts.json`
-    // — which `postdiff.py`, `coverage.py` and `feedscore.py` all parse — does
-    // not move.
+    // The fact sheet each post's words were written from. `PostSpec.captionInputs`
+    // is what the writer was handed; dumping it makes a claim checkable against
+    // the frames the post ships. Off unless asked for, and a separate file, so the
+    // shape of `posts.json`, which `postdiff.py`, `coverage.py` and `feedscore.py`
+    // parse, does not move.
     if let factsPath = ProcessInfo.processInfo.environment["REPLAY_CAPTION_FACTS"] {
         let iso = ISO8601DateFormatter()
         var factRows: [[String: Any]] = []
@@ -1353,7 +1223,7 @@ if let dumpPath = CommandLine.arguments.dropFirst(2).first {
             row["subhead"] = post.subhead
             row["family"] = post.captionFamily ?? ""
             row["frames"] = post.orderedAssetIDs.count
-            // What the post ACTUALLY holds, so a fact can be checked against
+            // What the post actually holds, so a fact can be checked against
             // it without a second pass over the library.
             row["firstFrameDate"] = dates.first.map { iso.string(from: $0) } ?? ""
             row["lastFrameDate"] = dates.last.map { iso.string(from: $0) } ?? ""
@@ -1364,9 +1234,8 @@ if let dumpPath = CommandLine.arguments.dropFirst(2).first {
             row["inStartDate"] = iso.string(from: inputs.startDate)
             row["inEndDate"] = iso.string(from: inputs.endDate)
             row["inSeason"] = inputs.season.rawValue
-            // WITHOUT THE ZONE THE SHEET CANNOT BE CHECKED. A frame shot at
-            // 03:26Z in California is a Sunday evening, and an auditor reading
-            // the timestamps in UTC will call four correct weekdays wrong.
+            // Without the zone the sheet cannot be checked: weekdays read from UTC
+            // timestamps can look wrong when they are not.
             row["inStartZone"] = inputs.startTimeZoneIdentifier ?? ""
             row["inEndZone"] = inputs.endTimeZoneIdentifier ?? ""
             row["inDeviceZone"] = inputs.deviceTimeZoneIdentifier ?? ""
@@ -1380,9 +1249,9 @@ if let dumpPath = CommandLine.arguments.dropFirst(2).first {
             row["inPlayedVideoSeconds"] = inputs.playedVideoSeconds
             row["inSubjectDayCount"] = inputs.subjectDayCount ?? -1
             row["inSpanSeconds"] = inputs.spanSeconds
-            // WHERE, RELATIVE TO EVERYWHERE ELSE HE GOES. Dumped for the same
-            // reason the weekday is: a place claim is only auditable against
-            // the fact it was written from. `-1` and `""` are "no claim".
+            // Where, relative to everywhere else the reader goes. Dumped like the weekday:
+            // a place claim is only auditable against the fact it was written from. `-1`
+            // and `""` mean no claim.
             row["inPlaceVisitDays"] = inputs.placeVisitDays ?? -1
             row["inPlaceVisitCount"] = inputs.placeVisitCount ?? -1
             row["inPlaceVisitOrdinal"] = inputs.placeVisitOrdinal ?? -1
@@ -1400,12 +1269,9 @@ if let dumpPath = CommandLine.arguments.dropFirst(2).first {
         print("dumped \(factRows.count) caption fact sheets to \(factsPath)")
     }
 
-    // Every SHAPE the ranker was ever offered for an occasion, shipped or not.
-    // "Generation mints no differently-shaped sibling" is the recorded reason
-    // 21 of 27 form-substitution opportunities went unfilled, and it was
-    // inferred from the shipped feed — which cannot tell "no sibling existed"
-    // apart from "the sibling existed and was refused". This is the menu, with
-    // the refusal against each dish.
+    // Every shape the ranker was offered for an occasion, shipped or not, with the
+    // refusal against each. The shipped feed cannot tell "no sibling existed" from
+    // "the sibling was refused".
     let shippedIDs = Set(out.rankingResult.selectedCandidateIDs)
     var refusalsByCandidate: [String: [String]] = [:]
     for explanation in out.rankingResult.explanations {
@@ -1475,7 +1341,7 @@ if let dumpPath = CommandLine.arguments.dropFirst(2).first {
     try! eventData.write(to: URL(fileURLWithPath: eventPath))
     print("dumped \(eventRows.count) events to \(eventPath)")
 
-    // Every asset's fate, unsampled: the loop's leftover audit needs to know
+    // Every asset's fate, unsampled: the leftover audit needs to know
     // exactly which assets reached no post and why, so they can be rendered and
     // looked at. Sampled discard rows above are for eyeballing walls; this is
     // the complete ledger.
@@ -1492,12 +1358,9 @@ if let dumpPath = CommandLine.arguments.dropFirst(2).first {
     for post in out.rankingResult.posts {
         for id in post.orderedAssetIDs { deliveredCounts[id, default: 0] += 1 }
     }
-    // Whether a frame was ever *offered* to ranking, not just whether it
-    // shipped. Without this the two failure modes are indistinguishable: a
-    // memory ranking refused and a memory post generation never built a post
-    // around both read as "available, not delivered", and they need opposite
-    // fixes. Counted over prepared specs and raw candidates alike, because a
-    // candidate that never became a spec is its own kind of loss.
+    // Whether a frame was ever offered to ranking, not just whether it shipped:
+    // "ranking refused it" and "generation built no post around it" need opposite
+    // fixes. Counted over prepared specs and raw candidates.
     var candidateCounts: [String: Int] = [:]
     for candidate in out.candidates {
         for id in candidate.orderedAssetIDs { candidateCounts[id, default: 0] += 1 }

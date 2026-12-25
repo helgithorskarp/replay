@@ -27,17 +27,11 @@ enum ReplayEvalCommand {
         let manifestData = try Data(contentsOf: manifestURL)
         let tracks = try EvaluationDataLoader.decodeMusicManifest(manifestData)
 
-        // THE GATE RUNS THE SHIPPED PIPELINE OR IT IS NOT A GATE.
-        //
-        // The probe and the gazetteer are files the app carries in its bundle,
-        // and this binary used to load neither — so the number it printed for
-        // the reference roll (must 301/360, junk 150) was a measurement of a
-        // pipeline nobody ships, ten points and six times the junk away from
-        // what the phone does with the same library. `ShippedInputs` owns the
-        // default-is-the-bundle / environment-is-the-override contract that
-        // `replay-diag` already followed, and every banner it returns is
-        // printed, loudly, including the failures: a plausible-looking wrong
-        // number is the thing being prevented.
+        // The gate runs the shipped pipeline: the probe and the gazetteer are files
+        // the app bundles, and `ShippedInputs` owns the rule that the bundle is the
+        // default and the environment overrides it. Every banner it returns is
+        // printed, failures included, because a plausible wrong number is what this
+        // prevents.
         let environment = ProcessInfo.processInfo.environment
         var configuration = TuningConfiguration.default
         let probe = ShippedInputs.junkProbe(environment: environment)
@@ -281,10 +275,8 @@ private struct CommandOptions {
     var manifestPath: String?
     var scenario: SyntheticScenario?
     var stressAssetCount: Int?
-    /// The seed for SYNTHETIC LIBRARY GENERATION and nothing else. It used to
-    /// be handed through as the ranking seed too, which is how this binary
-    /// came to rank with a value `AppModel` retired; ranking now takes
-    /// `DeviceFeedDefaults.feedSeed` by name, like every other caller.
+    /// The seed for synthetic library generation only. Ranking takes
+    /// `DeviceFeedDefaults.feedSeed`, like every other caller.
     var seed = SyntheticLibraryGenerator.defaultSeed
     var visionIncomplete = false
     var showHelp = false

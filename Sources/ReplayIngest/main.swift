@@ -7,14 +7,11 @@ import Vision
 
 /// Turns *any* folder of images into a Replay test library.
 ///
-/// The pipeline does not consume pixels — it consumes signals: an aesthetic
-/// score, scene labels, face rectangles, text coverage, and a feature vector
-/// per asset. Those exist for the owner's roll because their iPhone computed
-/// them, which made one person's camera roll the only library the pipeline
-/// could ever be measured on. This computes the same signals with the same
-/// Vision requests the app uses, so a downloaded research collection, an
-/// exported album, or a second person's photos become directly comparable
-/// test libraries.
+/// The pipeline consumes signals, not pixels: an aesthetic score, scene labels,
+/// face rectangles, text coverage and a feature vector per asset. This computes
+/// them with the same Vision requests the app uses, so a research collection,
+/// an exported album or a second person's photos become comparable test
+/// libraries.
 ///
 ///     replay-ingest <image-folder> <output-snapshot.json> [--limit N]
 ///
@@ -282,24 +279,13 @@ enum Ingest {
         // handler instead of re-ingesting the image five times).
         let handler = ImageRequestHandler(image)
 
-        // THE HARNESS READS THE TEXT, because otherwise the place reader does
-        // not exist outside the owner's phone.
+        // The harness reads the text too, or `RecognizedTextGate` could not be
+        // measured on any library that did not come off a phone.
         //
-        // `DetectTextRectangles` above is geometry and answers "is this a
-        // screen". `RecognizeText` is what a frame SAYS, and it is the only
-        // input `RecognizedTextGate` has — 622 lines of admission argument
-        // whose whole job is to let a caption name Old Trafford off its own
-        // ring boards. Every library this binary has ever produced arrived
-        // with `recognizedText == nil` on every asset, so on every generality
-        // roll that gate was dead code: it could not be measured, it could not
-        // regress a gate, and no foreign library could ever show what it says.
-        // The only readings this project has seen came off one phone.
-        //
-        // Configured to match the device request exactly — `.accurate`,
-        // language correction on, default revision — because a Mac reading
-        // that differs from the device reading is a THIRD pipeline, and the
-        // whole point of ingesting through the same requests is that the
-        // numbers transfer.
+        // `DetectTextRectangles` above is geometry and answers "is this a screen";
+        // `RecognizeText` is what a frame says. Configured as on the device
+        // (`.accurate`, language correction on, default revision), because a
+        // different Mac reading would be a different pipeline.
         var recognizeText = RecognizeTextRequest()
         recognizeText.recognitionLevel = .accurate
         recognizeText.usesLanguageCorrection = true
@@ -352,9 +338,7 @@ enum Ingest {
             textRegionCount: textObservations.count,
             textRegionCoverage: textCoverage,
             recognizedText: readings.isEmpty ? nil : readings,
-            // What the read was actually asked at — the same honest baseline
-            // the device records, so a foreign roll's readings can be compared
-            // with his phone's rather than merely counted.
+            // The size the read was asked at, the same baseline the device records.
             textReadLongestSide: Double(max(image.width, image.height))
         )
         return (signals, unitFullVector(values))

@@ -92,10 +92,9 @@ enum LibraryIngest {
     /// Bumped whenever the analysis changes shape. A stale cache silently
     /// mixing two analyses would be worse than no cache.
     ///
-    /// 3: `RecognizeTextRequest` joined the batch. Every cached analysis
-    /// before this one has `recognizedText == nil` — not "this frame says
-    /// nothing", but "nobody asked" — and a run that mixed the two would
-    /// report the place reader's yield over a library that was half-read.
+    /// 3: `RecognizeTextRequest` is part of the batch. An older cached analysis
+    /// has `recognizedText == nil`, meaning nobody asked, not that the frame
+    /// says nothing, so the two must not mix.
     static let analysisVersion = 3
 
     struct ManifestEntry: Decodable {
@@ -118,8 +117,7 @@ enum LibraryIngest {
         ///
         /// Optional so an older manifest still decodes: absent means "not
         /// read", which `AssetRecord.hasCameraMetadata` already defines as
-        /// unknown, and unknown is what every consumer got before this field
-        /// existed. Emitting it is `Tools/loop/manifest.py`'s job.
+        /// unknown. Emitting it is `Tools/loop/manifest.py`'s job.
         var hasCameraMetadata: Bool?
     }
 
@@ -168,15 +166,9 @@ enum LibraryIngest {
             isScreenshot: entry.screenshot,
             burstID: entry.burstID,
             sourceHints: Set(entry.sourceHints.compactMap(SourceHint.init(rawValue:))),
-            // The strongest single junk signal there is — 96% of headerless
-            // photos and 91% of headerless videos were clutter on the labelled
-            // roll — and until now it was real on device and always nil here.
-            // `JunkProbe.assetScalars` read the gap as 0.5 and
-            // M2VisionPolicy's tiered condemn bar never engaged, so the
-            // question the junk rule actually turns on (was this taken by a
-            // camera, or acquired from a screen) could not be measured offline
-            // at all. Passing it through is the whole fix; nothing else in the
-            // pipeline needed changing.
+            // The strongest single junk signal: headerless files are mostly
+            // clutter. Without it `JunkProbe.assetScalars` reads 0.5 and the
+            // tiered condemn bar in M2VisionPolicy never engages.
             hasCameraMetadata: entry.hasCameraMetadata
         )
     }
@@ -350,12 +342,8 @@ enum LibraryIngest {
         }
         let cache = take("--cache")
         let limit = take("--limit").flatMap(Int.init)
-        // ONE NUMBER, COMPILED INTO BOTH WORLDS. The harness scored six wide
-        // while the App scored one at a time, and the App has now caught up —
-        // so the width belongs where `feedSeed` and `calibrationSampleSize`
-        // already live, rather than being retyped here as a bare literal.
-        // Widths are output-invariant on both sides (proved by digest), so the
-        // constant costs the harness nothing but agreement.
+        // The width is shared with the app (`feedSeed` and `calibrationSampleSize`
+        // live in the same place). Width does not change the output.
         let workers = take("--workers").flatMap(Int.init)
             ?? DeviceFeedDefaults.visionScoringWidth
         let onlyDay = take("--only-day")
@@ -404,12 +392,10 @@ enum LibraryIngest {
 
         let counters = Counters()
         let cacheDirectory = options.cache
-        // THE SAME WORKER/FOLD SHAPE THE APP NOW RUNS. Assets are analysed
-        // `workers` at a time and folded back in manifest order through the
-        // shared `PlanOrderBuffer`, so this binary exercises the ordering
-        // machinery the phone depends on every time a library is ingested —
-        // and running it at two widths over the same manifest is the digest
-        // proof that width does not move a byte of the output.
+        // The same worker and fold shape as the app: assets are analysed `workers` at
+        // a time and folded back in manifest order through `PlanOrderBuffer`. Running
+        // two widths over one manifest and comparing digests checks that width moves
+        // no byte.
         var buffer = PlanOrderBuffer<Int>()
         await withTaskGroup(of: Int.self) { group in
             var iterator = present.enumerated().makeIterator()

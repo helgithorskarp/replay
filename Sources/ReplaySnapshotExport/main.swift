@@ -53,7 +53,7 @@ enum SnapshotExport {
 
     static func parseOptions() -> Options {
         // Finder launches pass no arguments, so the double-click default is the
-        // window the user asked about: the last three years of the library.
+        // last three years of the library.
         var years: Double? = CommandLine.arguments.count > 1 ? nil : 3
         var limit: Int? = nil
         var skipVision = false

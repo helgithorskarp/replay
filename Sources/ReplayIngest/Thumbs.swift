@@ -9,8 +9,8 @@ import UniformTypeIdentifiers
 /// Renders every asset in the manifest to a small JPEG so the roll can be
 /// *looked at*.
 ///
-/// Phase 1 asks for a verdict on every photograph in four years, and a verdict
-/// reached from JSON is not a verdict — it is a guess dressed up as one. HEIC
+/// Judging a photograph needs looking at it, and a verdict
+/// reached from JSON is only a guess. HEIC
 /// and QuickTime are not things a contact-sheet script can open, so the
 /// decoding happens here, next to the code that already decodes them for
 /// Vision.
