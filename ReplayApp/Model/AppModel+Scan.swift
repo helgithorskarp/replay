@@ -180,8 +180,12 @@ extension AppModel {
                 plates[assetID] = plate
                 try? await persistence.appendPlate(assetID: assetID, plate: plate)
             }
+        } else if persisted.signals[assetID] != nil {
+            // Asked again only for its vector, and it is in iCloud today. What
+            // was seen in it is still true, and so is the post it is in.
+            persisted.ioFailureReasons[assetID] =
+                result.failureReason ?? Self.deferredFetchReason
         } else {
-            persisted.signals.removeValue(forKey: assetID)
             persisted.cropHints.removeValue(forKey: assetID)
             fullEmbeddings.removeValue(forKey: assetID)
             plates.removeValue(forKey: assetID)

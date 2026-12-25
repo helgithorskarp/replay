@@ -1109,7 +1109,8 @@ final class AppModel {
             var released = 0
             for (assetID, failure) in persisted.ioFailureReasons
             where failure == Self.deferredFetchReason
-                && persisted.signals[assetID] == nil {
+                && (persisted.signals[assetID] == nil
+                    || fullEmbeddings[assetID] == nil) {
                 if persisted.checkpoint.scoredAssetIDs.remove(assetID) != nil {
                     released += 1
                 }
