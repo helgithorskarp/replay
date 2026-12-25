@@ -163,6 +163,19 @@ struct DisplayCaptionTests {
             == "Post 2, May 2021, 1 photo and 2 videos")
     }
 
+    @Test func aStretchIsADayOrItsYears() {
+        func text(_ first: Double, _ last: Double) -> String {
+            SpokenDate.span(
+                Date(timeIntervalSince1970: first), Date(timeIntervalSince1970: last),
+                timeZone: .gmt, locale: Locale(identifier: "en_GB")
+            )
+        }
+        let day = 86_400.0, start = 1_704_326_400.0
+        #expect(text(start, start + 3_600) == "4 January 2024")
+        #expect(text(start, start + 30 * day) == "2024")
+        #expect(text(start - 1_000 * day, start) == "2021 to 2024")
+    }
+
     @Test func aSinglePhotographIsDatedInItsOwnZone() {
         // Late on the 3rd in New York is already the 4th in London.
         let instant = Date(timeIntervalSince1970: 1_704_339_000)

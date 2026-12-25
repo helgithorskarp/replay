@@ -272,6 +272,8 @@ final class KeptAndHiddenTests: XCTestCase {
         }
         let item = try XCTUnwrap(model.hiddenItems.first)
         XCTAssertEqual(item.assetIDs.count, 2)
+        XCTAssertEqual(item.title, "", "no place is known, so none is made up")
+        XCTAssertFalse(item.dateText.isEmpty)
         model.showAgain(item)
         XCTAssertTrue(model.hiddenItems.isEmpty)
         XCTAssertTrue(model.persisted.feedState.hiddenAssetIDs.isEmpty)

@@ -383,6 +383,21 @@ public enum SpokenDate {
         )
     }
 
+    /// One day in full, or the years a longer stretch lies in.
+    public static func span(
+        _ first: Date, _ last: Date, timeZone: TimeZone = .current,
+        locale: Locale = .current
+    ) -> String {
+        let calendar = ReplayMath.calendar(timeZone: timeZone)
+        guard !calendar.isDate(first, inSameDayAs: last) else {
+            return day(first, timeZone: timeZone, locale: locale)
+        }
+        return TimePlaceCaption.spanned(
+            "\(calendar.component(.year, from: first))",
+            "\(calendar.component(.year, from: last))", " to "
+        )
+    }
+
     static func day(
         _ day: Int, month: Int, year: Int, dayFirst: Bool
     ) -> String {

@@ -167,12 +167,12 @@ extension AppModel {
         let earlier = persisted.feedState.hiddenAssetIDs.subtracting(known)
             .compactMap { assetsByStableID[$0] }
             .sorted { $0.creationDate > $1.creationDate }
-        if let newest = earlier.first {
+        if let newest = earlier.first, let oldest = earlier.last {
             items.append(HiddenItem(
                 id: Self.earlierPhotosID,
-                title: "Hidden earlier",
+                title: "",
                 date: newest.creationDate,
-                dateText: SpokenDate.day(newest.creationDate),
+                dateText: SpokenDate.span(oldest.creationDate, newest.creationDate),
                 assetIDs: earlier.map(\.stableID),
                 isStory: false
             ))
