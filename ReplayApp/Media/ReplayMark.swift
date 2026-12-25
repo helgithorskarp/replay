@@ -30,6 +30,8 @@ enum ReplayMark {
     /// has the name too, but also its camera, so the name only counts for a
     /// file without one.
     static func isNamed(_ filename: String) -> Bool {
-        filename.wholeMatch(of: /(?i)Replay( \d{4}-\d{2}-\d{2})?( \d{2,})?( ?\(\d+\))?\.(jpe?g|mov|mp4|m4v)/) != nil
+        filename.wholeMatch(
+            of: /(?i)Replay( \d{4}-\d{2}-\d{2})?( \d{2,})?( ?\(\d+\))?\.(jpe?g|mov|mp4|m4v)/
+        ) != nil
     }
 }
