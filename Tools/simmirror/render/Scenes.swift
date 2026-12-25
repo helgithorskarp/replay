@@ -28,78 +28,115 @@ func makeScene(_ name: String, _ s: Settings, cache: URL) throws -> Scene {
 
 func movingWaves(_ name: String, _ s: Settings, at second: Float) -> Waves? {
     switch name {
-    case "pool": Waves(size: 7, wind: 2.0, towards: 0.8, height: s.number("ripples", 0.020), depth: 1.5, shortest: 0.05, time: second, seed: 15, spreadOut: 0.4)
-    case "north": Waves(size: 34, wind: 3.0, towards: 0.9, height: s.number("ripples", 0.030), time: second, seed: 6)
+    case "pool":
+        Waves(
+            size: 7, wind: 2.0, towards: 0.8, height: s.number("ripples", 0.020), depth: 1.5, shortest: 0.05,
+            time: second, seed: 15, spreadOut: 0.4)
+    case "north":
+        Waves(size: 34, wind: 3.0, towards: 0.9, height: s.number("ripples", 0.030), time: second, seed: 6)
     default: nil
     }
 }
 
 /// High mountains: `width` metres across, `top` metres from the valley to the highest point.
-func highland(_ name: String, seed: Int, width: Float, top: Float, steep: Float, cut: Float, fine: Int, cache: URL,
-              shape: @escaping (Float, Float) -> Float) -> Land {
-    Land.kept("\(name)-\(seed)-\(Int(width))-\(Int(top))-\(Int(steep * 100))-\(Int(cut * 1e6))-\(fine)", in: cache) {
+func highland(
+    _ name: String, seed: Int, width: Float, top: Float, steep: Float, cut: Float, fine: Int, cache: URL,
+    shape: @escaping (Float, Float) -> Float
+) -> Land {
+    Land.kept("\(name)-\(seed)-\(Int(width))-\(Int(top))-\(Int(steep * 100))-\(Int(cut * 1e6))-\(fine)", in: cache)
+    {
         func rise(_ x: Float, _ z: Float) -> Float { max(0.02, shape(x / width, z / width)) * top / 60 }
         var land = Land(n: 257, size: width) { x, z in
-            top * 0.30 * max(0, 0.5 + Noise.layers(x / width * 5, z / width * 5, 6, seed)) * simd_smoothstep(-0.5, -0.4, -max(abs(x), abs(z)) / width)
+            top * 0.30 * max(0, 0.5 + Noise.layers(x / width * 5, z / width * 5, 6, seed))
+                * simd_smoothstep(-0.5, -0.4, -max(abs(x), abs(z)) / width)
         }
         land.weather(steps: 220, cut: cut, steepest: steep, seed: seed, rise: rise)
-        var n = 513, steps = 60, rough: Float = 40
+        var n = 513
+        var steps = 60
+        var rough: Float = 40
         while n <= fine {
             let k = n
-            let old = land, bend = width * 0.022 * 256 / Float(k), wave = bend * 5
+            let old = land
+            let bend = width * 0.022 * 256 / Float(k)
+            let wave = bend * 5
             // Rivers on a grid run straight; bending the whole land takes that out of them.
             land = Land(n: n, size: width) { x, z in
-                old.smoothAt(x + bend * Noise.layers(x / wave, z / wave, 3, seed + k + 1), z + bend * Noise.layers(x / wave, z / wave, 3, seed + k + 2))
+                old.smoothAt(
+                    x + bend * Noise.layers(x / wave, z / wave, 3, seed + k + 1),
+                    z + bend * Noise.layers(x / wave, z / wave, 3, seed + k + 2))
                     + rough * Noise.layers(x / (width / Float(k) * 5), z / (width / Float(k) * 5), 3, seed + k)
             }
             land.weather(steps: steps, cut: cut, steepest: steep, seed: seed) { x, z in rise(x, z) * 0.6 }
-            n = (n - 1) * 2 + 1; steps = max(8, steps / 3); rough *= 0.5
+            n = (n - 1) * 2 + 1
+            steps = max(8, steps / 3)
+            rough *= 0.5
         }
         return land
     }
 }
 
 /// A finer piece of ground around the camera, laid over the land and sunk into it at the rim.
-func foreground(_ land: inout Land, at centre: V2, size: Float, cells: Int, _ more: (Float, Float) -> Float) -> Land {
+func foreground(_ land: inout Land, at centre: V2, size: Float, cells: Int, _ more: (Float, Float) -> Float) -> Land
+{
     let old = land
     let near = Land(n: cells, size: size) { x, z in
-        let far = max(abs(x), abs(z)) / (size / 2), sink = simd_smoothstep(0.90, 1.0, far)
-        return old.smoothAt(x + centre.x, z + centre.y) + more(x + centre.x, z + centre.y) * (1 - sink) - sink * (land.step * 0.8 + 0.5)
+        let far = max(abs(x), abs(z)) / (size / 2)
+        let sink = simd_smoothstep(0.90, 1.0, far)
+        return old.smoothAt(x + centre.x, z + centre.y) + more(x + centre.x, z + centre.y) * (1 - sink) - sink
+            * (land.step * 0.8 + 0.5)
     }
     // The coarse land gives way below it.
-    for j in 0..<land.n { for i in 0..<land.n {
-        let x = Float(i) * land.step - land.size / 2 - centre.x, z = Float(j) * land.step - land.size / 2 - centre.y
-        let d = max(abs(x), abs(z)) / (size / 2 - land.step * 1.5)
-        if d < 1 { land.h[j * land.n + i] -= land.step * 1.5 * min(1, (1 - d) * 6) + 0.4 }
-    } }
+    for j in 0..<land.n {
+        for i in 0..<land.n {
+            let x = Float(i) * land.step - land.size / 2 - centre.x
+            let z = Float(j) * land.step - land.size / 2 - centre.y
+            let d = max(abs(x), abs(z)) / (size / 2 - land.step * 1.5)
+            if d < 1 { land.h[j * land.n + i] -= land.step * 1.5 * min(1, (1 - d) * 6) + 0.4 }
+        }
+    }
     return near
 }
 
 /// A small tent with a lamp inside: cloth in panels over two crossed poles.
 func tent(_ scene: inout Scene, at p: V3, turn: Float, colour: V3, glow: Float) {
-    let cloth = [colour, colour * V3(0.80, 0.62, 0.55)].map { scene.material(Material(.plain, $0, rough: 0.7, through: 0.5, bumps: 0.35, bump: 0.10)) }
-    let skirt = scene.material(Material(.plain, V3(0.11, 0.11, 0.12), rough: 0.8, bumps: 0.3, bump: 0.12)), pole = scene.material(Material(.plain, V3(0.05, 0.05, 0.06), rough: 0.4, shine: 0.04))
-    let half: Float = 1.2, high: Float = 1.15, rows = 28, sides = 64
+    let cloth = [colour, colour * V3(0.80, 0.62, 0.55)].map {
+        scene.material(Material(.plain, $0, rough: 0.7, through: 0.5, bumps: 0.35, bump: 0.10))
+    }
+    let skirt = scene.material(Material(.plain, V3(0.11, 0.11, 0.12), rough: 0.8, bumps: 0.3, bump: 0.12))
+    let pole = scene.material(Material(.plain, V3(0.05, 0.05, 0.06), rough: 0.4, shine: 0.04))
+    let half: Float = 1.2
+    let high: Float = 1.15
+    let rows = 28
+    let sides = 64
     func at(_ i: Int, _ j: Int) -> V3 {
-        let a = Float(i) / Float(sides) * 2 * .pi, v = Float(j) / Float(rows), b = v * .pi / 2
+        let a = Float(i) / Float(sides) * 2 * .pi
+        let v = Float(j) / Float(rows)
+        let b = v * .pi / 2
         // Tight between the poles, proud along them.
-        let square = 1 / pow(pow(abs(cos(a)), 5) + pow(abs(sin(a)), 5), 1 / 5), pull = 1 - 0.13 * pow(abs(cos(2 * a)), 0.8) * sin(b * 2)
+        let square = 1 / pow(pow(abs(cos(a)), 5) + pow(abs(sin(a)), 5), 1 / 5)
+        let pull = 1 - 0.13 * pow(abs(cos(2 * a)), 0.8) * sin(b * 2)
         let r = half * pow(cos(b), 0.80) * (1 + (square - 1) * pow(cos(b), 0.5)) * pull
         return V3(cos(a) * r * 1.2, high * pow(sin(b), 0.92), sin(a) * r)
     }
     var m = Mesh()
-    let ids = (0...rows).map { j in (0...sides).map { i in m.point(at(i, j), .zero, V2(Float(i) / Float(sides), Float(j) / Float(rows))) } }
-    for j in 0..<rows { for i in 0..<sides {
-        let panel = ((i + sides / 8) / (sides / 4)) % 2
-        m.quad(ids[j][i], ids[j + 1][i], ids[j + 1][i + 1], ids[j][i + 1], j < 3 ? skirt : cloth[panel])
-    } }
+    let ids = (0...rows).map { j in
+        (0...sides).map { i in m.point(at(i, j), .zero, V2(Float(i) / Float(sides), Float(j) / Float(rows))) }
+    }
+    for j in 0..<rows {
+        for i in 0..<sides {
+            let panel = ((i + sides / 8) / (sides / 4)) % 2
+            m.quad(ids[j][i], ids[j + 1][i], ids[j + 1][i + 1], ids[j][i + 1], j < 3 ? skirt : cloth[panel])
+        }
+    }
     m.smooth()
     for k in 0..<4 {
-        let i = sides / 8 + k * sides / 4, line = (0...rows).map { at(i, $0) * 1.012 }
+        let i = sides / 8 + k * sides / 4
+        let line = (0...rows).map { at(i, $0) * 1.012 }
         m.tube(line, line.map { _ in 0.011 }, pole, sides: 6)
     }
-    for k in 0..<8 { // guy lines
-        let foot = at(k * 8 + 4, 0) * 1.55, up = at(k * 8 + 4, 9)
+    for k in 0..<8 {  // guy lines
+        let foot = at(k * 8 + 4, 0) * 1.55
+        let up = at(k * 8 + 4, 9)
         m.tube([up, V3(foot.x, -0.02, foot.z)], [0.004, 0.004], pole, sides: 4)
     }
     scene.put(m, place(p, turn: turn))
@@ -108,47 +145,72 @@ func tent(_ scene: inout Scene, at p: V3, turn: Float, colour: V3, glow: Float) 
 
 func mountains(_ s: Settings, _ cache: URL) -> Scene {
     var scene = Scene()
-    let seed = s.whole("seed", 5), width = s.number("width", 26_000), top = s.number("top", 3400)
-    var land = highland("range", seed: seed, width: width, top: top, steep: s.number("steep", 1.1), cut: s.number("cut", 0.09),
-                        fine: s.whole("fine", 2049), cache: cache) { x, z in
+    let seed = s.whole("seed", 5)
+    let width = s.number("width", 26_000)
+    let top = s.number("top", 3400)
+    var land = highland(
+        "range", seed: seed, width: width, top: top, steep: s.number("steep", 1.1), cut: s.number("cut", 0.09),
+        fine: s.whole("fine", 2049), cache: cache
+    ) { x, z in
         // One great chain across the picture, lower hills before it.
         let bend = 0.10 * Noise.layers(x * 3, z * 3, 3, seed + 60)
-        let chain = exp(-pow((z + 0.16 + bend) / 0.13, 2)), hills = 0.34 + 0.25 * Noise.layers(x * 4, z * 4, 3, seed + 61)
-        return max(chain * (0.85 + 0.35 * Noise.layers(x * 5, z * 2, 2, seed + 62)), hills) * simd_smoothstep(-0.5, -0.42, -abs(x)) * simd_smoothstep(-0.5, -0.40, -abs(z))
+        let chain = exp(-pow((z + 0.16 + bend) / 0.13, 2))
+        let hills = 0.34 + 0.25 * Noise.layers(x * 4, z * 4, 3, seed + 61)
+        return max(chain * (0.85 + 0.35 * Noise.layers(x * 5, z * 2, 2, seed + 62)), hills)
+            * simd_smoothstep(-0.5, -0.42, -abs(x)) * simd_smoothstep(-0.5, -0.40, -abs(z))
     }
     let line = s.number("snow", 1300)
-    let rock = scene.material(Material(.mountain, s.three("rock", V3(0.17, 0.155, 0.145)), bumps: s.number("detail", 1), bump: 1.0,
-                                       glow: V3(line, s.number("snowSpan", 1500), s.number("snowSteep", 0.66)), extra: s.number("trees", 900)))
+    let rock = scene.material(
+        Material(
+            .mountain, s.three("rock", V3(0.17, 0.155, 0.145)), bumps: s.number("detail", 1), bump: 1.0,
+            glow: V3(line, s.number("snowSpan", 1500), s.number("snowSteep", 0.66)), extra: s.number("trees", 900)))
     var heights = land
-    if let p = s.list("near") { // x, z, size, roughness: ground to stand on
+    if let p = s.list("near") {  // x, z, size, roughness: ground to stand on
         let near = foreground(&land, at: V2(p[0], p[1]), size: p[2], cells: 769) { x, z in
-            p[3] * (0.8 + Noise.layers(x / 14, z / 14, 6, 71, weaker: 0.45)) + p[3] * 0.4 * max(0, Noise.layers(x / 3, z / 3, 4, 72)) }
-        let close = scene.material(Material(.mountain, s.three("rock", V3(0.17, 0.155, 0.145)), bumps: 0.03, bump: 0.8,
-                                            glow: V3(s.number("nearSnow", line), 1500, s.number("nearSteep", 0.80)), extra: 0))
+            p[3] * (0.8 + Noise.layers(x / 14, z / 14, 6, 71, weaker: 0.45)) + p[3] * 0.4
+                * max(0, Noise.layers(x / 3, z / 3, 4, 72))
+        }
+        let close = scene.material(
+            Material(
+                .mountain, s.three("rock", V3(0.17, 0.155, 0.145)), bumps: 0.03, bump: 0.8,
+                glow: V3(s.number("nearSnow", line), 1500, s.number("nearSteep", 0.80)), extra: 0))
         scene.put(near.tiles(material: close, at: V3(p[0], 0, p[1])))
         let old = heights
         heights = land
-        scene.ground = { x, z in max(abs(x - p[0]), abs(z - p[1])) < p[2] * 0.44 ? near.at(x - p[0], z - p[1]) : old.at(x, z) }
-    } else { scene.ground = { heights.at($0, $1) } }
+        scene.ground = { x, z in
+            max(abs(x - p[0]), abs(z - p[1])) < p[2] * 0.44 ? near.at(x - p[0], z - p[1]) : old.at(x, z)
+        }
+    } else {
+        scene.ground = { heights.at($0, $1) }
+    }
     scene.put(land.tiles(material: rock))
     if let water = s.values["lake"] as? NSNumber {
         let lake = scene.material(Material(.water))
-        var m = Mesh(); let w = width / 2, y = water.floatValue
+        var m = Mesh()
+        let w = width / 2
+        let y = water.floatValue
         m.pane(V3(-w, y, w), V3(w, y, w), V3(w, y, -w), V3(-w, y, -w), lake)
         scene.put(m, casts: false)
         scene.waves = Waves(size: 24, wind: 2.2, towards: 0.6, height: s.number("ripples", 0.012), seed: 4)
     }
     // Hikers in dark clothes: x, z, turn, height.
-    let coat = [V3(0.05, 0.07, 0.12), V3(0.22, 0.03, 0.02), V3(0.03, 0.03, 0.03)].map { scene.material(Material(.plain, $0)) }
-    let legs = scene.material(Material(.plain, V3(0.03, 0.03, 0.035))), skin = scene.material(Material(.plain, V3(0.09, 0.06, 0.045)))
+    let coat = [V3(0.05, 0.07, 0.12), V3(0.22, 0.03, 0.02), V3(0.03, 0.03, 0.03)].map {
+        scene.material(Material(.plain, $0))
+    }
+    let legs = scene.material(Material(.plain, V3(0.03, 0.03, 0.035)))
+    let skin = scene.material(Material(.plain, V3(0.09, 0.06, 0.045)))
     for (n, one) in (s.values["people"] as? [[NSNumber]] ?? []).enumerated() {
-        let q = one.map(\.floatValue), y = scene.ground!(q[0], q[1])
-        let m = person(height: q[3], stride: n % 2 == 0 ? 0.12 : 0.22, arms: 0.08, pack: n % 3 != 1, hood: n % 2 == 1,
-                       coatMaterial: coat[n % 3], legMaterial: legs, skinMaterial: skin)
+        let q = one.map(\.floatValue)
+        let y = scene.ground!(q[0], q[1])
+        let m = person(
+            height: q[3], stride: n % 2 == 0 ? 0.12 : 0.22, arms: 0.08, pack: n % 3 != 1, hood: n % 2 == 1,
+            coatMaterial: coat[n % 3], legMaterial: legs, skinMaterial: skin)
         scene.put(m, place(V3(q[0], y - 0.03, q[1]), turn: q[2]))
     }
     if let q = s.list("tent") {
-        tent(&scene, at: V3(q[0], scene.ground!(q[0], q[1]) - 0.05, q[1]), turn: q[2], colour: V3(0.85, 0.42, 0.10), glow: q[3])
+        tent(
+            &scene, at: V3(q[0], scene.ground!(q[0], q[1]) - 0.05, q[1]), turn: q[2], colour: V3(0.85, 0.42, 0.10),
+            glow: q[3])
     }
     return scene
 }
