@@ -811,7 +811,8 @@ public enum CoreDedupePolicy {
         sessions: [Session],
         signals: [String: VisionSignals],
         configuration: TuningConfiguration = .default,
-        calibration: CalibrationPopulation? = nil
+        calibration: CalibrationPopulation? = nil,
+        plates: [String: GreyPlate] = [:]
     ) -> DedupeResult {
         let sortedAssets = assets.sorted {
             $0.creationDate == $1.creationDate
@@ -1341,6 +1342,18 @@ public enum CoreDedupePolicy {
                 dispositions[asset.stableID] = .junk(reason: .aestheticFloor)
             } else {
                 dispositions[asset.stableID] = .available
+            }
+        }
+        // A picture between two bars is a photo viewer, caught with somebody's
+        // picture in it. It says nothing the walls above can read: there are
+        // no words on it, and what it shows may well be worth showing, which
+        // is how the copy came to stand beside the picture itself.
+        if !RuleSwitches.isDisabled("wall.pictureBetweenBars") {
+            for asset in sortedAssets where asset.isScreenshot && !asset.isFavorite {
+                guard case .available? = dispositions[asset.stableID],
+                      plates[asset.stableID]?.standsBetweenBars == true
+                else { continue }
+                dispositions[asset.stableID] = .junk(reason: .screenshot)
             }
         }
 

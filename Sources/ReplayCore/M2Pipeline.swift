@@ -599,7 +599,8 @@ public enum ReplayPipeline {
             sessions: sessions,
             signals: input.signals,
             configuration: input.configuration,
-            calibration: prefilterCalibration
+            calibration: prefilterCalibration,
+            plates: input.plates
         )
         finishStage("dedupe", since: dedupeStart)
         let rejectedAssetIDs = Set(
@@ -1313,7 +1314,8 @@ public enum ReplayPipeline {
                     },
                     signals: population.signals
                 )
-            }
+            },
+            plates: input.plates
         )
         let scoredIDs = Set(input.signals.keys)
         let availableIDs = Set(dedupe.availableAssetIDs).intersection(scoredIDs)

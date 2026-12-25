@@ -56,11 +56,56 @@ extension GreyPlate {
     }
 }
 
+extension GreyPlate {
+    /// Whether the picture stands between two flat bands, above and below it or
+    /// on either side: a photo viewer with somebody's picture in the middle.
+    var standsBetweenBars: Bool {
+        guard let pixels = pixels() else { return false }
+        return pixels.standsBetweenBars(alongRows: true)
+            || pixels.standsBetweenBars(alongRows: false)
+    }
+}
+
 /// A plate opened up for arithmetic.
 struct GreyPixels: Sendable {
     let width: Int
     let height: Int
     let values: [Float]
+
+    /// A band is one tone from edge to edge, give or take what the plate's own
+    /// rounding does to it, and wide enough to be meant.
+    fileprivate func standsBetweenBars(alongRows: Bool) -> Bool {
+        let lines = alongRows ? height : width
+        let across = alongRows ? width : height
+        let slack = Float(2 * GreyCode.step)
+        func band(_ order: some Sequence<Int>) -> Int {
+            var tone: Float?
+            var count = 0
+            for line in order {
+                var low = Float.infinity, high = -Float.infinity
+                for at in 0..<across {
+                    let value = alongRows
+                        ? values[line * width + at] : values[at * width + line]
+                    low = min(low, value)
+                    high = max(high, value)
+                }
+                guard high - low <= slack, abs((tone ?? low) - low) <= slack
+                else { break }
+                tone = tone ?? low
+                count += 1
+            }
+            return count
+        }
+        let first = band(0..<lines), last = band((0..<lines).reversed())
+        // A flat picture is not a picture between two bars.
+        guard first + last < lines else { return false }
+        return Double(min(first, last)) >= Self.leastBar * Double(lines)
+    }
+
+    /// Of the screen's length, on each side. The narrowest a phone leaves
+    /// beside a picture that nearly fills it, and more than a photograph's own
+    /// dark edge.
+    private static let leastBar = 0.06
 }
 
 /// How a plate is written: each pixel is rounded to a multiple of four, guessed

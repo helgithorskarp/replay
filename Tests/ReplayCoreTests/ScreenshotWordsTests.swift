@@ -17,7 +17,8 @@ struct ScreenshotWordsTests {
     )
 
     private static func disposition(
-        regions: Int?, words: [RecognizedTextLine]?
+        of shot: AssetRecord = shot,
+        regions: Int?, words: [RecognizedTextLine]?, plate: GreyPlate? = nil
     ) -> AssetDisposition? {
         var signal = VisionSignals(
             assetID: shot.stableID,
@@ -45,8 +46,24 @@ struct ScreenshotWordsTests {
                 representativeCoordinate: nil, localTimeZoneIdentifier: nil
             )],
             signals: [shot.stableID: signal],
-            configuration: configuration
+            configuration: configuration,
+            plates: plate.map { [shot.stableID: $0] } ?? [:]
         ).decisions.first?.disposition
+    }
+
+    /// A busy picture with this much of the plate flat above and below it, or
+    /// on either side.
+    private static func plate(
+        bars: (first: Int, last: Int), beside: Bool = false, tone: UInt8 = 0
+    ) throws -> GreyPlate {
+        let (width, height) = beside ? (96, 44) : (44, 96)
+        let grey: [UInt8] = (0..<width * height).map { at in
+            let line = beside ? at % width : at / width
+            let lines = beside ? width : height
+            guard line >= bars.first, line < lines - bars.last else { return tone }
+            return UInt8(40 + (at * 37 + line * 11) % 180)
+        }
+        return try #require(GreyPlate(width: width, height: height, grey: grey))
     }
 
     @Test("Faces and no text at all: somebody's picture, and it stays")
@@ -96,5 +113,40 @@ struct ScreenshotWordsTests {
         #expect(
             Self.disposition(regions: 3, words: nil) == .junk(reason: .screenshot)
         )
+    }
+
+    @Test("Somebody's picture between two bars is a photo viewer: it goes", arguments: [
+        (false, UInt8(0)), (true, 0), (false, 255),
+    ])
+    func aPhotoViewerGoes(beside: Bool, tone: UInt8) throws {
+        let plate = try Self.plate(bars: (18, 18), beside: beside, tone: tone)
+        #expect(
+            (Self.disposition(regions: 0, words: nil, plate: plate)
+                == .junk(reason: .screenshot))
+                != RuleSwitches.isDisabled("wall.pictureBetweenBars")
+        )
+    }
+
+    @Test("One bar, a thin edge and no bar at all are a picture", arguments: [
+        (18, 0), (3, 3), (0, 0),
+    ])
+    func aPictureWithAnEdgeStays(first: Int, last: Int) throws {
+        let plate = try Self.plate(bars: (first, last))
+        #expect(Self.disposition(regions: 0, words: nil, plate: plate) == .available)
+    }
+
+    @Test("A photograph may have a frame of its own, and a favourite is a choice")
+    func onlyAScreenshotIsAViewer() throws {
+        let plate = try Self.plate(bars: (18, 18))
+        var photograph = Self.shot
+        photograph.isScreenshot = false
+        var favourite = Self.shot
+        favourite.isFavorite = true
+        for picture in [photograph, favourite] {
+            #expect(
+                Self.disposition(of: picture, regions: 0, words: nil, plate: plate)
+                    == .available
+            )
+        }
     }
 }
