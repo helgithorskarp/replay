@@ -75,9 +75,6 @@ enum ReplayStyle {
     /// A heart that has been given: the red of the icon, and the only colour
     /// the app itself ever shows.
     static let liked = Color(red: 1, green: 0.294, blue: 0.271)
-    /// A light on the earth, where a photograph was taken.
-    static let lightCore = Color(red: 1, green: 0.937, blue: 0.839)
-    static let lightGlow = Color(red: 1, green: 0.604, blue: 0.361)
 
     // MARK: Movement
 
