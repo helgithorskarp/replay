@@ -494,7 +494,14 @@ final class PhotoLibraryAdapter: NSObject {
         guard let asset = fetchAsset(id: assetID) else { return (nil, nil) }
         if asset.mediaType == .video {
             guard readingHeader else { return (nil, nil) }
-            return (await videoHasCameraMake(assetID: assetID), nil)
+            let make = await videoHasCameraMake(assetID: assetID)
+            // A clip carries no mark. A plain one keeps its camera and its
+            // date, and is known as the clip it is a copy of. Slow motion has
+            // to be rendered, which loses both, and leaves only the name.
+            let name = PHAssetResource.assetResources(for: asset)
+                .first { $0.type == .video }?.originalFilename ?? ""
+            let isOurs = make == false && ReplayMark.isNamed(name)
+            return (make, isOurs ? .madeByReplay : nil)
         }
         guard asset.mediaType == .image else { return (nil, nil) }
         let resources = PHAssetResource.assetResources(for: asset)
@@ -521,18 +528,6 @@ final class PhotoLibraryAdapter: NSObject {
             origin = .madeByReplay
         }
         return (header?.hasMake, origin)
-    }
-
-    nonisolated func hasCameraMake(assetID: String) async -> Bool? {
-        guard let asset = fetchAsset(id: assetID) else { return nil }
-        if asset.mediaType == .video {
-            return await videoHasCameraMake(assetID: assetID)
-        }
-        guard asset.mediaType == .image else { return nil }
-        return await stillHeader(
-            asset: asset,
-            resources: PHAssetResource.assetResources(for: asset)
-        )?.hasMake
     }
 
     /// What the head of a still's file says about who made it.
@@ -630,7 +625,7 @@ final class PhotoLibraryAdapter: NSObject {
         }
     }
 
-    /// The video half of `hasCameraMake`, and the reason it is its own method.
+    /// The video half of `provenanceProbe`, and the reason it is its own method.
     ///
     /// It used to reuse `localAVAsset`, which is built for Vision scoring and
     /// therefore asks PhotoKit for `.fastFormat` of `.current`. Both words

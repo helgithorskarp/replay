@@ -2307,11 +2307,11 @@ final class AppModel {
             // header read, which is the unit of progress the budget is
             // counted in.
             notePassHeartbeat()
-            if let hasMake = await photoLibrary.hasCameraMake(
-                assetID: record.stableID
-            ) {
-                updates[record.stableID] = hasMake
-            }
+            // Everything the file says, not the camera alone: once the header
+            // counts as read, nobody opens it again to ask who made it.
+            let probe = await photoLibrary.provenanceProbe(assetID: record.stableID)
+            if let hasMake = probe.hasMake { updates[record.stableID] = hasMake }
+            if let origin = probe.origin { stagedOrigins[record.stableID] = origin }
         }
         persisted.checkpoint.cameraHeaderCursor = index
     }
@@ -2563,10 +2563,9 @@ final class AppModel {
                     partial[record.stableID] = value
                 }
             }
-        // Same rule for the origins (saved from the web, made by Replay),
-        // which are EARNED at the scoring moment rather than sniffed by the metadata fetch — so a
-        // fresh fetch knows nothing about it and must not erase what previous
-        // passes determined.
+        // Same rule for the origins (saved from the web, made by Replay): they
+        // are earned by reading the file, so a fresh fetch knows nothing about
+        // them and must not erase what previous passes determined.
         let knownOrigins: [String: Set<SourceHint>] = persisted.assets
             .reduce(into: [:]) { partial, record in
                 let earned = record.sourceHints
@@ -3154,8 +3153,8 @@ final class AppModel {
         }
     }
 
-    /// Saved-from-web verdicts earned at scoring moments, awaiting the next
-    /// batched record rewrite (same rhythm as `cameraMetadataUpdates`).
+    /// Where files say they came from, awaiting the next batched record
+    /// rewrite together with the camera headers below.
     @ObservationIgnored var stagedOrigins: [String: SourceHint] = [:]
     /// Camera headers read since the records were last rewritten.
     @ObservationIgnored var stagedCameraHeaders: [String: Bool] = [:]
