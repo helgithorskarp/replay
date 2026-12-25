@@ -16,18 +16,9 @@ public enum SyntheticScenario: String, Codable, CaseIterable, Sendable {
 /// Seeded scenario factory. It performs no I/O and uses a fixed reference date,
 /// making generated records byte-for-byte reproducible across process launches.
 public enum SyntheticLibraryGenerator {
-    /// WHICH LIBRARY EXISTS — never which posts ship.
-    ///
-    /// It is the same value `AppModel` once used to seed RANKING, and that
-    /// coincidence has already cost this project one set of published numbers
-    /// (see `DeviceFeedDefaults`). `EvaluationHarness` then handed this seed
-    /// straight through to `ReplayPipelineInput.seed`, so the binary the docs
-    /// call the 9/9 gate ranked with a value the App retired — one number
-    /// answering two unrelated questions, which is how the fork came back
-    /// after it was fixed. Ranking's seed is `DeviceFeedDefaults.feedSeed`;
-    /// this one only decides which synthetic corpus gets built, and
-    /// `RetiredSeedScanTests` keeps it the only declaration of the literal in
-    /// the tree.
+    /// Which library exists, never which posts ship. Ranking's seed is
+    /// `DeviceFeedDefaults.feedSeed`; `RetiredSeedScanTests` keeps this the only
+    /// declaration of the literal in the tree.
     public static let defaultSeed: UInt64 = 0x5245_504C_4159
     public static let defaultStressAssetCount = 50_000
 

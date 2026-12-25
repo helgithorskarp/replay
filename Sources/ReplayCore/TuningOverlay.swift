@@ -1,31 +1,18 @@
 import Foundation
 
-/// EVERY KNOB SWEEPABLE, WITHOUT A HAND-MIRRORED TABLE.
+/// Every knob sweepable without a hand-mirrored table.
 ///
-/// `replay-diag` grew a `REPLAY_CFG_<name>` line per knob — one hand-written
-/// `intKnob("x") { configuration.x = $0 }` for each — and the table stopped at
-/// about half of `TuningConfiguration`. The 97 knobs nobody transcribed were
-/// not "not worth sweeping": they were unreachable, which is a different thing
-/// and is invisible from the sweep script's side. Worse, three binaries kept
-/// three DIFFERENT partial copies of the table, so the same environment
-/// produced three different configurations depending on which harness ran.
-///
-/// The overlay retires the table. `TuningConfiguration` is `Codable`, so the
-/// general form is three steps with no per-knob code at all: encode the
-/// configuration, merge a sparse JSON object over it, decode the result. A
-/// knob added tomorrow is sweepable the moment it exists.
+/// `TuningConfiguration` is `Codable`, so the overlay encodes the
+/// configuration, merges a sparse JSON object over it and decodes the result,
+/// with no per-knob code. A new knob is sweepable the moment it exists.
 ///
 ///     REPLAY_CFG_JSON='{"occasionDayDisjointTellings":2}' replay-diag …
 ///     REPLAY_CFG_JSON='{"rankingWeights":{"depthRhythm":0.4}}' replay-diag …
 ///     REPLAY_CFG_JSON=sweep/arm-7.json replay-diag …
 ///
-/// **AN UNKNOWN KEY IS A HARD FAILURE**, for the same reason a misspelled
-/// `REPLAY_DISABLE` is. `{"occasionDayDisjointTelling": 2}` (singular) would
-/// otherwise decode to the default configuration and produce a sweep point
-/// that silently re-measures the baseline — and a sweep whose arms quietly
-/// collapse onto the control is how a knob gets called flat. The keys are
-/// checked against the ENCODED configuration, so the check needs no list to
-/// maintain either.
+/// An unknown key is a hard failure: a typo would otherwise decode to the
+/// default and re-measure the baseline, which reads as a flat knob. Keys are
+/// checked against the encoded configuration, so there is no list to maintain.
 public enum TuningOverlay {
     public enum Failure: Error, CustomStringConvertible {
         case unreadable(String)
@@ -110,7 +97,7 @@ public enum TuningOverlay {
 
     /// `configuration` with the sparse overlay applied.
     ///
-    /// An EMPTY overlay must return the configuration unchanged — that is the
+    /// An empty overlay must return the configuration unchanged — that is the
     /// property the whole mechanism rests on, because every sweep arm is this
     /// round trip plus one field, and a round trip that quietly rounded a
     /// Double would put a phantom difference into every arm. `TuningOverlayTests`

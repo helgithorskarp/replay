@@ -1,30 +1,17 @@
 import Foundation
 
-/// THE OVERNIGHT PASS: what a background window is for, and when to ask for
-/// the next one.
+/// The overnight pass: what a background window is for, and when to ask for
+/// the next one. A large library does not finish scoring in one sitting, so
+/// the rest happens while the phone is on its charger.
 ///
-/// A large roll does not finish scoring in one sitting, so the rest of it
-/// happens while the phone is on its charger.
+/// Every decision here is arithmetic over facts the app already knows, so it
+/// lives in `ReplayCore`, where `swift test` covers it on the Mac.
 ///
-/// ## WHY A VALUE TYPE, AND WHY HERE
-///
-/// Every decision below is arithmetic over facts the app already knows, and
-/// none of it needs a `BGTaskScheduler`, a `ProcessInfo`, or a device. Kept in
-/// `ReplayCore` it is covered by `swift test` on the Mac; kept inside
-/// `BackgroundIndexing` it would be covered by nothing at all, which is how a
-/// schedule that postponed itself for ever survived for months.
-///
-/// ## WHAT THIS FILE REFUSES TO PROMISE
-///
-/// iOS grants background windows on its own terms — budget, usage history,
-/// thermal state, Low Power Mode, and whether the user has opened the app
-/// lately. Nothing here can make a window happen. What it can do is make sure
-/// that (a) a request is always outstanding, (b) the request asks for the
-/// soonest floor its actual remaining work justifies rather than a reflexive
-/// day, and (c) a window that arrives with nothing to do is handed straight
-/// back instead of re-deriving work that is already done. The measurement of
-/// what iOS really grants is the trace's job, not this file's — see
-/// `bg.submit` / `bg.window.*` in `FirstOpenTrace`.
+/// iOS grants background windows on its own terms, and nothing here can make
+/// one happen. What this ensures is that a request is always outstanding, that
+/// it asks for the soonest time the remaining work justifies, and that a
+/// window with nothing to do is handed straight back. What iOS really grants
+/// is recorded by `bg.submit` and `bg.window.*` in `FirstOpenTrace`.
 public enum BackgroundPassPolicy {
 
     // MARK: - what is left to do
@@ -67,12 +54,9 @@ public enum BackgroundPassPolicy {
 
     // MARK: - what a window should spend itself on
 
-    /// What a granted window should do, decided BEFORE it starts.
-    ///
-    /// The question is asked at all because `indexLibrary` is not free on a
-    /// library that is already scored: it still pays the metadata fetch, the
-    /// record index and a whole pipeline rerun — minutes on a 15,000-asset
-    /// roll — to arrive at the feed that already exists.
+    /// What a granted window should do, decided before it starts. `indexLibrary`
+    /// is not free on a scored library: it still fetches metadata and reruns the
+    /// whole pipeline to arrive at the feed that already exists.
     public enum Work: String, Equatable, Sendable {
         /// Nothing outstanding. The window is handed straight back.
         case none
@@ -88,7 +72,7 @@ public enum BackgroundPassPolicy {
 
     /// A `BGProcessingTaskRequest` in the abstract.
     public struct Request: Equatable, Sendable {
-        /// Seconds from now for `earliestBeginDate`. A FLOOR, never a
+        /// Seconds from now for `earliestBeginDate`. A floor, never a
         /// promise: the system may exceed it by as much as it likes, and on a
         /// phone with a poor background budget it routinely will.
         public var earliestBeginDelay: TimeInterval
@@ -127,10 +111,9 @@ public enum BackgroundPassPolicy {
     /// Nothing to do but look again tomorrow.
     public static let settledDelay: TimeInterval = 24 * 60 * 60
 
-    /// The request the app should have outstanding for this state.
-    ///
-    /// The ordering is by urgency: a feed the owner cannot read yet, then the
-    /// queue that needs the network, then the rest of the scoring, and
+    /// The request the app should have outstanding for this state, by urgency: a
+    /// feed the reader cannot open yet, then the queue that needs the network,
+    /// then the rest of the scoring, and tomorrow when nothing is left.
     /// tomorrow when nothing is left.
     public static func request(for state: WorkState) -> Request {
         let power = true
@@ -168,15 +151,15 @@ public enum BackgroundPassPolicy {
 
     // MARK: - whether a window may be spent at all
 
-    /// WHETHER A GRANTED WINDOW MAY BE SPENT ON A SCAN NOBODY FINISHED.
+    /// Whether a granted window may be spent on a scan nobody finished.
     ///
-    /// The first look at a library belongs in front of its owner, where the
-    /// wait explains what the phone is doing, so a library nothing has been
-    /// done to is refused. Once there is progress it is unfinished work like
-    /// any other, and a big roll that cannot finish in one sitting has to be
-    /// let in or it never finishes.
+    /// The first look at a library belongs in front of the reader, so an untouched
+    /// library is refused. Once there is progress it is unfinished work like any
+    /// other, and a large library that cannot finish in one sitting has to be let
+    /// in or it never finishes.
     ///
-    /// `REPLAY_DISABLE=bg.finishesAnInterruptedFirstPass` waits for the feed
+    /// `REPLAY_DISABLE=bg.finishesAnInterruptedFirstPass` waits for the feed to
+    /// have opened instead.
     /// to have opened instead.
     public static func admitsWindow(
         firstPassComplete: Bool,
@@ -191,24 +174,16 @@ public enum BackgroundPassPolicy {
 
     // MARK: - replacing a pending request
 
-    /// Whether an already-pending request may be left exactly where it is.
+    /// Whether an already pending request may be left where it is.
     ///
-    /// **THE POINT IS WHAT THIS REFUSES TO DO.** `scheduleNextPass()` runs on
-    /// every transition to `.active`. The original implementation cancelled
-    /// the outstanding request and submitted a fresh one dated 24 hours from
-    /// that moment, so a user who opened Replay once a day reset the clock for
-    /// ever and the task was never once eligible. The whole feature was dead
-    /// and looked fine, because the plist wiring was correct.
+    /// `scheduleNextPass()` runs on every transition to `.active`, so replacing
+    /// the request each time with one dated a day ahead would reset the clock for
+    /// ever and the task would never become eligible. A pending request is
+    /// replaced only when it begins later than the current state justifies, or its
+    /// network requirement no longer matches, in either direction.
     ///
-    /// So the only two grounds for replacing a pending request are that it
-    /// begins LATER than the current state justifies, or that its network
-    /// requirement no longer matches. Both directions of the network test
-    /// matter: a request that still demands connectivity for a deferred queue
-    /// that has since drained is strictly harder for the system to satisfy
-    /// than the one we now want.
-    ///
-    /// - Parameter pendingBeginsIn: seconds from now until the pending
-    ///   request's `earliestBeginDate`. Negative when it is already eligible.
+    /// - Parameter pendingBeginsIn: seconds from now until the pending request's
+    ///   `earliestBeginDate`. Negative when it is already eligible.
     public static func pendingIsAdequate(
         pendingBeginsIn: TimeInterval,
         pendingRequiresNetwork: Bool,
@@ -230,6 +205,6 @@ public enum BackgroundWindowOutcome: String, Equatable, Sendable {
     case completed
     /// The system took the window back (`expirationHandler`).
     case expired
-    /// The pass was cancelled from outside (the user opened the app).
+    /// The pass was cancelled from outside (the reader opened the app).
     case cancelled
 }

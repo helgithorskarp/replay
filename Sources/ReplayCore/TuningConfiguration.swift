@@ -34,18 +34,10 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
         public var lensConfidence: Double
         public var temporalSpread: Double
         public var recency: Double
-        /// FINISH WHAT YOU STARTED. A cluster with some members scored and
-        /// some not is worth more than a cluster with none, because it is the
-        /// only kind that can turn into a POST for the frames already paid
-        /// for. Everything downstream is all-or-nothing about this: the
-        /// readiness gate needs `ceil(0.8 x eligible)` members scored, which
-        /// for any moment of four frames or fewer means ALL of them, and a
-        /// moment that misses the bar is cut down to a lone hero
-        /// (M2Pipeline.swift:514). So a half-scored moment is not half a post
-        /// — it is no post, and the frames already scored are wasted.
-        ///
-        /// Ranked highest of the five on purpose: an unfinished moment is a
-        /// debt, and paying it costs fewer decodes than opening a new one.
+        /// How much finishing a half-scored cluster counts. The readiness gate needs
+        /// `ceil(0.8 x eligible)` members scored, and a moment short of that is cut
+        /// to a lone hero, so the frames already scored are wasted. Ranked highest of
+        /// the five because finishing costs fewer decodes than opening a new moment.
         public var completion: Double
 
         public init(
@@ -81,28 +73,16 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
         /// spending every deep telling up front and thinning as it is read.
         public var depthRhythm: Double
         public var firstPostImpact: Double
-        /// How much a full-bleed page LOSES when the caption engine had
-        /// nothing to say about it.
-        ///
-        /// `caption.namesNothing` is the writer's own refusal signal — the
-        /// ladder fell all the way through and printed the calendar — and
-        /// until now it was computed, stamped on every spec, exported to the
-        /// diag, and read by nobody. It covers 113 of the reference feed's
-        /// 200 posts and **59 of its 70 heroes**, which is exactly why it is
-        /// a PENALTY and not a veto: at that rate a veto would delete the
-        /// feed. Applied only where the caption is the whole page's only
-        /// words — a single-frame post — a small negative is enough to sort
-        /// the pages that say something above the pages that say "a Thursday
-        /// in November".
+        /// How much a single-frame post loses when the caption engine had nothing to
+        /// say about it (`caption.namesNothing`). A penalty and not a veto, because
+        /// that is common; it only sorts pages that say something above pages that
+        /// only print the date.
         public var mutedHero: Double
-        /// How much a post LOSES for being one framing filmed over and over —
-        /// a video-dominated pool, one face per frame, face-rect spread under
-        /// the retake floor. The membership rule (`isStaticRetakeSeries`)
-        /// refuses these a grouped telling unless the camera never stopped;
-        /// the ones that ship through that exemption are seven takes of one
-        /// rehearsal wall, and every page past the first is "swipe and
-        /// nothing changes". A penalty and not a veto: the session is still
-        /// somebody's afternoon, it just does not belong in the storefront.
+        /// How much a post loses for being one framing filmed over and over (a
+        /// video-dominated pool, one face per frame, face-rect spread under the
+        /// retake floor). `isStaticRetakeSeries` refuses these a grouped telling
+        /// unless the camera never stopped; the ones that get through show nothing
+        /// new on each swipe. A penalty and not a veto, so the session survives.
         public var staticReel: Double
         public var seedJitter: Double
 
@@ -154,11 +134,8 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
     public var tripMaximumInterSessionGap: TimeInterval
     public var tripMaximumDays: Int
     public var homeMinimumDistinctDays: Int
-    /// Fewest captures an outing may hold. Six was the single largest cause of
-    /// missed occasions on a real roll: most of what a person actually wants
-    /// back — an aurora over the bay, two figures on the moss, a rooftop
-    /// panorama, a restaurant table — is two or three frames, and none of it
-    /// could form a cluster at all. Lowering this to two took the ground-truth
+    /// Fewest captures an outing may hold. Much of what a person wants back is
+    /// only two or three frames, so a high floor loses those occasions.
     /// library from 70 posts at 69% coverage to 91 at 77%.
     public var outingMinimumAssets: Int
     /// Fewest assets a multi-image story may contain. Real sparse libraries
@@ -170,18 +147,15 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
     /// photos of a heartburn-tablet box group perfectly and still do not
     /// belong in a memories feed.
     public var minimumPostWorthiness: Double
-    /// Minimum captures on one local day for `DayLens` to tell it. Measured
-    /// against a real sparse library, 4 covers roughly three quarters of
-    /// non-screenshot assets while still excluding incidental one-offs.
+    /// Minimum captures on one local day for `DayLens` to tell it. Four covers
+    /// most non-screenshot assets while excluding incidental one-offs.
     public var dayMinimumAssets: Int
     public var placeAffinityMinimumSessions: Int
     public var placeAffinityMinimumMonths: Int
     public var seasonMinimumAssets: Int
-    /// Floor for a single-frame hero with no person and no experience context
-    /// in it. Measured on the feed actually running on the device: subject-less
-    /// junk heroes (a car park, a truck through a car window, a Fortnite
-    /// capture Vision read as grassland) sat at 0.72-0.77, while the keepers —
-    /// an aurora over the bay, a summer sky — were 0.85 and 0.92.
+    /// Floor for a single-frame hero with no person and no experience context in
+    /// it. Junk without a subject tends to score in the low 0.7s, keepers such
+    /// as a sky or a landscape above 0.85.
     /// How strongly a clip of a real experience outranks a prettier still.
     /// The knee is the duration at which a clip earns the full bonus.
     public var experienceVideoBonusBase: Double
@@ -194,37 +168,18 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
     /// A post whose whole span fits inside this is one moment, not a
     /// story, and ships as its single best frame.
     public var oneMomentSpan: TimeInterval
-    /// The same-moment test, fitted rather than asserted. Distance alone at
-    /// the 0.30 dupe radius recalls 43.6% of hand-labelled same-moment pairs
-    /// (F1 0.62, held-out 0.47); the clock alone beats it (AUC 0.958 against
-    /// 0.946), and the pair together reaches F1 0.87, held-out 0.78, measured
-    /// over 13,260 labelled same-day pairs. Two frames are the same moment
+    /// The same-moment test. Two frames are the same moment when they are close
+    /// in both embedding distance and capture time; either measure alone
+    /// separates them worse.
     /// when they are close in BOTH.
     public var sameMomentDistance: Double
     public var sameMomentWindow: TimeInterval
-    /// The same test again, at the bar ONE PAGE is judged by.
-    ///
-    /// `sameMomentDistance` answers "are these two frames the same instant",
-    /// and 0.35 is where that question is best answered. The page asks a
-    /// weaker question — *"if I swipe, does the picture change?"* — and it is
-    /// answered wrong at 0.35: the five frames of a child with an iPad that
-    /// open one shipped post sit 0.341–0.471 apart, so the fitted instant bar
-    /// calls four of the five pairs different and the reader sees the same
-    /// photograph five times.
-    ///
-    /// Fitted against his own hand clustering, over every labelled same-day
-    /// still pair (n = 8,358). Given the two frames are within
-    /// `sameMomentWindow` of each other, P(he grouped them as one picture):
-    ///
-    ///     distance   0–0.30   0.30–0.45   0.45–0.55   0.55–0.70   0.70+
-    ///     P(same)      0.97       0.87        0.49        0.31      0.13
-    ///
-    /// 0.45 is the cliff: the band below it is 87% his own duplicates, the
-    /// band above it is a coin toss. Widening to 0.55 buys 30 more frames
-    /// removed and costs five `must` clusters — it is the wrong side.
-    ///
-    /// This bar is only ever consulted TOGETHER with the clock. On its own it
-    /// is the radius that was tried and reverted twice (269 → 192 posts).
+    /// The same test at the looser bar one page is judged by: "if I swipe, does
+    /// the picture change?" Frames of one scene often sit between
+    /// `sameMomentDistance` and this value, and would otherwise read as the same
+    /// photograph repeated. Above about 0.45 a pair is as likely to differ as
+    /// not. Only consulted together with `sameMomentWindow`; on its own the
+    /// radius removes too much.
     public var sameMomentPageDistance: Double
     public var dedupeDistance: Double
     public var utilityAestheticPercentileFloor: Double
@@ -232,11 +187,10 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
     /// written walls decide alone, which is the behaviour every earlier
     /// generation had.
     public var junkProbe: JunkProbe?
-    /// The frame-worthiness head: must-vs-nice on the same features as the
-    /// junk probe. When present it REPLACES the aesthetic-driven quality
-    /// gates (hero thresholds, quality floor, greedy quality term) — never
-    /// feeds them, which the E1 oracle measured as strictly worse. Measured
-    /// held-out 2023: worthiness AUC 0.954 vs the aesthetic score's 0.444
+    /// The frame-worthiness head, trained on the same features as the junk probe.
+    /// When present it replaces the aesthetic-driven quality gates (hero
+    /// thresholds, quality floor, greedy quality term) rather than feeding them,
+    /// because the aesthetic score barely tells memorable frames apart.
     /// (below chance) at ordering must above nice.
     public var worthinessProbe: JunkProbe?
     /// A single frame is hero-worthy when the head puts it here or above.
@@ -250,31 +204,30 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
     /// This direction is the one that matters most — the walls' recall damage
     /// is concentrated in frames they are confident about and wrong about.
     public var junkProbeKeepThreshold: Double
-    /// The rescue bar for frames with no face in them, which is tighter than
-    /// the general one: a faceless frame the probe merely leans toward is as
-    /// likely to be jobsite documentation as a memory, and rescuing those at
-    /// the flat bar re-shipped fourteen of them. Faces are the cheapest
+    /// The rescue bar for frames with no face in them, tighter than the general
+    /// one: a faceless frame the probe leans toward is as likely to be work
+    /// documentation as a memory.
     /// evidence the pipeline has that a frame is about something.
     public var junkProbeFacelessKeepThreshold: Double
     /// The condemn bar for frames whose file header names no camera. Saved
-    /// content is overwhelmingly headerless (96% of headerless photos and 91%
-    /// of headerless videos on the labelled roll are junk), so the probe needs
-    /// less conviction there. Press photography is the hard case: it is
+    /// content is overwhelmingly headerless, so the probe needs less conviction
+    /// there. Press photography is the hard case: it is professionally shot, so
+    /// aesthetic and face signals argue for it.
     /// professionally shot, so aesthetic and face signals all argue for it.
     public var junkProbeNoCameraJunkThreshold: Double
-    /// How many assets in this roll must already carry a camera-header verdict
-    /// before `CameraHeaderPrior` will estimate the missing ones at all. Below
-    /// it there is no evidence and every unknown reads the old midpoint. A new
-    /// user whose whole library is still in iCloud sits here on purpose.
+    /// How many assets in this library must already carry a camera-header result
+    /// before `CameraHeaderPrior` estimates the missing ones at all. Below it
+    /// every unknown reads the old midpoint, as it does for a new user whose
+    /// library is still in iCloud.
     public var cameraHeaderPriorMinimumSample: Int
     /// How many attested assets a single provenance cell needs before its own
     /// rate is trusted over the roll's overall rate. Thirty is where a rate
     /// stops being three coin flips; below it the cell falls back rather than
     /// guessing loudly from a handful.
     public var cameraHeaderPriorMinimumCell: Int
-    /// How far either side of a frame counts as "the same bout" of shooting,
-    /// in seconds. `0` disables the neighbourhood tiebreaker entirely. Ten
-    /// minutes measured best on the real roll; thirty dilutes it (AUC 0.79 to
+    /// How far either side of a frame counts as "the same bout" of shooting, in
+    /// seconds. `0` disables the neighbourhood tiebreaker. Ten minutes works
+    /// best; by thirty the bout is over and the signal dilutes.
     /// 0.73) because a bout is over by then.
     public var neighbourhoodContextWindow: TimeInterval
     /// How far apart two frames can be and still count as the same picture
@@ -315,241 +268,116 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
     public var splitMinimumGroupSize: Int
     /// Centroid distance two halves must clear to be two stories.
     ///
-    /// MEASURED 0821, do not delete on the count alone: this arm fires THREE
-    /// times on the 15,446-asset roll and ONCE on his 2,614-asset window
-    /// (`REPLAY_SWEEP_COHESIONSPLIT=1`), which reads as dead until you ask what
-    /// it catches. It owns the one class the two discovered splitters refuse BY
-    /// DESIGN — an evening whose two stories are interleaved in time (so there
-    /// is no temporal seam to find) and differ on APPEARANCE ALONE (so
-    /// `kindPartitions`' two-vote law, which exists to stop stage lights
-    /// cutting a concert into five, sees one channel and stands down). The
-    /// fused-evening scenario is that case, and without this arm it ships as
-    /// one 22-frame post mixing the concert with the afterparty.
+    /// This arm fires rarely but is not dead: it covers an evening whose two
+    /// stories are interleaved in time, so there is no temporal seam, and differ
+    /// only in appearance, where `kindPartitions` needs two signals and stands
+    /// down (a concert and the afterparty, say).
     public var splitSeparationThreshold: Double
     /// How loose either half may be and still read as one story.
     public var splitTightnessThreshold: Double
     public var streamingClusterReadyMaximumAssets: Int
     public var archetypeMinimumCohesion: [PostArchetype: Double]
     public var variantsPerArchetype: Int
-    /// Hero variants rotate through a cluster's quality ranking, so this is
-    /// how many DISTINCT frames of a cluster ever get a hero candidate.
-    /// At 3, a day holding four separate labelled moments as singles can
-    /// never ship the fourth — it has no candidate to lose. Raising this
-    /// costs candidates, not posts; the ranker's caps still decide.
+    /// Hero variants rotate through a cluster's quality ranking, so this is how
+    /// many distinct frames of a cluster ever get a hero candidate; a moment
+    /// beyond that number can never ship as a single. Raising it costs
+    /// candidates, not posts; the ranker's caps still decide.
     public var heroVariantsPerCluster: Int
-    /// Refuse a montage/photoDump whose MEAN member junk-probe score is at
-    /// or above this. Accidental-capture series (pocket shots) pass every
-    /// per-frame wall on real photographic quality, but the probe suspects
-    /// every frame a little — the pool average is the honest verdict on the
-    /// set. ≥1 disables. Measured on the device feed's frames and
-    /// reconstructed pools: 0.55 kills exactly the "textures" post.
+    /// Refuse a montage or photoDump whose mean member junk-probe score is at or
+    /// above this. Accidental captures (pocket shots) pass every per-frame wall,
+    /// but the probe suspects each of them a little, and the average shows it.
+    /// 1 or more disables.
     public var poolJunkProbeVetoThreshold: Double
-    /// The condemn bar for a frame about to become a post ALL BY ITSELF.
+    /// The condemn bar for a frame about to become a post by itself.
     ///
-    /// Every other junk bar in this file is one number read by every stage,
-    /// and that is wrong because the stages do not have the same cost of
-    /// being wrong. `junkProbeJunkThreshold` (0.93) drops the asset from the
-    /// library's usable set: a false positive there is irreversible, so it is
-    /// priced for precision. Promotion to a lone full-bleed card is a
-    /// different trade entirely — refusing it costs one card, and a cluster
-    /// with other frames simply promotes a different one. Recall is cheap
-    /// here in a way it never is at the source.
+    /// Refusing a lone card is cheap (the asset stays, and a cluster promotes
+    /// another frame), while `junkProbeJunkThreshold` drops an asset for good
+    /// and is priced for precision. So this bar is stricter; a lower number
+    /// refuses more. A junk frame inside a carousel flickers past, but alone on a
+    /// page it is the post.
     ///
-    /// It is also where the damage is. Measured on the feed the owner
-    /// actually scrolled, and reproduced on the loop's reference generation:
-    /// junk frames sit at 4% either way, but the `never` rate inside
-    /// single-frame posts is 13.3% against 2.5% inside multi-frame posts.
-    /// A junk frame at position four of an eleven-frame carousel flickers
-    /// past; the same frame alone under a caption calling it a memory IS the
-    /// post, and 15 of the reference feed's 17 all-junk posts are exactly
-    /// that.
-    ///
-    /// Swept after the fact, and 0.50 was not the knee: **0.30 dominates it**
-    /// on every axis at identical coverage (539/632, must 324, nice 215) —
-    /// junk 23 vs 24, quality 89% vs 88%, pure-junk posts 2.6% vs 3.2%, and
-    /// distinct tellings 31.9% vs 24.2%. That last one matters most: 0.50
-    /// removed enough lone hero cards to take the *differently-shaped*
-    /// telling of an occasion with them, so the survivors read more alike,
-    /// and `feedscore` prints its win-condition line for 0.30 while 0.50
-    /// fails it. Note the direction is counter-intuitive — a LOWER number is
-    /// a STRICTER bar — and it does not rescue the frames 0.50 lost; those
-    /// are gone at either setting.
-    ///
-    /// ≥1 disables. Ships as a default at 0.30 rather than as a profile knob,
-    /// like `poolJunkProbeVetoThreshold` before it, because `replay-eval` and
-    /// `hybridcheck.sh` both build from `TuningConfiguration.default` — a junk
-    /// gate that lives only in `TunedProfile` is a gate neither guard ever
-    /// exercises.
+    /// 1 or more disables. It is a default here and not a profile knob so that
+    /// `replay-eval` and `hybridcheck.sh`, which build from
+    /// `TuningConfiguration.default`, exercise it.
     public var lonePostJunkThreshold: Double
     /// The share of the frame a face must cover for a lone frame to have
-    /// EARNED a full-bleed card of its own. `0` disables.
+    /// earned a full-bleed card of its own. `0` disables.
     ///
-    /// Measured over the 123 one-frame occasions of the device feed: the face
-    /// arm admits 32 of them at **72% `must`**, while the aesthetic arm that
-    /// currently sits beside it (`heroSubjectlessMinimumAesthetic`) admits 24
-    /// more at **8% `must`** — and `aestheticScore`'s AUC for must-vs-rest on
-    /// that population is **0.518, which is chance**. A face at frame scale is
-    /// the only cheap signal that a lone frame is about something.
+    /// The face arm admits lone frames that are far more often memorable than
+    /// the aesthetic arm beside it does (`heroSubjectlessMinimumAesthetic`),
+    /// whose score is close to chance there.
     ///
-    /// A frame that fails this is NOT deleted and does not lose its place in
-    /// the feed. It simply mints no `heroShot` candidate, so it falls through
-    /// to `fillLeftoverFrames` and ships inside a month or quarter grid with
-    /// its neighbours — which is the whole point: the failure the owner
-    /// described is a junk frame presented AS a memory, not a junk frame
+    /// A frame that fails is not deleted: it mints no `heroShot` candidate, so it
+    /// falls through to `fillLeftoverFrames` and ships in a month or quarter grid.
     /// present.
     public var lonePostMinimumFaceArea: Double
     /// Fewest pixels along the long edge for a frame to fill a full-bleed
     /// card on its own. `0` disables.
     ///
-    /// A rendering fact before it is a taste judgement: a `heroShot` is drawn
-    /// edge to edge on a phone whose short side is already 1179–1320 points of
-    /// backing pixels, and a 1024-pixel frame cannot do that whatever it
-    /// depicts. It happens to be a provenance test as well, which is why it
-    /// earns its place here — pictures the owner ACQUIRED (a press photo saved
-    /// off the web, a short-form video, a picture forwarded twice through a
-    /// messenger) arrive small, while pictures his own camera took arrive at
-    /// 3024×4032. Nothing in this rule asks what is depicted, which is the
-    /// point: measured against SigLIP2 zero-shot gating and saliency
-    /// statistics, every attempt to gate on MEANING has cost more memories
-    /// than it caught clutter.
+    /// A `heroShot` is drawn edge to edge on a screen wider than 1100 pixels, so
+    /// a smaller frame cannot fill it. It also works as a provenance test:
+    /// pictures saved from the web or forwarded through messengers arrive small.
+    /// Nothing here asks what is depicted.
     ///
-    /// Measured over the 64 one-frame posts of the reference feed, a bar of
-    /// 1100 refuses four: a 163×122 thumbnail of an annotated group photo, a
-    /// 1024×576 TikTok, a 1024×768 saved England U20 press photo — three of
-    /// the feed's five 100%-junk posts — and one 720×540 photograph of his
-    /// kids, which does not die: with no `heroShot` candidate it falls
-    /// through to `fillLeftoverFrames` and ships in a grid. Refusing a card
-    /// is reversible; dropping an asset is not, so this bar filters the POOL
-    /// like the two beside it and never condemns.
-    ///
-    /// Deliberately NOT applied to passengers. Nine `must` and six `nice`
-    /// frames under 1024 ride inside multi-frame posts of the same feed, and
-    /// they are fine there — a small frame among twelve is a small frame; a
-    /// small frame alone is the whole screen.
+    /// The bar filters the pool and never condemns: a refused frame ships in a
+    /// grid. It does not apply to frames inside multi-frame posts, where a small
+    /// frame is only one among many.
     public var lonePostMinimumLongSide: Int
     /// The share of the library's OWN large-picture size (`largeLongSide`, the
     /// 90th percentile of its long edges) that a frame must reach to be
     /// allowed a card. `0` disables the relative arm.
     ///
-    /// `lonePostMinimumLongSide` above is a fact about a phone screen, and a
-    /// phone screen is the same everywhere — but applying it alone silently
-    /// assumes the library was shot on a comparable camera. Run against a
-    /// second test library whose stills are all 500 pixels on the long edge,
-    /// the absolute bar removed **every hero post in the feed** (60 hero posts
-    /// of 121 became 0 of 154). That library has no thumbnails in it; it has
-    /// small photographs, and the question the rule is really asking — *is
-    /// this a thumbnail OF a photograph rather than a photograph* — can only
-    /// be answered against the library's own contents.
+    /// `lonePostMinimumLongSide` is a fact about a phone screen, but applied alone
+    /// it assumes the library was shot on a comparable camera: a library of
+    /// small photographs would lose every hero post. This arm judges a frame
+    /// against the library's own contents.
     ///
     /// The arms combine as `max(hardMinimumLongSide, min(absolute, fraction ×
-    /// largeLongSide))`. The relative arm may only ever RELAX the screen bar,
-    /// never tighten it, and the terminal 400-pixel floor stays absolute
-    /// underneath both because below 400 a file is a thumbnail in any library
-    /// whatsoever.
+    /// largeLongSide))`, so the relative arm only ever relaxes the screen bar,
+    /// and the 400-pixel floor stays absolute.
     ///
-    /// A high percentile rather than the median, and that choice was measured
-    /// rather than assumed: dedupe collapses bursts, and on this roll the
-    /// bursts are the full-size camera frames, so the median of the surviving
-    /// pool sits far below what the camera actually produces. The top decile
-    /// is not thinned that way. On the owner's roll `largeLongSide` is 5712,
-    /// the relative arm computes 2856, the `min` picks the absolute 1100, and
-    /// the feed is byte-identical — verified against a rebuilt baseline, not
+    /// A high percentile rather than the median, because dedupe collapses bursts
+    /// of full-size camera frames and pulls the median of what survives down.
     /// assumed.
     public var lonePostLongSideLibraryFraction: Double
     /// Least share of a full-bleed 9:16 page a frame must cover, once
     /// aspect-fitted, to be allowed that page all to itself. `0` disables.
     ///
-    /// The long-side bars above ask whether a frame has enough pixels to fill
-    /// a card. This asks whether it is the right SHAPE to fill one, which no
-    /// stage in the pipeline read before: a 16:9 clip drawn as a `heroShot`
-    /// covers 32% of the page and the other 68% is a blurred plate of its own
-    /// edges, and a 2.7:1 panorama covers 16%. Neither is a picture the reader
-    /// is being shown; it is a picture the reader is being shown a stripe of.
-    ///
-    /// Set at one third, which is not a number off this roll — it is the gap
-    /// between the aspects a SCREEN produces and the aspects a CAMERA
-    /// produces. 16:9 fills 0.316 and anything wider fills less; 3:2 fills
-    /// 0.375 and 4:3 fills 0.422. So the bar admits every shape his camera
-    /// takes, in either orientation, and refuses video-and-wider drawn as a
-    /// whole page. Nothing here asks what is depicted.
+    /// The long-side bars ask whether a frame has enough pixels for a card; this
+    /// asks whether it is the right shape. Drawn as a `heroShot`, a 16:9 clip
+    /// covers about 32% of the page and a panorama far less. One third admits
+    /// every shape a camera takes and refuses video and wider.
     ///
     /// Failing this is a demotion, not a deletion: see `isPresentationDemoted`.
     ///
-    /// **Ships DISABLED at 0, because the demotion cannot land.** Measured at
-    /// one third against a 193-post baseline: must 336 → 332, nice 218 → 217,
-    /// overall 554 → 549, junk 19 → 20. It refuses exactly the four frames it
-    /// should — three 16:9 clips of a person against a blank wall, and a
-    /// 13600×3788 panorama drawn at 16% of a page — and loses all four, plus
-    /// six more to churn.
-    ///
-    /// The mechanism is worth more than the arm. A demotion is only lossless
-    /// when the frame has COMPANY, because `PostTemplates` branches the whole
-    /// feed on `visibleAssetIDs.count > 1`: a "grid" of one frame IS a
-    /// full-bleed card, so there is no shape between a page and nothing. The
-    /// panorama was alone in its month and had nowhere to go. The three clips
-    /// were together on one day and still had nowhere to go, because the only
-    /// grid archetype is `photoDump` and `photoDump` strips video from its
-    /// pool — a day of demoted clips has no available shape at all. Raising
-    /// this bar needs the grid to accept a lone frame or to accept clips
-    /// first; until then it trades memories for presentation.
+    /// Ships disabled at 0. A grid of one frame is still a full-bleed card
+    /// (`PostTemplates` branches on `visibleAssetIDs.count > 1`), and the only
+    /// grid archetype, `photoDump`, strips video, so a demoted frame on its own
+    /// has nowhere to go and is lost.
     public var lonePostMinimumPageFill: Double
-    /// Long-edge pixels below which no picture is a picture, whatever any
-    /// model says about it. `0` disables.
-    ///
-    /// `minimumPixelArea` is a probe-RESCUABLE suspect class, and rightly so:
-    /// the probe's whole job is to tell a screenshot of a real photograph from
-    /// a screenshot of a spreadsheet. But there is a size below which the file
-    /// is not a photograph at all, it is a THUMBNAIL of one, and no pixel
-    /// model should get a vote — a 163×122 JPEG shipped as a full-bleed hero
-    /// card of the reference feed on a probe score of 0.244.
-    ///
-    /// Set below every real memory on the labelled roll: at 400 the whole
-    /// four-year corpus holds 57 hand-`never` frames and exactly one `nice`
-    /// (169 pixels long, which no feed has ever shipped).
+    /// Long-edge pixels below which a file is a thumbnail of a photograph, not a
+    /// photograph, whatever any model says about it. `0` disables. Unlike
+    /// `minimumPixelArea`, the junk probe cannot rescue a frame below this.
     public var hardMinimumLongSide: Int
     /// A dedupe group is "peopled" — and keeps several frames instead of
     /// collapsing to one — when any face covers this share of a frame (or
     /// when any frame holds two-plus faces of any size).
     public var dedupePeopledMinimumFaceArea: Double
-    /// How many hero tellings one cluster may ship. At 1, a day cluster
-    /// whose story candidates all died to the single-use rule ships exactly
-    /// one of its distinct lone moments and drops the rest. A second hero is
-    /// only ever admitted when it fails the same-moment test against every
-    /// hero the cluster has shipped (the cross-post lookalike clock+content
-    /// test), so this never re-admits the same picture twice.
+    /// How many hero posts one cluster may ship. A second hero is admitted only
+    /// when it fails the same-moment test against every hero the cluster has
+    /// shipped, so the same picture is never re-admitted.
     public var maximumHeroTellingsPerCluster: Int
     public var postGenerationMaximumPoolSize: Int
-    /// The FLOOR under how many cohesive clusters one pass hands to
-    /// generation — not the cap it used to be.
-    ///
-    /// As an absolute cap this was already deleting content. Measured against
-    /// a limit of 480 cohesive clusters:
-    ///
-    ///     library                 clusters   cut by 480
-    ///     harness (4,828 assets)       538           58
-    ///     device snapshot, 64-d        606          126
-    ///     device snapshot, 768-d       529           49
-    ///
-    /// The loss grows with the roll while the number does not, and the sort
-    /// that decides who falls off puts already-told clusters last — so what
-    /// gets cut is what grouped well last pass.
-    /// `ReplayPipeline.generationClusterLimit` derives the real limit from
-    /// the library's own cluster count and keeps this as the floor, so a
-    /// small roll behaves exactly as it did.
+    /// The floor under how many cohesive clusters one pass hands to generation.
+    /// A fixed cap deletes content as a library grows, and what it cuts first is
+    /// the already-told clusters, which grouped well last pass.
+    /// `ReplayPipeline.generationClusterLimit` derives the real limit from the
+    /// library's own cluster count and keeps this as the floor.
     public var postGenerationMaximumClusters: Int
-    /// The absolute compute guard on generation, and the only reason a
-    /// cohesive cluster may still be held back.
-    ///
-    /// Generation is linear in admitted clusters, so this is a wall-clock
-    /// bound expressed in clusters. Measured by admitting every cohesive
-    /// cluster instead of 480, the `postGeneration` stage moved
-    /// 0.603 → 0.650 s (+58 clusters), 0.618 → 0.757 s (+126) and
-    /// 0.552 → 0.567 s (+49) on the three libraries above — 0.3 to 1.1 ms
-    /// per admitted cluster, so 4,000 clusters is a bound of roughly 1–5 s
-    /// of generation. At this roll's measured rate (0.11–0.14 clusters per
-    /// asset) a library would need ~29,000–36,000 assets to reach it. It is
-    /// a bound on the pathological case, not a budget any real roll spends:
-    /// end to end the change cost +4.8% and +3.4% wall clock.
+    /// The absolute compute guard on generation, and the only reason a cohesive
+    /// cluster may still be held back. Generation is linear in admitted clusters,
+    /// at about 1 ms or less each, so this bounds the pathological case at a few
+    /// seconds; a library needs tens of thousands of assets to reach it.
     public var postGenerationClusterCeiling: Int
     public var minimumFeedPosts: Int
     /// Under this many posts a finished feed goes on with its best lone
@@ -589,18 +417,9 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
     /// Frames below which a chapter is not worth cutting out.
     public var minimumChapterAssets: Int
     /// Distinct showable assets an occasion must offer to earn each extra post.
-    ///
-    /// CALIBRATED TO THE OWNER'S OWN VERDICTS, not chosen. At the original 3,
-    /// a 51-frame concert earned min(cap, 1 + 51/3) = ten tellings and
-    /// shipped SEVEN — "Levi's Stadium, july", "the stadium seats, pepsi",
-    /// "Levi's Stadium day", "Levi's Stadium one, july", "July at Levi's
-    /// Stadium", "concert, mostly", and a hero — which is his universal-trip
-    /// complaint verbatim: the same occasion in different clothes. His two
-    /// recorded verdicts anchor the slope: the 21-frame Old Trafford day at
-    /// TWO tellings was "incredible", and Loro Parque's three were chapters
-    /// (story siblings pass this wall untouched, so chapter splitting is not
-    /// taxed). Twenty per extra telling lands exactly there: 21 frames -> 2,
-    /// 51 -> 3, 9 -> 1, and a 300-asset roll's occasions all land on 1-2.
+    /// Too low a number turns one concert into many posts of the same thing in
+    /// different words. At twenty, 9 frames earn one telling, 21 earn two and 51
+    /// earn three. Story siblings (chapters) are not counted against it.
     public var occasionAssetsPerTelling: Int
     /// Ceiling on posts from one occasion, however much material it holds.
     public var maximumOccasionTellings: Int
@@ -622,51 +441,16 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
     /// Small enough that a mega-cluster cannot dominate any prefix, large
     /// enough that clusters accumulate usable material quickly.
     public var visionPromiseChunkSize: Int
-    /// Feed-level recurring-subject budget: standalone subject-majority posts
-    /// allowed per subject per calendar month (0 disables the budget).
+    /// Recurring-subject budget: standalone subject-majority posts allowed per
+    /// subject per calendar month. 0 disables the budget.
     ///
-    /// **Effectively OFF at 99, and that is deliberate — 2026-08-06.**
-    ///
-    /// This budget was built against the dog flood: forty-two separate
-    /// one-frame photographs of the same animal strung through the feed. It is
-    /// not what fixed that, and it is not what prevents it now. Two other
-    /// objects do: `recurringSubjectMinimumFrames = 5`, which COLLECTS a
-    /// recurring subject's scattered singles into one post instead of refusing
-    /// them one at a time, and the adjacency/cooldown repairs, which decide how
-    /// far apart what survives may land. This knob only ever capped the COUNT,
-    /// and a count was never the defect — the defect was the DISTANCE.
-    ///
-    /// Leaving it at 1 costs real coverage, and under a bounded reveal window
-    /// it costs it twice over: the budget is spent by whatever the reader
-    /// LOCKED early, so a better telling arriving later is refused by a quota
-    /// a frozen post already took. Measured on the owner's roll:
-    ///
-    ///   BATCH (the labelled-window gate, `arch-0805/run.sh`)
-    ///     1  → must 337 · nice 224 · overall 561 · junk 23 · 177 posts
-    ///     99 → must 337 · nice 238 · overall 575 · junk 23 · 181 posts
-    ///
-    ///   STREAMED (reader = 6, bounded window, `replay-stream-sim`, 4,978)
-    ///     1  → must 332 · nice 214 · overall 546 · junk 23
-    ///     99 → must 333 · nice 235 · overall 568 · junk 22
-    ///
-    /// The streamed pair is why this is not optional. The whole-roll gate that
-    /// ships today scores 334/225/559 there; the bounded window ALONE gives up
-    /// 13 overall to reach it in a third of the time, and this knob pays that
-    /// back and 9 more. Window and budget ship together or neither ships.
-    ///
-    /// `must` and junk do not move in either place; `nice` and overall only go
-    /// up. And the flood meter — which walks the opening one PAGE at a time and
-    /// asks how long the reader goes without the subject changing, grouping by
-    /// the pipeline's own embeddings rather than by anyone's opinion — is
-    /// BETTER with the budget off, because the collection rule is doing the
-    /// work: longest single-subject run in the opening 4 pages against 8, zero
-    /// runs of five-plus against one.
-    ///
-    /// 99 rather than 0 because 0 means "disabled" to the code path below and
-    /// 99 means "a number no month reaches", which keeps the ledger itself
-    /// alive and inspectable in the diagnostics. If a flood is ever observed
-    /// again, this is a knee to find, not a switch to flip back: the honest
-    /// value is somewhere above 1, and nobody has measured where.
+    /// Set to 99, which no month reaches, so it is effectively off while the
+    /// ledger stays visible in diagnostics. A flood of one subject is prevented
+    /// by `recurringSubjectMinimumFrames`, which collects scattered singles into
+    /// one post, and by the adjacency and cooldown repairs, which space what
+    /// remains. A low budget costs coverage, more under the bounded reveal
+    /// window: posts the reader has locked spend it, and a better telling that
+    /// arrives later is refused. The window and this value belong together.
     public var recurringSubjectStandalonePerMonth: Int
     /// A day carrying at least this many non-subject camera assets counts as
     /// occasion evidence: its subject moments belong to the day, not to the
@@ -676,24 +460,18 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
     /// many distinct days (and three months) — the discovery bar that keeps
     /// a life from being mistaken for a topic.
     public var recurringSubjectDiscoveryMinimumDays: Int
-    /// Feed slots that must separate two posts telling one capture occasion.
-    ///
-    /// NOT a budget, and read by nothing that can refuse a post. The owner
-    /// asked for several posts per big occasion and asked that they not
-    /// arrive looking like the same post twice, so the defect is the DISTANCE
-    /// between two tellings, never their number. `spreadRepetition` spends
-    /// this by reordering the finished feed. 0 disables.
-    ///
-    /// A screenful is the unit: the by-eye test is whether two cells of any
-    /// twelve-cell window read as the same afternoon.
+    /// Feed slots that must separate two posts telling one capture occasion. Not
+    /// a budget: nothing refuses a post over it; `spreadRepetition` only reorders
+    /// the finished feed. 0 disables. A screenful is the unit: no two cells of a
+    /// twelve-cell window should read as the same afternoon.
     public var occasionSpacingPositions: Int
-    /// Feed slots that must separate two posts that OPEN on one recurring
+    /// Feed slots that must separate two posts that open on one recurring
     /// subject. The reader judges a slot by the picture it arrives on, so the
     /// unit is the opener, not the post's majority — two dog days from
     /// different years share no month, cluster or event and every other rule
     /// in ranking scores them as unrelated. 0 disables.
     public var recurringSubjectSpacingPositions: Int
-    /// Whether the recurring-subject gap is a HARD one.
+    /// Whether the recurring-subject gap is a hard one.
     ///
     /// `spreadRepetition` normally relaxes a spacing target it cannot afford
     /// (slots left divided by posts still carrying the key), because a feed
@@ -702,77 +480,45 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
     /// that share to single digits the feed CAN afford the gap, and afford()
     /// then does nothing but re-admit the bunching it was invented to smooth.
     public var recurringSubjectSpacingIsHard: Bool
-    /// How close two ARRIVING PAGES may look before the feed treats them as
-    /// the same picture. Euclidean distance in the 768-d sidecar embedding —
-    /// the same radius `capRapidSequences` already calls "one photograph".
-    ///
-    /// The occasion rule spaces by event id and the subject rule by a five
-    /// word label vocabulary, and both are blind to the defect the reader
-    /// actually reports: two slots inside one screenful that LOOK identical.
-    /// Measured on the reference feed, two tellings legally twelve slots
-    /// apart opened on frames shot four seconds apart, and two dog heroes
-    /// from different months opened on the same dog on the same sofa with
-    /// neither sharing a cluster, an event, or a label the vocabulary maps.
-    /// The embedding sees both trivially. 0 disables.
+    /// How close two arriving pages may look before the feed treats them as the
+    /// same picture: Euclidean distance in the 768-d sidecar embedding. Event ids
+    /// and the label vocabulary cannot see two posts that simply look identical;
+    /// the embedding can. 0 disables.
     public var openerSameLookDistance: Double
     // MARK: - The global sequencer
     //
-    // `spreadRepetition` spaces by DELAYING, and a delay pass banks its debt
-    // at the end: 123 of the reference feed's 148 posts were delayed and the
-    // last six slots held five covers of one family. `globalSequence` replaces
-    // the delay with a permutation of the same posts under an energy, so a
-    // conflict is resolved by moving something EARLIER as readily as later.
-    //
-    // Every weight below is the prototype's (`newloop/magic/reorder.py`),
-    // whose honest reading was: drift 0.30 with family 1.2 gives SAME-LOOK 0,
-    // adjacent-same-form 0, family collisions 98 -> 46 and worst window 3/12
-    // (the arithmetic floor) at mean drift 9.6 slots; at drift 0.12 the head
-    // scrambles. They are exposed as knobs so the sweep that chose them can
-    // be re-run rather than believed.
-    /// How much the ranker's quality order is worth against visual variety.
-    /// The whole feed is a ranking; a permutation that ignores it puts the
-    /// worst post first.
-    ///
-    /// SWEPT, on the reference roll, at 0.3 / 0.7 / 1.4 / 3.0 / 8.0. The
-    /// ending is fixed at every one of them — the largest visual family goes
-    /// from five of the last six slots to one, and the class quota is fully
-    /// satisfied — so the choice is entirely about how much of the RANKING
-    /// survives. 0.3 (the prototype's value) scatters the ranker's top thirty
-    /// across the first sixty slots and pulls a quarter-residue bag to slot 7;
-    /// 8.0 leaves the head byte-identical and buys only 6% off the family
-    /// collisions. 3.0 is the largest budget that still cuts family collisions
-    /// by more than a fifth (80 -> 62), and it keeps the ranker's top thirty
-    /// inside the first forty-one slots with the first fourteen essentially as
-    /// ranked. The criterion is stated because it is a taste call priced by a
-    /// number, not a number that fell out of an optimiser.
+    // `spreadRepetition` spaces by delaying, which piles its debt up at the end
+    // of the feed. `globalSequence` instead permutes the same posts under an
+    // energy, so a conflict can also be resolved by moving something earlier. The
+    // weights are knobs so that the sweep that chose them can be run again.
+    /// How much the ranker's quality order is worth against visual variety. Low
+    /// values scatter the ranker's best posts down the feed; high values leave
+    /// the head as ranked but barely separate look-alike posts. 3.0 is a taste
+    /// call between the two: it cuts family collisions by more than a fifth and
+    /// keeps the top of the ranking close to the top.
     public var sequenceDriftWeight: Double
-    /// Two slots inside one screenful drawn from one VISUAL FAMILY — the term
+    /// Two slots inside one screenful drawn from one visual family: the term
     /// `openerSameLookDistance` cannot express, because two photographs of one
     /// dog sit 0.6-0.9 apart and the bar is 0.55.
     public var sequenceFamilyWeight: Double
     /// Two slots inside one screenful that may not claim an occasion: a month
-    /// bag, a quarter residue, a subject catalogue, a footnotes sweep. THE
-    /// TERM THAT FIXES THE ENDING. A quality-sorted feed piles its leftovers
-    /// at the end — measured 3/15 of the first decile against 10/14 of the
-    /// last — and no existing rule spaces a post by the fact that it is one.
+    /// bag, a quarter residue, a subject catalogue, a footnotes sweep. A
+    /// quality-sorted feed piles these leftovers at the end, and this term
+    /// spreads them.
     public var sequenceClassWeight: Double
     /// Two slots inside one screenful telling one capture event, counted only
-    /// for posts that may CLAIM that event (`claimsOccasion`). An aggregate
+    /// for posts that may claim that event (`claimsOccasion`). An aggregate
     /// whose eventIDs were re-derived over its frames must not spend eighteen
     /// real occasions' spacing budget.
     public var sequenceOccasionWeight: Double
-    /// Two ADJACENT slots the reader swipes through as the same shape.
+    /// Two adjacent slots the reader swipes through as the same shape.
     public var sequenceFormWeight: Double
-    /// THE PAGE-SHAPE RULE, both halves, in one number: zero turns it off in
-    /// the delay pass and the sequencer alike.
-    ///
-    /// His verdict is what it answers — "all of them are build up in the exact
-    /// same way so the feed would feel repateative" — and the thing being
-    /// spaced is how many frames the page he lands on holds, read from the
-    /// packer. Two slots inside one screenful built the same way, scaled by
-    /// how close they are.
+    /// The page-shape rule; zero turns it off in the delay pass and the sequencer
+    /// alike. It stops a feed of pages all built the same way: the shape is how
+    /// many frames the arriving page holds, as the packer reports it. Two slots
+    /// inside one screenful with one shape pay, scaled by how close they are.
     public var sequenceShapeWeight: Double
-    /// The same rule's CAP: what a screenful pays for every slot it holds
+    /// The same rule's cap: what a screenful pays for every slot it holds
     /// above that shape's own share of the feed, plus a slot of slack. The
     /// weighted term above spreads what can be spread; only a count can hold a
     /// bar, which is why the bag class has one too.
@@ -798,48 +544,36 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
     /// The distance at which the fold considers a frame ALREADY SHOWN by a
     /// surviving post on the same day, and so not coverage-critical.
     ///
-    /// Measured against the roll's hand-clustered labels: same day and closer
-    /// than 0.30 predicts "same duplicate cluster" at 97% precision / 44%
-    /// recall over 13,260 pairs. Precision is the side that matters — a false
-    /// *covered* skips a forced fold and loses a memory; a false *uncovered*
+    /// Measured against hand-clustered duplicates: same day and closer than 0.30
+    /// is almost always the same duplicate cluster. Precision matters here: a
+    /// false "covered" skips a forced fold and loses a memory, while a false
+    /// "uncovered" only folds a frame that did not strictly need to move.
     /// folds a frame that did not strictly need to move.
     public var foldCoverageDistance: Double
     /// Frames the fold may add to one surviving post for aesthetic reasons,
     /// on top of whatever it was forced to carry.
     public var foldMaximumAddedFrames: Int
-    /// How far past its archetype's ceiling a post may be pushed by FORCED
-    /// folds alone. A memory with nowhere to go cancels its own drop, so this
-    /// is the difference between a slightly long page and a lost frame.
-    ///
-    /// TWELVE WAS THE SOUP MACHINE. Twelve of the nineteen 10+-frame posts
-    /// on his device feed were grown here, after ranking — up to 36 frames
-    /// in one carousel. At 4 the cancellation guard does the work instead:
-    /// a drop whose frames will not fit keeps its post, so the feed gets
-    /// LONGER (179 -> 192 posts, measured) while the 28+-frame monsters go
-    /// 5 -> 1, at byte-identical coverage and junk. The scroll was never
-    /// worth a memory; it turns out the soup was never worth a scroll.
+    /// How far past its archetype's ceiling a post may be pushed by forced folds
+    /// alone. A drop whose frames will not fit is cancelled and keeps its post,
+    /// so this trades a slightly longer feed for no carousel of dozens of frames.
+    /// A memory is never lost either way.
     public var foldForcedHeadroom: Int
-    /// Months in one subject-catalogue ERA.
-    ///
-    /// Twelve, and that is a MEASURED retreat from six. Half-year eras are the
-    /// nicer idea — a catalogue per season of the subject — and they cost
-    /// **3 must clusters** on the reference roll (330 against 333): chunking
-    /// finer strands frames that no other post wants, because a catalogue must
-    /// still span three distinct days to exist at all. The catalogue COUNT is
-    /// governed by `subjectCatalogueBudget` in the wall instead, which drops
-    /// with a fold and therefore cannot cost a memory.
+    /// Months in one subject-catalogue era. Shorter eras strand frames, because a
+    /// catalogue must still span three distinct days to exist. The number of
+    /// catalogues is governed by `subjectCatalogueBudget` instead, which drops
+    /// with a fold and so cannot cost a memory.
     public var subjectCollectionEraMonths: Int
-    /// Whether the wall runs the OPENER-EMBEDDING subject detector — the
+    /// Whether the wall runs the opener-embedding subject detector, the
     /// reader's read of "that is the same picture again", as opposed to the
     /// label-based `RecurringSubjectBudget`'s "this post is ABOUT the dog".
     public var subjectOpenerBudgetEnabled: Bool
     /// Whether an over-budget subject open that cannot be turned around is
-    /// FOLDED into the subject's catalogue. Off: measured a net loss (see the
+    /// folded into the subject's catalogue. Off: measured a net loss (see the
     /// note at `proposeSubjectDrop`).
     public var subjectOpenerFoldOverflow: Bool
     /// Single-link radius that grows an opener cluster.
     public var subjectOpenerLinkDistance: Double
-    /// A post whose opener is within this of a subject centroid OPENS on that
+    /// A post whose opener is within this of a subject centroid opens on that
     /// subject. 0.87 is the by-eye cutoff from the ranked contact sheet.
     public var subjectOpenerCaptureDistance: Double
     /// How far from the centroid a frame must be to serve as an escape cover
@@ -854,42 +588,27 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
     /// stretch, and two posts on opposite sides of that split are two
     /// tellings of one day to every reader.
     public var occasionUnionByCaptureDay: Bool
-    /// The widest calendar span a post may cover and still CLAIM the capture
-    /// occasions its frames were shot at.
-    ///
-    /// The occasion detector is a union-find over shipped posts, and in a
-    /// union-find an aggregate post is not a member but a HUB: a subject
-    /// catalogue (built with `lens: .day` on purpose) has its `eventIDs`
-    /// re-derived from its frames and so arrives carrying twenty capture
-    /// events from twenty unrelated days, welding them all into one component.
-    /// The component then keeps its three richest day-disjoint tellings and
-    /// force-folds the rest into whichever survivor ranked highest — which is
-    /// how eight frames of a football ground came to be buried in a grid
-    /// captioned "a year of dog" with the coverage number never moving.
-    ///
-    /// 8 days: the longest genuine trip on the reference roll is four, this
-    /// leaves a fortnight's holiday room, and every post it excludes is an
-    /// aggregate by name as well as by span (catalogues, merged month bags,
-    /// quarter residue). `REPLAY_DISABLE=rank.occasionClaimSpan` restores the
-    /// old behaviour.
+    /// The widest calendar span a post may cover and still claim the capture
+    /// occasions its frames were shot at. The occasion detector is a union-find
+    /// over shipped posts, where an aggregate post (subject catalogue, merged
+    /// month bag, quarter residue) carries events from unrelated days and would
+    /// weld them into one occasion, folding real posts into each other. Eight
+    /// days leaves room for a trip. `REPLAY_DISABLE=rank.occasionClaimSpan`
+    /// turns it off.
     public var occasionClaimSpanDays: Int
     /// Whether a locked (already-read) retained queue is exempt from the
-    /// discretionary repairs — adjacency, cooldown, hero share, telling
-    /// limits — that exist to keep an unread queue well-shaped.
-    ///
-    /// On by default and the reason the locked prefix now holds. Off restores
+    /// discretionary repairs (adjacency, cooldown, hero share, telling limits)
+    /// that keep an unread queue well shaped. On by default, so the locked prefix
+    /// holds; off is for ablation only.
     /// the shipped behaviour, for ablation only.
     public var streamingLockIsAPromise: Bool
     /// How many posts a rebuild should be able to offer while the scan is still
     /// running. Under it, single pictures held back for the rest of their day
     /// are let go.
     public var streamingRevealMinimumPosts: Int
-    /// How many scored assets one feed slot costs while evidence is partial.
-    /// The cap used to scale with scored/LIBRARY, which throttled a 13.6k
-    /// roll to one post per ~34 scored assets — he reached the feed's bottom
-    /// and sat on the spinner — while the 4.4k roll he liked grew one per
-    /// ~11. This knob IS that measured-good density: the cap grows with work
-    /// done, and roll size never enters the formula.
+    /// How many scored assets one feed slot costs while evidence is partial. The
+    /// cap grows with the work done and library size never enters it, so a large
+    /// library does not stall the reader at the bottom of a short feed.
     public var streamingEvidenceAssetsPerPost: Double
     /// How many posts are read for paperwork, and so can be reached, ahead of
     /// where the reader actually is. This is what keeps somebody who swipes
@@ -902,30 +621,15 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
     /// are already settled before they happen and everything beyond stays
     /// free for later assemblies to rank.
     public var streamingRevealLookahead: Int
-    /// The same margin, but for a feed assembled from a library the app
-    /// KNOWS is incomplete — assets whose pixels are in iCloud and have been
-    /// deferred to a Wi-Fi + charger pass.
-    ///
-    /// Zero, and that is the whole point. The lookahead exists so the next
-    /// few swipes are settled before the thumb reaches them; it costs
-    /// nothing when the assembly is final. When a quarter of the roll has
-    /// not been looked at yet, the same margin freezes 12 posts — 32 to 82
-    /// swipes — the instant the feed opens, before the reader has done
-    /// anything at all, and the deferred pass can never rewrite them.
-    ///
-    /// Measured (`Tools/loop/work/run-0806/recon/local-first-price.md` §3):
-    /// at the eviction rate observed on the owner's phone the feed opens
-    /// with five to eleven consecutive pages of the same recurring subject,
-    /// because a specific event loses its post when a quarter of its frames
-    /// are missing and the most-photographed subject does not. Freezing that
-    /// opening makes a one-session defect permanent.
-    ///
-    /// This does not weaken the invariant in `StreamingReveal`; it applies
-    /// it literally. Nothing the reader has REACHED ever moves — but a post
-    /// nobody has looked at, built from three quarters of the evidence, is a
-    /// placeholder, and keeping a placeholder is not preserving history.
+    /// The same margin for a feed built from a library the app knows is
+    /// incomplete, because pixels still in iCloud are deferred to a Wi-Fi and
+    /// charger pass. Zero: freezing unreached posts built from part of the
+    /// evidence would keep their defects for good (a specific event loses its post
+    /// when its frames are missing, and the most photographed subject fills the
+    /// opening). What the reader has reached still never moves; see
+    /// `StreamingReveal`.
     public var streamingRevealIncompleteLibraryLookahead: Int
-    /// How long a feed may stay a DRAFT waiting for its deferred assets
+    /// How long a feed may stay a draft waiting for its deferred assets
     /// before it is simply the feed.
     ///
     /// The deferred queue is released only by a pass the `DeferredFetchGate`
@@ -947,26 +651,15 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
     /// deferred count actually falls, so a heal that is under way is never
     /// cut off half done — only a heal that is not happening times out.
     public var deferredDraftLifetime: TimeInterval
-    /// How long "the app was just open" lasts — the whole of `FeedOpenPolicy`.
-    ///
-    /// Inside this window a launch is the SAME SESSION by feel and the feed is
-    /// placed back where the reader left it; outside it the feed opens at the
-    /// top, which is his own report of the defect: *"i had to scroll fucking up
-    /// to go to the top"*. Six hours rather than a number off any measurement,
-    /// and stated as a taste call: it covers a morning's worth of putting the
-    /// phone down and picking it up again, and it does not cover coming back
-    /// after work or the next day, which is when a memories feed should be
-    /// showing its best page rather than the middle of yesterday's scroll.
-    ///
-    /// It sits beside the reveal knobs because it is the same kind of promise
-    /// they make — the reveal lock says nothing moves under the reader WITHIN
-    /// a session, and this is the definition of "within a session" that the
-    /// launch path needs and the lock never had to name.
+    /// How long "the app was just open" lasts, used by `FeedOpenPolicy`. Inside
+    /// this window a launch returns the reader to where they were; outside it the
+    /// feed opens at the top. Six hours is a taste call: it covers putting the
+    /// phone down and picking it up again, not coming back the next day.
     public var feedResumeWindow: TimeInterval
-    /// THE OPENER GUARD — see `OpenerGuard`. How many of the reader's first
-    /// swipes the rule covers, how many of them one post may take, and how
-    /// far down the ranked list it may look for posts to fill the window
-    /// with. Zero pages or zero scanned posts turns the rule off.
+    /// The opener guard; see `OpenerGuard`. How many of the reader's first swipes
+    /// the rule covers, how many of them one post may take, and how far down the
+    /// ranked list it may look for posts to fill the window with. Zero pages or
+    /// zero scanned posts turns the rule off.
     public var openerGuardPages: Int
     public var openerGuardMaximumPagesPerPost: Int
     public var openerGuardMaximumPostsScanned: Int
@@ -991,10 +684,10 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
     /// Visual discontinuity may only split when at least this much time also
     /// passed, so pans, bursts, and scene-to-scene shots stay together.
     public var eventEmbeddingMinimumGap: TimeInterval
-    /// Occasion repair: consecutive same-local-day events re-merge when the
+    /// Occasion repair: consecutive same-local-day events merge again when the
     /// pause between them is at most this and place agrees (or is unknown on
-    /// either side). Over-splitting one evening shipped a concert as four
-    /// disconnected posts. Zero disables coalescing.
+    /// either side), so one evening is not split into disconnected posts. Zero
+    /// disables coalescing.
     public var occasionMergeMaximumGap: TimeInterval
     /// Two events whose representative coordinates sit further apart than
     /// this never coalesce — a drive across town is a genuine occasion break.
@@ -1002,9 +695,9 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
     /// Coalescing requires positive visual evidence: both events must carry
     /// feature vectors and their centroids must sit within this distance.
     /// Same-occasion fragments measure ≤ 0.8 on the unit-vector scale while
-    /// two genuine stories in one evening (a concert, then a warehouse
-    /// afterparty at the same pier) measure ≈ 1.1 — content is the only
-    /// signal that separates them when time and place agree.
+    /// two genuine stories in one evening (a concert, then an afterparty)
+    /// measure about 1.1. Content is the only signal that separates them when
+    /// time and place agree.
     public var occasionMergeMaximumCentroidDistance: Double
     /// Season recaps select at most this many whole events (best worthiness),
     /// one coherent moment each, instead of pooling a season's raw assets.
@@ -1029,123 +722,73 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
     /// a pair (`hardConstraintReasons`): a pair of held single frames reads as
     /// deliberate punctuation — magazines do it — and only an unbroken run
     /// reads as the feed having run out of things to say. At a pair the merge
-    /// eats the opening's punctuation and takes the reference feed from 254
-    /// posts to 157; at a run of three it takes it to 203 and removes every
-    /// starved run. Zero disables the pass.
+    /// would eat that punctuation and fold far more of the feed. Zero disables
+    /// the pass.
     public var leftoverRunLength: Int
-    /// The widest a month bag may actually be, in days, before the merge that
-    /// would build it is refused.
-    ///
-    /// A bag is NAMED after a month and packaged as one, and the reader reads
-    /// the packaging. The bag is keyed on each thin contributor's FIRST
-    /// frame, so a contributor that itself straddles months drags the bag
-    /// with it — the reference feed shipped a `day`-lens bag spanning 340
-    /// days under month copy. A month is at most 31 days; the slack above
-    /// that is for a contributor whose own frames spill over its edge. 0
+    /// The widest a month bag may be, in days, before the merge that would build
+    /// it is refused. A bag is named after a month and read that way, but a
+    /// contributor that itself straddles months can stretch it far beyond one.
+    /// The slack over 31 days is for frames that spill over a month's edge. 0
     /// disables the span half of the refusal.
     public var monthBagMaximumSpanDays: Int
-    /// The cohesion a merged bag must still have to be worth a page.
-    ///
-    /// `mergeInto` already computes it — `min` over the contributors — and
-    /// then stored it without ever comparing it to anything, which made the
-    /// merge unrejectable by construction. Priced at the dump archetype's own
-    /// floor by default, because a bag IS a dump: refusing simply leaves the
-    /// contributors as the thin singles they already were, and the measured
-    /// cost of thin singles is shape economy, not coverage. Negative
-    /// disables the cohesion half of the refusal.
+    /// The cohesion a merged bag must still have to be worth a page. A bag is a
+    /// dump, so it is priced at the dump archetype's floor; refusing only leaves
+    /// the contributors as the thin singles they already were. Negative disables
+    /// the cohesion half of the refusal.
     public var monthBagMinimumCohesion: Double
-    /// THE GROUPING RULE — see `PostCoherence`. Two frames are ATTACHED when
-    /// they share a local capture day, sit within `coherenceAttachHours` of
-    /// each other, or sit within `coherenceAttachDistance` in embedding space.
-    /// A post whose largest connected component of that relation holds less
-    /// than `coherenceDominantShare` of its frames is a union of strangers,
-    /// and so is one carrying a frame attached to nothing else in it.
-    ///
-    /// Eight hours is a waking stretch: it joins an evening that runs past
-    /// midnight to the day it belongs to without joining two consecutive
-    /// afternoons. Calibrated by sweep in BOTH the 768-d device embedding
-    /// space and the 64-d compact fallback, and 0.90 is the optimum in each —
-    /// the rule is not a knife edge either, 113 of the 114 coherent posts on
-    /// the owner's phone feed score exactly 1.00.
+    /// The grouping rule; see `PostCoherence`. Two frames are attached when they
+    /// share a local capture day, sit within `coherenceAttachHours` of each
+    /// other, or sit within `coherenceAttachDistance` in embedding space. A post
+    /// whose largest connected component holds less than `coherenceDominantShare`
+    /// of its frames is a union of strangers, and so is one carrying a frame
+    /// attached to nothing else in it. Eight hours joins an evening that runs past
+    /// midnight without joining two consecutive afternoons.
     public var coherenceAttachHours: Double
-    /// Embedding distance within which two frames are the same SUBJECT.
-    /// 0 disables the subject clause, which leaves the rule purely temporal
-    /// and re-splits every recurring-subject collection — measured, and the
-    /// reason the clause exists.
-    ///
-    /// THIS IS NOW A FALLBACK, not the bar. `coherenceAttachRarity` measures
-    /// the bar off the reader's own library every run and this constant is
-    /// what the relation uses when the library is too thin to say — see
+    /// Embedding distance within which two frames are the same subject. 0
+    /// disables the subject clause, which leaves the rule purely temporal and
+    /// splits recurring-subject collections apart. This is a fallback:
+    /// `coherenceAttachRarity` measures the bar off the library on every run, and
+    /// this value is used when the library is too thin to say; see
     /// `PostCoherence.attachDistanceBar`.
     public var coherenceAttachDistance: Double
-    /// HOW SURPRISING A VISUAL LINK MUST BE BEFORE IT COUNTS AS EVIDENCE.
-    ///
-    /// The fraction of random CROSS-DAY pairs from the reader's own library
-    /// that may satisfy the subject clause. `PostCoherence.attachDistanceBar`
-    /// turns it into the distance that achieves exactly that rarity on this
-    /// library, and that distance is what the relation uses.
-    ///
-    /// Stating a rarity rather than a distance is the whole point: 0.90 was
-    /// fitted on one roll and means 1.81% there — one unrelated pair in
-    /// fifty-five links by chance, so a twelve-frame two-occasion post was
-    /// welded together roughly two times in five. On a roll from a different
-    /// camera and decade the same 0.90 means something else entirely, while a
-    /// rarity means the same thing everywhere.
-    ///
-    /// 0 disables the measurement and keeps `coherenceAttachDistance`.
+    /// How surprising a visual link must be before it counts as evidence: the
+    /// fraction of random cross-day pairs from the reader's library that may
+    /// satisfy the subject clause. `PostCoherence.attachDistanceBar` turns it into
+    /// the distance with exactly that rarity, which the relation then uses. A
+    /// fixed distance means something different on every camera and decade; a
+    /// rarity does not. 0 disables the measurement and keeps
+    /// `coherenceAttachDistance`.
     public var coherenceAttachRarity: Double
     /// The share of a post's frames its largest component must hold. 0
     /// disables the whole pass; 1 would flag every post with two components.
     public var coherenceDominantShare: Double
-    /// The fewest frames a component must hold to leave as its own post.
-    ///
-    /// A single frame that attaches to nothing is not evidence enough for a
-    /// post of its own — it stays with the anchor as a trailing frame rather
-    /// than being dropped, because DELETION IS FORBIDDEN here: taking the
-    /// residue frames out of the reference feed costs 17 must clusters and
-    /// four points of coverage. This is a re-shaping, not a filter, and no
-    /// frame leaves the feed at any step.
+    /// The fewest frames a component must hold to leave as its own post. A lone
+    /// frame otherwise stays with the anchor as a trailing frame and is never
+    /// dropped: this pass reshapes posts and removes no frame from the feed.
     public var coherenceMinimumPartFrames: Int
-    /// WHAT HAPPENS TO A STRANGER THAT HAS NOBODY TO LEAVE WITH.
+    /// What happens to a stranger that has nobody to leave with. A flagged post
+    /// whose components are all single frames has nothing large enough to lift,
+    /// so it would ship whole under a headline true of none of them.
     ///
-    /// The rule above flags a post and then cannot always act on it. The
-    /// owner's own feed carried the worst case: a two-frame residue bucket
-    /// headlined *"a year of baby / 2025, two frames"* holding one frame shot
-    /// in Iceland and one in California. Two frames in two components makes
-    /// the largest component 50%, so `isUnionOfStrangers` fires — and both
-    /// components are singletons, so nothing meets `coherenceMinimumPartFrames`
-    /// and the bag ships whole with a headline that is true of neither frame.
-    /// Seven posts on the reference feed were flagged and left in exactly that
-    /// state.
+    ///   * `0`: the stranger stays with the anchor as a trailing frame.
+    ///   * `1`: a stranger leaves as its own post only when the post holds nothing
+    ///     else large enough to lift.
+    ///   * `2`: every stranger leaves, in every flagged post.
     ///
-    ///   * `0` — the stranger stays with the anchor as a trailing frame. What
-    ///     shipped before this knob existed.
-    ///   * `1` — a stranger leaves as its own post ONLY when the post holds
-    ///     nothing else large enough to lift. This is the flagged-and-stuck
-    ///     class and nothing else: a post that could already be split is split
-    ///     exactly as it was, and its lone frames still travel with the anchor.
-    ///   * `2` — every stranger leaves, in every flagged post.
-    ///
-    /// DELETION IS STILL FORBIDDEN at every setting. A lifted singleton is a
-    /// one-frame post, not a discarded frame: the parts remain a partition of
-    /// the anchor's frames and the feed holds exactly what it held before.
+    /// Nothing is deleted at any setting: the parts stay a partition of the
+    /// anchor's frames.
     public var coherenceLoneStrangerPolicy: Int
     /// The widest a single frame may be — long side over short side — and
     /// still be the WHOLE page as a solo `heroShot`.
     ///
     /// A hero is drawn full bleed at 9:16. A 16:9 clip or a 3.59:1 panorama
     /// drawn there is a sliver over a blurred plate of itself, filling a
-    /// fifth of the screen; nine of the reference feed's heroes are exactly
-    /// that. Nothing anywhere read `pixelWidth`/`pixelHeight` when choosing an
-    /// archetype, though every `AssetRecord` has carried them from the start.
-    /// This refuses the SOLO CARD only — the frame still ships, in a grid or
-    /// a carousel where its crop is honest. 0 disables.
+    /// fifth of the screen. This refuses the solo card only: the frame still
+    /// ships, in a grid or a carousel where its crop is honest. 0 disables.
     public var heroMaximumAspect: Double
-    /// Frame ceilings for the two story archetypes — where a carousel stops
-    /// being scrollable. They exist as knobs because the densest days are
-    /// where coverage is won or lost: a 49-frame concert night distilled to
-    /// fourteen frames withholds two thirds of its distinct moments no matter
-    /// how well the fourteen are chosen.
+    /// Frame ceilings for the two story archetypes: where a carousel stops
+    /// being scrollable. They are knobs because the densest days are where
+    /// coverage is won or lost.
     public var montageMaximumFrames: Int
     public var photoDumpMaximumFrames: Int
     /// How many scattered single frames of ONE recurring subject (the dog, the
@@ -1163,21 +806,17 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
     /// this median pairwise distance — mutually unrelated content wearing a
     /// season/trip label (unrelated ≈ 1.1).
     public var recapMaximumSpread: Double
-    /// Two frames within this distance belong to the same *scene*. Measured on
-    /// the judged device feed: re-takes of one pose/subject sit ≤ 0.55 apart,
-    /// genuinely different moments of one occasion sit beyond it.
+    /// Two frames within this distance belong to the same *scene*: re-takes of
+    /// one pose or subject sit close, different moments of one occasion sit
+    /// beyond it.
     public var sceneGroupDistance: Double
-    /// Ceiling on greedySelect's in-post duplicate sweep. The sweep's
-    /// threshold is relative (`median * 0.5`, floored at 0.30), which on a
-    /// broad day pool inflates past 0.5 and deletes distinct moments from
-    /// the pool as "dupes" — measured on a labelled day, 8 of 9 never-picked
-    /// frames were distinct clusters sitting 0.41–0.48 from a pick. Same-
-    /// picture collapse lives near 0.30; re-take fatigue is handled by the
-    /// scene caps after selection.
+    /// Ceiling on greedySelect's in-post duplicate sweep. Its threshold is
+    /// relative (`median * 0.5`, floored at 0.30), which on a broad day pool can
+    /// pass 0.5 and delete distinct moments as duplicates. Re-take fatigue is
+    /// handled by the scene caps after selection.
     public var greedyDupeDistanceCap: Double
-    /// A montage or dump must contain at least this many distinct scenes.
-    /// Every visually-verified good story measured ≥ 4; every "six re-takes
-    /// of one pose" fake measured ≤ 2. Such a moment is a hero, not a story.
+    /// A montage or dump must contain at least this many distinct scenes. Fewer
+    /// is re-takes of one pose, which is a hero and not a story.
     public var minimumSceneGroups: Int
     /// No scene contributes more than this many frames to one post — the
     /// third near-identical posing shot never adds anything but fatigue.
@@ -1266,8 +905,8 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
         shortFeedPosts: Int = 40,
         maximumRankingCandidates: Int = 2_500,
         maximumFeedPosts: Int = 400,
-        // Seeing the same photo twice reads as a bug, not a callback
-        // (device feedback). One appearance per feed, ever.
+        // Seeing the same photo twice reads as a bug, not a callback, so one
+        // appearance per feed.
         maximumAssetUsesPerFeed: Int = 1,
         maximumClusterArchetypeTellings: Int = 6,
         maximumClusterTellings: Int = 6,
@@ -1285,13 +924,8 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
         minimumChapterAssets: Int = 6,
         occasionAssetsPerTelling: Int = 20,
         maximumOccasionTellings: Int = 10,
-        // Measured on the reference roll: 0.15, 0.50 and 2.00 all fire the
-        // same substitutions (6 of 27 opportunities, mean score given up
-        // 0.099), so the margin is not what limits the pass — the candidate
-        // set is. 0.50 keeps a real guard against trading the feed's best post
-        // for its most novel one without pretending to be a tuned constant.
-        // Great single frames and clips are the most reliably good posts a
-        // feed has; device review asked for more of them surfaced.
+        // Great single frames and clips are the most reliably good posts a feed
+        // has, so the hero share is generous.
         maximumHeroFraction: Double = 0.65,
         assetCooldownPositions: Int = 10,
         semanticEventCooldownPositions: Int = 6,
@@ -1364,8 +998,7 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
         occasionMergeMaximumKilometers: Double = 3,
         occasionMergeMaximumCentroidDistance: Double = 0.95,
         seasonMaximumEvents: Int = 6,
-        // Tightened 0.52 → 0.45 after full-roll audits still passed weak
-        // sky-to-outdoor pairs.
+        // The widest embedding distance between the two frames of a then-and-now pair.
         thenAndNowMaximumPairDistance: Double = 0.60,
         minimumShrunkenStoryAssets: Int = 3,
         leftoverRunLength: Int = 3,

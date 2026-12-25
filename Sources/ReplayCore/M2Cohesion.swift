@@ -84,24 +84,11 @@ public enum CohesionJudge {
                 configuration: configuration
             )
         }
-        // THE THIRD SPLITTER'S OWN INSTRUMENT — `REPLAY_SWEEP_COHESIONSPLIT=1`.
-        //
-        // This arm was on the 0820 audit's retirement list as the oldest of
-        // three stacked splitters, to be deleted "if it fires ~0 times". It
-        // does fire nearly zero times: THREE cuts on the 15,446-asset reference
-        // roll (two six-frame outings into 3+3, one eleven-frame day into 7+4),
-        // ONE on his 2,614-asset window, ZERO on lib2 and lib300. It was
-        // deleted on that measurement and the deletion was RETRACTED the same
-        // night, because rarity is not deadness: it owns the one class the two
-        // discovered splitters refuse BY DESIGN. An evening whose two stories
-        // are interleaved in time has no temporal seam for `subSceneChapters`,
-        // and two stories that differ on APPEARANCE ALONE give
-        // `kindPartitions` one channel where its two-vote law requires two —
-        // the law that exists so stage lights cannot cut a concert into five.
-        // Without this arm the fused-evening scenario ships as a single
-        // 22-frame post with the concert and the afterparty mixed together.
-        //
-        // So it stays, and the instrument stays with it: the next agent asked
+        // `REPLAY_SWEEP_COHESIONSPLIT=1` reports this arm's cuts. It fires rarely but
+        // covers what the other two splitters refuse by design: two stories
+        // interleaved in time, with no seam for `subSceneChapters`, that differ only
+        // in appearance, where `kindPartitions` requires two signals. Without it such
+        // an evening ships as one post.
         // to price it can re-run the sweep instead of re-deriving the census.
         if ProcessInfo.processInfo.environment["REPLAY_SWEEP_COHESIONSPLIT"] != nil {
             print(
@@ -226,14 +213,10 @@ public enum CohesionJudge {
                     || (labelOverlap < 0.05 && distance > 0.85)
             )
         }
-        // A frame nobody has scored yet carries NO OPINION. It stays a full
-        // member (pendingVision is not a verdict, and the record above keeps
-        // it undemoted so nothing downstream drops it) — but its placeholder
-        // fit of 1.0 may not enter the mean. NOTE the honest scope: the
-        // pipeline trims cluster members to scored assets before judging, so
-        // in-pipeline this arm is a belt for DIRECT callers (refresh paths,
-        // tools, tests) and for any future caller that forgets the trim —
-        // not the fix for a live pipeline defect. A cluster with no scored
+        // A frame nobody has scored carries no opinion. It stays a full member, but its
+        // placeholder fit of 1.0 may not enter the mean. The pipeline already trims
+        // members to scored assets, so this guards direct callers (refresh paths,
+        // tools, tests). A cluster with no scored member answers 0.5.
         // member answers 0.5, neither vouched nor condemned.
         let survivors = cohesion.filter {
             !$0.isDemoted && signals[$0.assetID] != nil

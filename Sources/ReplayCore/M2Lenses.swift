@@ -6,13 +6,9 @@ public struct LensContext: Sendable {
     // stale-index trap.
     public let assets: [AssetRecord]
     public let sessions: [Session]
-    /// Derived once. `EventLensBuilder.cluster` used to rebuild this map —
-    /// 4,978 insertions — per cluster, per assembly, per rerun: 7 million
-    /// insertions on the bootstrap assembly alone, the same bug the ranker
-    /// already paid for (see the note at RankingPolicy's asset index).
+    /// Derived once, so lens builders do not rebuild it per cluster on every run.
     public let assetsByID: [String: AssetRecord]
-    /// Sessions containing each asset, derived once for the same reason:
-    /// the per-cluster full-session scan was the other half of that cost.
+    /// Sessions containing each asset, derived once for the same reason.
     public let sessionIDsByAssetID: [String: [String]]
     let sessionHolders: MembershipIndex
     /// v4 atoms. Empty on the legacy bucket path; event lenses emit nothing
@@ -693,11 +689,9 @@ public struct HeroLens: ReplayLens {
         // Pet and fabric close-ups score beautifully and mean nothing: the
         // aesthetic model loves fur and texture. Without a face in frame they
         // are documentation of a subject, not a moment worth its own post.
-        // Heroes are stricter than stories about animals. A wildlife
-        // encounter is worth a post, but it arrives as several frames — you
-        // stop, you take a few — so the story path carries it. A *single*
-        // faceless animal frame is the dog on the sofa nine times out of ten,
-        // and three of them shipped as heroes when this set was relaxed.
+        // Heroes are stricter than stories about animals. A wildlife encounter arrives
+        // as several frames, so the story path carries it; a single faceless animal
+        // frame is usually the pet on the sofa.
         let subjectOnlyLabels: Set<String> = [
             "animal", "mammal", "canine", "dog", "cat", "pet",
             "material", "textile", "bedding", "food", "tableware", "utensil",
@@ -738,7 +732,7 @@ public struct HeroLens: ReplayLens {
         var nominated: Set<String> = []
         // An event that is one person re-recording the same take yields no
         // hero: its "best frame" is a portrait against the same blank wall
-        // the killed montage was made of. Both nomination passes honor this.
+        // a retake montage is made of. Both nomination passes honor this.
         var retakeAssetIDs: Set<String> = []
         let assetByID = Dictionary(
             uniqueKeysWithValues: context.assets.map { ($0.stableID, $0) }

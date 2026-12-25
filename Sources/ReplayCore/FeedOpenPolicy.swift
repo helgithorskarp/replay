@@ -1,28 +1,14 @@
 import Foundation
 
-/// WHERE THE FEED OPENS, and the one complaint it answers, verbatim: *"i had
-/// to scroll fucking up to go to the top"*.
+/// Where the feed opens. A memories feed opens at its best page, so resuming
+/// the reader's last position is the exception and needs both:
 ///
-/// The feed used to resume unconditionally. Every launch, for the life of the
-/// install, landed the reader wherever they had last settled — which is right
-/// for a session interrupted by a phone call and wrong for every other launch
-/// there is. A memories feed opens at its best page; the reader chose to leave
-/// yesterday's position behind by leaving.
+///  1. the app was recently active, within `feedResumeWindow`, so this is the
+///     same session by feel;
+///  2. the post is still there; a rebuilt queue (epoch retirement, hide, lost
+///     media) falls back to the top.
 ///
-/// So resuming is now the exception and it has to earn itself twice:
-///
-///  1. **The app was recently active.** `feedResumeWindow` is the whole rule —
-///     inside it the launch is the same session by feel (a glance at a
-///     message, a photograph taken, the phone put down on a table), outside it
-///     the reader is coming back to the feed rather than back to a place in
-///     it.
-///  2. **The post is still there.** A rebuilt queue — an epoch retirement, a
-///     hide, a pass that dropped the post's media — has no such position to
-///     return to, and the old code's silent fallback to index 0 is the right
-///     answer here too.
-///
-/// `REPLAY_DISABLE=feed.opensAtTheTop` restores resume-always, which is the
-/// behaviour every build before this one had.
+/// `REPLAY_DISABLE=feed.opensAtTheTop` restores resume-always.
 public enum FeedOpenPolicy {
     /// The page the pager is to be PLACED on for this launch. Never travelled
     /// to: see `FeedPagerView.Coordinator.hasPlacedInitialPage`. An animated

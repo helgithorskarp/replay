@@ -3,30 +3,21 @@ import Foundation
 /// Results that arrive in whatever order the machine finished them, released
 /// strictly in the order the plan asked for them.
 ///
-/// THIS IS THE WHOLE SAFETY ARGUMENT FOR SCORING WIDE. The Vision pass used to
-/// be a serial `for` loop, so "the order work completed" and "the order state
-/// was written" were the same sentence and nobody had to think about it. Once
-/// four assets are in flight at once those are two different orders, and every
-/// invariant this project defends lives in the second one: the journal must
-/// replay a serial prefix after a crash, the pipeline reruns must fire at
-/// identical scored counts with identical signal sets, and the calibration gate
-/// must become ready at the same asset it always did. Widening the work while
-/// keeping the commits in plan order is what makes the widened pass produce
-/// byte-identical state — proved at widths 1, 2, 4 and 6 on the owner's own
-/// originals (deepfix/R1-parallel-scoring.md §4.4: one SHA-256 over every
-/// signal field and every embedding bit, identical at every width).
+/// This is what makes scoring wide safe. With several assets in flight,
+/// completion order differs from the order state is written, and the latter
+/// carries the invariants: the journal replays a serial prefix after a crash,
+/// pipeline reruns fire at identical scored counts with identical signal sets,
+/// and the calibration gate is ready at the same asset. Committing in plan
+/// order keeps the state byte-identical at any width.
 ///
-/// The type is deliberately dumb: it holds finished work it is not yet allowed
-/// to release, and it releases in a contiguous run from a cursor. Callers index
-/// by DISPATCH sequence — 0, 1, 2, … in the order work was handed out — not by
-/// position in some larger plan, because a plan the caller skips entries in
-/// would leave a hole the cursor could never cross.
+/// It holds finished work it may not yet release and releases a contiguous run
+/// from a cursor. Callers index by dispatch sequence (0, 1, 2, … in the order
+/// work was handed out), not position in a larger plan, where a skipped entry
+/// would leave a hole the cursor never crosses.
 ///
-/// It lives in Core rather than beside its one caller because Core is where the
-/// tests are, and the failure this guards against is invisible to every other
-/// gate this project owns: a fold-order bug changes which signals exist at a
-/// rerun boundary, which changes the feed, and the coverage gate cannot see
-/// order at all — the lesson that cost 158 slots.
+/// It lives in Core because that is where the tests are: a fold-order bug
+/// changes which signals exist at a rerun boundary, which changes the feed,
+/// and a coverage gate cannot see order.
 public struct PlanOrderBuffer<Element> {
     private var pending: [Int: Element] = [:]
     private(set) public var nextIndex: Int
@@ -39,7 +30,7 @@ public struct PlanOrderBuffer<Element> {
     }
 
     /// How much finished work is being held back. The caller uses this for
-    /// backpressure: one slow asset stalls the COMMITS, not the workers, and
+    /// backpressure: one slow asset stalls the commits, not the workers, and
     /// the buffer is what absorbs the difference — but only up to a bound, or
     /// a single stuck video would let the whole plan run ahead into memory.
     public var count: Int { pending.count }
@@ -72,7 +63,7 @@ public struct PlanOrderBuffer<Element> {
     /// Drops everything still held, without advancing the cursor.
     ///
     /// The cancellation and generation-abandonment path. A pass that is being
-    /// torn down must commit NOTHING further: the assets whose results are
+    /// torn down must commit nothing further: the assets whose results are
     /// thrown away here are simply not in `scoredAssetIDs`, which is exactly
     /// the state the serial loop left behind when it returned mid-iteration,
     /// and the next pass scores them again.

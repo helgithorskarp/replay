@@ -1,33 +1,21 @@
 import Foundation
 
-// EVERY FEATURE HAS A FLOOR THAT CANNOT FAIL ON ANY PHONE.
-//
-// The owner's ruling: **the user is never asked to manage heat or storage.** A
-// floor is the answer to a question of the form "what happens on the phone
+// Every feature has a floor that cannot fail on any phone: the reader is never
+// asked to manage heat or storage. A floor answers "what happens on the phone
 // where this does not work".
 //
-// It lives in Core for the reason `BackgroundPassPolicy` gives in its own
-// header: arithmetic kept next to the device API that motivated it is
-// arithmetic no test on this Mac can see.
+// It lives in Core, as `BackgroundPassPolicy` does, so the arithmetic can be
+// tested on the Mac.
 
 // MARK: - the disk the index needs
 
-/// THE INDEX IS WRITTEN TWELVE TIMES A PASS AND CHECKED NEVER.
+/// Every caller saves the index through `try? await persistence.save(...)`,
+/// so on a full phone the scoring checkpoint would be silently discarded and
+/// the library re-scanned on every launch.
 ///
-/// `AppPersistence.save` writes the whole snapshot atomically — 34 MB on the
-/// owner's roll — and every caller in the App reaches it through `try? await
-/// persistence.save(...)`. On a phone with no room left, that is twelve places
-/// per pass where the entire scoring checkpoint is silently discarded: the
-/// pass keeps running, the trace says nothing, and the next launch resumes
-/// from whatever the last successful write happened to be. A user in that
-/// state re-scans their library on every launch for ever and is never told
-/// why.
-///
-/// An atomic write needs the new copy to exist beside the old one before the
-/// rename, so the requirement is the payload PLUS room to land it, expressed
-/// as a share of the payload rather than as an absolute reserve — a 300-asset
-/// roll's index is a few hundred kilobytes and has no business demanding the
-/// same slack as a 15,000-asset one.
+/// An atomic write needs the new copy beside the old one before the rename, so
+/// the requirement is the payload plus room to land it, as a share of the
+/// payload: a small library's index should not demand the slack of a large one.
 public enum StorageFloor {
 
     /// Bytes that must be free to land an atomic write of this size.

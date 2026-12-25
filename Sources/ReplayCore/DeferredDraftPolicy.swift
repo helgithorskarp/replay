@@ -1,36 +1,22 @@
 import Foundation
 
-/// HOW LONG A FEED MAY STAY A DRAFT.
+/// How long a feed may stay a draft.
 ///
-/// A first indexing pass is local-only on every phone, so a library with
-/// photographs in iCloud finishes its pass with assets still deferred. While
-/// any are, the feed past the reader's lock is a draft: the reveal lookahead
-/// is 0 and every later pass may rebuild everything nobody has read, so the
-/// pass that finally brings those assets home can fix an opening assembled
-/// without them.
+/// A first indexing pass is local only, so a library with photographs in
+/// iCloud finishes with assets still deferred. While any are, the feed past
+/// the reader's lock is a draft: the reveal lookahead is 0 and a later pass may
+/// rebuild everything unread, so the pass that brings those assets home can
+/// fix an opening assembled without them.
 ///
-/// THE PROBLEM THAT RULE HAS ON ITS OWN. Nothing empties the deferred queue
-/// except a pass `DeferredFetchGate` has cleared — an unmetered network AND
-/// external power. Most phones meet that nightly. A phone on a metered plan
-/// that is never plugged in on Wi-Fi never meets it at all, and there is no
-/// other exit: the deferred entries are removed only where an asset is
-/// actually scored. So "the feed is provisional while assets are deferred"
-/// is, for that user, "the feed is provisional forever" — permanent lookahead
-/// 0 with no settled margin ahead of the thumb, and a wholesale rebuild of
-/// everything past the lock on every index pass. They would open the app to a
-/// different feed every launch for the life of the install.
+/// The deferred queue empties only through a pass `DeferredFetchGate` has
+/// cleared (an unmetered network and external power). A phone that never meets
+/// that would stay provisional for ever and rebuild the unread feed on every
+/// pass. So the draft expires: after `deferredDraftLifetime` with no progress
+/// the feed finalizes, and later arrivals append like new photographs.
 ///
-/// So the draft expires. After `deferredDraftLifetime` with no progress the
-/// feed finalizes and behaves exactly as a complete library's feed does. If
-/// those assets ever do arrive they join by appending, the way a photograph
-/// taken this morning joins.
-///
-/// PROGRESS RESTARTS THE CLOCK, EXPIRY IS FINAL. A heal arriving in
-/// instalments must never be cut off half done, so any fall in the deferred
-/// count buys the full window again. But an expired draft is never restamped:
-/// a feed that has already finalized — reveal retired, lock released — going
-/// provisional again would hand the next pass permission to rebuild posts the
-/// reader has read, which is the one thing none of this may ever do.
+/// Progress restarts the clock, so a heal arriving in instalments is not cut
+/// off. Expiry is final: a finalized feed never goes provisional again, which
+/// would let the next pass rebuild posts the reader has read.
 public enum DeferredDraftPolicy {
     /// What the checkpoint remembers about the draft. `nil` on both counts is
     /// "no draft" — either the library is complete or nothing has completed a

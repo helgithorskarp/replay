@@ -221,10 +221,9 @@ public enum SessionClusterer {
             return lhs.key < rhs.key
         }.first?.key
 
-        // Identity anchored in time, not membership (see the event-ID note
-        // in EventSegmenter.makeEvent): the median capture's half-hour
-        // bucket survives members arriving mid-stream, where a membership
-        // hash renames the session on every junk verdict.
+        // Identity is anchored in time, not membership (as in
+        // `EventSegmenter.makeEvent`): the median capture's half-hour bucket survives
+        // members arriving mid-stream.
         let sortedDates = dates.sorted()
         let medianDate = sortedDates[sortedDates.count / 2]
         let zone = representativeTimeZone.flatMap(TimeZone.init(identifier:))

@@ -1,6 +1,6 @@
 import Foundation
 
-/// A PHOTOGRAPH OF SOMEBODY'S PAPERS.
+/// A photograph of somebody's papers.
 ///
 /// Passports, driving licences, payment cards, tickets, letters. People
 /// photograph them constantly, for reasons that have nothing to do with
@@ -12,19 +12,19 @@ import Foundation
 ///
 /// Two independent ways to be sure, because either can be missing:
 ///
-///  1. THE WRITING, when there was enough resolution to read it. The strip at
+///  1. The writing, when there was enough resolution to read it. The strip at
 ///     the foot of a passport and the number on a payment card are the only
 ///     text in a camera roll that identify themselves: one is padded with
 ///     chevrons, the other carries its own check digit.
-///  2. THE PICTURE, always. Vision flags the frame as utility AND spreads its
+///  2. The picture, always. Vision flags the frame as utility and spreads its
 ///     paper labels across it. No single label is ever confident — a data page
 ///     reads `document 0.17, printed_page 0.15, handwriting 0.13` — which is
 ///     how it slid under every per-label bar here, so it is the SUM that is
 ///     asked. The utility flag is what keeps a flash-lit group photograph that
 ///     Vision half-reads as a document out of this.
 ///
-/// Checked over five libraries of 300 to 15,000 items: beyond what the other
-/// walls already catch, the picture arm takes a handful of frames, and every
+/// Beyond what the other walls catch, the picture arm takes only a few frames:
+/// paper, cards, slides, menus, shop shelves.
 /// one looked at was paper, a card, a slide, a menu or a shop shelf.
 public enum PersonalDocument {
     static func isPresent(in signal: VisionSignals) -> Bool {

@@ -1,39 +1,22 @@
 import Foundation
 
-// A RELAUNCH MAY NEVER COST SCAN STATE.
+// A relaunch may never cost scan state.
 //
-// The 0821 forensics went hunting for a watchdog that stole a scored roll and
-// found something quieter and worse: nothing in the app could say why a plan
-// had grown. A launch that ran twice, a sidecar that failed to load, a
-// migration arm that subtracted two and a half thousand assets from the
-// checkpoint — all three look identical from outside, and all three end the
-// same way, with the owner watching "2,564 out of 2,614" for a second time.
-//
-// This file is the two decisions that keep a scored asset scored, in Core so a
-// Mac can drive them: whether a launch is a NEW pass or a duplicate of one
-// already in flight, and whether an arm that would re-plan the roll is a
-// migration or a load failure wearing one's clothes.
+// These are the two decisions that keep a scored asset scored, in Core so a Mac
+// can test them: whether a launch is a new pass or a duplicate of one in
+// flight, and whether an arm that would re-plan the library is a migration or a
+// load failure that looks like one.
 
 // MARK: - one launch per turn
 
-/// WHETHER THIS `launchIndex` IS A PASS OR A DUPLICATE.
+/// Whether this `launchIndex` is a pass or a duplicate.
 ///
-/// `isIndexing` is set by the pass ITSELF, one actor hop after the task that
-/// runs it is created — so two calls in the same synchronous turn both read
-/// `false` and both create a task. It happens on the ordinary paths: the
-/// intro's grant sets `phase = .indexing`, whose `didSet` starts a pass, and
-/// then the grant starts one itself; a cold launch races `start()` against the
-/// scene going active.
-///
-/// The second task is not harmless. Whichever one enters `indexLibrary` second
-/// meets the `!isIndexing` guard and returns — but the model's `indexTask`
-/// points at THAT one, so Start Over's drain and the watchdog's abandonment
-/// both cancel a corpse and never touch the pass that is actually running.
-/// The two mechanisms that exist to stop a pass are defeated by an ordinary
-/// double tap.
-///
-/// The gate is stated over a launch that has been CREATED but has not yet
-/// entered the pass, which is exactly the window `isIndexing` cannot see.
+/// `isIndexing` is set by the pass itself, one actor hop after its task is
+/// created, so two calls in one synchronous turn both read `false` and both
+/// create a task. The second meets the guard and returns, but `indexTask` then
+/// points at it, so Start Over's drain and the watchdog cancel a finished task
+/// and never touch the running pass. The gate covers a launch that has been
+/// created and has not yet entered the pass.
 public enum PassLaunchGate {
 
     /// What the caller should do with an incoming launch.
@@ -65,15 +48,12 @@ public enum PassLaunchGate {
     ///     entered, or nil when there is none.
     ///   - incomingPriority: the reason asking now.
     ///
-    /// The in-flight question is asked FIRST because it is the narrower one:
-    /// a task exists, and the only choice is whether it carries this reason or
-    /// the one it was made with.
+    /// The in-flight question is asked first because it is narrower: a task
+    /// exists, and the only choice is which reason it carries.
     ///
-    /// THE SAME REQUEST TWICE IS ONE REQUEST — but only before the fetch.
-    /// "Start the first pass", asked twice in a turn, is answered by the pass
-    /// already starting; a library change arriving after the fetch is a photo
-    /// the running pass will never see, and queueing that behind it is the
-    /// whole reason the tail can relaunch at all.
+    /// The same request twice is one request, but only before the fetch. A library
+    /// change arriving after it names a photo the running pass will never see, so
+    /// it is queued behind the pass.
     public static func decide(
         passIsRunning: Bool,
         runningPriority: Int?,
@@ -96,12 +76,8 @@ public enum PassLaunchGate {
 
 // MARK: - what may re-plan a scored roll
 
-/// EVERY ARM THAT CAN GROW THE PLAN, NAMED.
-///
-/// They ran silently: the trace showed a plan with 2,564 pending against a
-/// checkpoint that had loaded 2,564 scored, and nothing in between said which
-/// of five subtractions had done it. A number that can only be explained by
-/// reading the source is not an instrument.
+/// Every arm that can grow the plan, named, so a trace can say which of them
+/// did it.
 public enum PlanGrowthCause: Int, Sendable, CaseIterable {
     /// Assets whose pixels are in iCloud, released by a pass that earned the
     /// network.
@@ -116,7 +92,7 @@ public enum PlanGrowthCause: Int, Sendable, CaseIterable {
     case missingEmbedding = 4
 }
 
-/// WHETHER AN ARM THAT WOULD RE-PLAN THE ROLL IS ALLOWED TO.
+/// Whether an arm that would re-plan the library is allowed to.
 public enum ScanStateGuard {
 
     /// Scored photos whose vector is not in the sidecar, to be read again once.

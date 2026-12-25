@@ -1,6 +1,6 @@
 import Foundation
 
-/// THE WORDS APPLE'S CLASSIFIER CAN SAY.
+/// The words Apple's classifier can say.
 ///
 /// `VNClassifyImageRequest` answers from a fixed list of about 1,300 names.
 /// Several rules were written from memory and waited for names that are not on

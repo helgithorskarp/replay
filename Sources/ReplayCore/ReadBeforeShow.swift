@@ -1,6 +1,6 @@
 import Foundation
 
-/// NO PHOTOGRAPH IS SHOWN BEFORE ITS WORDS HAVE BEEN READ.
+/// No photograph is shown before its words have been read.
 ///
 /// Reading words costs more than everything else the scan does to a
 /// photograph put together, and the only thing in the app that cannot do

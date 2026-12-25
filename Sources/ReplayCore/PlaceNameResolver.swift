@@ -1,11 +1,11 @@
 import Foundation
 
-/// WHICH TOWN A SPOT IS IN, AND WHOSE GROUND IT STANDS ON, answered offline
+/// Which town a spot is in, and whose ground it stands on, answered offline
 /// from a bundled gazetteer (GeoNames extract, CC BY 4.0 — the attribution
 /// ships in the app). The same file loads on the Mac harness and the phone:
 /// parity is the point, and there is no network path.
 ///
-/// Geography only. Whether a POST may say any of it — the vote, the witness,
+/// Geography only. Whether a post may say any of it — the vote, the witness,
 /// home — is `PlaceNamer`'s question.
 public final class PlaceNameResolver: @unchecked Sendable {
     /// Kind ids are part of the file format (gazetteer-build.py) — append only.
@@ -218,25 +218,21 @@ public final class PlaceNameResolver: @unchecked Sendable {
         }
     }
 
-    /// THE TOWN THAT PULLS HARDEST ON THIS SPOT.
+    /// The town that pulls hardest on this spot.
     ///
-    /// Pull is distance over the square root of the population, which is
-    /// distance measured in the town's own radius: a hundred metres from a
-    /// parish and three kilometres from a capital are the same step into
-    /// each. It used to be distance over the logarithm, and a logarithm says
-    /// a capital is less than twice a parish, so districts named cities.
+    /// Pull is distance over the square root of the population, which is distance
+    /// measured in the town's own radius. A logarithm would make a capital less
+    /// than twice a parish, so districts would name cities.
     ///
-    /// Three refusals keep the answer to a name somebody would say. A town
-    /// too far away has no claim. A place that is part of a much larger town
-    /// yields to it. And where the two best claims are too close to call, the
-    /// answer is both of them and neither: `PlaceNamer` asks the days around.
+    /// Three refusals keep the answer to a name somebody would say: a town too far
+    /// away has no claim; a place that is part of a much larger town yields to it;
+    /// and where the two best claims are too close to call, the answer is both and
+    /// `PlaceNamer` asks the days around.
     ///
-    /// The file does not say which rows are districts, so "part of" is read
-    /// off the ground: the larger town's middle stands on the place's own
-    /// ground, or the place's middle stands in the larger town's dense core.
-    /// A small town pressed against a metropolis can lose its name to that. A
-    /// NUMBER says it outright, "Marseille 15", "Sector 6": those yield
-    /// wherever the larger town could name the ground they stand on.
+    /// The file does not mark districts, so "part of" is read off the ground: the
+    /// larger town's middle stands on the place's ground, or the place's middle in
+    /// the larger town's dense core. A numbered name ("Sector 6") yields wherever
+    /// the larger town could name the ground.
     public func town(at spot: Coordinate) -> TownAnswer {
         let settlements = rows(
             of: townCells, around: spot, within: Self.ringKilometres

@@ -1,48 +1,24 @@
 import Foundation
 
-/// THE FIRST SWIPES MUST NOT ALL BE THE SAME POST.
+/// The first swipes must not all be the same post.
 ///
-/// The recurring-subject lens is the best thing in the feed — it is what puts
-/// a year of the same dog, the same kitchen table, the same commute into one
-/// telling instead of scattering them. Nothing here weakens it. What this
-/// moves is WHERE it lands.
+/// The recurring-subject lens gathers a year of one subject into one telling.
+/// This does not weaken it; it moves where it lands. On a partly downloaded
+/// library a specific occasion loses its post when its frames are missing,
+/// while the most photographed subject can spare them, so the opening can be
+/// one long run.
 ///
-/// The measurement that forced the question: with a quarter of the roll still
-/// in iCloud, the local-only assembly opened with a ten-page run of one
-/// subject at position 0 — one distinct post in the reader's first ten
-/// swipes. A specific occasion loses its post when a quarter of its frames
-/// are missing; the most-photographed subject does not, because it has
-/// hundreds of frames and can spare them. So eviction does not thin the feed
-/// evenly, it promotes the recurring subject, and the first thing a new
-/// install shows is the one page-shape that reads as "this app has one idea".
+/// The rule: within the first `openerGuardPages` pages no single post may take
+/// more than `openerGuardMaximumPagesPerPost`. A post that would is neither
+/// dropped nor shrunk; it moves to just after the posts that fill the window,
+/// keeping its order among the deferred ones.
 ///
-/// THE RULE. While the reader is inside the first `openerGuardPages` pages,
-/// no single post may occupy more than `openerGuardMaximumPagesPerPost` of
-/// them. A post that would is not dropped, not shrunk, and not re-ranked —
-/// it is moved to just after the posts that fill the window, keeping its
-/// order relative to every other deferred post. The long run still ships,
-/// intact, a few swipes later.
-///
-/// WHAT IT REFUSES TO BREAK. The opening is a designed beam search over
-/// month, lens, era and archetype diversity (`M2Ranking`), and a reorder that
-/// improved page variety by flattening month variety — or by opening the feed
-/// on a row of single photographs — would be trading one monotony for
-/// another. So a proposed opening is measured against the three bars the
-/// pipeline already owes (`openingMinimumMonths`, `openingMinimumLenses`,
-/// `openingMaximumHeroPosts`) and the rule keeps stepping back — moving one
-/// fewer long run each time — until a proposal passes all three AND actually
-/// raises the distinct-post count. If none does, the ranked order stands.
-///
-/// WHAT THAT MEANS IN PRACTICE, MEASURED. On a fully scored library the rule
-/// does nothing at all: his own roll and the foreign roll both come out
-/// parse-identical with it on and off, because their ranked openings are
-/// already as diverse as the contract requires and every reordering that
-/// would shorten the first page-run breaks one of the three bars. It fires on
-/// the DEGRADED assembly — the local-only first pass, where eviction has
-/// promoted the recurring subject — and there it takes the reader's first ten
-/// swipes from one distinct post to three or four. That is the shape a
-/// correct rule should have: it is not a re-ranking, it is a floor under the
-/// worst case.
+/// The opening is a beam search over month, lens, era and archetype diversity
+/// (`M2Ranking`), so a proposal must still pass `openingMinimumMonths`,
+/// `openingMinimumLenses` and `openingMaximumHeroPosts`, and must raise the
+/// distinct-post count, or the rule steps back (one fewer long run moved each
+/// time) until the ranked order stands. On a fully scored library it usually
+/// does nothing: it is a floor under the worst case, not a re-ranking.
 public enum OpenerGuard {
     /// Pages the reader spends on one post.
     ///
@@ -90,12 +66,9 @@ public enum OpenerGuard {
                 window: window, cap: cap, scanLimit: scanLimit,
                 deferralBudget: budget
             ) else { continue }
-            // IT MUST ACTUALLY BUY SOMETHING. Without this, a feed made of
-            // nothing but long runs swaps a twelve-page opener for a
-            // twenty-page one and calls it a repair, and a three-month
-            // opening of nine-frame posts gets rotated for no gain at all —
-            // both measured. Reordering a reader's feed is only ever paid for
-            // by more distinct posts in front of them.
+            // It must buy something: a reorder is only paid for by more distinct posts in
+            // front of the reader, or a feed of long runs would swap one long opener for
+            // another.
             guard distinctPosts(
                 in: reordered, pagesAlreadyShown: pagesAlreadyShown,
                 window: window
@@ -111,18 +84,15 @@ public enum OpenerGuard {
         return posts
     }
 
-    /// THE STOREFRONT SPEAKS. The paywall decision spans the first dozen
-    /// posts, not the five the opening beam optimises — and the calendar
-    /// fallback ("one from june 14") is honest but earns no seat there
-    /// while a later post CAN name its day. Same covenant as the long-run
-    /// rule: posts move back, never drop; the month/lens/hero contract
-    /// holds; a reorder that buys nothing is refused.
+    /// The storefront is the first dozen posts, more than the five the opening
+    /// beam optimises, and a date-only caption earns no seat there while a later
+    /// post can name its day. Posts move back, never drop; the month, lens and
+    /// hero bars hold; a reorder that buys nothing is refused.
     static let storefrontPostCount = 12
     static let storefrontDeferralBudget = 3
 
     /// A donor pulled forward must sell the feed at a glance: a still shows
-    /// instantly, a lone clip needs its play to begin — and the one the namer
-    /// pass first promoted was a video of a television.
+    /// instantly, a lone clip needs its play to begin.
     static func sellsAtAGlance(
         _ post: PostSpec, assetsByID: [String: AssetRecord]
     ) -> Bool {
@@ -219,12 +189,9 @@ public enum OpenerGuard {
             let post = posts[index]
             let depth = pageDepth(post)
             if depth > cap {
-                // THE RULE ONLY EVER MOVES A LONG RUN BACK. It never promotes
-                // one, so when the budget runs out the walk stops rather than
-                // dropping the next long run into the opening ahead of the
-                // one before it: a feed made of nothing but long runs would
-                // otherwise swap a twelve-page opener for a twenty-page one
-                // and score that as an improvement.
+                // The rule only moves a long run back. When the budget runs out the walk stops,
+                // rather than dropping the next long run into the opening ahead of the one
+                // before it.
                 guard deferred.count < deferralBudget else { break }
                 deferred.append(post)
             } else {
@@ -237,20 +204,11 @@ public enum OpenerGuard {
         return opening + deferred + Array(posts[index...])
     }
 
-    /// THE OTHER BACKSTOP: this pass runs last, so it can hand the reader an
-    /// arrangement every pass before it would have refused.
-    ///
-    /// The deferred long runs come back as one contiguous block, and two
-    /// tellings of one cluster that ranking kept apart close up inside it. Two
-    /// `month:2024-05:footnotes` posts ranked two slots apart shipped side by
-    /// side on the `commuterYear` generator at seed 33 — the one adjacency the
-    /// selector, the delay pass and the sequencer each treat as hard, broken
-    /// after all three had signed off. It is a placement rule, so it is fixed
-    /// where the placement is decided rather than re-checked downstream.
-    ///
-    /// Relative, not absolute, exactly like the diversity bar above: a ranked
-    /// order that already holds such a pair (the delay pass ships one when
-    /// nothing else is left) must not make this rule a permanent no-op.
+    /// The other backstop: this pass runs last, so it can produce an arrangement
+    /// earlier passes would have refused. Deferred long runs come back as one
+    /// block, where two tellings of one cluster that ranking kept apart can end up
+    /// adjacent. Relative, like the diversity bar: a ranked order that already
+    /// holds such a pair must not make the rule a permanent no-op.
     /// `rank.openerGuardClusterSpacing` ablates it.
     static func keepsClusterSpacing(
         _ reordered: [PostSpec],
@@ -278,31 +236,14 @@ public enum OpenerGuard {
         timeZone: TimeZone,
         configuration: TuningConfiguration
     ) -> Bool {
-        // The backstop. Judged over the same prefix the pipeline's other
-        // opening rules judge (`openingCount`), by the same three measures,
-        // and against the same bars: `openingMinimumMonths`,
-        // `openingMinimumLenses` and `openingMaximumHeroPosts` — what
-        // `EvaluationHarness` audits and what the opening beam search is
-        // required to deliver.
+        // The backstop, judged over the prefix the other opening rules judge
+        // (`openingCount`) by the same measures and bars. The hero cap matters because
+        // the short posts that fill a long-run opening are usually one-frame heroes.
         //
-        // THE HERO CAP IS HERE BECAUSE THE RULE BROKE IT. The short posts a
-        // long-run opening leaves lying around are, by definition, one-frame
-        // posts, and one-frame posts are usually heroShots — so the first
-        // version of this promoted FOUR of them onto the front of the foreign
-        // roll, where the shipped opening is allowed exactly one. That is
-        // trading a page-shape monotony for an archetype monotony, which is
-        // precisely the trade this backstop exists to refuse.
-        //
-        // The bar is the CONTRACT, not the ranked order's score. Demanding
-        // "no fewer months than ranking happened to achieve" reads like the
-        // safer test and is in fact a refusal to ever act: ranking's opening
-        // is a beam search that maximizes exactly this, so it is never
-        // improvable and the guard would be a permanent no-op — measured, it
-        // was, on both the local-only assembly and the full pass. A ranked
-        // order already outside a bar (a library with two months in it, or an
-        // opening the ranker itself gave two heroes) caps the bar at what it
-        // managed, so a thin library is not held to a standard its own
-        // photographs cannot meet.
+        // The bar is the contract, not the ranked order's score: ranking's beam search
+        // maximises exactly this, so demanding its score would make the guard a no-op.
+        // A ranked order already outside a bar caps the bar at what it managed, so a
+        // thin library is not held to a standard its photographs cannot meet.
         let openingCount = max(0, configuration.openingCount)
         guard openingCount > 0 else { return true }
         let before = diversity(

@@ -1,38 +1,17 @@
 import Foundation
 
-/// THE EMBEDDING EVERY FITTED NUMBER IN THIS PROJECT IS FITTED TO.
+/// The embedding revision every fitted number here is fitted to.
 ///
-/// `GenerateImageFeaturePrintRequest` took the OS's current revision at every
-/// call site in this tree — four of them, none of them saying which space they
-/// were asking for. That is a silent dependency on a version number Apple
-/// owns, and the blast radius is the whole calibration surface:
+/// `GenerateImageFeaturePrintRequest` takes the OS's current revision unless
+/// told otherwise, and the calibration depends on it: the `JunkProbe` weights,
+/// `dedupeDistance`, `sameMomentPageDistance`, `copyBars` and the bars that
+/// `poolFence` and the kind split read are all distances or coefficients in
+/// one embedding space. A new revision would fail nothing and change what all
+/// of them mean, so the revision is pinned here and named at every call site.
 ///
-/// * `JunkProbe` is a linear head fitted over the print plus eleven scalars on
-///   7,869 hand labels (held-out AUC 0.954). A revision bump re-bases every
-///   coefficient it carries and it would keep answering, confidently, with
-///   weights fitted to a space that no longer exists.
-/// * `dedupeDistance` (0.30), `sameMomentPageDistance` (0.45) and the whole
-///   `copyBars` family are distances in this space, fitted against his own hand
-///   clustering over 8,358 labelled same-day pairs.
-/// * `poolFence`, `straddlesLookalikes` and the kind-split look channel all
-///   read distances relative to those bars.
-///
-/// None of them would fail. They would all quietly mean something else, and the
-/// only symptom would be a feed that got worse for no reason anybody could
-/// name. Every one of those bars was bought with measurement; a version number
-/// nobody wrote down can spend the lot.
-///
-/// So the revision is PINNED, in one place, and named at every call site. Today
-/// the framework offers exactly one — `revision2`, which is what the 768-d
-/// sidecar was decoded and confirmed to be on 0821 — so the pin costs nothing
-/// and buys the guarantee. When a `revision3` appears, this is the one line
-/// that has to change and the refit is a decision somebody makes on purpose.
-///
-/// `ReplayCore` does not import Vision (it builds without the framework and
-/// runs in harnesses that never touch it), so the pin is a NUMBER here and the
-/// enum case is written at each Vision call site. `FeaturePrintPinTests` scans
-/// the tree and fails on any bare `GenerateImageFeaturePrintRequest()`, which
-/// is what keeps the two in step.
+/// `ReplayCore` builds without Vision, so the pin is a number and each Vision
+/// call site writes the enum case. `FeaturePrintPinTests` fails on a bare
+/// `GenerateImageFeaturePrintRequest()`.
 public enum FeaturePrintPin {
 
     /// The revision every print in this project is generated at.
@@ -46,12 +25,9 @@ public enum FeaturePrintPin {
     /// companion file beside it — `<sidecar>.rev`, holding the number and
     /// nothing else.
     ///
-    /// A COMPANION RATHER THAN A HEADER, deliberately. The sidecar format is
-    /// "uint16 id length, id bytes, uint16 dimension, float16 values, repeat",
-    /// with no header of any kind, and every pull already on disk is written
-    /// that way. Adding a header would strand them — including the device
-    /// pulls this run's whole evidence base is made of. A companion file is
-    /// additive: an old sidecar simply has none, and says so.
+    /// A companion file rather than a header, because the sidecar format has no
+    /// header ("uint16 id length, id bytes, uint16 dimension, float16 values,
+    /// repeat") and existing files must stay readable.
     public static func revisionCompanion(for sidecar: URL) -> URL {
         sidecar.appendingPathExtension("rev")
     }

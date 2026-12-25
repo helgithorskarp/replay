@@ -210,9 +210,8 @@ public struct EventTripLens: ReplayLens {
                     / max(1, context.configuration.tripDistanceFromHomeKilometers * 3)
             )
             let dayStrength = min(1, Double(dayKeys.count) / 5)
-            // Trip identity = its day span, which comes from metadata and
-            // survives members arriving mid-stream; a membership hash
-            // renamed the trip every time one frame's verdict landed.
+            // Trip identity is its day span, which comes from metadata and survives
+            // members arriving mid-stream; a membership hash would rename it.
             let sortedDays = dayKeys.sorted()
             if let cluster = EventLensBuilder.cluster(
                 id: "trip:\(sortedDays.first ?? "?"):\(sortedDays.last ?? "?")",
@@ -275,7 +274,7 @@ public struct EventOutingLens: ReplayLens {
             }
             // A single-event cluster has no worthy-event filtering downstream
             // (that pass only runs for multi-event clusters), so an unworthy
-            // event — six lecture slides, an IKEA aisle — must decline here.
+            // event — six lecture slides, a shop aisle — must decline here.
             guard event.worthiness >= context.configuration.minimumPostWorthiness else {
                 return nil
             }
@@ -310,9 +309,8 @@ public struct EventDayLens: ReplayLens {
     public func discover(in context: LensContext) -> [ClusterCandidate] {
         let byDay = Dictionary(grouping: context.events, by: \.localDayKey)
         return byDay.keys.sorted().compactMap { key in
-            // A day post tells the day's *worthy* occasions. Including the
-            // errand events too is how a laundromat shared a post with a
-            // festival and a whole feed of construction-progress days shipped.
+            // A day post tells the day's worthy occasions. Including errand events would
+            // mix them with real ones.
             let events = byDay[key, default: []].filter {
                 $0.worthiness >= context.configuration.minimumPostWorthiness
             }
@@ -521,10 +519,9 @@ public struct EventSeasonLens: ReplayLens {
         }
         return grouped.keys.sorted().compactMap { key -> ClusterCandidate? in
             let events = grouped[key, default: []]
-            // One recap per season-year. Splitting a season across its places
-            // used to publish two identically captioned "most of spring"
-            // posts in one feed — the exact repetition device review flagged.
-            // The strongest place carries the season; away-place events are
+            // One recap per season-year. Splitting a season across places would publish
+            // identically captioned posts; the strongest place carries the season, and the
+            // trip lens tells the away events.
             // already told properly by the trip lens.
             let partitions = placePartitions(of: events, context: context)
                 .map { partition -> (worthiness: Double, events: [CaptureEvent]) in

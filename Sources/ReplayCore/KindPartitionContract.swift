@@ -1,75 +1,47 @@
 import Foundation
 
-/// THE SHIPPING CONTRACT FOR A PARTITIONED OCCASION.
+/// The shipping contract for a partitioned occasion.
 ///
-/// Kind-split cuts one occasion into KINDS at generation — the posed group
-/// photos as one post, the game clips as another. What it could not do from
-/// generation is decide what the FEED ends up holding, and the first cut of
-/// the rule tried to: a chapter that partitioned was minted only as its kinds,
-/// the parent deleted at birth. A minted kind is not a shipped kind. Kinds die
-/// downstream exactly like any other candidate — `duplicate-media-recipe` and
-/// `feed-asset-use-limit` against other lenses' tellings of the same event,
-/// the wall's folds, the coherence split — and with the parent already gone
-/// the occasion then had nothing left to say. Measured on lib300: 32 posts
-/// became 31, twenty-eight slots churned, and not one kind post shipped for
-/// it. On the owner's roll six of nine kind occasions shipped HALF their
-/// partition.
+/// Kind-split cuts an occasion into kinds at generation (posed group photos as
+/// one post, clips as another), but generation cannot decide what the feed
+/// ends up holding: kinds die downstream like any candidate (recipe and
+/// asset-use limits, folds, the coherence split). So generation mints the
+/// parent beside its kinds (`PostCandidateGenerator.kindsShipWholeOrNotAtAll`)
+/// and the exclusivity lives here, where what survived is visible:
 ///
-/// So generation mints the parent BESIDE its kinds
-/// (`PostCandidateGenerator.kindsShipWholeOrNotAtAll`) and the exclusivity
-/// lives here, where what actually survived is visible:
-///
-/// **Per `(cluster, chapter)` partition group the feed ships the COMPLETE
-/// partition XOR the parent — never a mix, never a half. Partial survival
+/// **Per `(cluster, chapter)` partition group the feed ships the complete
+/// partition or the parent, never a mix and never a half. Partial survival
 /// resolves to the parent.**
 ///
-/// Two of the three directions were already covered by machinery that exists:
-/// a parent and its kinds are the same frames, so the ranker's asset-use
-/// limits already stop them co-shipping. What this owns is the two the limits
-/// cannot see — RESOLVE TO PARENT (a partition that half-died hands its slot
-/// back to the whole telling) and NEVER A HALF.
+/// A parent and its kinds share frames, so the asset-use limits already stop
+/// them shipping together. This owns the two cases those cannot see: a
+/// partition that half died hands its slot back to the parent, and no half
+/// ships.
 ///
-/// And one more, which is the same law read at frame scale: kinds are
-/// MOVE-ATOMIC with respect to each other. Absorption, the budget wall's fold
-/// and the month merge all move frames between posts, and none of them knew a
-/// partition boundary existed. The Old Trafford afternoon minted `[9 posed, 5
-/// action]` and SHIPPED `[3, 11]` — match action, ceremony handshakes and a
-/// restaurant selfie rebuilt into one "kind" — because a foreign lens' telling
-/// of the same day folded into the action kind carrying six of the poses' own
-/// frames. A trim WITHIN a kind stays legal; a frame may never cross from one
-/// kind of a group into another.
+/// Kinds are also move-atomic. Absorption, the budget wall's fold and the month
+/// merge move frames between posts, and a frame may never cross from one kind
+/// of a group into another. A trim within a kind is fine.
 ///
-/// Behind `rank.kindsShipWholeOrNotAtAll`. Disabled, the ledger is empty,
-/// every guard below is a no-op and generation mints no parent — tonight's
-/// replace-and-hope build, byte for byte.
+/// Behind `rank.kindsShipWholeOrNotAtAll`. Disabled, the ledger is empty, every
+/// guard below is a no-op and generation mints no parent.
 struct KindPartitionLedger {
     /// Prepared-post indices of every kind of a group, in id order.
     private(set) var kindsByGroup: [String: [Int]] = [:]
-    /// The prepared-post index of the group's PARENT telling, when generation
-    /// minted one AND this pass still holds it as a candidate. Missing has
-    /// three meanings and only one of them is "no parent exists": the switch
-    /// was off when the candidates were built, the parent was refused
-    /// somewhere between the mint and here, or — the case
-    /// `retainedParentGroups` exists to name — the parent is already IN THE
-    /// FEED and was therefore subtracted from this pass's candidate list
-    /// before ranking ever saw it.
+    /// The prepared-post index of the group's parent telling, when generation
+    /// minted one and this pass still holds it. Missing can also mean the switch
+    /// was off, the parent was refused on the way, or it is already in the feed
+    /// (`retainedParentGroups`) and was subtracted before ranking.
     private(set) var parentByGroup: [String: Int] = [:]
-    /// Groups whose PARENT telling is standing in the retained queue.
+    /// Groups whose parent telling is standing in the retained queue.
     ///
-    /// THE LEDGER USED TO SEE ONE PASS AND CALL IT THE FEED. `M2Pipeline`
-    /// subtracts every retained id from `prepared` before ranking, so a parent
-    /// the reader is already holding is invisible here — `parentByGroup` comes
-    /// back empty, `resolveKindPartitions` reads that as "generation minted no
-    /// parent", stands down, and a lone surviving kind ships BESIDE the whole
-    /// telling of its own occasion. Proven on the owner's phone: `#114` was
-    /// `story-ch1-kind0` alone, ten slots under `#101`, its own parent. The
-    /// contract's law is about the FEED, so its evidence has to be the feed:
-    /// this pass's candidates plus the queue the reader already has.
+    /// The pipeline subtracts retained ids from `prepared` before ranking, so a
+    /// parent the reader already holds is invisible to this pass, and a lone
+    /// surviving kind would ship beside it. The law is about the feed, so the
+    /// evidence is this pass's candidates plus the retained queue.
     ///
-    /// Keyed by the id GENERATION minted (`RankingPolicy.mintedClusterID`),
-    /// because a retained parent that swallowed a foreign frame is renamed
-    /// `occasion:<id>:folded` on the way in — the queued Old Trafford parent
-    /// carries exactly that suffix, and a raw-id match would miss it and
+    /// Keyed by the id generation minted (`RankingPolicy.mintedClusterID`), since
+    /// a retained parent that swallowed a foreign frame is renamed
+    /// `occasion:<id>:folded`.
     /// re-open the hole for the very posts that fold.
     private(set) var retainedParentGroups: Set<String> = []
     /// `group -> assetID -> the kind cluster id that minted it`. Kinds of one
@@ -82,10 +54,10 @@ struct KindPartitionLedger {
 
     var isEmpty: Bool { kindsByGroup.isEmpty }
 
-    /// Built once per ranking pass from the CANDIDATE list — not the selection
-    /// — because the contract has to know what the partition WAS before
-    /// anything downstream re-cut it — and from the RETAINED QUEUE, because
-    /// what the reader is already holding is part of the feed the law is about.
+    /// Built once per ranking pass from the candidate list, not the selection,
+    /// because the contract has to know what the partition was before anything
+    /// re-cut it, and from the retained queue,
+    /// because what the reader already holds is part of the feed.
     init(prepared: [PreparedPost], retained: [PostSpec] = []) {
         guard !RuleSwitches.isDisabled("rank.kindsShipWholeOrNotAtAll") else { return }
         var groupsSeen: Set<String> = []
@@ -96,7 +68,7 @@ struct KindPartitionLedger {
             }
             groupsSeen.insert(group)
             kindsByGroup[group, default: []].append(index)
-            // The MINTED members, which is the candidate's own cut. A kind
+            // The minted members, which is the candidate's own cut. A kind
             // whose candidate was drawn smaller than its partition still owns
             // exactly the frames it was drawn with — those are the ones a
             // sibling may not take.
@@ -106,7 +78,7 @@ struct KindPartitionLedger {
         }
         guard !groupsSeen.isEmpty else { return }
         for post in retained {
-            // The id GENERATION minted, off the parsed provenance rather than
+            // The id generation minted, off the parsed provenance rather than
             // a remembered un-rename: a queued parent the wall renamed
             // `occasion:<id>:folded` is the same parent, and reading the raw
             // id here is exactly how a retained parent went invisible once.
@@ -129,7 +101,7 @@ struct KindPartitionLedger {
         }
     }
 
-    /// The group this prepared post belongs to as a KIND, if any.
+    /// The group this prepared post belongs to as a kind, if any.
     func group(ofKindAt index: Int, prepared: [PreparedPost]) -> String? {
         guard !kindsByGroup.isEmpty else { return nil }
         return RankingPolicy.kindPartitionGroup(prepared[index].candidate.clusterID)
@@ -141,13 +113,12 @@ struct KindPartitionLedger {
         group(ofKindAt: index, prepared: prepared) != nil
     }
 
-    /// MOVE-ATOMICITY, asked of one frame and one host.
+    /// Move-atomicity, asked of one frame and one host.
     ///
-    /// True when handing `assetID` to the post prepared at `host` would carry
-    /// it across a kind boundary — out of one kind of a partition group and
-    /// into another kind of the SAME group. The donor does not matter: the
-    /// frame belongs to a kind whatever post is currently holding it, which is
-    /// what makes this reach the Old Trafford case, where the donor was a
+    /// True when handing `assetID` to the post prepared at `host` would carry it
+    /// out of one kind of a partition group into another kind of the same group.
+    /// The donor does not matter: the frame belongs to a kind whatever post holds
+    /// it.
     /// foreign lens' telling of the same afternoon.
     func crossesAKindBoundary(
         assetID: String,
@@ -165,19 +136,13 @@ struct KindPartitionLedger {
 
 /// Hard-constraint reasons that clear as the feed grows.
 ///
-/// The parent of a partition is HELD while any of its kinds can still take a
-/// slot, or the parent's depth simply outscores its own kinds and kind-split
-/// becomes a no-op. "Can still take a slot" has to mean something a single
-/// round can answer, and it does: a kind refused only for where it would sit —
-/// beside its own cluster, beside its own lens, inside a cooldown — is refused
-/// for THIS position and will be offered the next one. A kind refused because
-/// its frames are spent, its recipe already shipped, or its occasion is told
-/// out is refused for good, and the parent is then the occasion's last chance
-/// to be told at all.
-///
-/// Erring toward HOLDING is the safe direction: a held parent costs the feed
-/// nothing (its kinds are still competing for the same slot), while a released
-/// one spends the occasion's frames and ends the partition.
+/// The parent of a partition is held while any of its kinds can still take a
+/// slot, or its depth would simply outscore them. A kind refused for where it
+/// would sit (beside its own cluster or lens, inside a cooldown) will be
+/// offered the next position; one whose frames are spent, recipe shipped or
+/// occasion told out is refused for good, and the parent is then the last
+/// chance to tell the occasion. Erring toward holding is safe: a held parent
+/// costs nothing, a released one spends the frames and ends the partition.
 enum KindParentHold {
     static let positionalRefusals: Set<String> = [
         "adjacent-same-cluster",

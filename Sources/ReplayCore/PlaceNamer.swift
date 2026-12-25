@@ -1,12 +1,11 @@
 import Foundation
 
-/// WHERE A POST SAYS IT WAS.
+/// Where a post says it was.
 ///
 /// One question, `name(for:)`, answered from a post's frames and nothing
-/// else about the post. It is asked when a post is made and asked again by
 /// every pass that changes which frames the post holds, because a name is a
-/// claim about those frames: a post that was cut in two used to keep the
-/// other half's stadium, and a post that grew kept no place at all.
+/// claim about those frames: a post cut in two must not keep the other half's
+/// stadium.
 ///
 /// What it may say, in order:
 ///
@@ -176,21 +175,16 @@ public final class PlaceNamer: @unchecked Sendable {
         return nil
     }
 
-    /// NEARNESS IS A COINCIDENCE WITH A SMALL NUMBER ON IT.
+    /// Nearness alone is not presence: lunch a hundred metres from a lighthouse is
+    /// not at the lighthouse. So a name needs a second witness, with the town to
+    /// fall back on:
     ///
-    /// Somebody eating lunch a hundred metres from a famous lighthouse is not
-    /// at the lighthouse, and a radius alone said they were. So a name needs a
-    /// second witness, and the city is always there to fall back on when it
-    /// has none:
-    ///
-    ///   * a frame SAYS the name, on a sign or a ticket or a wall;
-    ///   * or, for a stadium, a zoo, a theme park or an airport, something
-    ///     seen beside it that same day looks like one;
-    ///   * or the post stood in the middle of a ground one enters on purpose,
-    ///     out of the crowded centre of any town, and nobody in this roll
-    ///     lives next door to it;
-    ///   * or it is a park in open country, where there is no town to name
-    ///     and the park is simply where you are.
+    ///   * a frame says the name, on a sign or a ticket or a wall;
+    ///   * or, for a stadium, zoo, theme park or airport, something seen beside it
+    ///     that day looks like one;
+    ///   * or the post stood in the middle of a ground one enters on purpose, out
+    ///     of a crowded town centre, and nobody in the library lives next door;
+    ///   * or it is a park in open country, where there is no town to name.
     private func isWitnessed(
         _ name: String,
         standing: [Standing],
@@ -268,12 +262,9 @@ public final class PlaceNamer: @unchecked Sendable {
 
     // MARK: - The town
 
-    /// THE NAME MUST BE TRUE OF THE POST, NOT OF ITS GEOTAGS.
-    ///
-    /// The denominator is every frame, located or not: a post of ten frames
-    /// with one geotag was once named by that one frame. Half is enough, but
-    /// only for a town that beat the others, because a post split evenly
-    /// between two towns was not in either.
+    /// The name must be true of the post, not only of its geotags: the denominator
+    /// is every frame, located or not. Half is enough only for a town that beat
+    /// the others, since a post split evenly between two was in neither.
     private func town(
         of members: [AssetRecord], located: [AssetRecord]
     ) -> String? {
@@ -324,7 +315,7 @@ public final class PlaceNamer: @unchecked Sendable {
 
     // MARK: - Home
 
-    /// HOME IS NOT A CAPTION, and one home can answer to two names: where two
+    /// Home is not a caption, and one home can answer to two names: where two
     /// filed towns meet, half of what is taken around the house resolves to
     /// the neighbour's. So the name is compared and the distance is asked too.
     ///

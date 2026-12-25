@@ -36,7 +36,7 @@ public struct ReplayPipelineInput: Sendable {
     /// calibration sample, which has to be scored before any feed can be
     /// revealed. Empty leaves the plan's own order untouched.
     public var calibrationFrontloadAssetIDs: [String]
-    /// True when `feedState.queue` is a deliberately LOCKED reveal prefix
+    /// True when `feedState.queue` is a deliberately locked reveal prefix
     /// (see StreamingRevealPolicy) rather than a provisional leftover.
     /// Locked posts survive cluster-bookkeeping churn: only condemned media
     /// removes them, and the opening-diversity repair — built to prune the
@@ -61,12 +61,10 @@ public struct ReplayPipelineInput: Sendable {
     /// `ReplayApp/Resources/ReplayGazetteer.bin` on the harness) and lent to
     /// generation. Nil disables place naming and nothing else.
     public var placeNames: PlaceNameResolver?
-    /// THE PROPORTIONS OF THE PAGE THIS FEED WILL BE DRAWN ON — width over
-    /// height, in points, of the screen the reader swipes.
-    ///
-    /// Page shape is an input to packing and to composition, so a pipeline that
-    /// assumed one phone was planning a feed for a screen that may not exist.
-    /// The reference page (the 16 Pro Max this feed was measured on) unless the
+    /// The proportions of the page this feed will be drawn on: width over height,
+    /// in points, of the screen the reader swipes. Page shape is an input to
+    /// packing and composition. Hosts that do not say, such as harnesses and
+    /// tests, get the reference page.
     /// host says otherwise, which is what every harness and test gets.
     public var pageAspect: Double
 
@@ -99,43 +97,13 @@ public struct ReplayPipelineInput: Sendable {
         self.signals = signals
         self.fullEmbeddings = fullEmbeddings
         self.plates = plates
-        // THE FEED IS A FUNCTION OF THE DAY, NOT OF THE INSTANT.
-        //
-        // This one line is the whole determinism fix, and it is the most
-        // important line in this commit. The same binary on the same library
-        // produced two different feeds — 174 posts or 181, 22 posts apart —
-        // seven times out of eleven and four out of eleven, and the cause was
-        // here: `referenceDate` defaulted to `Date()`, resolved to the
-        // microsecond, and it is the ONLY continuously-varying input to the
-        // whole pipeline. `scoreComponents` turns it into `forgottenAge`
-        // (M2Ranking:1414, `ageYears = referenceDate - newest`), a Double that
-        // therefore differs in its last digits on every launch. Ranking
-        // compares totals with `>`, so any two candidates whose scores sit
-        // within that drift trade places at random, and one swap at the
-        // selection frontier cascades through packing into a visibly
-        // different feed. `rankedOrder` already breaks EXACT ties on
-        // candidate id; near-ties had nothing.
-        //
-        // It is not the hash seed. `SWIFT_DETERMINISTIC_HASHING=1` pins the
-        // Dictionary iteration order — verified: the sidecar sample print at
-        // the top of `diag.txt` and the junk-attribution line both go stable
-        // under it — and the feed still flipped 5/1. Pinning the reference
-        // date instead gives 6/6 identical, with and without that flag.
-        //
-        // Rounding DOWN to the start of the device's day is the honest
-        // resolution, not a trick to hide the sensitivity: every consumer of
-        // this date asks a question measured in days or years — how forgotten
-        // is this, how old is this, how long since we showed it — and
-        // answering to the microsecond is false precision that buys nothing
-        // and costs reproducibility. The feed still moves on: tomorrow's
-        // launch gets tomorrow's date. Two launches on one afternoon get one
-        // feed, which is what a reader expects and what every A/B this
-        // project runs has silently assumed since the beginning.
-        //
-        // This is deliberately at the PIPELINE ENTRY rather than at the
-        // ranking site. Lens discovery, promise prioritisation, cohesion and
-        // generation all read `input.referenceDate` too; quantising one
-        // consumer would leave the others free to drift.
+        // The feed is a function of the day, not of the instant. `referenceDate`
+        // drives `forgottenAge` in ranking, and a microsecond-resolution `Date()`
+        // let near-tied candidates trade places between launches, which cascades
+        // into a visibly different feed. Rounding to the start of the device's day
+        // makes two launches on one day give one feed. It is done here, at the
+        // pipeline entry, because discovery, cohesion and generation read the date
+        // too.
         self.referenceDate = ReplayMath.calendar(timeZone: deviceTimeZone)
             .startOfDay(for: referenceDate)
         self.deviceTimeZone = deviceTimeZone
@@ -168,22 +136,11 @@ public struct ReplayPipelineInput: Sendable {
         return resolved
     }
 
-    /// This input with every stage-independent substitution already made: the
-    /// sidecar embeddings folded into the signals, and the camera-header gap
-    /// resolved by `CameraHeaderPrior`.
-    ///
-    /// IT IS ONE FUNCTION BECAUSE THERE IS MORE THAN ONE DOOR. The prior was
-    /// originally fitted inside `run` alone, so `refresh` — which regenerates a
-    /// single post from the same library — faced a DIFFERENT wall than the pass
-    /// that built the feed: the lenient `condemnBar` and the 0.5 midpoint came
-    /// back for one post only, and a shuffled post could be judged by rules its
-    /// neighbours were never judged by. `EvaluationHarness` had the same hole.
-    /// Normalisation that any entry point can forget is normalisation that will
-    /// be forgotten, so both doors now call this and nothing else.
-    ///
-    /// On a fully-attested library — every loop library, and the reference
-    /// generation — the prior returns `nil` and this is exactly
-    /// `resolvedSignals()`, which is why the feed does not move.
+    /// This input with every stage-independent substitution made: the sidecar
+    /// embeddings folded into the signals, and the camera-header gap resolved by
+    /// `CameraHeaderPrior`. Every entry point must call this, or one path judges
+    /// posts by different rules from another. On a fully attested library the
+    /// prior returns `nil` and this equals `resolvedSignals()`.
     func normalized() -> ReplayPipelineInput {
         var input = self
         input.signals = resolvedSignals()
@@ -192,9 +149,8 @@ public struct ReplayPipelineInput: Sendable {
             assets: input.assets, configuration: input.configuration
         ) else { return input }
         input.assets = prior.applied(to: input.assets)
-        // The pinned calibration is a second array holding the same records;
-        // leaving it unstamped would give the percentile population a
-        // different view of the roll than the pipeline has.
+        // The pinned calibration holds the same records; stamp it too, so the
+        // percentile population sees the library the pipeline sees.
         input.calibration = input.calibration.map { population in
             CalibrationPopulation(
                 assets: prior.applied(to: population.assets),
@@ -249,12 +205,9 @@ public struct ReplayPipelineOutput: Sendable {
     public var pendingVisionAssetIDs: [String]
     /// Clusters with enough actual signals to generate at least one candidate.
     public var readyClusterIDs: [String]
-    /// DIAGNOSIS ONLY (ct2): the cohesive clusters that actually survived
-    /// `prioritizedGenerationClusters` and were handed to generation, in the
-    /// order they were handed over. The told/untold sort plus the
-    /// `postGenerationMaximumClusters` cap live there, and a cluster that
-    /// falls off that cap can never produce a candidate however complete the
-    /// index has become — which is one of the five candidate mechanisms this
+    /// Diagnosis only: the cohesive clusters that survived
+    /// `prioritizedGenerationClusters` and were handed to generation, in order. A
+    /// cluster that falls off the cap there can never produce a candidate.
     /// worktree exists to price.
     public var generationClusterIDs: [String] = []
     public var preparedPosts: [PreparedPost]
@@ -303,57 +256,20 @@ public struct ReplayPipelineOutput: Sendable {
     }
 }
 
-/// Which generation of pipeline RULES minted a queue. Bumped whenever a
-/// change alters what posts EXIST or which frames they hold — grouping,
-/// walls, budgets, caps — never for caption-only or ranking-order changes,
-/// which retained posts pick up on their own. Epoch 2 is the 2026-08-15
-/// convergence: the occasion telling budget, chapters-own-their-cluster,
-/// the sitting law at every door, and the probed-foreign wall. Epoch 3 is
-/// the witness night: the ForeignWitness doctrine (probe-rescue qualifier
-/// + the acquired-set lane), the blur arm, editor trims at full member
-/// coverage, verdict-at-the-mint, fold-needs-room, the era-bound catalogue
-/// fold, and the video cap holding at every absorption door. Epoch 4 is
-/// the mid-pass reckoning: a queue minted while the walls were blind
-/// (unprobed headers, evidence-based arming absent, the rescue door open
-/// to nil) is frozen at its worst moment — published posts are pinned and
-/// nothing re-judges them — so the fixed rules must retire it whole and
-/// re-derive from the now-complete evidence. Epoch 5 is the audit night
-/// (2026-08-21): whole partitions survive the mint (the pacing cut moved
-/// to a group boundary, the kind draw floor), clips are convicted only on
-/// positive evidence (the 10cc law) and experience-moments win their
-/// seats, the form register reads the drawn page, and the mint judges by
-/// the same court as the exit — a queue minted before any of that holds
-/// posts those rules would not mint, so it retires whole. Epoch 6 is the
-/// night the caption became a time and a place (2026-08-21): the ruling
-/// itself is caption-only and would retire nothing, but
-/// `captionNamesNothing` is redefined from a vocabulary test over a
-/// sentence to a fact — does this post print a place — and that flag is
-/// read by `mutedHero` and by all four arms of `OpenerGuard`, so a queue
-/// minted under the old definition holds posts and an opening order
-/// tonight's ranking would not choose. It retires whole; the frames are
-/// re-ranked, not re-scanned. Epoch 7 is the photoshoot-and-scroll night
-/// (2026-08-22): a shoot's distinct shots ship together where the old
-/// queue holds them scattered as solo heroes, the coherence clock stopped
-/// being a calendar, bags stopped taking frames from told sittings, and a
-/// queue minted under the old laws holds exactly the posts the owner
-/// convicted from his chair. It retires whole; re-rank, never re-scan.
-/// Epoch 8 is the finishing run (2026-12-24): photographs of papers and cards
-/// are refused before anything can vouch for them, and a queue minted earlier
-/// may be holding one. Places are named by the new ladder too (`PlaceNamer`),
-/// and a retained post would go on printing the district it was given. No shot
-/// is up twice either, and an older queue was never asked.
+/// Which generation of pipeline rules minted a queue. Bumped whenever a change
+/// alters which posts exist or which frames they hold (grouping, walls,
+/// budgets, caps), never for caption-only or ranking-order changes, which
+/// retained posts pick up on their own. A queue from an older epoch is retired
+/// whole and re-derived from the signals already on hand: it is re-ranked,
+/// not re-scanned.
 public enum PipelineRules {
     public static let epoch = 8
 
     /// Whether this feed state's retained queue is about to be retired whole.
     ///
-    /// Asked twice, from two sides, which is why it is a function: the pipeline
-    /// asks it to DO the retirement, and the App asks it a moment earlier to
-    /// record that one is coming (`queue.retired` in the first-open trace) —
-    /// the reader's position, the posts they had read and the feed they closed
-    /// the app on all disappearing in one assignment, which until now happened
-    /// without a word anywhere. Two hand-written copies of the condition would
-    /// be a trace that lies the first time the rule moves.
+    /// A function because it is asked from two sides: the pipeline to do the
+    /// retirement, and the app a moment earlier to record it (`queue.retired` in
+    /// the first-open trace). Two copies of the condition would drift apart.
     public static func retiresQueue(_ feedState: FeedState) -> Bool {
         !RuleSwitches.isDisabled("stream.rulesEpoch")
             && (feedState.rulesEpoch ?? 0) != epoch
@@ -368,20 +284,10 @@ public enum ReplayPipeline {
     /// - Parameter onStage: called with each stage's name as that stage
     ///   finishes, on whatever thread the run is on.
     ///
-    ///   THE ONLY THING THIS RUN SAYS WHILE IT IS RUNNING, and it exists
-    ///   because of what the silence cost. The App's pass carries a heartbeat
-    ///   that its watchdog reads to tell a working pass from a hung one, and a
-    ///   rebuild is a single synchronous call on a detached task: from the
-    ///   heartbeat's point of view the whole pipeline is one held breath. On
-    ///   2026-08-19 a pass tail with no beats in it was declared a hang and
-    ///   cancelled seven seconds from completion. `timings` already answers
-    ///   "how long did each stage take" — after the fact, which is the wrong
-    ///   tense for a liveness question, so the same ten boundaries are
-    ///   announced as they pass.
-    ///
-    ///   This is deliberately a progress signal and not a cancellation one:
-    ///   Core stays pure, the callback returns nothing, and a run that ignores
-    ///   it (every harness, every test, every simulator) behaves exactly as it
+    ///   It is a progress signal: the app's pass keeps a heartbeat that a
+    ///   watchdog reads to tell a working run from a hung one, and a rebuild is
+    ///   otherwise a single silent synchronous call. It is not a cancellation
+    ///   signal; the callback returns nothing.
     ///   always has.
     public static func run(
         _ rawInput: ReplayPipelineInput,
@@ -427,59 +333,18 @@ public enum ReplayPipeline {
             uniqueKeysWithValues: prefilter.includedAssets.map { ($0.stableID, $0) }
         )
         var workingFeedState = input.feedState
-        // THE LOCK IS A PROMISE, NOT A PROPOSAL.
-        //
-        // When `retainedQueueIsLocked` the retained queue is not a hint about
-        // last time's ranking — it is the feed the reader is holding, and its
-        // head is the part they have already looked at (StreamingReveal's
-        // `revealedPostIDs`, in their shown order). The simulator's retained
-        // array IS that prefix; the app's is the whole persisted queue with
-        // the read prefix at the front, which is why `seenPostIDs` below
-        // decides who the promise is actually made to.
-        // Measured on the owner's roll with a scrolling reader, the discretionary
-        // repairs below evicted 2-5 of those per rerun for adjacency, cooldown
-        // and hero-share reasons that had nothing to do with the media still
-        // being there; the candidate generator then rebuilt the very same post
-        // id and ranking dropped it 60-160 positions further down. The reveal
-        // policy prunes by SET membership, so it kept the post at its old index
-        // while the feed carried it somewhere else, and every locked position
-        // after that one was misaligned for the rest of the pass. That is why
-        // "locked prefix intact at end" was false in every configuration.
-        //
-        // So a locked post now leaves for one reason only: its media is gone
-        // (excluded, hidden, condemned by the walls or deduped away). It is
-        // never re-ranked, never re-admitted at a new position, and never
-        // evicted by a rule about shape.
-        // THE RULES ARE PART OF THE POST. A retained queue accumulates posts
-        // exactly as older builds minted them: reruns re-filter members and
-        // captions are re-stamped in place, but a post's GROUPING is
-        // frozen at mint — so a queue carried across rule changes shows
-        // yesterday's defects beside today's fixes (the audited device queue
-        // held five tellings of one concert, a ten-frame dog burst and a
-        // seven-take carousel, every one already impossible to re-mint).
-        // When the epoch differs the WHOLE retained queue retires and this
-        // very run re-mints it under the rules that now hold. Two narrower
-        // keys were tried first and both were wrong on the measured device
-        // state: `revealedPostIDs` covers the queue long before anyone
-        // scrolls (would retire nothing), and `seenDepth` was 190 of 243 —
-        // keeping the reader's whole scroll history preserves exactly the
-        // defective posts an epoch bump exists to replace. The stability
-        // the reveal PROMISES is in-session — nothing moves under the
-        // reader's thumb, which the lock still guarantees — not day-to-day
-        // museum sameness: refresh novelty is a feature this product tests
-        // for. `tellingHistory`, likes and hides all survive on their own
-        // fields, so the re-minted feed still knows what has been told.
-        // THE EPOCH OUTRANKS THE LOCK — the owner's own verdict, verbatim:
-        // "who cares about a feed built on the wrong things". The lock's
-        // promise is that a feed never moves under the reader mid-session,
-        // and an epoch bump is not that: it fires exactly once per rules
-        // generation, at the first rerun after an install that already
-        // relaunched the app. Waiting for the pass to complete was tried
-        // first and protects precisely the posts the bump exists to
-        // replace, for hours, on the argument that a museum of wrong
-        // groupings deserves stability. It does not. Scoring is untouched —
-        // signals are evidence, not rules — so the re-mint uses every frame
-        // scored so far and keeps improving as the pass grinds on.
+        // When `retainedQueueIsLocked`, the retained queue is the feed the reader is
+        // holding and its head is what they have already looked at. A locked post
+        // leaves only when its media is gone (excluded, hidden, condemned by the
+        // walls or deduped away); it is never re-ranked, moved, or evicted by a rule
+        // about shape. Moving one would misalign every locked position after it,
+        // because `StreamingReveal` prunes by set membership.
+        // The rules are part of the post. A retained post's grouping is frozen at
+        // mint, so a queue carried across a rule change would show old defects beside
+        // new fixes. When the epoch differs the whole queue retires and this run mints
+        // it again. This outranks the lock: the lock's promise is within a session,
+        // and a bump fires once, after an install has already relaunched the app.
+        // History, likes and hides live in their own fields and survive.
         if PipelineRules.retiresQueue(workingFeedState) {
             workingFeedState.queue = []
             workingFeedState.rulesEpoch = PipelineRules.epoch
@@ -490,57 +355,26 @@ public enum ReplayPipeline {
         let lockedInputIDs: Set<String> = lockIsAPromise
             ? Set(input.feedState.queue.map(\.id))
             : []
-        // THE WAIVER BELONGS TO WHAT THE READER HAS SEEN (rank.lockIsTheSeenPrefix).
+        // The repair waiver covers only what the reader has seen
+        // (`rank.lockIsTheSeenPrefix`). `repairRetainedQueue` skips the quality guards
+        // (telling limits, recipe dedup, per-asset caps, hero fraction, adjacency,
+        // cooldown) for the ids it is handed, which is right for posts already read
+        // and wrong for the rest of a long queue.
         //
-        // `repairRetainedQueue` waives the quality guards — telling limits,
-        // recipe dedup, per-asset caps, the hero fraction, adjacency and
-        // cooldown — for every id it is handed. That waiver is bought by one
-        // argument and one only: it is not a repair when the reader has
-        // already read it. The argument covers the read prefix. It does not
-        // cover the six hundredth post of a settled queue nobody has ever
-        // scrolled to, and handing the whole queue over was waiving the
-        // guards across hundreds of posts on the strength of an argument
-        // about a handful.
-        //
-        // Nothing here noticed for as long as the lock was dead. The app
-        // locks on every settled pass (`!feedIsProvisional`), so the waiver
-        // has always been whole-queue on paper — but the retained queue was
-        // being retired on every single run by an epoch stamp that never
-        // reached disk, so `protectedIDs` was held against an empty array.
-        // Carrying the epoch (`FeedState.carryingPipelineResult`) made the
-        // queue survive, and the waiver went live at full width the same
-        // day. This is that width corrected, not a new policy.
-        //
-        // WHO COUNTS AS SEEN, in preference order:
-        //   1. `streamingReveal.revealedPostIDs` while a reveal lock exists.
-        //      It is the reveal's own record of what has been shown — the
-        //      reader's depth plus the lookahead margin — and it is exactly
-        //      the set `StreamingRevealPolicy.pinned` puts back in front,
-        //      so the posts the app pins are the posts the repair spares.
-        //   2. Once the reveal has retired (`nil`, i.e. the settled feed the
-        //      app locks by `!feedIsProvisional`), the tellings banked as
-        //      `wasSeen`. That flag is written in one place — the reader's
-        //      page turn, through `TellingHistory.markSeen` — it is sticky,
-        //      and it survives the reveal it was recorded under. Its
-        //      identity is the telling's identity, the (seed, opening asset)
-        //      pair the history has always deduped on.
-        // `lastShownPositions` was the other candidate and it is NOT
-        // seen-evidence: this very function rewrites the whole map from
-        // queue POSITIONS three times a run (below, and after each later
-        // repair), so it says where the pipeline put an asset, not where a
-        // reader reached it. Every asset in a 600-post queue has an entry
-        // before anyone opens the app.
-        //
-        // Disabled, the waiver goes back to the entire retained queue,
-        // exactly as it behaved before this line existed.
+        // Seen means, in order of preference:
+        //   1. `streamingReveal.revealedPostIDs` while a reveal lock exists, the same
+        //      set `StreamingRevealPolicy.pinned` puts back in front.
+        //   2. Once the reveal is `nil`, the tellings banked as `wasSeen` by
+        //      `TellingHistory.markSeen` on a page turn, identified by the (seed,
+        //      opening asset) pair.
+        // `lastShownPositions` is not evidence of seeing: it records queue positions.
+        // With the rule disabled the whole retained queue is waived.
         let repairProtectedIDs = repairProtectedIDs(
             lockedInputIDs: lockedInputIDs,
             feedState: input.feedState,
             scopeToSeen: !RuleSwitches.isDisabled("rank.lockIsTheSeenPrefix")
         )
-        // The two exclusions the App used to apply by itself, now applied by
-        // whoever builds the queue. Both are "the media is gone" in the sense
-        // the lock comment above means it, so both outrank the lock.
+        // Both exclusions mean the media is gone, so they outrank the lock.
         let hiddenPostIDs = workingFeedState.hiddenPostIDs ?? []
         let unavailableAssetIDs = input.unavailableAssetIDs
         let hiddenStories = RuleSwitches.isDisabled("rank.hiddenStoryBarsSiblings")
@@ -582,11 +416,10 @@ public enum ReplayPipeline {
         }
         finishStage("sessionClustering", since: sessionStart)
 
-        // Dedupe runs before segmentation so events can exclude what the
-        // walls rejected: a junked passport shot used to stay inside its trip
-        // event and ride into the recap even though its own disposition said
-        // junk. Unscored assets stay in (pendingVision is not a verdict) —
-        // streaming bootstrap still needs them clustered and planned.
+        // Dedupe runs before segmentation so events can exclude what the walls
+        // rejected, and a junked frame cannot ride into a trip recap. Unscored assets
+        // stay in (pendingVision is not a verdict): streaming bootstrap still needs
+        // them clustered and planned.
         let dedupeStart = ProcessInfo.processInfo.systemUptime
         let dedupe = CoreDedupePolicy.run(
             assets: prefilter.includedAssets,
@@ -605,11 +438,9 @@ public enum ReplayPipeline {
                 }
             }
         )
-        // A TWIN THAT ARRIVES LATE DOES NOT TAKE A POST AWAY.
-        //
-        // Dedupe keeps one of two near-identical frames, and on a scan that is
-        // still running the better one can turn up after the other has been
-        // shown. The post that was shown keeps its photograph. The newcomer is
+        // Dedupe keeps one of two near-identical frames, and during a scan the better
+        // one can turn up after the other has been shown. The post already shown
+        // keeps its photograph; the newcomer stays out of the feed.
         // the same shot, so it is the one that stays out of the feed.
         let shownPostIDs = RuleSwitches.isDisabled("stream.shownOutlivesTwin")
             ? [] : repairProtectedIDs
@@ -744,11 +575,9 @@ public enum ReplayPipeline {
                   !RuleSwitches.isDisabled("gen.heroAwaitsSiblings")
             else { return nil }
             return PostCandidateGenerator.momentsAwaitingJudgement(
-                // THE SURVIVORS, which is what generation groups too — the two
-                // stages must not disagree about which moments are finished.
-                // A pending frame the walls or the dedupe already rejected is
-                // not a sibling that can ever join this post, so a moment whose
-                // only unjudged frames are condemned ones is finished, and
+                // The survivors, as generation groups them, so the two stages agree on which
+                // moments are finished. A pending frame the walls or dedupe rejected can never
+                // join this post, so it is not worth waiting for.
                 // waiting for it would be waiting for nothing.
                 assets: eventAssets,
                 judgedAssetIDs: actuallyScored,
@@ -844,19 +673,12 @@ public enum ReplayPipeline {
             }
         )
         workingFeedState.queue = workingFeedState.queue.filter { post in
-            // A locked post outlives its cluster's bookkeeping: the cluster
-            // may have been absorbed or renamed, and a cohesion demotion is a
-            // judgement that moves as signals arrive — neither is the media
-            // going away, which was already enforced above. Provisional
-            // leftovers still die here.
+            // A locked post outlives its cluster's bookkeeping: a cluster may be renamed
+            // or absorbed, and a cohesion demotion moves as signals arrive, while the
+            // media is still there. Provisional leftovers still die here.
             //
-            // WHOLE-QUEUE ON PURPOSE, unlike the repair waiver above. This
-            // clause is not a quality guard being waived — it is the answer
-            // to "is the media still there", and the honest answer for an
-            // unread retained post is the same as for a read one: yes, the
-            // cluster was merely renamed or a member demoted. Narrowing it
-            // to the seen prefix would DELETE unread posts outright rather
-            // than subject them to the shape rules, which is a different and
+            // This covers the whole queue, unlike the repair waiver above: narrowing it
+            // to the seen prefix would delete unread posts outright.
             // much harsher change than the one this scoping makes.
             if lockIsAPromise, lockedInputIDs.contains(post.id) { return true }
             guard let selectable = selectableByCluster[post.provenance.clusterID] else {
@@ -888,17 +710,12 @@ public enum ReplayPipeline {
         finishStage("cohesion", since: cohesionStart)
 
         let generationStart = ProcessInfo.processInfo.systemUptime
-        // Dedupe survivors only. Generation paths that scan the raw pool
-        // directly — day backfill, exceptional-frame heroes — were the leak
-        // by which condemned frames still shipped: a frame the walls or the
-        // probe had already called junk could ride into a post whose cluster
-        // never contained it. With the prefilter passing metadata suspects
-        // through for pixel judgement, that leak widened from an oddity into
-        // 35 shipped screenshots, so the pool is now filtered where every
-        // stage downstream can inherit the guarantee.
-        // Plates of survivors only: two captures of one app's screen line up
-        // as well as two takes of a sunset. And of the twins a shown post
-        // kept, or the last look could not see what is already in front of
+        // Dedupe survivors only, for the paths that scan the raw pool (day backfill,
+        // exceptional-frame heroes): otherwise a frame the walls or the probe called
+        // junk could ride into a post. Plates cover survivors only, because two
+        // captures of one app's screen look alike as two takes of a sunset do, plus
+        // the twins a shown post kept, or the last look cannot see what is already in
+        // front of the reader.
         // the reader.
         let sameShot = SameShot.Context(
             assets: includedAssetsByID,
@@ -908,14 +725,9 @@ public enum ReplayPipeline {
                 visionAvailableIDs.contains($0.key) || shownTwinIDs.contains($0.key)
             }
         )
-        // THE PLACES, over the whole eligible library and not over
-        // `eventAssets`.
-        //
-        // "How many days of my life happened here" is a question about a
-        // life, and `eventAssets` is the dedupe-and-junk survivor pool: a day
-        // whose only frames were bursts or screenshots leaves it entirely.
-        // Counting places over the survivors answers "how many days of my
-        // FEED happened here", and measured, that lost more than half the
+        // Places are built over the whole eligible library, not over `eventAssets`:
+        // "how many days of my life happened here" must count days whose only frames
+        // were bursts or screenshots.
         // days at home and pushed a regular place out of the regular band.
         let places = PlaceIdentity.build(
             assets: prefilter.includedAssets,
@@ -953,17 +765,17 @@ public enum ReplayPipeline {
                 configuration: input.configuration
             )
         )
-        // Whatever the compute ceiling still holds back is WAITING, not
+        // Whatever the compute ceiling still holds back is waiting, not
         // missing — see `deferredGenerationAssetIDs`. Handing the set to the
         // fill pass is what stops a deferral from being spent as a lone card.
         let deferredAssetIDs = deferredGenerationAssetIDs(
             cohesive: cohesiveClusters,
             admitted: generationClusters
         )
-        // OUTERMOST on purpose: every arm below mints one-frame candidates —
+        // Outermost on purpose: every arm below mints one-frame candidates —
         // generation's hero, the leftover-frame residue, the uncovered-day
         // stand-in, a subject collection that found one frame — and the rule is
-        // about the SHAPE that reaches the reader, not about which arm made it.
+        // about the shape that reaches the reader, not about which arm made it.
         let candidates = PostCandidateGenerator.suppressChapterShadows(
             PostCandidateGenerator.holdHeroesAwaitingSiblings(
             PostCandidateGenerator.suppressRedundantHeroes(
@@ -972,10 +784,9 @@ public enum ReplayPipeline {
             PostCandidateGenerator.collapseScenerydays(
                 PostCandidateGenerator.fillUncoveredDays(
                     PostCandidateGenerator.generate(
-                        // G0 — THE DAY POOLS ITS FRAMES, before the draw and
-                        // not after it. `claimedElsewhere` is every cohesive
-                        // cluster's membership, so a frame the compute ceiling
-                        // DEFERRED is never spent as somebody else's pool
+                        // The day pools its frames before the draw, not after it. `claimedElsewhere`
+                        // is every cohesive cluster's membership, so a frame the compute ceiling
+                        // deferred is never spent as another post's pool frame.
                         // frame: a deferral is waiting, not loose.
                         clusters: PostCandidateGenerator.poolLooseDayFrames(
                             generationClusters,
@@ -1009,7 +820,7 @@ public enum ReplayPipeline {
         finishStage("postGeneration", since: generationStart)
 
         let materializationStart = ProcessInfo.processInfo.systemUptime
-        // A locked post that DID lose its media must not come back at a new
+        // A locked post that did lose its media must not come back at a new
         // position under the same id. Barring it here is what makes the
         // reveal policy's set-membership prune correct: an id is either where
         // the lock says it is, or it is not in the feed at all.
@@ -1023,10 +834,10 @@ public enum ReplayPipeline {
             ).filter { item in
                 guard !alreadyQueued.contains(item.spec.id) else { return false }
                 // A post the reader dismissed, and one whose bytes are gone,
-                // are barred HERE — before ranking — precisely so the ranker
+                // are barred here, before ranking, precisely so the ranker
                 // sees the slot as free and fills it with the next-best
                 // candidate. Dropping them after ranking (which is what the
-                // App's own second pass ultimately did) leaves a shorter feed
+                // App's own second pass would) leaves a shorter feed
                 // instead of a repaired one.
                 guard !hiddenPostIDs.contains(item.spec.id) else { return false }
                 // Nor may another telling of the same photographs take the slot
@@ -1066,26 +877,24 @@ public enum ReplayPipeline {
                     ? 1
                     : Double(input.signals.count)
                         / Double(max(1, input.assets.count)),
-                // The SAME places generation used, handed over rather than
+                // The same places generation used, handed over rather than
                 // rebuilt: ranking's re-cut passes have to re-derive a place
                 // claim from the frames a post is left holding, and a second
                 // clustering over a different asset list would answer a
                 // different question.
                 placeIdentity: places,
                 placeNamer: placeNamer,
-                // …and the SAME face bar, for the same reason. See
+                // …and the same face bar, for the same reason. See
                 // `RankingContext.faceAreaBar`.
                 faceAreaBar: PostCandidateGenerator.faceAreaBar(
                     context: generationContext
                 ),
-                // THE PAGE THE READER WILL SWIPE. Both of these are what the
-                // app hands `FeedPagePlanner`; handing ranking anything else is
-                // how the ranker came to price a page the phone does not draw.
+                // The page the reader will swipe. These are what the app hands
+                // `FeedPagePlanner`, so ranking prices the pages the phone draws.
                 fullEmbeddings: input.fullEmbeddings,
                 pageAspect: input.pageAspect,
-                // …and the SAME occasions the lenses were built on. See
-                // `RankingContext.eventOfAsset`: the ranker used to say in a
-                // comment that it had no event map and used the capture day
+                // The same occasions the lenses were built on; see
+                // `RankingContext.eventOfAsset`. A capture day is not an occasion.
                 // instead, and a day is not an occasion.
                 eventOfAsset: events.reduce(into: [String: String]()) {
                     map, event in
@@ -1100,17 +909,14 @@ public enum ReplayPipeline {
         rankingResult.posts.removeAll {
             hiddenStories.mostlyRepeatsAHiddenStory($0.orderedAssetIDs)
         }
-        // THE OPENING MUST NOT BE ONE POST. Applied here — after ranking has
-        // chosen and ordered, before caption variety and music sequencing see
-        // the order — so those two run on the sequence that actually ships.
-        // Only the newly ranked posts are touched; the retained queue is the
-        // reader's lock and contributes nothing but its page depth, which is
-        // what says whether they are still inside the opening at all.
+        // The opening must not be one post. Applied after ranking has chosen and
+        // ordered, and before music sequencing, so it sees the order that ships. Only
+        // newly ranked posts are touched; the retained queue contributes just its
+        // page depth, which says whether the reader is still inside the opening.
         //
-        // Neither guard runs over an opening the storefront pass arranged. It
-        // already weighs how long a post is and whether it can name its day,
-        // and it chose each slot against the ones around it. Measured on four
-        // libraries, the two of them threw 2 to 4 of its dozen back past the
+        // Neither guard runs over an opening the storefront pass arranged: it already
+        // weighs post length and whether a post can name its day, and chose each slot
+        // against its neighbours.
         // opening and put duller posts in their seats.
         let openingIsArranged = (rankingResult.arrangedOpening ?? 0) > 0
         if !openingIsArranged {
@@ -1136,18 +942,8 @@ public enum ReplayPipeline {
                 configuration: input.configuration
             )
         }
-        // THE RE-WORDING PASS THAT USED TO RUN HERE IS GONE (0821).
-        //
-        // `FeedCaptionVariety` existed because copy was written per-CANDIDATE
-        // — 1,337 of them on a real roll, of which ~250 ship — so the
-        // sentence budget was spent on posts nobody would see and the feed
-        // still landed 48 verbatim repeats. It rewrote a fifth of the feed's
-        // headlines after ranking, which meant ranking priced sentences the
-        // same run replaced.
-        //
-        // A caption is now a place and a date, so there is no budget to
-        // exhaust and no variety to manufacture. What is left of the defect
-        // it was chasing — the same afternoon told twice — belongs to
+        // Captions are a place and a date, so there is no rewording pass after
+        // ranking. The same afternoon told twice is grouping's problem.
         // grouping, where the telling law already answers it.
         if !rankingResult.posts.isEmpty {
             do {
@@ -1172,13 +968,11 @@ public enum ReplayPipeline {
         finishStage("ranking", since: rankingStart)
 
         var state = workingFeedState
-        // THE QUEUE IS THE FEED'S IDENTITY SPACE, and it must never hold two
-        // posts wearing one id: the pager's diffable snapshot traps on a
-        // duplicate identifier and takes the whole app down (his phone, 0808
-        // 19:31). Ranking already rejects retained ids, and the split pass
-        // skips retained part offsets — this is the invariant that holds even
-        // when a future producer forgets. The retained copy wins: it is the
-        // one a reader may have already seen.
+        // The queue must never hold two posts with one id: the pager's diffable
+        // snapshot traps on a duplicate identifier and crashes the app. Ranking
+        // rejects retained ids and the split pass skips retained part offsets; this
+        // holds even if a future producer forgets. The retained copy wins, since the
+        // reader may have seen it.
         var queueIDs = Set(state.queue.map(\.id))
         let novelPosts = rankingResult.posts.filter { queueIDs.insert($0.id).inserted }
         if novelPosts.count != rankingResult.posts.count {
@@ -1345,25 +1139,11 @@ public enum ReplayPipeline {
 
     /// How many cohesive clusters this pass may hand to generation.
     ///
-    /// RELATIVE to the library, not an absolute count. This was a flat 480
-    /// and his roll already exceeded it: the harness library builds 538
-    /// cohesive clusters and the device snapshot 606, so 58 and 126 real
-    /// occasions were deleted before generation could see them (measured;
-    /// the table is on `postGenerationMaximumClusters`) — and the deletion
-    /// grows with roll size, because cluster count scales with assets at a
-    /// measured 0.11–0.14 clusters per asset and 480 does not scale at all.
-    /// Worse, the priority sort below puts
-    /// already-told clusters last, so the tail that falls off is precisely
-    /// the set that grouped well on the previous pass, and a cut cluster
-    /// does not fail quietly: `fillUncoveredDays` re-mints its day as a
-    /// single-frame post. That is the owner's reported symptom exactly —
-    /// "pictures that were grouped became standalone posts".
-    ///
-    /// So the library sets the limit now and the old constant survives only
-    /// as a FLOOR, which keeps small rolls byte-identical to what they were.
-    /// `postGenerationClusterCeiling` is what remains, and it is a compute
-    /// guard rather than an editorial one: generation is linear in admitted
-    /// clusters (each cluster's pool is itself capped at
+    /// Relative to the library, because cluster count grows with assets. A fixed
+    /// limit cuts the tail of the priority order, which is the already-told
+    /// clusters, and `fillUncoveredDays` then re-mints their days as single
+    /// frames. `postGenerationMaximumClusters` is only the floor, and
+    /// `postGenerationClusterCeiling` a compute guard.
     /// `postGenerationMaximumPoolSize`).
     static func generationClusterLimit(
         cohesiveClusterCount: Int,
@@ -1376,25 +1156,14 @@ public enum ReplayPipeline {
         return min(ceiling, max(floor, cohesiveClusterCount))
     }
 
-    /// The assets of cohesive clusters the cap did NOT admit.
+    /// The assets of cohesive clusters the cap did not admit.
     ///
-    /// Being capped out is DEFERRED, not uncovered. The priority order
-    /// rotates between passes (untold sorts first), so an occasion held back
-    /// by the compute ceiling is told properly on a later pass — but only if
-    /// nothing spends it in the meantime. `fillUncoveredDays` would: it sees
-    /// a day with no occasion-scale candidate, calls it uncovered, and mints
-    /// a single-frame `uncovered-lone` stand-in that banks the day in the
-    /// telling history. The deferral becomes permanent, and it becomes the
-    /// standalone post the owner reported. So generation is told which days
-    /// are merely waiting.
-    ///
-    /// THIS RULE ONLY EARNS ITS KEEP BESIDE THE SCALED LIMIT, and that is a
-    /// measured claim, not a hunch. Held at the old 480 with this guard
-    /// switched on, the harness library loses a must-cluster and four
-    /// overall (337→336, 577→573): withholding the stand-in is a straight
-    /// deletion when the cluster it was standing in for is never going to be
-    /// generated. With the limit scaled so nothing is cut, the same guard
-    /// costs nothing (must holds at 337) because there is nothing to defer.
+    /// Being capped out means deferred, not uncovered. The priority order rotates
+    /// between passes, so a held-back occasion is told on a later pass unless
+    /// `fillUncoveredDays` spends it first as a single-frame stand-in, which banks
+    /// the day in the telling history. So generation is told which days are only
+    /// waiting. This needs the scaled limit above: with a tight fixed limit,
+    /// withholding the stand-in just deletes the occasion.
     /// Ship them together or not at all.
     static func deferredGenerationAssetIDs(
         cohesive: [ClusterCandidate],
@@ -1596,31 +1365,15 @@ public enum ReplayPipeline {
         return seen
     }
 
-    /// WHOLE OR PARENT, INSIDE A QUEUE THAT WAS BUILT BEFORE THE LAW.
+    /// Whole or parts, inside an existing queue. `retainedParentGroups` stops a
+    /// half being ranked beside a parent the reader holds, but cannot undo a
+    /// queue that already holds both.
     ///
-    /// `KindPartitionLedger.retainedParentGroups` stops a half being ranked
-    /// beside a parent the reader is already holding, from this pass forward.
-    /// It cannot undo a queue that already holds BOTH, and a settled queue is
-    /// re-shown, not rebuilt: the owner's phone carried `#101` — the whole
-    /// telling of a trip day — and `#114`, a lone `kind0` of that same day,
-    /// ten slots apart, through every rerun of the session. The queue repair
-    /// is the one pass that exists to make a retained queue legal again, so it
-    /// learns the one law it did not know.
-    ///
-    /// Per partition group the queue holds a parent AND at least one kind, one
-    /// side goes. WHAT THE READER HAS SEEN WINS, which is the era and not the
-    /// shape — removing a post somebody has looked at is not a repair — so a
-    /// seen kind beside an unseen parent takes the PARENT out instead. A tie
-    /// (both seen, or neither) goes to the parent: it tells the same occasion
-    /// whole, and what stands beside it is by definition a half.
-    ///
-    /// SELF-EXTINGUISHING BY CONSTRUCTION. After one repair the group holds
-    /// one side only, the condition is false, and every later run is a no-op —
-    /// which is the property that matters most here. A repair that fires every
-    /// run is a post moving under the reader's thumb every run, and this pass
-    /// runs three times per assembly.
-    ///
-    /// Behind `rank.kindsShipWholeOrNotAtAll` with the rest of the contract.
+    /// For each partition group that holds a parent and at least one kind, one
+    /// side goes. What the reader has seen wins, so a seen kind beside an unseen
+    /// parent removes the parent; a tie goes to the parent, which tells the
+    /// occasion whole. After one repair the condition is false, so no post moves on
+    /// later runs. Behind `rank.kindsShipWholeOrNotAtAll`.
     static func kindPartitionRepairs(
         _ queue: [PostSpec],
         protectedIDs: Set<String>
@@ -1628,9 +1381,8 @@ public enum ReplayPipeline {
         guard !RuleSwitches.isDisabled("rank.kindsShipWholeOrNotAtAll") else {
             return []
         }
-        // Read off the id GENERATION minted: a queued post that swallowed a
-        // foreign frame wears `occasion:<id>:folded`, and the folded posts are
-        // exactly the ones this defect was measured on.
+        // Read off the id generation minted: a queued post that swallowed a foreign
+        // frame wears `occasion:<id>:folded`.
         var parentsByGroup: [String: [String]] = [:]
         var kindsByGroup: [String: [String]] = [:]
         for post in queue {
@@ -1722,12 +1474,10 @@ public enum ReplayPipeline {
                     continue
                 }
             }
-            // Adjacency mirrors the ranker's ACTUAL rules, not the stricter
-            // ancestors: same cluster never sits adjacent (story-siblings
-            // exempt), and a repeated lens is only a repeat as an unbroken
-            // run of three single-frame heroes. The old blanket same-lens
-            // ban here chewed one legally-ranked post out of a retained
-            // queue on every incremental pass — measured as a locked post
+            // Adjacency mirrors the ranker's rules: the same cluster never sits adjacent
+            // (story siblings exempt), and a lens repeats only as a run of three
+            // single-frame heroes. A blanket same-lens ban would drop legally ranked
+            // posts from a retained queue.
             // "moving" on eight consecutive streamed assemblies.
             if let previous = result.last, !isProtected {
                 if previous.provenance.clusterID == post.provenance.clusterID,

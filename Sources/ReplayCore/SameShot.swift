@@ -1,13 +1,12 @@
 import Foundation
 
-/// NO PICTURE TWICE — the one question every door asks.
+/// No picture twice.
 ///
 /// Two frames are one shot when a reader who has seen the first learns nothing
 /// from the second: the retake a second later, the same pose from half a step
 /// to the left, the still and the clip of one kiss, the copy a friend sent
-/// back. Ten places in this package used to answer that for themselves, each
-/// with its own window and its own radius, and what one door refused the next
-/// let in. They all call `isSame` now.
+/// back. Every part of the package asks `isSame`, so what one refuses another
+/// does not let in.
 ///
 /// Five witnesses, any of which is enough:
 ///

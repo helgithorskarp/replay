@@ -1,11 +1,7 @@
 import Foundation
 
-/// WHAT TO HAVE READY, GIVEN WHERE THE READER IS.
-///
-/// One answer to one question. Two places used to keep the same store of
-/// prefetched photographs, each for its own reasons, and each threw out what
-/// the other had fetched: on a post of four photographs or more the next post
-/// was never ready.
+/// What to have ready, given where the reader is. One answer for every
+/// consumer, so that separate prefetch caches cannot evict each other's work.
 public struct ReadyPlan: Equatable, Sendable {
     /// A page of a post, both counted from zero.
     public struct Place: Hashable, Sendable {
@@ -110,11 +106,9 @@ public struct ReadyPlan: Equatable, Sendable {
 }
 
 extension PlannedPage {
-    /// WHETHER THIS PAGE MAY SHOW A MOVING PICTURE, and the single place that
-    /// question is answered.
-    ///
-    /// A page that is one frame filling the screen plays its clip. Every other
-    /// page is cells, and a cell shows the poster frame with a play badge:
+    /// Whether this page may show a moving picture, answered only here. A page
+    /// that is one frame filling the screen plays its clip; every other page is
+    /// cells, which show the poster frame with a play badge.
     /// `PlaybackController` keeps two players and plays one.
     public var playsFullPage: Bool { shape == .full || assetIDs.count <= 1 }
 

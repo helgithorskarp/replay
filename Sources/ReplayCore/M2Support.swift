@@ -63,17 +63,11 @@ enum ReplayMath {
         return sorted[lower] * (1 - fraction) + sorted[upper] * fraction
     }
 
-    /// Root-mean-square distance keeps thresholds comparable as embedding
-    /// dimensionality changes. Missing vectors are treated as unknown, not far.
-    /// Plain Euclidean distance. This was RMS (`sqrt(sum/count)`) once — a
-    /// metric that SHRINKS with dimension, so the same visual difference
-    /// measured 0.6 on 64-d vectors and 0.03 on 768-d feature prints. Every
-    /// threshold silently became dimension-dependent, and substituting full
-    /// embeddings on device made the entire library read as one duplicate
-    /// (an eight-post feed from 2,226 assets). Euclidean distance between
-    /// unit-normalized vectors lives on one scale regardless of dimension:
-    /// duplicates < 0.4, same occasion 0.4–0.8, unrelated ≈ 1.1 — measured
-    /// identically in both spaces.
+    /// Plain Euclidean distance; missing vectors are unknown, not far. Not RMS,
+    /// which shrinks with dimension and would make every threshold depend on the
+    /// embedding's size. Between unit-normalized vectors the scale holds at any
+    /// dimension: duplicates under 0.4, same occasion 0.4 to 0.8, unrelated about
+    /// 1.1.
     static func vectorDistance(_ lhs: [Double], _ rhs: [Double]) -> Double? {
         guard !lhs.isEmpty, !rhs.isEmpty else { return nil }
         let count = min(lhs.count, rhs.count)
@@ -113,14 +107,10 @@ enum ReplayMath {
         asset.timeZoneIdentifier.flatMap(TimeZone.init(identifier:)) ?? fallback
     }
 
-    /// The zone a CAPTION prints dates and hours in. Capture metadata is
-    /// trusted only when the asset carries no GPS: an offline ingest stamps
-    /// the ingesting machine's zone on every asset, so a geotagged trip frame
-    /// carries the wrong identifier while its coordinate knows better — that
-    /// is how "that friday / July 18" shipped over photos taken locally on
-    /// Thursday July 17. Clustering and day bucketing keep reading
-    /// `timeZone(for:fallback:)`; captions resolve here instead, because a
-    /// printed date is a claim and the coordinate is the stronger witness.
+    /// The zone a caption prints dates and hours in. Capture metadata is trusted
+    /// only when the asset has no GPS: an offline ingest stamps its own machine's
+    /// zone on every asset, while the coordinate knows better. Clustering and day
+    /// bucketing keep reading `timeZone(for:fallback:)`.
     static func captionTimeZoneIdentifier(for asset: AssetRecord) -> String? {
         if let coordinate = asset.coordinate, ReplayGeography.isValid(coordinate) {
             return CoreTimeZoneResolver.identifier(for: coordinate)

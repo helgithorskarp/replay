@@ -1,29 +1,17 @@
 import Foundation
 
-// A BAG HAS TO HAVE SOMETHING IN IT YOU COULD NAME ALOUD.
+// A bag (a month of loose ends, a quarter of residue, a day's footnotes) has to
+// have something in it you could name aloud.
 //
-// Measured on the reference feed: BAG-class posts — the month of loose ends,
-// the quarter of residue, the day's footnotes — are 3 of the first 14 slots
-// and 9 of the last 15. The tail of the feed IS bags, and the bags are what
-// carries the junk the eye keeps finding: a car-dealership lot opens 58, 80 is
-// three dog frames and an empty living room, 135 is a van and a pot noodle,
-// 141 is "june, loosely".
+// The bag itself is not the defect: a month of stray moments is something
+// people make by hand. The defect is a bag with no face, no scene rare for
+// this library, nothing written and nothing beautiful, which cannot be
+// captioned or opened on.
 //
-// The bag itself is not the defect. A month of stray moments is a real thing
-// people make by hand, and refusing it outright costs coverage the residue
-// pass exists to protect. The defect is a bag with NOTHING IN IT — no face, no
-// scene this roll does not see every week, nothing written, nothing beautiful.
-// That post cannot be captioned, cannot be opened on, and is exactly what the
-// eye means by "the feed can't tell a moment from a leftover".
+// The bar is read off the library: "rare" is relative to `libraryDayCount` and
+// "beautiful" is its own top quantile.
 //
-// THE BAR IS READ OFF THE ROLL, NOT TYPED IN (C2). "A rare scene" is rare
-// relative to `libraryDayCount`; "beautiful" is this roll's own top quantile.
-// A roll of nothing but kitchen photographs has a different idea of both, and
-// that is the whole point of a friend downloading the app.
-//
-// It is a PURE FUNCTION on purpose: generation refuses to build an anchorless
-// bag, and ranking may want to ask the same question about a post it assembled
-// itself. Two copies of this predicate would drift within a week.
+// It is a pure function so that generation and ranking ask it the same way.
 public enum PostAnchor {
 
     /// Everything the predicate needs to know about the roll it is judging.
@@ -53,19 +41,13 @@ public enum PostAnchor {
         )
     }
 
-    /// A face has to be THIS BIG before it means "somebody is in this
-    /// picture" rather than "a face happens to be in the frame". Not a new
-    /// number: it is `VisionSignals.bigFaceMinimumArea`, which three other
-    /// sites already share, and it is an AREA rather than a count because a
+    /// How big a face has to be before it means somebody is in the picture:
+    /// `VisionSignals.bigFaceMinimumArea`, an area rather than a count because a
     /// photographed squad list is a dozen card portraits.
     static var faceArea: Double { VisionSignals.bigFaceMinimumArea }
 
     /// A scene is worth naming when it happens on at most this share of the
-    /// roll's days. A twentieth is not a taste call, it is the point where a
-    /// label stops describing the roll and starts describing an occasion:
-    /// on his roll `material`, `structure` and `people` sit above a third of
-    /// all days and say nothing, while `volcano`, `stadium` and `aquarium`
-    /// sit under a hundredth.
+    /// library's days: beyond it a label describes the library, not an occasion.
     static let rareLabelDayShare = 0.05
 
     /// The confidence a label needs before it counts as read at all. The same
@@ -76,7 +58,7 @@ public enum PostAnchor {
     /// Does this post hold one thing you could name aloud?
     ///
     /// Two conditions, and both are required. The frame has to be one that may
-    /// ANCHOR A PAGE — an UNSURE frame or one that names nothing to look at is
+    /// anchor a page: an unsure frame or one that names nothing to look at is
     /// already refused the front of a post, and a bag whose only nameable
     /// thing may not be shown first has not solved anything. And it has to be
     /// nameable by one of four independent routes, each of which is a fact
@@ -117,12 +99,12 @@ public enum PostAnchor {
         _ signal: VisionSignals,
         context: RollContext
     ) -> Bool {
-        // 1. SOMEBODY IS IN IT, at a size that means they are the picture.
+        // 1. Somebody is in it, at a size that means they are the picture.
         if signal.faceRects.contains(where: { $0.width * $0.height >= faceArea }) {
             return true
         }
-        // 2. A SCENE THIS ROLL DOES NOT SEE EVERY WEEK. Roll-relative by
-        //    construction: the bar is a share of the roll's own days.
+        // 2. A scene this library does not see every week; the bar is a share of its
+        //    own days.
         if context.libraryDayCount > 0 {
             let ceiling = max(
                 1, Int((Double(context.libraryDayCount) * rareLabelDayShare).rounded())
@@ -138,12 +120,9 @@ public enum PostAnchor {
             }
             if rare { return true }
         }
-        // 3. SOMETHING WRITTEN THAT A CAPTION COULD SPEAK. Deliberately the
-        //    WEAKEST form of the text question — "is there a confidently-read
-        //    word here that is not shopfront furniture" — because the full
-        //    gate (`RecognizedTextGate.read`) is a POST-wide corroboration
-        //    over several frames and this is a per-frame predicate. Asking a
-        //    strong question badly is worse than asking a weak one honestly.
+        // 3. Something written that a caption could speak, deliberately the weakest
+        //    form of the question, because the full gate (`RecognizedTextGate.read`)
+        //    needs several frames and this is a per-frame predicate.
         if let lines = signal.recognizedText, !lines.isEmpty {
             let speakable = lines.contains { line in
                 guard line.confidence >= 0.9 else { return false }
@@ -157,8 +136,7 @@ public enum PostAnchor {
             }
             if speakable { return true }
         }
-        // 4. THIS ROLL'S OWN TOP QUANTILE. Not "a good photo" in any absolute
-        //    sense — the best this particular camera roll produces.
+        // 4. This library's own top quantile, not "a good photo" in absolute terms.
         if context.aestheticTopQuantile <= 1,
            signal.aestheticScore >= context.aestheticTopQuantile {
             return true

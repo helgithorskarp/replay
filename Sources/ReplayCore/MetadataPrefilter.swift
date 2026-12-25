@@ -56,16 +56,11 @@ public enum MetadataPrefilter {
         includedAssets.reserveCapacity(orderedAssets.count)
         decisions.reserveCapacity(orderedAssets.count)
 
-        // With a learned probe configured, the metadata classes stop being
-        // terminal: the asset flows on to the Vision stage, which re-condemns
-        // it for the same reason unless the probe — looking at pixels — is
-        // confident it is a memory. Metadata cannot tell a screenshot of a
-        // photograph from a screenshot of a spreadsheet, and on a fully
-        // labelled roll these blind kills wiped 14 memories outright: rescued
-        // screenshots of real photographs, sub-1100px clips friends shot and
-        // sent, thumbnails of pictures the owner deliberately kept.
-        // Screen recordings stay terminal — the capture pipeline, not the
-        // content, defines them — and so do corrupt videos.
+        // With a learned probe, the metadata classes are not terminal: the asset goes
+        // on to Vision, which condemns it again unless the probe is confident it is a
+        // memory. Metadata cannot tell a screenshot of a photograph from one of a
+        // spreadsheet. Screen recordings stay terminal (the capture pipeline defines
+        // them), as do corrupt videos.
         let probeCanRescue = configuration.junkProbe != nil
 
         for asset in orderedAssets {
@@ -87,10 +82,8 @@ public enum MetadataPrefilter {
                       (!asset.duration.isFinite || asset.duration <= 0) {
                 disposition = .junk(reason: .corruptVideo)
             } else if isBelowHardFloor(asset, configuration: configuration) {
-                // Terminal, like the screen recording above it: the probe's
-                // job is to tell a screenshot of a real photograph from a
-                // screenshot of a spreadsheet, not to argue that a 163-pixel
-                // thumbnail is a memory. It argued exactly that, at 0.244, and
+                // Terminal, like the screen recording above: the probe is not asked to argue
+                // that a thumbnail is a memory.
                 // the frame shipped as a full-bleed card.
                 disposition = .junk(reason: .tooSmall)
             } else if let reason = suspectClass(asset, configuration: configuration) {
@@ -116,12 +109,10 @@ public enum MetadataPrefilter {
         )
     }
 
-    /// Below this, the file is not a photograph — it is a thumbnail OF one,
-    /// and no pixel model gets a vote. Kept separate from `minimumPixelArea`,
-    /// which is a rescuable suspect class by design.
+    /// Below this the file is a thumbnail of a photograph and no pixel model gets
+    /// a vote. Separate from `minimumPixelArea`, a rescuable suspect class.
     ///
-    /// A favourite still escapes: if the owner reached in and starred a
-    /// 200-pixel picture, he meant it.
+    /// A favourite still escapes: a picture the reader starred is meant.
     static func isBelowHardFloor(
         _ asset: AssetRecord,
         configuration: TuningConfiguration
@@ -145,9 +136,8 @@ public enum MetadataPrefilter {
         if asset.sourceHints.contains(.savedFromWeb) {
             // Set by the adapter for still images whose file format no
             // camera produces (PNG/WebP/GIF). These are saved memes,
-            // downloads, and share-sheet images — the single largest junk
-            // class observed on a real device feed, and one Vision cannot
-            // catch because memes often contain faces.
+            // downloads, and share-sheet images, a large junk class that
+            // Vision cannot catch because memes often contain faces.
             return .savedImage
         }
         if asset.pixelArea < max(0, configuration.minimumPixelArea) {
@@ -159,12 +149,11 @@ public enum MetadataPrefilter {
         return nil
     }
 
-    /// Only the unambiguous saved-video class stays at this stage: sub-1100px
-    /// short-form saves (576×1024, 886×1920, 480×854) that no camera in any
-    /// supported era produces. Everything subtler — messenger re-encodes,
-    /// press photos, non-camera aspect ratios — moved to the Vision stage,
-    /// where faces and event adjacency can spare a group photo a friend sent
-    /// from the same night. A device discard audit found dozens of received
+    /// Only the unambiguous saved-video class is judged here: sub-1100px
+    /// short-form sizes (576×1024, 886×1920, 480×854) no camera produces.
+    /// Subtler cases (messenger re-encodes, press photos, odd aspect ratios) are
+    /// judged at the Vision stage, where faces and nearby events can spare a group
+    /// photo a friend sent the same night.
     /// real memories dying here when this stage decided alone.
     private static func isSavedResolution(_ asset: AssetRecord) -> Bool {
         guard !asset.isFavorite, !asset.isScreenshot,

@@ -1,19 +1,13 @@
 import Foundation
 
-/// THE EDITOR — the pass that decides what a finished post keeps, what it
-/// opens on, whether it runs at all, and what the reader meets first.
+/// The editor: the pass that decides what a finished post keeps, what it opens
+/// on, whether it runs, and what the reader meets first.
 ///
-/// Every pass before this one answers "do these frames belong together". None
-/// of them ever asked "is this frame worth a swipe", because nothing in the
-/// app could answer it: the aesthetic score rates a sharp photograph of an
-/// empty car park above a blurred photograph of everybody laughing. Measured
-/// by eye over 2,430 frames from two people's libraries, 28% of the pages the
-/// feed drew were filler, and the aesthetic score separated filler from the
-/// rest barely better than a coin (0.64) on the library it was not looked at
-/// on. The interest head separates them at 0.87 there, having never seen that
-/// person's photographs. See `InterestHead.weights.json`.
+/// Every earlier pass asks whether frames belong together; this one asks
+/// whether a frame is worth a swipe, which the aesthetic score cannot say. It
+/// uses the interest head (`InterestHead.weights.json`).
 ///
-/// Four decisions, in order, and each only ever REMOVES or RE-ORDERS. A post
+/// Four decisions, in order, and each only ever removes or re-orders. A post
 /// leaves this pass holding a subset of the frames it arrived with, so
 /// nothing here can put an unjudged frame in front of the reader:
 ///
@@ -164,9 +158,8 @@ extension FeedRanker {
     // MARK: - What a page of loose ends is about
 
     /// What a photograph needs to have a post to itself when no story claims
-    /// it. Of the stills rated by eye that the head, never having seen that
-    /// person's library, scored under 0.40, seven in ten were dull; from 0.62
-    /// up it was one in eight, from 0.70 one in fifty.
+    /// it. Among rated stills, seven in ten scored under 0.40 were dull; from
+    /// 0.62 up it was one in eight, from 0.70 one in fifty.
     static var loneLeftoverBar: Double { EditorOverrides.double("STRAY", 0.62) }
 
     /// The interest head vouches for this photograph on its own.
@@ -287,11 +280,10 @@ extension FeedRanker {
         else { return outcome }
         let desk = EditorDesk(context: context, assetsByID: assetsByID)
 
-        // THE FILLER BAR IS THE LOWER OF TWO READINGS: the score below which
-        // an eye calls a frame filler more often than not, and the bottom
-        // quarter of what this feed is about to show. The first keeps a
-        // strong library from losing good frames to a quota; the second keeps
-        // a plain library from losing half its pages to somebody else's scale.
+        // The filler bar is the lower of two readings: the score below which a frame
+        // is more often filler than not, and the bottom quarter of what this feed is
+        // about to show. The first keeps a strong library from losing good frames to
+        // a quota; the second keeps a plain library from losing half its pages.
         let floor = context.configuration.minimumShrunkenStoryAssets
         let inStories = selected
             .filter { prepared[$0].spec.orderedAssetIDs.count > floor }
@@ -414,8 +406,8 @@ extension FeedRanker {
             )
         }
 
-        // A POST RUNS ON ITS BEST FRAME. If the best thing in it is something
-        // nobody would stop for, the post is not improved by being shown.
+        // A post runs on its best frame: if nobody would stop for the best thing in
+        // it, showing the post does not help.
         guard !RuleSwitches.isDisabled("rank.editorWithdraws") else { return outcome }
         let best = selected.map { index in
             prepared[index].spec.orderedAssetIDs.map { id in
@@ -469,13 +461,10 @@ extension FeedRanker {
             ? min(loneLeftoverBar, postBar + 0.10) : postBar
     }
 
-    /// WHAT IS LEFT ALONE IS ASKED AGAIN.
-    ///
-    /// The passes behind the editor take pictures out of posts: what was made
-    /// on a screen, half a partition, a shot that is up already. The last one
-    /// left was let through as part of something that is no longer there: a
-    /// rucksack on the floor, filmed among friends, stood as a post of its own.
-    /// Two or more that are left are still the evening they were let through as.
+    /// What is left alone is asked again. The passes behind the editor take
+    /// pictures out of posts, and a single survivor was let through as part of
+    /// something that is gone. Two or more are still the event they were let
+    /// through as.
     static func withdrawLeftAlone(
         selected: inout [Int], approved: [Int: [String]], postBar: Double,
         prepared: [PreparedPost], assetsByID: [String: AssetRecord],
@@ -496,18 +485,13 @@ extension FeedRanker {
         return gone
     }
 
-    /// A PET GETS ABOUT ONE POST IN SEVEN.
+    /// A pet gets about one post in seven. People photograph a pet every week,
+    /// each picture good, and one post a month still lets it fill a large part of
+    /// the feed, so the strongest stay and the rest go to yearly collections.
     ///
-    /// Everybody who has one photographs it every week, each picture is good,
-    /// and the limit of one post a month still lets a two-year-old dog into a
-    /// fifth of the feed: read by eye, thirteen of the thirty-six posts behind
-    /// the opening. One is lovely and the thirteenth is not. So the strongest
-    /// stay, and the rest are what the yearly collections are for.
-    ///
-    /// Not touched: a post with somebody in it or from a journey, which is
-    /// about more than the pet and counts for half; a favourite; a collection;
-    /// and any feed that would drop under forty posts, because somebody whose
-    /// library is mostly their cat came to see the cat.
+    /// Not touched: a post with somebody in it or from a journey, which counts for
+    /// half; a favourite; a collection; and any feed that would drop under forty
+    /// posts, since someone whose library is mostly their cat came to see the cat.
     private static func petPostsOverShare(
         _ posts: Zip2Sequence<[Int], [Double]>,
         prepared: [PreparedPost], desk: EditorDesk,
@@ -628,7 +612,7 @@ extension FeedRanker {
 
     struct RepeatBars { let strict: Double; let loose: Double; let usual: Int }
 
-    /// How alike two frames of THIS library have to be before a reader calls
+    /// How alike two frames of this library have to be before a reader calls
     /// them one picture. Strict is the distance almost no two unrelated frames
     /// come within; loose is the roll's own "these belong together". The price
     /// of a page rises from one to the other as a post grows past the length
@@ -711,11 +695,9 @@ extension FeedRanker {
     /// Takes the posts the publication verdict will refuse out of `selected`,
     /// and returns them.
     ///
-    /// The verdict runs after the order is settled, and it used to take its
-    /// posts out of a finished one. The feed closed over each gap, and two
-    /// posts the search had kept a screenful apart were neighbours: on one
-    /// library nine posts left that way, and five posts of the same dog ended
-    /// up inside six slots.
+    /// The publication gate runs after the order is settled, and taking a post out
+    /// of a finished order closes the gap and can put two look-alikes that were a
+    /// screenful apart next to each other.
     static func refusedStepAside(
         selected: inout [Int], prepared: [PreparedPost], context: RankingContext
     ) -> [Int] {

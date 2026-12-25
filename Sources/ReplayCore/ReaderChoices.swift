@@ -1,6 +1,6 @@
 import Foundation
 
-/// WHAT THE READER KEPT AND WHAT THEY PUT AWAY.
+/// What the reader kept and what they put away.
 ///
 /// These are the only things in the app nobody can recompute, so each one
 /// carries the whole post rather than its id. A post's id is derived from how

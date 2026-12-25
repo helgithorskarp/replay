@@ -86,17 +86,16 @@ extension ProvenanceVerdict {
     var isWitnessed: Bool { attestsCapture || hasCaptureCoordinate }
 }
 
-/// ONLY THEIR OWN LIFE: the last look at where a finished post's pictures came
-/// from, after the editor has settled what each post holds.
+/// Only the reader's own life: the last look at where a finished post's
+/// pictures came from, after the editor has settled what each post holds.
 ///
-/// The walls before this one judge a file alone, and a saved press photograph
-/// is a good photograph, so it passes them. What gives it away is the company
-/// it keeps: nothing in its post was witnessed by a camera, and its shape is
-/// one the reader's cameras do not make. A photograph from a friend loses its
-/// header in the same way, so neither fact convicts. They only raise what is
-/// asked: such a post has to be as worth stopping for as the middle post of
-/// this feed. Nothing here knows what a picture shows. What each number was
-/// measured on is in `TUNING.md`, "Only their own life".
+/// The earlier walls judge a file alone, and a saved press photograph passes
+/// them. What gives it away is its company: nothing in its post was witnessed
+/// by a camera, and its shape is one the reader's cameras do not make. A
+/// friend's photograph loses its header the same way, so neither fact
+/// convicts; they only raise the bar, and such a post has to be as worth
+/// stopping for as the middle post of this feed. See `TUNING.md`, "Only their
+/// own life".
 extension FeedRanker {
 
     struct OwnLifeOutcome {

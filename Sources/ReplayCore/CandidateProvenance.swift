@@ -1,9 +1,9 @@
 import Foundation
 
-/// WHAT A CLUSTER ID SAYS, PARSED ONCE.
+/// What a cluster id says, parsed once.
 ///
-/// A candidate's cluster id is not an opaque handle — it is a RECORD, written
-/// in punctuation, of everything that happened to the post:
+/// A candidate's cluster id is a record, written in punctuation, of everything
+/// that happened to the post:
 ///
 ///     day:2024-03-04                            an occasion
 ///     day:2024-03-04:story-ch0                  …cut into chapters
@@ -13,35 +13,16 @@ import Foundation
 ///     quarter:2018-Q2:residue                   …a quarterly stray bucket
 ///     <cluster>:part-3                          …a component the coherence split lifted
 ///
-/// Five separate stages write those marks and, until this type existed, eight
-/// separate readers took them apart again — `components(separatedBy:)` in one
-/// place, `range(of:)` in another, a hand-rolled UTF-8 scan in a third, and
-/// four different opinions about what counts as the same occasion. The costs
-/// were not hypothetical:
+/// Several stages write these marks and every question about an id is answered
+/// here, so readers cannot disagree. `occasionHistoryKey` splits on
+/// `":story-ch"` while `areStorySiblings` splits on `":story-"`: that is
+/// deliberate, since the cohesion judge's `:story-a` / `:story-b` are siblings
+/// but not chapters. The `RankingPolicy` entry points delegate here.
 ///
-///  * `occasionHistoryKey` splits on `":story-ch"` while `areStorySiblings`
-///    splits on `":story-"`. That difference is deliberate — the cohesion
-///    judge's `:story-a` / `:story-b` are siblings but not chapters — and it
-///    was discoverable only by reading both implementations.
-///  * The wall's `occasion:…:folded` rename broke every id-keyed comparison
-///    downstream of it, and the fix (`mintedClusterID`) had to be remembered
-///    at each call site. It was not: the Old Trafford kinds shipped as
-///    `trip:…:story-ch1-kind0` beside `occasion:trip:…:story-ch1-kind1:folded`
-///    and the sibling rules never compared them at all.
-///  * `M2PostGeneration`, `M2Pipeline` and `ReplayStreamSim` each carry their
-///    own inline `components(separatedBy: ":story-ch").first`, three more
-///    copies of one sentence that no test ties together.
-///
-/// So the marks are parsed once, into fields, and every question the tree asks
-/// about an id is answered from them. The four `RankingPolicy` entry points
-/// keep their names and their exact answers — this is the implementation they
-/// delegate to, not a second opinion beside them.
-///
-/// THE HOT PATH IS NOT MADE OF STRUCTS. `areStorySiblings` runs about two
-/// million times per ranking pass, and building a parsed value for each call
-/// would be a new bill, not a refactor. The static entry points below are the
-/// allocation-free byte scans this type inherited; `init` is for the readers
-/// that want the whole answer, and there are few of those and none in a loop.
+/// The hot path does not build values: `areStorySiblings` runs about two
+/// million times per ranking pass, so the static entry points are
+/// allocation-free byte scans and `init` is for the few readers that want the
+/// whole answer.
 public struct CandidateProvenance: Hashable, Sendable {
 
     /// The id exactly as it was written.
@@ -52,18 +33,17 @@ public struct CandidateProvenance: Hashable, Sendable {
     public let cluster: String
     /// Which chapter of that occasion the cutter cut, when it cut any.
     public let chapter: Int?
-    /// Which KIND of that chapter the partition split out, when it split any.
+    /// Which kind of that chapter the partition split out, when it split any.
     public let kind: Int?
-    /// The wall renamed this post `occasion:<id>:folded` because it swallowed
-    /// a foreign cluster's frames: it is no longer purely a telling of its own
-    /// cluster, and every id-keyed comparison has to know that before it can
-    /// mean anything.
+    /// The post was renamed `occasion:<id>:folded` because it swallowed a foreign
+    /// cluster's frames, so it is no longer purely a telling of its own cluster,
+    /// and every id-keyed comparison has to know that.
     public let folded: Bool
 
-    /// The id GENERATION minted, recovered from one the repair family renamed
+    /// The id generation minted, recovered from one the repair family renamed
     /// — `mintedClusterID`'s answer, stored rather than recomputed.
     public let mintedID: String
-    /// Telling history is kept per OCCASION: a chapter's `":story-chN"` suffix
+    /// Telling history is kept per occasion: a chapter's `":story-chN"` suffix
     /// is a generation-time artifact, and recording under it would fragment
     /// one occasion's history across synthetic keys.
     ///
@@ -74,7 +54,7 @@ public struct CandidateProvenance: Hashable, Sendable {
     /// mints first (see `M2Captions`' sibling lane).
     public let occasionKey: String
     /// The partition group a kind telling belongs to — `<cluster>:story-ch<k>`
-    /// — which is also, exactly, the id its PARENT telling was minted under.
+    /// — which is also, exactly, the id its parent telling was minted under.
     /// `nil` when this id is not a kind telling.
     public let partitionGroup: String?
 
@@ -120,12 +100,12 @@ public struct CandidateProvenance: Hashable, Sendable {
         )
     }
 
-    /// Whether this id is one KIND of a partitioned occasion.
+    /// Whether this id is one kind of a partitioned occasion.
     public var isKindTelling: Bool { partitionGroup != nil }
 
     /// Whether the cutter cut this occasion into chapters at all.
     ///
-    /// True on the MARK, not on the number: the shadow and history rules key
+    /// True on the mark, not on the number: the shadow and history rules key
     /// on the presence of `":story-ch"`, and an id whose chapter index is
     /// unreadable is still a chapter telling as far as they are concerned.
     /// (`occasionKey` is the id up to that mark, so it differs from the raw id
@@ -147,7 +127,7 @@ public struct CandidateProvenance: Hashable, Sendable {
     static let foldedPrefix = "occasion:"
     static let foldedSuffix = ":folded"
     /// Any story cut — chapters (`ch0`) and the cohesion judge's halves
-    /// (`a`, `b`) alike. Sibling-hood is asked at THIS mark.
+    /// (`a`, `b`) alike. Sibling-hood is asked at this mark.
     static let storyMarker = ":story-"
     private static let storyMarkerBytes: StaticString = ":story-"
     /// A chapter specifically. History and partition grouping are asked here,
@@ -157,7 +137,7 @@ public struct CandidateProvenance: Hashable, Sendable {
 
     // MARK: - the allocation-free entry points
 
-    /// The id GENERATION minted, recovered from one the repair family renamed.
+    /// The id generation minted, recovered from one the repair family renamed.
     ///
     /// Both marks are required, which is what makes this unambiguous: nothing
     /// generation mints carries the `occasion:` prefix, and the suffix is
@@ -180,7 +160,7 @@ public struct CandidateProvenance: Hashable, Sendable {
 
     /// The partition group, or `nil` when this id is not a kind telling.
     ///
-    /// Read from a CANDIDATE's cluster id, never a shipped spec's: the wall
+    /// Read from a candidate's cluster id, never a shipped spec's: the wall
     /// renames a folded post and the month merge renames its base, while the
     /// candidate keeps the id generation minted.
     public static func kindPartitionGroup(_ clusterID: String) -> String? {
@@ -191,12 +171,11 @@ public struct CandidateProvenance: Hashable, Sendable {
     }
 
     /// Chapters of one story are siblings; a parent telling and its chapters
-    /// are ALTERNATIVES, not family.
+    /// are alternatives, not family.
     ///
-    /// A parent-and-child arm was tried here (2026-08-15) and over-opened the
-    /// occasion wall — the Levi's Stadium event shipped its parent telling AND
-    /// all five chapters because none of the six spent against the others. The
-    /// chapter cutter now fits its chapter count inside the event's telling
+    /// A parent and its chapters are not siblings: counting them so lets a parent
+    /// telling and all its chapters ship together. The chapter cutter fits its
+    /// chapter count inside `occasionTellingBudget` instead.
     /// budget instead; see `occasionTellingBudget`.
     public static func areStorySiblings(_ lhs: String, _ rhs: String) -> Bool {
         guard lhs != rhs,
@@ -206,25 +185,16 @@ public struct CandidateProvenance: Hashable, Sendable {
         return lhs.utf8.prefix(lhsPrefix).elementsEqual(rhs.utf8.prefix(rhsPrefix))
     }
 
-    /// THE NARROW SIBLING RELATION — siblings the PARTITION CONTRACT vouches
-    /// for, which is a strictly smaller family than `areStorySiblings`.
+    /// The narrow sibling relation: siblings the partition contract vouches for, a
+    /// strictly smaller family than `areStorySiblings`.
     ///
-    /// Two ids are story siblings whenever they share everything before
-    /// `":story-"`, and that catches three different geometries wearing one
-    /// name: chapters of one occasion, kinds of one chapter, and the cohesion
-    /// judge's `":story-a"` / `":story-b"` components. Only the first two are
-    /// EXACT PARTITIONS of their parent's frames — `subSceneChapters` and
-    /// `kindPartitions` both check the invariant and refuse without it — so
-    /// only those two can promise that a frame in one is not the frame in the
-    /// other. The cohesion components promise nothing of the sort.
-    ///
-    /// The near-duplicate wall reads THIS one (wave G, G3): an exemption from
-    /// the near-dupe wall is a licence to show the same photograph twice, and
-    /// it may only be granted where disjointness is a checked contract rather
-    /// than a family resemblance.
-    ///
-    /// The chapter mark is what carries the guarantee, and both kinds and
-    /// chapters wear it (`:story-ch<k>` and `:story-ch<k>-kind<j>`).
+    /// Sharing everything before `":story-"` covers chapters of an occasion, kinds
+    /// of a chapter, and the cohesion judge's components. Only the first two are
+    /// exact partitions of their parent's frames (`subSceneChapters` and
+    /// `kindPartitions` check it), so only they promise that a frame in one is not
+    /// in the other. The near-duplicate wall reads this one, because an exemption
+    /// from it is a licence to show a photograph twice. Both wear the chapter mark
+    /// (`:story-ch<k>` and `:story-ch<k>-kind<j>`).
     public static func arePartitionSiblings(_ lhs: String, _ rhs: String) -> Bool {
         areStorySiblings(lhs, rhs)
             && lhs.range(of: chapterMarker) != nil
@@ -251,7 +221,7 @@ extension PostCandidate {
 extension PostProvenance {
     /// Everything this post's cluster id says, parsed once.
     ///
-    /// A SHIPPED post's id may have been renamed by the wall or the month
+    /// A shipped post's id may have been renamed by the wall or the month
     /// merge, which is exactly why the parsed form carries `folded` and
     /// `mintedID` as fields rather than leaving each reader to remember.
     public var parts: CandidateProvenance { CandidateProvenance(clusterID) }

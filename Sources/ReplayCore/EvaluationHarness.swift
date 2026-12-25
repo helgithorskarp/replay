@@ -380,15 +380,10 @@ public enum EvaluationDataLoader {
     /// tried blindly because every numeric value decodes successfully under
     /// every strategy; choose by magnitude instead.
     ///
-    /// AND IT HAS TO ACCEPT BOTH IN ONE FILE. Every strategy here used to be
-    /// all-or-nothing, and a real device container is MIXED: the loop's
-    /// exporter writes `exportedAt` as an ISO-8601 string and every
-    /// `creationDate` as epoch milliseconds. So `.iso8601` failed on the
-    /// assets, the numeric strategy failed on the envelope, and the tool this
-    /// project's docs call the 9/9 gate answered "The index snapshot is not
-    /// valid Replay JSON" for the ONE library every gate number is quoted
-    /// from. `replay-diag` has decoded either form per value since it was
-    /// written; this is the same rule, tried first.
+    ///
+    /// Both forms must be accepted within one file: an exported device container
+    /// mixes an ISO-8601 `exportedAt` with `creationDate`s in epoch milliseconds,
+    /// so each value is decoded on its own, as `replay-diag` does.
     public static func decodeSnapshot(_ data: Data) throws -> IndexSnapshot {
         @Sendable func numeric(_ value: Double) -> Date {
             let magnitude = abs(value)
@@ -449,37 +444,13 @@ public enum EvaluationDataLoader {
 
 // MARK: - Harness
 
-/// THIS HARNESS IS THE 9/9 GATE, SO IT HAS TO RUN THE PIPELINE THE PHONE SHIPS.
+/// The harness has to run the pipeline the phone ships: the feed seed (not the
+/// synthetic library's), the device zone, `visionScoringComplete`, pinned
+/// calibration and the junk probe all change which posts come out.
 ///
-/// It did not. Every field below with a comment was a fork found by the
-/// 2026-08-20 rot audit, and each one has the same shape as the divergences
-/// `DeviceFeedDefaults` was created for — two call sites written months apart,
-/// nobody's decision, and a number quoted for months that was true of a
-/// pipeline nobody runs:
-///
-/// * the ranking seed was `SyntheticLibraryGenerator.defaultSeed`, the seed
-///   that decides which SYNTHETIC LIBRARY gets generated, handed straight
-///   through as the seed that decides which POSTS SHIP. Two different
-///   questions wearing one number;
-/// * the device zone was `TimeZone(secondsFromGMT: 0)`, green only because the
-///   owner lives at UTC+0;
-/// * `visionScoringComplete` was left at the pipeline's `false` default, so
-///   every gate keyed on it — the streaming cluster-readiness wall, the
-///   uncovered-day lone arm, the evidence fractions — ran its MID-PASS branch
-///   here and its settled branch on a finished device, in a harness whose
-///   whole purpose is to be the settled answer;
-/// * calibration was never pinned, while `AppModel.currentCalibration()` pins
-///   unconditionally, so the loop and the phone derived every
-///   distribution-calibrated threshold from different populations;
-/// * and the learned junk probe was simply absent, which on the reference roll
-///   is the difference between must 337/360 with 24 junk frames and must
-///   301/360 with 150.
-///
-/// The probe, the gazetteer and the sidecar are FILES, so they are supplied by
-/// the tool (`ShippedInputs` loads them, and prints a loud banner when it
-/// cannot); everything that is a constant is defaulted here to the shipped
-/// value, because a default nobody has to remember is the only kind that
-/// survives.
+/// The probe, the gazetteer and the sidecar are files, so the tool supplies
+/// them (`ShippedInputs` loads them and prints a banner when it cannot).
+/// Every constant defaults here to the shipped value.
 public struct EvaluationHarness: Sendable {
     public static let quickStressAssetCount = 2_000
 
@@ -489,7 +460,7 @@ public struct EvaluationHarness: Sendable {
     /// The offline gazetteer. Nil disables place naming and nothing else — but
     /// the phone always has one, so a gate run without it is not the gate.
     public var placeNames: PlaceNameResolver?
-    /// True once the pass has ATTEMPTED every plannable asset — which is what
+    /// True once the pass has attempted every plannable asset — which is what
     /// a finished synthetic library and a pulled device container both are.
     /// Assets with no signals in a pulled container were attempted and did not
     /// produce any; they are not evidence that the pass is still running.
@@ -501,7 +472,7 @@ public struct EvaluationHarness: Sendable {
     /// anyone measuring what the pin costs.
     public var calibrationSampleSize: Int
     public var calibrationSampleSeed: UInt64
-    /// The seed for every pseudo-random tiebreak inside RANKING — shared with
+    /// The seed for every pseudo-random tiebreak inside ranking, shared with
     /// the App by name, never retyped, and deliberately not the same value as
     /// the synthetic generator's. See `DeviceFeedDefaults.feedSeed`.
     public var feedSeed: UInt64
@@ -572,7 +543,7 @@ public struct EvaluationHarness: Sendable {
             configuration: configuration,
             // `seed` above is the CORPUS seed — it decides which synthetic
             // library exists. This is the FEED seed, and conflating the two is
-            // how the gate came to rank with a value the App retired.
+            // the gate would rank differently from the app.
             seed: feedSeed,
             visionScoringComplete: visionScoringComplete,
             calibration: calibration(
@@ -620,27 +591,11 @@ public struct EvaluationHarness: Sendable {
             }
             return nil
         })
-        // AN EXCLUDED ASSET IS STILL IN THE LIBRARY. It was dropped from
-        // `assets` here, and that is a boundary the phone does not have:
-        // `AppModel` keeps every asset in `persisted.assets`, records the
-        // reason in `ioFailureReasons`, and hands Core the ids as
-        // `unavailableAssetIDs` (AppModel:5127) — a REPLACEMENT instruction,
-        // not a deletion. The reference roll's 127 `deferred-until-wifi-and-
-        // power` assets are the measured case: dropping them made this
-        // harness's library 15,319 assets where `replay-diag` and the phone
-        // both see 15,446, and shifted every population-derived threshold with
-        // it (`metadata-included` 13,510 vs 13,637, `pendingVision` 5,741 vs
-        // 5,868). Restoring the phone's boundary makes every disposition count
-        // agree exactly.
-        //
-        // The old comment's worry — that feeding them back in would misreport
-        // them as junk leakage — is answered by `unavailableAssetIDs` itself,
-        // which is precisely the channel for "this one may not be shown", and
-        // by `excludedIDs` staying out of the scoring denominators below. On
-        // this roll the channel is inert (candidates and posts identical with
-        // it and without it), because a deferred asset has no signals and no
-        // candidate to be replaced in; it is passed anyway, because the next
-        // container pulled off a phone mid-fetch will have some that do.
+        // An excluded asset is still in the library. `AppModel` keeps every asset and
+        // hands Core the ids it cannot show as `unavailableAssetIDs`, a replacement
+        // instruction and not a deletion. Dropping them would shift every
+        // population-derived threshold. `excludedIDs` stays out of the scoring
+        // denominators below.
         let eligibleAssets = snapshot.assets
         let eligibleAssetIDs = Set(eligibleAssets.map(\.stableID))
         let eligibleSignals = snapshot.signals.filter {
@@ -1127,7 +1082,7 @@ private extension EvaluationHarness {
         if output.events.isEmpty {
             distinctOccasionFootprints = availableLenses.count
         } else {
-            // DELIVERY, not claim. The question is how many distinct
+            // Delivery, not claim. The question is how many distinct
             // occasions the library actually holds, and a bag — which claims
             // no occasion at all — would otherwise contribute an empty
             // footprint and make a one-occasion library look like a

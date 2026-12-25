@@ -1,29 +1,13 @@
 import Foundation
 
-/// The files and the library sidecars the SHIPPED pipeline is handed, loaded
-/// once here so every offline entry point is handed the same ones.
+/// The files and library sidecars the shipped pipeline is handed, loaded once
+/// here so every offline entry point gets the same ones.
 ///
-/// PARITY IS PERMANENT, AND THIS IS THE HALF OF IT THAT IS NOT A CONSTANT.
-/// `DeviceFeedDefaults` already owns the bare numbers two worlds must agree
-/// on. These are the *inputs* they have to agree on, and they drifted exactly
-/// the way the numbers did: `replay-diag` learned to default to the model the
-/// app bundles (`2c87b92` and the probe comment beside it), `replay-stream-sim`
-/// copied that paragraph and retyped the path, and `replay-eval` — the binary
-/// this project's own docs call the 9/9 gate — never learned it at all. So the
-/// gate scored the reference roll at must 301/360 with 150 junk frames while
-/// the phone scored 337/360 with 24: a ten-point, six-times-the-junk
-/// measurement of a pipeline nobody ships, produced by the tool whose whole
-/// job is to say whether the shipped pipeline is well.
-///
-/// The rule is the same one `DeviceFeedDefaults` states: declared once,
-/// referenced by name, never retyped. Every loader here follows one contract —
-/// the DEFAULT is what the app bundles, the environment variable is an
-/// override, and a failure is LOUD, because the alternative is a
-/// plausible-looking number that is wrong.
-///
-/// Paths are repo-relative, so the harness's working directory is the tree
-/// root. That is already every loop script's assumption (see the run ledgers);
-/// naming it here at least makes the assumption checkable.
+/// `DeviceFeedDefaults` owns the constants two worlds must agree on; these are
+/// the inputs. Every loader follows one contract: the default is what the app
+/// bundles, the environment variable overrides it, and a failure is loud,
+/// because the alternative is a plausible wrong number. Paths are relative to
+/// the repository root, which is the harness's working directory.
 public enum ShippedInputs {
     /// What the app loads out of its own bundle at launch.
     public static let bundledJunkProbePath = "ReplayApp/Resources/JunkProbe.weights.json"
@@ -145,12 +129,10 @@ public enum ShippedInputs {
         )
     }
 
-    /// THE EMBEDDING SPACE THE DEVICE RUNS IN.
+    /// The embedding space the device runs in. Without the sidecar every distance
+    /// comes from the 64-d compact fallback, and any threshold conclusion is about
+    /// the wrong geometry.
     ///
-    /// Without the sidecar every distance comes from the 64-d compact fallback
-    /// and every threshold conclusion is about the wrong geometry. `replay-diag`
-    /// and `replay-stream-sim` each carried their own copy of this decoder;
-    /// this is the copy.
     ///
     /// Format, as a device pull writes it and `replay-ingest` re-writes it:
     /// uint16 id length, id bytes, uint16 dimension, then that many float16
@@ -215,10 +197,9 @@ public enum ShippedInputs {
             )
         }
         let vectors = embeddingSidecar(data: data)
-        // WHICH SPACE THESE VECTORS ARE IN, said out loud. See
-        // `FeaturePrintPin`: a revision bump re-bases every fitted distance and
-        // every probe coefficient in the tree, and the only symptom would be a
-        // feed that got quietly worse.
+        // Which space these vectors are in, said out loud. A revision bump re-bases
+        // every fitted distance and probe coefficient with no other symptom; see
+        // `FeaturePrintPin`.
         let revision = FeaturePrintPin.banner(for: url)
         return Loaded(
             value: vectors,

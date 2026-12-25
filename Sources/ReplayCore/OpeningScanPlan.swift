@@ -1,16 +1,12 @@
 import Foundation
 
-/// WHICH PHOTOGRAPHS A FIRST OPEN LOOKS AT, AND IN WHAT ORDER.
+/// Which photographs a first open looks at, and in what order.
 ///
-/// Looking at a photograph costs tens of milliseconds and a roll can hold tens
-/// of thousands, so a stranger's first feed has to be built from a few hundred
-/// of them. Which few hundred is decided here, from what the photo library
-/// says for nothing: when, where, what kind, what size, and whether it was
-/// marked as a favourite. No pixels.
+/// Looking at a photograph costs tens of milliseconds and a library can hold
+/// tens of thousands, so the first feed is built from a few hundred, chosen
+/// from metadata alone (when, where, kind, size, favourite), never pixels.
 ///
-/// The unit is the OCCASION, not the photograph. A post needs its neighbours:
-/// a hundred frames scattered over ten years make a hundred lone pictures,
-/// and the same hundred from five weekends make five stories. So the plan
+/// The unit is the occasion, because a post needs its neighbours: the plan
 /// takes occasions whole, best first, a couple of dozen frames of each.
 public enum OpeningScanPlan {
     /// A longer pause than this starts a new occasion.
@@ -29,9 +25,8 @@ public enum OpeningScanPlan {
     /// `limit` comes back complete.
     ///
     /// A clip is looked at several times over and costs as much as that many
-    /// photographs. A roll with some clips is not affected. One that is mostly
-    /// clips stops at `limit` twice over in work, or its owner would wait four
-    /// times as long as anybody else.
+    /// photographs, so a library that is mostly clips stops at twice `limit` in
+    /// work rather than making its owner wait far longer than anybody else.
     public static func order(
         assets: [AssetRecord],
         limit: Int,
@@ -59,9 +54,8 @@ public enum OpeningScanPlan {
             }
         }
         while hasRoom(), !ranked.isEmpty {
-            // Every occasion already taken from the same half-year makes the
-            // next one from it worth a little less: twenty posts should be
-            // several years, not one good summer. The window keeps this linear
+            // Each occasion already taken from the same half-year makes the next from it
+            // worth less, so the posts span years. The window keeps this linear.
             // on a huge roll, and nothing below it could win.
             var best = 0
             var bestValue = -1.0
@@ -148,9 +142,9 @@ public enum OpeningScanPlan {
         max(asset.pixelWidth, asset.pixelHeight)
     }
 
-    /// What has to be known about the whole roll before one day can be judged.
+    /// What has to be known about the whole library before one day can be judged.
     private struct Roll {
-        /// Days this roll was at each place, on a grid of about a kilometre.
+        /// Days the library was at each place, on a grid of about a kilometre.
         private var daysAtPlace: [Place: Int] = [:]
         private var mostDaysAtOnePlace = 1
         private var cameraSizes: Set<Size> = []
@@ -166,9 +160,8 @@ public enum OpeningScanPlan {
             var days: [Place: Set<Int>] = [:]
             var sizes: [Size: Int] = [:]
             let photographed = assets.count { $0.coordinate != nil || $0.mediaType == .livePhoto }
-            // With location switched off, and pictures brought over from
-            // another phone, next to nothing proves a camera. Then the sizes
-            // this roll is full of are the best there is to go by.
+            // With location off, or pictures brought from another phone, little proves a
+            // camera; then the sizes this library is full of are the best guide.
             let knowsItsCameras = photographed * 20 >= assets.count
             for asset in assets {
                 if let coordinate = asset.coordinate {
@@ -216,7 +209,7 @@ public enum OpeningScanPlan {
 
         /// How sure the metadata is that a camera in somebody's hand made
         /// this. A place or a Live Photo settles it; failing that, a size this
-        /// roll keeps producing WITH a place is probably the same phone.
+        /// library keeps producing with a place is probably the same phone.
         func cameraLikeness(_ asset: AssetRecord) -> Double {
             if Self.isFromAScreen(asset) { return 0 }
             if asset.coordinate != nil || asset.mediaType == .livePhoto { return 1 }

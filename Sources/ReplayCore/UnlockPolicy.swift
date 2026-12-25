@@ -1,6 +1,6 @@
 import Foundation
 
-/// WHEN THE ONE PAYMENT IS ASKED FOR, and what stays readable without it.
+/// When the one payment is asked for, and what stays readable without it.
 ///
 /// Pure, so every promise on that page has a test: the first ten posts are
 /// never taken back, a feed of ten or fewer is never asked to pay, and being

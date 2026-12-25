@@ -1,6 +1,6 @@
 import Foundation
 
-/// WHAT THE READER HOLDS WHILE THE SCAN GOES ON.
+/// What the reader holds while the scan goes on.
 ///
 /// A first open does not wait for the whole roll. It waits for a first
 /// chapter: the best occasions, looked at whole and put through the same final
@@ -9,10 +9,10 @@ import Foundation
 ///
 /// Three depths, and keeping them apart is the whole job:
 ///
-///   ASSEMBLED — everything the last rebuild made. Free to change.
-///   PUBLISHED — the part of it a reader may reach: posts whose photographs
+///   Assembled — everything the last rebuild made. Free to change.
+///   Published — the part of it a reader may reach: posts whose photographs
 ///               have been read for paperwork (`ReadBeforeShow`).
-///   LOCKED    — the posts the feed opened with, and everything the reader has
+///   Locked    — the posts the feed opened with, and everything the reader has
 ///               reached since. A rebuild keeps these first, in order, with
 ///               their photographs. Rearranging what nobody has looked at is
 ///               just ranking.
@@ -105,7 +105,7 @@ public enum StreamingRevealPolicy {
         next.revealedPostIDs.removeAll { !assembledSet.contains($0) }
         next.prunedPostCount += lockedBeforePrune - next.revealedPostIDs.count
 
-        // A locked post still present but MOVED is the failure this design
+        // A locked post still present but moved is the failure this design
         // exists to prevent. Counted per post, not once per rebuild.
         var movedHere = 0
         for (position, postID) in next.revealedPostIDs.enumerated()
@@ -289,7 +289,7 @@ public enum StreamingRevealPolicy {
     }
 }
 
-/// WHEN A SCAN STOPS TO REBUILD THE FEED BEHIND THE READER.
+/// When a scan stops to rebuild the feed behind the reader.
 ///
 /// Every rebuild runs every stage over the whole library and rewrites the
 /// index on disk, and nobody is waiting for it: the reader has a feed. So they

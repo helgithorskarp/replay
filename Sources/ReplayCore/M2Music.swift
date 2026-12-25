@@ -114,9 +114,8 @@ public enum MusicLicensePolicy {
                 .isEmpty
         // CC-BY grants exactly the two rights an export needs — redistribution
         // and synchronization — provided attribution is given, which the
-        // manifest validator enforces separately. Excluding it previously
-        // limited the bundle to game-loop CC0 filler and ruled out most
-        // well-produced freely licensed music. NC and ND remain unusable: NC
+        // manifest validator enforces separately. Without it most
+        // well-produced freely licensed music is ruled out. NC and ND are unusable: NC
         // bars commercial distribution, and trimming a track and syncing it to
         // video is precisely the derivative ND forbids.
         let attributionRequired = normalized.hasPrefix("cc-by-")

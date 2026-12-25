@@ -80,22 +80,14 @@ public enum EventSegmenter {
         }
     }
 
-    /// One evening is one occasion. Segmentation cuts aggressively (adaptive
-    /// gap, place jumps, visual discontinuity) because over-splitting inside a
-    /// session is cheap to repair here — but only here: a real concert night
-    /// shipped as four separate posts (GPS-less pre-show group photos, the
-    /// venue arrival, the show itself) because nothing ever reunited the
-    /// fragments. Consecutive events on the same local day re-join when the
-    /// pause between them is short, neither side places them apart, AND their
-    /// visual centroids agree. The visual requirement is positive evidence,
-    /// not absence of contradiction: a concert and a warehouse afterparty at
-    /// the same pier five minutes apart are two stories, and content is the
-    /// only signal that says so. Events without vectors never merge — an
-    /// occasion break the adaptive gap found deserves to stand unless the
-    /// pictures themselves overrule it.
-    /// Runs single passes to a fixpoint: a pre-show fragment can be far from
-    /// the first venue fragment yet close to the show as a whole, so merging
-    /// must be allowed to see the reunited neighbor before deciding.
+    /// One evening is one occasion. Segmentation cuts aggressively (adaptive gap,
+    /// place jumps, visual discontinuity) and this repairs it: consecutive events
+    /// on the same local day re-join when the pause is short, neither side places
+    /// them apart, and their visual centroids agree. Agreement is required as
+    /// positive evidence, because a concert and an afterparty minutes apart are
+    /// two stories and only content says so; events without vectors never merge.
+    /// Runs passes to a fixpoint, since a fragment may be close to the whole
+    /// event though far from its first part.
     static func coalesceOccasions(
         _ events: [CaptureEvent],
         assetsByID: [String: AssetRecord],
@@ -134,11 +126,10 @@ public enum EventSegmenter {
                 current = [event]
                 continue
             }
-            // No same-day requirement: a party crosses local midnight, and a
-            // GPS-less indoor fragment falls back to the device's time zone —
-            // a Reykjavik phone at a US concert put the pre-show photos on
-            // the "next day" and exiled them forever. The bounded gap is the
-            // real sleep guard. Negative gaps (the sort is by start date, so
+            // No same-day requirement: a party crosses local midnight, and a GPS-less
+            // indoor fragment falls back to the device's time zone, which can date it to
+            // the next day. The bounded gap guards against sleeping through. Negative gaps
+            // (overlap) are the strongest same-occasion evidence.
             // overlap) are the strongest same-occasion evidence of all.
             let gap = event.startDate.timeIntervalSince(previous.endDate)
             let placeCompatible: Bool
@@ -397,14 +388,10 @@ public enum EventSegmenter {
             $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value
         }.prefix(6).map { SceneLabel($0.key, confidence: min(1, $0.value / max(1, scored))) }
 
-        // Identity is anchored in time, not membership: a membership hash
-        // renames the event whenever one frame's junk verdict lands mid-
-        // stream, which orphans telling history and makes every streamed
-        // assembly disagree with the last (measured: reveal depth stayed 0
-        // for a whole simulated pass). The local day plus the median
-        // capture's half-hour bucket names the same real-world occasion
-        // across membership growth; segment() disambiguates the rare
-        // same-bucket neighbors.
+        // Identity is anchored in time, not membership: a membership hash would rename
+        // the event whenever one frame's junk result landed mid-stream, orphaning
+        // telling history. The local day plus the median capture's half-hour bucket
+        // names the same occasion across growth; segment() disambiguates neighbours.
         let medianDate = ordered[ordered.count / 2].creationDate
         let medianBucket = String(
             Int(medianDate.timeIntervalSince1970 / 1_800), radix: 36
@@ -430,10 +417,8 @@ public enum EventSegmenter {
 /// The shared "does this deserve a post" formula, factored out of post
 /// generation so events carry it as a first-class property computed once.
 public enum EventWorthiness {
-    /// Tuned to the vocabulary Vision actually emits on a real camera roll
-    /// (measured from a device snapshot: `document` ×372, `screenshot` ×338,
-    /// `printed_page`, `handwriting`, `chart`, `diagram`, `machine`,
-    /// `consumer_electronics`, `wood_processed`) — not to words like
+    /// Tuned to the vocabulary Vision emits on real camera rolls, not to words
+    /// like "receipt" that the classifier rarely produces.
     /// "receipt" that the classifier rarely produces.
     public static let utilitySubjects: Set<String> = [
         "packaging", "box", "carton", "bottle", "label", "medicine",
@@ -447,35 +432,24 @@ public enum EventWorthiness {
         "keypad", "passport", "id_card"
     ]
 
-    /// Domestic still-life subjects that only count at the *event* level: a
-    /// cereal bowl inside a dinner party is texture, but an event that is
-    /// nothing but bowls, bedding, and exercise machines (a lockdown-home
-    /// video sweep shipped as a montage) is documentation. Never used for
-    /// asset-level discards — food photos are real memories inside real
+    /// Domestic still-life subjects that count only at the event level: a bowl
+    /// inside a dinner party is texture, but an event of nothing but bowls,
+    /// bedding and exercise machines is documentation. Never used for asset-level
+    /// discards, since food photos are real memories inside real events.
     /// events.
     static let domesticSubjects: Set<String> = [
         "food", "cereal", "bedding", "housewares", "pillow", "treadmill",
         "tableware"
     ]
 
-    /// DOES THE CURATED UTILITY/DOMESTIC VOCABULARY CLAIM THE FRAME'S OWN TOP
-    /// LABELS? (wave G, G9.)
+    /// Whether the curated utility or domestic vocabulary claims the frame's own
+    /// top labels.
     ///
-    /// `isUtilityFrame` below reads `sceneLabels.first`, and on a frame whose
-    /// top labels are TIED that makes the verdict depend on the sort order of
-    /// three equal numbers: the schnitzel came back `utensil` 0.27334,
-    /// `tableware` 0.27334, `plate` 0.27319 and was acquitted because the one
-    /// curated word of the three happened to sort second.
-    ///
-    /// The top set is read off the frame's own distribution instead: labels in
-    /// descending confidence until half the frame's total confidence is
-    /// covered — the median construction, no threshold and no tuning room. A
-    /// frame is claimed when any label in that set is curated utility or
-    /// domestic. On a people-led frame (`people` 0.93, `adult` 0.92,
-    /// `structure` 0.82, `wood_processed` 0.81) half the mass is covered by
-    /// `people`+`adult` alone, so the utility words below them never speak.
-    ///
-    /// No new vocabulary: both sets are exactly the ones already curated here.
+    /// `isUtilityFrame` reads `sceneLabels.first`, so labels tied at the top would
+    /// make the result depend on sort order. The top set is read off the frame's
+    /// own distribution instead: labels in descending confidence until half the
+    /// total confidence is covered, with no threshold. A frame is claimed when any
+    /// label in that set is curated utility or domestic.
     static func topLabelMassIsUtility(_ signal: VisionSignals) -> Bool {
         let ranked = signal.sceneLabels
             .filter { $0.confidence > 0 }
@@ -507,15 +481,12 @@ public enum EventWorthiness {
         return isDocumentationScene(signal, strict: false)
     }
 
-    /// Construction progress shots, snag lists, lecture slides, price tags —
-    /// the single largest junk class a visual feed audit found (18 of 82
-    /// posts). Vision names these scenes only through label pairs
-    /// (structure+wood_processed bare rooms, conveyance+portal doorways,
-    /// document+screenshot projected slides), so single-label vocabularies
-    /// cannot catch them. `strict` is the asset-discard bar and carries
-    /// guards for real memories that share vocabulary: furnished lodge
-    /// interiors (furniture/table), outdoor ruins (outdoor/rocks), and pets
-    /// on blankets (animal). The loose form only feeds event-level utility
+    /// Work-site progress shots, lecture slides, price tags: Vision names these
+    /// only through label pairs (structure + wood_processed, document +
+    /// screenshot), so single-label vocabularies miss them. `strict` is the
+    /// asset-discard bar and guards real memories that share the vocabulary:
+    /// furnished interiors, outdoor ruins, pets on blankets. The loose form only
+    /// feeds event-level utility shares, where mixed events dilute it.
     /// shares, where real mixed events dilute it.
     static func isDocumentationScene(
         _ signal: VisionSignals,
@@ -526,18 +497,10 @@ public enum EventWorthiness {
         }
         let peopleConfidence = confidence("people")
 
-        // Documents check first, and one or two faces cannot veto them: the
-        // portraits ON a passport register as detected faces — 2.8% of the
-        // frame at close range. But three or more faces is a group, and
-        // Vision hallucinates document/screenshot labels on flash-lit group
-        // photos (a seven-face scarf photo died to document:0.21) — groups
-        // are always spared.
-        // Sparing faces in frames with no measured text was tried here — the
-        // same hallucination that condemned a restaurant couple through the
-        // label-pair rule reaches this one. It cost three tests (passport
-        // spreads carry card portraits and almost no text geometry) and one
-        // more leaked junk frame, for no coverage gain. The label-pair rule
-        // in M2VisionPolicy carries that guard; this one stays absolute.
+        // Documents check first, and one or two faces cannot veto them, because the
+        // portraits on a passport register as faces. Three or more faces is a group,
+        // and Vision can hallucinate document labels on flash-lit groups, so groups
+        // are spared.
         if signal.faceCount <= 2,
            peopleConfidence < 0.85,
            confidence("document") >= (strict ? 0.20 : 0.18),
@@ -668,11 +631,9 @@ public enum EventWorthiness {
            signal.faceRects.contains(where: { $0.width * $0.height >= 0.01 }) {
             return true
         }
-        // Counting many SMALL faces as people was tried here, to rescue a long
-        // restaurant table shot from its end. It rescued FIFA Ultimate Team
-        // transfer screens instead: a photographed squad list is a dozen card
-        // portraits, every one under a percent of frame, and the measured text
-        // coverage of a screen shot off a monitor is low. Face size stays the
+        // Many small faces do not count as people: a photographed squad list is a
+        // dozen card portraits. Face size stays the test, since real people are near
+        // enough to see.
         // test — real people are near enough to see.
         if let top = signal.sceneLabels.first?.label,
            utilitySubjects.contains(top) {

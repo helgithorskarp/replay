@@ -1,69 +1,35 @@
 import Foundation
 
 /// What to believe about `AssetRecord.hasCameraMetadata` when nobody has read
-/// the header yet.
+/// the header.
 ///
-/// `hasCameraMetadata` is the single strongest provenance fact the pipeline
-/// has — it carries a weight of −3.09 in the learned junk probe, second only
-/// to `isScreenshot` — and it lives in the ORIGINAL file. An original evicted
-/// to iCloud does not answer without a download, and downloading a 5,000-asset
-/// roll's originals is a 49 GB, three-hour bill nobody is going to pay to
-/// learn one bit per asset. So on a real phone the field is not "not read
-/// yet"; it is *permanently* unknown for most of the roll: measured on the
-/// owner's device, 3,851 of 5,079 assets (76%) have no verdict, against 100%
-/// known in every library the loop has ever developed against.
+/// It is the strongest provenance fact the pipeline has (second only to
+/// `isScreenshot` in the junk probe), and it lives in the original file. An
+/// original evicted to iCloud does not answer without a download, so on a real
+/// phone the field is unknown for most of a library. The probe reads the gap
+/// as 0.5, which halves the feature instead of withholding it: it takes
+/// protection from genuine photographs and hands it to saved images.
 ///
-/// The probe reads the gap as `0.5` — the midpoint, chosen so an unread header
-/// "neither convicts nor vouches". That is the right instinct and the wrong
-/// arithmetic. The probe is linear in the logit, so 0.5 does not withhold the
-/// feature; it *halves* it, subtracting 1.54 logits from every genuine
-/// photograph's protection and handing the same 1.54 to every saved image.
-/// Measured end to end, that costs 12 must-clusters and 28 covered clusters
-/// on a library rebuilt with the device's own nil pattern.
+/// The Photos database already knows two provenance facts whether or not the
+/// original is resident:
 ///
-/// The fix is not to fetch the header. It is to notice that the header is not
-/// the only evidence about how a file arrived — it is merely the only evidence
-/// that requires the file. The Photos database, which costs nothing to read,
-/// already knows two provenance facts about every asset whether the original
-/// is resident or not:
+/// * whether a GPS fix is attached, which a capture device with Location
+///   Services writes;
+/// * whether the asset is a Live Photo, a pairing only the capture pipeline
+///   produces.
 ///
-/// * **whether a GPS fix is attached.** A location is written by a capture
-///   device with Location Services on. It is not semantic — it says nothing
-///   about what the picture shows — and it survives eviction because Photos
-///   stores it in its own index.
-/// * **whether the asset is a Live Photo.** The still/video pairing is
-///   produced by the capture pipeline; it is not something a download or a
-///   share sheet can manufacture. Measured across two independent rolls
-///   (his Mac-ingested library and his phone's own index) **1,139 of 1,139**
-///   attested Live Photos have a camera header. Not most. All of them.
+/// So this estimates P(the original names a camera | provenance cell) from the
+/// assets in this library that already have an answer, and hands the estimate
+/// to the probe in place of the midpoint. It is safe because:
 ///
-/// So this estimates P(the original names a camera | provenance cell) from
-/// whatever assets in THIS roll already have a verdict, and hands the estimate
-/// to the probe in place of the midpoint. It is the `CameraShapes` idiom one
-/// door down: *built from the library rather than hard-coded, because the
-/// answer is different for every roll*.
-///
-/// Three properties make it safe to ship:
-///
-/// 1. **It cannot touch an asset whose header IS known.** The estimate is only
-///    consulted where the field is `nil`, so on a fully-attested library the
-///    feed is unchanged by construction, not by measurement.
-/// 2. **It is evidence, never a verdict.** It fills a continuous probe feature
-///    and nothing else. `hasCameraMetadata` itself stays `nil`, so every
-///    hard gate that *convicts* on a missing header (`condemnBar`,
+/// 1. It is consulted only where the field is `nil`, so a fully attested
+///    library is unchanged.
+/// 2. It is evidence, never a result: `hasCameraMetadata` stays `nil`, so every
+///    hard gate that convicts on a missing header (`condemnBar`,
 ///    `screenAcquisitionCorroborated`, `SavedContentProvenance`) keeps its
-///    conservative reading. A guess never sends a frame to the wall.
-/// 3. **It vanishes when it has no evidence.** A roll with no attested assets
-///    — a brand-new user, whose whole library is in iCloud and none of it
-///    local — produces no prior at all and every unknown reads 0.5 again,
-///    byte for byte today's behaviour. Cells below the sample floor fall back
-///    to the roll's own overall rate.
-///
-/// Measured on the owner's device index, fitting on a random half of the 1,228
-/// attested assets and scoring the other half: the estimate's sign is right
-/// **89.4%** of the time and the feature's mean absolute error falls from
-/// 0.500 (the midpoint) to 0.154. On his phone that is 1.54 logits of error
-/// per unknown asset replaced by 0.48.
+///    conservative reading.
+/// 3. With no attested assets there is no prior and every unknown reads 0.5.
+///    Cells below the sample floor use the library's overall rate.
 public struct CameraHeaderPrior: Hashable, Sendable {
     /// The provenance cell an asset falls in. Both coordinates are facts about
     /// how the file arrived, never about what it depicts — the junk doctrine
@@ -89,14 +55,13 @@ public struct CameraHeaderPrior: Hashable, Sendable {
 
     /// Cells that cleared the sample floor.
     private let cells: [Cell: Double]
-    /// This roll's overall attested rate — the fallback for a thin cell.
+    /// The library's overall attested rate, used for a thin cell.
     private let overall: Double
     /// How many assets the estimate was fitted on, carried so a feed can be
     /// traced back to the evidence that shaped it.
     public let attestedCount: Int
 
-    /// `nil` when the roll has too few attested assets to say anything, which
-    /// is the case that must degrade to exactly today's behaviour.
+    /// `nil` when too few assets are attested to say anything.
     public init?(
         assets: [AssetRecord],
         configuration: TuningConfiguration = .default
@@ -108,8 +73,8 @@ public struct CameraHeaderPrior: Hashable, Sendable {
         var total = 0
         var totalCamera = 0
         for asset in assets {
-            // Fitted on READ headers alone — the answers, never the
-            // questions. `ProvenanceVerdict` is the one place the tri-state is
+            // Fitted on read headers alone (the answers, never the
+            // questions). `ProvenanceVerdict` is the one place the tri-state is
             // unpacked, including here, where the estimate is born.
             let provenance = asset.provenance
             guard provenance.headerWasRead else { continue }

@@ -33,7 +33,7 @@ public enum WaitLine: Equatable, Sendable {
     }
 }
 
-/// HOW LONG THE WAIT STILL IS, from how fast this phone has been so far.
+/// How long the wait still is, from how fast this phone has been so far.
 ///
 /// Nothing is said until enough photographs have been timed to know, and what
 /// is said is in whole minutes, rounded up: finishing early is a pleasure and
