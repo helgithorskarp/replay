@@ -121,8 +121,11 @@ final class PageGroundTests: XCTestCase {
 
     /// The words and the buttons stand where the pages are planned for them.
     @MainActor
-    func testTheFootIsWhereThePagesArePlannedForIt() {
-        let glass = PageSize(UIScreen.main.bounds.size)
+    func testTheFootIsWhereThePagesArePlannedForIt() throws {
+        let scene = try XCTUnwrap(
+            UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        )
+        let glass = PageSize(scene.screen.bounds.size)
         XCTAssertEqual(ReplayStyle.wordmarkCentre, glass.wordmarkCentre)
         XCTAssertEqual(ReplayStyle.footCentre, glass.height - glass.footCentre)
         XCTAssertEqual(
