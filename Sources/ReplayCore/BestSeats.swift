@@ -14,6 +14,7 @@ extension FeedRanker {
     struct BestSeats {
         var covers = 0
         var seats = 0
+        var pages = 0
     }
 
     /// By how much another take has to lead the opener, and another picture the one
@@ -24,6 +25,9 @@ extension FeedRanker {
     /// The interest head likes a picture this much better than it likes most: then it
     /// needs no word from the labels to be let in.
     private static let goodEnoughForASeat = 0.52
+    /// Further than this from every other picture of its post, a picture shows where
+    /// else the day went.
+    private static let elsewhereKilometers = 1.0
 
     static func seatTheBest(
         selected: [Int],
@@ -37,7 +41,9 @@ extension FeedRanker {
         context: RankingContext
     ) -> BestSeats {
         var outcome = BestSeats()
-        guard !RuleSwitches.isDisabled("rank.bestTakesTheSeat"),
+        let seating = !RuleSwitches.isDisabled("rank.bestTakesTheSeat")
+        let lastPages = !RuleSwitches.isDisabled("rank.plainPageGoes")
+        guard seating || lastPages,
               !context.worthByID.isEmpty, !context.offered.isEmpty,
               let bars = repeatBars(
                   selected: selected, prepared: prepared,
@@ -123,6 +129,13 @@ extension FeedRanker {
                 <= context.configuration.sameMomentWindow
                 && !SameShot.isNewCast(context.signals[id], context.signals[other])
         }
+        func isElsewhere(_ id: String, from ids: [String]) -> Bool {
+            guard let here = assetsByID[id]?.coordinate else { return false }
+            let others = ids.filter { $0 != id }.compactMap { assetsByID[$0]?.coordinate }
+            return !others.isEmpty && others.allSatisfy {
+                ReplayMath.haversineKilometers(here, $0) > elsewhereKilometers
+            }
+        }
         /// What a post loses with a picture. An animal in it counts for something too,
         /// a face pressed into the lens against it, and so does another picture of the
         /// same minutes that stays.
@@ -135,7 +148,7 @@ extension FeedRanker {
         }
 
         for index in selected {
-            var pool = left[index] ?? []
+            var pool = seating ? left[index] ?? [] : []
             let spec = prepared[index].spec
             guard spec.archetype != .thenAndNow,
                   !prepared[index].candidate.clusterID.contains("subject:")
@@ -229,6 +242,49 @@ extension FeedRanker {
                     swap(leaver, for: id, why: "seat")
                     outcome.seats += 1
                     changes -= 1
+                }
+            }
+            // A plain picture nobody is in has a corner of a page, never one to itself.
+            // A longer story does not end on the least of its pictures alone either.
+            if lastPages, ids.count > 1 {
+                let drawn = pages(ids)
+                let alone = Set(drawn.filter { $0.count == 1 }.joined())
+                let ending = drawn.last?.count == 1 ? drawn.last?.first : nil
+                let least = ids.min { desk.lead($0) < desk.lead($1) }
+                for id in ids.dropFirst().reversed() where alone.contains(id)
+                    && !isLoved(id) && desk.presence(id) == 0 {
+                    let trails = id == ending && id == least && ids.count > 3
+                        && !desk.hasLife(id) && !desk.isLooker(id)
+                        && desk.appeal(id) < loneLeftoverBar
+                        && !isElsewhere(id, from: ids)
+                    guard trails || desk.isFiller(id, bar: plainBar)
+                    else { continue }
+                    let rest = ids.filter { $0 != id }
+                    // The only picture that knows where it was names the post.
+                    guard assetsByID[id]?.coordinate == nil
+                        || rest.contains(where: { assetsByID[$0]?.coordinate != nil })
+                    else { continue }
+                    // One picture has to be a post by itself, and one that nothing
+                    // vouches for is refused as such. Two looks at one moment are a
+                    // post only beside a third.
+                    let holds = rest.count > 1
+                        ? !PostVerdict.isOneMoment(
+                            rest, signals: context.signals, assetsByID: assetsByID,
+                            configuration: context.configuration
+                        )
+                        : assetsByID[rest[0]]?.provenance.isWitnessed == true
+                            && desk.appeal(rest[0]) >= loneLeftoverBar
+                            && !desk.isClip(rest[0]) && !desk.isHardToCarryAlone(rest[0])
+                    guard holds else { break }
+                    // The other pages stay as they are drawn.
+                    guard pages(rest) == pages(ids).filter({ $0 != [id] })
+                    else { continue }
+                    PostGenerationTrace.log(
+                        spec.provenance.clusterID, "seats page: \(id.prefix(8)) goes"
+                    )
+                    ids = rest
+                    shown.remove(id)
+                    outcome.pages += 1
                 }
             }
             guard ids != spec.orderedAssetIDs else { continue }

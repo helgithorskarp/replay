@@ -4,7 +4,7 @@ import Testing
 @testable import ReplayCore
 
 /// The last look at a finished post beside what its day left over: which picture
-/// opens it, and which ones have the seats.
+/// opens it, which ones have the seats, and which page is not worth a swipe.
 @Suite("The best pictures get the seats")
 struct BestSeatsTests {
     private struct Frame {
@@ -203,5 +203,55 @@ struct BestSeatsTests {
             id: "company", minute: 0.5, worth: 0.85, axis: 0, tilt: 0.55, faces: 3
         )
         #expect(told(day, left: [company]).ids.first == "couple")
+    }
+
+    // MARK: - The last page
+
+    private func evening(_ last: Frame) -> [Frame] {
+        [
+            Frame(id: "couple", minute: 0, worth: 0.85, axis: 0, faces: 2),
+            Frame(id: "river", minute: 40, worth: 0.75, axis: 3),
+            Frame(id: "square", minute: 80, worth: 0.75, axis: 6),
+            Frame(id: "table", minute: 120, worth: 0.75, axis: 9, faces: 1),
+            Frame(id: "gate", minute: 140, worth: 0.75, axis: 15),
+            last,
+        ]
+    }
+
+    @Test("A story does not end on the least of its pictures alone on a page")
+    func theTrunkGoes() {
+        let trunk = Frame(id: "trunk", minute: 150, worth: 0.55, axis: 12)
+        let result = told(evening(trunk))
+        #expect(result.ids == ["couple", "river", "square", "table", "gate"])
+        #expect(result.outcome.pages == 1)
+    }
+
+    @Test("An ending that is good, alive or from another part of the town stays")
+    func theEndingStays() {
+        let endings = [
+            Frame(id: "sunset", minute: 150, worth: 0.70, axis: 12),
+            Frame(id: "gull", minute: 150, worth: 0.55, axis: 12, label: "animal"),
+            Frame(id: "bridge", minute: 150, worth: 0.55, axis: 12, latitude: 38.72),
+        ]
+        for ending in endings {
+            #expect(told(evening(ending)).ids.last == ending.id)
+        }
+    }
+
+    @Test("A plain clip after one strong picture is a page fewer")
+    func thePairIsOne() {
+        let couple = Frame(id: "couple", minute: 0, worth: 0.85, axis: 0, faces: 2)
+        let plain = Frame(id: "plain", minute: 40, worth: 0.20, axis: 3, clip: true)
+        #expect(told([couple, plain]).ids == ["couple"])
+    }
+
+    @Test("Not where the first is no post by itself, or only the clip knows the place")
+    func thePairStays() {
+        var couple = Frame(id: "couple", minute: 0, worth: 0.50, axis: 0, faces: 2)
+        let plain = Frame(id: "plain", minute: 40, worth: 0.20, axis: 3, clip: true)
+        #expect(told([couple, plain]).ids == ["couple", "plain"])
+        couple.worth = 0.85
+        couple.latitude = nil
+        #expect(told([couple, plain]).ids == ["couple", "plain"])
     }
 }
