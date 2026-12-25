@@ -85,6 +85,11 @@ struct MusicLibrary: Sendable {
                     displayName: url.deletingPathExtension().lastPathComponent
                 )
             }
+            // The order the Files app shows them in, and always the same one.
+            .sorted {
+                let order = $0.displayName.localizedStandardCompare($1.displayName)
+                return order == .orderedSame ? $0.id < $1.id : order == .orderedAscending
+            }
     }
 
     /// Copies files into the folder, off the main thread. A file that cannot be
