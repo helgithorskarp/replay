@@ -73,6 +73,12 @@ final class GlobeModel {
 
     /// Whole-globe fade for the cold open.
     var globeAlpha: Double = 0
+    /// How far the two halves of the earth stand apart: 0 is whole, 1 is the
+    /// icon, the left half a sixth of the width too low and the right one a
+    /// sixth too high.
+    var halves: Double = 0
+    /// How many of the photographs' lights are on, counted from the oldest.
+    var starsShown = Int.max
 
     // MARK: Loading the earth
 
