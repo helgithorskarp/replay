@@ -12,8 +12,6 @@ final class ShareUITests: XCTestCase {
         // At the top, not where the test before this one left the feed.
         app.launchArguments = ["-replay.resumePostID", ""]
         app.launchEnvironment = environment
-        // At the top, not where the test before this one left the feed.
-        app.launchArguments = ["-replay.resumePostID", ""]
         app.launch()
         XCTAssertTrue(
             app.otherElements["feed-page-0"].waitForExistence(timeout: 90),
