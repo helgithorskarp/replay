@@ -2,10 +2,9 @@ import ReplayCore
 import SwiftUI
 import UIKit
 
-/// One entry in the vertical pager: a story page, the still-building card,
-/// or the closing card. The tail is honest: "all caught up" only exists once
-/// the pass is complete — before that, the feed says more is on the way,
-/// because it is.
+/// One entry in the vertical pager: a story page, the still-building card, or the
+/// closing card. "All caught up" exists only once the pass is complete; before
+/// that the feed says more is on the way.
 private enum FeedPage: Hashable {
     case post(id: String)
     case loadingMore
@@ -51,16 +50,13 @@ struct FeedView: View {
     /// must: while the feed is still a draft, only a thumb may deepen it.
     @State private var programmaticVisiblePostID: String?
 
-    /// Where the feed was when the READER last put it down. Core's
-    /// `lastShownPositions` cannot serve here — it is a generation-time
-    /// cooldown and every rebuild wipes it.
+    /// Where the feed was when the reader last put it down. Core's
+    /// `lastShownPositions` cannot serve, because it is a generation-time cooldown
+    /// that every rebuild wipes.
     ///
-    /// WRITTEN ONLY BY A THUMB. This used to be stamped by every activation
-    /// there is, including the pager's own `onAppear` and the reconciliation
-    /// that follows a hide — so the value it held was, more often than not,
-    /// a position the app had chosen for itself on the previous launch, and
-    /// resuming to it resumed to nothing anyone had done. Read, on the other
-    /// hand, exactly once per process: see `AppModel.launchOpening(in:)`.
+    /// Written only for a reader's own turn: activations the app makes would turn a
+    /// position nobody chose into a resume target. Read once per process, see
+    /// `AppModel.launchOpening(in:)`.
     @AppStorage("replay.resumePostID") private var resumePostID = ""
 
     private var lovedPresented: Bool { model.lovedShelf != nil }
@@ -69,8 +65,7 @@ struct FeedView: View {
     /// it cannot slide away with a page, which means its per-post actions have
     /// to be resolved here rather than inside a cell.
     private var currentPost: PostSpec? {
-        // Three reads of a property that rebuilds the published prefix on
-        // every access; the chrome asks for this on every body pass.
+        // One read of the property, since the chrome asks on every body pass.
         let posts = model.readablePosts
         guard let visiblePostID else { return posts.first }
         return posts.first { $0.id == visiblePostID } ?? posts.first
@@ -78,13 +73,9 @@ struct FeedView: View {
 
     var body: some View {
         @Bindable var model = model
-        // `model.posts` RECOMPUTES `publishedDepth` AND COPIES THE PREFIX on
-        // every read, and this body read it three times per pass — including
-        // the `map(\.id)` that feeds `onChange`. Nothing can mutate the model
-        // between them (one body evaluation, one actor), so one read is
-        // exactly equivalent. The `onAppear` below deliberately keeps reading
-        // `model.posts` itself: it fires after this body has been handed off,
-        // and it must see the feed as it is then, not as it was here.
+        // One read for the whole body pass; nothing can change the model in between.
+        // `onAppear` below reads again, because it fires after this body has been
+        // handed off and must see the feed as it is then.
         let posts = model.readablePosts
 
         GeometryReader { viewport in
@@ -118,11 +109,9 @@ struct FeedView: View {
                         }
                         model.rememberFreePosts()
                         let postIDs = model.readablePosts.map(\.id)
-                        // THE FEED OPENS AT THE TOP unless the app was just
-                        // here. `FeedOpenPolicy` owns the whole rule and the
-                        // clock behind it; this view owns nothing but the
-                        // placement. A resume target only survives if that post
-                        // still exists, which the policy checks too.
+                        // The feed opens at the top unless the app was just here.
+                        // `FeedOpenPolicy` owns that rule and its clock. A resume target
+                        // counts only if the post still exists.
                         let opening = model.launchOpening(in: postIDs)
                         let keptID = isNewVisit ? nil : visiblePostID
                         let initialID = keptID.flatMap {
@@ -137,11 +126,9 @@ struct FeedView: View {
                                 && initialID == opening.postID
                         )
                         if let initialID {
-                            // NOT A PAGE TURN. The pager showing a post is not
-                            // the reader choosing it, and treating it as one is
-                            // what pinned `queue[0]` forever on a provisional
-                            // feed: a launch and no swipe froze a local-only
-                            // opening for good. See `AppModel.PostActivation`.
+                            // Not a page turn: showing a post is not the reader choosing it.
+                            // Treating it as a choice would pin the first post of a
+                            // provisional feed for good. See `AppModel.PostActivation`.
                             programmaticVisiblePostID = initialID
                             activatePost(
                                 initialID, previousID: nil, activation: .automatic
@@ -180,9 +167,8 @@ struct FeedView: View {
                     // all of it begins again.
                     .id(model.visitNumber)
 
-                    // Pinned above the pager, so a swipe moves the photograph
-                    // and nothing else. Living inside the cell was the reason
-                    // the wordmark and controls slid away with each page.
+                    // Pinned above the pager, so a swipe moves the photograph and
+                    // nothing else.
                     FeedHeader(
                         isMuted: model.playback.isSpeakerOff,
                         toggleMuted: model.toggleMuted,
@@ -300,13 +286,9 @@ struct FeedView: View {
         guard lastActivatedPostID != id else { return }
         model.didShowPost(id: id, previousID: previousID, activation: activation)
         lastActivatedPostID = id
-        // ONLY A READER LEAVES A PLACE TO COME BACK TO. An automatic
-        // activation is the feed putting a page on screen — the pager's own
-        // `onAppear`, a reconciliation after a hide — and recording one as a
-        // resume target meant the next launch returned to a position nobody
-        // had chosen. Worse, it was self-perpetuating: the launch placed the
-        // reader somewhere, that placement stamped itself, and the position
-        // survived every session whether or not it was ever read.
+        // Only a reader leaves a place to come back to. Recording an automatic
+        // activation would make the next launch resume to a position nobody chose,
+        // and each launch would record it again.
         guard activation == .readerTurn else { return }
         resumePostID = id
     }
@@ -337,18 +319,10 @@ struct FeedView: View {
     }
 }
 
-/// UIKit paging is the whole point of this wrapper: `isPagingEnabled` settles
-/// every release with the same fixed-duration curve no matter how hard the
-/// fling — the TikTok/Reels feel — and structurally cannot skip a page.
-/// SwiftUI's `.paging` target behavior can do neither: its settle animation
-/// inherits the gesture's velocity, which is exactly the "sometimes slow,
-/// sometimes fast" drift this replaces. UIKit also arbitrates the vertical pan
-/// against the horizontal carousels natively (a horizontal drag fails the
-/// vertical pan and vice versa), retiring the CarouselDragLock /
-/// CarouselAwarePaging machinery of PITFALLS #20 along with its failure modes:
-/// the deceleration-window lock that pinned legitimate vertical swipes, and
-/// the stuck `.distantFuture` lock when a recycled carousel never reported
-/// idle.
+/// A UIKit paging collection view: `isPagingEnabled` settles every release on the
+/// same curve however hard the fling and cannot skip a page, whereas SwiftUI's
+/// `.paging` settle inherits the gesture's velocity. UIKit also arbitrates the
+/// vertical pan against the horizontal carousels, so no drag lock is needed.
 ///
 /// The loved posts are the same pager with nothing after the last one.
 struct FeedPagerView: UIViewRepresentable {
@@ -435,16 +409,9 @@ struct FeedPagerView: UIViewRepresentable {
         /// reader just left — the one value that matches neither this
         /// coordinator's record nor the offset, and is still not a command.
         private var supersededBindingID: String?
-        /// WHETHER THIS FEED HAS EVER BEEN PUT SOMEWHERE. Until it has, a
-        /// command is a PLACEMENT and not a journey.
-        ///
-        /// The launch restore arrives through `followExternalCommand` like any
-        /// other command, and that path animates — so a resumed session opened
-        /// on post 0 and then scrolled itself, visibly, in front of the reader,
-        /// down to wherever it had decided to resume. An initial position is
-        /// not a movement: there is nothing to move FROM. After the first
-        /// placement (or the reader's first landing) every later command
-        /// travels exactly as before, which is what "back to the top" is for.
+        /// Until the feed has been placed once, a command is a placement and not a
+        /// journey: the launch restore must not scroll visibly from the top to the
+        /// resumed post. Later commands, such as "Back to the top", animate.
         private var hasPlacedInitialPage = false
         private var lastRecall = 0
         private var lookGestures: FeedLookGestures?
@@ -516,51 +483,14 @@ struct FeedPagerView: UIViewRepresentable {
             update(parent: parent)
         }
 
-        // THE FEED SNAPPED BACK TO A POST HE HAD ALREADY READ, ON EVERY
-        // PUBLISH.
-        //
-        // `visiblePostID` is written at SETTLE and nowhere else, so between
-        // two landings it names the page the reader LEFT. The correction below
-        // bypassed both of its own guards whenever the page list changed and
-        // drove `setContentOffset` at exactly that stale page — and mid-first-
-        // pass every publish changes the page list (the published prefix grows
-        // and the tail re-ranks), so scrolling down replayed posts already
-        // seen and scrolling up was undone, continuously, for the whole pass.
-        //
-        // THE LAW: the OFFSET is the truth about where the reader is; a
-        // binding written at settle is not. A republished feed holds the page
-        // the reader is on by its ID, whatever index that id moved to, and the
-        // binding is followed only when it names a page that is neither this
-        // coordinator's own record nor what the offset shows — back to the
-        // top, or a hide reconciling the visible page.
-        //
-        // A live gesture is never interrupted: a feed that moved an index the
-        // reader can already see waits for them to land. Growth at the end
-        // moves nothing visible and applies immediately, which is what the
-        // whole first pass is made of.
-        //
-        // VERIFYING BY HAND — nothing short of hosting a collection view can
-        // stage a live gesture against a streaming feed, so the seam that is
-        // testable without one is `FeedPagerRules`, and the rest is eyes:
-        //  1. Launch onto an unindexed roll and swipe steadily down through
-        //     the first pass. No page may reappear behind the thumb, and no
-        //     upward swipe may be undone.
-        //  2. Rest on one post for a minute mid-pass. The photograph must not
-        //     change under it and the words must not be replaced.
-        //  3. Park on the "More posts on the way" card while the pass runs.
-        //     The offset is held, so the first appended story arrives under
-        //     the reader and the spinner slides below it. Nothing jumps.
-        //  4. Hide the story on screen. The feed lands on its replacement
-        //     once, with no second jump.
-        //  5. Press "Back to the top" from the closing card mid-pass. It must
-        //     still TRAVEL — publishes land during the journey, and none of
-        //     them may turn it into a cut.
-        //  6. Background the app on a deep post and relaunch inside the resume
-        //     window. The feed must APPEAR on that post, with no scroll of any
-        //     kind visible; relaunch again after the window and it must appear
-        //     at the top. (`REPLAY_DISABLE=feed.opensAtTheTop` resumes always.)
-        //  7. `REPLAY_DISABLE=feed.anchorHoldsThePage` restores every
-        //     behaviour above to the snap-back it replaces.
+        // `visiblePostID` is written only when a swipe settles, so between two
+        // landings it names the page the reader left. During the first pass every
+        // publish changes the page list, so the offset, not the binding, says where
+        // the reader is: a republished feed keeps the reader's page by its ID. The
+        // binding is followed only when it matches neither this coordinator's record
+        // nor the offset (back to the top, or a hide). A live gesture is never
+        // interrupted; growth at the end applies at once.
+        // `REPLAY_DISABLE=feed.anchorHoldsThePage` turns this off.
         func update(parent: FeedPagerView) {
             self.parent = parent
             if activeState.isInFront != parent.isInFront {
@@ -689,11 +619,9 @@ struct FeedPagerView: UIViewRepresentable {
             return posts.compactMap { seen.insert($0.id).inserted ? $0.id : nil }
         }
 
-        /// Same id, different post. A structural apply reconfigures nothing on
-        /// its own — the diff sees an identifier it already has and leaves the
-        /// cell alone — so a post whose words were rewritten by the same
-        /// publish that grew the feed kept drawing the old ones until it
-        /// happened to be recycled.
+        /// A structural apply leaves a cell alone when the diff already knows its
+        /// identifier, so a post rewritten by the same publish that grew the feed
+        /// would keep its old words until the cell was recycled.
         private static func restatedPages(
             newPosts: [PostSpec],
             oldPosts: [PostSpec]
@@ -726,28 +654,10 @@ struct FeedPagerView: UIViewRepresentable {
                     ? Self.restatedPages(newPosts: posts, oldPosts: lastPosts)
                     : []
             } else {
-                // THE FEED IS ASKED FOR ITS IDENTITY BEFORE ITS CONTENTS.
-                //
-                // The zip below is a deep elementwise walk of every post in
-                // the feed — every caption, every crop rect, every trim — and
-                // it ran inside `updateUIView`, which is not a republish
-                // notification: it runs on every body pass of `FeedView`, and
-                // the body runs on every page turn, every settle, every sheet
-                // toggle. For a feed that had not changed at all it walked
-                // everything and found nothing, under the reader's thumb.
-                //
-                // `AppModel.posts` is cached and hands back the SAME buffer
-                // until the model actually moves, and `Array.==` is O(1) on
-                // identical buffers — so the overwhelmingly common case (the
-                // feed is exactly what it was a moment ago) is now a pointer
-                // comparison. When the buffers differ the equality still
-                // short-circuits at the first difference, where the zip could
-                // not. The zip itself is unchanged and still answers both
-                // questions at once: nothing to reconfigure IS nothing
-                // changed. (Where those two disagreed — a queue holding a
-                // duplicate id, so the arrays differ in length but `zip` finds
-                // no mismatch — the old code applied a snapshot that
-                // reconfigured an empty set, which draws nothing.)
+                // Compare the arrays before walking them. This runs on every body pass of
+                // `FeedView`, and `Array.==` is O(1) when both sides share a buffer, which
+                // `AppModel.posts` does until the model changes. The `zip` then finds the
+                // posts to reconfigure; if there are none, nothing changed.
                 restated = posts == lastPosts
                     ? []
                     : zip(posts, lastPosts)
@@ -783,13 +693,11 @@ struct FeedPagerView: UIViewRepresentable {
 
         // MARK: Scroll position
 
-        /// A thumb or a fling owns the offset. Everything else is the feed's.
+        /// A thumb or a fling owns the offset.
         ///
-        /// This and not `readerOwnsScroll` is what may hold a snapshot back,
-        /// because only motion ever lands: a finger that touches and lifts
-        /// without panning fires no `scrollViewDidEndDragging`, so a snapshot
-        /// deferred on a stationary touch has no arrival to wait for and the
-        /// feed would freeze under a resting thumb until the next publish.
+        /// Only motion may hold a snapshot back, because only motion lands: a finger
+        /// that touches and lifts without panning fires no end of drag, and a snapshot
+        /// deferred for it would never be applied.
         private var scrollIsInMotion: Bool {
             guard let collectionView else { return false }
             return collectionView.isDragging || collectionView.isDecelerating
@@ -805,13 +713,9 @@ struct FeedPagerView: UIViewRepresentable {
             return collectionView.isTracking || scrollIsInMotion
         }
 
-        /// The page the reader is on and the index it sat at when the question
-        /// was asked. The index is half the answer: an apply that leaves it
-        /// alone moved nothing the reader can see, and re-writing the offset
-        /// anyway is not free — it ENDS a scroll in progress. Comparing the new
-        /// index against the live offset instead made every republish during a
-        /// "back to the top" travel cancel it, and mid-pass a republish lands
-        /// during every travel.
+        /// The page the reader is on and its index at the time of asking. An apply that
+        /// leaves the index alone moves nothing on screen, and writing the offset anyway
+        /// would end a scroll in progress, such as a travel back to the top.
         private struct ScrollAnchor {
             let id: String
             let index: Int
@@ -961,12 +865,10 @@ struct FeedPagerView: UIViewRepresentable {
             hasPlacedInitialPage = true
         }
 
-        /// A user parked on the tail card while more stories stream in must not
-        /// be yanked back to the last story on the append — the offset they
-        /// hold becomes the first appended story, which is exactly what they
-        /// were waiting for. Only `feed.anchorHoldsThePage` disabled reaches
-        /// this; with it on, a tail card yields no anchor and the offset is
-        /// held by the same rule that holds every other page.
+        /// A reader parked on the card while stories stream in keeps the offset, so the
+        /// first appended story arrives under them. Reached only with
+        /// `feed.anchorHoldsThePage` disabled; otherwise a tail card yields no anchor
+        /// and the offset is held like any other page.
         private func legacyParkedOnTail(structureChanged: Bool) -> Bool {
             guard structureChanged, hasLaidOut, let collectionView else {
                 return false
@@ -979,8 +881,7 @@ struct FeedPagerView: UIViewRepresentable {
             return true
         }
 
-        /// Today's correction, kept whole for the ablation: it is what
-        /// `REPLAY_DISABLE=feed.anchorHoldsThePage` restores.
+        /// The correction used when `feed.anchorHoldsThePage` is disabled.
         private func syncScrollPosition(structureChanged: Bool) {
             guard let collectionView, let parent, hasLaidOut else { return }
             let height = collectionView.bounds.height
@@ -988,11 +889,9 @@ struct FeedPagerView: UIViewRepresentable {
             guard let targetID = parent.visiblePostID,
                   let index = pages.firstIndex(of: .post(id: targetID))
             else { return }
-            // A binding value the coordinator itself reported is an echo, not
-            // a command — and it may be stale (SwiftUI delivers binding writes
-            // asynchronously). Scrolling on it mid-gesture teleported the
-            // feed. Structural changes still fall through: the page layout
-            // moved under the offset and must be re-pinned.
+            // A value the coordinator reported itself is an echo, possibly a stale
+            // one, and scrolling to it mid-gesture would move the reader.
+            // Structural changes still go through, because the pages moved.
             if targetID == lastKnownID && !structureChanged { return }
             let currentPage = Int((collectionView.contentOffset.y / height).rounded())
             guard index != currentPage else {
@@ -1135,11 +1034,10 @@ struct FeedPagerView: UIViewRepresentable {
                     Int((scrollView.contentOffset.y / height).rounded())
                 )
             )
-            // The fin card keeps the last story's MUSIC — it plays the feed out
-            // like credits, and `visiblePostID` is written only for posts, so
-            // nothing here stops the track. Settling on either card is the
-            // reader running out of feed: a first pass still running must hear
-            // of it, and what arrives next lands right here.
+            // The closing card keeps the last story's music, because
+            // `visiblePostID` is written only for posts. Settling on either card
+            // means the reader has run out of feed, which a running first pass
+            // must hear of, so that what arrives next lands here.
             if case let .post(id) = pages[index] {
                 showsTail(false)
                 // Here and not only in `didShowPost`, which the binding reaches
@@ -1152,14 +1050,10 @@ struct FeedPagerView: UIViewRepresentable {
                     parent?.visiblePostID = id
                 }
             } else {
-                // AND THE CLIP STOPS. A tail card is not a post: leaving the
-                // last one ACTIVE kept its video decoding, looping and — once
-                // the reader had tapped for sound — talking over "you're all
-                // caught up" (his 0822 verdict, point 5). Clearing the active
-                // post is what lets `PostTemplate` re-arm when the reader
-                // swipes back, and the explicit suspend is what actually
-                // silences the player, because nothing in this app acts on a
-                // post becoming INACTIVE.
+                // The clip stops: a tail card is not a post. Clearing the active
+                // post lets `PostTemplate` re-arm when the reader swipes back, and
+                // the explicit suspend silences the player, since nothing acts on a
+                // post becoming inactive.
                 showsTail(true)
                 activeState.activePostID = nil
                 parent?.model.didReachFeedTail()
@@ -1216,11 +1110,9 @@ enum FeedPagerRules {
     }
 }
 
-/// A recycled hosting view keeps drawing the previous post until the next
-/// SwiftUI commit — on-device that's whole seconds of the wrong memory inside
-/// the new page while thumbnails stream from iCloud. Dropping the
-/// configuration on reuse guarantees a recycled cell can never show another
-/// post's pixels, at the cost of rebuilding one hosting view per page turn.
+/// A recycled hosting view keeps drawing the previous post until the next SwiftUI
+/// commit, which can take seconds while thumbnails come from iCloud. Dropping the
+/// configuration on reuse means a cell never shows another post's pixels.
 final class PagerPageCell: UICollectionViewCell {
     override func prepareForReuse() {
         super.prepareForReuse()
@@ -1314,16 +1206,10 @@ private struct PostPage: View {
     /// about sound stays clear of it.
     @ScaledMetric(relativeTo: .body) private var captionHeight: CGFloat = 74
 
-    /// The clip this page is PLAYING — never merely a clip the page shows.
-    ///
-    /// Two page-blind readings used to live in these four lines.
-    /// `selectedMediaIndex` is a PAGE index (it is bound to the page carousel),
-    /// and it stopped coinciding with a frame index the moment the packer began
-    /// putting more than one frame on a page, so indexing the post's FRAME
-    /// order with it named the wrong asset from page 1 onward. And a clip in a
-    /// band or a stack is drawn as a frozen poster, so arming the tap-for-sound
-    /// affordances over one offers sound for a picture that never moves. The
-    /// drawn page plan answers both.
+    /// The clip this page is playing, not merely one it shows.
+    /// `selectedMediaIndex` is a page index, and a page can hold several frames,
+    /// and a clip in a band or a stack is drawn as a still poster. The drawn page
+    /// plan answers both.
     private var visibleVideoAssetID: String? {
         let pages = PostLayout.pages(post, model: model)
         guard pages.indices.contains(selectedMediaIndex) else { return nil }
@@ -1418,10 +1304,9 @@ private struct ProtectedOverlay: View {
     let post: PostSpec
     let selectedMediaIndex: Int
 
-    /// Segments count PAGES, not frames. A tiled page puts four frames on one
-    /// page and a grid six, so a twelve-frame dump shows two or three segments
-    /// and not twelve. The count comes from the packer, which needs the
-    /// frames' dimensions, which the asset store holds.
+    /// Segments count pages, not frames: a tiled page holds several frames. The
+    /// count comes from the packer, which needs the frames' dimensions from the
+    /// asset store.
     private var mediaCount: Int {
         PostLayout.pageCount(post, model: model)
     }
