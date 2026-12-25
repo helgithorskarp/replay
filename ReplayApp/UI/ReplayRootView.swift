@@ -259,7 +259,7 @@ private struct PhotoPermissionView: View {
                                 asset: "IntroLoop",
                                 poster: "IntroConcertPoster",
                                 date: IntroDesign.day(2025, 7, 9),
-                                place: "Levi's Stadium",
+                                place: "Levi’s Stadium",
                                 size: viewport.size,
                                 bottomInset: onAsk + openingHeight,
                                 isActive: page == 0
