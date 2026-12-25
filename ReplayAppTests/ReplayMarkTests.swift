@@ -1,7 +1,10 @@
+import AVFoundation
 import ImageIO
+import Photos
 import UniformTypeIdentifiers
 import XCTest
 @testable import Replay
+import ReplayCore
 
 final class ReplayMarkTests: XCTestCase {
     func testAPageWrittenWithTheMarkIsRecognised() throws {
@@ -25,10 +28,87 @@ final class ReplayMarkTests: XCTestCase {
         }
     }
 
+    /// Saves files to Photos under the name they are shared with, and asks the
+    /// app where each came from. The files stay in that library, so it only
+    /// runs when asked to, in a simulator that lets the app in:
+    /// `xcrun simctl privacy <device> grant photos is.replay.app`, then
+    /// `TEST_RUNNER_REPLAY_SAVES_PICTURES=1 xcodebuild test ...`.
+    @MainActor
+    func testWhatComesBackFromPhotos() async throws {
+        #if targetEnvironment(simulator)
+        try XCTSkipUnless(
+            ProcessInfo.processInfo.environment["REPLAY_SAVES_PICTURES"] == "1",
+            "adds pictures to the library"
+        )
+        XCTAssertEqual(
+            PHPhotoLibrary.authorizationStatus(for: .readWrite), .authorized
+        )
+        let folder = FileManager.default.temporaryDirectory
+            .appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(
+            at: folder, withIntermediateDirectories: true
+        )
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let library = PhotoLibraryAdapter()
+
+        func origin(
+            of name: String, _ kind: PHAssetResourceType = .photo
+        ) async throws -> SourceHint? {
+            let saved = SavedID()
+            let file = folder.appending(path: name)
+            try await PHPhotoLibrary.shared().performChanges { @Sendable in
+                let request = PHAssetCreationRequest.forAsset()
+                request.addResource(with: kind, fileURL: file, options: nil)
+                saved.value = request.placeholderForCreatedAsset?.localIdentifier
+            }
+            let id = try XCTUnwrap(saved.value)
+            return await library.provenanceProbe(assetID: id).origin
+        }
+        func write(_ name: String, _ properties: [CFString: Any]) throws {
+            try jpeg(properties, side: 1_200).write(to: folder.appending(path: name))
+        }
+
+        try write("IMG_1.jpg", ReplayMark.properties)
+        let page = try await origin(of: "IMG_1.jpg")
+        XCTAssertEqual(page, .madeByReplay, "the mark")
+
+        try write("Replay 02.jpg", [:])
+        let bare = try await origin(of: "Replay 02.jpg")
+        XCTAssertEqual(bare, .madeByReplay, "the name, where the mark was dropped")
+
+        try write("Replay.jpg", [kCGImagePropertyTIFFDictionary: [
+            kCGImagePropertyTIFFMake: "Maker", kCGImagePropertyTIFFOrientation: 1,
+        ] as [CFString: Any]])
+        let photograph = try await origin(of: "Replay.jpg")
+        XCTAssertNil(photograph, "a shared photograph is still a photograph")
+
+        try write("IMG_2.jpg", [:])
+        let friends = try await origin(of: "IMG_2.jpg")
+        XCTAssertNil(friends, "a photograph somebody sent")
+
+        try await Self.writeClip(to: folder.appending(path: "Replay.mov"))
+        let clip = try await origin(of: "Replay.mov", .video)
+        XCTAssertEqual(clip, .madeByReplay, "a rendered clip has only its name")
+        #else
+        throw XCTSkip("adds pictures to the library")
+        #endif
+    }
+
+    private final class SavedID: @unchecked Sendable { var value: String? }
+
     /// The properties a small JPEG written with `extra` is read back with.
     private func head(_ extra: [CFString: Any]) throws -> [CFString: Any] {
+        let source = try XCTUnwrap(
+            CGImageSourceCreateWithData(jpeg(extra, side: 64) as CFData, nil)
+        )
+        return try XCTUnwrap(
+            CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        )
+    }
+
+    private func jpeg(_ extra: [CFString: Any], side: Int) throws -> Data {
         let context = try XCTUnwrap(CGContext(
-            data: nil, width: 64, height: 64, bitsPerComponent: 8, bytesPerRow: 0,
+            data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0,
             space: CGColorSpaceCreateDeviceRGB(),
             bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
         ))
@@ -40,9 +120,31 @@ final class ReplayMarkTests: XCTestCase {
             destination, try XCTUnwrap(context.makeImage()), extra as CFDictionary
         )
         XCTAssertTrue(CGImageDestinationFinalize(destination))
-        let source = try XCTUnwrap(CGImageSourceCreateWithData(data, nil))
-        return try XCTUnwrap(
-            CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        return data as Data
+    }
+
+    /// One second of nothing, from no camera.
+    private static func writeClip(to url: URL) async throws {
+        let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+            AVVideoCodecKey: AVVideoCodecType.h264,
+            AVVideoWidthKey: 320, AVVideoHeightKey: 240,
+        ])
+        let frames = AVAssetWriterInputPixelBufferAdaptor(
+            assetWriterInput: input, sourcePixelBufferAttributes: nil
         )
+        writer.add(input)
+        XCTAssertTrue(writer.startWriting())
+        writer.startSession(atSourceTime: .zero)
+        var made: CVPixelBuffer?
+        CVPixelBufferCreate(nil, 320, 240, kCVPixelFormatType_32BGRA, nil, &made)
+        let frame = try XCTUnwrap(made)
+        for step in 0..<2 {
+            while !input.isReadyForMoreMediaData { await Task.yield() }
+            frames.append(frame, withPresentationTime: CMTime(value: Int64(step), timescale: 2))
+        }
+        input.markAsFinished()
+        await writer.finishWriting()
+        XCTAssertEqual(writer.status, .completed)
     }
 }
