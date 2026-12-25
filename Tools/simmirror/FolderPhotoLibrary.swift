@@ -276,17 +276,11 @@ final class PhotoLibraryAdapter: NSObject {
     func isFetching(_ assetID: String, size: CGSize) -> Bool { false }
 
     nonisolated func localCGImage(
-        assetID: String, siblingIDs: [String] = [],
-        longestSide: CGFloat = 512, allowNetwork: Bool = false
-    ) async -> (deliveredAssetID: String, image: CGImage)? {
+        assetID: String, longestSide: CGFloat = 512, allowNetwork: Bool = false
+    ) async -> CGImage? {
         if let pause = Self.readPause { try? await Task.sleep(for: pause) }
-        for id in [assetID] + siblingIDs
-        where allowNetwork || !Self.inICloud.contains(id) {
-            if let image = Self.image(for: id, longestSide: longestSide) {
-                return (id, image)
-            }
-        }
-        return nil
+        guard allowNetwork || !Self.inICloud.contains(assetID) else { return nil }
+        return Self.image(for: assetID, longestSide: longestSide)
     }
     nonisolated func localHighResolutionCGImage(
         assetID: String, longestSide: CGFloat
