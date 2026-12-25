@@ -75,7 +75,7 @@ struct ReplayRootView: View {
 
 /// The mark at the point and the size it has in the feed, so launch, the wait
 /// and the first post are one screen on which only the picture changes.
-private struct Wordmark: View {
+struct Wordmark: View {
     var body: some View {
         Text("Replay")
             .font(ReplayStyle.wordmark)

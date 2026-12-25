@@ -145,6 +145,9 @@ struct EmptyFeedView: View {
                 }
             }
         }
+        // There is no header here, and the name of the app stays where it is
+        // on every other screen.
+        .overlay(alignment: .topLeading) { Wordmark() }
         .task(id: model.emptyFeed) { await followWiFi() }
     }
 
