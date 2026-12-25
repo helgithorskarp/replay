@@ -27,7 +27,7 @@
    {"name": "balloons-1", "time": "06:32", "mm": 35, "eye": [-1500, 0, 100], "above": 60, "look": [-900, 210, -700], "heart": [0.66, 0.45]},
    {"name": "balloons-2", "time": "06:41", "mm": 26, "build": {"chosen": [[-1215, 38, -470, 0, 1], [-1080, 85, -380, 3], [-1390, 62, -250, 12], [-1130, 140, -180, 5], [-1320, 20, -60, 9], [-960, 60, -120, 14], [-1167, 64, -632, 7, 1]], "burn": 2}, "eye": [-1180, 0, -720], "above": 70, "look": [-1230, 160, 600], "leads": true, "heart": [0.4, 0.45]},
    {"name": "balloons-3", "time": "06:48", "mm": 65, "eye": [-1100, 0, -900], "above": 90, "look": [-1230, 220, 1200], "heart": [0.42, 0.42]},
-   {"name": "balloons-4", "time": "06:55", "mm": 26, "eye": [-1100, 430, -550], "look": [-1240, 40, -100], "heart": [0.5, 0.45]},
+   {"name": "balloons-4", "time": "06:55", "mm": 26, "eye": [-1100, 430, -550], "look": [-1240, 40, -100], "heart": [0.3, 0.45]},
    {"name": "balloons-5", "time": "07:05", "mm": 44, "shape": "wide", "eye": [-1350, 0, -820], "above": 110, "look": [-1180, 230, 900], "heart": [0.55, 0.45]},
    {"name": "balloons-6", "time": "06:44", "mm": 35, "seconds": 5, "samples": 12, "calm": 0.4, "share": 0.67, "linger": 0.6, "brightest": 6, "drift": [0.15, 0.6, 0], "eye": [-1180, 0, -760], "above": 60, "look": [-1200, 185, 300], "heart": [0.45, 0.45]}
   ]},
@@ -41,7 +41,7 @@
   "all": {"scene": "dunes", "build": {}, "air": [1, 2.0, 0.7], "sunTurn": 70, "ev": 0.4},
   "shots": [
    {"name": "dunes-1", "time": "16:50", "mm": 26, "eye": [0, 0, 300], "above": 14, "look": [60, 60, -200], "sunTurn": 305, "build": {"near": [20, 60, 560], "cells": 2305, "uneven": 0.03}, "heart": [0.6, 0.55]},
-   {"name": "dunes-2", "time": "17:25", "mm": 120, "eye": [-300, 0, 600], "above": 40, "look": [-175, 38, 250], "sunTurn": 285, "build": {"near": [-196, 340, 170], "path": [[-214, 400], [-203, 352], [-195, 319]], "cells": 2305, "people": [[-195, 318, 3.0, 1.78]]}, "heart": [0.55, 0.5]},
+   {"name": "dunes-2", "time": "17:25", "mm": 120, "eye": [-300, 0, 600], "above": 40, "look": [-175, 38, 250], "sunTurn": 285, "build": {"near": [-206, 372, 250], "path": [[-236, 480], [-214, 400], [-203, 352], [-195, 319]], "cells": 3073, "people": [[-195, 318, 3.0, 1.78]]}, "heart": [0.55, 0.5]},
    {"name": "dunes-3", "time": "17:35", "mm": 35, "eye": [-211, 0, 396], "above": 1.7, "look": [-196, 37, 318], "sunTurn": 285, "build": {"near": [-200, 356, 112], "cells": 2561, "path": [[-216, 410], [-203, 352], [-195, 319]], "people": [[-195, 318, 3.0, 1.78]]}, "leads": true, "heart": [0.51, 0.45]},
    {"name": "dunes-4", "time": "20:40", "mm": 26, "eye": [-211, 0, 396], "above": 1.7, "look": [-281, 80, 318], "extra1": [0, 0, 0, 5], "colour": 0.75, "sunHeight": 32, "sunlight": 0.006, "sunTurn": 200, "stars": 0.004, "extra2": [0, 0.6, 0, 0.0004], "ev": -1.5, "build": {"near": [-196, 340, 170]}, "labels": ["night_sky", "sand_dune", "sky", "desert", "outdoor"], "heart": [0.32, 0.4]},
    {"name": "dunes-5", "time": "08:20", "mm": 35, "shape": "wide", "eye": [300, 0, 500], "above": 30, "look": [-200, 30, -600], "sunTurn": 80, "build": {"near": [180, 240, 760], "cells": 2305, "uneven": 0.06}, "heart": [0.75, 0.6]}
@@ -71,7 +71,7 @@
   "all": {"scene": "boats", "build": {}, "air": [1, 1, 0], "caustics": 1, "water": [0, 22, 1, 0.03], "waterSwallows": [0.4, 0.06, 0.027, 0.25], "waterColour": [0.02, 0.21, 0.36, 0], "ev": 0.4, "sunTurn": 60},
   "shots": [
    {"name": "lagoon-1", "time": "09:10", "mm": 26, "eye": [2, 26, 2], "look": [1, 0, 0], "labels": ["boat", "ocean", "water", "watercraft", "outdoor"], "heart": [0.46, 0.48]},
-   {"name": "lagoon-2", "time": "09:22", "mm": 26, "eye": [-1, 40, 0], "look": [0, 0, -0.5], "scene": "shore", "water": [0, 20, 1, 0.03], "extra1": [1, 0, 0, 1], "waterColour": [0.02, 0.23, 0.38, 1], "ev": 2.4, "contrast": 1.18, "colour": 1.2, "build": {"umbrellas": [[-9, 3, 1], [-10, -7, 2]], "people": [[-1.2, 6, 1.5, 1.7]]}, "leads": true, "heart": [0.36, 0.45]},
+   {"name": "lagoon-2", "time": "09:22", "mm": 26, "eye": [-1, 40, 0], "look": [0, 0, -0.5], "scene": "shore", "water": [0, 20, 1, 0.03], "extra1": [1, 0, 0, 1], "waterColour": [0.02, 0.23, 0.38, 1], "ev": 2.4, "contrast": 1.18, "colour": 1.2, "build": {"umbrellas": [[-9, 3, 1], [-10, -7, 2]], "people": [[-1.2, 6, 1.5, 1.7]]}, "leads": true, "heart": [0.42, 0.45]},
    {"name": "lagoon-3", "time": "09:26", "mm": 26, "shape": "square", "eye": [0, 30, 0], "look": [0.5, 0, -0.5], "scene": "shore", "water": [0, 20, 1, 0.03], "extra1": [1, 0, 0, 1], "waterColour": [0.02, 0.23, 0.38, 1], "ev": 2.4, "contrast": 1.18, "colour": 1.2, "heart": [0.52, 0.5]},
    {"name": "lagoon-4", "time": "09:40", "mm": 26, "eye": [-6, 44, 8], "look": [-4, 0, 2], "labels": ["boat", "ocean", "water", "watercraft", "outdoor"], "heart": [0.56, 0.45]}
   ]},
@@ -100,7 +100,7 @@
   "all": {"scene": "pool", "build": {}, "air": [1, 1, 0], "caustics": 1, "water": [0, 7, 1, 0.01], "waterSwallows": [0.3, 0.04, 0.025, 0.15], "waterColour": [0.02, 0.21, 0.36, 0], "ev": 1.1},
   "shots": [
    {"name": "coast-4", "time": "20:20", "mm": 26, "scene": "pier", "air": [1, 2.5, 0], "water": [0, 60, 1, 0.03], "waterSwallows": [0.3, 0.06, 0.04, -1], "waterColour": [0.006, 0.03, 0.045, 0.5], "eye": [0, 3.3, 3], "look": [0, 2.9, -40], "sunTurn": -12, "ev": 0.2, "labels": ["pier", "sunset_sunrise", "ocean", "water", "sky"], "heart": [0.46, 0.5]},
-   {"name": "coast-5", "time": "20:24", "mm": 52, "shape": "wide", "scene": "pier", "air": [1, 2.5, 0], "water": [0, 60, 1, 0.03], "waterSwallows": [0.3, 0.06, 0.04, -1], "waterColour": [0.006, 0.03, 0.045, 0.5], "eye": [14, 3.0, 10], "look": [-6, 3.4, -60], "sunTurn": -16, "ev": 0.2, "build": {"people": [[0, -22, 2.6, 1.74]]}, "labels": ["pier", "sunset_sunrise", "ocean", "people", "sky"], "leads": true, "heart": [0.44, 0.48]},
+   {"name": "coast-5", "time": "20:24", "mm": 52, "shape": "wide", "scene": "pier", "air": [1, 2.5, 0], "water": [0, 60, 1, 0.03], "waterSwallows": [0.3, 0.06, 0.04, -1], "waterColour": [0.006, 0.03, 0.045, 0.5], "eye": [14, 3.0, 10], "look": [-6, 3.4, -60], "sunTurn": -16, "ev": 0.2, "build": {"people": [[0, -22, 2.6, 1.74]]}, "labels": ["pier", "sunset_sunrise", "ocean", "people", "sky"], "leads": true, "heart": [0.42, 0.48]},
    {"name": "coast-6", "time": "21:02", "mm": 40, "scene": "pier", "air": [1, 2.5, 0], "water": [0, 60, 1, 0.03], "waterSwallows": [0.3, 0.06, 0.04, -1], "waterColour": [0.006, 0.03, 0.045, 0.5], "build": {"pier": 0, "lighthouse": [-20, -160, 24]}, "eye": [160, 5, 60], "look": [-14, 22, -160], "sunTurn": -50, "ev": 0.5, "labels": ["lighthouse", "ocean", "sunset_sunrise", "sky", "outdoor"], "heart": [0.48, 0.45]}
   ]},
  {"name": "midnight",
@@ -127,7 +127,7 @@
   "all": {"air": [1, 2, 0], "brightest": 12},
   "shots": [
    {"name": "city-1", "time": "20:12", "scene": "wheel", "build": {"bright": 2, "windows": 0.05}, "mm": 26, "eye": [-14, 3, 86], "look": [0, 24, 0], "sunTurn": -30, "water": [0, 40, 1, 0.04], "waterSwallows": [0.3, 0.06, 0.04, -1], "labels": ["ferris_wheel", "cityscape", "night_sky", "water", "outdoor"], "leads": true, "heart": [0.48, 0.45]},
-   {"name": "city-3", "time": "20:15", "scene": "wheel", "samples": 128, "build": {"bright": 2, "windows": 0.05}, "mm": 77, "eye": [-14, 3, 86], "look": [-8, 46, -10], "sunTurn": -30, "water": [0, 40, 1, 0.04], "waterSwallows": [0.3, 0.06, 0.04, -1], "labels": ["ferris_wheel", "cityscape", "night_sky", "water", "outdoor"], "heart": [0.5, 0.5]},
+   {"name": "city-3", "time": "20:15", "scene": "wheel", "samples": 128, "build": {"bright": 2, "windows": 0.05}, "mm": 77, "eye": [-14, 3, 86], "look": [-8, 46, -10], "sunTurn": -30, "water": [0, 40, 1, 0.04], "waterSwallows": [0.3, 0.06, 0.04, -1], "labels": ["ferris_wheel", "cityscape", "night_sky", "water", "outdoor"], "heart": [0.54, 0.55]},
    {"name": "city-2", "time": "20:20", "scene": "skyline", "samples": 100, "calm": 0.25, "build": {"windows": 0.012, "streets": 0.5, "river": 120}, "mist": [0.0017, 0.006, 0, 0], "glow": 0.15, "glare": 0.09, "ev": -0.2, "mm": 100, "eye": [60, 150, 520], "look": [210, 92, -900], "sunTurn": -60, "water": [-3, 40, 1, 0.04], "waterSwallows": [0.3, 0.06, 0.04, -1], "heart": [0.5, 0.5]},
    {"name": "city-4", "time": "22:05", "scene": "rain", "samples": 256, "build": {}, "noSun": 1, "blackSky": 1, "air": [0, 0, 0], "extra": [0.02, 0.02, 0.03, 0.3], "mm": 48, "eye": [0.02, 0, 0.42], "look": [0, 0.01, 0], "aperture": 0.009, "focus": 0.42, "bounces": 10, "labels": ["light", "window", "night_sky", "rain"], "heart": [0.5, 0.5]},
    {"name": "city-5", "time": "22:07", "scene": "rain", "samples": 256, "build": {}, "noSun": 1, "blackSky": 1, "air": [0, 0, 0], "extra": [0.02, 0.02, 0.03, 0.3], "mm": 70, "shape": "square", "eye": [-0.04, 0.03, 0.3], "look": [-0.05, 0.02, 0], "aperture": 0.006, "focus": 0.3, "bounces": 10, "labels": ["light", "window", "night_sky", "rain"], "heart": [0.5, 0.5]}
@@ -141,11 +141,11 @@
   "labels": ["birthday_cake", "candle", "food", "dessert", "fire"],
   "all": {"noSun": 1, "blackSky": 1, "air": [0, 0, 0], "extra": [0.0005, 0.0005, 0.0005, 1], "scene": "cake", "samples": 80, "calm": 0.3, "build": {"room": 1.2}, "bounces": 6, "brightest": 10},
   "shots": [
-   {"name": "birthday-1", "time": "19:30", "mm": 50, "eye": [0, 0.3, 0.52], "look": [0, 0.1, 0], "aperture": 0.006, "focus": 0.5},
-   {"name": "birthday-2", "time": "19:31", "mm": 70, "eye": [0.22, 0.19, 0.36], "look": [0, 0.125, 0], "aperture": 0.006, "focus": 0.34, "ev": 0.6, "leads": true},
-   {"name": "birthday-3", "time": "19:33", "mm": 48, "shape": "square", "eye": [0, 0.56, 0.2], "look": [0, 0.11, 0], "aperture": 0.004, "focus": 0.44},
-   {"name": "birthday-4", "time": "20:10", "scene": "sparkler", "mm": 50, "eye": [0, 0.02, 0.62], "look": [0, -0.05, 0], "aperture": 0.01, "focus": 0.62, "bounces": 4, "labels": ["sparkler", "fire", "light", "night_sky"]},
-   {"name": "birthday-5", "time": "20:11", "scene": "sparkler", "build": {"seed": 127}, "mm": 40, "shape": "wide", "eye": [0.1, 0.04, 0.7], "look": [0.06, -0.04, 0], "aperture": 0.01, "focus": 0.7, "bounces": 4, "labels": ["sparkler", "fire", "light", "night_sky"]}
+   {"name": "birthday-1", "time": "19:30", "mm": 50, "eye": [0, 0.3, 0.52], "look": [0, 0.1, 0], "aperture": 0.006, "focus": 0.5, "heart": [0.5, 0.45]},
+   {"name": "birthday-2", "time": "19:31", "mm": 70, "eye": [0.22, 0.19, 0.36], "look": [0, 0.125, 0], "aperture": 0.006, "focus": 0.34, "ev": 0.6, "leads": true, "heart": [0.5, 0.35]},
+   {"name": "birthday-3", "time": "19:33", "mm": 48, "shape": "square", "eye": [0, 0.56, 0.2], "look": [0, 0.11, 0], "aperture": 0.004, "focus": 0.44, "heart": [0.5, 0.45]},
+   {"name": "birthday-4", "time": "20:10", "scene": "sparkler", "mm": 50, "eye": [0, 0.02, 0.62], "look": [0, -0.05, 0], "aperture": 0.01, "focus": 0.62, "bounces": 4, "labels": ["sparkler", "fire", "light", "night_sky"], "heart": [0.5, 0.38]},
+   {"name": "birthday-5", "time": "20:11", "scene": "sparkler", "build": {"seed": 127}, "mm": 40, "shape": "wide", "eye": [0.1, 0.04, 0.7], "look": [0.06, -0.04, 0], "aperture": 0.01, "focus": 0.7, "bounces": 4, "labels": ["sparkler", "fire", "light", "night_sky"], "heart": [0.41, 0.4]}
   ]},
  {"name": "woods",
   "place": "Titisee",
@@ -156,11 +156,11 @@
   "labels": ["forest", "fog", "tree", "outdoor", "land"],
   "all": {"scene": "forest", "share": 0.55, "samples": 24, "calm": 0.55, "build": {}, "air": [1, 1, 0.8, 0.7], "brightest": 12, "bounces": 4, "extra3": [1, 1, 6, 0.08], "mistColour": [1.1, 0.92, 0.72, 1], "ev": 0.5, "warm": 0.18},
   "shots": [
-   {"name": "woods-1", "time": "08:04", "scene": "lake", "share": 0.8, "samples": 48, "calm": 0.35, "colour": 1.4, "contrast": 1.28, "ev": 0.5, "warm": 0.1, "build": {"boat": [2.2, 3, 0.4]}, "mm": 26, "eye": [0, 2.0, 13.5], "look": [0.4, 2.0, -60], "sunTurn": 12, "mist": [0.004, 0.08, 0, 0.8], "extra3": [1, 1, 6, 0.02], "water": [0, 14, 1, 0.005], "waterSwallows": [0.5, 0.3, 0.25, -1], "waterColour": [0.01, 0.014, 0.01, 0], "labels": ["lake", "water", "fog", "pier", "outdoor"]},
-   {"name": "woods-2", "time": "08:12", "scene": "lake", "share": 0.8, "samples": 48, "calm": 0.35, "colour": 1.4, "contrast": 1.28, "ev": 0.5, "warm": 0.1, "build": {"boat": [2.2, 3, 0.4]}, "mm": 30, "shape": "wide", "eye": [6.2, 1.5, 9.5], "look": [1.0, 0.7, -4], "sunTurn": 12, "mist": [0.004, 0.08, 0, 0.8], "extra3": [1, 1, 6, 0.02], "water": [0, 14, 1, 0.005], "waterSwallows": [0.5, 0.3, 0.25, -1], "waterColour": [0.01, 0.014, 0.01, 0], "labels": ["lake", "boat", "water", "fog", "outdoor"]},
-   {"name": "woods-3", "time": "09:20", "mm": 26, "eye": [1.3, 0, 8], "above": 1.6, "look": [-0.5, 3.4, -20], "sunTurn": 15, "sunHeight": 24, "mist": [0.013, 0.03, 0, 0.2]},
-   {"name": "woods-4", "time": "09:31", "mm": 50, "eye": [2.2, 0, 20], "above": 1.6, "look": [-0.5, 2.4, -20], "sunTurn": 10, "sunHeight": 22, "mist": [0.013, 0.03, 0, 0.2], "build": {"people": [[2, 3.1, 1.76, 0, 0.1]]}, "labels": ["forest", "fog", "people", "tree", "outdoor"], "leads": true},
-   {"name": "woods-5", "time": "09:44", "mm": 40, "shape": "wide", "eye": [-20, 0, -10], "above": 1.6, "look": [30, 5, -40], "sunTurn": 95, "sunHeight": 24, "mist": [0.013, 0.03, 0, 0.2]}
+   {"name": "woods-1", "time": "08:04", "scene": "lake", "share": 0.8, "samples": 48, "calm": 0.35, "colour": 1.4, "contrast": 1.28, "ev": 0.5, "warm": 0.1, "build": {"boat": [2.2, 3, 0.4]}, "mm": 26, "eye": [0, 2.0, 13.5], "look": [0.4, 2.0, -60], "sunTurn": 12, "mist": [0.004, 0.08, 0, 0.8], "extra3": [1, 1, 6, 0.02], "water": [0, 14, 1, 0.005], "waterSwallows": [0.5, 0.3, 0.25, -1], "waterColour": [0.01, 0.014, 0.01, 0], "labels": ["lake", "water", "fog", "pier", "outdoor"], "heart": [0.5, 0.62]},
+   {"name": "woods-2", "time": "08:12", "scene": "lake", "share": 0.8, "samples": 48, "calm": 0.35, "colour": 1.4, "contrast": 1.28, "ev": 0.5, "warm": 0.1, "build": {"boat": [2.2, 3, 0.4]}, "mm": 30, "shape": "wide", "eye": [6.2, 1.5, 9.5], "look": [1.0, 0.7, -4], "sunTurn": 12, "mist": [0.004, 0.08, 0, 0.8], "extra3": [1, 1, 6, 0.02], "water": [0, 14, 1, 0.005], "waterSwallows": [0.5, 0.3, 0.25, -1], "waterColour": [0.01, 0.014, 0.01, 0], "labels": ["lake", "boat", "water", "fog", "outdoor"], "heart": [0.36, 0.7]},
+   {"name": "woods-3", "time": "09:20", "mm": 26, "eye": [1.3, 0, 8], "above": 1.6, "look": [-0.5, 3.4, -20], "sunTurn": 15, "sunHeight": 24, "mist": [0.013, 0.03, 0, 0.2], "heart": [0.5, 0.5]},
+   {"name": "woods-4", "time": "09:31", "mm": 50, "eye": [2.2, 0, 20], "above": 1.6, "look": [-0.5, 2.4, -20], "sunTurn": 10, "sunHeight": 22, "mist": [0.013, 0.03, 0, 0.2], "build": {"people": [[2, 3.1, 1.76, 0, 0.1]]}, "labels": ["forest", "fog", "people", "tree", "outdoor"], "leads": true, "heart": [0.55, 0.6]},
+   {"name": "woods-5", "time": "09:44", "mm": 40, "shape": "wide", "eye": [-20, 0, -10], "above": 1.6, "look": [30, 5, -40], "sunTurn": 95, "sunHeight": 24, "mist": [0.013, 0.03, 0, 0.2], "heart": [0.45, 0.5]}
   ]},
  {"name": "morning",
   "place": "Lisbon",
@@ -171,8 +171,8 @@
   "labels": ["coffee", "cup", "table", "drink", "food"],
   "all": {"scene": "coffee", "samples": 80, "air": [1, 1, 0], "sunTurn": -60, "bounces": 6, "brightest": 10, "calm": 0.3, "build": {}},
   "shots": [
-   {"name": "morning-1", "time": "09:10", "mm": 50, "eye": [0.1, 0.34, 0.4], "look": [0.02, 0.03, -0.02], "aperture": 0.006, "focus": 0.5, "leads": true},
-   {"name": "morning-2", "time": "09:12", "mm": 48, "shape": "square", "eye": [0.05, 0.62, 0.05], "look": [0.05, 0, 0.04], "aperture": 0.003, "focus": 0.6},
-   {"name": "morning-3", "time": "09:15", "mm": 70, "eye": [0.16, 0.16, 0.42], "look": [-0.03, 0.06, -0.04], "aperture": 0.007, "focus": 0.42}
+   {"name": "morning-1", "time": "09:10", "mm": 50, "eye": [0.1, 0.34, 0.4], "look": [0.02, 0.03, -0.02], "aperture": 0.006, "focus": 0.5, "leads": true, "heart": [0.44, 0.45]},
+   {"name": "morning-2", "time": "09:12", "mm": 48, "shape": "square", "eye": [0.05, 0.62, 0.05], "look": [0.05, 0, 0.04], "aperture": 0.003, "focus": 0.6, "heart": [0.36, 0.38]},
+   {"name": "morning-3", "time": "09:15", "mm": 70, "eye": [0.16, 0.16, 0.42], "look": [-0.03, 0.06, -0.04], "aperture": 0.007, "focus": 0.42, "heart": [0.45, 0.5]}
   ]}
 ]}
