@@ -20,6 +20,8 @@ struct VisionAnalysis: Sendable {
     /// `signals.featureVector` keeps the 64-d compact form for checkpoint
     /// compatibility; this full vector supersedes it wherever it is stored.
     let fullFeatureVector: [Float]
+    /// The same decoded picture, small and grey, for `SameShot`.
+    let plate: GreyPlate?
 }
 
 /// All expensive work runs on this actor, never the main actor. One decoded
@@ -71,7 +73,8 @@ actor VisionAdapter {
                 salientRects: raw.salientRects
             ),
             cropHint: crop,
-            fullFeatureVector: raw.fullFeatureVector
+            fullFeatureVector: raw.fullFeatureVector,
+            plate: GreyPlate(image: image)
         )
     }
 
@@ -199,7 +202,8 @@ actor VisionAdapter {
                 salientRects: best.analysis.salientRects
             ),
             cropHint: crop,
-            fullFeatureVector: best.analysis.fullFeatureVector
+            fullFeatureVector: best.analysis.fullFeatureVector,
+            plate: GreyPlate(image: best.image)
         )
     }
 

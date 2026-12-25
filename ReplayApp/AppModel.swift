@@ -2746,6 +2746,7 @@ final class AppModel {
             assets: persisted.assets,
             signals: persisted.signals,
             fullEmbeddings: fullEmbeddings,
+            plates: plates,
             referenceDate: .now,
             deviceTimeZone: .current,
             namedPlaces: persisted.preferences.namedPlaces,
