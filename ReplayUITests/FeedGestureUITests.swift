@@ -362,8 +362,9 @@ final class FeedGestureUITests: XCTestCase {
         choose("Hide this post")
         let undo = app.buttons["Undo"]
         XCTAssertTrue(undo.waitForExistence(timeout: 2))
-        // At once, before anything else is read: it is there for five seconds.
-        undo.tap()
+        // At once and by its place, which a slow Mac finds soonest: it is there
+        // for five seconds.
+        undo.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         assertSettledPage(1)
         XCTAssertEqual(story.label, hidden, "it came back to its place")
         XCTAssertFalse(undo.exists)
