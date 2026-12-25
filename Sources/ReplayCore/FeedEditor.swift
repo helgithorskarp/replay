@@ -160,12 +160,12 @@ extension FeedRanker {
 
         /// Whether a page of this is a wasted swipe. A plain picture with
         /// nothing alive in it is more often filler than not a little above
-        /// the bar too.
+        /// the bar too, and so is a plain panorama, whoever is in it.
         func isFiller(_ id: String, bar: Double) -> Bool {
             guard let worth = worth[id] else { return false }
             guard !RuleSwitches.isDisabled("rank.scrapsGo") else { return worth < bar }
             if isDoubted(id) { return true }
-            return worth < bar + (hasLife(id) || isLooker(id)
+            return worth < bar + ((hasLife(id) && !isPanorama(id)) || isLooker(id)
                 ? 0 : EditorOverrides.double("NOBODY", 0.04))
         }
 
@@ -480,7 +480,8 @@ extension FeedRanker {
                     guard trims else {
                         return seated.count < 2 || worth >= hopeless
                     }
-                    guard worth >= hopeless, !desk.isDoubted(id) else { return false }
+                    guard worth >= hopeless, !desk.isDoubted(id), !desk.isPanorama(id)
+                    else { return false }
                     return seated.count < 2 || desk.presence(id) > 0
                         || PostVerdict.isOneMoment(
                             seated, signals: context.signals, assetsByID: assetsByID,

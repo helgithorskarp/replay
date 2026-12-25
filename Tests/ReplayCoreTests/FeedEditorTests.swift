@@ -408,6 +408,8 @@ struct FeedEditorTests {
         var junk = 0.0
         var label: String?
         var latitude: Double?
+        /// A sweep of the camera, three times as wide as it is high.
+        var sweep = false
 
         var vector: [Double] {
             var vector = [Double](repeating: 0, count: 64)
@@ -434,7 +436,8 @@ struct FeedEditorTests {
             assets.append(AssetRecord(
                 stableID: f.id, creationDate: start.addingTimeInterval(f.second),
                 mediaType: f.video ? .video : .photo, duration: f.video ? 8 : 0,
-                pixelWidth: f.drawnOn ? 1_242 : 3_024, pixelHeight: f.drawnOn ? 2_208 : 4_032,
+                pixelWidth: f.sweep ? 12_000 : f.drawnOn ? 1_242 : 3_024,
+                pixelHeight: f.drawnOn ? 2_208 : 4_032,
                 isFavorite: f.loved, hasCameraMetadata: f.drawnOn ? false : nil
             ))
             signals[f.id] = VisionSignals(
@@ -723,6 +726,22 @@ struct FeedEditorTests {
         #expect(pages(best: 0.55) == 3)
         #expect(pages(best: 0.70) == 8)
         #expect(pages(best: 0.55, faces: [Self.face]) == 8)
+    }
+
+    @Test("A plain panorama is no page of a story, whoever stands in it")
+    func plainPanoramasLeave() {
+        func stays(_ worth: Double = 0.42, look: Double = 0.6, sweep: Bool = true) -> Bool {
+            edited([
+                Frame(id: "room", second: 0, worth: worth, look: look, axis: 0,
+                      faces: [Self.face], sweep: sweep),
+                Frame(id: "harbour", second: 3_600, worth: 0.7, axis: 4),
+                Frame(id: "bridge", second: 7_200, worth: 0.8, axis: 8),
+            ]).ids?.contains("room") == true
+        }
+        #expect(!stays())
+        #expect(stays(sweep: false), "somebody in an ordinary picture is reason enough")
+        #expect(stays(look: 0.9), "a view worth the sweep")
+        #expect(stays(0.6))
     }
 
     @Test("A photographed screen is no page of a story, whoever is on it")
