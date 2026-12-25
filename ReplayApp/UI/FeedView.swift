@@ -137,7 +137,7 @@ struct FeedView: View {
                     }
                     .onChange(of: visiblePostID) { oldValue, newValue in
                         guard let newValue else { return }
-                        // A post this view PUT here (resume, "back to the top",
+                        // A post this view put here (resume, "back to the top",
                         // a hide reconciling the visible page) arrives through
                         // the same binding as a swipe. Only the swipe is a read.
                         let activation: AppModel.PostActivation =
@@ -448,7 +448,7 @@ struct FeedPagerView: UIViewRepresentable {
                     FeedPageCellView(
                         page: page,
                         kind: parent.kind,
-                        // The generation the SNAPSHOT was built from, not
+                        // The generation the snapshot was built from, not
                         // whatever the last `updateUIView` carried. A page can
                         // only be dequeued for an id the snapshot holds, and
                         // `lastPosts` is the array that produced it; reading
@@ -513,7 +513,7 @@ struct FeedPagerView: UIViewRepresentable {
                 return
             }
 
-            // Read where the reader is BEFORE the apply moves the indices out
+            // Read where the reader is before the apply moves the indices out
             // from under the question.
             let anchor = anchorHolds ? currentAnchor() : nil
             let cardOnScreen = anchorHolds && structureChanged && isAtTheCard
@@ -608,7 +608,7 @@ struct FeedPagerView: UIViewRepresentable {
 
         /// The ids that become pages, first occurrence wins.
         ///
-        /// A diffable snapshot TRAPS on a duplicate identifier — one bad
+        /// A diffable snapshot traps on a duplicate identifier — one bad
         /// persisted queue and the app dies on launch, forever. Core holds the
         /// uniqueness invariant at the append; the view refuses to bet the
         /// process on it. First occurrence matches how `postIndex(for:)`
@@ -704,10 +704,10 @@ struct FeedPagerView: UIViewRepresentable {
         }
 
         /// Wider: a finger resting on a page owns it too, before it has moved.
-        /// A stationary touch can be scrolled UNDER — the anchor keeps the same
+        /// A stationary touch can be scrolled under — the anchor keeps the same
         /// page beneath it, and the pan reads its starting offset when it
         /// recognizes, not when the finger landed — but it must never be
-        /// scrolled AGAINST.
+        /// scrolled against.
         private var readerOwnsScroll: Bool {
             guard let collectionView else { return false }
             return collectionView.isTracking || scrollIsInMotion
@@ -1095,7 +1095,7 @@ enum FeedPagerRules {
         newIDs.starts(with: oldIDs)
     }
 
-    /// A binding value is a COMMAND — back to the top, a hide reconciling the
+    /// A binding value is a command — back to the top, a hide reconciling the
     /// visible page — only when it disagrees with both records of where the
     /// feed already is: what this coordinator last put there, and what the
     /// offset says is on screen. Anything else is an echo, and echoes arrive
