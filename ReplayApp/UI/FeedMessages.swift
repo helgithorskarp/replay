@@ -69,6 +69,12 @@ final class FeedMessages {
         next()
     }
 
+    /// The page is turning, and no hint on it is needed any more.
+    func dropHints() {
+        waiting = waiting.filter { $0.action != nil }
+        next()
+    }
+
     private func next() {
         let first = waiting.min()
         guard first != current else { return }

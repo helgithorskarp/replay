@@ -102,7 +102,7 @@ private final class FlyingHeart: UIView {
 
         if UIAccessibility.isReduceMotionEnabled {
             // It stays where it is, and the button fills by itself.
-            if place != nil { self.ended?(); self.ended = {} }
+            if place != nil { arrive() }
             fade(from: 0, to: 1, over: 0.15)
             leave(after: 0.5)
             return
@@ -117,7 +117,12 @@ private final class FlyingHeart: UIView {
         guard let place else { return leave(after: Self.birth + 0.2) }
 
         CATransaction.begin()
-        CATransaction.setCompletionBlock { [weak self] in self?.finish() }
+        CATransaction.setCompletionBlock { [weak self] in
+            // The button fills beneath it before it goes, and nobody sees the
+            // one become the other.
+            self?.arrive()
+            self?.leave(after: 0.05, over: 0.1)
+        }
         // Outwards first and then down, as a thing that is thrown.
         let path = UIBezierPath()
         path.move(to: center)
@@ -148,13 +153,17 @@ private final class FlyingHeart: UIView {
         CATransaction.commit()
     }
 
-    /// Wherever it is, it has arrived.
-    func finish() {
+    private func arrive() {
         let ended = ended
         self.ended = nil
+        ended?()
+    }
+
+    /// Wherever it is, it has arrived.
+    func finish() {
         layer.removeAllAnimations()
         removeFromSuperview()
-        ended?()
+        arrive()
     }
 
     private func fade(from: CGFloat, to: CGFloat, over seconds: Double) {
@@ -164,9 +173,9 @@ private final class FlyingHeart: UIView {
         }
     }
 
-    private func leave(after seconds: Double) {
-        UIView.animate(withDuration: 0.25, delay: seconds, options: .curveEaseOut) {
-            self.alpha = 0
+    private func leave(after seconds: Double, over fading: Double = 0.25) {
+        UIView.animate(withDuration: fading, delay: seconds, options: .curveEaseOut) {
+            self.shape.alpha = 0
         } completion: { _ in
             self.finish()
         }

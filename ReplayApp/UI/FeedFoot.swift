@@ -19,7 +19,9 @@ struct FeedFoot: View {
             GlassEffectContainer {
                 if let post {
                     ControlCapsule {
-                        HeartButton(isGiven: isGiven, arrivals: pager.heartsLanded) {
+                        HeartButton(
+                            postID: post.id, isGiven: isGiven, arrivals: pager.heartsLanded
+                        ) {
                             model.toggleLike(post)
                         }
                         ShareButton(post: post, page: model.carouselPage(for: post.id))
@@ -75,6 +77,7 @@ struct FeedFoot: View {
 
 /// The heart: an outline, or the one colour the app has.
 struct HeartButton: View {
+    var postID: String?
     let isGiven: Bool
     /// Counts the hearts that flew here from a double tap.
     var arrivals = 0
@@ -91,7 +94,10 @@ struct HeartButton: View {
         } label: {
             ControlSign(systemImage: symbol, tint: isGiven ? ReplayStyle.liked : ReplayStyle.ink)
                 .contentTransition(.opacity)
-                .animation(.easeInOut(duration: 0.2), value: isGiven)
+                // Another post's heart fades in. One that was just given is
+                // there at once, and bounces.
+                .animation(.easeInOut(duration: 0.2), value: postID)
+                .animation(reduceMotion ? .easeInOut(duration: 0.15) : nil, value: isGiven)
                 .symbolEffect(.bounce, value: reduceMotion ? 0 : presses + arrivals)
         }
         .accessibilityLabel(label)

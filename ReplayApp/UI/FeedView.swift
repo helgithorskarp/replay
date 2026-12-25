@@ -1125,6 +1125,7 @@ struct FeedPagerView: UIViewRepresentable {
         func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
             pendingScrollTargetID = nil
             supersededBindingID = nil
+            parent?.look.messages.dropHints()
             foot?.finishHeart()
         }
 
