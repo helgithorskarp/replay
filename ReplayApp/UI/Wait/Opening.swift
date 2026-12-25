@@ -20,6 +20,8 @@ final class Opening {
     private(set) var noun = ""
     /// "in 38 places", for a few seconds after the count.
     private(set) var places: String?
+    /// Whether there is anything under the number yet. One thing at a time.
+    private(set) var isStatusShown = false
     /// The number and its words make room while a photograph is open.
     private(set) var isReadoutShown = false
     /// How much of the line is full. It never goes back.
@@ -112,6 +114,7 @@ final class Opening {
         isCalm = calm
         number = nil
         places = nil
+        isStatusShown = false
         shown = []
         told = []
         lately = []
@@ -135,6 +138,8 @@ final class Opening {
         let survey = await Task.detached(priority: .userInitiated) {
             LibrarySurvey(records: records)
         }.value
+        // The number does not run ahead of the lights.
+        _ = await Task.detached(priority: .userInitiated) { GlobePainter.shared }.value
         guard !records.isEmpty, !Task.isCancelled else { return }
         noun = survey.noun
         globe.show(survey)
@@ -171,11 +176,14 @@ final class Opening {
             ticks += 1
         }
         finishCount(survey)
-        guard survey.places.count >= 3, !isKnown else { return await rest(1.2, model) }
-        await rest(0.6, model)
-        places = "in \(survey.places.count.formatted()) places"
-        await rest(2.8, model)
-        places = nil
+        if survey.places.count >= 3, !isKnown {
+            await rest(0.5, model)
+            places = "in \(survey.places.count.formatted()) places"
+            await rest(2.6, model)
+            places = nil
+        }
+        isStatusShown = true
+        await rest(1.2, model)
     }
 
     private func finishCount(_ survey: LibrarySurvey) {
@@ -272,7 +280,8 @@ final class Opening {
         await rest(seconds - 0.2, model)
         globe.flare(nearLatitude: place.latitude, longitude: place.longitude)
         await rest(0.2, model)
-        return globe.phase == .onStation
+        // Not whether it has arrived: the last frame may still be to come.
+        return globe.phase != .touring
     }
 
     private func close(_ id: String) {

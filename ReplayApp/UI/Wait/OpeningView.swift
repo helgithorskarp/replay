@@ -100,8 +100,10 @@ struct OpeningView: View {
     }
 
     private var status: String {
-        opening.places
-            ?? (opening.number == nil ? "Reading your library" : model.waitLine.text)
+        if let places = opening.places { return places }
+        guard opening.number != nil else { return "Reading your library" }
+        // The room for it is there before the words are.
+        return opening.isStatusShown ? model.waitLine.text : " "
     }
 
     private var spoken: String {
