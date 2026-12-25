@@ -228,7 +228,7 @@ func umbrella(_ cloth: Int, _ iron: Int) -> Mesh {
 /// A narrow street after rain, signs on both sides, somebody walking home.
 func street(_ s: Settings) -> Scene {
     var scene = Scene(), d = Dice(s.whole("seed", 91))
-    let road = scene.material(Material(.asphalt, V3(0.045, 0.045, 0.05), rough: 0.34, bumps: s.number("puddles", 0.08))), wall = scene.material(Material(.plain, V3(0.09, 0.085, 0.08), bumps: 0.5, bump: 0.2)), iron = scene.material(Material(.plain, V3(0.03, 0.03, 0.03), rough: 0.4, shine: 0.04))
+    let road = scene.material(Material(.asphalt, V3(0.07, 0.07, 0.075), rough: 0.22, bumps: s.number("puddles", 0.08))), wall = scene.material(Material(.plain, V3(0.09, 0.085, 0.08), bumps: 0.5, bump: 0.2)), iron = scene.material(Material(.plain, V3(0.03, 0.03, 0.03), rough: 0.4, shine: 0.04))
     var m = Mesh(); m.pane(V3(-40, 0, 30), V3(40, 0, 30), V3(40, 0, -300), V3(-40, 0, -300), road); scene.put(m)
     let half: Float = 3.6, rooms = scene.material(Material(.facade, bumps: 1.7, bump: 2.9, glow: V3(repeating: s.number("windows", 0.55))))
     let colours = [V3(1, 0.42, 0.12), V3(1, 0.07, 0.05), V3(0.10, 0.65, 1), V3(1, 0.12, 0.50), V3(1, 0.80, 0.50), V3(0.12, 0.95, 0.45), V3(1, 0.92, 0.80)]
@@ -261,7 +261,7 @@ func street(_ s: Settings) -> Scene {
     let coat = scene.material(Material(.plain, V3(0.035, 0.035, 0.045), rough: 0.6, shine: 0.03)), cloth = [V3(0.03, 0.03, 0.035), V3(0.45, 0.45, 0.44), V3(0.35, 0.03, 0.03)].map { scene.material(Material(.plain, $0, rough: 0.45, shine: 0.04, through: 0.25)) }
     for (n, one) in (s.values["people"] as? [[NSNumber]] ?? [[0.3, -4, 0, 1.70, 0]]).enumerated() {
         let q = one.map(\.floatValue)
-        scene.put(person(height: q[3], stride: 0.24, arms: 0.06, hood: false, coatMaterial: coat, legMaterial: coat, skinMaterial: coat), place(V3(q[0], 0, q[1]), turn: .pi + q[2]))
+        scene.put(person(height: q[3], stride: 0.17, arms: 0.10, hood: true, coatMaterial: coat, legMaterial: coat, skinMaterial: coat), place(V3(q[0], 0, q[1]), turn: .pi + q[2]))
         let k = q[3] / 1.75
         scene.put(umbrella(cloth[Int(q[4])], iron), place(V3(q[0] + 0.10, (q[3] - 1.75) * 0.9, q[1] - 0.02), turn: Float(n), size: V3(k, k, k), lean: 0.10, leanTo: Float(n) * 2))
     }

@@ -263,27 +263,29 @@ func person(height: Float = 1.74, stride: Float = 0.25, arms: Float = 0.2, pack:
     let feet = [V3(0.10, 0.05, stride), V3(-0.10, 0.05, -stride)]
     return solid(from: V3(-0.55, -0.05, -0.75) * s, to: V3(0.55, 1.85, 0.75) * s, cell: 0.017 * s, material: { p in
         let q = p / s
-        return q.y > 1.50 ? (hood ? coatMaterial : skinMaterial) : (q.y > (coat ? 0.80 : 0.95) ? coatMaterial : legMaterial)
+        return q.y > 1.50 ? (hood ? coatMaterial : skinMaterial) : (q.y > (coat ? 0.70 : 0.95) ? coatMaterial : legMaterial)
     }) { point in
         let p = point / s
         var d = Shape.pill(p, hip + V3(0, 0.06, 0), neck - V3(0, 0.14, 0), 0.155, 0.165)
-        d = Shape.join(d, Shape.pill(p, V3(-0.16, 1.38, 0), V3(0.16, 1.38, 0), 0.075, 0.075), 0.12)
+        d = Shape.join(d, Shape.pill(p, V3(-0.125, 1.375, 0), V3(0.125, 1.385, 0), 0.072, 0.072), 0.13)
         d = Shape.join(d, Shape.pill(p, neck - V3(0, 0.05, 0), neck + V3(0, 0.1, 0.01), 0.058, 0.055), 0.05)
         let head = p - V3(0, 1.63, 0.035)
         d = Shape.join(d, simd_length(head / V3(0.082, 0.115, 0.098)) * 0.09 - 0.09, hood ? 0.09 : 0.03)
-        if coat { d = Shape.join(d, Shape.pill(p, V3(0, 0.80, 0), V3(0, 1.1, 0), 0.19, 0.15), 0.08) }
+        if coat { d = Shape.join(d, max(Shape.pill(p, V3(0, 0.62, 0), V3(0, 1.1, 0), 0.215, 0.15), 0.69 + 0.012 * sin(p.x * 30) - p.y), 0.05) }
         for (n, foot) in feet.enumerated() {
             let side: Float = n == 0 ? 1 : -1
             let knee = V3(0.10 * side, 0.50, foot.z * 0.55 + 0.05)
             d = Shape.join(d, Shape.pill(p, V3(0.085 * side, 0.90, 0), knee, 0.088, 0.062), 0.05)
             d = Shape.join(d, Shape.pill(p, knee, foot + V3(0, 0.04, -0.02), 0.060, 0.045), 0.02)
             d = Shape.join(d, Shape.pill(p, foot, foot + V3(0, -0.01, 0.15), 0.045, 0.038), 0.03)
-            let shoulder = V3(0.205 * side, 1.37, 0), swing = -side * arms
-            let elbow = shoulder + V3(0.055 * side, -0.29, swing * 0.35 - 0.02), hand = elbow + V3(0.0, -0.23, swing * 0.5 + 0.07)
-            d = Shape.join(d, Shape.pill(p, shoulder, elbow, 0.058, 0.048), 0.05)
-            d = Shape.join(d, Shape.pill(p, elbow, hand, 0.047, 0.036), 0.02)
+            let shoulder = V3(0.172 * side, 1.365, 0), swing = -side * arms, rests = arms < 0.08 // hands in the pockets
+            let elbow = shoulder + V3((rests ? 0.085 : 0.045) * side, -0.27, swing * 0.35 - 0.05), hand = elbow + (rests ? V3(-0.07 * side, -0.19, 0.12) : V3(-0.01 * side, -0.23, swing * 0.5 + 0.07))
+            d = Shape.join(d, Shape.pill(p, shoulder, elbow, 0.062, 0.055), 0.06)
+            d = Shape.join(d, Shape.pill(p, elbow, hand, 0.054, 0.042), 0.03)
         }
         if pack { d = Shape.join(d, Shape.box(p - V3(0, 1.20, -0.24), V3(0.15, 0.25, 0.10), 0.06), 0.03) }
-        return d * 0.9 * s
+        // Cloth hangs in folds.
+        if p.y < 1.48 { d += 0.007 * Noise.layers(p.x * 9 + p.y * 4, p.z * 9 - p.y * 3, 3, 77) }
+        return d * 0.85 * s
     }
 }

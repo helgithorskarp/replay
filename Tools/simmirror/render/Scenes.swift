@@ -75,29 +75,35 @@ func foreground(_ land: inout Land, at centre: V2, size: Float, cells: Int, _ mo
     return near
 }
 
-/// A small tent with a lamp inside.
+/// A small tent with a lamp inside: cloth in panels over two crossed poles.
 func tent(_ scene: inout Scene, at p: V3, turn: Float, colour: V3, glow: Float) {
-    let cloth = scene.material(Material(.plain, colour, rough: 0.7, through: 0.45, bumps: 0.5, bump: 0.05, glow: colour * colour * glow))
-    let half: Float = 1.15, high: Float = 1.25
-    var m = Mesh()
-    let rows = 20, sides = 40
-    var ids: [[UInt32]] = []
-    for j in 0...rows {
-        var line: [UInt32] = []
-        for i in 0...sides {
-            let a = Float(i) / Float(sides) * 2 * .pi, b = Float(j) / Float(rows) * .pi / 2
-            // A dome drawn over two crossed poles: tight between them, proud along them.
-            let pole = pow(abs(cos(2 * (a - .pi / 4))), 6) * 0.10 * sin(b * 2) + 0.95
-            let square = 1 / pow(pow(abs(cos(a)), 3.4) + pow(abs(sin(a)), 3.4), 1 / 3.4)
-            let r = half * cos(b) * pole * (1 + (square - 1) * cos(b))
-            line.append(m.point(V3(cos(a) * r * 1.15, high * sin(b), sin(a) * r), .zero, V2(Float(i) / Float(sides), Float(j) / Float(rows))))
-        }
-        ids.append(line)
+    let cloth = [colour, colour * V3(0.80, 0.62, 0.55)].map { scene.material(Material(.plain, $0, rough: 0.7, through: 0.5, bumps: 0.35, bump: 0.10)) }
+    let skirt = scene.material(Material(.plain, V3(0.11, 0.11, 0.12), rough: 0.8, bumps: 0.3, bump: 0.12)), pole = scene.material(Material(.plain, V3(0.05, 0.05, 0.06), rough: 0.4, shine: 0.04))
+    let half: Float = 1.2, high: Float = 1.15, rows = 28, sides = 64
+    func at(_ i: Int, _ j: Int) -> V3 {
+        let a = Float(i) / Float(sides) * 2 * .pi, v = Float(j) / Float(rows), b = v * .pi / 2
+        // Tight between the poles, proud along them.
+        let square = 1 / pow(pow(abs(cos(a)), 5) + pow(abs(sin(a)), 5), 1 / 5), pull = 1 - 0.13 * pow(abs(cos(2 * a)), 0.8) * sin(b * 2)
+        let r = half * pow(cos(b), 0.80) * (1 + (square - 1) * pow(cos(b), 0.5)) * pull
+        return V3(cos(a) * r * 1.2, high * pow(sin(b), 0.92), sin(a) * r)
     }
-    for j in 0..<rows { for i in 0..<sides { m.quad(ids[j][i], ids[j + 1][i], ids[j + 1][i + 1], ids[j][i + 1], cloth) } }
+    var m = Mesh()
+    let ids = (0...rows).map { j in (0...sides).map { i in m.point(at(i, j), .zero, V2(Float(i) / Float(sides), Float(j) / Float(rows))) } }
+    for j in 0..<rows { for i in 0..<sides {
+        let panel = ((i + sides / 8) / (sides / 4)) % 2
+        m.quad(ids[j][i], ids[j + 1][i], ids[j + 1][i + 1], ids[j][i + 1], j < 3 ? skirt : cloth[panel])
+    } }
     m.smooth()
+    for k in 0..<4 {
+        let i = sides / 8 + k * sides / 4, line = (0...rows).map { at(i, $0) * 1.012 }
+        m.tube(line, line.map { _ in 0.011 }, pole, sides: 6)
+    }
+    for k in 0..<8 { // guy lines
+        let foot = at(k * 8 + 4, 0) * 1.55, up = at(k * 8 + 4, 9)
+        m.tube([up, V3(foot.x, -0.02, foot.z)], [0.004, 0.004], pole, sides: 4)
+    }
     scene.put(m, place(p, turn: turn))
-    if glow > 0 { scene.lamps.append(Lamp(ball: p + V3(0, 0.75, 0), 0.12, V3(1, 0.72, 0.42) * glow * 1.4)) }
+    if glow > 0 { scene.lamps.append(Lamp(ball: p + V3(0.25, 0.45, 0.1), 0.07, V3(1, 0.70, 0.38) * glow)) }
 }
 
 func mountains(_ s: Settings, _ cache: URL) -> Scene {
