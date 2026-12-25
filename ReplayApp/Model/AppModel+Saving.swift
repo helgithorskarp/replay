@@ -33,7 +33,8 @@ extension AppModel {
         #if DEBUG
         guard !holdsTestState else { return true }
         #endif
-        return await noting { try await persistence.saveReader(of: persisted) }
+        let part = ReaderPart(of: persisted)
+        return await noting(theIndex: false) { try await persistence.saveReader(part) }
     }
 
     // MARK: Everything

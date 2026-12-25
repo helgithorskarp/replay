@@ -629,7 +629,11 @@ final class AppModel {
     /// scheduler; `start()` still owns all of that.
     func loadPersistedStateIfNeeded() async throws {
         guard !stateLoaded else { return }
-        persisted = try await persistence.load()
+        let state = try await persistence.load()
+        // The launch and a background window can both be waiting here. The first
+        // one through may have moved on already.
+        guard !stateLoaded else { return }
+        persisted = state
         indexNeedsSaving = false
         feedLength = persisted.feedState.queue.count
         // Tens of megabytes that only grouping reads. The feed does not wait

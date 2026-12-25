@@ -484,6 +484,7 @@ actor AppPersistence {
         // The embedding sidecar is standalone (never merged into the JSON
         // snapshot); a save is simply a good moment to land buffered vectors.
         try? embeddings.flush()
+        try? plates.flush()
     }
 
     private func saveIndex(_ state: PersistedReplayState) throws {
@@ -509,16 +510,6 @@ actor AppPersistence {
         try data.write(to: stateURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         leaveOutOfBackup(stateURL)
         generation = state.generation
-        try saveReader(of: state)
-        // The atomic main snapshot now contains every in-memory delta. If a
-        // crash occurs before removal, replaying duplicate journal records is
-        // harmless because they are keyed by stable asset id.
-        visionJournalBuffer.removeAll(keepingCapacity: true)
-        try? fileManager.removeItem(at: visionJournalURL)
-        // The embedding sidecar is standalone (never merged into the JSON
-        // snapshot); a save is simply a good moment to land buffered vectors.
-        try? embeddings.flush()
-        try? plates.flush()
     }
 
     // MARK: - Grey plates
