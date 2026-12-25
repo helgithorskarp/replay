@@ -12,9 +12,8 @@ enum VisionAdapterError: Error {
 struct VisionAnalysis: Sendable {
     let signals: VisionSignals
     let cropHint: CropHint
-    /// The unreduced, unit-normalized feature print (P5 sidecar payload).
-    /// `signals.featureVector` keeps the 64-d compact form for checkpoint
-    /// compatibility; this full vector supersedes it wherever it is stored.
+    /// The whole feature print, unit length, for the sidecar file.
+    /// `signals.featureVector` is its 64-number form, used where this is missing.
     let fullFeatureVector: [Float]
     /// The same decoded picture, small and grey, for `SameShot`.
     let plate: GreyPlate?
@@ -24,15 +23,10 @@ struct VisionAnalysis: Sendable {
 /// 512px image is reused across all requests before being released.
 actor VisionAdapter {
     private let featureDimensions = 64
-    /// A frame that reads out more lines than this is a document or a screen,
-    /// and the gate refuses it anyway (`RecognizedTextGate.documentLineCount`);
-    /// storing the rest of a page of text would grow every checkpoint for
-    /// nothing. Deliberately above the gate's own bar so the count itself
-    /// stays a usable signal.
-    ///
-    /// Read from Core rather than retyped: the Mac ingest applies the same
-    /// three numbers, and two hand-maintained copies of a retention rule is
-    /// how the seed and the timezone drifted.
+    /// A frame with more lines than this is a document or a screen, which the gate
+    /// refuses anyway (`RecognizedTextGate.documentLineCount`), so the rest of the
+    /// page is not stored. It is above the gate's own bar, so the count still says
+    /// which side of it a frame is on. The Mac ingest reads the same constant.
     private static let maximumRecognizedLines =
         RecognizedTextReadings.maximumLinesPerFrame
     func scoreImage(
@@ -57,15 +51,11 @@ actor VisionAdapter {
                 featureVector: raw.featureVector,
                 textRegionCount: raw.textRegionCount,
                 textRegionCoverage: raw.textRegionCoverage,
-                // The colour the frame averages to, in linear light. Read here
-                // because the pixels are already decoded and in hand; the plate
-                // a multi-photograph page is laid on is derived from it.
+                // The plate behind a page of several photographs is derived from
+                // this. Read here because the pixels are already decoded.
                 meanLinearRGB: VisionAdapter.meanLinearRGB(of: image),
-                // THE BOXES, NOT JUST THEIR CENTRE. `CropPlanner.hint` below
-                // already reduces these to `saliencyPoint`; keeping the
-                // rectangles costs one array on a signal that is already
-                // being written, and it is the only subject geometry the
-                // three quarters of frames with no face box will ever have.
+                // The boxes, not only the centre that `CropPlanner.hint` makes of
+                // them: a frame without a face has no other subject geometry.
                 salientRects: raw.salientRects
             ),
             cropHint: crop,
@@ -97,7 +87,7 @@ actor VisionAdapter {
         return GreyPlate(width: size.width, height: size.height, grey: grey)
     }
 
-    /// THE WORDS IN A PHOTOGRAPH, read when it is about to be shown.
+    /// The words in a photograph, read when it is about to be shown.
     ///
     /// Not part of the scan: on the same frames this one request costs several
     /// times what all the others cost together. And not at the scan's 512
@@ -215,9 +205,8 @@ actor VisionAdapter {
                 videoFrames: videoFrames,
                 textRegionCount: best.analysis.textRegionCount,
                 textRegionCoverage: best.analysis.textRegionCoverage,
-                // The poster's boxes, off the same sampled frame the poster
-                // itself and its crop hint come from. A clip in a cell is that
-                // one still, so its subject geometry is that one still's.
+                // The boxes of the frame the poster and its crop hint come from:
+                // in a cell, a clip is that one still.
                 salientRects: best.analysis.salientRects
             ),
             cropHint: crop,
@@ -259,22 +248,18 @@ actor VisionAdapter {
         let featureVector: [Double]
         let fullFeatureVector: [Float]
         let salientRects: [ReplayCore.NormalizedRect]
-        // Optional because UNKNOWN and NONE are different facts: the
-        // simulator's pixel-statistics fallback cannot run text detection,
-        // and reporting zero coverage there let a photographed banking app
-        // (fabricated label: "garden") showcase full-bleed on the indexing
-        // screen. nil means the question was never asked.
+        // `nil` means nobody looked, which is not the same as no text: the
+        // simulator's stand-in cannot detect any, and a zero from it would let a
+        // photographed screen through.
         let textRegionCount: Int?
         let textRegionCoverage: Double?
     }
 
     private func analyze(_ image: CGImage) async throws -> RawVisionAnalysis {
         #if targetEnvironment(simulator)
-        // Vision's learned models (aesthetics, classification, feature prints)
-        // cannot create their inference context on some simulators and throw
-        // for every image, which previously excluded the entire library as
-        // io-failed. Pixel-statistics stand-ins keep the full indexing, gating,
-        // and feed flow testable in the simulator; devices never take this path.
+        // On some simulators Vision's learned models cannot run and throw for
+        // every image. Stand-ins made from pixel statistics keep the scan and the
+        // feed testable there. A phone never takes this path.
         do {
             return try await analyzeWithVision(image)
         } catch {
@@ -286,22 +271,13 @@ actor VisionAdapter {
     }
 
     private func analyzeWithVision(_ image: CGImage) async throws -> RawVisionAnalysis {
-        // One handler, one batched perform. The old shape — six separate
-        // `Request().perform(on: image)` calls — constructed six
-        // ImageRequestHandlers and re-ingested the image six times; its
-        // comment claimed sequencing "reuses the same decoded thumbnail",
-        // which was false. The batched perform is ~3x on this stage
-        // (measured 2.9-3.0x, twice, independently; bit-identical outputs
-        // across all 768 feature-print floats): the six requests run
-        // concurrently inside one handler, so wall time is the dearest
-        // request (ClassifyImage), not the sum. Peak footprint measured
-        // 86-94 MB batched vs 84-85 sequential — memory was never the
-        // constraint the old comment worried about.
+        // One handler and one batched perform. The six requests run side by side
+        // on one ingested image, about three times as fast as six separate calls,
+        // with identical results and hardly more memory.
         //
-        // DetectTextRectangles is geometry only, and geometry is all the scan
-        // asks of writing: dense text is a strong sign of a photographed
-        // screen, a scan or a receipt. Reading it is `readWords`, later, for
-        // the few frames that are about to be shown.
+        // `DetectTextRectangles` finds writing without reading it, which is all the
+        // scan needs: dense text is a strong sign of a screen, a scan or a receipt.
+        // `readWords` reads it later, for the few frames about to be shown.
         try Task.checkCancellation()
         let handler = ImageRequestHandler(image)
 
@@ -312,9 +288,9 @@ actor VisionAdapter {
             CalculateImageAestheticsScoresRequest(),
             DetectFaceRectanglesRequest(),
             ClassifyImageRequest(),
-            // PINNED. See `FeaturePrintPin`: the OS's current revision is a
-            // version number Apple owns, and every fitted distance and every
-            // `JunkProbe` coefficient in this project lives in this exact space.
+            // Pinned, see `FeaturePrintPin`: every fitted distance and every
+            // `JunkProbe` coefficient belongs to this revision's space, and the
+            // system's default revision can change.
             GenerateImageFeaturePrintRequest(.revision2),
             GenerateAttentionBasedSaliencyImageRequest(),
             DetectTextRectanglesRequest()
@@ -351,9 +327,8 @@ actor VisionAdapter {
     }
 
     #if targetEnvironment(simulator)
-    /// Deterministic stand-in signals for simulators without a working Vision
-    /// inference stack: an 8×8 luminance grid as the distance vector and a
-    /// contrast proxy as the aesthetic score. Real devices never use this.
+    /// Stand-in signals for simulators where Vision cannot run: an 8×8 luminance
+    /// grid as the distance vector and the contrast as the aesthetic score.
     private static func simulatorFallbackAnalysis(
         _ image: CGImage
     ) -> RawVisionAnalysis {
@@ -384,11 +359,9 @@ actor VisionAdapter {
         // Map the contrast proxy onto Vision's documented -1...1 range so the
         // shared normalization keeps producing a mid-band spread of scores.
         let overallScore = Float(min(0.6, max(-0.4, variance * 6 - 0.35)))
-        // Label-less signals score near zero on post-worthiness (people +
-        // experience dominate the formula), which empties the simulator feed
-        // entirely and makes the whole flow unverifiable. Deterministic
-        // pseudo-labels and occasional synthetic faces keep the simulator an
-        // honest rehearsal of the device pipeline; devices never see these.
+        // Without labels and faces nothing is worth a post and the simulator's feed
+        // would be empty, so each picture gets a made-up label and some get a face,
+        // always the same ones for the same pixels.
         var pixelHash: UInt64 = 1_469_598_103_934_665_603
         for value in pixels {
             pixelHash ^= UInt64(value)
@@ -419,21 +392,12 @@ actor VisionAdapter {
         min(1, max(0, (Double(score) + 1) / 2))
     }
 
-    /// THE COLOUR THE FRAME AVERAGES TO, in LINEAR light, from a 16x16 box
-    /// downsample. Three channels, 0...1.
+    /// The colour the frame averages to, in linear light: three channels, 0...1,
+    /// from a 16x16 box downsample, which is as fine as a mean needs.
     ///
-    /// It is decoded here rather than anywhere else for one reason: this is the
-    /// only place in the app that already holds the pixels. Sixteen by sixteen
-    /// because the quantity wanted is a MEAN and nothing else — no detail, no
-    /// structure — and because a plate derived from a smaller sample of a
-    /// photograph of a crowd starts to wobble between neighbouring frames of
-    /// one afternoon.
-    ///
-    /// sRGB is decoded to linear BEFORE averaging. Averaging encoded values and
-    /// decoding afterwards is the mistake that makes derived light come out as
-    /// a warm grey: the encoding is a power curve, so the mean of the encodings
-    /// is not the encoding of the mean, and the error is largest exactly where
-    /// this is used — in the dark.
+    /// sRGB is decoded to linear before averaging. The encoding is a power curve,
+    /// so averaging first and decoding afterwards gives a warm grey, and the error
+    /// is largest in the dark, where the plate is used.
     nonisolated static func meanLinearRGB(of image: CGImage) -> [Double]? {
         let side = 16
         var pixels = [UInt8](repeating: 0, count: side * side * 4)
