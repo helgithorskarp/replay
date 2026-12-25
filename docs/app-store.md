@@ -4,6 +4,24 @@ Everything App Store Connect asks for, ready to paste. Lengths are checked by
 `python3 Tools/store-text.py`. The last section lists what only the owner can
 decide.
 
+## In what order
+
+1. Settle the last section. The intro and the support address stop a release;
+   the rest can be answered while filling in the form.
+2. In App Store Connect, create the app: iOS, English, bundle id
+   `is.replay.app`. The SKU is private and can be `replay`.
+3. In Xcode, choose Any iOS Device, then Product, Archive. The archive has to be
+   made in a checkout that has the intro's pictures and clips. They are not in
+   the public repository, and without them the app builds and opens on a plain
+   welcome page instead of the three samples.
+4. Run `Tools/audit-offline.sh` on the app inside the archive
+   (`Replay.xcarchive/Products/Applications/Replay.app`).
+5. Distribute it to TestFlight first and go through `QA-DEVICE.md` on a phone.
+   This is version 1.0, build 1. Every further upload needs a higher build
+   number, the setting `CURRENT_PROJECT_VERSION`.
+6. Fill in the page from the sections below, attach the screen recording, and
+   submit.
+
 ## Name
 
 These were judged for clarity only. Nobody has checked whether a name is free
@@ -97,9 +115,16 @@ app as well when it is given one. The privacy manifest in the app says the same:
 no tracking, no collected data, and a reason for each of the three system APIs
 that need one.
 
-App Store Connect also asks for the web address of a privacy policy. The text is
-`ReplayApp/UI/Legal/PrivacyPolicy.md`. Put that file on a web page and write the
-address in `AppLinks.swift`, and the app links to it as well.
+App Store Connect also asks for the web address of a privacy policy. The text in
+the app is `ReplayApp/UI/Legal/PrivacyPolicy.md`, and anybody can already read
+the same file on the project's page on GitHub. Paste this:
+
+    https://github.com/helgithorskarp/replay/blob/main/ReplayApp/UI/Legal/PrivacyPolicy.md
+
+It holds as long as the repository is public and the file stays where it is, so
+publish a changed policy there before the version that contains it. With an
+address of your own, use that instead. Written into `AppLinks.swift`, either one
+also appears under the policy in the app, which works without it.
 
 ## Age rating
 
@@ -126,8 +151,19 @@ from the list, so look at them again if they are replaced.
 - **Content rights:** yes, the app contains third-party content, and yes, there
   are rights to it: 47 songs under CC0 and CC BY, place names from GeoNames
   under CC BY 4.0, map data from Natural Earth in the public domain. All are
-  credited in Settings, Credits and licences.
+  credited in Settings, Credits and licences. The two files of weights
+  (`InterestHead`, `JunkProbe`) were made for Replay and hold numbers, no
+  pictures. The intro is not covered by this answer until it is settled below.
 - **Sign-in:** none, so no demo account.
+- **Licence agreement:** Apple's standard one, which is what the app says too.
+- **Made for Kids:** no.
+- **Devices:** iPhone only, so no iPad screenshots are asked for. It still runs
+  on an iPad, in an iPhone-sized window. Under Pricing and Availability, untick
+  Mac and Apple Vision Pro: nobody has tried it there.
+- **Accessibility:** optional. The app is built for VoiceOver, Larger Text, Dark
+  Interface, Sufficient Contrast and Reduced Motion. Declare each only after
+  trying it on a phone. Not Captions, and not Audio Descriptions: the videos are
+  the reader's own.
 
 ## Notes for App Review
 
@@ -151,17 +187,73 @@ With the unlock on, add:
 Attach a screen recording of these steps, because the result depends on the
 library of whoever tests it.
 
+## If App Review asks
+
+Answers that are true of the code, ready to send.
+
+**What does the app do with photos?**
+
+> It reads them on the phone to choose, group and order them into a feed. Apple's Vision framework does the reading. No photo, and nothing learned from one, is sent to us or to anybody else. The app has no server.
+
+**Does it use face data?**
+
+> It finds out whether there is a face in a photo and where in the picture it is, with Apple's Vision framework. It uses that to choose photos and to lay out pages. It does not recognise who anybody is, and it does not compare faces. The positions are kept in the app's own folder on the phone until the person chooses Start over in Settings or deletes the app. They are never shared, with anybody. The privacy policy says this under What Replay keeps on your iPhone.
+
+**Does it send personal data to a third-party AI service?**
+
+> No. The app contacts no such service, and no other server of any kind.
+
+**Why does it ask for the whole library, and does it work with less?**
+
+> The feed is made of everything somebody has photographed, so all of it gives the best result. Limited access works in full: the feed is made of the chosen photos, and Settings has a button to change them. Refusing leads to a page that explains how to allow it later.
+
+**Why the background mode "processing"?**
+
+> Reading a large library takes time. The rest of it is read by one BGProcessingTask while the phone charges. The app does nothing else in the background, and plays no sound there.
+
+**Why is the app's folder visible in the Files app?**
+
+> People can add their own songs there, in the folder Music, and the feed plays those instead. Nothing else is in it. The songs are never part of what is shared.
+
+**Do you have the rights to the music?**
+
+> Yes. All 47 songs are published under CC0 or Creative Commons Attribution, which allow use in an app. Title, artist, source and licence of each are in Settings, Credits and licences.
+
+**We only saw an empty page.**
+
+> The phone's library had no photos of its own, or only screenshots and saved pictures, which the app leaves out on purpose. Please use a phone with at least 200 photos taken by its camera, or see the attached recording.
+
 ## Screenshots
 
-6.9-inch, portrait, five at most: a post with one photograph, a post with
-several, the globe while it reads the library, Loved, and Settings at Privacy.
-Real memories look best. Everyone who can be recognised has to agree first.
+Only one size is needed, 6.9-inch: 1320 by 2868, portrait, straight from an
+iPhone 17 Pro Max or its simulator. App Store Connect scales them for the rest.
+One to ten are allowed. These five, in this order, because a search result shows
+only the first three:
+
+1. A post with one photograph of a place, with its name and date.
+2. A post with several photographs on one page.
+3. The globe while it reads the library, with the count.
+4. A video post, or another place far from the first.
+5. Settings, scrolled to Privacy.
+
+- No screen that only a debug build has, and no sound badge in the way.
+- Everyone who can be recognised has to agree first. Pictures without people
+  need nobody's permission.
+- Where that is too much to ask, `Tools/simmirror/invent.py` draws a library
+  nobody took. The pictures on the GitHub page were made with it.
+- For the usual 9:41 and a full battery in a simulator:
+  `xcrun simctl status_bar booted override --time 9:41 --batteryState charged --batteryLevel 100`
+
+The recording for App Review is not shown to anybody else. It can be made on
+your own phone, over your own library.
 
 ## Turning the unlock on
 
 1. Sign the Paid Apps agreement and fill in bank and tax details.
 2. Create a non-consumable product with the id `is.replay.app.unlock`, and set
-   its price, its name and a screenshot for review.
+   its price, its name and a screenshot for review. Family Sharing is off unless
+   you turn it on there, and cannot be turned off again. The app is ready for
+   either: a member's purchase counts as their own, and ends when sharing does.
 3. Set `UnlockSwitch.isBuiltOn` to true. The test that says the app sells
    nothing then fails, on purpose: change it in the same commit.
 4. Add the paragraphs marked above to the description and the review notes.
@@ -181,13 +273,21 @@ a local App Store that charges nothing.
   sound. Both belong to somebody else. Replace it, or remove its sound and ask
   about the pictures.
 - **Marks of a school or a venue in the intro**, for the same reason.
-- **Support address.** App Store Connect needs a support web page. The app shows
-  a Contact row as soon as `AppLinks.supportAddress` is filled in. Use an
-  address made for this, never a personal one: the repository is public.
-- **Privacy policy address**, as above.
+- **Support address.** App Store Connect needs a support web page where people
+  can reach you, and App Review wants a way to do that in the app as well. The
+  app shows a Contact row as soon as `AppLinks.supportAddress` is filled in, and
+  none before. Use an address made for this, never a personal one: the
+  repository is public.
+- **Privacy policy address:** the one above, or your own.
 - **Free or paid,** and the price. The local test file says $4.99, which is a
   placeholder and not a proposal.
 - **The name**, after a search for others who use it.
 - **Seller details.** The name shown as the seller, the copyright line, and for
   the European Union whether you act as a trader, which publishes an address.
 - **Countries.** The app is in English only.
+- **Contact for App Review:** a name, a telephone number and an email address.
+  Only Apple sees them.
+- **The line under the project's name on GitHub.** It still says that a language
+  model runs on the phone. None does any more. It should say:
+
+  > An iPhone app that turns your camera roll into a full-screen feed of memories, entirely on the phone.
