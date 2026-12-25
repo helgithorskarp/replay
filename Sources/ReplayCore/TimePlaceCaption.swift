@@ -212,14 +212,18 @@ public enum TimePlaceCaption {
                 // headlined "the fourth of july, documented".
                 if let holiday = inputs.holiday?
                     .trimmingCharacters(in: .whitespacesAndNewlines),
-                   !holiday.isEmpty {
+                   !holiday.isEmpty,
+                   CaptionOccasionFacts.isKnown(holiday, in: locale) {
                     return Rung(
                         text: spanned(holiday, yearSpan, " "),
                         family: "date-holiday"
                     )
                 }
                 return Rung(
-                    text: "\(month) \(start.day ?? 1), \(only / 100)",
+                    text: SpokenDate.day(
+                        start.day ?? 1, month: only % 100, year: only / 100,
+                        dayFirst: locale.map(SpokenDate.isDayFirst) ?? false
+                    ),
                     family: "date-day"
                 )
             }
@@ -358,6 +362,83 @@ public enum TimePlaceCaption {
             [.day], from: startOrdinal, to: endOrdinal
         ).day ?? 0
         return max(1, difference + 1)
+    }
+}
+
+/// What a post says about itself on the screen: where, if that is known, and
+/// when.
+public struct DisplayCaption: Hashable, Sendable {
+    public var place: String?
+    public var date: String
+
+    public init(place: String?, date: String) {
+        self.place = place
+        self.date = date
+    }
+
+    /// The whole post in one sentence, for a reader who cannot see it:
+    /// "Post 3, Lisbon, January 1, 2024, 9 photos".
+    public func sentence(position: Int, photos: Int, videos: Int) -> String {
+        func counted(_ count: Int, _ noun: String) -> String? {
+            count > 0 ? "\(count) \(noun)\(count == 1 ? "" : "s")" : nil
+        }
+        let contents = [counted(photos, "photo"), counted(videos, "video")]
+            .compactMap(\.self).joined(separator: " and ")
+        return ["Post \(position)", place, date, contents]
+            .compactMap(\.self).filter { !$0.isEmpty }
+            .joined(separator: ", ")
+    }
+}
+
+extension PostSpec {
+    /// The caption in the reader's own date order. A post made before the facts
+    /// were stored with it keeps the words it was given.
+    public func caption(for locale: Locale = .current) -> DisplayCaption {
+        if let captionInputs {
+            return TimePlaceCaption.display(inputs: captionInputs, locale: locale)
+        }
+        return subhead.isEmpty
+            ? DisplayCaption(place: nil, date: headline)
+            : DisplayCaption(place: headline, date: subhead)
+    }
+}
+
+/// THE ONE PLACE A DAY IS WRITTEN OUT.
+///
+/// The words are English everywhere, because the app is. The order is the
+/// region's: "January 4, 2024" in New York, "4 January 2024" in London and
+/// Reykjavík. The system knows which regions do which, so it is asked for the
+/// order and nothing else; its own full format would bring other calendars'
+/// years and a full stop after the day in some regions.
+public enum SpokenDate {
+    public static func day(
+        _ date: Date, timeZone: TimeZone = .current, locale: Locale = .current
+    ) -> String {
+        let parts = ReplayMath.calendar(timeZone: timeZone)
+            .dateComponents([.year, .month, .day], from: date)
+        return day(
+            parts.day ?? 1, month: parts.month ?? 1, year: parts.year ?? 1970,
+            dayFirst: isDayFirst(locale)
+        )
+    }
+
+    static func day(
+        _ day: Int, month: Int, year: Int, dayFirst: Bool
+    ) -> String {
+        let month = TimePlaceCaption.monthName(month)
+        return dayFirst ? "\(day) \(month) \(year)" : "\(month) \(day), \(year)"
+    }
+
+    static func isDayFirst(_ locale: Locale) -> Bool {
+        guard let region = locale.region?.identifier,
+              let format = DateFormatter.dateFormat(
+                  fromTemplate: "MMMMd", options: 0,
+                  locale: Locale(identifier: "en_\(region)")
+              ),
+              let day = format.firstIndex(of: "d"),
+              let month = format.firstIndex(of: "M")
+        else { return false }
+        return day < month
     }
 }
 
