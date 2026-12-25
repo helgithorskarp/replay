@@ -191,7 +191,7 @@ struct FeedView: View {
                         showSettings: { settingsPresented = true },
                         story: look.isOnTail ? nil : currentPost.map(storyActions)
                     )
-                    .pinnedAsHeader(topInset: viewport.safeAreaInsets.top)
+                    .pinnedAsHeader()
                     .clearsForLooking()
                     .accessibilityHidden(lovedPresented)
                 }
@@ -1220,8 +1220,7 @@ private struct FeedPageCellView: View {
                     post: post,
                     position: index + 1,
                     canHide: kind == .feed,
-                    isActive: activeState.isActive(id),
-                    safeAreaInsets: safeAreaInsets
+                    isActive: activeState.isActive(id)
                 )
                 // Explicit per-post identity: without it a recycled cell's
                 // SwiftUI tree keeps the previous post's @State (carousel
@@ -1292,7 +1291,6 @@ private struct PostPage: View {
     let position: Int
     let canHide: Bool
     let isActive: Bool
-    let safeAreaInsets: EdgeInsets
     @State private var selectedMediaIndex = 0
     @State private var heartBurstID = 0
     @State private var heartBurstVisible = false
@@ -1385,8 +1383,7 @@ private struct PostPage: View {
 
             ProtectedOverlay(
                 post: post,
-                selectedMediaIndex: selectedMediaIndex,
-                safeAreaInsets: safeAreaInsets
+                selectedMediaIndex: selectedMediaIndex
             )
             .clearsForLooking()
         }
@@ -1400,7 +1397,6 @@ private struct ProtectedOverlay: View {
     @Environment(AppModel.self) private var model
     let post: PostSpec
     let selectedMediaIndex: Int
-    let safeAreaInsets: EdgeInsets
 
     /// Segments count PAGES, not frames. A tiled page puts four frames on one
     /// page and a grid six, so a twelve-frame dump shows two or three segments

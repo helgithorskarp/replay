@@ -14,12 +14,27 @@ enum ReplayStyle {
     /// Every round glass button, everywhere.
     static let button = CGFloat(PageMetrics.button)
     static let buttonSpacing: CGFloat = 10
-    /// The wordmark's centre, measured down from the top safe area.
-    static let wordmarkCentre: CGFloat = 28
-    /// The foot of the header's buttons, measured down from the top of the
-    /// screen.
-    static func headerFloor(safeArea: CGFloat) -> CGFloat {
-        safeArea + wordmarkCentre + button / 2
+    /// The wordmark's centre, measured down from the top of the glass.
+    ///
+    /// Never from the safe area: that is 59 or 62 on one phone and zero to a
+    /// view that already ignores it, so the mark moved between screens. The
+    /// pages are planned around the same number.
+    @MainActor static var wordmarkCentre: CGFloat {
+        let screen = UIApplication.shared.connectedScenes
+            .compactMap { ($0 as? UIWindowScene)?.screen.bounds.size }.first
+        return wordmarkCentre(screen: screen ?? .zero)
+    }
+    /// A phone with a home button has a clock a third as tall, and a page so
+    /// short that a mark standing as low as on the others covers the picture.
+    static func wordmarkCentre(screen: CGSize) -> CGFloat {
+        screen.height < screen.width * 2 ? 48 : CGFloat(PageMetrics.wordmarkCentre)
+    }
+    /// The top and the foot of the header's buttons, from the top of the glass.
+    @MainActor static var headerTop: CGFloat { wordmarkCentre - button / 2 }
+    @MainActor static var headerFloor: CGFloat { wordmarkCentre + button / 2 }
+    /// The top of the position bar.
+    @MainActor static var positionBar: CGFloat {
+        headerFloor + CGFloat(PageMetrics.positionBarGap)
     }
     /// The caption's last baseline and the foot of the buttons beside it,
     /// measured up from the bottom of the screen.

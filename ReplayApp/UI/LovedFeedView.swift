@@ -26,7 +26,11 @@ struct LovedFeedView: View {
         ZStack {
             Color.black
             if posts.isEmpty {
-                empty
+                MessageScreen(
+                    title: "Nothing loved yet",
+                    detail: "Double tap a story to keep it here.",
+                    safeAreaInsets: safeAreaInsets
+                )
             } else {
                 FeedPagerView(
                     kind: .loved,
@@ -43,7 +47,7 @@ struct LovedFeedView: View {
                 backToTop: posts.count > 1 ? { visiblePostID = posts.first?.id } : nil,
                 close: close
             )
-            .pinnedAsHeader(topInset: safeAreaInsets.top)
+            .pinnedAsHeader()
             .clearsForLooking()
         }
         .onChange(of: visiblePostID, initial: true) { _, id in
@@ -52,27 +56,5 @@ struct LovedFeedView: View {
         }
         .accessibilityAddTraits(.isModal)
         .accessibilityAction(.escape, close)
-    }
-
-    private var empty: some View {
-        // Scrolls only when the largest text does not fit.
-        ScrollView {
-            VStack(spacing: 10) {
-                Text("Nothing loved yet")
-                    .font(ReplayStyle.title)
-                    .tracking(ReplayStyle.titleTracking)
-                    .foregroundStyle(ReplayStyle.ink)
-                    .accessibilityAddTraits(.isHeader)
-                Text("Double tap a story to keep it here.")
-                    .font(ReplayStyle.body)
-                    .foregroundStyle(ReplayStyle.secondInk)
-            }
-            .multilineTextAlignment(.center)
-            .padding(.horizontal, 34)
-            .padding(.top, safeAreaInsets.top + ReplayStyle.wordmarkCentre * 2)
-            .frame(maxWidth: .infinity)
-        }
-        .defaultScrollAnchor(.center, for: .alignment)
-        .scrollBounceBehavior(.basedOnSize)
     }
 }

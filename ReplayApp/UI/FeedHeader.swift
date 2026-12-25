@@ -90,12 +90,9 @@ struct LovedHeader: View {
 
 extension View {
     /// Where the header stands, everywhere it stands.
-    func pinnedAsHeader(topInset: CGFloat) -> some View {
+    func pinnedAsHeader() -> some View {
         padding(.horizontal, ReplayStyle.margin)
-            .padding(
-                .top,
-                ReplayStyle.headerFloor(safeArea: topInset) - ReplayStyle.button
-            )
+            .padding(.top, ReplayStyle.headerTop)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .foregroundStyle(ReplayStyle.ink)
     }

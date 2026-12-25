@@ -335,7 +335,7 @@ private struct PhotoPermissionView: View {
                 toggleMuted: model.toggleSampleSound,
                 showsMenu: false
             )
-            .pinnedAsHeader(topInset: safeTop)
+            .pinnedAsHeader()
         } else {
             Wordmark()
                 .frame(
@@ -1249,7 +1249,7 @@ private struct IndexingView: View {
 
                 horizon(size: size, baseline: baseline)
 
-                topChrome(safeTop: safe.top)
+                topChrome
 
                 readout(safeBottom: safeBottom)
             }
@@ -2260,9 +2260,7 @@ private struct FailureView: View {
                 },
                 safeAreaInsets: screen.safeAreaInsets
             )
-            .overlay(alignment: .topLeading) {
-                Wordmark(safeTop: screen.safeAreaInsets.top)
-            }
+            .overlay(alignment: .topLeading) { Wordmark() }
         }
         .ignoresSafeArea()
     }
