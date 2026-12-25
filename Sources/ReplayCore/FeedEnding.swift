@@ -18,7 +18,8 @@ extension FeedRanker {
         var appeal: Double
         /// How many people its pictures show up close, on the average.
         var company: Double
-        /// A favourite, a photograph of the last weeks, or half of a story told in two.
+        /// A favourite, a photograph of the last weeks, half of a story told in two, or
+        /// a pet.
         var stays = false
     }
 

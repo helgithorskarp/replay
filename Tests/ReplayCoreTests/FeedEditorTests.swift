@@ -172,6 +172,42 @@ struct FeedEditorTests {
         #expect(FeedRanker.behindTheRest(cut, after: Array(feed.prefix(20)), isFinished: true).isEmpty)
     }
 
+    @Test("A plain picture of a pet is still a picture of somebody of theirs")
+    func endsWhileGoodButNotBeforeAPet() {
+        let names = (0..<45).map { "photo\($0)" }
+        let signals = names.enumerated().map { k, name in
+            VisionSignals(
+                assetID: name, aestheticScore: 0.6,
+                featureVector: Frame(id: name, second: 0, worth: 0, axis: k * 3).vector
+            )
+        }
+        let assets = names.enumerated().map { k, name in
+            AssetRecord(stableID: name, creationDate: start.addingTimeInterval(Double(k) * 86_400 * 40))
+        }
+        let byID = Dictionary(uniqueKeysWithValues: assets.map { ($0.stableID, $0) })
+        /// Two plain posts among good ones, and the subject one of them shows.
+        func gone(_ subject: String?) -> Set<Int> {
+            var selected = Array(names.indices)
+            return Set(FeedRanker.arrangeStorefront(
+                selected: &selected, prepared: names.map { post($0, [$0]) },
+                assetsByID: byID, assetSubjectKeys: subject.map { [names[7]: $0] } ?? [:],
+                pageLaw: PageLaw(assetsByID: byID),
+                context: RankingContext(
+                    assets: assets,
+                    signals: Dictionary(uniqueKeysWithValues: zip(names, signals)),
+                    clusters: [], referenceDate: start.addingTimeInterval(86_400 * 4_000),
+                    deviceTimeZone: .gmt,
+                    worthByID: Dictionary(uniqueKeysWithValues: names.enumerated().map {
+                        ($1, $0 == 7 || $0 == 9 ? 0.2 : 0.7 + Double($0) / 500)
+                    })
+                )
+            ).gone)
+        }
+        #expect(gone(nil) == [7, 9])
+        #expect(gone("dog") == [9])
+        #expect(gone("plant") == [7, 9])
+    }
+
     @Test("Posts that go leave the others where they were and take no part in the end")
     func theEndAfterTheCut() {
         let cards = (0..<45).map {

@@ -1308,6 +1308,12 @@ extension FeedRanker {
 
         let cards = selected.map { card(prepared[$0].spec) }
         let earlier = context.feedState.queue.map(card)
+        /// More than half its pictures are of a pet. That is somebody of theirs, and how
+        /// many such posts there may be is settled already (`petPostsOverShare`).
+        func isOfAPet(_ ids: [String]) -> Bool {
+            ids.filter { assetSubjectKeys[$0].flatMap(RecurringSubjectBudget.pet) != nil }
+                .count * 2 > ids.count
+        }
         // Halfway through a scan nobody knows yet what this library has to offer.
         let behind = RuleSwitches.isDisabled("feed.endsWhileGood")
             || context.evidenceFraction < 1
@@ -1321,6 +1327,7 @@ extension FeedRanker {
                         return asset.isFavorite || asset.creationDate
                             > context.referenceDate.addingTimeInterval(-stillNew)
                     } || RankingPolicy.isKindTelling(prepared[index].candidate.clusterID)
+                        || isOfAPet(ids)
                 )
             }, after: earlier.map(\.appeal), isFinished: context.feedIsFinished)
         let order = storefrontOrder(
