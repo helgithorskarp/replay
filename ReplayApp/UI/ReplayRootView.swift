@@ -2259,58 +2259,26 @@ private struct MarkerLayer: View, Equatable {
 
 // MARK: - Failure
 
+/// The same page as every other screen with something to say.
 private struct FailureView: View {
     @Environment(AppModel.self) private var model
-    @State private var isTrying = false
     let message: String
 
     var body: some View {
-        ZStack {
-            Color.black.ignoresSafeArea()
-            ViewThatFits(in: .vertical) {
-                content
-                ScrollView { content }
+        GeometryReader { screen in
+            MessageScreen(
+                title: "Replay couldn’t open your feed.",
+                detail: "\(message) Your photos are not affected.",
+                // Leaves this screen at once, so a second tap finds nothing.
+                action: .init("Try again") {
+                    Task { await model.retryAfterFailure() }
+                },
+                safeAreaInsets: screen.safeAreaInsets
+            )
+            .overlay(alignment: .topLeading) {
+                Wordmark(safeTop: screen.safeAreaInsets.top)
             }
         }
-    }
-
-    private var content: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Spacer(minLength: 24)
-            Text("Replay couldn’t open your feed.")
-                .font(ReplayStyle.title)
-                .tracking(ReplayStyle.titleTracking)
-                .foregroundStyle(ReplayStyle.ink)
-                .accessibilityAddTraits(.isHeader)
-            Text(message)
-                .font(ReplayStyle.body)
-                .foregroundStyle(ReplayStyle.secondInk)
-                .padding(.top, 14)
-            Text("Your photos are not affected.")
-                .font(ReplayStyle.body)
-                .foregroundStyle(ReplayStyle.secondInk)
-                .padding(.top, 6)
-            Spacer(minLength: 24)
-            Button {
-                isTrying = true
-                Task {
-                    await model.retryAfterFailure()
-                    isTrying = false
-                }
-            } label: {
-                Text("Try again")
-                    .font(ReplayStyle.buttonLabel)
-                    .foregroundStyle(.black)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
-            }
-            .buttonStyle(.glassProminent)
-            .controlSize(.large)
-            .tint(.white)
-            .disabled(isTrying)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, ReplayStyle.margin)
-        .padding(.bottom, 26)
+        .ignoresSafeArea()
     }
 }

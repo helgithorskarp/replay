@@ -154,6 +154,12 @@ final class SettingsUITests: XCTestCase {
     func testAStoreThatCannotBeReachedSaysSo() throws {
         openTheUnlockPage(shop: "offline")
         XCTAssertTrue(app.buttons["Try again"].waitForExistence(timeout: 30))
+        app.buttons["Restore purchase"].tap()
+        XCTAssertTrue(
+            app.staticTexts["That did not go through. You can try again."]
+                .waitForExistence(timeout: 10),
+            "Restore says nothing without a price"
+        )
         shoot("unlock-unreachable")
         app.swipeUp()
         XCTAssertTrue(app.buttons["Restore purchase"].exists, "nothing comes after the page")
