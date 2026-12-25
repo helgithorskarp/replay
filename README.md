@@ -12,7 +12,9 @@ Built by Helgi Þór Skarphéðinsson. A personal iOS project, in active develop
 4. **It chooses.** Each post keeps the frames worth showing, opens on the best one, and is laid out for the photos it actually has.
 5. **It orders the feed** so that no two neighbours are the same day, the same place or the same picture.
 
-A dotted globe shows where each story happened, and the feed plays music that fits it.
+A dotted globe shows where each story happened. Ask for sound and the feed plays music that fits it.
+
+A photo is shared as its original and a page exactly as it looks. Neither says where it was taken.
 
 ## Privacy
 
@@ -23,7 +25,7 @@ Everything above happens on the phone. There is no account, no analytics, no ser
 | Path | Role |
 | --- | --- |
 | `Sources/ReplayCore` | Grouping, ranking, page layout, captions and music choice. Plain Swift with no dependencies, so it runs and is tested on a Mac |
-| `ReplayApp` | The SwiftUI app: feed, Metal globe, PhotoKit and Vision adapters, playback and export |
+| `ReplayApp` | The SwiftUI app: feed, Metal globe, PhotoKit and Vision adapters, playback and sharing |
 | `Tests/ReplayCoreTests` | Tests for the core |
 | `ReplayAppTests`, `ReplayUITests` | App, layout and gesture tests |
 | `Sources/ReplayDiag` and the other tools | Run the same pipeline over a saved library on a Mac and explain every decision |
