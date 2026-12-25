@@ -1,4 +1,73 @@
 import Foundation
+import ReplayCore
+
+/// What plays with a post.
+extension AppModel {
+    /// The song that is reaching the reader now.
+    var songHeard: FeedSong? {
+        playback.songHeard.flatMap { musicLibrary?.song(at: $0) }
+    }
+
+    /// The reader's choice for this post, else one of the reader's own songs, else
+    /// the one the feed gave it. `PostSpec.trackID` always holds the last, so own
+    /// files never enter the feed's state. No music is part of what is shared.
+    func song(for post: PostSpec) -> FeedSong? {
+        guard let library = musicLibrary else { return nil }
+        if let chosen = persisted.preferences.otherSongs[post.id]?.last,
+           let song = library.song(id: chosen) {
+            return song
+        }
+        let given = library.personalTrack(forTrackID: post.trackID, seed: post.seed)?.id
+            ?? post.trackID
+        let unwanted = unwantedSongs
+        guard unwanted.contains(given) else { return library.song(id: given) }
+        return library.another(than: given, avoiding: unwanted) ?? library.song(id: given)
+    }
+
+    /// The song of this post is not what the reader wants to hear with it. The next
+    /// one is like it, and none that a post beside it plays.
+    func playAnotherSong(for post: PostSpec) {
+        guard let library = musicLibrary, let current = song(for: post) else { return }
+        // This belongs to the reader's small file, not to the index.
+        let indexNeededSaving = indexNeedsSaving
+        var heard = persisted.preferences.otherSongs[post.id] ?? [current.id]
+        let place = posts.firstIndex { $0.id == post.id }
+        let beside = place.map { place in
+            posts[max(0, place - 3)..<min(posts.count, place + 4)]
+                .filter { $0.id != post.id }.compactMap { song(for: $0)?.id }
+        } ?? []
+        var next = library.another(
+            than: current.id, avoiding: unwantedSongs.union(heard).union(beside)
+        ) ?? library.another(than: current.id, avoiding: Set(heard))
+        if next == nil {
+            // Every song has been heard here, so it begins again.
+            heard = [current.id]
+            next = library.another(than: current.id, avoiding: [])
+        }
+        guard let next else { return }
+        persisted.preferences.otherSongs[post.id] = heard + [next.id]
+        indexNeedsSaving = indexNeededSaving
+        saveReaderSoon()
+        playback.transitionMusic(to: next.url)
+    }
+
+    /// Sent away from two posts. Once may be the post, twice is the song.
+    private var unwantedSongs: Set<String> {
+        var times: [String: Int] = [:]
+        for songs in persisted.preferences.otherSongs.values {
+            for id in Set(songs.dropLast()) { times[id, default: 0] += 1 }
+        }
+        return Set(times.lazy.filter { $0.value > 1 }.map(\.key))
+    }
+
+    /// The songs a new feed is made with, never too few to go round.
+    var wantedTracks: [MusicTrack] {
+        let all = musicLibrary?.tracks ?? []
+        let unwanted = unwantedSongs
+        let wanted = all.filter { !unwanted.contains($0.id) }
+        return wanted.count >= min(12, all.count) ? wanted : all
+    }
+}
 
 /// The reader's own songs: the audio files in Replay's Music folder, which can
 /// be put there from Settings or with the Files app.

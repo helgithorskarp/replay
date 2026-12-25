@@ -304,7 +304,7 @@ struct FeedView: View {
             model.lovedShelf = isShown ? model.lovedPosts : nil
         }
         if !isShown, let currentPost {
-            model.playback.transitionMusic(to: model.playbackMusicURL(for: currentPost))
+            model.playback.transitionMusic(to: model.song(for: currentPost)?.url)
         }
     }
 

@@ -1522,7 +1522,7 @@ final class AppModel {
             keepReady(postID: id, page: carouselPage(for: id))
             // Nothing is heard of a feed that nobody has seen yet. See `land`.
             if !isArriving {
-                playback.transitionMusic(to: playbackMusicURL(for: posts[index]))
+                playback.transitionMusic(to: song(for: posts[index])?.url)
             }
         }
         indexNeedsSaving = indexNeededSaving
@@ -1619,19 +1619,6 @@ final class AppModel {
     func assetRecord(for id: String) -> AssetRecord? {
         _ = persistedStateRevision
         return assetsByStableID[id]
-    }
-
-    /// Feed playback prefers songs the reader added to Documents/Music.
-    /// `PostSpec.trackID` keeps the bundled track, so personal files never enter
-    /// recipes or persistence. No music is part of what is shared.
-    func playbackMusicURL(for post: PostSpec) -> URL? {
-        if let personal = musicLibrary?.personalTrack(
-            forTrackID: post.trackID,
-            seed: post.seed
-        ) {
-            return personal.url
-        }
-        return musicLibrary?.url(for: post.trackID)
     }
 
     func refreshTimings() async {
@@ -2089,7 +2076,7 @@ final class AppModel {
             referenceDate: .now,
             deviceTimeZone: .current,
             namedPlaces: persisted.preferences.namedPlaces,
-            musicTracks: musicLibrary?.tracks ?? [],
+            musicTracks: wantedTracks,
             feedState: rankingBase,
             configuration: Self.pipelineConfiguration,
             // Shared with the diagnostic tool so both draw the same feed.

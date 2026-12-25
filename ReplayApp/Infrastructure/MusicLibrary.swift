@@ -23,6 +23,17 @@ struct PersonalMusicTrack: Sendable, Identifiable {
     let displayName: String
 }
 
+/// A song by the name it goes by.
+struct FeedSong: Equatable, Sendable {
+    let id: String
+    let title: String
+    /// Nobody can tell who plays a file the reader brought.
+    let artist: String?
+    let url: URL
+
+    var line: String { [title, artist].compactMap(\.self).joined(separator: " · ") }
+}
+
 struct MusicLibrary: Sendable {
     let tracks: [ReplayCore.MusicTrack]
     var personalTracks: [PersonalMusicTrack]
@@ -172,8 +183,34 @@ struct MusicLibrary: Sendable {
         )
     }
 
-    func url(for trackID: String) -> URL? {
-        filesByTrackID[trackID]
+    /// One of the app's songs or of the reader's own. Nil once a file is gone.
+    func song(id: String) -> FeedSong? {
+        if let own = personalTracks.first(where: { $0.id == id }) {
+            return FeedSong(id: id, title: own.displayName, artist: nil, url: own.url)
+        }
+        guard let url = filesByTrackID[id],
+              let track = tracks.first(where: { $0.id == id }) else { return nil }
+        return FeedSong(id: id, title: track.title ?? "", artist: track.artist, url: url)
+    }
+
+    func song(at url: URL) -> FeedSong? {
+        let id = personalTracks.first { $0.url == url }?.id
+            ?? filesByTrackID.first { $0.value == url }?.key
+        return id.flatMap { song(id: $0) }
+    }
+
+    /// The nearest song that is not among `avoided`. Of the reader's own nothing is
+    /// known but their order.
+    func another(than id: String, avoiding avoided: Set<String>) -> FeedSong? {
+        if personalTracks.isEmpty {
+            return MusicSequencePlanner.another(than: id, among: tracks, avoiding: avoided)
+                .flatMap { song(id: $0.id) }
+        }
+        let place = personalTracks.firstIndex { $0.id == id } ?? -1
+        return (1...personalTracks.count).lazy
+            .map { personalTracks[(place + $0) % personalTracks.count].id }
+            .first { $0 != id && !avoided.contains($0) }
+            .flatMap { song(id: $0) }
     }
 
     /// The pick from the user's own songs for a post, the same on every scroll and

@@ -183,6 +183,6 @@ extension AppModel {
         guard let id = onScreenPostID, let post = posts.first(where: { $0.id == id })
         else { return }
         keepReady(postID: id, page: carouselPage(for: id))
-        playback.transitionMusic(to: playbackMusicURL(for: post))
+        playback.transitionMusic(to: song(for: post)?.url)
     }
 }

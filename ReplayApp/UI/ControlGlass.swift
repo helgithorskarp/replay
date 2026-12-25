@@ -42,14 +42,16 @@ extension View {
     }
 }
 
-/// Two neighbouring buttons on one piece of glass, at the top and at the foot.
+/// Two neighbouring buttons on one piece of glass, at the top and at the foot. Wider
+/// only while something stands beside them.
 struct ControlCapsule<Buttons: View>: View {
     @ViewBuilder let buttons: Buttons
 
     var body: some View {
         HStack(spacing: 0) { buttons }
             .buttonStyle(.plain)
-            .frame(width: ReplayStyle.capsule.width, height: ReplayStyle.capsule.height)
+            .padding(.horizontal, (ReplayStyle.capsule.width - 2 * ReplayStyle.button) / 2)
+            .frame(height: ReplayStyle.capsule.height)
             .controlGlass(in: .capsule)
     }
 }

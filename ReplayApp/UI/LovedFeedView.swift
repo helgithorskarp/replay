@@ -207,7 +207,7 @@ private struct LovedPosts: View {
         }
         .onChange(of: visiblePostID, initial: true) { _, id in
             guard let post = posts.first(where: { $0.id == id }) else { return }
-            model.playback.transitionMusic(to: model.playbackMusicURL(for: post))
+            model.playback.transitionMusic(to: model.song(for: post)?.url)
         }
         .accessibilityAction(.escape, close)
     }

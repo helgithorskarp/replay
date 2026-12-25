@@ -1684,6 +1684,8 @@ public struct FeedState: Codable, Hashable, Sendable {
 public struct MusicTrack: Codable, Hashable, Identifiable, Sendable {
     public var id: String
     public var filename: String
+    /// What the song is called, as the feed and the credits show it.
+    public var title: String?
     /// The recording artist. Optional because some manifests lack it; the sequence
     /// planner uses it to keep neighbouring posts off the same artist.
     public var artist: String?
@@ -1691,6 +1693,11 @@ public struct MusicTrack: Codable, Hashable, Identifiable, Sendable {
     public var bpm: Int
     public var energy: Double
     public var valence: Double
+    /// 0 cold and electronic, 1 warm and played by hand. Read from the tags where
+    /// a manifest does not say.
+    public var warmth: Double?
+    /// 0 broad daylight, 1 the middle of the night. Read from the tags as well.
+    public var night: Double?
     public var loopable: Bool
     public var license: String
     public var attribution: String?
@@ -1698,22 +1705,28 @@ public struct MusicTrack: Codable, Hashable, Identifiable, Sendable {
     public init(
         id: String,
         filename: String,
+        title: String? = nil,
         artist: String? = nil,
         moodTags: [String],
         bpm: Int,
         energy: Double,
         valence: Double,
+        warmth: Double? = nil,
+        night: Double? = nil,
         loopable: Bool,
         license: String,
         attribution: String? = nil
     ) {
         self.id = id
         self.filename = filename
+        self.title = title
         self.artist = artist
         self.moodTags = moodTags
         self.bpm = bpm
         self.energy = energy
         self.valence = valence
+        self.warmth = warmth
+        self.night = night
         self.loopable = loopable
         self.license = license
         self.attribution = attribution

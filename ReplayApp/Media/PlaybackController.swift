@@ -27,6 +27,8 @@ final class PlaybackController {
     /// The clip on screen stands still until it is tapped.
     private(set) var isClipWaiting = false
     private(set) var areSamplesHeard = false
+    /// The song that is playing, for the feed to name.
+    private(set) var songHeard: URL?
 
     /// Told whenever `isMuted` changes, whatever changed it, so the choice can
     /// be stored.
@@ -286,6 +288,7 @@ final class PlaybackController {
         if clipHasSound != desk.clipHasSound { clipHasSound = desk.clipHasSound }
         if isClipWaiting != desk.isClipWaiting { isClipWaiting = desk.isClipWaiting }
         if areSamplesHeard != desk.areSamplesHeard { areSamplesHeard = desk.areSamplesHeard }
+        if songHeard != desk.songHeard { songHeard = desk.songHeard }
     }
 
     private func hasVoice(_ source: SoundDesk.Source) -> Bool {

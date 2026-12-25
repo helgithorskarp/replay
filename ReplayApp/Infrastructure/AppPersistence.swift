@@ -91,6 +91,9 @@ struct UserPreferences: Codable, Hashable, Sendable {
     var isMuted = false
     var namedPlaces: [String: String] = [:]
     var hiddenPostIDs: Set<String> = []
+    /// For each post with another song: the ones sent away there, in order, and
+    /// last the one that plays instead.
+    var otherSongs: [String: [String]] = [:]
 
     init() {}
 
@@ -107,6 +110,7 @@ struct UserPreferences: Codable, Hashable, Sendable {
         isMuted = flag(.isMuted, false)
         namedPlaces = container.readable(.namedPlaces)
         hiddenPostIDs = container.readable(.hiddenPostIDs)
+        otherSongs = container.readable(.otherSongs)
     }
 }
 

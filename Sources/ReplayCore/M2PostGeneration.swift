@@ -6446,31 +6446,6 @@ public enum PostCandidateGenerator {
         selected: [AssetRecord],
         context: PostGenerationContext
     ) -> MusicMoodVector {
-        let histogram = cluster.features.localHourHistogram
-        let totalHours = max(1, histogram.reduce(0, +))
-        let nightCount = [0, 1, 2, 3, 22, 23].reduce(0) {
-            $0 + (histogram.indices.contains($1) ? histogram[$1] : 0)
-        }
-        let night = Double(nightCount) / Double(totalHours)
-        let labelSet = Set(
-            selected.flatMap {
-                context.signals[$0.stableID]?.sceneLabels.prefix(4).map(\.label) ?? []
-            }
-        )
-        let outdoors: Set<String> = [
-            "beach", "forest", "garden", "mountain", "nature", "ocean",
-            "outdoor", "park", "sky", "snow", "street"
-        ]
-        let outdoorShare = labelSet.isDisjoint(with: outdoors) ? 0.15 : 1.0
-        let energy = ReplayMath.clamp01(
-            0.28
-                + 0.26 * min(1, cluster.features.pace / 8)
-                + 0.20 * cluster.features.videoShare
-                + 0.26 * night
-        )
-        let valence = ReplayMath.clamp01(
-            0.42 + 0.24 * cluster.features.peopleDensity + 0.18 * outdoorShare
-        )
         // `features.season` is a placeholder on every lens but season and trip, so the
         // season is derived from the frames this post ships.
         let anchor = selected.min {
@@ -6487,12 +6462,14 @@ public enum PostCandidateGenerator {
                 latitude: $0.coordinate?.latitude
             ).0
         } ?? cluster.features.season
-        let warmthBase: Double = season == .winter ? 0.32 : 0.62
-        return MusicMoodVector(
-            energy: energy,
-            valence: valence,
-            warmth: ReplayMath.clamp01(warmthBase + outdoorShare * 0.18),
-            night: ReplayMath.clamp01(night)
+        return PostMood.mood(
+            words: selected.map { asset in
+                // A quarter of the words come with less, and those are guesses.
+                (context.signals[asset.stableID]?.sceneLabels ?? [])
+                    .filter { $0.confidence >= 0.3 }.map(\.label)
+            },
+            features: cluster.features,
+            season: season
         )
     }
 }

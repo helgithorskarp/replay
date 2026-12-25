@@ -151,6 +151,13 @@ struct SoundDesk {
         playingSong.flatMap { unplayableSongs.contains($0) ? nil : $0 }
     }
 
+    /// The song that is reaching the reader. Not one that is still being opened,
+    /// and not one on its way out.
+    var songHeard: URL? {
+        guard isMusicWanted, let song else { return nil }
+        return voices.contains { $0.source == .song(song) && $0.isReady } ? song : nil
+    }
+
     private var isMusicWanted: Bool {
         mayPlay && !isClipHeard && song != nil
             && (choices.takesOver || !isAnotherAppPlaying)
