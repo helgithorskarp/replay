@@ -96,8 +96,14 @@ func foreground(_ land: inout Land, at centre: V2, size: Float, cells: Int, _ mo
     return near
 }
 
-/// A small tent with a lamp inside: cloth in panels over two crossed poles.
-func tent(_ scene: inout Scene, at p: V3, turn: Float, colour: V3, glow: Float) {
+/// A small tent with a lamp inside: cloth in panels over two crossed poles. It leans with the ground.
+func tent(_ scene: inout Scene, x: Float, z: Float, turn: Float, colour: V3, glow: Float) {
+    let ground = scene.ground!
+    let slopeX = (ground(x + 1.3, z) - ground(x - 1.3, z)) / 2.6
+    let slopeZ = (ground(x, z + 1.3) - ground(x, z - 1.3)) / 2.6
+    let standing = place(
+        V3(x, ground(x, z) - 0.08, z), turn: turn, lean: atan(simd_length(V2(slopeX, slopeZ))),
+        leanTo: atan2(slopeX, -slopeZ))
     let cloth = [colour, colour * V3(0.80, 0.62, 0.55)].map {
         scene.material(Material(.plain, $0, rough: 0.7, through: 0.5, bumps: 0.35, bump: 0.10))
     }
@@ -115,7 +121,8 @@ func tent(_ scene: inout Scene, at p: V3, turn: Float, colour: V3, glow: Float) 
         let square = 1 / pow(pow(abs(cos(a)), 5) + pow(abs(sin(a)), 5), 1 / 5)
         let pull = 1 - 0.13 * pow(abs(cos(2 * a)), 0.8) * sin(b * 2)
         let r = half * pow(cos(b), 0.80) * (1 + (square - 1) * pow(cos(b), 0.5)) * pull
-        return V3(cos(a) * r * 1.2, high * pow(sin(b), 0.92), sin(a) * r)
+        // The skirt is dug in.
+        return V3(cos(a) * r * 1.2, j == 0 ? -0.2 : high * pow(sin(b), 0.92), sin(a) * r)
     }
     var m = Mesh()
     let ids = (0...rows).map { j in
@@ -124,7 +131,7 @@ func tent(_ scene: inout Scene, at p: V3, turn: Float, colour: V3, glow: Float) 
     for j in 0..<rows {
         for i in 0..<sides {
             let panel = ((i + sides / 8) / (sides / 4)) % 2
-            m.quad(ids[j][i], ids[j + 1][i], ids[j + 1][i + 1], ids[j][i + 1], j < 3 ? skirt : cloth[panel])
+            m.quad(ids[j][i], ids[j + 1][i], ids[j + 1][i + 1], ids[j][i + 1], j < 2 ? skirt : cloth[panel])
         }
     }
     m.smooth()
@@ -136,10 +143,23 @@ func tent(_ scene: inout Scene, at p: V3, turn: Float, colour: V3, glow: Float) 
     for k in 0..<8 {  // guy lines
         let foot = at(k * 8 + 4, 0) * 1.55
         let up = at(k * 8 + 4, 9)
-        m.tube([up, V3(foot.x, -0.02, foot.z)], [0.004, 0.004], pole, sides: 4)
+        m.tube([up, V3(foot.x, -0.1, foot.z)], [0.004, 0.004], pole, sides: 4)
     }
-    scene.put(m, place(p, turn: turn))
-    if glow > 0 { scene.lamps.append(Lamp(ball: p + V3(0.25, 0.45, 0.1), 0.07, V3(1, 0.70, 0.38) * glow)) }
+    scene.put(m, standing)
+    if glow > 0 {
+        let lamp = standing * V4(0.15, 0.5, 0.1, 1)
+        scene.lamps.append(Lamp(ball: V3(lamp.x, lamp.y, lamp.z), 0.07, V3(1, 0.70, 0.38) * glow))
+        // A lantern left outside the door.
+        let door = V3(x + 1.15, ground(x + 1.15, z + 1.75) + 0.13, z + 1.75)
+        scene.lamps.append(Lamp(ball: door, 0.06, V3(1, 0.58, 0.26) * glow * 0.045))
+        let flame = scene.material(Material(.plain, .zero, glow: V3(1, 0.58, 0.26) * glow * 3))
+        let iron = scene.material(Material(.plain, V3(0.03, 0.03, 0.03)))
+        var lantern = Mesh()
+        lantern.ball(.zero, V3(0.045, 0.07, 0.045), flame, sides: 12)
+        lantern.tube([V3(0, 0.07, 0), V3(0, 0.12, 0)], [0.05, 0.02], iron, sides: 10)
+        lantern.tube([V3(0, -0.13, 0), V3(0, -0.07, 0)], [0.055, 0.05], iron, sides: 10)
+        scene.put(lantern, place(door), casts: false)
+    }
 }
 
 func mountains(_ s: Settings, _ cache: URL) -> Scene {
@@ -207,9 +227,7 @@ func mountains(_ s: Settings, _ cache: URL) -> Scene {
         scene.put(m, place(V3(q[0], y - 0.03, q[1]), turn: q[2]))
     }
     if let q = s.list("tent") {
-        tent(
-            &scene, at: V3(q[0], scene.ground!(q[0], q[1]) - 0.05, q[1]), turn: q[2], colour: V3(0.85, 0.42, 0.10),
-            glow: q[3])
+        tent(&scene, x: q[0], z: q[1], turn: q[2], colour: V3(0.85, 0.42, 0.10), glow: q[3])
     }
     return scene
 }
