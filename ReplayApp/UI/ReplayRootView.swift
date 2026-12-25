@@ -15,9 +15,14 @@ struct ReplayRootView: View {
             // On top of the first post until its photographs are drawn, and
             // then it dissolves into them.
             if model.isWaiting {
-                IndexingView()
-                    .transition(.asymmetric(insertion: .identity, removal: .opacity))
-                    .zIndex(1)
+                // Below and not over: the wait screen draws to its edges.
+                VStack(spacing: 0) {
+                    IndexingView()
+                    StorageNotice().padding(.horizontal, ReplayStyle.margin)
+                }
+                .background(.black)
+                .transition(.asymmetric(insertion: .identity, removal: .opacity))
+                .zIndex(1)
             }
         }
         .animation(

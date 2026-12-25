@@ -17,12 +17,6 @@ struct ImageDelivery: @unchecked Sendable {
     let usedSiblingFallback: Bool
 }
 
-enum ScrollDirection {
-    case forward
-    case backward
-    case stationary
-}
-
 private struct FolderIndex: Decodable {
     let assets: [AssetRecord]
 }
@@ -95,6 +89,7 @@ final class PhotoLibraryAdapter: NSObject {
         assetID: String,
         targetSize: CGSize,
         contentMode: PHImageContentMode = .aspectFit,
+        mayUseNetwork: Bool = true,
         delivery: @escaping ImageDeliveryHandler,
         unavailable: @escaping @MainActor () -> Void
     ) -> UUID {
@@ -145,11 +140,10 @@ final class PhotoLibraryAdapter: NSObject {
     func cancelImageRequest(_ token: UUID?) {
         if let token { pending.remove(token) }
     }
-    func updateCachingWindow(
-        orderedAssetIDs: [String], currentIndex: Int,
-        targetSize: CGSize, direction: ScrollDirection
-    ) {}
-    func stopAllCaching() {}
+    var readyRequests: [ReadyKey: UUID] = [:]
+    var readyKeys: Set<ReadyKey> = []
+    nonisolated func warmHandles(_ ids: [String]) async {}
+    func isFetching(_ assetID: String, size: CGSize) -> Bool { false }
 
     nonisolated func localCGImage(
         assetID: String, siblingIDs: [String] = [],

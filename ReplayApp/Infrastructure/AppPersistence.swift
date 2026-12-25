@@ -118,26 +118,19 @@ struct UserPreferences: Codable, Hashable, Sendable {
 
     /// Preferences are the only thing here the reader typed, tapped or chose,
     /// and the only thing nothing in the app can recompute. Every field
-    /// defaults rather than throws; see the rule at
-    /// `PersistedReplayState.init(from:)`.
+    /// defaults rather than throws, whether it is missing or unreadable; see
+    /// the rule at `PersistedReplayState.init(from:)`.
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        onboardingComplete = try container.decodeIfPresent(
-            Bool.self, forKey: .onboardingComplete
-        ) ?? false
-        isMuted = try container.decodeIfPresent(Bool.self, forKey: .isMuted) ?? false
-        hashtagsEnabled = try container.decodeIfPresent(
-            Bool.self, forKey: .hashtagsEnabled
-        ) ?? false
-        namedPlaces = try container.decodeIfPresent(
-            [String: String].self, forKey: .namedPlaces
-        ) ?? [:]
-        hiddenPostIDs = try container.decodeIfPresent(
-            Set<String>.self, forKey: .hiddenPostIDs
-        ) ?? []
-        ownerNames = try container.decodeIfPresent(
-            [String].self, forKey: .ownerNames
-        )
+        func flag(_ key: CodingKeys, _ fallback: Bool) -> Bool {
+            ((try? container.decodeIfPresent(Bool.self, forKey: key)) ?? nil) ?? fallback
+        }
+        onboardingComplete = flag(.onboardingComplete, false)
+        isMuted = flag(.isMuted, false)
+        hashtagsEnabled = flag(.hashtagsEnabled, false)
+        namedPlaces = container.readable(.namedPlaces)
+        hiddenPostIDs = container.readable(.hiddenPostIDs)
+        ownerNames = container.contains(.ownerNames) ? container.readable(.ownerNames) : nil
     }
 }
 
@@ -153,6 +146,8 @@ struct PersistedReplayState: Codable, Sendable {
     var rankingExplanations: [RankingBreakdown] = []
     var checkpoint = IndexCheckpoint()
     var preferences = UserPreferences()
+    /// Goes up by one with every save of the index. See `ReaderPart`.
+    var generation = 0
 
     init() {}
 
@@ -223,6 +218,7 @@ struct PersistedReplayState: Codable, Sendable {
         clusters = section(.clusters, [])
         rankingExplanations = section(.rankingExplanations, [])
         checkpoint = section(.checkpoint, IndexCheckpoint())
+        generation = section(.generation, 0)
 
         // SCORED MEANS "ITS SIGNALS ARE ON DISK", AND THAT HAS TO STAY TRUE.
         //
@@ -292,27 +288,33 @@ actor AppPersistence {
     private let fileManager: FileManager
     private let stateURL: URL
     private let visionJournalURL: URL
-    private let embeddingsURL: URL
     /// Where an index that would not decode is kept. Named here rather than
     /// built inline so `wipeAllState` and the recovery path cannot drift.
     private let quarantineURL: URL
-    private let quarantinedEmbeddingsURL: URL
     private let encoder: JSONEncoder
     private let decoder: JSONDecoder
     private var visionJournalBuffer: [VisionCheckpointDelta] = []
-    private var embeddingBuffer: [(assetID: String, vector: [Float])] = []
+    private var embeddings: SidecarFile
+    private var reader: ReaderFile
+    /// The number on the last index written or read.
+    private var generation = 0
 
-    init(fileManager: FileManager = .default) {
+    /// `root` is for tests; the app's own folder is the default.
+    init(fileManager: FileManager = .default, root: URL? = nil) {
         self.fileManager = fileManager
-        let root = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask)
+        let root = root ?? fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask)
             .first?
             .appending(path: "Replay", directoryHint: .isDirectory)
             ?? URL(filePath: NSTemporaryDirectory()).appending(path: "Replay", directoryHint: .isDirectory)
         stateURL = root.appending(path: "index-v1.json")
         quarantineURL = root.appending(path: "index-v1.json.unreadable")
-        quarantinedEmbeddingsURL = root.appending(path: "embeddings-v1.bin.unreadable")
         visionJournalURL = root.appending(path: "vision-checkpoint-v1.jsonl")
-        embeddingsURL = root.appending(path: "embeddings-v1.bin")
+        reader = ReaderFile(root: root, fileManager: fileManager)
+        embeddings = SidecarFile(
+            url: root.appending(path: "embeddings-v1.bin"),
+            unit: MemoryLayout<Float16>.size,
+            fileManager: fileManager
+        )
 
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .millisecondsSince1970
@@ -346,7 +348,8 @@ actor AppPersistence {
     /// state. The user pays one reindex. Nothing else in the app has to know.
     func load() throws -> PersistedReplayState {
         var state: PersistedReplayState
-        var snapshotSurvived = true
+        var indexWasRead = false
+        var journalIsMeaningless = false
         if fileManager.fileExists(atPath: stateURL.path) {
             // READ AND DECODE ARE NOT THE SAME FAILURE, AND ONLY ONE OF THEM
             // MEANS THE FILE IS BAD.
@@ -366,12 +369,13 @@ actor AppPersistence {
             let data = try Data(contentsOf: stateURL)
             do {
                 state = try decoder.decode(PersistedReplayState.self, from: data)
+                indexWasRead = true
             } catch {
                 // The bytes were readable and are not a `PersistedReplayState`.
                 // THAT is a bad file.
                 quarantineUnreadableState()
+                journalIsMeaningless = true
                 state = PersistedReplayState()
-                snapshotSurvived = false
             }
         } else {
             state = PersistedReplayState()
@@ -382,10 +386,28 @@ actor AppPersistence {
         // a read failure still throws, so a transient one leaves the journal on
         // disk for the next launch instead of being silently discarded by the
         // very next `save()`.
-        if snapshotSurvived {
+        if !journalIsMeaningless {
             try replayVisionJournal(into: &state)
         }
+        let readerPart = try reader.load(decoder: decoder)
+        readerPart?.restore(into: &state, indexSurvived: indexWasRead)
+        generation = state.generation
+        leaveOutOfBackup(stateURL)
+        if readerPart == nil, indexWasRead {
+            // The first launch with a file of its own: out of the index and
+            // into it, before anything can go wrong with either.
+            try? saveReader(of: state)
+        }
         return state
+    }
+
+    /// The small half of a save: what the reader did, and nothing that can be
+    /// made again.
+    func saveReader(of state: PersistedReplayState) throws {
+        try ensureDirectory(stateURL.deletingLastPathComponent())
+        var part = ReaderPart(of: state)
+        part.generation = generation
+        try reader.save(part, encoder: encoder)
     }
 
     /// Moves the unreadable snapshot out of the way and clears what depended on
@@ -403,6 +425,7 @@ actor AppPersistence {
         _ = directory
         try? fileManager.removeItem(at: quarantineURL)
         try? fileManager.moveItem(at: stateURL, to: quarantineURL)
+        leaveOutOfBackup(quarantineURL)
         // If the move still failed, leave the original ALONE. Deleting it was
         // the old fallback and it threw away the evidence; a file that fails to
         // decode is re-quarantined harmlessly next launch, and this process
@@ -420,8 +443,7 @@ actor AppPersistence {
         // The journal IS deleted: it is a list of deltas against a snapshot
         // that is now gone, it is small, and replaying it against a virgin
         // state describes assets that do not exist there.
-        try? fileManager.removeItem(at: quarantinedEmbeddingsURL)
-        try? fileManager.moveItem(at: embeddingsURL, to: quarantinedEmbeddingsURL)
+        embeddings.setAside()
         try? fileManager.removeItem(at: visionJournalURL)
         visionJournalBuffer.removeAll(keepingCapacity: false)
     }
@@ -429,6 +451,8 @@ actor AppPersistence {
     func save(_ state: PersistedReplayState) throws {
         let directory = stateURL.deletingLastPathComponent()
         try ensureDirectory(directory)
+        var state = state
+        state.generation = generation + 1
         let data = try encoder.encode(state)
         // ASK THE DISK BEFORE COMMITTING 34 MB TO IT.
         //
@@ -445,6 +469,9 @@ actor AppPersistence {
         // 15,000-asset one.
         try requireStorage(for: data.count, at: directory)
         try data.write(to: stateURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        leaveOutOfBackup(stateURL)
+        generation = state.generation
+        try saveReader(of: state)
         // The atomic main snapshot now contains every in-memory delta. If a
         // crash occurs before removal, replaying duplicate journal records is
         // harmless because they are keyed by stable asset id.
@@ -452,109 +479,44 @@ actor AppPersistence {
         try? fileManager.removeItem(at: visionJournalURL)
         // The embedding sidecar is standalone (never merged into the JSON
         // snapshot); a save is simply a good moment to land buffered vectors.
-        try? flushEmbeddings()
+        try? embeddings.flush()
     }
 
     // MARK: - Embedding sidecar (P5)
 
-    /// What one read of the sidecar found — the vectors, and WHETHER THERE WAS
-    /// A FILE.
+    /// What one read of the sidecar found, and whether the file could be read
+    /// at all.
     ///
-    /// The second half is not bookkeeping. A signal with no vector reads
-    /// identically whether it was scored before the sidecar existed or the
-    /// file simply did not open this launch, and the migration arm in
-    /// `indexLibrary` subtracts it from the checkpoint either way — so one
-    /// unreadable file re-plans the entire roll, every launch, for ever. The
-    /// arm cannot tell those apart from the vectors alone; only the reader
-    /// can, and only at the moment it looks. See `ScanStateGuard`.
+    /// The second half is not bookkeeping. A signal with no vector reads the
+    /// same whether its record was lost or the file simply did not open this
+    /// launch, and a photo with no vector is read again. Only the reader can
+    /// tell the two apart, and only at the moment it looks. See
+    /// `ScanStateGuard.vectorsToReadAgain`.
     struct EmbeddingSidecar: Sendable {
         var vectors: [String: [Float]] = [:]
-        /// The file is on disk. False means there is nothing that could have
-        /// failed to read.
-        var fileExists = false
+        var couldNotBeRead = false
     }
 
-    /// Full-fidelity Vision feature prints, stored as float16 outside the
-    /// JSON snapshot. Record: [u16 id length][id utf8][u16 dim][dim × f16].
-    /// Appended per scored asset; on duplicate ids the last record wins.
-    func loadEmbeddings() -> EmbeddingSidecar {
-        let exists = fileManager.fileExists(atPath: embeddingsURL.path)
-        guard let data = try? Data(contentsOf: embeddingsURL) else {
-            return EmbeddingSidecar(vectors: [:], fileExists: exists)
+    /// Full-fidelity Vision feature prints, stored as float16 outside the JSON
+    /// snapshot, one record per photo.
+    func loadEmbeddings(wanted: Set<String> = []) -> EmbeddingSidecar {
+        guard let records = embeddings.load(wanted: wanted) else {
+            return EmbeddingSidecar(couldNotBeRead: true)
         }
-        var result: [String: [Float]] = [:]
-        var offset = 0
-        func readUInt16() -> Int? {
-            guard offset + 2 <= data.count else { return nil }
-            let value = Int(data[offset]) | (Int(data[offset + 1]) << 8)
-            offset += 2
-            return value
-        }
-        while offset < data.count {
-            guard let idLength = readUInt16(),
-                  offset + idLength <= data.count,
-                  let id = String(
-                    data: data.subdata(in: offset..<(offset + idLength)),
-                    encoding: .utf8
-                  ) else { break }
-            offset += idLength
-            guard let dimension = readUInt16(),
-                  offset + dimension * 2 <= data.count else { break }
-            let vectorData = data.subdata(in: offset..<(offset + dimension * 2))
-            offset += dimension * 2
-            var vector = [Float](repeating: 0, count: dimension)
-            vectorData.withUnsafeBytes { bytes in
-                let halves = bytes.bindMemory(to: Float16.self)
-                for index in 0..<dimension {
-                    vector[index] = Float(halves[index])
+        return EmbeddingSidecar(vectors: records.mapValues { payload in
+            payload.withUnsafeBytes { bytes in
+                (0..<bytes.count / 2).map {
+                    Float(bytes.loadUnaligned(fromByteOffset: $0 * 2, as: Float16.self))
                 }
             }
-            result[id] = vector
-        }
-        return EmbeddingSidecar(vectors: result, fileExists: exists)
+        })
     }
 
     func appendEmbedding(assetID: String, vector: [Float]) throws {
-        guard !vector.isEmpty, vector.count <= Int(UInt16.max) else { return }
-        embeddingBuffer.append((assetID, vector))
-        guard embeddingBuffer.count >= 8 else { return }
-        try flushEmbeddings()
-    }
-
-    func clearEmbeddings() {
-        embeddingBuffer.removeAll(keepingCapacity: false)
-        try? fileManager.removeItem(at: embeddingsURL)
-    }
-
-    private func flushEmbeddings() throws {
-        guard !embeddingBuffer.isEmpty else { return }
-        try ensureDirectory(embeddingsURL.deletingLastPathComponent())
-        var batch = Data()
-        for (assetID, vector) in embeddingBuffer {
-            let idBytes = Array(assetID.utf8)
-            guard idBytes.count <= Int(UInt16.max) else { continue }
-            batch.append(UInt8(idBytes.count & 0xFF))
-            batch.append(UInt8((idBytes.count >> 8) & 0xFF))
-            batch.append(contentsOf: idBytes)
-            batch.append(UInt8(vector.count & 0xFF))
-            batch.append(UInt8((vector.count >> 8) & 0xFF))
-            let halves = vector.map { Float16($0) }
-            halves.withUnsafeBytes { bytes in
-                batch.append(contentsOf: bytes)
-            }
-        }
-        if !fileManager.fileExists(atPath: embeddingsURL.path) {
-            try Data().write(
-                to: embeddingsURL,
-                options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
-            )
-        }
-        let handle = try FileHandle(forWritingTo: embeddingsURL)
-        defer { try? handle.close() }
-        try handle.seekToEnd()
-        try handle.write(contentsOf: batch)
-        try handle.synchronize()
-        embeddingBuffer.removeAll(keepingCapacity: true)
+        try embeddings.append(
+            id: assetID,
+            payload: vector.map { Float16($0) }.withUnsafeBytes { Data($0) }
+        )
     }
 
     /// Appends tiny analysis deltas instead of rewriting a growing 50k-asset
@@ -583,26 +545,18 @@ actor AppPersistence {
     }
 
     /// The factory-reset: every file gone, every buffer dropped, a virgin
-    /// state returned. Unlike `resetIndexKeepingPreferences` this keeps
-    /// NOTHING — not preferences, not exclusions, not hidden media — because
-    /// its purpose is re-living the first launch exactly.
+    /// state returned. This keeps NOTHING — not preferences, not exclusions,
+    /// not hidden media — because its purpose is re-living the first launch
+    /// exactly.
     func wipeAllState() -> PersistedReplayState {
         visionJournalBuffer.removeAll(keepingCapacity: false)
-        embeddingBuffer.removeAll(keepingCapacity: false)
+        embeddings.remove(includingSetAside: true)
+        reader.remove()
+        generation = 0
         // The whole folder and not a list of names: a file added later must not
         // survive a wipe because nobody remembered to add it here.
         try? fileManager.removeItem(at: stateURL.deletingLastPathComponent())
         return PersistedReplayState()
-    }
-
-    func resetIndexKeepingPreferences(_ state: PersistedReplayState) throws -> PersistedReplayState {
-        var replacement = PersistedReplayState()
-        replacement.preferences = state.preferences
-        replacement.feedState.excludedDateRanges = state.feedState.excludedDateRanges
-        replacement.feedState.hiddenAssetIDs = state.feedState.hiddenAssetIDs
-        clearEmbeddings()
-        try save(replacement)
-        return replacement
     }
 
     /// Refuses a write the volume cannot land, by name.
@@ -613,6 +567,14 @@ actor AppPersistence {
     /// exactly what a user's index is. A volume that declines to answer is not
     /// a refusal — the write proceeds and fails honestly if it must.
     private func requireStorage(for payloadBytes: Int, at directory: URL) throws {
+        #if DEBUG
+        // The screens that speak about a full iPhone, without filling one.
+        if ProcessInfo.processInfo.environment["REPLAY_DISK_FULL"] == "1" {
+            throw PersistenceError.insufficientStorage(
+                needed: Int64(payloadBytes), available: 0
+            )
+        }
+        #endif
         let available = (try? directory.resourceValues(
             forKeys: [.volumeAvailableCapacityForImportantUsageKey]
         ))?.volumeAvailableCapacityForImportantUsage
@@ -650,12 +612,19 @@ actor AppPersistence {
                 to: visionJournalURL,
                 options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
             )
+            leaveOutOfBackup(visionJournalURL)
         }
         let handle = try FileHandle(forWritingTo: visionJournalURL)
         defer { try? handle.close() }
-        try handle.seekToEnd()
-        try handle.write(contentsOf: batch)
-        try handle.synchronize()
+        let end = try handle.seekToEnd()
+        do {
+            try handle.write(contentsOf: batch)
+            try handle.synchronize()
+        } catch {
+            // Half a line would swallow the first photo of the next batch.
+            try? handle.truncate(atOffset: end)
+            throw error
+        }
         visionJournalBuffer.removeAll(keepingCapacity: true)
     }
 

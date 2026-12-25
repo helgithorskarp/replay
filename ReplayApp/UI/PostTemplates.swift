@@ -55,25 +55,6 @@ extension PostLayout {
     }
 }
 
-extension PlannedPage {
-    /// WHETHER THIS PAGE MAY SHOW A MOVING PICTURE — and the single place that
-    /// question is answered.
-    ///
-    /// A page that is one frame filling the screen plays its clip. Every other
-    /// page is cells, and a cell shows the poster frame with a play badge:
-    /// `PlaybackController` keeps two `AVPlayer`s and plays one, so three
-    /// playing cells is a different playback architecture.
-    ///
-    /// This used to be a statement about photographs only — the packer put a
-    /// clip on nothing but a `full` page — and every reader of it could
-    /// therefore spell it out for itself. Since `pack.videoSharesBand` a wide
-    /// clip may be one row of a band or a stack, so the drawing branch in
-    /// `PostPageContent`, the playback gate in `PostTemplate` and the sound
-    /// affordances in `FeedView` all read it HERE instead, because three
-    /// hand-written copies of it is three answers.
-    var playsFullPage: Bool { shape == .full || assetIDs.count <= 1 }
-}
-
 /// Displays a story without turning a group of still photos into a timed video.
 /// Multi-image stories are deliberately user-controlled horizontal carousels.
 struct PostTemplate: View {
@@ -301,14 +282,8 @@ struct PostTemplate: View {
     }
 
     private func prepareVisibleMedia() {
-        let pages = pages
         guard isActive, pages.indices.contains(selectedIndex) else { return }
-        // The prefetcher speaks in FRAME indexes, so a mosaic asks for the
-        // first frame of the page it is resting on rather than the page number.
-        model.prepareSequenceMedia(
-            post: post,
-            mediaIndex: pages[selectedIndex].firstFrameIndex
-        )
+        model.keepReady(postID: post.id, page: selectedIndex)
     }
 
     private var carouselAccessibilityValue: String {
@@ -1177,15 +1152,17 @@ private struct AssetImageView: View {
         isUnavailable = false
         let requestGeneration = UUID()
         generation = requestGeneration
-        // A CROPPED slot needs MORE pixels than it is wide, not fewer: the
-        // whole photograph is drawn at `slot / crop` and only the window is
-        // seen, so asking for the slot's own size would hand a 0.86 crop a
-        // 14%-undersized image and soften every templated page. The crop's own
-        // aspect is the source's, so this asks for the full frame at exactly
-        // the size the window needs.
+        // The pixels are asked for at the size the photograph is DRAWN, which is
+        // larger than its slot when it is cropped or reaches past its cell. It
+        // is the same arithmetic as `PlannedPage.drawnSizes`, so a photograph
+        // fetched ahead of the reader is the one this finds.
+        let slot = soloWindow.map {
+            CGSize(width: size.width * $0.rect.width, height: size.height * $0.rect.height)
+        } ?? photoSize ?? size
+        let window = soloWindow?.crop ?? crop ?? .full
         let wanted = CGSize(
-            width: size.width / CGFloat(crop.map { max(1e-6, $0.width) } ?? 1),
-            height: size.height / CGFloat(crop.map { max(1e-6, $0.height) } ?? 1)
+            width: slot.width / max(1e-6, window.width),
+            height: slot.height / max(1e-6, window.height)
         )
         requestToken = model.photoLibrary.requestDisplayImage(
             assetID: assetID,

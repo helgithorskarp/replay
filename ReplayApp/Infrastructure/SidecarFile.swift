@@ -1,0 +1,159 @@
+import Foundation
+import ReplayCore
+
+/// One append-only file beside the index: a small record per photo that is too
+/// big for the JSON snapshot and too costly to compute twice.
+///
+/// Owned by the actor that owns the index, never shared. Two failures shape it:
+///
+/// * **A write cut short.** The reader stops at a torn record, so anything
+///   appended behind one would be lost without a word. The torn end is cut off
+///   when the file is read, again after a write that failed, and once more
+///   before the next append in case neither of those could.
+/// * **A file that would not open this once.** Not reading it is not the same
+///   as there being nothing in it, so nothing is cut or appended until it has
+///   been read; what is waiting stays in memory for the next try.
+///
+/// Appending also means that a photo read twice is in the file twice and a
+/// deleted one stays for good, so a file that has grown to more than twice what
+/// is still wanted is written again without the rest.
+struct SidecarFile {
+    let url: URL
+    /// Bytes per counted unit in a record's payload.
+    let unit: Int
+    private let fileManager: FileManager
+    private var waiting = Data()
+    private var waitingRecords = 0
+    /// Where the last whole record ends. Nil until the file has been read.
+    private var intactLength: Int?
+
+    init(url: URL, unit: Int = 1, fileManager: FileManager = .default) {
+        self.url = url
+        self.unit = unit
+        self.fileManager = fileManager
+    }
+
+    /// Where a file set aside with an unreadable index is kept.
+    var setAsideURL: URL { url.appendingPathExtension("unreadable") }
+
+    /// Every record on disk, or nil when there is a file and it did not open.
+    ///
+    /// `wanted` is the photos still in the library, when that is known. It only
+    /// decides whether the file is worth writing again: every whole record is
+    /// returned whatever it says.
+    mutating func load(wanted: Set<String> = []) -> [String: Data]? {
+        guard fileManager.fileExists(atPath: url.path) else {
+            intactLength = 0
+            return [:]
+        }
+        guard let data = try? Data(contentsOf: url) else {
+            intactLength = nil
+            return nil
+        }
+        let found = SidecarRecords.read(data, unit: unit)
+        intactLength = found.intact
+        leaveOutOfBackup(url)
+        if found.intact < data.count { cutBack(to: found.intact) }
+        let live = wanted.isEmpty
+            ? found.payloads
+            : found.payloads.filter { wanted.contains($0.key) }
+        if !live.isEmpty, found.records > 2 * live.count { rewrite(live) }
+        return found.payloads
+    }
+
+    /// Whole or not at all: the replacement is written beside the file and
+    /// swapped in, so a kill or a full disk leaves the fat file as it was.
+    private mutating func rewrite(_ live: [String: Data]) {
+        var packed = Data()
+        for (id, payload) in live.sorted(by: { $0.key < $1.key }) {
+            guard let record = SidecarRecords.record(
+                id: id, payload: payload, unit: unit
+            ) else { return }
+            packed.append(record)
+        }
+        guard (try? packed.write(
+            to: url,
+            options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
+        )) != nil else { return }
+        intactLength = packed.count
+        leaveOutOfBackup(url)
+    }
+
+    private func cutBack(to length: Int) {
+        guard let handle = try? FileHandle(forWritingTo: url) else { return }
+        defer { try? handle.close() }
+        try? handle.truncate(atOffset: UInt64(length))
+    }
+
+    /// Lands in batches: a force-quit costs at most seven photos' records.
+    mutating func append(id: String, payload: Data) throws {
+        guard let record = SidecarRecords.record(id: id, payload: payload, unit: unit)
+        else { return }
+        waiting.append(record)
+        waitingRecords += 1
+        if waitingRecords >= 8 { try flush() }
+    }
+
+    mutating func flush() throws {
+        guard waitingRecords > 0 else { return }
+        if intactLength == nil { _ = load() }
+        guard let end = intactLength else {
+            throw CocoaError(.fileReadNoPermission)
+        }
+        if !fileManager.fileExists(atPath: url.path) {
+            try fileManager.createDirectory(
+                at: url.deletingLastPathComponent(), withIntermediateDirectories: true
+            )
+            try Data().write(
+                to: url,
+                options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
+            )
+            leaveOutOfBackup(url)
+        }
+        let handle = try FileHandle(forWritingTo: url)
+        defer { try? handle.close() }
+        try handle.truncate(atOffset: UInt64(end))
+        try handle.seekToEnd()
+        do {
+            try handle.write(contentsOf: waiting)
+            try handle.synchronize()
+        } catch {
+            // What did land is part of a record at best.
+            try? handle.truncate(atOffset: UInt64(end))
+            throw error
+        }
+        intactLength = end + waiting.count
+        waiting.removeAll(keepingCapacity: true)
+        waitingRecords = 0
+    }
+
+    /// Moves the file next to an index that would not decode. The records are
+    /// keyed by photo and may be all that is left of an hour's reading.
+    mutating func setAside() {
+        try? fileManager.removeItem(at: setAsideURL)
+        try? fileManager.moveItem(at: url, to: setAsideURL)
+        forget()
+    }
+
+    mutating func remove(includingSetAside: Bool = false) {
+        try? fileManager.removeItem(at: url)
+        if includingSetAside { try? fileManager.removeItem(at: setAsideURL) }
+        forget()
+    }
+
+    private mutating func forget() {
+        waiting.removeAll(keepingCapacity: false)
+        waitingRecords = 0
+        intactLength = nil
+    }
+}
+
+/// Marks a file the phone can make again, so it takes no room in anybody's
+/// iCloud backup. Set after every atomic write, because the new file does not
+/// inherit it.
+func leaveOutOfBackup(_ url: URL) {
+    var url = url
+    var values = URLResourceValues()
+    values.isExcludedFromBackup = true
+    try? url.setResourceValues(values)
+}

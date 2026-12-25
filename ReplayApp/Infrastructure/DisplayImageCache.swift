@@ -151,6 +151,8 @@ final class DisplayImageCache: @unchecked Sendable {
 
     private static func bucket(_ value: CGFloat) -> Int {
         guard value.isFinite, value > 0 else { return 0 }
+        // The same box worked out twice can differ in its last digits.
+        let value = max(1, value - 0.5)
         return Int((value / sizeBucket).rounded(.up)) * Int(sizeBucket)
     }
 }

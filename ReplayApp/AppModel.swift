@@ -224,8 +224,15 @@ final class AppModel {
     /// so nested writes — `persisted.signals[id] = …` in the scoring loop —
     /// cost this assignment and no copy. Measured before it was relied on.
     @ObservationIgnored var persisted = PersistedReplayState() {
-        didSet { cachedPosts = nil }
+        didSet {
+            cachedPosts = nil
+            indexNeedsSaving = true
+        }
     }
+    /// Whether anything but the reader's part changed since the index was last
+    /// written. See `savePersisted`.
+    @ObservationIgnored var indexNeedsSaving = false
+    @ObservationIgnored var pendingReaderSave: Task<Void, Never>?
     @ObservationIgnored var started = false
     /// Whether `persisted` has been read off disk. Separate from `started`
     /// because a background pass loads state without starting the UI.
@@ -249,7 +256,6 @@ final class AppModel {
     #if DEBUG
     @ObservationIgnored var inspectorTapCount = 0
     #endif
-    @ObservationIgnored var latestPipelineOutput: ReplayPipelineOutput?
     /// O(1) lookups for per-render asset metadata. `assetRecord(for:)` was a
     /// linear scan over the whole library, called several times per visible
     /// post per body evaluation.
@@ -267,10 +273,9 @@ final class AppModel {
     /// out of the observable JSON state; the pipeline substitutes these over
     /// the compact 64-d vectors wherever they exist.
     @ObservationIgnored var fullEmbeddings: [String: [Float]] = [:]
-    /// Whether the embedding sidecar FILE was there when this process read it.
-    /// The one fact that tells a v4 migration from a read that failed — see
-    /// `ScanStateGuard.embeddingRescoreIsMigration`.
-    @ObservationIgnored var embeddingSidecarExists = false
+    /// The vectors' file was there and did not open this launch, which is not
+    /// the same as holding nothing. See `ScanStateGuard.vectorsToReadAgain`.
+    @ObservationIgnored var embeddingsCouldNotBeRead = false
     /// True once the current pass has attempted Vision on every planned
     /// asset, letting Core's streaming-readiness gate stand down so
     /// permanently unscorable media stops holding real stories back.
@@ -320,7 +325,7 @@ final class AppModel {
     /// next launch re-scanning the library from the last write that worked,
     /// for ever. Cleared by the first save that succeeds, because room comes
     /// back. See `savePersisted`.
-    private(set) var storageIsFull = false
+    var storageIsFull = false
 
     init(photoLibrary: PhotoLibraryAdapter) {
         self.photoLibrary = photoLibrary
@@ -606,9 +611,12 @@ final class AppModel {
     func loadPersistedStateIfNeeded() async throws {
         guard !stateLoaded else { return }
         persisted = try await persistence.load()
-        let sidecar = await persistence.loadEmbeddings()
+        indexNeedsSaving = false
+        let sidecar = await persistence.loadEmbeddings(
+            wanted: Set(persisted.assets.map(\.stableID))
+        )
         fullEmbeddings = sidecar.vectors
-        embeddingSidecarExists = sidecar.fileExists
+        embeddingsCouldNotBeRead = sidecar.couldNotBeRead
         rebuildAssetIndex()
         restampCaptionsAsTimeAndPlace()
         stateLoaded = true
@@ -744,7 +752,8 @@ final class AppModel {
             hashtagsEnabled = persisted.preferences.hashtagsEnabled
             ownerNameEntry = (persisted.preferences.ownerNames ?? [])
                 .joined(separator: ", ")
-            if musicLibrary == nil { musicLibrary = try MusicLibrary.load() }
+            // Without it the feed is silent, which is no reason to have no feed.
+            if musicLibrary == nil { musicLibrary = try? MusicLibrary.load() }
             publishPersistedState()
             // NOW that the checkpoint is real. The scene-phase handler calls
             // `scheduleNextPass()` on `.active`, which reads `firstPassComplete`
@@ -1187,43 +1196,26 @@ final class AppModel {
             noteMigrationRescore(.ioRetryTrickle, count: retried)
         }
         reconcile(with: assets)
-        // v4 migration: signals scored before the embedding sidecar carry
-        // only the 64-d compact vector. Rescore those once so segmentation,
-        // cohesion, and dedupe get real feature prints. A failure lands in
-        // ioFailureReasons and removes the signal, so this cannot loop.
-        //
-        // AND IT IS THE ARM WITH THE SHARPEST EDGE IN THIS FUNCTION. Per
-        // asset, "scored before the sidecar existed" and "the sidecar did not
-        // read this launch" are the same observation — no vector — so a single
-        // unreadable file would subtract the WHOLE ROLL from the checkpoint,
-        // on every launch, for ever: a phone that rescans 2,564 assets each
-        // time it is opened and is never told why. The discriminator is a fact
-        // about the file rather than a fraction of the roll, so it holds on a
-        // 300-asset library and a 15,000-asset one alike
-        // (`ScanStateGuard.embeddingRescoreIsMigration`).
-        let missingEmbeddingAssetIDs = Set(
-            persisted.signals.keys.filter {
-                fullEmbeddings[$0] == nil
-                    && persisted.ioFailureReasons[$0] == nil
-            }
+        // Photos scored before the vector file existed, or whose record was
+        // lost to a write cut short, are read again once so segmentation,
+        // cohesion and dedupe get real feature prints. A failure lands in
+        // ioFailureReasons, so this cannot loop, and a file that would not open
+        // asks for nothing at all.
+        let missingVectorIDs = ScanStateGuard.vectorsToReadAgain(
+            scored: persisted.signals.keys,
+            hasVector: { fullEmbeddings[$0] != nil },
+            hasFailed: { persisted.ioFailureReasons[$0] != nil },
+            sidecarCouldNotBeRead: embeddingsCouldNotBeRead
         )
-        let sidecarIsAMigration = ScanStateGuard.embeddingRescoreIsMigration(
-            sidecarExists: embeddingSidecarExists,
-            loadedVectorCount: fullEmbeddings.count
-        )
-        if !missingEmbeddingAssetIDs.isEmpty, sidecarIsAMigration {
+        if !missingVectorIDs.isEmpty {
             let rescored = persisted.checkpoint.scoredAssetIDs
-                .intersection(missingEmbeddingAssetIDs).count
-            persisted.checkpoint.scoredAssetIDs.subtract(missingEmbeddingAssetIDs)
+                .intersection(missingVectorIDs).count
+            persisted.checkpoint.scoredAssetIDs.subtract(missingVectorIDs)
             noteMigrationRescore(.missingEmbedding, count: rescored)
-        } else if !missingEmbeddingAssetIDs.isEmpty {
-            // The refusal is louder than the migration: it means this launch
-            // is running on a sidecar it could not read, and the vectors the
-            // pipeline gets are the compact ones until a launch reads it.
+        }
+        if embeddingsCouldNotBeRead {
             await FirstOpenTrace.shared.mark("migration.refused", [
                 "cause": Double(PlanGrowthCause.missingEmbedding.rawValue),
-                "count": Double(missingEmbeddingAssetIDs.count),
-                "loaded": Double(fullEmbeddings.count),
             ])
         }
         publishPersistedState()
@@ -1372,64 +1364,6 @@ final class AppModel {
         // feed keeps the old depth and the "still building" footer.
         publishPersistedState()
         arrive()
-    }
-
-    func checkpointNow() async {
-        pendingSaveTask?.cancel()
-        pendingSaveTask = nil
-        await savePersisted()
-    }
-
-    /// THE ONE DOOR THE INDEX GOES OUT THROUGH.
-    ///
-    /// There were twelve, and all twelve were `try? await persistence.save(…)`
-    /// — an expression whose entire meaning is "if this fails, say nothing and
-    /// keep going". For an encoding error that is defensible; the state is
-    /// re-derivable and the next save is seconds away. For a full disk it is
-    /// the worst possible behaviour: the pass keeps scoring against a
-    /// checkpoint that is never landing, the trace records a healthy run, and
-    /// the next launch resumes from whatever the last successful write
-    /// happened to be — so the user re-scans their whole library on every
-    /// launch, for ever, and is never told why. Nothing anywhere in this app
-    /// could name that state.
-    ///
-    /// One funnel, so the failure has somewhere to be recorded and the
-    /// recovery has somewhere to be noticed. The `try?` semantics are
-    /// preserved deliberately — a save that fails must not take a scoring pass
-    /// down with it — but "swallowed" is now "swallowed and counted".
-    @discardableResult
-    func savePersisted() async -> Bool {
-        do {
-            try await persistence.save(persisted)
-            if storageIsFull {
-                storageIsFull = false
-                await FirstOpenTrace.shared.mark("save.recovered")
-            }
-            return true
-        } catch {
-            let outOfRoom = Self.isOutOfRoom(error)
-            if outOfRoom != storageIsFull { storageIsFull = outOfRoom }
-            await FirstOpenTrace.shared.mark(
-                "save.failed",
-                ["full": outOfRoom ? 1 : 0],
-                text: ["error": String(describing: error)]
-            )
-            return false
-        }
-    }
-
-    /// Whether a save failed for want of room, from either side of the write.
-    ///
-    /// `insufficientStorage` is the floor refusing before it commits — the
-    /// path that keeps the last good index intact. `NSFileWriteOutOfSpace` is
-    /// the volume refusing mid-write, which is still possible: the floor asks
-    /// the disk a moment before it writes, and a photo import or a system
-    /// download can take the room in between.
-    static func isOutOfRoom(_ error: Error) -> Bool {
-        if case PersistenceError.insufficientStorage = error { return true }
-        let nsError = error as NSError
-        return nsError.domain == NSCocoaErrorDomain
-            && nsError.code == NSFileWriteOutOfSpaceError
     }
 
     func setSceneActive(_ active: Bool) {
@@ -1856,6 +1790,9 @@ final class AppModel {
         cancelPendingLibraryChange()
         pendingSaveTask?.cancel()
         pendingSaveTask = nil
+        pendingReaderSave?.cancel()
+        pendingReaderSave = nil
+        restingOn = nil
         // A WATCHDOG HANDOFF IS A RELAUNCH THAT HAS NOT HAPPENED YET, and it
         // holds no handle the drain below can find — `indexTask` is nil for
         // the whole of a handoff, by construction, so the loop that follows
@@ -1884,7 +1821,7 @@ final class AppModel {
             pendingIndexReason = nil
         }
         playback.stop()
-        photoLibrary.stopAllCaching()
+        photoLibrary.stopFetchingAhead()
         photoLibrary.setSiblingFallbacks([:])
 
         await FirstOpenTrace.shared.erase()
@@ -1904,8 +1841,7 @@ final class AppModel {
         ownerNameEntry = ""
         playback.restore(isMuted: false)
         fullEmbeddings.removeAll()
-        embeddingSidecarExists = false
-        latestPipelineOutput = nil
+        embeddingsCouldNotBeRead = false
         hasStableFirstFeed = false
         visionPassAttemptedAll = false
         calibrationSampleIDs = []
@@ -1967,6 +1903,8 @@ final class AppModel {
            !firstPassComplete {
             readerStarvedAt = Date()
         }
+        // A page turn writes the small file. It changes nothing in the index.
+        let indexNeededSaving = indexNeedsSaving
         for assetID in posts[index].orderedAssetIDs {
             persisted.feedState.lastShownPositions[assetID] = index
         }
@@ -1995,46 +1933,12 @@ final class AppModel {
             )
         }
         lockRevealThroughSeenPost(at: index, activation: activation)
-        let previousIndex = previousID.flatMap { previous in
-            posts.firstIndex(where: { $0.id == previous })
-        }
-        let direction: ScrollDirection
-        if let previousIndex {
-            direction = index > previousIndex ? .forward : .backward
-        } else {
-            direction = .stationary
-        }
-        let openingIDs = posts.compactMap(\.orderedAssetIDs.first)
-        photoLibrary.updateCachingWindow(
-            orderedAssetIDs: openingIDs,
-            currentIndex: index,
-            // A fixed, display-ready pixel envelope keeps the cache independent
-            // of deprecated global screen state and covers current large iPhones.
-            targetSize: CGSize(width: 1_320, height: 2_868),
-            direction: direction
-        )
-
-        // Only the opening page's clip may become active here. A video deeper
-        // in the carousel is prepared silently as "next" and is promoted by
-        // prepareSequenceMedia when its page actually scrolls on screen —
-        // never before (audio used to leak in early).
-        let openingID = posts[index].orderedAssetIDs.first
-        let currentVideo = openingID.flatMap {
-            assetRecord(for: $0)?.mediaType == .video ? $0 : nil
-        }
-        let nextVideo = posts[index].orderedAssetIDs.dropFirst().first {
-            assetRecord(for: $0)?.mediaType == .video
-        } ?? posts[appSafe: index + 1]?.orderedAssetIDs.first {
-            assetRecord(for: $0)?.mediaType == .video
-        }
-        playback.prepareVideos(
-            currentAssetID: currentVideo,
-            nextAssetID: nextVideo
-        )
+        // The page it was left on, which for a post not yet visited is its
+        // first. The page under the reader is the only one whose clip may play.
+        keepReady(postID: id, page: carouselPage(for: id))
         playback.transitionMusic(to: playbackMusicURL(for: posts[index]))
-        // Page swipes only move scroll-position bookkeeping; a long debounce
-        // keeps full-state snapshots off the paging path entirely.
-        saveSoon(afterSeconds: 8)
+        indexNeedsSaving = indexNeededSaving
+        saveReaderSoon()
     }
 
     // MARK: - Where the reader was inside a post
@@ -2080,44 +1984,6 @@ final class AppModel {
         guard carouselPageOrder.count > Self.carouselPageMemory else { return }
         let evicted = carouselPageOrder.removeFirst()
         carouselPages.removeValue(forKey: evicted)
-    }
-
-    func prepareSequenceMedia(post: PostSpec, mediaIndex: Int) {
-        guard post.orderedAssetIDs.indices.contains(mediaIndex) else { return }
-        let postIndex = posts.firstIndex(where: { $0.id == post.id })
-        let previousOpeningID = postIndex.flatMap { index in
-            posts[appSafe: index - 1]?.orderedAssetIDs.first
-        }
-        let nextOpeningID = postIndex.flatMap { index in
-            posts[appSafe: index + 1]?.orderedAssetIDs.first
-        }
-        var cachingSequence: [String] = []
-        if let previousOpeningID {
-            cachingSequence.append(previousOpeningID)
-        }
-        let currentOffset = cachingSequence.count
-        cachingSequence.append(contentsOf: post.orderedAssetIDs)
-        if let nextOpeningID {
-            cachingSequence.append(nextOpeningID)
-        }
-        photoLibrary.updateCachingWindow(
-            orderedAssetIDs: cachingSequence,
-            currentIndex: currentOffset + mediaIndex,
-            targetSize: CGSize(width: 1_320, height: 2_868),
-            direction: .stationary
-        )
-
-        let currentID = post.orderedAssetIDs[mediaIndex]
-        let currentVideo = assetRecord(for: currentID)?.mediaType == .video
-            ? currentID
-            : nil
-        let nextVideo = post.orderedAssetIDs.dropFirst(mediaIndex + 1).first {
-            assetRecord(for: $0)?.mediaType == .video
-        }
-        playback.prepareVideos(
-            currentAssetID: currentVideo,
-            nextAssetID: nextVideo
-        )
     }
 
     /// A VOICEOVER PAGE TURN IS A PAGE TURN.
@@ -2277,7 +2143,7 @@ final class AppModel {
 
     func persistPreferences() {
         recordPreferences()
-        saveSoon()
+        saveReaderSoon()
     }
 
     /// The in-memory half of `persistPreferences`, with no disk write.
@@ -2293,6 +2159,8 @@ final class AppModel {
     /// in `persisted`, which is what `checkpointNow()` on backgrounding writes;
     /// the expensive part is left to the moments that genuinely mean "done".
     func recordPreferences() {
+        let indexNeededSaving = indexNeedsSaving
+        defer { indexNeedsSaving = indexNeededSaving }
         persisted.preferences.isMuted = isMuted
         persisted.preferences.hashtagsEnabled = hashtagsEnabled
         let names = ownerNames
@@ -2975,7 +2843,6 @@ final class AppModel {
     @ObservationIgnored private(set) var queueGeneration = 0
 
     func apply(_ output: ReplayPipelineOutput) {
-        latestPipelineOutput = output
         let queueBefore = persisted.feedState.queue.map(\.id)
         defer {
             if persisted.feedState.queue.map(\.id) != queueBefore {
@@ -3388,6 +3255,18 @@ final class AppModel {
     /// post's pages in isolation could not answer it.
     @ObservationIgnored var feedPagePlan: [String: [PlannedPage]]?
 
+    /// The page as this phone draws it, in points, and how many pixels a point
+    /// is. What is fetched ahead of the reader is fetched at this size.
+    @ObservationIgnored var devicePage: (size: CGSize, scale: CGFloat) = (.zero, 1) {
+        didSet {
+            // The first post arrives before the page has been measured.
+            guard devicePage != oldValue, let restingOn else { return }
+            keepReady(postID: restingOn.postID, page: restingOn.page)
+        }
+    }
+    /// Where the reader rests: the one input to what is kept ready.
+    @ObservationIgnored var restingOn: (postID: String, page: Int)?
+
     /// THE PROPORTIONS OF THE PAGE THIS READER'S PHONE DRAWS, width over
     /// height in points. The reference page until the feed measures itself;
     /// see `PageComposition.fitted(toPageAspect:frames:)` for what depends on
@@ -3469,20 +3348,6 @@ final class AppModel {
             2
         case .background:
             1
-        }
-    }
-
-    /// Coalesces full-state snapshots. The state is a single JSON document
-    /// covering every asset and signal, so per-swipe saves were a steady CPU
-    /// tax; scroll-position bookkeeping tolerates seconds of latency because
-    /// scene-phase changes and the Vision loop still checkpoint directly.
-    func saveSoon(afterSeconds delay: Double = 0.5) {
-        pendingSaveTask?.cancel()
-        pendingSaveTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(delay))
-            guard !Task.isCancelled, let self else { return }
-            self.pendingSaveTask = nil
-            await self.savePersisted()
         }
     }
 

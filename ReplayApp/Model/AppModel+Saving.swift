@@ -1,0 +1,131 @@
+import Foundation
+import ReplayCore
+
+extension ProcessInfo {
+    /// Hot enough that the system is already holding the phone back.
+    var isHot: Bool { thermalState == .serious || thermalState == .critical }
+}
+
+/// What is written to disk, and when.
+///
+/// Two files with two rhythms. What the reader did is small and cannot be made
+/// again, so it is written at once. The index is tens of megabytes this phone
+/// made itself, so it is written when the work behind it has moved on.
+extension AppModel {
+    // MARK: What the reader did
+
+    /// Writes the reader's part within a moment. Calls while one is waiting are
+    /// the same call, so a fast thumb writes a few times a second and never
+    /// puts the write off.
+    func saveReaderSoon() {
+        guard pendingReaderSave == nil else { return }
+        pendingReaderSave = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled, let self else { return }
+            self.pendingReaderSave = nil
+            await self.saveReader()
+        }
+    }
+
+    @discardableResult
+    func saveReader() async -> Bool {
+        guard stateLoaded else { return false }
+        return await noting { try await persistence.saveReader(of: persisted) }
+    }
+
+    // MARK: Everything
+
+    /// Leaving the app, and anything that must be on disk now.
+    func checkpointNow() async {
+        pendingSaveTask?.cancel()
+        pendingSaveTask = nil
+        await savePersisted()
+    }
+
+    func saveSoon(afterSeconds delay: Double = 0.5) {
+        saveReaderSoon()
+        pendingSaveTask?.cancel()
+        pendingSaveTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled, let self else { return }
+            self.pendingSaveTask = nil
+            await self.savePersisted()
+        }
+    }
+
+    /// THE ONE DOOR THE INDEX GOES OUT THROUGH.
+    ///
+    /// A save that fails must not take a scan down with it, so nothing is
+    /// thrown. But a full disk would otherwise be silent: the scan goes on
+    /// against a checkpoint that never lands and the next launch reads it all
+    /// again. So a failure is recorded here, and so is the recovery.
+    @discardableResult
+    func savePersisted() async -> Bool {
+        // What was never read is not known to be empty. Saving it would put
+        // nothing in the place of everything.
+        guard stateLoaded else { return false }
+        guard indexNeedsSaving else { return await saveReader() }
+        // Cleared first: a change made while this is being written needs the
+        // next save, not this one.
+        indexNeedsSaving = false
+        let saved = await noting { try await persistence.save(persisted) }
+        if !saved { indexNeedsSaving = true }
+        return saved
+    }
+
+    private func noting(_ write: () async throws -> Void) async -> Bool {
+        do {
+            try await write()
+            if storageIsFull, !indexNeedsSaving {
+                storageIsFull = false
+                await FirstOpenTrace.shared.mark("save.recovered")
+            }
+            return true
+        } catch {
+            let outOfRoom = Self.isOutOfRoom(error)
+            if outOfRoom != storageIsFull { storageIsFull = outOfRoom }
+            await FirstOpenTrace.shared.mark(
+                "save.failed",
+                ["full": outOfRoom ? 1 : 0],
+                text: ["error": String(describing: error)]
+            )
+            return false
+        }
+    }
+
+    /// Whether a save failed for want of room, from either side of the write:
+    /// the floor refusing before it commits, or the volume refusing part-way,
+    /// which is still possible when something else takes the room in between.
+    nonisolated static func isOutOfRoom(_ error: Error) -> Bool {
+        if case PersistenceError.insufficientStorage = error { return true }
+        let error = error as NSError
+        if error.domain == NSCocoaErrorDomain, error.code == NSFileWriteOutOfSpaceError {
+            return true
+        }
+        if error.domain == NSPOSIXErrorDomain, error.code == Int(ENOSPC) { return true }
+        guard let cause = error.userInfo[NSUnderlyingErrorKey] as? Error else { return false }
+        return isOutOfRoom(cause)
+    }
+
+    // MARK: Pace
+
+    /// The scan stands still while the phone is dangerously hot. Looked at
+    /// again every few seconds; a pass that is cancelled goes on and unwinds.
+    func coolDownIfNeeded() async {
+        guard ProcessInfo.processInfo.thermalState == .critical else { return }
+        await FirstOpenTrace.shared.mark("scan.cooling")
+        while ProcessInfo.processInfo.thermalState == .critical, !Task.isCancelled {
+            // Standing still on purpose is not a scan that hangs.
+            notePassHeartbeat()
+            try? await Task.sleep(for: .seconds(5))
+        }
+    }
+
+    /// The system wants memory back. Everything here is fetched again when it
+    /// is needed; photographs on screen are held by their views.
+    func giveMemoryBack() {
+        photoLibrary.stopFetchingAhead()
+        photoLibrary.invalidateAssetCache()
+        DisplayImageCache.shared.purge()
+    }
+}

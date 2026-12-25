@@ -14,10 +14,11 @@ struct DeviceIndexDecodeTests {
             .appending(path: "ReplayApp/Infrastructure/AppPersistence.swift")
         let text = try String(contentsOf: source, encoding: .utf8)
 
-        for (structName, decodeForm) in [
-            ("PersistedReplayState", "section(."),
-            ("IndexCheckpoint", "forKey: ."),
-            ("UserPreferences", "forKey: ."),
+        for (structName, decodeForms) in [
+            ("PersistedReplayState", ["section(."]),
+            ("IndexCheckpoint", ["forKey: ."]),
+            // One flag, and a list whose damaged entries cost only themselves.
+            ("UserPreferences", ["forKey: .", "flag(.", "readable(."]),
         ] {
             let body = try #require(
                 Self.structBody(named: structName, in: text),
@@ -27,7 +28,7 @@ struct DeviceIndexDecodeTests {
             #expect(properties.count > 5, "\(structName) parsed as \(properties)")
             for property in properties {
                 #expect(
-                    body.contains("\(decodeForm)\(property)"),
+                    decodeForms.contains { body.contains("\($0)\(property)") },
                     """
                     \(structName).\(property) is not decoded tolerantly. \
                     A missing key must default, never throw: a throw here \

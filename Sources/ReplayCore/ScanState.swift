@@ -119,29 +119,24 @@ public enum PlanGrowthCause: Int, Sendable, CaseIterable {
 /// WHETHER AN ARM THAT WOULD RE-PLAN THE ROLL IS ALLOWED TO.
 public enum ScanStateGuard {
 
-    /// The embedding-sidecar migration, and the load failure that wears its
-    /// clothes.
+    /// Scored photos whose vector is not in the sidecar, to be read again once.
     ///
-    /// `fullEmbeddings` is read once per process from a standalone sidecar
-    /// file. Per asset, "this signal predates the sidecar" and "the sidecar
-    /// did not load this launch" are the same observation — a signal with no
-    /// vector — and the arm subtracts it from `scoredAssetIDs` either way. So
-    /// one unreadable file re-plans the entire roll, on every launch, for
-    /// ever: the worst failure this app has, arrived at silently.
+    /// "Its record was lost in a write that was cut short", "it was scored
+    /// before the sidecar existed" and "the file did not open this launch" are
+    /// the same observation, a photo with no vector. The first two are worth one
+    /// reading. The third would read the whole roll again on every launch, for
+    /// ever, so a file that could not be read costs nobody anything: the photos
+    /// keep their compact prints until a launch that can read it.
     ///
-    /// The discriminator is not a threshold and not a fraction of the roll —
-    /// it is a FACT about the file. A sidecar that is absent has nothing to
-    /// migrate from and the arm is a genuine v4 migration. A sidecar that
-    /// EXISTS and yielded nothing is a read that failed, and a failed read may
-    /// not cost anybody their scan.
-    ///
-    /// - Parameters:
-    ///   - sidecarExists: the embeddings file is on disk.
-    ///   - loadedVectorCount: how many vectors came out of it.
-    public static func embeddingRescoreIsMigration(
-        sidecarExists: Bool,
-        loadedVectorCount: Int
-    ) -> Bool {
-        !(sidecarExists && loadedVectorCount == 0)
+    /// A fact about the file and not a share of the roll, so it holds for three
+    /// hundred photos and for fifteen thousand.
+    public static func vectorsToReadAgain(
+        scored: some Sequence<String>,
+        hasVector: (String) -> Bool,
+        hasFailed: (String) -> Bool = { _ in false },
+        sidecarCouldNotBeRead: Bool
+    ) -> Set<String> {
+        guard !sidecarCouldNotBeRead else { return [] }
+        return Set(scored.filter { !hasVector($0) && !hasFailed($0) })
     }
 }

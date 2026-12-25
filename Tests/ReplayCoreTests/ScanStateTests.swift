@@ -130,42 +130,28 @@ struct ScanStateTests {
 
     // MARK: - what may re-plan a scored roll
 
-    /// THE SIDECAR THAT DID NOT LOAD. A signal with no vector means "scored
-    /// before the sidecar existed" on a v4 library and "the file did not read
-    /// this launch" on any library — and the arm subtracts it from the
-    /// checkpoint either way, which turns one unreadable file into a whole-roll
-    /// rescore on every launch for ever.
+    /// A file that did not open says nothing about any photo. Taking it for an
+    /// empty one would read the whole roll again on every launch.
     @Test
-    func anUnreadableSidecarIsNotAMigration() {
-        #expect(
-            ScanStateGuard.embeddingRescoreIsMigration(
-                sidecarExists: true, loadedVectorCount: 0
-            ) == false
-        )
+    func aVectorFileThatDidNotOpenCostsNobodyAnything() {
+        #expect(ScanStateGuard.vectorsToReadAgain(
+            scored: ["a", "b"], hasVector: { _ in false }, sidecarCouldNotBeRead: true
+        ).isEmpty)
     }
 
-    /// A LIBRARY SCORED BEFORE THE SIDECAR EXISTED STILL MIGRATES. There is no
-    /// file, so there is nothing that could have failed to read, and the
-    /// rescore is the upgrade it says it is.
+    /// No file, an empty one and one with holes are all the same work: exactly
+    /// the photos without a vector, and not the ones that failed to read.
     @Test
-    func anAbsentSidecarStillMigrates() {
-        #expect(
-            ScanStateGuard.embeddingRescoreIsMigration(
-                sidecarExists: false, loadedVectorCount: 0
-            )
-        )
-    }
-
-    /// AND A PARTIAL SIDECAR IS ORDINARY WORK. Some assets have vectors and
-    /// some do not — a pass interrupted mid-roll, an asset whose read failed —
-    /// and those are exactly the ones the arm is for.
-    @Test
-    func aPartlyFilledSidecarMigrates() {
-        #expect(
-            ScanStateGuard.embeddingRescoreIsMigration(
-                sidecarExists: true, loadedVectorCount: 1
-            )
-        )
+    func onlyThePhotosWithoutAVectorAreReadAgain() {
+        #expect(ScanStateGuard.vectorsToReadAgain(
+            scored: ["a", "b", "c"],
+            hasVector: { $0 == "a" },
+            hasFailed: { $0 == "c" },
+            sidecarCouldNotBeRead: false
+        ) == ["b"])
+        #expect(ScanStateGuard.vectorsToReadAgain(
+            scored: ["a", "b"], hasVector: { _ in false }, sidecarCouldNotBeRead: false
+        ) == ["a", "b"])
     }
 
     // MARK: - the heartbeat the hunt was about

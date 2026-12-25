@@ -48,9 +48,7 @@ extension AppModel {
             guard !unread.isEmpty else { return output }
             let lesson = await read(
                 unread,
-                width: phase == .indexing
-                    ? DeviceFeedDefaults.visionScoringWidth
-                    : DeviceFeedDefaults.visionScoringWidthSettled,
+                width: scoringWidth,
                 passGen: passGen
             )
             // A name for a place is worth one more arrangement, not four.

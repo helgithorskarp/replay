@@ -23,6 +23,7 @@ private final class PagerActiveState {
 
 struct FeedView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.displayScale) private var displayScale
     @State private var visiblePostID: String?
     @State private var lastActivatedPostID: String?
     @State private var settingsPresented = false
@@ -189,6 +190,7 @@ struct FeedView: View {
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
             guard size.width > 0, size.height > 0 else { return }
             model.devicePageAspect = Double(size.width) / Double(size.height)
+            model.devicePage = (size, displayScale)
         }
         .ignoresSafeArea()
         .sheet(isPresented: $settingsPresented) {

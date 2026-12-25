@@ -9,11 +9,16 @@ extension AppModel {
 
     /// Four lanes while somebody is waiting, two once they are reading: then
     /// the scroll owns the main thread and the phone's warmth. Asked at every
-    /// dispatch, so a scan narrows itself the moment the feed opens.
-    private var scoringWidth: Int {
-        phase == .indexing
-            ? DeviceFeedDefaults.visionScoringWidth
-            : DeviceFeedDefaults.visionScoringWidthSettled
+    /// dispatch, so a scan narrows itself the moment the feed opens. One on a
+    /// phone that is hot or saving power.
+    var scoringWidth: Int {
+        ScanPace.width(
+            full: phase == .indexing
+                ? DeviceFeedDefaults.visionScoringWidth
+                : DeviceFeedDefaults.visionScoringWidthSettled,
+            isHot: ProcessInfo.processInfo.isHot,
+            isSavingPower: ProcessInfo.processInfo.isLowPowerModeEnabled
+        )
     }
 
     /// Looks at the photographs in `pendingIDs`, in that order.
@@ -125,6 +130,7 @@ extension AppModel {
 
             while inFlight < scoringWidth, dispatchNext() {}
             while inFlight > 0 {
+                await coolDownIfNeeded()
                 guard let finished = await group.next() else { break }
                 inFlight -= 1
                 buffer.insert(finished, at: finished.sequence)

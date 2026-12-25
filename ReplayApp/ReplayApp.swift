@@ -48,6 +48,9 @@ struct ReplayApplication: App {
                 .task {
                     await model.start()
                 }
+                .onReceive(NotificationCenter.default.publisher(
+                    for: UIApplication.didReceiveMemoryWarningNotification
+                )) { _ in model.giveMemoryBack() }
                 // The wait ends when the phone locks itself, so it does not
                 // while the wait screen is up. Afterwards the scan runs behind
                 // a reader, and the screen may sleep when they stop reading.
@@ -65,6 +68,8 @@ struct ReplayApplication: App {
                 // otherwise never relaunched, and nothing else in a live
                 // process restarts an interrupted first index.
                 model.ensurePassAlive()
+                // They may have been away making room.
+                if model.storageIsFull { Task { await model.checkpointNow() } }
                 model.playback.enter()
                 BackgroundIndexing.shared.scheduleNextPass()
                 // Leaving the app let go of the screen; coming back to a wait

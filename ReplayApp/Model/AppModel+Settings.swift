@@ -60,8 +60,7 @@ extension AppModel {
     /// Why the feed could not be opened, in words. The system's own sentence
     /// names a file nobody has heard of.
     nonisolated static func failureReason(_ error: any Error) -> String {
-        if let known = (error as? PersistenceError)?.errorDescription { return known }
-        if (error as? CocoaError)?.code == .fileWriteOutOfSpace {
+        if isOutOfRoom(error) {
             return "This iPhone is out of storage. Free some space, then try again."
         }
         return "What Replay saved can’t be read right now."

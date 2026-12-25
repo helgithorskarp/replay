@@ -1987,21 +1987,20 @@ public struct FeedState: Codable, Hashable, Sendable {
             (try? container.decodeIfPresent(T.self, forKey: key)) ?? fallback
         }
         queue = lenient(.queue, [])
-        tellingHistory = lenient(.tellingHistory, [:])
-        likedPostIDs = lenient(.likedPostIDs, [])
-        hiddenAssetIDs = lenient(.hiddenAssetIDs, [])
-        excludedDateRanges = lenient(.excludedDateRanges, [])
-        lastShownPositions = lenient(.lastShownPositions, [:])
+        // Entry by entry: these are lists the reader made, or a record of what
+        // they read, and one bad entry may not cost the rest.
+        tellingHistory = container.readable(.tellingHistory)
+        likedPostIDs = container.readable(.likedPostIDs)
+        hiddenAssetIDs = container.readable(.hiddenAssetIDs)
+        excludedDateRanges = container.readable(.excludedDateRanges)
+        lastShownPositions = container.readable(.lastShownPositions)
         streamingReveal = (
             try? container.decodeIfPresent(
                 StreamingRevealState.self, forKey: .streamingReveal
             )
         ) ?? nil
-        hiddenPostIDs = (
-            try? container.decodeIfPresent(
-                Set<String>.self, forKey: .hiddenPostIDs
-            )
-        ) ?? nil
+        hiddenPostIDs = container.contains(.hiddenPostIDs)
+            ? container.readable(.hiddenPostIDs) : nil
         rulesEpoch = (
             try? container.decodeIfPresent(Int.self, forKey: .rulesEpoch)
         ) ?? nil

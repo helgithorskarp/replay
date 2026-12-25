@@ -10,6 +10,9 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                if model.storageIsFull {
+                    Section { StorageNotice() }
+                }
                 PhotosSection()
                 SoundSection()
                 HiddenSection()

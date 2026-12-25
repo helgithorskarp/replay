@@ -13,12 +13,6 @@ struct ImageDelivery: @unchecked Sendable {
     let usedSiblingFallback: Bool
 }
 
-enum ScrollDirection {
-    case forward
-    case backward
-    case stationary
-}
-
 private struct UncheckedImage: @unchecked Sendable {
     let value: UIImage?
 }
@@ -59,6 +53,7 @@ final class PhotoLibraryAdapter: NSObject {
         /// Local candidates are tried first; when every one of them comes back
         /// empty the same list is walked once more with iCloud allowed.
         var allowsNetwork = false
+        let mayUseNetwork: Bool
 
         init(
             token: UUID,
@@ -66,9 +61,11 @@ final class PhotoLibraryAdapter: NSObject {
             candidates: [String],
             targetSize: CGSize,
             contentMode: PHImageContentMode,
+            mayUseNetwork: Bool,
             delivery: @escaping ImageDeliveryHandler,
             unavailable: @escaping @MainActor () -> Void
         ) {
+            self.mayUseNetwork = mayUseNetwork
             self.token = token
             self.requestedAssetID = requestedAssetID
             self.candidates = candidates
@@ -100,7 +97,9 @@ final class PhotoLibraryAdapter: NSObject {
         return manager
     }
     private var imageContexts: [UUID: ImageContext] = [:]
-    private var cachedAssetIDs: Set<String> = []
+    /// What is being fetched ahead of the reader. See `keepReady`.
+    var readyRequests: [ReadyKey: UUID] = [:]
+    var readyKeys: Set<ReadyKey> = []
     private var siblingFallbacks: [String: [String]] = [:]
     private var changeHandler: (@MainActor (PHAuthorizationStatus) -> Void)?
 
@@ -254,6 +253,7 @@ final class PhotoLibraryAdapter: NSObject {
         assetID: String,
         targetSize: CGSize,
         contentMode: PHImageContentMode = .aspectFit,
+        mayUseNetwork: Bool = true,
         delivery: @escaping ImageDeliveryHandler,
         unavailable: @escaping @MainActor () -> Void
     ) -> UUID {
@@ -300,6 +300,7 @@ final class PhotoLibraryAdapter: NSObject {
             candidates: candidates,
             targetSize: targetSize,
             contentMode: contentMode,
+            mayUseNetwork: mayUseNetwork,
             delivery: delivery,
             unavailable: unavailable
         )
@@ -308,67 +309,18 @@ final class PhotoLibraryAdapter: NSObject {
         return token
     }
 
+    /// Whether a page is already waiting for these pixels.
+    func isFetching(_ assetID: String, size: CGSize) -> Bool {
+        imageContexts.values.contains {
+            $0.requestedAssetID == assetID && $0.targetSize == size
+        }
+    }
+
     func cancelImageRequest(_ token: UUID?) {
         guard let token, let context = imageContexts.removeValue(forKey: token) else { return }
         if let requestID = context.activeRequestID {
             imageManager.cancelImageRequest(requestID)
         }
-    }
-
-    /// Keeps only the visible post's media and a three-item window in PhotoKit's
-    /// display-size cache. Behind-window assets are stopped immediately.
-    func updateCachingWindow(
-        orderedAssetIDs: [String],
-        currentIndex: Int,
-        targetSize: CGSize,
-        direction: ScrollDirection
-    ) {
-        guard !orderedAssetIDs.isEmpty else {
-            stopAllCaching()
-            return
-        }
-
-        let lower: Int
-        let upper: Int
-        switch direction {
-        case .forward:
-            lower = max(0, currentIndex - 1)
-            upper = min(orderedAssetIDs.count - 1, currentIndex + 3)
-        case .backward:
-            lower = max(0, currentIndex - 3)
-            upper = min(orderedAssetIDs.count - 1, currentIndex + 1)
-        case .stationary:
-            lower = max(0, currentIndex - 3)
-            upper = min(orderedAssetIDs.count - 1, currentIndex + 3)
-        }
-
-        let desiredIDs = Set(orderedAssetIDs[lower...upper])
-        let startIDs = desiredIDs.subtracting(cachedAssetIDs)
-        let stopIDs = cachedAssetIDs.subtracting(desiredIDs)
-        let options = offlineImageOptions(deliveryMode: .fastFormat)
-
-        if !startIDs.isEmpty {
-            imageManager.startCachingImages(
-                for: fetchAssets(ids: Array(startIDs)),
-                targetSize: targetSize,
-                contentMode: .aspectFit,
-                options: options
-            )
-        }
-        if !stopIDs.isEmpty {
-            imageManager.stopCachingImages(
-                for: fetchAssets(ids: Array(stopIDs)),
-                targetSize: targetSize,
-                contentMode: .aspectFit,
-                options: options
-            )
-        }
-        cachedAssetIDs = desiredIDs
-    }
-
-    func stopAllCaching() {
-        imageManager.stopCachingImagesForAllAssets()
-        cachedAssetIDs.removeAll()
     }
 
     /// High-quality, downscaled local pixels for Vision. Offloaded iCloud data
@@ -769,7 +721,7 @@ final class PhotoLibraryAdapter: NSObject {
             // construction the ones this path never needs. What reaches here
             // is an asset iOS evicted AFTER it was scored — which is exactly
             // the case the permanent-spinner bug was about.
-            guard !context.allowsNetwork else {
+            guard context.mayUseNetwork, !context.allowsNetwork else {
                 if imageContexts.removeValue(forKey: context.token) != nil {
                     context.unavailable()
                 }
@@ -898,6 +850,10 @@ final class PhotoLibraryAdapter: NSObject {
         guard !assets.isEmpty else { return }
         assetCacheLock.lock()
         defer { assetCacheLock.unlock() }
+        // A reader works a handful of posts at a time. Starting again after a
+        // few hundred costs one query, and keeps a scan or a very long scroll
+        // from holding a handle on the whole library.
+        if cachedAssets.count + assets.count > 600 { cachedAssets.removeAll(keepingCapacity: true) }
         for asset in assets { cachedAssets[asset.localIdentifier] = asset }
     }
 
@@ -916,43 +872,17 @@ final class PhotoLibraryAdapter: NSObject {
         return fetched
     }
 
-    private func fetchAssets(ids: [String]) -> [PHAsset] {
-        // THE HITS ARE ALREADY IN HAND. Both callers are the caching window,
-        // which slides by one or two IDs per page turn and then hands the
-        // WHOLE window back as a start/stop set — so all but the new edge was
-        // fetched moments ago and is sitting in `cachedAssets`. Querying the
-        // window wholesale made every page turn pay a `fetchAssets` over ~7
-        // identifiers to learn ~1 thing, on the main actor, while his thumb
-        // was on the glass. The stop set is worse: those handles are by
-        // definition ones we have already held.
-        //
-        // Both callers pass the result straight to `startCachingImages` /
-        // `stopCachingImages` from a `Set`, so ORDER carries no meaning here
-        // and serving hits first cannot change behaviour. A miss falls through
-        // to the same query it always used.
-        var assets: [PHAsset] = []
-        assets.reserveCapacity(ids.count)
-        var misses: [String] = []
-        for id in ids {
-            if let cached = cachedAsset(id: id) {
-                assets.append(cached)
-            } else {
-                misses.append(id)
-            }
-        }
-        guard !misses.isEmpty else { return assets }
-        let result = PHAsset.fetchAssets(
-            withLocalIdentifiers: misses, options: nil
-        )
-        var fetched: [PHAsset] = []
-        fetched.reserveCapacity(result.count)
-        result.enumerateObjects { asset, _, _ in fetched.append(asset) }
-        // The caching window already batches the neighbourhood the reader is
-        // about to enter; keeping those handles is what turns the per-frame
-        // query into a hit rather than a miss.
-        storeAssets(fetched)
-        assets.append(contentsOf: fetched)
-        return assets
+    /// Looks these up in one query, away from the main thread, so that asking
+    /// for their pixels does not cost it a query apiece.
+    nonisolated func warmHandles(_ ids: [String]) async {
+        let missing = ids.filter { cachedAsset(id: $0) == nil }
+        guard !missing.isEmpty else { return }
+        await Task.detached(priority: .userInitiated) { [self] in
+            let result = PHAsset.fetchAssets(withLocalIdentifiers: missing, options: nil)
+            var found: [PHAsset] = []
+            result.enumerateObjects { asset, _, _ in found.append(asset) }
+            storeAssets(found)
+        }.value
     }
 }
 
