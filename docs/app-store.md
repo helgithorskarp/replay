@@ -155,7 +155,7 @@ from the list, so look at them again if they are replaced.
   (`InterestHead`, `JunkProbe`) were made for Replay and hold numbers, no
   pictures. The intro is not covered by this answer until it is settled below.
 - **Sign-in:** none, so no demo account.
-- **Licence agreement:** Apple's standard one, which is what the app says too.
+- **Licence agreement:** Apple's standard one, which the Terms in the app name too.
 - **Made for Kids:** no.
 - **Devices:** iPhone only, so no iPad screenshots are asked for. It still runs
   on an iPad, in an iPhone-sized window. Under Pricing and Availability, untick
