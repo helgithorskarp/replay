@@ -14,10 +14,10 @@ import UIKit
 /// memory between 32 and 128 MB, because memory pressure ends the largest
 /// suspended app first. A memory warning empties the cache.
 final class DisplayImageCache: @unchecked Sendable {
-    /// The delivery a hit reproduces, in full — including which asset's pixels
-    /// these are. A sibling fallback is not the frame that was asked for, and
-    /// a cache that forgot that would re-introduce the crop defect it is drawn
-    /// through (see `AssetImageView`).
+    /// The delivery a hit reproduces, in full, including which photograph's
+    /// pixels these are. A sibling is not the picture that was asked for, and
+    /// has to be drawn whole: the window was solved for another one (see
+    /// `PicturePlace`).
     final class Entry: @unchecked Sendable {
         let image: UIImage
         let deliveredAssetID: String

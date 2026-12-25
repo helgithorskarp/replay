@@ -37,7 +37,7 @@ final class FeedAccessibilityUITests: XCTestCase {
     /// The loved posts cover the feed and are one screen: whatever is on it
     /// stands inside the one thing VoiceOver is held to.
     func testEverythingInLovedCanBeReached() {
-        app.buttons["Like"].firstMatch.tap()
+        app.buttons["Love"].firstMatch.tap()
         app.buttons["Menu"].tap()
         app.buttons["Loved"].tap()
         // A modal container is an alert to the test runner.
@@ -45,7 +45,7 @@ final class FeedAccessibilityUITests: XCTestCase {
         XCTAssertTrue(loved.buttons["Close"].waitForExistence(timeout: 5))
         XCTAssertTrue(loved.otherElements["loved-page-0"].exists)
         XCTAssertTrue(loved.buttons["Share"].exists)
-        loved.buttons["Liked"].firstMatch.tap()
+        loved.buttons["Remove from Loved"].firstMatch.tap()
     }
 
     func testAPostIsOneSentence() {
