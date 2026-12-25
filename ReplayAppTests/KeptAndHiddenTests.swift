@@ -50,6 +50,18 @@ final class KeptAndHiddenTests: XCTestCase {
         return model
     }
 
+    /// Nobody who has just hidden the last one is told that they have only
+    /// screenshots.
+    func testAnEmptyFeedSaysThatItsStoriesAreHidden() {
+        let only = post("only", ["1", "2"])
+        let model = model([only])
+        model.hide(post: only)
+        XCTAssertTrue(model.posts.isEmpty)
+        XCTAssertEqual(model.emptyFeed, .allHidden)
+        model.undoHide()
+        XCTAssertEqual(model.posts.map(\.id), ["only"])
+    }
+
     /// The tests run inside the installed app, beside a real feed.
     func testAMadeUpStateIsNeverWrittenOverTheRealOne() async throws {
         let model = model([post("made-up-for-a-test", ["1"])])

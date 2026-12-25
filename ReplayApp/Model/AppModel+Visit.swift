@@ -176,6 +176,8 @@ enum EmptyFeed: Equatable {
     /// Limited access, and no story in what it holds.
     case tooFewChosen(Int)
     case noPhotos
+    /// There were stories, and the reader has hidden them all.
+    case allHidden
     case nothingUsable(Int)
     /// Photographs that could not be read here yet, and whether those are most
     /// of the library.
@@ -192,6 +194,8 @@ extension AppModel {
         // A download that failed is still a photograph nobody has looked at.
         let unread = unavailableAssetIDs.count
         if unread > 0 { return .inICloud(most: unread * 2 >= count) }
+        if !persisted.feedState.readerChoices.hidden.isEmpty
+            || !persisted.feedState.hiddenAssetIDs.isEmpty { return .allHidden }
         return isLimited ? .tooFewChosen(count) : .nothingUsable(count)
     }
 }

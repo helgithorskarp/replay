@@ -92,6 +92,13 @@ struct EmptyFeedView: View {
                     others: [settings],
                     safeAreaInsets: safeAreaInsets
                 )
+            case .allHidden:
+                MessageScreen(
+                    title: "Every story is hidden",
+                    detail: "You can show them again in Settings, under Hidden photos and stories.",
+                    action: settings,
+                    safeAreaInsets: safeAreaInsets
+                )
             case let .nothingUsable(count):
                 MessageScreen(
                     title: "Nothing to show yet",
