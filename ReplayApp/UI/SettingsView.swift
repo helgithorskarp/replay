@@ -52,9 +52,11 @@ extension View {
             .containerBackground(.clear, for: .navigation)
     }
 
-    /// A row of a list on that glass.
+    /// The rows of a list on that glass, and the words under them. The
+    /// system's own grey is too faint where the photograph behind is white.
     func rowOnGlass() -> some View {
         listRowBackground(Color(.tertiarySystemFill))
+            .foregroundStyle(ReplayStyle.ink, ReplayStyle.quietInk)
     }
 }
 
@@ -102,7 +104,8 @@ private struct StorageSection: View {
                     hasTried = true
                 }
             } label: {
-                LabeledContent("Try again") {
+                HStack {
+                    Text("Try again").frame(maxWidth: .infinity, alignment: .leading)
                     if isTrying { ProgressView() }
                 }
             }

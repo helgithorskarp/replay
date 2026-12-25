@@ -88,12 +88,13 @@ extension AppModel {
                         }
                     }
                 }
+                let head = await ShareSheet.head(title, for: files[0])
                 // Never while a page is moving: the reader may be leaving.
                 await ShareSheet.untilTheFeedIsFree()
                 guard let self, self.sharing?.id == share.id,
                       !Task.isCancelled else { throw CancellationError() }
                 self.sharing = nil
-                ShareSheet.present(files, title: title) { ShareFolder.remove(made) }
+                ShareSheet.present(files, head: head) { ShareFolder.remove(made) }
             } catch {
                 if let folder { ShareFolder.remove(folder) }
                 await ShareSheet.untilTheFeedIsFree()

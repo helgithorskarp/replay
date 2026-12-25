@@ -1,3 +1,4 @@
+import AVFoundation
 import LinkPresentation
 import UIKit
 
@@ -10,14 +11,14 @@ enum ShareSheet {
     /// Room for the last receiver to finish copying after the sheet has closed.
     private static let handover = Duration.seconds(30)
 
-    /// `title` is what the head of the sheet says instead of the name of a file.
+    /// `head` is what the top of the sheet says instead of the name of a file.
     static func present(
-        _ files: [URL], title: String? = nil,
+        _ files: [URL], head: LPLinkMetadata? = nil,
         whenClosed: @escaping @MainActor () -> Void
     ) {
         guard let host = topController else { return whenClosed() }
-        let items: [Any] = title.map { title in
-            files.map { SharedFile($0, title: title) }
+        let items: [Any] = head.map { head in
+            files.map { SharedFile($0, head: $0 == files.first ? head : nil) }
         } ?? files
         let sheet = UIActivityViewController(
             activityItems: items, applicationActivities: nil
@@ -48,9 +49,9 @@ enum ShareSheet {
         alert.overrideUserInterfaceStyle = .dark
         if error == .inCloud {
             alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-            let again = UIAlertAction(title: "Try again", style: .default) { _ in tryAgain() }
-            alert.addAction(again)
-            alert.preferredAction = again
+            alert.addAction(
+                UIAlertAction(title: "Try again", style: .default) { _ in tryAgain() }
+            )
         } else {
             alert.addAction(UIAlertAction(title: "OK", style: .default))
         }
@@ -92,14 +93,42 @@ enum ShareSheet {
     }
 }
 
-/// One file, with a picture and a date for the head of the sheet.
+extension ShareSheet {
+    /// The picture and the words for the top of the sheet.
+    static func head(_ title: String, for file: URL) async -> LPLinkMetadata {
+        let head = LPLinkMetadata()
+        head.title = title
+        if let picture = await picture(of: file) {
+            head.imageProvider = NSItemProvider(object: UIImage(cgImage: picture))
+        }
+        return head
+    }
+
+    /// Made here, because the sheet takes the brightness map of an HDR
+    /// photograph for the photograph.
+    private nonisolated static func picture(of file: URL) async -> CGImage? {
+        let side = 480
+        if let source = CGImageSourceCreateWithURL(file as CFURL, nil),
+           let picture = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+               kCGImageSourceCreateThumbnailFromImageAlways: true,
+               kCGImageSourceCreateThumbnailWithTransform: true,
+               kCGImageSourceThumbnailMaxPixelSize: side,
+           ] as CFDictionary) { return picture }
+        let clip = AVAssetImageGenerator(asset: AVURLAsset(url: file))
+        clip.appliesPreferredTrackTransform = true
+        clip.maximumSize = CGSize(width: side, height: side)
+        return try? await clip.image(at: .zero).image
+    }
+}
+
+/// One file. The first carries the head of the sheet for all of them.
 private final class SharedFile: NSObject, UIActivityItemSource {
     private let file: URL
-    private let title: String
+    private let head: LPLinkMetadata?
 
-    init(_ file: URL, title: String) {
+    init(_ file: URL, head: LPLinkMetadata?) {
         self.file = file
-        self.title = title
+        self.head = head
     }
 
     func activityViewControllerPlaceholderItem(_: UIActivityViewController) -> Any { file }
@@ -110,10 +139,5 @@ private final class SharedFile: NSObject, UIActivityItemSource {
 
     func activityViewControllerLinkMetadata(
         _: UIActivityViewController
-    ) -> LPLinkMetadata? {
-        let metadata = LPLinkMetadata()
-        metadata.title = title
-        metadata.imageProvider = NSItemProvider(contentsOf: file)
-        return metadata
-    }
+    ) -> LPLinkMetadata? { head }
 }

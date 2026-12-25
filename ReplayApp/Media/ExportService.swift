@@ -75,7 +75,7 @@ enum ShareError: Error, Equatable {
     func words(isOne: Bool) -> (title: String, message: String) {
         switch self {
         case .inCloud:
-            ("Some of this is still in iCloud.", "Connect to the internet and try again.")
+            ("Some of this is still in iCloud", "Connect to the internet and try again.")
         case .gone:
             (
                 "Couldn’t share this",

@@ -12,7 +12,8 @@ struct OwnSongsView: View {
         List {
             Section {
                 Button { isPicking = true } label: {
-                    LabeledContent("Add songs") {
+                    HStack {
+                        Text("Add songs").frame(maxWidth: .infinity, alignment: .leading)
                         if isAdding { ProgressView() }
                     }
                 }
