@@ -16,7 +16,7 @@ To build your feed, Replay keeps notes about your photos: the date and place, wh
 
 The names of places come from a list inside the app. Replay does not look your locations up anywhere.
 
-If you back up your iPhone, these notes are part of that backup, like the data of any other app.
+If you back up your iPhone, what you loved and hid, how far you have read, your settings and any songs you added are part of that backup. The notes about your photos are left out, because Replay can make them again.
 
 ## When Replay uses the internet
 

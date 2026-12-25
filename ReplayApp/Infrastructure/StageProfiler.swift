@@ -255,6 +255,7 @@ actor FirstOpenTrace {
                         ]
                     )
                 }
+                leaveOutOfBackup(url)
                 handle = try FileHandle(forWritingTo: url)
                 try handle?.seekToEnd()
             }
