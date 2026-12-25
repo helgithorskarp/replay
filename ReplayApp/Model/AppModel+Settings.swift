@@ -6,7 +6,9 @@ extension AppModel {
     /// "214 posts from 2,614 photos". While the library is still being read it
     /// counts only what has been read, so the sentence is true at any moment.
     var feedSummary: String {
-        let photos = firstPassComplete ? indexedAssets.count : scoredAssetCount
+        // Nobody has looked at the ones whose pixels are still in iCloud.
+        let photos = firstPassComplete
+            ? indexedAssets.count - deferredAssetCount : scoredAssetCount
         // Stops at the first photograph, so a large library costs nothing here.
         let hasPhotos = persisted.assets.contains { $0.mediaType != .video }
         return Self.feedSummary(

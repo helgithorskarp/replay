@@ -433,5 +433,19 @@ final class ComingBackTests: XCTestCase {
         model.replacePersistedStateForTesting(state)
         XCTAssertEqual(model.emptyFeed, .inICloud(most: false))
     }
+
+    /// Half a library in iCloud is not a feed made from all of it.
+    @MainActor
+    func testSettingsCountsOnlyPhotosSomebodyLookedAt() {
+        let model = finishedModel(posts: 0)
+        var state = PersistedReplayState()
+        state.checkpoint.lastCompletedAt = .now
+        state.assets = ["a", "b", "c"].map {
+            AssetRecord(stableID: $0, creationDate: .now)
+        }
+        state.ioFailureReasons["c"] = AppModel.deferredFetchReason
+        model.replacePersistedStateForTesting(state)
+        XCTAssertEqual(model.feedSummary, "0 posts from 2 photos")
+    }
 }
 #endif
