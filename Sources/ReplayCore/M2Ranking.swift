@@ -1009,6 +1009,17 @@ public enum FeedRanker {
         var lookalikeSpent: Set<String> = []
         var lookalikeIneligible: Set<String> = []
         var lookalikeSeen: [String: Int] = [:]
+        // A post takes pictures from another only by showing them, or by showing one like
+        // them from the same day. So after each choice only the candidates that hold
+        // something of its days are looked at again.
+        var candidatesByDay: [String: Set<Int>] = [:]
+        for value in remaining {
+            for id in prepared[value.index].spec.orderedAssetIDs {
+                guard let asset = assetsByID[id] else { continue }
+                candidatesByDay[shippedDayKey(asset), default: []].insert(value.index)
+            }
+        }
+        var mayHaveLost: Set<Int>?
         while !remaining.isEmpty, selected.count < selectionCapacity {
             // Shrink on overlap. The single-use rule would refuse a large telling because
             // a small burst shipped a few of its frames first; re-cutting it to the unshown
@@ -1047,7 +1058,8 @@ public enum FeedRanker {
                 if hit { lookalikeSpent.insert(id) }
                 return hit
             }
-            for value in remaining where !dead.contains(value.index) {
+            for value in remaining where !dead.contains(value.index)
+                && mayHaveLost?.contains(value.index) != false {
                 let index = value.index
                 let archetype = prepared[index].candidate.archetype
                 guard archetype != .heroShot, archetype != .thenAndNow else {
@@ -1126,6 +1138,10 @@ public enum FeedRanker {
             selected.append(winner.value.index)
             constraintState.add(prepared[winner.value.index].spec)
             recordShippedVectors(prepared[winner.value.index].spec)
+            mayHaveLost = prepared[winner.value.index].spec.orderedAssetIDs.reduce(into: []) {
+                guard let asset = assetsByID[$1] else { return }
+                $0.formUnion(candidatesByDay[shippedDayKey(asset)] ?? [])
+            }
             dynamicByIndex[winner.value.index] = winner.bonuses
             let month = monthByIndex[winner.value.index] ?? "0000-00"
             selectedMonths.insert(month)
@@ -2599,7 +2615,11 @@ public enum FeedRanker {
         let candidateAssets = candidateAssetSets[candidateIndex]
         // "Within K positions" is inclusive: positions 0 and K still conflict.
         let firstRelevant = max(0, selectedIndices.count - cooldown)
-        if firstRelevant < selectedIndices.count {
+        // What no post has shown yet, none of the last few has.
+        if firstRelevant < selectedIndices.count,
+           candidate.spec.orderedAssetIDs.contains(where: {
+               constraintState.assetUseCounts[$0] != nil
+           }) {
             for priorPosition in firstRelevant..<selectedIndices.count {
                 let priorIndex = selectedIndices[priorPosition]
                 if candidateAssets.isDisjoint(with: prepared[priorIndex].spec.orderedAssetIDs) {
