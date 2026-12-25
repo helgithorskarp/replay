@@ -60,6 +60,23 @@ func fairyLights(_ scene: inout Scene, from a: V3, to b: V3, count: Int, sag: Fl
     }
 }
 
+/// A leaf of mint: notched at the rim, sunk along its veins, bent over at the tip.
+func mint(_ kind: Int, curl: Float) -> Mesh {
+    var m = Mesh()
+    let long: Float = 0.030, across = 24, along = 48
+    let ids = (0...along).map { j in (0...across).map { i -> UInt32 in
+        let t = Float(j) / Float(along), u = Float(i) / Float(across) * 2 - 1
+        let notch = 1 - 0.09 * abs(sin(t * .pi * 9)) * abs(u)
+        let wide = 0.0105 * pow(sin(.pi * pow(t, 0.75)), 0.7) * notch + 0.0004
+        let vein = abs(sin((t * 7 - abs(u) * 0.9) * .pi)), middle = min(1, abs(u) * 5)
+        let up = 0.0011 * vein * middle * (1 - abs(u) * 0.5) + 0.0030 * abs(u) * (1 - t) - 0.010 * curl * t * t
+        return m.point(V3(u * wide, up, (t - 0.5) * long), .zero, V2(u, t))
+    } }
+    for j in 0..<along { for i in 0..<across { m.quad(ids[j][i], ids[j + 1][i], ids[j + 1][i + 1], ids[j][i + 1], kind) } }
+    m.smooth()
+    return m
+}
+
 func cake(_ s: Settings) -> Scene {
     var scene = Scene(), d = Dice(111)
     let cream = scene.material(Material(.cream, s.three("cream", V3(0.86, 0.80, 0.72)), rough: 0.45, shine: 0.03, bumps: 0.02, bump: 0.10)), china = scene.material(Material(.plain, V3(0.75, 0.74, 0.72), rough: 0.12, shine: 0.045))
@@ -89,7 +106,10 @@ func cake(_ s: Settings) -> Scene {
     }
     for k in 0..<9 { let a = Float(k) * 2.4, q = 0.012 + 0.0125 * Float(k).squareRoot() * 1.15; strawberry(V3(cos(a) * q, y + h + 0.004, sin(a) * q), d(0.85, 1.1), a, d(0.5, 1.25)) }
     for _ in 0..<26 { let a = d(0, 6.28), q = d(0.02, 0.066); var b = Mesh(); b.ball(.zero, V3(repeating: 0.0062 * d(0.85, 1.15)), blue, sides: 14); scene.put(b, place(V3(cos(a) * q, y + h + 0.006 + (q < 0.045 ? 0.010 : 0), sin(a) * q))) }
-    for _ in 0..<7 { let a = d(0, 6.28), q = d(0.03, 0.06); var b = Mesh(); let w = V3(0.006, 0, 0), l = V3(0, 0.004, 0.017); let i = b.point(-l * 0.9, V3(0, 1, 0)), j = b.point(w + V3(0, 0.003, 0), V3(0.3, 1, 0)), k = b.point(l, V3(0, 1, 0)), e = b.point(-w + V3(0, 0.003, 0), V3(-0.3, 1, 0)); b.quad(i, e, k, j, leaf); scene.put(b, place(V3(cos(a) * q, y + h + 0.017, sin(a) * q), turn: d(0, 6), lean: 0.3)) }
+    for _ in 0..<7 {
+        let a = d(0, 6.28), q = d(0.03, 0.06)
+        scene.put(mint(leaf, curl: d(0.2, 1)), place(V3(cos(a) * q, y + h + 0.0135, sin(a) * q), turn: d(0, 6), size: V3(repeating: d(0.8, 1.15)), lean: 0.25))
+    }
     // Candles between the stars.
     let count = s.whole("candles", 9), lit = s.whole("lit", 1) > 0
     let wax = [V3(0.85, 0.80, 0.70), V3(0.80, 0.42, 0.40), V3(0.42, 0.60, 0.72), V3(0.85, 0.70, 0.35)].map { scene.material(Material(.candle, $0, rough: 0.4, shine: 0.04, bumps: 0.75, glow: V3(1, 0.42, 0.12) * (lit ? 2.6 : 0), extra: 4.2)) }
