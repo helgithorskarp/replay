@@ -264,7 +264,10 @@ struct CoherenceRollBarRankingTests {
     /// nothing else stays as it was.
     @Test
     func aThinPostThatSharesOnlyTheMonthIsNotBagged() throws {
-        func run(thirdIsElsewhere: Bool) throws -> [PostSpec] {
+        func run(
+            thirdIsElsewhere: Bool, worth: [Double] = [], ofAChild: Set<Int> = []
+        ) throws -> [PostSpec] {
+            var worthByID: [String: Double] = [:]
             var assets: [AssetRecord] = []
             var signals: [String: VisionSignals] = [:]
             var clusters: [ClusterCandidate] = []
@@ -286,10 +289,12 @@ struct CoherenceRollBarRankingTests {
                         : Coordinate(latitude: 37.40, longitude: -122.10)
                     assets.append(asset)
                     frames.append(asset)
+                    if !worth.isEmpty { worthByID[asset.stableID] = worth[post] }
                     signals[asset.stableID] = VisionSignals(
                         assetID: asset.stableID,
                         aestheticScore: 0.8,
-                        sceneLabels: [SceneLabel("outdoor", confidence: 0.85)],
+                        sceneLabels: [SceneLabel("outdoor", confidence: 0.85)]
+                            + (ofAChild.contains(post) ? [SceneLabel("child", confidence: 0.8)] : []),
                         // Orthogonal, so look never binds these.
                         featureVector: rbBasis(post * 4 + frame, dimension: 32)
                     )
@@ -303,9 +308,9 @@ struct CoherenceRollBarRankingTests {
                     cohesionScore: 0.9
                 )
                 clusters.append(cluster)
-                candidates.append(
-                    rbCandidate("thin\(post)", cluster: cluster, assets: frames)
-                )
+                var candidate = rbCandidate("thin\(post)", cluster: cluster, assets: frames)
+                candidate.eventIDs = ["event\(post)"]
+                candidates.append(candidate)
             }
             var configuration = TuningConfiguration.default
             configuration.openingCount = 0
@@ -322,7 +327,8 @@ struct CoherenceRollBarRankingTests {
                     signals: signals,
                     clusters: clusters,
                     referenceDate: rbDate(2026, 1, 1),
-                    configuration: configuration
+                    configuration: configuration,
+                    worthByID: worthByID
                 )
             ).posts
         }
@@ -345,6 +351,26 @@ struct CoherenceRollBarRankingTests {
         )
         // And nothing was dropped for failing to bind.
         #expect(split.flatMap(\.orderedAssetIDs).count == 6)
+
+        // Once the app knows what a picture is worth, the bag is asked what it is
+        // about. Three days with nobody in them share only the place, so they part, and
+        // the one the bag was built on is the post it was before.
+        let parted = try run(thirdIsElsewhere: false, worth: [0.7, 0.8, 0.7])
+        #expect(parted.map(\.orderedAssetIDs.count) == [2, 2, 2])
+        let itself = parted.filter { !$0.provenance.clusterID.contains(":merged") }
+        #expect(itself.count == 1)
+        #expect(itself.first?.orderedAssetIDs.allSatisfy { $0.hasPrefix("thin1-") } == true)
+        #expect(itself.first?.provenance.eventIDs == ["event1"])
+        #expect(parted.filter { $0.provenance.eventIDs?.contains("event1") == true }.count == 1)
+
+        // Two of the days are about one child. What stays is more than any post the bag
+        // was built on, so it stays a telling of the month.
+        let together = try run(
+            thirdIsElsewhere: false, worth: [0.8, 0.8, 0.7], ofAChild: [0, 1]
+        )
+        #expect(together.contains {
+            $0.provenance.clusterID.hasSuffix(":merged") && $0.orderedAssetIDs.count == 4
+        })
     }
 }
 

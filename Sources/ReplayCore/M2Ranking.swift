@@ -5501,10 +5501,26 @@ public enum FeedRanker {
                 return "\(baseCandidateID)#part\(nextPartOffset)"
             }
 
+            // A bag cut back to the post it was built on is that post again. The merge
+            // only changed the spec, so the candidate still says what it was; judged as
+            // a page of leftovers, a picture an event had chosen would have to be better
+            // than it was to stay. What the merge brought in goes with the parts.
+            let builtOn = prepared[index].candidate
+            let isItselfAgain = mixed != nil && baseCluster.hasSuffix(":merged")
+                && ids.indices.allSatisfy {
+                    lifted.contains($0) || builtOn.orderedAssetIDs.contains(ids[$0])
+                }
+            let broughtIn = (prepared[index].spec.provenance.eventIDs ?? [])
+                .filter { builtOn.eventIDs?.contains($0) != true }
+
             var inserted: [Int] = []
             for part in parts {
                 let partIDs = part.map { ids[$0] }
                 var child = prepared[index]
+                if isItselfAgain, !broughtIn.isEmpty {
+                    child.candidate.eventIDs = broughtIn
+                    child.spec.provenance.eventIDs = broughtIn
+                }
                 child.candidate.id = claimPartID()
                 child.candidate.orderedAssetIDs = partIDs
                 // A deterministic re-seed, so the exposure ledger counts the part as a
@@ -5534,7 +5550,7 @@ public enum FeedRanker {
                     .filter { partIDs.contains($0.key) }
                 child.candidate.videoTrims = child.candidate.videoTrims
                     .filter { partIDs.contains($0.key) }
-                // The part inherits the anchor's capture events: the exposure ledger keys
+                // Any other part inherits the anchor's capture events: the exposure ledger keys
                 // repetition on them, and without them the part could land on the same
                 // screenful as the post it was cut from.
                 //
@@ -5623,6 +5639,12 @@ public enum FeedRanker {
             // it still holds. Done after the mint loop, because a refused part hands its
             // frames back.
             let anchorIDs = ids.indices.filter { !lifted.contains($0) }.map { ids[$0] }
+            if isItselfAgain {
+                prepared[index].spec.provenance.clusterID = builtOn.clusterID
+                prepared[index].spec.provenance.lens = builtOn.lens
+                prepared[index].spec.provenance.eventIDs = builtOn.eventIDs
+                prepared[index].spec.archetype = builtOn.archetype
+            }
             prepared[index].spec.orderedAssetIDs = anchorIDs
             prepared[index].candidate.orderedAssetIDs = anchorIDs
             prepared[index].spec.cropRects = prepared[index].spec.cropRects
