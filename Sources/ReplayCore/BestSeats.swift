@@ -29,8 +29,11 @@ extension FeedRanker {
     /// else the day went.
     private static let elsewhereKilometers = 1.0
 
+    /// `aside` are posts that take no part here and come back to the feed later:
+    /// what they show is shown.
     static func seatTheBest(
         selected: [Int],
+        aside: [Int] = [],
         prepared: inout [PreparedPost],
         descriptors: inout [StoryDescriptor],
         candidateAssetSets: inout [Set<String>],
@@ -70,6 +73,7 @@ extension FeedRanker {
             )
         }
         var shown = Set(context.feedState.queue.flatMap(\.orderedAssetIDs))
+        for index in aside { shown.formUnion(prepared[index].spec.orderedAssetIDs) }
         // Who tells an occasion, and which of its pictures nobody shows.
         var tellings: [String: [Int]] = [:]
         for index in selected {
@@ -135,6 +139,26 @@ extension FeedRanker {
             return !others.isEmpty && others.allSatisfy {
                 ReplayMath.haversineKilometers(here, $0) > elsewhereKilometers
             }
+        }
+        /// The photographs of a post taken in one go with this one.
+        func sittingOf(_ id: String, in ids: [String]) -> [String] {
+            guard !desk.isClip(id) else { return [] }
+            let stills = ids.filter { $0 != id && !desk.isClip($0) }
+                .sorted { date($0) < date($1) }
+            var chain: [String] = []
+            var edge = date(id)
+            for other in stills.reversed() where date(other) <= date(id) {
+                guard edge.timeIntervalSince(date(other)) <= sitting else { break }
+                chain.append(other)
+                edge = date(other)
+            }
+            edge = date(id)
+            for other in stills where date(other) > date(id) {
+                guard date(other).timeIntervalSince(edge) <= sitting else { break }
+                chain.append(other)
+                edge = date(other)
+            }
+            return chain
         }
         /// What a post loses with a picture. An animal in it counts for something too,
         /// a face pressed into the lens against it, and so does another picture of the
@@ -214,10 +238,17 @@ extension FeedRanker {
                             )
                     }.count : 0
                     guard company < max(2, ids.count / 2) else { continue }
+                    // One sitting keeps its few pictures: a further one takes the
+                    // place of one of them.
+                    let taken = sittingOf(id, in: ids)
+                    let isFull = taken.count
+                        >= context.configuration.maximumFramesPerSceneGroup
                     let events = Dictionary(grouping: ids) { context.eventOfAsset[$0] }
                     let event = context.eventOfAsset[id]
                     let leaver = (like.isEmpty ? Array(ids.dropFirst()) : like)
                         .filter { old in
+                            guard !isFull || (old != ids[0] && taken.contains(old))
+                            else { return false }
                             let own = context.eventOfAsset[old]
                             return desk.appeal(old) < loneLeftoverBar
                                 && (desk.isFiller(old, bar: plainBar)

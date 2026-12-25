@@ -155,6 +155,26 @@ struct BestSeatsTests {
         #expect(told(walk, left: [again]).ids == walk.map(\.id))
     }
 
+    @Test("A fourth picture of one sitting takes the place of one of the three")
+    func oneSittingKeepsThree() {
+        let day = [
+            Frame(id: "couple", minute: 0, worth: 0.85, axis: 0, faces: 2),
+            Frame(id: "trunk", minute: 40, worth: 0.45, axis: 3),
+            Frame(id: "bank", minute: 80, worth: 0.60, axis: 6),
+            Frame(id: "quay", minute: 82, worth: 0.55, axis: 9),
+            Frame(id: "boat", minute: 84, worth: 0.60, axis: 12),
+        ]
+        let portrait = Frame(id: "portrait", minute: 83, worth: 0.80, axis: 15, faces: 1)
+        #expect(
+            told(day, left: [portrait]).ids == ["couple", "trunk", "bank", "portrait", "boat"]
+        )
+        // An hour later it is no part of that sitting, and the plainest one goes.
+        let later = Frame(id: "portrait", minute: 144, worth: 0.80, axis: 15, faces: 1)
+        #expect(
+            told(day, left: [later]).ids == ["couple", "bank", "quay", "boat", "portrait"]
+        )
+    }
+
     @Test("Ten portraits of one person do not push the day out of its post")
     func varietyStays() {
         let day = [
