@@ -172,6 +172,8 @@ private struct SongName: View {
                 .id(named.id)
             }
         }
+        // It goes behind the speaker while the glass closes, never across it.
+        .clipped()
         // The speaker says it to a reader who listens.
         .accessibilityHidden(true)
         .task(id: song) {

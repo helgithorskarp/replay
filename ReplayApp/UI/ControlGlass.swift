@@ -7,8 +7,10 @@ import SwiftUI
 /// Glass at half its opacity is a grey plate, so it never fades: what comes and
 /// goes is taken out of its `GlassEffectContainer`, and the glass materialises.
 ///
-/// There is a little black in it. Clear glass turns white over a white picture,
-/// and came back white on the dark page after it, under white signs.
+/// It is the clear kind with black in it, because the signs on it are always
+/// white: enough black for 3 to 1 over a white picture without a shade. The
+/// regular kind turns white over such a picture, and it came back white on the
+/// dark page after one.
 private struct ControlGlass<Outline: Shape>: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     let outline: Outline
@@ -21,7 +23,7 @@ private struct ControlGlass<Outline: Shape>: ViewModifier {
                 .transition(.opacity)
         } else {
             content
-                .glassEffect(.regular.tint(.black.opacity(0.2)).interactive(), in: outline)
+                .glassEffect(.clear.tint(.black.opacity(0.6)).interactive(), in: outline)
                 .glassEffectTransition(.materialize)
         }
     }

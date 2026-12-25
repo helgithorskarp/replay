@@ -164,7 +164,7 @@ final class ShareUITests: XCTestCase {
         launch(["REPLAY_SHARE_OFFLINE": "1"])
         try XCTUnwrap(waitForVisible("Share")).tap()
         if menuAll.waitForExistence(timeout: 1.5) { menuAll.tap() }
-        let alert = app.alerts["Some of this is still in iCloud."]
+        let alert = app.alerts["Some of this is still in iCloud"]
         XCTAssertTrue(alert.waitForExistence(timeout: 5))
         XCTAssertTrue(
             alert.staticTexts["Connect to the internet and try again."].exists
@@ -185,7 +185,7 @@ final class ShareUITests: XCTestCase {
             sleep(1)
         }
         menuAll.tap()
-        let alert = app.alerts["Some of this is still in iCloud."]
+        let alert = app.alerts["Some of this is still in iCloud"]
         XCTAssertTrue(alert.waitForExistence(timeout: 5))
         alert.buttons.firstMatch.tap()
         XCTAssertNotNil(waitForVisible("Share"), "and it can be tried again")
