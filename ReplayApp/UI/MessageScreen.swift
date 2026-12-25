@@ -36,6 +36,7 @@ struct MessageScreen: View {
     /// Nil while it is not known yet what there is to say.
     let words: Words?
     let earth: PageEarth.Light
+    @Environment(\.dynamicTypeSize) private var textSize
 
     init(_ words: Words?, earth: PageEarth.Light = .dark) {
         self.words = words
@@ -108,7 +109,7 @@ struct MessageScreen: View {
             if let main {
                 Button(main.title, action: main.perform)
                     .buttonStyle(PageButton(isGlass: words.action == nil))
-            } else {
+            } else if !textSize.isAccessibilitySize {
                 Color.clear.frame(height: ReplayStyle.pageButton)
             }
             if let second {
@@ -125,8 +126,10 @@ struct MessageScreen: View {
             }
         }
         // The button stands at the same height with a row under it and without.
-        .padding(.bottom, ReplayStyle.pageButtonFloor
-            - (second == nil ? 0 : ReplayStyle.button + Self.rowGap))
+        // At the largest text, words without a button reach as far down as the row.
+        .padding(.bottom, second != nil || main == nil && textSize.isAccessibilitySize
+            ? ReplayStyle.pageButtonFloor - ReplayStyle.button - Self.rowGap
+            : ReplayStyle.pageButtonFloor)
     }
 
     private static var rowGap: CGFloat { 4 }
@@ -142,9 +145,11 @@ struct PageWords<Foot: View>: View {
 
     /// Where the earth goes out behind the words.
     private static var dusk: CGFloat { 64 }
+    /// Words that scroll go out below the name of the app and above the button.
+    private static var edge: CGFloat { 20 }
 
     var body: some View {
-        VStack(spacing: ReplayStyle.pageWordsGap) {
+        VStack(spacing: ReplayStyle.pageWordsGap - Self.edge) {
             GeometryReader { space in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 8) {
@@ -162,18 +167,23 @@ struct PageWords<Foot: View>: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, ReplayStyle.margin)
                     .background(alignment: .bottom) { night }
+                    // At rest nothing of them stands where they go out.
+                    .padding(.vertical, Self.edge)
                     .frame(minHeight: space.size.height, alignment: .bottom)
                 }
                 .scrollBounceBehavior(.basedOnSize)
                 .scrollIndicators(.hidden)
-                // Words that scroll away go out below the name of the app.
                 .mask {
                     VStack(spacing: 0) {
                         LinearGradient(
                             colors: [.clear, .black], startPoint: .top, endPoint: .bottom
                         )
-                        .frame(height: 20)
+                        .frame(height: Self.edge)
                         Color.black
+                        LinearGradient(
+                            colors: [.black, .clear], startPoint: .top, endPoint: .bottom
+                        )
+                        .frame(height: Self.edge)
                     }
                 }
             }
@@ -211,7 +221,9 @@ struct PageButton: ButtonStyle {
         let label = configuration.label
             .font(ReplayStyle.buttonLabel)
             .foregroundStyle(isGlass ? ReplayStyle.ink : .black)
-            .multilineTextAlignment(.center)
+            // At the largest text the words need the room more.
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
             .padding(.vertical, 6)
             .padding(.horizontal, ReplayStyle.margin)
             .frame(maxWidth: .infinity, minHeight: height)

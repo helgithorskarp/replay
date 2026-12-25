@@ -106,6 +106,26 @@ struct EarthPageTests {
         #expect(many.lines == ["52 posts from 38 places", "80 photos"])
     }
 
+    @Test(
+        "The white button stands at one height, with a choice under it and without",
+        arguments: [CGSize(width: 440, height: 956), CGSize(width: 375, height: 667)]
+    )
+    func foot(size: CGSize) async throws {
+        let one = MessageScreen(title: "Yes", detail: "No.", action: .init("Go") {})
+        let two = MessageScreen(
+            title: "Yes", detail: "No.", action: .init("Go") {}, other: .init("Back") {}
+        )
+        for page in [one, two] {
+            // Beside the short words, where only the button is white.
+            let button = try await PageSnapshot.of(page, size: size) {
+                $0.rows(like: .white, atX: size.width - 60) != nil
+            }.rows(like: .white, atX: size.width - 60)
+            let rows = try #require(button)
+            #expect(abs(size.height - rows.upperBound - ReplayStyle.pageButtonFloor) <= 1)
+            #expect(abs(rows.upperBound - rows.lowerBound - ReplayStyle.pageButton) <= 1)
+        }
+    }
+
     /// How many pixels are clearly warm: nothing else in the picture is.
     private func warmth(of image: CGImage) throws -> Int {
         var bytes = [UInt8](repeating: 0, count: image.width * image.height * 4)

@@ -235,7 +235,8 @@ struct GlobeFramesTests {
         renderer.attach(to: view)
         let page = UIView(frame: view.frame)
         page.addSubview(view)
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 200, height: 300))
+        let window = UIWindow(windowScene: try #require(PageSnapshot.scene))
+        window.frame = page.frame
         window.addSubview(page)
         window.isHidden = false
         defer { window.isHidden = true }
