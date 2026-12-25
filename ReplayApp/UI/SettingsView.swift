@@ -101,6 +101,8 @@ private struct SoundSection: View {
                 get: { model.isMuted },
                 set: { model.setMuted($0) }
             ))
+            // A white knob needs something other than the white accent under it.
+            .tint(.green)
             if ownSongs > 0 {
                 LabeledContent("Your songs", value: ownSongs.formatted())
             }

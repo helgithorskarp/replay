@@ -45,6 +45,10 @@ struct ReplayApplication: App {
         WindowGroup {
             ReplayRootView()
                 .environment(model)
+                // The accent, for every control and sheet. The project names
+                // its accent colour under a setting Xcode does not read, so
+                // the one in the asset catalogue never arrives by itself.
+                .tint(ReplayStyle.ink)
                 .task {
                     await model.start()
                 }
