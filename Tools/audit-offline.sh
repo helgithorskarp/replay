@@ -45,7 +45,7 @@ TRACKING = re.compile(
     r'|\bSKAdNetwork\b|\bATTrackingManager\b')
 
 # Web addresses. Apple's are allowed anywhere; a licence has to name its
-# source, and is drawn as text; the owner's two live in AppLinks.
+# source, which Credits opens in the browser; the owner's two live in AppLinks.
 ADDRESS = re.compile(r'https?://([^/\s"\'<>)\\]+)')
 ADDRESS_FILES = {
     'ReplayApp/UI/Legal/AppLinks.swift': None,
@@ -58,8 +58,8 @@ ADDRESS_FILES = {
 OPENS = re.compile(r'\bLink\s*\(|\bopenURL\b|\bUIApplication\.shared\.open\b')
 OPENERS = {
     'ReplayApp/UI/SettingsView.swift',      # Contact
-    'ReplayApp/UI/Legal/LegalViews.swift',  # Apple's agreement, the owner's two
-    'ReplayApp/UI/ReplayRootView.swift',    # this app's page in iPhone Settings
+    'ReplayApp/UI/Legal/LegalViews.swift',  # Apple's agreement, the owner's two, licences
+    'ReplayApp/UI/NoFeedViews.swift',       # this app's page in iPhone Settings
 }
 
 # Who may ask for the original files, and who fetches them.

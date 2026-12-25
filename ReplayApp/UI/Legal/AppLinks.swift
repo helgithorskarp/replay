@@ -18,12 +18,6 @@ enum AppLinks {
     static var contact: URL? { mail(to: supportAddress) ?? web(supportAddress) }
     static var privacyPolicy: URL? { web(privacyPolicyAddress) }
 
-    /// What a row says of an address: the email address itself, or the site a
-    /// page is on.
-    static func name(of address: String) -> String {
-        web(address)?.host() ?? address
-    }
-
     static func mail(to address: String) -> URL? {
         guard address.contains("@") else { return nil }
         var components = URLComponents()

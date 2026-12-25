@@ -73,7 +73,7 @@ final class SettingsUITests: XCTestCase {
 
         reach(app.buttons["Credits and licences"])
         app.buttons["Credits and licences"].tap()
-        XCTAssertTrue(app.staticTexts["Place names"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Broke For Free"].waitForExistence(timeout: 5))
         shoot("credits")
         back()
 
@@ -82,16 +82,12 @@ final class SettingsUITests: XCTestCase {
         app.buttons["Start over"].tap()
         XCTAssertTrue(app.staticTexts["Start over?"].waitForExistence(timeout: 5))
         shoot("start-over")
+        XCTAssertTrue(app.alerts.buttons["Cancel"].exists)
     }
 
     func testTheLargestTextStillReachesEverything() throws {
         openSettings(largestText: true)
         shoot("large-settings-top")
-        try app.performAccessibilityAudit(for: [.textClipped, .hitRegion])
-        reach(app.staticTexts.matching(
-            NSPredicate(format: "label BEGINSWITH 'Photos you keep in iCloud'")
-        ).firstMatch)
-        shoot("large-settings-icloud")
         try app.performAccessibilityAudit(for: [.textClipped, .hitRegion])
         reach(app.buttons["Privacy policy"])
         shoot("large-settings-middle")
@@ -101,7 +97,7 @@ final class SettingsUITests: XCTestCase {
         back()
         reach(app.buttons["Credits and licences"])
         app.buttons["Credits and licences"].tap()
-        XCTAssertTrue(app.staticTexts["Place names"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Broke For Free"].waitForExistence(timeout: 5))
         shoot("large-credits")
         back()
         reach(app.buttons["Start over"])
@@ -124,8 +120,13 @@ final class SettingsUITests: XCTestCase {
         buttons.firstMatch.tap()
         sleep(1)
         XCTAssertEqual(buttons.count, before - 1)
-        app.buttons["Show all again"].tap()
-        XCTAssertTrue(app.staticTexts["Nothing is hidden."].waitForExistence(timeout: 5))
+        while buttons.firstMatch.exists {
+            buttons.firstMatch.tap()
+            sleep(1)
+        }
+        XCTAssertTrue(app.staticTexts["Nothing is hidden"].waitForExistence(timeout: 5))
+        back()
+        XCTAssertFalse(row.exists, "nothing is left to list")
     }
 
     /// A debug build with the unlock switched on for this launch only.

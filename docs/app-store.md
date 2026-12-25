@@ -236,7 +236,7 @@ only the first three:
 2. A post with several photographs on one page.
 3. The globe while it reads the library, with the count.
 4. A video post, or another place far from the first.
-5. Settings, scrolled to Privacy.
+5. Settings, open over a photograph.
 
 - No screen that only a debug build has, and no sound badge in the way.
 - Everyone who can be recognised has to agree first. Pictures without people

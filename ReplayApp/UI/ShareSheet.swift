@@ -1,3 +1,4 @@
+import LinkPresentation
 import UIKit
 
 /// The system's own share sheet, put up by hand.
@@ -9,10 +10,17 @@ enum ShareSheet {
     /// Room for the last receiver to finish copying after the sheet has closed.
     private static let handover = Duration.seconds(30)
 
-    static func present(_ files: [URL], whenClosed: @escaping @MainActor () -> Void) {
+    /// `title` is what the head of the sheet says instead of the name of a file.
+    static func present(
+        _ files: [URL], title: String? = nil,
+        whenClosed: @escaping @MainActor () -> Void
+    ) {
         guard let host = topController else { return whenClosed() }
+        let items: [Any] = title.map { title in
+            files.map { SharedFile($0, title: title) }
+        } ?? files
         let sheet = UIActivityViewController(
-            activityItems: files, applicationActivities: nil
+            activityItems: items, applicationActivities: nil
         )
         sheet.completionWithItemsHandler = { [weak sheet] activity, completed, _, _ in
             Task { @MainActor in
@@ -30,13 +38,22 @@ enum ShareSheet {
         host.present(sheet, animated: true)
     }
 
-    static func explain(_ error: ShareError, isOne: Bool) {
+    static func explain(
+        _ error: ShareError, isOne: Bool, tryAgain: @escaping @MainActor () -> Void
+    ) {
         let words = error.words(isOne: isOne)
         let alert = UIAlertController(
             title: words.title, message: words.message, preferredStyle: .alert
         )
         alert.overrideUserInterfaceStyle = .dark
-        alert.addAction(UIAlertAction(title: "OK", style: .default))
+        if error == .inCloud {
+            alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+            let again = UIAlertAction(title: "Try again", style: .default) { _ in tryAgain() }
+            alert.addAction(again)
+            alert.preferredAction = again
+        } else {
+            alert.addAction(UIAlertAction(title: "OK", style: .default))
+        }
         topController?.present(alert, animated: true)
     }
 
@@ -72,5 +89,31 @@ enum ShareSheet {
         var top = window?.rootViewController
         while let next = top?.presentedViewController { top = next }
         return top
+    }
+}
+
+/// One file, with a picture and a date for the head of the sheet.
+private final class SharedFile: NSObject, UIActivityItemSource {
+    private let file: URL
+    private let title: String
+
+    init(_ file: URL, title: String) {
+        self.file = file
+        self.title = title
+    }
+
+    func activityViewControllerPlaceholderItem(_: UIActivityViewController) -> Any { file }
+
+    func activityViewController(
+        _: UIActivityViewController, itemForActivityType _: UIActivity.ActivityType?
+    ) -> Any? { file }
+
+    func activityViewControllerLinkMetadata(
+        _: UIActivityViewController
+    ) -> LPLinkMetadata? {
+        let metadata = LPLinkMetadata()
+        metadata.title = title
+        metadata.imageProvider = NSItemProvider(contentsOf: file)
+        return metadata
     }
 }

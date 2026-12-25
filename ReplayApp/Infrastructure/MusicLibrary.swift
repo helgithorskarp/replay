@@ -1,6 +1,7 @@
 import AVFoundation
 import Foundation
 import ReplayCore
+import UniformTypeIdentifiers
 
 private struct BundledMusicManifest: Codable, Sendable {
     var tracks: [ReplayCore.MusicTrack]
@@ -12,8 +13,8 @@ enum MusicLibraryError: Error {
     case missingAudio(trackID: String)
 }
 
-/// A song the user dropped into Replay's Documents/Music folder (Finder or the
-/// Files app). Personal tracks are a playback-only concern: Core keeps matching
+/// A song the reader added in Settings, or put into Replay's Documents/Music
+/// folder with the Files app or the Finder. Personal tracks are a playback-only concern: Core keeps matching
 /// and persisting licensed bundled tracks, and exports never embed these files,
 /// so the redistribution/sync licensing firewall stays intact.
 struct PersonalMusicTrack: Sendable, Identifiable {
@@ -24,12 +25,15 @@ struct PersonalMusicTrack: Sendable, Identifiable {
 
 struct MusicLibrary: Sendable {
     let tracks: [ReplayCore.MusicTrack]
-    let personalTracks: [PersonalMusicTrack]
+    var personalTracks: [PersonalMusicTrack]
     private let filesByTrackID: [String: URL]
 
     private static let personalAudioExtensions: Set<String> = [
         "m4a", "mp3", "aac", "wav", "aif", "aiff", "caf", "flac"
     ]
+    /// The same, for the system's file picker, which greys out the rest.
+    static let personalAudioTypes = personalAudioExtensions
+        .compactMap { UTType(filenameExtension: $0) }
 
     /// Documents/Music is user-visible through file sharing. Creating it eagerly
     /// makes the drop target discoverable the first time Finder opens the app's
@@ -66,6 +70,49 @@ struct MusicLibrary: Sendable {
                     displayName: url.deletingPathExtension().lastPathComponent
                 )
             }
+    }
+
+    /// Copies files into the folder, off the main thread. A file that cannot be
+    /// played is left out, and one that is there already is not copied twice.
+    static func addPersonalTracks(_ files: [URL]) async -> SongTrouble? {
+        guard let folder = personalMusicDirectory() else { return .noRoom }
+        var unplayable = 0
+        for file in files {
+            let isOutside = file.startAccessingSecurityScopedResource()
+            defer { if isOutside { file.stopAccessingSecurityScopedResource() } }
+            guard personalAudioExtensions.contains(file.pathExtension.lowercased()),
+                  (try? await AVURLAsset(url: file).load(.isPlayable)) == true
+            else {
+                unplayable += 1
+                continue
+            }
+            do {
+                try copy(file, into: folder)
+            } catch {
+                if AppModel.isOutOfRoom(error) { return .noRoom }
+                unplayable += 1
+            }
+        }
+        return unplayable == 0 ? nil : .unplayable(count: unplayable)
+    }
+
+    private static func copy(_ file: URL, into folder: URL) throws {
+        let files = FileManager.default
+        let name = file.deletingPathExtension().lastPathComponent
+        var place = folder.appending(path: file.lastPathComponent)
+        var number = 2
+        while files.fileExists(atPath: place.path) {
+            if files.contentsEqual(atPath: file.path, andPath: place.path) { return }
+            place = folder.appending(path: "\(name) \(number).\(file.pathExtension)")
+            number += 1
+        }
+        do {
+            try files.copyItem(at: file, to: place)
+        } catch {
+            // Half a song is worse than none.
+            try? files.removeItem(at: place)
+            throw error
+        }
     }
 
     static func load(bundle: Bundle = .main) throws -> MusicLibrary {

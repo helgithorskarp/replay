@@ -1,0 +1,73 @@
+import SwiftUI
+
+/// The reader's own songs, and the way to add one without the Files app.
+struct OwnSongsView: View {
+    @Environment(AppModel.self) private var model
+    @State private var songs: [PersonalMusicTrack] = []
+    @State private var isPicking = false
+    @State private var isAdding = false
+    @State private var trouble: SongTrouble?
+
+    var body: some View {
+        List {
+            Section {
+                Button { isPicking = true } label: {
+                    LabeledContent("Add songs") {
+                        if isAdding { ProgressView() }
+                    }
+                }
+                .disabled(isAdding)
+            } footer: {
+                Text("Replay plays these instead of its own. They never go into anything you share.")
+            }
+            .rowOnGlass()
+            if !songs.isEmpty {
+                Section {
+                    ForEach(songs) { song in
+                        Text(song.displayName)
+                            // Two steps, because it cannot be undone.
+                            .swipeActions(allowsFullSwipe: false) {
+                                Button("Delete", role: .destructive) { remove(song) }
+                                    .tint(.red)
+                            }
+                    }
+                }
+                .rowOnGlass()
+            }
+        }
+        .contentMargins(.top, 12, for: .scrollContent)
+        .navigationTitle("Your own songs")
+        .navigationBarTitleDisplayMode(.inline)
+        .floatsOverThePhotograph()
+        .onAppear { songs = model.refreshPersonalSongs() }
+        .fileImporter(
+            isPresented: $isPicking,
+            allowedContentTypes: MusicLibrary.personalAudioTypes,
+            allowsMultipleSelection: true
+        ) { picked in
+            guard let files = try? picked.get(), !files.isEmpty else { return }
+            isAdding = true
+            Task {
+                trouble = await model.addPersonalSongs(files)
+                isAdding = false
+                withAnimation { songs = model.refreshPersonalSongs() }
+            }
+        }
+        .alert(
+            trouble?.words.title ?? "",
+            isPresented: Binding(
+                get: { trouble != nil }, set: { if !$0 { trouble = nil } }
+            ),
+            presenting: trouble
+        ) { _ in
+            Button("OK") {}
+        } message: { trouble in
+            Text(trouble.words.message)
+        }
+    }
+
+    private func remove(_ song: PersonalMusicTrack) {
+        model.removePersonalSong(song)
+        withAnimation { songs.removeAll { $0.id == song.id } }
+    }
+}

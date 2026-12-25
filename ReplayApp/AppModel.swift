@@ -511,12 +511,6 @@ final class AppModel {
         return posts.count
     }
 
-    var versionDescription: String {
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
-        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "1"
-        return "\(version) (\(build))"
-    }
-
     /// Back to the black launch screen, for a launch that is tried again.
     /// Here because only this file may move `phase`.
     func returnToLaunch() {
@@ -1632,10 +1626,6 @@ final class AppModel {
             return personal.url
         }
         return musicLibrary?.url(for: post.trackID)
-    }
-
-    var personalMusicCount: Int {
-        musicLibrary?.personalTracks.count ?? 0
     }
 
     func refreshTimings() async {

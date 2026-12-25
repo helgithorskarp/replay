@@ -1,3 +1,4 @@
+import ReplayCore
 import SwiftUI
 
 enum LegalDocument: String, Identifiable {
@@ -25,111 +26,138 @@ struct LegalTextView: View {
     let document: LegalDocument
 
     var body: some View {
-        let sections = document.text.sections
+        let text = document.text
         ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
-                ForEach(sections.indices, id: \.self) { index in
-                    VStack(alignment: .leading, spacing: 8) {
-                        if let title = sections[index].title {
+            VStack(alignment: .leading, spacing: 28) {
+                ForEach(text.sections.indices, id: \.self) { index in
+                    let section = text.sections[index]
+                    VStack(alignment: .leading, spacing: 10) {
+                        if let title = section.title {
                             Text(title)
                                 .font(.headline)
+                                .padding(.bottom, -6)
                                 .accessibilityAddTraits(.isHeader)
                         }
-                        ForEach(sections[index].paragraphs, id: \.self) { paragraph in
+                        ForEach(section.paragraphs, id: \.self) { paragraph in
                             Text(paragraph)
-                                .font(.body)
-                                .foregroundStyle(sections[index].title == nil ? .secondary : .primary)
+                                .foregroundStyle(ReplayStyle.secondInk)
                         }
                     }
                 }
-                switch document {
-                case .privacy:
-                    if let contact = AppLinks.contact {
-                        Link(
-                            "Questions: \(AppLinks.name(of: AppLinks.supportAddress))",
-                            destination: contact
-                        )
-                    }
-                    if let web = AppLinks.privacyPolicy {
-                        Link("This policy on the web", destination: web)
-                    }
-                case .terms:
-                    if let agreement = AppLinks.appleStandardAgreement {
-                        Link("Apple’s standard agreement", destination: agreement)
+                VStack(alignment: .leading, spacing: 0) {
+                    switch document {
+                    case .privacy:
+                        OutwardLink("Contact", to: AppLinks.contact)
+                        OutwardLink("This policy on the web", to: AppLinks.privacyPolicy)
+                    case .terms:
+                        OutwardLink("Apple’s standard agreement", to: AppLinks.appleStandardAgreement)
                     }
                 }
+                if let day = text.updated {
+                    Text("Last updated \(SpokenDate.day(day))")
+                        .font(ReplayStyle.small)
+                        .foregroundStyle(.secondary)
+                }
             }
+            .lineSpacing(2)
             .textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 20)
+            .scenePadding(.horizontal)
             .padding(.vertical, 16)
         }
         .navigationTitle(document.title)
         .navigationBarTitleDisplayMode(.inline)
+        .floatsOverThePhotograph()
     }
 }
 
+/// A line of its own that opens in the browser, or in Mail.
+private struct OutwardLink: View {
+    let words: String
+    let address: URL?
+
+    init(_ words: String, to address: URL?) {
+        self.words = words
+        self.address = address
+    }
+
+    var body: some View {
+        if let address {
+            Link(destination: address) {
+                OutwardLabel(words).frame(minHeight: ReplayStyle.button)
+            }
+        }
+    }
+}
+
+/// Everybody whose work is in the app: the musicians first, then the maps.
 struct CreditsView: View {
     @State private var credits: Credits?
 
     var body: some View {
         List {
             if let credits {
-                ForEach(credits.notices) { notice in
-                    Section(notice.title) {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(notice.text)
-                            Text(notice.licence)
-                                .foregroundStyle(.secondary)
-                            ForEach(notice.links, id: \.self) { address in
-                                Text(verbatim: address)
-                                    .font(.footnote)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                        .textSelection(.enabled)
-                    }
-                }
-                ForEach(Credits.Licence.allCases) { licence in
-                    let songs = credits.songs(under: licence)
-                    if !songs.isEmpty {
-                        Section {
-                            ForEach(songs) { SongCredit(song: $0) }
-                        } header: {
-                            Text("Music, \(licence.name)")
-                        } footer: {
-                            Text(verbatim: licence.address)
-                                .textSelection(.enabled)
-                        }
-                    }
-                }
                 Section {
-                } footer: {
-                    Text("Each song is a shorter version of the original, matched in loudness to the others.")
+                    Text("Every song is a shorter version of the original, matched in loudness to the others.")
+                        .font(ReplayStyle.body)
+                        .foregroundStyle(ReplayStyle.secondInk)
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
+                }
+                ForEach(credits.musicians) { musician in
+                    Section {
+                        ForEach(musician.albums) { AlbumCredit(album: $0) }
+                        ForEach(musician.licences) {
+                            OutwardLink($0.name, to: AppLinks.web($0.address))
+                        }
+                    } header: {
+                        CreditHeader(name: musician.name)
+                    }
+                    .rowOnGlass()
+                }
+                ForEach(credits.notices) { notice in
+                    Section {
+                        Text(notice.text)
+                        ForEach(notice.links) {
+                            OutwardLink($0.name, to: AppLinks.web($0.address))
+                        }
+                    } header: {
+                        CreditHeader(name: notice.title)
+                    }
+                    .rowOnGlass()
                 }
             }
         }
+        .contentMargins(.top, 12, for: .scrollContent)
         .navigationTitle("Credits and licences")
         .navigationBarTitleDisplayMode(.inline)
+        .floatsOverThePhotograph()
         .task { credits = try? Credits.load() }
     }
 }
 
-private struct SongCredit: View {
-    let song: Credits.Song
+private struct CreditHeader: View {
+    let name: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(song.title)
-            Text(song.artist)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-            Text(verbatim: song.source)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+        Text(name).foregroundStyle(.primary)
+    }
+}
+
+/// The songs from one album, and the way to the page they come from.
+private struct AlbumCredit: View {
+    let album: Credits.Album
+
+    var body: some View {
+        if let source = AppLinks.web(album.source) {
+            Link(destination: source) {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(album.titles, id: \.self) { Text($0) }
+                    OutwardLabel(album.name)
+                        .font(ReplayStyle.body)
+                }
+                .foregroundStyle(.primary)
+            }
         }
-        .textSelection(.enabled)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(song.title), \(song.artist), \(song.licence?.name ?? "")")
     }
 }

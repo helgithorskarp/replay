@@ -380,6 +380,10 @@ final class ShareExportTests: XCTestCase {
         // The day of what is sent, not of the first photograph of the story.
         XCTAssertEqual(model.shareName(for: items(1, .page)), "Replay 2025-07-04")
         XCTAssertEqual(model.shareName(for: items(0, .page)), "Replay 2024-01-02")
+        // What the head of the sheet says: a day, and how many when it is several.
+        XCTAssertEqual(model.shareTitle(for: items(0, .page)),
+                       SpokenDate.day(Date(timeIntervalSince1970: 1_704_196_800)))
+        XCTAssertEqual(model.shareTitle(for: items(0, .all)), "4 photos and videos, 2024 to 2025")
         guard case let .page(shared)? = items(0, .page).first else {
             return XCTFail("a page of two photographs is one picture")
         }

@@ -10,8 +10,14 @@ final class TrustTests: XCTestCase {
     func testThePolicyShipsInTheAppAndSaysWhatItShould() {
         let policy = LegalText.privacyPolicy(sellsUnlock: false)
         XCTAssertGreaterThan(policy.sections.count, 5)
-        XCTAssertNil(policy.sections[0].title, "it starts with its date")
+        XCTAssertEqual(policy.sections[0].title, "In short")
+        let short = policy.sections[0].paragraphs.joined(separator: " ")
+        XCTAssertTrue(short.contains("iCloud"), "Settings leaves this to the policy")
+        XCTAssertTrue(short.contains("Captions"), "Settings leaves this to the policy")
         let words = policy.sections.flatMap(\.paragraphs).joined(separator: " ")
+        XCTAssertFalse(words.contains("Last updated"), "the page writes the date itself")
+        let day = policy.updated.map { SpokenDate.day($0, locale: Locale(identifier: "en_US")) }
+        XCTAssertNotNil(day?.wholeMatch(of: /[A-Z][a-z]+ \d+, 20\d\d/), day ?? "no date")
         XCTAssertTrue(words.contains("no analytics"))
         XCTAssertTrue(words.contains("iCloud"))
         XCTAssertFalse(words.contains("payment"), "nothing is for sale")
@@ -40,9 +46,13 @@ final class TrustTests: XCTestCase {
     }
 
     func testALegalTextIsSectionsOfParagraphs() {
-        let text = LegalText("Dated\n\n## One\n\nFirst.\n\nSecond.\n\n## Two\n\nThird.\n")
+        let text = LegalText(
+            "Before\n\n## One\n\nFirst.\n\nSecond.\n\n## Two\n\nThird.\n\nLast updated 5 July 2025\n"
+        )
+        XCTAssertEqual(text.updated.map { SpokenDate.day($0, locale: Locale(identifier: "en_IS")) },
+                       "5 July 2025")
         XCTAssertEqual(text.sections, [
-            .init(title: nil, paragraphs: ["Dated"]),
+            .init(title: nil, paragraphs: ["Before"]),
             .init(title: "One", paragraphs: ["First.", "Second."]),
             .init(title: "Two", paragraphs: ["Third."]),
         ])
@@ -54,11 +64,22 @@ final class TrustTests: XCTestCase {
         let credits = try Credits.load()
         let tracks = try MusicLibrary.load().tracks
         XCTAssertEqual(Set(credits.songs.map(\.id)), Set(tracks.map(\.id)))
-        let listed = Credits.Licence.allCases.flatMap(credits.songs(under:))
-        XCTAssertEqual(listed.count, tracks.count, "a licence with no section hides its songs")
+        let musicians = credits.musicians
+        XCTAssertEqual(
+            musicians.flatMap(\.albums).flatMap(\.titles).sorted(), credits.songs.map(\.title).sorted()
+        )
+        XCTAssertEqual(Set(musicians.map(\.name)).count, musicians.count)
+        for musician in musicians {
+            XCTAssertFalse(musician.licences.isEmpty, musician.name)
+            for album in musician.albums {
+                XCTAssertNotNil(AppLinks.web(album.source), album.name)
+            }
+        }
         for song in credits.songs {
             XCTAssertFalse(song.title.isEmpty, song.id)
             XCTAssertFalse(song.artist.isEmpty, song.id)
+            XCTAssertFalse(song.album.isEmpty, song.id)
+            XCTAssertNotNil(song.licence, song.id)
             XCTAssertTrue(song.source.hasPrefix("https://"), song.id)
             let attribution = tracks.first { $0.id == song.id }?.attribution ?? ""
             XCTAssertTrue(attribution.contains("\"\(song.title)\" by \(song.artist)"), song.id)
@@ -75,7 +96,11 @@ final class TrustTests: XCTestCase {
         )
         XCTAssertFalse(shipped.isEmpty)
         XCTAssertEqual(shipped, covered)
-        let names = try XCTUnwrap(Credits.load().notices.first { $0.licence == "CC BY 4.0" })
+        let names = try XCTUnwrap(Credits.load().notices.first { $0.title == "Place names" })
+        XCTAssertEqual(names.links.map(\.name), ["GeoNames", "CC BY 4.0"])
+        for link in try Credits.load().notices.flatMap(\.links) {
+            XCTAssertNotNil(AppLinks.web(link.address), link.name)
+        }
         XCTAssertTrue(names.text.contains("GeoNames"))
         XCTAssertTrue(names.text.contains("data was changed"))
     }
@@ -88,8 +113,6 @@ final class TrustTests: XCTestCase {
         XCTAssertNil(AppLinks.web("http://example.com"))
         XCTAssertEqual(AppLinks.mail(to: "help@example.com")?.scheme, "mailto")
         XCTAssertEqual(AppLinks.web("https://example.com/privacy")?.host(), "example.com")
-        XCTAssertEqual(AppLinks.name(of: "help@example.com"), "help@example.com")
-        XCTAssertEqual(AppLinks.name(of: "https://example.com/help"), "example.com")
         XCTAssertNotNil(AppLinks.contact, "App Review looks for a way to get in touch")
         XCTAssertNotNil(AppLinks.privacyPolicy)
     }
@@ -111,6 +134,49 @@ final class TrustTests: XCTestCase {
         XCTAssertEqual(AppModel.counted(photos: 1, videos: 0), "1 photo")
         XCTAssertEqual(AppModel.counted(photos: 0, videos: 1), "1 video")
         XCTAssertEqual(AppModel.counted(photos: 1, videos: 2), "3 photos and videos")
+    }
+
+    // MARK: Own songs
+
+    /// Through Settings: copied once, never over another song, and refused in
+    /// words when nothing can play it.
+    @MainActor
+    func testASongIsAddedAndTakenAway() async throws {
+        let files = FileManager.default
+        let folder = try XCTUnwrap(MusicLibrary.personalMusicDirectory())
+        let picked = files.temporaryDirectory.appending(path: UUID().uuidString)
+        try files.createDirectory(at: picked, withIntermediateDirectories: true)
+        defer { try? files.removeItem(at: picked) }
+        let bundled = try MusicLibrary.load()
+        let sounds = try bundled.tracks.prefix(2).map { try XCTUnwrap(bundled.url(for: $0.id)) }
+        let song = picked.appending(path: "added-song.m4a")
+        try files.copyItem(at: sounds[0], to: song)
+        let broken = picked.appending(path: "added-broken.m4a")
+        try Data("x".utf8).write(to: broken)
+        defer {
+            for name in ["added-song.m4a", "added-song 2.m4a"] {
+                try? files.removeItem(at: folder.appending(path: name))
+            }
+        }
+
+        let model = AppModel(photoLibrary: PhotoLibraryAdapter())
+        model.musicLibrary = bundled
+        func added() -> [String] {
+            model.refreshPersonalSongs().map(\.displayName).filter { $0.hasPrefix("added-") }
+        }
+        let trouble = await model.addPersonalSongs([song, song, broken])
+        XCTAssertEqual(trouble, .unplayable(count: 1))
+        XCTAssertEqual(added(), ["added-song"])
+        try files.removeItem(at: song)
+        try files.copyItem(at: sounds[1], to: song)
+        let second = await model.addPersonalSongs([song])
+        XCTAssertNil(second)
+        XCTAssertEqual(added(), ["added-song", "added-song 2"], "another song of the same name")
+        for track in model.refreshPersonalSongs() where track.displayName.hasPrefix("added-") {
+            model.removePersonalSong(track)
+        }
+        XCTAssertEqual(added(), [])
+        XCTAssertTrue(files.fileExists(atPath: song.path), "the picked file stays where it is")
     }
 
     // MARK: Downloads

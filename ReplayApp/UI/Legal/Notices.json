@@ -3,17 +3,21 @@
     "title": "Place names",
     "files": ["ReplayGazetteer.bin"],
     "text": "Place names come from the GeoNames geographical database, by GeoNames and its contributors. The data was changed: Replay keeps a selection of places and only the names and details it needs.",
-    "licence": "CC BY 4.0",
     "links": [
-      "https://www.geonames.org/",
-      "https://creativecommons.org/licenses/by/4.0/"
+      {"name": "GeoNames", "address": "https://www.geonames.org/"},
+      {"name": "CC BY 4.0", "address": "https://creativecommons.org/licenses/by/4.0/"}
     ]
   },
   {
     "title": "The globe",
     "files": ["GlobeDots.bin"],
     "text": "The land on the globe is drawn from Natural Earth’s map data. Made with Natural Earth.",
-    "licence": "Public domain",
-    "links": ["https://www.naturalearthdata.com/about/terms-of-use/"]
+    "links": [
+      {"name": "Natural Earth", "address": "https://www.naturalearthdata.com/"},
+      {
+        "name": "Public domain",
+        "address": "https://www.naturalearthdata.com/about/terms-of-use/"
+      }
+    ]
   }
 ]

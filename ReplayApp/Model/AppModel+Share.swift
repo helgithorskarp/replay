@@ -62,7 +62,7 @@ extension AppModel {
             for: post, page: page, scope: scope, pageSize: ShareSheet.pageSize
         )
         let share = ActiveShare(postID: post.id, page: page)
-        let name = shareName(for: items)
+        let name = shareName(for: items), title = shareTitle(for: items)
         sharing = share
         shareTask = Task { [weak self, exporter, photoLibrary] in
             let revealing = Task {
@@ -88,7 +88,7 @@ extension AppModel {
                 guard let self, self.sharing?.id == share.id,
                       !Task.isCancelled else { throw CancellationError() }
                 self.sharing = nil
-                ShareSheet.present(files) { ShareFolder.remove(made) }
+                ShareSheet.present(files, title: title) { ShareFolder.remove(made) }
             } catch {
                 if let folder { ShareFolder.remove(folder) }
                 await ShareSheet.untilTheFeedIsFree()
@@ -99,7 +99,7 @@ extension AppModel {
                 ShareSheet.explain(
                     ShareError(ending: error),
                     isOne: items.flatMap(\.assetIDs).count == 1
-                )
+                ) { self.share(post, page: page, scope: scope) }
             }
         }
     }
@@ -143,5 +143,19 @@ extension AppModel {
             Date.ISO8601FormatStyle(timeZone: zone).year().month().day()
         )
         return "Replay \(day)"
+    }
+
+    /// "5 July 2025", or "5 photos, 5 July 2025": the head of the share sheet.
+    /// Never the place, because the location does not go out either.
+    func shareTitle(for items: [ShareItem]) -> String {
+        let records = items.flatMap(\.assetIDs).compactMap { assetRecord(for: $0) }
+        let days = records.map(\.creationDate)
+        guard let first = days.min(), let last = days.max() else { return "Replay" }
+        let zone = records.first?.timeZoneIdentifier
+            .flatMap { TimeZone(identifier: $0) } ?? .current
+        let date = SpokenDate.span(first, last, timeZone: zone)
+        guard items.count > 1 else { return date }
+        let videos = records.count { $0.mediaType == .video }
+        return "\(Self.counted(photos: records.count - videos, videos: videos)), \(date)"
     }
 }
