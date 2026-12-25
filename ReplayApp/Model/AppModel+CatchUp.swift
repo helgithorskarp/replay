@@ -82,6 +82,7 @@ extension AppModel {
         rebuildAssetIndex()
         trimDeletedPhotographs()
         publishPersistedState()
+        saveSoon()
     }
 
     /// What `question` answers, or nil once `limit` has passed. A fetch cannot
