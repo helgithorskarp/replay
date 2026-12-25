@@ -103,16 +103,17 @@ struct MessageScreen: View {
 
     private func column(of words: Words) -> some View {
         let main = words.action ?? words.other
-        return VStack(spacing: 4) {
+        let second = words.action == nil ? nil : words.other
+        return VStack(spacing: Self.rowGap) {
             if let main {
                 Button(main.title, action: main.perform)
                     .buttonStyle(PageButton(isGlass: words.action == nil))
             } else {
                 Color.clear.frame(height: ReplayStyle.pageButton)
             }
-            if words.action != nil, let other = words.other {
-                Button(action: other.perform) {
-                    Text(other.title)
+            if let second {
+                Button(action: second.perform) {
+                    Text(second.title)
                         .wordsAsButton()
                         .font(ReplayStyle.buttonLabel)
                         .foregroundStyle(ReplayStyle.secondInk)
@@ -123,11 +124,12 @@ struct MessageScreen: View {
                 .buttonStyle(.plain)
             }
         }
-        .frame(
-            minHeight: ReplayStyle.pageButton + ReplayStyle.pageButtonFloor,
-            alignment: .top
-        )
+        // The button stands at the same height with a row under it and without.
+        .padding(.bottom, ReplayStyle.pageButtonFloor
+            - (second == nil ? 0 : ReplayStyle.button + Self.rowGap))
     }
+
+    private static var rowGap: CGFloat { 4 }
 }
 
 /// The words at the foot of a page of the earth, and what they stand on.

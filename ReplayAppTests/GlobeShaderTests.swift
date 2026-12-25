@@ -223,7 +223,9 @@ struct GlobeLightsTests {
 @Suite("Frames of the earth")
 @MainActor
 struct GlobeFramesTests {
-    private func drawn(still: Bool, for ticks: Int) async throws -> Int {
+    private func drawn(
+        still: Bool = false, for ticks: Int, prepare: (UIView) -> Void = { _ in }
+    ) async throws -> Int {
         let model = GlobeModel()
         model.globeAlpha = 1
         model.still = still
@@ -231,6 +233,13 @@ struct GlobeFramesTests {
         let view = MTKView(frame: CGRect(x: 0, y: 0, width: 200, height: 300))
         view.isPaused = true
         renderer.attach(to: view)
+        let page = UIView(frame: view.frame)
+        page.addSubview(view)
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 200, height: 300))
+        window.addSubview(page)
+        window.isHidden = false
+        defer { window.isHidden = true }
+        prepare(page)
         for _ in 0..<200 where view.device == nil {
             try await Task.sleep(for: .milliseconds(20))
         }
@@ -245,6 +254,13 @@ struct GlobeFramesTests {
     @Test("An earth that stands still is drawn once, and one that turns every time")
     func frames() async throws {
         #expect(try await drawn(still: true, for: 10) == 1)
-        #expect(try await drawn(still: false, for: 10) >= 8)
+        #expect(try await drawn(for: 10) >= 8)
+    }
+
+    @Test("A page nobody sees has its first picture and spends nothing after it")
+    func unseen() async throws {
+        #expect(try await drawn(for: 10) { $0.isHidden = true } == 1)
+        #expect(try await drawn(for: 10) { $0.frame.origin.y = 300 } == 1)
+        #expect(try await drawn(for: 10) { $0.frame.origin.y = 299 } >= 8, "a sliver of it shows")
     }
 }

@@ -75,6 +75,11 @@ final class GlobeRenderer: NSObject, MTKViewDelegate {
 
     func draw(in view: MTKView) {
         guard let painter else { return }
+        // A page made ahead has its first picture ready, and no more than that.
+        guard framesDrawn == 0 || view.isInSight else {
+            lastDraw = 0
+            return
+        }
         let now = CACurrentMediaTime()
         let dt = lastDraw == 0 ? 1.0 / 30 : min(now - lastDraw, 0.25)
         lastDraw = now
@@ -126,5 +131,15 @@ final class GlobeRenderer: NSObject, MTKViewDelegate {
         )
         buffer.present(drawable)
         buffer.commit()
+    }
+}
+
+private extension UIView {
+    /// The feed keeps a page it has left, hidden, in the same window.
+    var isInSight: Bool {
+        guard let window, convert(bounds, to: window).intersects(window.bounds) else {
+            return false
+        }
+        return sequence(first: self as UIView, next: \.superview).allSatisfy { !$0.isHidden }
     }
 }

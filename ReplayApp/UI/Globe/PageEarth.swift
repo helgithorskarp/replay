@@ -52,7 +52,7 @@ private struct FeedEarthView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private struct Moment: Equatable {
-        let posts: Int
+        let feed: FeedEarth.Feed
         let isInFront: Bool
     }
 
@@ -66,9 +66,11 @@ private struct FeedEarthView: View {
             )
             .standsAsTheEarth(on: screen.size)
         }
-        .task(id: Moment(posts: model.readablePosts.count, isInFront: isInFront)) {
+        .task(id: Moment(feed: .init(model.readablePosts), isInFront: isInFront)) {
             await earth.know(model.readablePosts, in: model.assetsByStableID)
-            if isInFront { await earth.lightUp(atOnce: reduceMotion) }
+            // Left before the places were known: they come on next time.
+            guard isInFront, !Task.isCancelled else { return }
+            await earth.lightUp(atOnce: reduceMotion)
         }
     }
 }
@@ -77,8 +79,17 @@ private struct FeedEarthView: View {
 /// goes on where it was and its lights come on once.
 @MainActor
 final class FeedEarth {
+    /// Tells one feed from the next without reading all of it.
+    struct Feed: Equatable {
+        let count: Int, first: String?, last: String?
+
+        init(_ posts: [PostSpec]) {
+            (count, first, last) = (posts.count, posts.first?.id, posts.last?.id)
+        }
+    }
+
     let globe = GlobeModel()
-    private var known = 0
+    private var known: Feed?
     private var isLit = false
 
     /// The years of a life in this many seconds.
@@ -86,11 +97,12 @@ final class FeedEarth {
 
     /// Where the photographs in these posts were taken.
     func know(_ posts: [PostSpec], in records: [String: AssetRecord]) async {
-        guard posts.count != known || known == 0 else { return }
+        let feed = Feed(posts)
+        guard feed != known else { return }
         let survey = await LibrarySurvey.of(posts, in: records)
         guard !Task.isCancelled else { return }
-        let isFirst = known == 0
-        known = posts.count
+        let isFirst = known == nil
+        known = feed
         if isFirst {
             globe.globeAlpha = 1
             globe.starsShown = 0
