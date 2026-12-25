@@ -2670,10 +2670,13 @@ final class AppModel {
         // its whole life and silently re-minted the feed on every pass.
         persisted.feedState = persisted.feedState
             .carryingPipelineResult(output.state)
+        #if DEBUG
+        // For the inspector. A release build has nobody to show them to.
         persisted.sessions = output.sessions
         persisted.clusters = output.cohesiveClusters
         persisted.rankingExplanations = output.ranking
         persisted.decisions = mergedDecisions(output.decisions)
+        #endif
         applyCropHintsAndHardFilters()
         if let placing {
             setQueue(placing(persisted.feedState.queue, current))

@@ -283,6 +283,8 @@ actor AppPersistence {
 
     private let fileManager: FileManager
     private let stateURL: URL
+    /// Where the index is written before it takes the place of the last one.
+    private let nextStateURL: URL
     private let visionJournalURL: URL
     /// Where an index that would not decode is kept. Named here rather than
     /// built inline so `wipeAllState` and the recovery path cannot drift.
@@ -306,6 +308,7 @@ actor AppPersistence {
             .appending(path: "Replay", directoryHint: .isDirectory)
             ?? URL(filePath: NSTemporaryDirectory()).appending(path: "Replay", directoryHint: .isDirectory)
         stateURL = root.appending(path: "index-v1.json")
+        nextStateURL = root.appending(path: "index-v1.next.json")
         quarantineURL = root.appending(path: "index-v1.json.unreadable")
         visionJournalURL = root.appending(path: "vision-checkpoint-v1.jsonl")
         reader = ReaderFile(root: root, fileManager: fileManager)
@@ -349,6 +352,8 @@ actor AppPersistence {
     /// the sidecars that are now meaningless without it, and hand back a virgin
     /// state. The user pays one reindex. Nothing else in the app has to know.
     func load() throws -> PersistedReplayState {
+        // Half a save that a kill left behind, as big as the index itself.
+        try? fileManager.removeItem(at: nextStateURL)
         var state: PersistedReplayState
         var indexWasRead = false
         var journalIsMeaningless = false
@@ -368,9 +373,10 @@ actor AppPersistence {
             //
             // Failing loud here costs nothing: `start()` shows the failure and
             // the file is untouched, so the next launch simply works.
-            let data = try Data(contentsOf: stateURL)
+            let data = try Data(contentsOf: stateURL, options: .mappedIfSafe)
             do {
-                state = try decoder.decode(PersistedReplayState.self, from: data)
+                state = try IndexFile.read(data)
+                    ?? decoder.decode(PersistedReplayState.self, from: data)
                 indexWasRead = true
             } catch {
                 // The bytes were readable and are not a `PersistedReplayState`.
@@ -480,22 +486,32 @@ actor AppPersistence {
         try ensureDirectory(directory)
         var state = state
         state.generation = generation + 1
-        let data = try encoder.encode(state)
-        // ASK THE DISK BEFORE COMMITTING 34 MB TO IT.
+        // ASK THE DISK BEFORE COMMITTING TENS OF MEGABYTES TO IT.
         //
-        // Every caller in the App reaches this through `try? await
-        // persistence.save(...)`, so a full disk was twelve silent losses per
-        // pass: the checkpoint discarded, the pass carrying on as if it had
-        // been written, and the next launch resuming from whatever the last
-        // successful write happened to be. A user in that state re-scans their
-        // whole library on every single launch and is never told why.
+        // A full disk was a silent loss: the checkpoint discarded, the pass
+        // carrying on as if it had been written, and the next launch reading
+        // the library again from wherever the last good write happened to be.
+        // The file there now is the best guess at the size of the next one, and
+        // once that one is written its own size settles it.
         //
         // The floor is a share of the payload rather than a fixed reserve
         // (`StorageFloor`), because a 300-asset roll's index is a few hundred
         // kilobytes and has no business demanding the same slack as a
         // 15,000-asset one.
-        try requireStorage(for: data.count, at: directory)
-        try data.write(to: stateURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        try? fileManager.removeItem(at: nextStateURL)
+        let earlier = try? fileManager.attributesOfItem(atPath: stateURL.path)[.size] as? Int
+        try requireStorage(for: earlier ?? 0, at: directory)
+        do {
+            // Whole beside the old one, then in its place in one step.
+            let length = try IndexFile.write(state, to: nextStateURL, encoder: encoder)
+            try requireStorage(for: length, at: directory, alreadyWritten: length)
+            guard rename(nextStateURL.path, stateURL.path) == 0 else {
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
+        } catch {
+            try? fileManager.removeItem(at: nextStateURL)
+            throw error
+        }
         leaveOutOfBackup(stateURL)
         generation = state.generation
     }
@@ -598,7 +614,9 @@ actor AppPersistence {
     /// system will reclaim for a write it considers important, which is
     /// exactly what a user's index is. A volume that declines to answer is not
     /// a refusal — the write proceeds and fails honestly if it must.
-    private func requireStorage(for payloadBytes: Int, at directory: URL) throws {
+    private func requireStorage(
+        for payloadBytes: Int, at directory: URL, alreadyWritten: Int = 0
+    ) throws {
         #if DEBUG
         if Self.pretendsToBeFull {
             throw PersistenceError.insufficientStorage(
@@ -606,9 +624,13 @@ actor AppPersistence {
             )
         }
         #endif
+        // A URL remembers its answers, and this one is asked twice in one save.
+        var directory = directory
+        directory.removeAllCachedResourceValues()
         let available = (try? directory.resourceValues(
             forKeys: [.volumeAvailableCapacityForImportantUsageKey]
         ))?.volumeAvailableCapacityForImportantUsage
+            .map { $0 + Int64(alreadyWritten) }
         guard !StorageFloor.admitsWrite(
             payloadBytes: payloadBytes,
             availableBytes: available
