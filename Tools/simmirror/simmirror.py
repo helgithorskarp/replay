@@ -12,9 +12,12 @@ and swaps `PhotoLibraryAdapter` for `FolderPhotoLibrary.swift`, which has the sa
 interface, and NOTHING ELSE, so every view, every animation and every line of
 `AppModel` on the screen is the shipping one.
 
-It never writes inside the repository. Vision does not run truthfully in a
-simulator (PITFALLS), so judge layout, motion and flow here, never grouping —
-seed the container with a real index and the grouping is the real one.
+Vision does not run truthfully in a simulator (PITFALLS) and takes seconds to
+fail, so a photograph the index has signals for is read from there: the same
+answer the phone gave, at once. One without them gets the stand-in, so judge
+layout, motion and flow here and never the grouping of a library read that way.
+
+It never writes inside the repository.
 """
 import json
 import os
@@ -60,7 +63,7 @@ def main():
     if not os.path.exists(os.path.join(library, 'index.json')):
         sys.exit(f'{library}/index.json is missing')
 
-    swapped = ['PhotoLibraryAdapter.swift']
+    swapped = ['PhotoLibraryAdapter.swift', 'VisionAdapter.swift']
     # The Qwen folder is git-ignored and nothing reads it, but a checkout that
     # still has it on disk would copy 2.9 GB into every mirror.
     sync(f'{ROOT}/ReplayApp', f'{out}/ReplayApp',
@@ -76,6 +79,15 @@ def main():
     adapter = open(f'{HERE}/FolderPhotoLibrary.swift').read()
     write(f'{out}/ReplayApp/Adapters/PhotoLibraryAdapter.swift',
           adapter.replace('__REPLAY_LIBRARY__', library))
+
+    vision = open(f'{ROOT}/ReplayApp/Adapters/VisionAdapter.swift').read()
+    opening = '        let raw = try await analyze(image)\n'
+    if vision.count(opening) != 1:
+        sys.exit('VisionAdapter.scoreImage no longer opens the way it did')
+    write(f'{out}/ReplayApp/Adapters/VisionAdapter.swift', vision.replace(
+        opening,
+        '        if let known = FolderReadings.analysis(of: assetID) '
+        '{ return known }\n' + opening))
 
     print(json.dumps({'mirror': out, 'library': library}))
 

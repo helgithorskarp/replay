@@ -21,6 +21,33 @@ private struct FolderIndex: Decodable {
     let assets: [AssetRecord]
 }
 
+/// What the phone already found in these photographs, for `VisionAdapter`.
+enum FolderReadings {
+    private struct Index: Decodable {
+        var signals: [String: VisionSignals]?
+        var cropHints: [String: CropHint]?
+    }
+
+    private static let index: Index? = {
+        guard let data = try? Data(contentsOf: PhotoLibraryAdapter.folder
+            .appendingPathComponent("index.json"))
+        else { return nil }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .millisecondsSince1970
+        return try? decoder.decode(Index.self, from: data)
+    }()
+
+    static func analysis(of assetID: String) -> VisionAnalysis? {
+        guard let signals = index?.signals?[assetID],
+              let hint = index?.cropHints?[assetID]
+        else { return nil }
+        return VisionAnalysis(
+            signals: signals, cropHint: hint,
+            fullFeatureVector: signals.featureVector.map(Float.init)
+        )
+    }
+}
+
 @MainActor
 final class PhotoLibraryAdapter: NSObject {
     typealias ImageDeliveryHandler = @MainActor (ImageDelivery) -> Void
