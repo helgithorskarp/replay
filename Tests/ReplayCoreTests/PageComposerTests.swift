@@ -169,7 +169,8 @@ struct OnePictureTests {
     func enlargement() throws {
         #expect(try page(.made(0.75, pixelWidth: 3024)).name == "fills")
         #expect(try page(.made(0.75, pixelWidth: 700)).name != "fills")
-        #expect(try page(.made(1.5, pixelWidth: 700)).name == "whole")
+        #expect(try page(.made(1.5, pixelWidth: 700)).name == "grown")
+        #expect(try page(.made(1.5, pixelWidth: 550)).name == "whole")
         // Less than a tenth off the sides draws it hardly larger than whole.
         let nearly = PageSize.reference.aspect / 0.93
         #expect(try page(.made(nearly, pixelWidth: 300)).name == "fills")
@@ -189,7 +190,8 @@ struct OnePictureTests {
         }
         #expect(try page(frame(at: 0.4, wide: 0.2)).name == "fills")
         let across = try page(frame(at: 0.04, wide: 0.92))
-        #expect(across.name != "fills" && across.crops[0].width > 0.8)
+        // A shoulder may go, and no more than that.
+        #expect(across.name != "fills" && across.crops[0].width > 0.85 * 0.92)
         // Held at the side it stands at, not only in the middle.
         guard what != "letters" else { return }
         let left = try #require(CropWindow.solve(
