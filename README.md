@@ -4,7 +4,7 @@
 
 Your camera roll holds years of days you never look at again. Replay turns them into a feed: full-screen posts, one memory at a time, made from the photos and videos already on your iPhone.
 
-![Four screens of Replay: the globe while the library is read, and three stories](docs/screens.png)
+![Four screens of Replay: the globe while the library is read, and three posts](docs/screens.png)
 
 *The real app over a library nobody took. Every picture in it is drawn by [`Tools/simmirror/invent.py`](Tools/simmirror/invent.py).*
 
@@ -18,7 +18,7 @@ Built by Helgi Þór Skarphéðinsson. A personal iOS project, in active develop
 4. **It chooses.** Each post keeps the frames worth showing, opens on the best one, and is laid out for the photos it actually has.
 5. **It orders the feed** so that no two neighbours are the same day, the same place or the same picture.
 
-A dotted globe shows where each story happened. Ask for sound and the feed plays music that fits it.
+A dotted globe shows where each post happened. Ask for sound and the feed plays music that fits it.
 
 A photo is shared as its original and a page exactly as it looks. Neither says where it was taken.
 
