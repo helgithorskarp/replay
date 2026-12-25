@@ -75,6 +75,8 @@ public enum MetadataPrefilter {
                 contains(asset.creationDate, in: $0)
             }) {
                 disposition = .excluded(rule: "excluded-date-range")
+            } else if isNoDate(asset.creationDate) {
+                disposition = .excluded(rule: "no-date")
             } else if asset.sourceHints.contains(.madeByReplay) {
                 // Its photographs are in the library already. No probe is
                 // asked: it reads a page of good photographs as a good one.
@@ -113,6 +115,15 @@ public enum MetadataPrefilter {
             includedAssets: includedAssets,
             decisions: decisions
         )
+    }
+
+    /// Whether this is what stands where a date is missing: a time before there was
+    /// photography, which is what the library reader writes when Photos has none, or
+    /// the zero of the two clocks files count from. A post is a day in somebody's
+    /// life, and these would be told as New Year's Day of the year 1.
+    static func isNoDate(_ date: Date) -> Bool {
+        let seconds = date.timeIntervalSince1970
+        return seconds < -4_544_208_000 || seconds == -2_082_844_800 || seconds == 0
     }
 
     /// Fewest pixels across that still make a pleasant page. A page draws a picture

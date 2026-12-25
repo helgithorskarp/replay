@@ -70,6 +70,25 @@ struct RandomLibraryFindingsTests {
         _ = try JSONEncoder().encode(signals)
     }
 
+    /// A photograph without a date was told as "New Year's Day 1".
+    @Test func aPhotographWithoutADateIsNotGivenOne() {
+        var (assets, signals) = InventedRoll.days(6, framesPerDay: 6)
+        let undated = Set(assets.prefix(6).map(\.stableID))
+        for index in 0..<6 {
+            assets[index].creationDate = Date.distantPast.addingTimeInterval(Double(index) * 600)
+            signals[assets[index].stableID]?.aestheticScore = 0.95
+        }
+        let feed = ReplayPipeline.run(InventedRoll.input(assets: assets, signals: signals)).state.queue
+        #expect(!feed.isEmpty)
+        #expect(undated.isDisjoint(with: feed.flatMap(\.orderedAssetIDs)))
+
+        // The zero of the clock photographs count from, and of the one clips do.
+        let zeros = [0, -2_082_844_800].map {
+            AssetRecord(stableID: "\($0)", creationDate: Date(timeIntervalSince1970: $0))
+        }
+        #expect(MetadataPrefilter.run(assets: zeros).includedAssets.isEmpty)
+    }
+
     /// The long print of a picture lives in a file of its own. Where it is
     /// missing the short one stands in, and posts that open alike with a long
     /// one first and a short one later ended the app.
