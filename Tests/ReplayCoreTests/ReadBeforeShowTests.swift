@@ -63,6 +63,50 @@ struct ReadBeforeShowTests {
         #expect(ReadBeforeShow.keepingWords(of: again, in: before).framing == framing)
     }
 
+    @Test("a clip of which one moment was looked at is not shown before the rest of it")
+    func aGlanceIsNotEnough() throws {
+        var glance = Self.read("a")
+        glance.isGlance = true
+        #expect(!ReadBeforeShow.isCleared(glance))
+        #expect(ReadBeforeShow.unread(
+            in: [Self.post("one", ["a", "b"])], through: 1,
+            signals: ["a": glance, "b": Self.read("b")]
+        ) == ["a"])
+        // It is still a glance after the app was closed on it, and older files
+        // know of none.
+        let saved = try JSONDecoder().decode(
+            VisionSignals.self, from: JSONEncoder().encode(glance)
+        )
+        #expect(saved.isGlance == true)
+        let whole = ReadBeforeShow.keepingWords(
+            of: glance, in: VisionSignals(assetID: "a", aestheticScore: 0.7)
+        )
+        #expect(whole.isGlance == nil)
+        #expect(ReadBeforeShow.isCleared(whole))
+    }
+
+    @Test("a clip that is worse than its first glance is arranged again")
+    func theWholeCastsDoubt() {
+        func clip(_ score: Double, screens: Int = 0, utility: Bool = false) -> VisionSignals {
+            VisionSignals(
+                assetID: "a", aestheticScore: score, isUtility: utility,
+                videoFrames: (0..<4).map { index in
+                    VideoFrameSignal(
+                        time: Double(index), aestheticScore: score, isUtility: false,
+                        sceneLabels: index < screens
+                            ? [SceneLabel("screenshot", confidence: 0.9)] : []
+                    )
+                }
+            )
+        }
+        let glance = VisionSignals(assetID: "a", aestheticScore: 0.6)
+        #expect(!ReadBeforeShow.castsDoubt(clip(0.7), after: glance))
+        #expect(!ReadBeforeShow.castsDoubt(clip(0.5, screens: 1), after: glance))
+        #expect(ReadBeforeShow.castsDoubt(clip(0.7, screens: 4), after: glance))
+        #expect(ReadBeforeShow.castsDoubt(clip(0.7, utility: true), after: glance))
+        #expect(ReadBeforeShow.castsDoubt(clip(0.3), after: glance))
+    }
+
     @Test("the reader reaches no further than the first unread photograph")
     func depthStopsAtTheFirstUnread() {
         let queue = [

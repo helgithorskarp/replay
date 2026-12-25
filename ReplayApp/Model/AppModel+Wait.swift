@@ -105,16 +105,17 @@ extension AppModel {
                     < (persisted.signals[$1]?.aestheticScore ?? 0)
             }
         }
+        // Each may be told as soon as it has been read (`isReadAndClear`).
+        waitStories = stories
+        publishPersistedState(pageGeometryChanged: false)
         isReadingStories = true
         Task {
             defer { isReadingStories = false }
             _ = await read(
-                faces.filter { persisted.signals[$0]?.textReadLongestSide == nil },
-                width: { 1 }, passGen: passGen
+                unread(among: faces), width: { 1 },
+                isOutdated: { self.phase != .indexing || self.isArriving },
+                passGen: passGen
             )
-            guard passGen == passGeneration, phase == .indexing, !isArriving else { return }
-            waitStories = stories.filter(mayBeTold)
-            publishPersistedState(pageGeometryChanged: false)
         }
     }
 
@@ -135,10 +136,10 @@ extension AppModel {
         photographsKeptOffTheGlobe.isDisjoint(with: story.orderedAssetIDs)
     }
 
-    /// Read, and nobody's papers. Asked by the wait screen of every photograph
-    /// it is about to put on the globe.
+    /// Read, measured, and nobody's papers. Asked by the wait screen of every
+    /// photograph it is about to put on the globe, where it is a page of its own.
     func isReadAndClear(_ id: String) -> Bool {
-        ReadBeforeShow.isCleared(visionSignals[id])
+        ReadBeforeShow.isCleared(visionSignals[id]) && !needsFraming(id)
     }
 
     func noteOnTheGlobe(_ id: String) { photographsOnTheGlobe.insert(id) }
@@ -188,6 +189,10 @@ extension AppModel {
 
     /// A photograph has reached the screen at full quality, or never will.
     func photographWasDrawn(_ id: String) {
+        if !hasDrawnOne {
+            hasDrawnOne = true
+            Task { await FirstOpenTrace.shared.mark("first.photograph") }
+        }
         guard isWaiting else { return }
         drawnPhotographs.insert(id)
         guard isArriving, !isFirstPageDrawn else { return }

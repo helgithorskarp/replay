@@ -321,6 +321,11 @@ public struct VisionSignals: Codable, Hashable, Sendable {
     /// then no take is called the better one on account of its faces.
     public var faceQuality: Double?
 
+    /// True for a clip of which one moment was looked at, while somebody was
+    /// waiting for their first feed. It still has its other moments coming: before
+    /// it is shown, or behind the reader.
+    public var isGlance: Bool?
+
     /// A field added here must never cost a user their library's signals.
     ///
     /// Recomputing them means running Vision over every asset again. A non-optional
@@ -372,6 +377,7 @@ public struct VisionSignals: Codable, Hashable, Sendable {
         faceQuality = try container.decodeIfPresent(
             Double.self, forKey: .faceQuality
         )
+        isGlance = try container.decodeIfPresent(Bool.self, forKey: .isGlance)
     }
 
     public init(

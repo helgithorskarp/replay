@@ -243,9 +243,8 @@ final class Opening {
     /// drawn while nothing moves. No flight begins before that is done.
     private func prepare(_ model: AppModel) {
         if let next {
-            let mayBeTold = model.formingPosts.contains { $0.id == next.id }
             let isComing = model.isDrawn(next.assetID) || now - preparedAt < 4
-            guard !mayBeTold || !isComing else { return }
+            guard !mayTell(next, model) || !isComing else { return }
             // The feed opens with it now, or its pixels are somewhere else.
             shown.removeAll { $0.id == next.id }
             self.next = nil
@@ -262,6 +261,10 @@ final class Opening {
         shown.append(Shown(id: picture.id, page: page, caption: post.caption()))
         next = picture
         preparedAt = now
+    }
+
+    private func mayTell(_ picture: OpeningPicture, _ model: AppModel) -> Bool {
+        model.formingPosts.contains { $0.id == picture.id }
     }
 
     /// The feed should be so close that a photograph would be gone again in a
@@ -285,7 +288,8 @@ final class Opening {
     private func show(_ picture: OpeningPicture, _ model: AppModel) async {
         withAnimation(ReplayStyle.reducedMotion) { isReadoutShown = false }
         let isThere = await fly(to: picture.light, in: 1.2, model)
-        guard isThere, !model.isArriving, !globe.isTurned else {
+        // The feed may have come to open with it during the flight.
+        guard isThere, !model.isArriving, !globe.isTurned, mayTell(picture, model) else {
             globe.extinguishFlare()
             shown.removeAll { $0.id == picture.id }
             // It has not been seen, so it may come again after the finger.

@@ -224,6 +224,46 @@ if environment["REPLAY_SIM_NEW"] != nil {
     exit(0)
 }
 
+if environment["REPLAY_SIM_FIRST_MINUTE"] != nil {
+    func seconds(_ name: String, _ usual: Double) -> Double {
+        environment["REPLAY_SIM_\(name)"].flatMap(Double.init) ?? usual
+    }
+    var door = OpeningDoor.standard
+    door.firstArrangement = Int(seconds("FIRST", Double(door.firstArrangement)))
+    door.choice = Int(seconds("CHOICE", Double(door.choice)))
+    door.patience = seconds("PATIENCE", door.patience)
+    let played = FirstMinute(
+        assets: snap.assets, signals: snap.signals,
+        configuration: configuration,
+        arrange: { signals, promised in
+            ReplayPipeline.run(input(
+                signals: signals,
+                embeddings: fullEmbeddings.filter { signals[$0.key] != nil },
+                complete: true, calibration: nil, retained: promised
+            ))
+        },
+        lookSeconds: seconds("LOOK", 0.27), wordSeconds: seconds("WORDS", 0.38),
+        pageSeconds: seconds("PAGE", 3), door: door
+    ).play()
+    print(String(
+        format: "first minute: opens after %.1f s on %d posts made of %d photographs"
+            + " (%d looked at, %d arrangements, %.1f s of it finishing);"
+            + " %d told on the globe; %d posts read",
+        played.openedAt, played.opening.count, played.looked, played.looksSpent,
+        played.arrangements, played.finishing, played.told,
+        played.pages.count
+    ))
+    for wait in played.waits {
+        print(String(format: "  post %d kept the reader waiting %.1f s", wait.post + 1, wait.seconds))
+    }
+    if let path = environment["REPLAY_SIM_FEED"] {
+        struct Given: Encodable { var chapter: [String]; var pages: [PostSpec] }
+        try! JSONEncoder().encode(Given(chapter: played.chapter, pages: played.pages))
+            .write(to: URL(fileURLWithPath: path))
+    }
+    exit(0)
+}
+
 // 1. Fresh install: metadata-only run fixes the scoring order.
 //
 // The size and the seed of the pinned sample are the app's

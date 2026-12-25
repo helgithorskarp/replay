@@ -4,7 +4,7 @@ import Foundation
 extension AppModel {
     /// Loads what the first photograph and the first arrangement would otherwise
     /// wait for: Vision's models, which take seconds the first time a phone uses
-    /// them, the place names and the two small heads.
+    /// them, the place names, the two small heads and what measures a page.
     ///
     /// Asked for while the welcome is on screen. It looks at one blank picture and
     /// ends, so somebody who never goes on has spent a few seconds of one core.
@@ -27,6 +27,8 @@ extension AppModel {
             let models = start.duration(to: .now)
             _ = Self.placeNames
             _ = Self.pipelineConfiguration
+            // Last: nothing is measured before a first arrangement has been made.
+            _ = await Self.measure(VisionAdapter.blankPicture())
             await FirstOpenTrace.shared.mark("models.ready", [
                 "modelsMs": Double(models.components.seconds) * 1_000
                     + Double(models.components.attoseconds) / 1e15,

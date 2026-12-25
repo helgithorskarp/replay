@@ -15,13 +15,13 @@ import Foundation
 public enum ReadBeforeShow {
     /// Read, looked at properly, and not a document.
     public static func isCleared(_ signal: VisionSignals?) -> Bool {
-        guard let signal, !isOwed(signal) else { return false }
+        guard !isOwed(signal), let signal else { return false }
         return !PersonalDocument.isPresent(in: signal)
     }
 
     /// Whether somebody still has to read it, or to look at the rest of a clip.
-    private static func isOwed(_ signal: VisionSignals) -> Bool {
-        signal.textReadLongestSide == nil || signal.isGlance == true
+    public static func isOwed(_ signal: VisionSignals?) -> Bool {
+        signal?.textReadLongestSide == nil || signal?.isGlance == true
     }
 
     /// Whether the whole of a clip says something that one moment of it did not,
@@ -68,7 +68,7 @@ public enum ReadBeforeShow {
     ) -> [String] {
         var seen: Set<String> = []
         return queue.prefix(max(0, depth)).flatMap(\.orderedAssetIDs).filter {
-            (signals[$0].map(isOwed) ?? true) && seen.insert($0).inserted
+            isOwed(signals[$0]) && seen.insert($0).inserted
         }
     }
 }

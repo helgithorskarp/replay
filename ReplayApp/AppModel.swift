@@ -264,6 +264,8 @@ final class AppModel {
     /// Pictures Vision could not measure since the app was opened. They are
     /// drawn whole, and nobody asks again before the next time it is opened.
     @ObservationIgnored var unmeasurableAssetIDs: Set<String> = []
+    /// See `keepShowingWhatWasNeverMeasured`.
+    @ObservationIgnored var shownUnmeasuredAssetIDs: Set<String> = []
     /// Spec copies of every revealed post, so a late assembly upset can pin
     /// the shown posts in place instead of yanking them.
     @ObservationIgnored var revealedSpecsByID: [String: PostSpec] = [:]
@@ -561,6 +563,7 @@ final class AppModel {
         leaveOutWhatWasHidden()
         beginAgainUnderNewRules()
         loadPrintsForThePages()
+        keepShowingWhatWasNeverMeasured()
         stateLoaded = true
     }
 
@@ -1437,6 +1440,7 @@ final class AppModel {
         calibrationPlannedIDs = []
         revealedSpecsByID.removeAll()
         clearedAssetIDs = []
+        shownUnmeasuredAssetIDs = []
         stagedCameraHeaders = [:]
         stagedOrigins = [:]
         isArriving = false
@@ -1948,12 +1952,14 @@ final class AppModel {
     /// library, which to a first chapter it is. `libraryIsRead` is false while
     /// a catch-up still has photographs to read, so a moment is not told from
     /// half of its pictures. `around` ranks against these posts instead of the
-    /// feed that is up. `near` leaves the rest of the library out (`Surroundings`).
+    /// feed that is up. `near` leaves the rest of the library out (`Surroundings`),
+    /// `madeOf` what was looked at since.
     func runPipeline(
         asWholeFeed: Bool = false,
         libraryIsRead: Bool = true,
         around base: [PostSpec]? = nil,
-        near part: Set<String>? = nil
+        near part: Set<String>? = nil,
+        madeOf known: Set<String>? = nil
     ) async -> ReplayPipelineOutput {
         rebuildsRunning += 1
         defer { rebuildsRunning -= 1 }
@@ -1967,6 +1973,7 @@ final class AppModel {
             given.assets = given.assets.filter { part.contains($0.stableID) }
             given.signals = given.signals.filter { part.contains($0.key) }
         }
+        if let known { given.signals = given.signals.filter { known.contains($0.key) } }
         let input = given
         // The pipeline empties the retained queue when the rules epoch changes, so
         // that is traced. Read from the input, because the streaming path substitutes a
@@ -2549,6 +2556,7 @@ final class AppModel {
         holdsTestState = true
         persisted = state
         clearedAssetIDs = []
+        keepShowingWhatWasNeverMeasured()
         rebuildAssetIndex()
         publishPersistedState()
     }

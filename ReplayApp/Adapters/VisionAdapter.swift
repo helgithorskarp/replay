@@ -33,14 +33,17 @@ actor VisionAdapter {
     /// Asks every request about a blank picture, once. The first use of a model
     /// loads it, and on a phone that never ran the app that takes seconds.
     func loadModels() async {
-        let context = CGContext(
+        guard let blank = Self.blankPicture() else { return }
+        _ = try? await analyze(blank)
+        _ = await readWords(in: blank)
+    }
+
+    nonisolated static func blankPicture() -> CGImage? {
+        CGContext(
             data: nil, width: 512, height: 512, bitsPerComponent: 8, bytesPerRow: 0,
             space: CGColorSpaceCreateDeviceRGB(),
             bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
-        )
-        guard let blank = context?.makeImage() else { return }
-        _ = try? await analyze(blank)
-        _ = await readWords(in: blank)
+        )?.makeImage()
     }
 
     func scoreImage(

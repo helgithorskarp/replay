@@ -28,15 +28,19 @@ extension AppModel {
     /// Called at every launch, before the index has been read. The feed asks for
     /// these by name if it still opens on them, and otherwise nobody sees them.
     func fetchLastPage() {
-        guard devicePage.size == .zero,
-              let data = UserDefaults.standard.data(forKey: Self.lastPageDefaultsKey),
+        guard let data = UserDefaults.standard.data(forKey: Self.lastPageDefaultsKey),
               let page = try? JSONDecoder().decode(LastPage.self, from: data),
               page.width > 0, page.height > 0
         else { return }
-        // The same phone as last time. Without this the feed is planned twice: for a
-        // page nobody has measured, and again for this one.
-        devicePageAspect = page.width / page.height
-        devicePage = (CGSize(width: page.width, height: page.height), page.scale)
+        let glass = CGSize(width: page.width, height: page.height)
+        if devicePixels == nil {
+            // The same phone as last time, most likely. Without this the feed is
+            // planned twice: for a page nobody has measured, and again for this one.
+            pageMeasured(glass, pixels: page.scale)
+        } else if devicePage != PageSize(glass) || devicePixels != page.scale {
+            // Those sizes are for another glass.
+            return
+        }
         let status = photoLibrary.authorizationStatus
         guard status == .authorized || status == .limited else { return }
         fetchForThePage(page.photos.map {
@@ -53,7 +57,7 @@ extension AppModel {
     /// Called when it is known where the feed opens, before anything is drawn. For
     /// a new visit that is another page than the last one.
     func fetchOpeningPage() {
-        guard devicePage.size != .zero else { return }
+        guard devicePixels != nil else { return }
         let posts = readablePosts
         guard let id = launchOpening(in: posts.map(\.id)).postID ?? posts.first?.id
         else { return }
@@ -64,9 +68,9 @@ extension AppModel {
     }
 
     func rememberPage(_ photos: [(assetID: String, size: CGSize)]) {
+        guard let devicePixels else { return }
         let page = LastPage(
-            width: devicePage.size.width, height: devicePage.size.height,
-            scale: devicePage.scale,
+            width: devicePage.width, height: devicePage.height, scale: devicePixels,
             photos: photos.prefix(Self.photographsOnAPage).map {
                 .init(id: $0.assetID, width: $0.size.width, height: $0.size.height)
             }
