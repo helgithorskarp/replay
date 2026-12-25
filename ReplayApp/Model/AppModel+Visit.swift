@@ -52,13 +52,14 @@ extension AppModel {
         if isFinished, !savedFeedIsRetired {
             await forgetPhotographsGoneFromTheFeed()
             beginVisitIfDue(lastVisitAt: launchLastActiveAt)
-            if PipelineRules.retiresQueue(persisted.feedState) {
-                // No posts under the old rules is not an answer to the new.
-                persisted.checkpoint.hasDeferredLibraryChange = true
-            }
+            // No posts under the old rules is not an answer to the new.
+            let isMadeAgain = PipelineRules.retiresQueue(persisted.feedState)
+                && !persisted.assets.isEmpty
+            if isMadeAgain { persisted.checkpoint.hasDeferredLibraryChange = true }
             hasStableFirstFeed = true
-            if posts.isEmpty, !persisted.feedState.queue.isEmpty {
-                // There is a feed, and nobody has read it yet.
+            if posts.isEmpty, isMadeAgain || !persisted.feedState.queue.isEmpty {
+                // There is a feed, and nobody has read it yet; or there will be
+                // one, and until then nobody can say that there is not.
                 phase = .indexing
             } else {
                 phase = posts.isEmpty || libraryLooksEmpty ? .emptyLibrary : .ready
