@@ -114,9 +114,6 @@ final class PhotoLibraryAdapter: NSObject {
 
     override init() {
         super.init()
-        #if DEBUG
-        OfflineTimeZoneResolver.assertFallbackContract()
-        #endif
         registerForChangesIfPermitted()
     }
 
@@ -233,7 +230,7 @@ final class PhotoLibraryAdapter: NSObject {
                         stableID: asset.localIdentifier,
                         creationDate: asset.creationDate ?? asset.modificationDate ?? .distantPast,
                         coordinate: coordinate,
-                        timeZoneIdentifier: coordinate.map(OfflineTimeZoneResolver.identifier(for:)),
+                        timeZoneIdentifier: coordinate.map(CoreTimeZoneResolver.identifier(for:)),
                         mediaType: mediaType,
                         duration: asset.duration,
                         pixelWidth: asset.pixelWidth,

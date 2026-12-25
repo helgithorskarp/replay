@@ -449,8 +449,8 @@ enum CaptionOccasionFacts {
 
     /// The zones the tz database lists for the United States, and its older
     /// aliases for them. A located frame's zone comes from
-    /// `CoreTimeZoneResolver`, whose boxes are coarse: a photograph taken just
-    /// over the northern or southern border still reads as American here.
+    /// `CoreTimeZoneResolver`, which goes by the nearest town: a photograph
+    /// taken a few steps over the border can still read as American here.
     private static func isUnitedStates(_ identifier: String?) -> Bool {
         guard let identifier else { return false }
         let zones: Set<String> = [
