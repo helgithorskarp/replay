@@ -4864,61 +4864,7 @@ public enum FeedRanker {
             }
             var kept: [Int] = []
             var keptDays: Set<String> = []
-            /// A TELLING THE FEED ALREADY SHOWS IS NOT A SECOND TELLING.
-            ///
-            /// Richness decides which tellings of an over-budget occasion are
-            /// KEPT, and nothing decided which are DROPPED — the cap simply
-            /// stopped, so the losers were whatever richness ranked last. On a
-            /// long night that is exactly backwards. The 2025-07-09 concert
-            /// cut into six chapters, two of which are seven-frame washes of
-            /// the same stage lighting and one of which is the arrival at the
-            /// ground — a different beat, a different picture, and the
-            /// smallest post of the three. The cap kept both washes and folded
-            /// the arrival, so the feed showed the same lighting twice and the
-            /// evening's one change of scene not at all.
-            ///
-            /// So a candidate that LOOKS like a telling already kept stands
-            /// aside on the first pass and is admitted on the second only if
-            /// the cap still has room. Nothing is dropped that would not have
-            /// been dropped anyway — the count is identical, and only the
-            /// choice of which telling goes changes.
-            ///
-            /// The bar is the mint's own (`chapterMinimumSceneChange`, the
-            /// distance under which `mergeSimilarChapters` folds two chapters
-            /// into one), because this is the same question asked one layer
-            /// later: the merge asks it of neighbours in time, and this asks it
-            /// of survivors in a feed. Behind `rank.tellingsAvoidRepeats`.
-            var centroids: [Int: [Double]] = [:]
-            func centroid(_ position: Int) -> [Double]? {
-                if let cached = centroids[position] { return cached }
-                let vectors = prepared[selected[position]].spec.orderedAssetIDs
-                    .compactMap { context.signals[$0]?.featureVector }
-                    .filter { $0.count >= 16 }
-                guard let width = vectors.first?.count, vectors.count >= 2,
-                      vectors.allSatisfy({ $0.count == width }) else { return nil }
-                var mean = [Double](repeating: 0, count: width)
-                for vector in vectors {
-                    for index in 0..<width { mean[index] += vector[index] }
-                }
-                for index in 0..<width { mean[index] /= Double(vectors.count) }
-                centroids[position] = mean
-                return mean
-            }
-            func looksLikeAKeptTelling(_ position: Int, _ kept: [Int]) -> Bool {
-                guard !RuleSwitches.isDisabled("rank.tellingsAvoidRepeats"),
-                      let own = centroid(position) else { return false }
-                let bar = context.configuration.chapterMinimumSceneChange
-                return kept.contains { other in
-                    guard let theirs = centroid(other), theirs.count == own.count
-                    else { return false }
-                    let distance = zip(own, theirs)
-                        .reduce(0.0) { $0 + ($1.0 - $1.1) * ($1.0 - $1.1) }
-                        .squareRoot()
-                    return distance < bar
-                }
-            }
-            var deferred: [Int] = []
-            func consider(_ position: Int, mayRepeat: Bool) {
+            func consider(_ position: Int) {
                 let own = days(position)
                 if kept.isEmpty {
                     kept.append(position)
@@ -4951,23 +4897,11 @@ public enum FeedRanker {
                 if kept.count < tellingCap || ridesWithItsPartition,
                    own.isDisjoint(with: keptDays) || conflictsOnlyWithSiblings
                        || ridesWithItsPartition {
-                    // The stand-aside, and it is only ever a stand-aside: a
-                    // deferred telling is re-offered below at the same cap,
-                    // so this can reorder the losers and can never make one.
-                    if !mayRepeat, !ridesWithItsPartition,
-                       looksLikeAKeptTelling(position, kept) {
-                        deferred.append(position)
-                        return
-                    }
                     kept.append(position)
                     keptDays.formUnion(own)
                 }
             }
-            for position in ranked { consider(position, mayRepeat: false) }
-            // The second offer, at the same cap and in the same richness
-            // order: a telling that stood aside is admitted only if the
-            // occasion still has room for it.
-            for position in deferred { consider(position, mayRepeat: true) }
+            for position in ranked { consider(position) }
             let keptSet = Set(kept)
             for position in component where !keptSet.contains(position) {
                 // Fold into the surviving telling that shares the most days
@@ -7687,9 +7621,6 @@ public enum FeedRanker {
         let sharedBarSquared = sharedBar * sharedBar
         let coverBarSquared = coverBar * coverBar
         let window = max(0, context.configuration.coherenceAttachHours) * 3_600
-        // Hoisted: the closure below runs once per shown frame in the window,
-        // which is the second-hottest loop in this pass.
-        let wideExemption = RuleSwitches.isDisabled("rank.siblingNearDupe")
         // THE RENAME BROKE THE SIBLING TEST, and this is where it cost
         // something. The budget wall renames a post that swallowed a foreign
         // cluster's frames to `occasion:<id>:folded`, and `areStorySiblings`
@@ -7725,26 +7656,11 @@ public enum FeedRanker {
                 // chapter and kind siblings legitimately share visual
                 // territory, because the generator cut them out of one
                 // evening on purpose and proved the cut was exact.
-                if wideExemption {
-                    guard entry.clusterID != clusterID,
-                          !RankingPolicy.areStorySiblings(entry.clusterID, clusterID)
-                    else { return false }
-                } else {
-                    // MEASURED FREE, 0821: dropping the same-cluster exemption
-                    // changed nothing on any of the four rolls — identical post,
-                    // asset and day counts — which confirms the old comment's
-                    // claim from the other direction. `cluster-use-limit` and
-                    // the recipe signature really were already holding that
-                    // door. It goes anyway, because an exemption that buys
-                    // nothing is a licence nobody should hold.
-                    guard !RankingPolicy
-                        .arePartitionSiblings(entry.clusterID, clusterID),
-                          !RankingPolicy.arePartitionSiblings(
-                              RankingPolicy.mintedClusterID(entry.clusterID),
-                              mintedSelf
-                          )
-                    else { return false }
-                }
+                guard !RankingPolicy.arePartitionSiblings(entry.clusterID, clusterID),
+                      !RankingPolicy.arePartitionSiblings(
+                          RankingPolicy.mintedClusterID(entry.clusterID), mintedSelf
+                      )
+                else { return false }
                 return withinLookalikeBar(
                     frame.vector, entry.vector, barSquared: barSquared
                 )
