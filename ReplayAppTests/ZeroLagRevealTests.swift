@@ -233,6 +233,18 @@ final class ZeroLagRevealTests: XCTestCase {
         XCTAssertLessThan(ContinuousClock.now - heartbeat, .seconds(10))
     }
 
+    /// A pass that worked on in the background gets no credit into the future,
+    /// or nobody would notice it hang for as long as the app had been away.
+    @MainActor
+    func testAPassThatWorkedMeanwhileIsNotTakenToBeAheadOfTheClock() throws {
+        let model = modelAtTheEndOfAPass(posts: 30)
+        model.setSceneActive(false)
+        model.leftAt = .now - .seconds(3_600)
+        model.lastPassHeartbeat = .now
+        model.setSceneActive(true)
+        XCTAssertLessThanOrEqual(try XCTUnwrap(model.lastPassHeartbeat), .now)
+    }
+
     /// An index from before photographs were read ahead of being shown opens
     /// on its first posts instead of waiting for all of it to be read.
     @MainActor
