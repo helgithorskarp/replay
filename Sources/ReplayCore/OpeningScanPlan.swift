@@ -27,6 +27,11 @@ public enum OpeningScanPlan {
     /// The first `limit` photographs worth looking at, as whole occasions, so
     /// the result may run over by part of one occasion. A roll no larger than
     /// `limit` comes back complete.
+    ///
+    /// A clip is looked at several times over and costs as much as that many
+    /// photographs. A roll with some clips is not affected. One that is mostly
+    /// clips stops at `limit` twice over in work, or its owner would wait four
+    /// times as long as anybody else.
     public static func order(
         assets: [AssetRecord],
         limit: Int,
@@ -45,7 +50,15 @@ public enum OpeningScanPlan {
         var ids: [String] = []
         var held: [[AssetRecord]] = []
         var takenByHalfYear: [Int: Int] = [:]
-        while ids.count < limit, !ranked.isEmpty {
+        var work = 0
+        func hasRoom() -> Bool { ids.count < limit && work < limit * 2 }
+        func take(_ assets: [AssetRecord]) {
+            ids += assets.map(\.stableID)
+            work += assets.reduce(0) {
+                $0 + ($1.mediaType == .video ? DeviceFeedDefaults.clipSamples : 1)
+            }
+        }
+        while hasRoom(), !ranked.isEmpty {
             // Every occasion already taken from the same half-year makes the
             // next one from it worth a little less: twenty posts should be
             // several years, not one good summer. The window keeps this linear
@@ -63,15 +76,15 @@ public enum OpeningScanPlan {
             let occasion = ranked.remove(at: best).assets
             takenByHalfYear[halfYear(occasion[0]), default: 0] += 1
             let chosen = spread(occasion, count: framesPerOccasion)
-            ids += chosen.map(\.stableID)
+            take(chosen)
             let chosenIDs = Set(chosen.map(\.stableID))
             held.append(occasion.filter { !chosenIDs.contains($0.stableID) })
         }
         // Every occasion has been opened and there is still room, which is
         // what a small roll looks like: finish the days that were cut short,
         // then whatever did not look like it came from a camera.
-        for rest in held where ids.count < limit { ids += rest.map(\.stableID) }
-        if ids.count < limit { ids += roll.doubtful.map(\.stableID) }
+        for rest in held where hasRoom() { take(rest) }
+        if hasRoom() { take(roll.doubtful) }
         return ids
     }
 
@@ -152,11 +165,19 @@ public enum OpeningScanPlan {
         init(_ assets: [AssetRecord]) {
             var days: [Place: Set<Int>] = [:]
             var sizes: [Size: Int] = [:]
+            let photographed = assets.count { $0.coordinate != nil || $0.mediaType == .livePhoto }
+            // With location switched off, and pictures brought over from
+            // another phone, next to nothing proves a camera. Then the sizes
+            // this roll is full of are the best there is to go by.
+            let knowsItsCameras = photographed * 20 >= assets.count
             for asset in assets {
-                guard let coordinate = asset.coordinate else { continue }
-                days[Self.place(coordinate), default: []].insert(
-                    Int((asset.creationDate.timeIntervalSince1970 / 86_400).rounded(.down))
-                )
+                if let coordinate = asset.coordinate {
+                    days[Self.place(coordinate), default: []].insert(
+                        Int((asset.creationDate.timeIntervalSince1970 / 86_400).rounded(.down))
+                    )
+                } else if knowsItsCameras || Self.isFromAScreen(asset) {
+                    continue
+                }
                 sizes[Self.size(asset), default: 0] += 1
             }
             daysAtPlace = days.mapValues(\.count)
@@ -197,12 +218,14 @@ public enum OpeningScanPlan {
         /// this. A place or a Live Photo settles it; failing that, a size this
         /// roll keeps producing WITH a place is probably the same phone.
         func cameraLikeness(_ asset: AssetRecord) -> Double {
-            if asset.isScreenshot
-                || !asset.sourceHints.isDisjoint(with: [.screenRecording, .savedFromWeb]) {
-                return 0
-            }
+            if Self.isFromAScreen(asset) { return 0 }
             if asset.coordinate != nil || asset.mediaType == .livePhoto { return 1 }
             return cameraSizes.contains(Self.size(asset)) ? 0.7 : 0.25
+        }
+
+        private static func isFromAScreen(_ asset: AssetRecord) -> Bool {
+            asset.isScreenshot
+                || !asset.sourceHints.isDisjoint(with: [.screenRecording, .savedFromWeb])
         }
 
         /// What an occasion promises: how many different things happened in

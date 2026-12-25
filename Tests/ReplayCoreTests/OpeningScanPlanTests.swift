@@ -102,6 +102,55 @@ struct OpeningScanPlanTests {
         #expect(OpeningScanPlan.order(assets: roll, limit: 100).count == roll.count)
     }
 
+    @Test("A roll without a single place still leads with its favourite day")
+    func noPlaces() {
+        // Six frames to a day: too few to count for anything while every one of
+        // them is doubted for having no place.
+        var roll: [AssetRecord] = []
+        for week in 0..<30 {
+            for shot in 0..<6 {
+                let minute = Double(week) * Self.week + Double(shot) * 6
+                roll.append(Self.frame(
+                    "day\(week)-\(shot)", minute: minute, at: nil,
+                    favourite: week == 17 && shot < 2
+                ))
+            }
+        }
+        #expect(Self.names(OpeningScanPlan.order(assets: roll, limit: 6)) == ["day17"])
+    }
+
+    @Test("A roll of clips stops at twice the work, a few clips change nothing")
+    func clips() {
+        func roll(clipEvery: Int) -> [AssetRecord] {
+            var roll: [AssetRecord] = []
+            for week in 0..<60 {
+                for shot in 0..<20 {
+                    let minute = Double(week) * Self.week + Double(shot) * 6
+                    roll.append(Self.frame(
+                        "w\(week)-\(shot)", minute: minute, clip: shot % clipEvery == 0
+                    ))
+                }
+            }
+            return roll
+        }
+        #expect(OpeningScanPlan.order(assets: roll(clipEvery: 1), limit: 400).count == 200)
+        #expect(OpeningScanPlan.order(assets: roll(clipEvery: 5), limit: 400).count == 400)
+    }
+
+    @Test("A hundred thousand photographs are put in order without a wait", .timeLimit(.minutes(1)))
+    func huge() {
+        var roll: [AssetRecord] = []
+        for index in 0..<100_000 {
+            roll.append(Self.frame("r-\(index)", minute: Double(index) * 40))
+        }
+        let clock = ContinuousClock()
+        var ids: [String] = []
+        let took = clock.measure { ids = OpeningScanPlan.order(assets: roll, limit: 800) }
+        #expect(ids.count >= 800)
+        #expect(Set(ids).count == ids.count)
+        #expect(took < .seconds(20))
+    }
+
     @Test("Twenty occasions are not all one summer")
     func years() {
         // Forty full weekends one year, five thinner ones in each of the four
