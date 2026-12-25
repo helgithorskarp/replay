@@ -5,6 +5,8 @@ struct HiddenItem: Identifiable, Hashable, Sendable {
     let id: String
     let title: String
     let date: Date
+    /// The date in the words the story itself had.
+    let dateText: String
     let assetIDs: [String]
     /// A hidden story, as opposed to photos that are never to be shown.
     let isStory: Bool

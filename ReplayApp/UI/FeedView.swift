@@ -1456,7 +1456,6 @@ private struct ProtectedOverlay: View {
                     .padding(.horizontal, ReplayStyle.margin)
                     .padding(.top, ReplayStyle.headerFloor(safeArea: safeAreaInsets.top) + 8)
                     .allowsHitTesting(false)
-                    .accessibilityHidden(true)
                 }
 
                 Spacer(minLength: 24)
@@ -1617,8 +1616,8 @@ struct CarouselSegments: View {
         }
         .animation(reduceMotion ? nil : .snappy(duration: 0.22), value: selectedIndex)
         .shadow(color: .black.opacity(0.5), radius: 3, y: 1)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Photo \(selectedIndex + 1) of \(count). Swipe left or right.")
+        // The post says which page it is on; see `PostSpeech`.
+        .accessibilityHidden(true)
     }
 }
 

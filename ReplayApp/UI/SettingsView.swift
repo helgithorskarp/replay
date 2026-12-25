@@ -189,7 +189,7 @@ private struct HiddenRow: View {
     private var words: some View {
         VStack(alignment: .leading, spacing: 2) {
             if !item.title.isEmpty { Text(item.title) }
-            Text(item.date.formatted(date: .abbreviated, time: .omitted))
+            Text(item.dateText)
                 .font(.subheadline)
                 .foregroundStyle(item.title.isEmpty ? .primary : .secondary)
             Text(detail)
@@ -211,7 +211,7 @@ private struct HiddenRow: View {
             .fixedSize()
             .frame(minHeight: ReplayStyle.button)
             .accessibilityLabel(
-                "Show again, \(item.title.isEmpty ? item.date.formatted(date: .long, time: .omitted) : item.title)"
+                "Show again, \(item.title.isEmpty ? item.dateText : item.title)"
             )
     }
 }

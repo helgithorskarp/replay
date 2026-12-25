@@ -34,6 +34,13 @@ final class KeptAndHiddenTests: XCTestCase {
                 mediaType: videos.contains($0) ? .video : .photo
             )
         }
+        // The feed shows only what has been read for words.
+        for asset in state.assets {
+            state.signals[asset.stableID] = VisionSignals(
+                assetID: asset.stableID, aestheticScore: 0.5,
+                textReadLongestSide: 1_024
+            )
+        }
         edit(&state)
         model.replacePersistedStateForTesting(state)
         addTeardownBlock { @MainActor in
