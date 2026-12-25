@@ -210,9 +210,10 @@ public struct VideoFrameSignal: Codable, Hashable, Sendable {
         sceneLabels = try container.decodeIfPresent(
             [SceneLabel].self, forKey: .sceneLabels
         ) ?? []
-        featureVector = try container.decodeIfPresent(
-            [Double].self, forKey: .featureVector
-        ) ?? []
+        // Not read, though older files have it: a clip is compared by its own
+        // print and never by the print of each frame that was looked at, and a
+        // dozen of them for every clip were half of a big library's index.
+        featureVector = []
         textRegionCount = try container.decodeIfPresent(
             Int.self, forKey: .textRegionCount
         )

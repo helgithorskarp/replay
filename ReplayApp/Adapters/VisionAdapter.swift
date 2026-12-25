@@ -196,7 +196,7 @@ actor VisionAdapter {
                 isUtility: frame.analysis.isUtility,
                 faceRects: frame.analysis.faces,
                 sceneLabels: frame.analysis.labels,
-                featureVector: frame.analysis.featureVector,
+                featureVector: [],
                 textRegionCount: frame.analysis.textRegionCount,
                 textRegionCoverage: frame.analysis.textRegionCoverage
             )
