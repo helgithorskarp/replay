@@ -69,17 +69,33 @@ let only = options["--only"].map { Set($0.split(separator: ",").compactMap { Int
 
 // MARK: - The library and the feed
 
-struct Index: Decodable {
+/// What an index and a snapshot have in common. Only an index holds a feed.
+struct Library: Decodable {
+    var assets: [AssetRecord]
+    var signals: [String: VisionSignals]
     var feedState: FeedState?
 }
-guard let library = try? Data(contentsOf: file(paths[0])),
-      var snapshot = try? EvaluationDataLoader.decodeSnapshot(library) else {
-    fail("cannot read a library at \(paths[0])")
-}
-snapshot.signals = ShippedInputs.framed(snapshot.signals, besides: file(paths[0])).value
-    ?? snapshot.signals
+let library: Library = {
+    let decoder = JSONDecoder()
+    // An index writes milliseconds, a snapshot ISO 8601.
+    decoder.dateDecodingStrategy = .custom {
+        let value = try $0.singleValueContainer()
+        if let milliseconds = try? value.decode(Double.self) {
+            return Date(timeIntervalSince1970: milliseconds / 1000)
+        }
+        return try Date(value.decode(String.self), strategy: .iso8601)
+    }
+    do {
+        var read = try decoder.decode(Library.self, from: Data(contentsOf: file(paths[0])))
+        read.signals = ShippedInputs.framed(read.signals, besides: file(paths[0])).value
+            ?? read.signals
+        return read
+    } catch {
+        fail("cannot read a library at \(paths[0]): \(error)")
+    }
+}()
 let assetsByID = Dictionary(
-    snapshot.assets.map { ($0.stableID, $0) }, uniquingKeysWith: { first, _ in first }
+    library.assets.map { ($0.stableID, $0) }, uniquingKeysWith: { first, _ in first }
 )
 
 struct Page {
@@ -131,9 +147,7 @@ let posts: [Post] = {
             }
         }
     }
-    let decoder = JSONDecoder()
-    decoder.dateDecodingStrategy = .millisecondsSince1970
-    guard let queue = try? decoder.decode(Index.self, from: library).feedState?.queue else {
+    guard let queue = library.feedState?.queue else {
         fail("no feed in \(paths[0]); name the one replay-diag wrote for it")
     }
     return queue.map { post in
@@ -141,7 +155,7 @@ let posts: [Post] = {
             archetype: post.archetype.rawValue, headline: post.headline, subhead: post.subhead,
             pages: FeedPagePlanner.pages(of: post, on: phone, assetsByID: assetsByID) { id in
                 assetsByID[id].map {
-                    TemplateFrame(record: $0, signals: snapshot.signals[id])
+                    TemplateFrame(record: $0, signals: library.signals[id])
                 }
             }.map {
                 Page(ids: $0.assetIDs, rects: $0.composition.rects,
