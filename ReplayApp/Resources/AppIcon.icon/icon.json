@@ -44,12 +44,60 @@
         {
           "image-name": "left.svg",
           "name": "left",
-          "glass": true
+          "glass": true,
+          "fill-specializations": [
+            {
+              "value": "automatic"
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "linear-gradient": [
+                  "srgb:1.000,0.353,0.212,1.0",
+                  "srgb:1.000,0.698,0.353,1.0"
+                ],
+                "orientation": {
+                  "start": {
+                    "x": 0.5,
+                    "y": 0.0
+                  },
+                  "stop": {
+                    "x": 0.5,
+                    "y": 1.0
+                  }
+                }
+              }
+            }
+          ]
         },
         {
           "image-name": "right.svg",
           "name": "right",
-          "glass": true
+          "glass": true,
+          "fill-specializations": [
+            {
+              "value": "automatic"
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "linear-gradient": [
+                  "srgb:1.000,0.353,0.212,1.0",
+                  "srgb:1.000,0.698,0.353,1.0"
+                ],
+                "orientation": {
+                  "start": {
+                    "x": 0.5,
+                    "y": 0.0
+                  },
+                  "stop": {
+                    "x": 0.5,
+                    "y": 1.0
+                  }
+                }
+              }
+            }
+          ]
         }
       ],
       "shadow": {
