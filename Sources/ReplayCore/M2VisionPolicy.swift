@@ -1200,6 +1200,12 @@ public enum CoreDedupePolicy {
                 // memes-with-people and photographed squad lists condemned;
                 // without it this would be a hole rather than a guard.
                 // Measured cost on his roll: zero junk frames.
+                //
+                // Geometry alone is not that answer: on four of the five test
+                // rolls it found nothing on half of the flagged screenshots,
+                // and a profile page was spared as a photograph of people. So
+                // the words count too, once they are read, which is before a
+                // frame is shown.
                 let screenshotFaceSpared = reason == .screenshot
                     && !RuleSwitches.isDisabled("wall.screenshotFaceGuard")
                     && signal.faceCount > 0
@@ -1208,6 +1214,8 @@ public enum CoreDedupePolicy {
                     // signals), and an unasked question must not buy an
                     // exemption.
                     && signal.textRegionCount == 0
+                    && (RuleSwitches.isDisabled("wall.screenshotWords")
+                        || !Self.readsAsAScreen(signal))
                 if screenshotFaceSpared {
                     dispositions[asset.stableID] = .available
                 } else if let p, p <= configuration.junkProbeKeepThreshold {
@@ -1716,6 +1724,35 @@ public enum CoreDedupePolicy {
         }
         let hasPeople = signal.faceCount > 0
         return !(hasPeople && nearRealCapture)
+    }
+
+    /// Whether the words read off a flagged screenshot are those of an app.
+    ///
+    /// A shirt says one word, a phone's screen says many and tells the time. Of
+    /// 84 flagged frames with a face and no text regions, all 51 with a clock
+    /// or three lines were an app's page and none was a memory; under that,
+    /// most were photographs of people somebody had kept.
+    static func readsAsAScreen(_ signal: VisionSignals) -> Bool {
+        let lines = signal.recognizedText ?? []
+        let words = lines.filter {
+            $0.confidence >= 0.5 && $0.text.filter(\.isLetter).count >= 2
+        }
+        return words.count >= 3 || lines.contains { tellsTheTime($0.text) }
+    }
+
+    /// `9:41`, with at most a few stray marks around it.
+    private static func tellsTheTime(_ line: String) -> Bool {
+        let bare = line.trimmingCharacters(in: .decimalDigits.inverted)
+        guard line.count - bare.count <= 4 else { return false }
+        let parts = bare.split(
+            separator: bare.contains(":") ? ":" : ".",
+            omittingEmptySubsequences: false
+        )
+        guard parts.count == 2, (1...2).contains(parts[0].count),
+              parts[1].count == 2,
+              let hour = Int(parts[0]), let minute = Int(parts[1])
+        else { return false }
+        return hour < 24 && minute < 60
     }
 
     /// A CLIP'S PROVENANCE IS NOT ITS PRETTIEST FRAME.

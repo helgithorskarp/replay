@@ -217,7 +217,7 @@ public enum RuleSwitches {
         "wall.photographedScreen", "wall.probedForeign",
         "wall.savedImage", "wall.screenCardGrid",
         "wall.screenRecordedClip", "wall.screenshotFaceGuard",
-        "wall.semanticUtility",
+        "wall.screenshotWords", "wall.semanticUtility",
         "wall.utilityJunkClass", "wall.utilityVision",
         // vision (1)
         "vision.textReadRepeatsCorroborate",
