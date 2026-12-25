@@ -432,9 +432,10 @@ extension FeedRanker {
             value < bar(for: prepared[index].spec, postBar: postBar, assetsByID: assetsByID)
         }.map(\.0)
         let gone = Set(outcome.withdrawn)
+        let running = Array(zip(selected, best))
         selected.removeAll { gone.contains($0) }
         let pets = petPostsOverShare(
-            zip(selected, best.indices.filter { !gone.contains($0) }.map { best[$0] }),
+            running.filter { !gone.contains($0.0) },
             prepared: prepared, desk: desk, assetSubjectKeys: assetSubjectKeys,
             retained: context.feedState.queue
         )
@@ -493,7 +494,7 @@ extension FeedRanker {
     /// half; a favourite; a collection; and any feed that would drop under forty
     /// posts, since someone whose library is mostly their cat came to see the cat.
     private static func petPostsOverShare(
-        _ posts: Zip2Sequence<[Int], [Double]>,
+        _ posts: [(Int, Double)],
         prepared: [PreparedPost], desk: EditorDesk,
         assetSubjectKeys: [String: String], retained: [PostSpec]
     ) -> Set<Int> {

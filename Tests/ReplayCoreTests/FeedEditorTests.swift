@@ -589,7 +589,7 @@ struct FeedEditorTests {
     /// feed-level rules below are asked about.
     private func library(
         others: Int, pets: Int, daysApart: Double = 1,
-        peopled: Set<Int> = [], loved: Set<Int> = []
+        peopled: Set<Int> = [], loved: Set<Int> = [], dull: Int = 0
     ) -> (names: [String], prepared: [PreparedPost], context: RankingContext,
           subjects: [String: String]) {
         let names = (0..<others).map { "other-\($0)" } + (0..<pets).map { "pet-\($0)" }
@@ -611,7 +611,7 @@ struct FeedEditorTests {
                 featureVector: frame.vector
             )
             // Every one of them good, and each pet a little better than the last.
-            worth[name] = pet < 0 ? 0.80 : 0.60 + Double(pet) / 200
+            worth[name] = k < dull ? 0.04 : pet < 0 ? 0.80 : 0.60 + Double(pet) / 200
         }
         return (
             names, names.map { post($0, [$0]) },
@@ -625,13 +625,17 @@ struct FeedEditorTests {
     }
 
     private func petsLeft(
-        others: Int, pets: Int, peopled: Set<Int> = [], loved: Set<Int> = []
+        others: Int, pets: Int, peopled: Set<Int> = [], loved: Set<Int> = [],
+        dull: Int = 0, backwards: Bool = false
     ) -> Set<Int> {
-        let roll = library(others: others, pets: pets, peopled: peopled, loved: loved)
+        let roll = library(
+            others: others, pets: pets, peopled: peopled, loved: loved, dull: dull
+        )
         let byID = Dictionary(
             uniqueKeysWithValues: roll.context.assets.map { ($0.stableID, $0) }
         )
         var selected = Array(roll.prepared.indices)
+        if backwards { selected.reverse() }
         var prepared = roll.prepared
         var descriptors = prepared.map {
             FeedRanker.storyDescriptor(
@@ -647,7 +651,7 @@ struct FeedEditorTests {
             assetsByID: byID, assetSubjectKeys: roll.subjects, looseBar: 0.7,
             context: roll.context
         )
-        #expect(selected.filter { $0 < others }.count == others)
+        #expect(selected.filter { $0 < others }.count == others - dull)
         return Set(selected.filter { $0 >= others }.map { $0 - others })
     }
 
@@ -661,6 +665,12 @@ struct FeedEditorTests {
         #expect(petsLeft(others: 60, pets: 20, peopled: [1]).contains(1))
         // Pictures of the two of you leave less room for the pet alone.
         #expect(petsLeft(others: 60, pets: 20, peopled: Set(0..<6)) == Set(Array(0..<6) + Array(16..<20)))
+    }
+
+    @Test("The best of a pet stay when plainer posts left the feed first")
+    func thePetKeepsItsOwnWorth() {
+        #expect(petsLeft(others: 70, pets: 20, dull: 10) == Set(13..<20))
+        #expect(petsLeft(others: 70, pets: 20, dull: 10, backwards: true) == Set(13..<20))
     }
 
     @Test("Two posts of one pet are never neighbours")
