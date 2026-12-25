@@ -58,6 +58,7 @@ struct PostPage: View {
 
             PageWords(post: post, page: selectedPage, pager: pager)
         }
+        .environment(\.captionPlace, post.caption().place)
         .background(.black)
         .clipped()
         .accessibilityElement(children: .contain)
@@ -93,6 +94,7 @@ private struct PageWords: View {
     let post: PostSpec
     let page: Int
     let pager: PagerState
+    private let growth = CaptionGrowth()
 
     var body: some View {
         // Pages, not photographs: a page can hold several.
@@ -104,7 +106,8 @@ private struct PageWords: View {
         let caption = post.caption()
         ZStack {
             FeedPostCopy(
-                place: caption.place, date: dateOfThePage(pages, page) ?? caption.date
+                place: caption.place, date: dateOfThePage(pages, page) ?? caption.date,
+                isOnAPicture: isOnAPicture(pages, page)
             )
             .opacity(isSaying ? 0 : 1)
             .animation(isSaying ? ReplayStyle.chrome : ReplayStyle.appearing, value: isSaying)
@@ -120,6 +123,14 @@ private struct PageWords: View {
         .allowsHitTesting(false)
         // Already in the sentence VoiceOver reads for the post.
         .accessibilityHidden(true)
+    }
+
+    private func isOnAPicture(_ pages: [PlannedPage], _ page: Int) -> Bool {
+        let glass = model.devicePage
+        let top = glass.captionTop - Double(growth.points(on: glass.width))
+        return pages.indices.contains(page) && pages[page].pictures(on: glass).contains {
+            $0.y + $0.height > top
+        }
     }
 
     /// Then and now are the one post whose pages are two different days, and

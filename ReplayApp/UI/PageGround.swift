@@ -96,6 +96,18 @@ struct PageShades: View {
                     .opacity(hasTop ? 1 : 0)
                     .animation(look?.pace, value: hasTop)
                 }
+                .overlay(alignment: .top) {
+                    // A phone with a home button keeps its clock, which has no
+                    // place of its own beside the picture there.
+                    if ReplayStyle.keepsItsClock {
+                        gradient(
+                            PageMetrics.clockScrim, strength: shade.top,
+                            from: .top, to: .bottom
+                        )
+                        .opacity(hasTop ? 0 : 1)
+                        .animation(look?.pace, value: hasTop)
+                    }
+                }
                 .overlay(alignment: .bottom) {
                     gradient(
                         PageMetrics.bottomScrim(
@@ -138,6 +150,8 @@ struct FeedPostCopy: View {
     /// `nil` for a post that has none, which prints the date alone.
     let place: String?
     let date: String?
+    /// On the plain ground white needs no help.
+    var isOnAPicture = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: PageMetrics.copyGap) {
@@ -150,7 +164,7 @@ struct FeedPostCopy: View {
             }
         }
         .foregroundStyle(ReplayStyle.ink)
-        .shadow(color: .black.opacity(0.35), radius: 6, y: 1)
+        .shadow(color: .black.opacity(isOnAPicture ? 0.35 : 0), radius: 6, y: 1)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
     }

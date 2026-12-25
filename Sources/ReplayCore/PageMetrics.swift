@@ -42,7 +42,7 @@ public struct PageSize: Hashable, Sendable {
 
     /// How far from its edge of the glass the top and the foot have their
     /// line. A phone with a home button has nothing there to stand clear of.
-    private var isShort: Bool { height < width * 2 }
+    public var isShort: Bool { height < width * 2 }
     public var line: Double { isShort ? 48 : PageMetrics.line }
 
     /// The wordmark's centre from the top of the glass, and the one of the
@@ -145,6 +145,14 @@ public enum PageMetrics {
         ScrimStop(distance: 0, alpha: 0.52),
         ScrimStop(distance: 89, alpha: 0.16),
         ScrimStop(distance: 178, alpha: 0),
+    ]
+
+    /// What is left of it under the clock of a phone with a home button, where
+    /// the clock stays.
+    public static let clockScrim: [ScrimStop] = [
+        ScrimStop(distance: 0, alpha: 0.52),
+        ScrimStop(distance: 20, alpha: 0.42),
+        ScrimStop(distance: 40, alpha: 0),
     ]
 
     /// 54% black from the top of the caption down is what white type needs to

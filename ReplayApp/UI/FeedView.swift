@@ -222,7 +222,7 @@ struct FeedView: View {
             // area is the status bar, and hiding the one would move everything
             // that is measured from the other.
             .statusBarHidden(
-                !look.showsTop && !look.isArriving && viewport.safeAreaInsets.top > 24
+                !look.showsTop && !look.isArriving && !ReplayStyle.keepsItsClock
             )
             // In here and not on the reader: a reader that ignores the safe
             // area is told that there is none, and the pages of words need it.

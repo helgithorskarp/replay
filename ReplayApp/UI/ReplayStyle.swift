@@ -36,6 +36,10 @@ enum ReplayStyle {
     /// measured up from the bottom of the screen.
     static let captionFloor: CGFloat = 60
 
+    /// The clock of a phone with a home button stays when the top leaves. The
+    /// others have it beside the camera, and there it goes too.
+    @MainActor static var keepsItsClock: Bool { glass.isShort }
+
     /// The line words and buttons stand on at the foot of every screen, measured
     /// up from the bottom of the glass, and the middle of the marks under them.
     @MainActor static var footCentre: CGFloat { glass.line }

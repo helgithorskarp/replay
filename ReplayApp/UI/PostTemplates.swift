@@ -66,7 +66,6 @@ struct PostTemplate: View {
                 PageView(page: page)
             }
         }
-        .environment(\.captionPlace, post.caption().place)
         .onAppear {
             restoreCarouselPage()
             normalizeSelection()
