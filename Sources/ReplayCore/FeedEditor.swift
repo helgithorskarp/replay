@@ -471,8 +471,7 @@ extension FeedRanker {
                     return seated.count < 2 || desk.presence(id) > 0
                         || PostVerdict.isOneMoment(
                             seated, signals: context.signals, assetsByID: assetsByID,
-                            configuration: context.configuration,
-                            faceAreaBar: context.faceAreaBar
+                            configuration: context.configuration
                         )
                 }
                 while seated.count < least {
@@ -499,9 +498,9 @@ extension FeedRanker {
                 // and the exit refuses them alone: the better one carries it.
                 if trims, keep.count < ids.count, PostVerdict.isOneMoment(
                     keep, signals: context.signals, assetsByID: assetsByID,
-                    configuration: context.configuration, faceAreaBar: context.faceAreaBar
+                    configuration: context.configuration
                 ) {
-                    keep = openingFrame(of: keep, desk: desk, context: context)
+                    keep = openingFrame(of: keep, desk: desk)
                         .map { [$0] } ?? keep
                 }
             }
@@ -970,7 +969,11 @@ extension FeedRanker {
     ) -> Int {
         guard !RuleSwitches.isDisabled("rank.storefront"),
               !context.worthByID.isEmpty else { return 0 }
-        let front = Int(EditorOverrides.double("FRONT", 24))
+        // Past the front the order is the one the posts were found in, which says
+        // little about how good they are, so a long feed has a longer front.
+        let front = Int(EditorOverrides.double(
+            "FRONT", Double(min(64, max(24, selected.count / 2)))
+        ))
         // A handful of posts opens as well as a hundred do.
         let target = min(front, max(min(3, selected.count), selected.count - 4))
         guard target >= 3 else { return 0 }
@@ -1129,7 +1132,7 @@ extension FeedRanker {
             let shared = card.subjects.intersection(prior.subjects)
             if !shared.isEmpty {
                 value -= near * (shared == ["baby"]
-                    ? EditorOverrides.double("BABY", 0.16)
+                    ? EditorOverrides.double("BABY", 0.08)
                     : EditorOverrides.double("SUBJECT", 0.6))
             }
             if back == 0 {

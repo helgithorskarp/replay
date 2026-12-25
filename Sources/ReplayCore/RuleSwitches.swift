@@ -95,7 +95,7 @@ public enum RuleSwitches {
         "gen.sceneLengthJustification", "gen.scrapsNeverLead",
         "gen.staticRetake", "gen.strayPosts", "gen.worthVouches",
         "gen.subSceneChapters", "gen.subSceneGates",
-        "gen.tripsCorroborate",
+        "gen.tripsCorroborate", "gen.twoGoodPictures",
         // generation (1)
         "generation.eventClaimHonesty",
         // layout (3)

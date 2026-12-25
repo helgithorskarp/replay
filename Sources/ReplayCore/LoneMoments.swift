@@ -106,7 +106,7 @@ extension FeedRanker {
             else { continue }
             let isOneMoment = frames.count == 1 && PostVerdict.isOneMoment(
                 frames + [id], signals: context.signals, assetsByID: assetsByID,
-                configuration: context.configuration, faceAreaBar: context.faceAreaBar
+                configuration: context.configuration
             )
             if isOneMoment, distance(id, frames[0]).map({
                 $0 <= context.configuration.openerSameLookDistance
@@ -120,7 +120,7 @@ extension FeedRanker {
                 home[lone] = host
                 continue
             }
-            let opener = openingFrame(of: [frames[0], id], desk: desk, context: context)
+            let opener = openingFrame(of: [frames[0], id], desk: desk)
             if opener == id {
                 frames.insert(id, at: 0)
             } else if let date = assetsByID[id]?.creationDate,

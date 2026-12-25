@@ -365,13 +365,16 @@ struct PostVerdictTests {
     /// The verdict on a pair of which one frame is under the floor, by what the
     /// interest head thinks of the other.
     private static func verdictOnTheOther(
-        worth: Double, archetype: PostArchetype = .montage, origin: String = "outdoor"
+        worth: Double, archetype: PostArchetype = .montage, isPaper: Bool = false
     ) -> PostVerdict.Verdict {
         var signals = backgroundRoll()
         for (id, look) in [("good", 0.74), ("bad", 0.19)] {
             signals[id] = VisionSignals(
                 assetID: id, aestheticScore: look,
-                sceneLabels: [SceneLabel(id == "good" ? origin : "outdoor", confidence: 0.9)]
+                isUtility: isPaper && id == "good",
+                sceneLabels: [SceneLabel("outdoor", confidence: 0.9)],
+                textRegionCount: isPaper && id == "good" ? 60 : nil,
+                textRegionCoverage: isPaper && id == "good" ? 0.6 : nil
             )
         }
         return PostVerdict.assess(
@@ -402,7 +405,7 @@ struct PostVerdictTests {
         #expect(Self.verdictOnTheOther(worth: 0.8, archetype: .thenAndNow)
             == .decline(check: "worstFrame"))
         // What may not have a page to itself does not get one this way either.
-        #expect(Self.verdictOnTheOther(worth: 0.8, origin: "underwear")
+        #expect(Self.verdictOnTheOther(worth: 0.8, isPaper: true)
             == .decline(check: "worstFrame"))
     }
 

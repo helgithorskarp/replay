@@ -344,6 +344,8 @@ struct FeedEditorTests {
         var drawnOn = false
         /// How sure the junk probe of these tests is, from 0 to 1 by way of 0.5.
         var junk = 0.0
+        var label: String?
+        var latitude: Double?
 
         var vector: [Double] {
             var vector = [Double](repeating: 0, count: 64)
@@ -791,7 +793,7 @@ struct FeedEditorTests {
     /// feed-level rules below are asked about.
     private func library(
         others: Int, pets: Int, daysApart: Double = 1,
-        peopled: Set<Int> = [], loved: Set<Int> = [], dull: Int = 0
+        peopled: Set<Int> = [], loved: Set<Int> = [], sofa: Set<Int> = [], dull: Int = 0
     ) -> (names: [String], prepared: [PreparedPost], context: RankingContext,
           subjects: [String: String]) {
         let names = (0..<others).map { "other-\($0)" } + (0..<pets).map { "pet-\($0)" }
@@ -829,10 +831,10 @@ struct FeedEditorTests {
 
     private func petsLeft(
         others: Int, pets: Int, peopled: Set<Int> = [], loved: Set<Int> = [],
-        dull: Int = 0, backwards: Bool = false
+        sofa: Set<Int> = [], dull: Int = 0, backwards: Bool = false
     ) -> Set<Int> {
         let roll = library(
-            others: others, pets: pets, peopled: peopled, loved: loved, dull: dull
+            others: others, pets: pets, peopled: peopled, loved: loved, sofa: sofa, dull: dull
         )
         let byID = Dictionary(
             uniqueKeysWithValues: roll.context.assets.map { ($0.stableID, $0) }
@@ -870,10 +872,48 @@ struct FeedEditorTests {
         #expect(petsLeft(others: 60, pets: 20, peopled: Set(0..<6)) == Set(Array(0..<6) + Array(16..<20)))
     }
 
+    @Test("Of many evenings on one sofa the feed keeps one")
+    func theSofa() {
+        // The five best are nearly one picture, and the best of them speaks for it.
+        #expect(petsLeft(others: 60, pets: 20, sofa: Set(15..<20))
+            == Set(Array(9..<15) + [19]))
+        // Where there is room for all of them, they all stay.
+        #expect(petsLeft(others: 12, pets: 20, sofa: Set(15..<20)) == Set(0..<20))
+    }
+
     @Test("The best of a pet stay when plainer posts left the feed first")
     func thePetKeepsItsOwnWorth() {
         #expect(petsLeft(others: 70, pets: 20, dull: 10) == Set(13..<20))
         #expect(petsLeft(others: 70, pets: 20, dull: 10, backwards: true) == Set(13..<20))
+    }
+
+    /// Where the one post with somebody in it ends up, handed over just past the
+    /// middle of a feed of `count` views.
+    private func endOfTheFeed(count: Int) -> Int? {
+        let roll = library(others: count - 1, pets: 1, peopled: [0])
+        let byID = Dictionary(
+            uniqueKeysWithValues: roll.context.assets.map { ($0.stableID, $0) }
+        )
+        var selected = Array(0..<count - 1)
+        selected.insert(count - 1, at: count * 2 / 3)
+        _ = FeedRanker.globalSequence(
+            selected: &selected, prepared: roll.prepared,
+            descriptors: roll.prepared.map {
+                FeedRanker.storyDescriptor(
+                    assetIDs: $0.spec.orderedAssetIDs, lens: .day,
+                    assetsByID: byID, signals: roll.context.signals
+                )
+            },
+            assetSubjectKeys: [:], assetsByID: byID,
+            pageLaw: PageLaw(assetsByID: byID), context: roll.context
+        )
+        return selected.firstIndex(of: count - 1).map { count - $0 }
+    }
+
+    @Test("A feed somebody can finish keeps a strong post for its end, a long one does not")
+    func onlyAShortFeedHasAnEnding() throws {
+        #expect(try #require(endOfTheFeed(count: 40)) <= 12)
+        #expect(try #require(endOfTheFeed(count: 90)) > 12)
     }
 
     /// Four lone pictures were chosen, the second and third do not run, and three
