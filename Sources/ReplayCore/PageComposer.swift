@@ -1,4 +1,3 @@
-import CoreGraphics
 import Foundation
 
 /// What one page is drawn as: a box for every picture and the part of the
@@ -114,10 +113,10 @@ public enum PageComposer {
                     ofBlock: heights.reduce(0) { $0 + $1 * factor }
                         + hairline * Double(frames.count - 1)
                 )
-                var boxes = [CGRect](repeating: .zero, count: frames.count)
+                var boxes = frames.map { _ in PageBox(x: 0, y: 0, width: 0, height: 0) }
                 for index in order {
                     let height = heights[index] * factor
-                    boxes[index] = CGRect(x: 0, y: top, width: page.width, height: height)
+                    boxes[index] = PageBox(x: 0, y: top, width: page.width, height: height)
                     top += height + hairline
                 }
                 return boxes
@@ -152,12 +151,12 @@ public enum PageComposer {
                     let high = large * factor, low = small * factor
                     let top = page.top(ofBlock: high + low + hairline)
                     let y = below ? top : top + high + hairline
-                    var boxes = [CGRect](repeating: .zero, count: 3)
-                    boxes[leader] = CGRect(
+                    var boxes = frames.map { _ in PageBox(x: 0, y: 0, width: 0, height: 0) }
+                    boxes[leader] = PageBox(
                         x: 0, y: below ? top + low + hairline : top, width: page.width, height: high
                     )
-                    boxes[others[0]] = CGRect(x: 0, y: y, width: first, height: low)
-                    boxes[others[1]] = CGRect(
+                    boxes[others[0]] = PageBox(x: 0, y: y, width: first, height: low)
+                    boxes[others[1]] = PageBox(
                         x: first + hairline, y: y, width: half - first, height: low
                     )
                     return boxes
@@ -177,7 +176,7 @@ public enum PageComposer {
     /// is taken, and else the first.
     private static func grow(
         _ frames: [TemplateFrame], _ name: String, _ natural: Double, gaps: Int,
-        on page: PageSize, boxes: (Double) -> [[CGRect]]
+        on page: PageSize, boxes: (Double) -> [[PageBox]]
     ) -> PageComposition? {
         let between = hairline * Double(gaps)
         let filling = (page.height - between) / natural
@@ -213,11 +212,11 @@ public enum PageComposer {
 
     /// The largest box of this shape the page holds. One whose edges would run
     /// through the words is drawn as high as the room.
-    private static func centred(aspect: Double, on page: PageSize) -> CGRect {
+    private static func centred(aspect: Double, on page: PageSize) -> PageBox {
         var height = min(page.width / aspect, page.height)
         if !page.isClear(height) { height = page.roomHeight }
         let width = min(page.width, height * aspect)
-        return CGRect(
+        return PageBox(
             x: (page.width - width) / 2, y: page.top(ofBlock: height), width: width, height: height
         )
     }
@@ -240,16 +239,13 @@ public enum PageComposer {
             let across = rect.width * page.width / crop.width
             let down = rect.height * page.height / crop.height
             return sum + CropWindow.facesThatMatter(in: frames[index]).count { face in
-                let box = CGRect(
+                let box = PageBox(
                     x: rect.x * page.width + (face.x - crop.x) * across,
                     y: rect.y * page.height + (face.y - crop.y) * down,
                     width: face.width * across, height: face.height * down
                 )
-                let covered = words.map(box.intersection).reduce(0.0) {
-                    $0 + ($1.isNull ? 0 : $1.width * $1.height)
-                }
-                return covered > 0.15 * box.width * box.height
-                    || box.insetBy(dx: 0, dy: 0.15 * box.height).intersects(page.positionBar)
+                return words.map(box.shared).reduce(0, +) > 0.15 * box.area
+                    || box.inset(by: 0, 0.15 * box.height).shared(with: page.positionBar) > 0
             }
         }
     }
@@ -258,13 +254,13 @@ public enum PageComposer {
 private extension PageComposition {
     /// Boxes in points, turned into fractions of the page.
     init(
-        _ name: String, _ boxes: [CGRect], _ crops: [NormalizedRect], on page: PageSize
+        _ name: String, _ boxes: [PageBox], _ crops: [NormalizedRect], on page: PageSize
     ) {
         self.init(
             name: name,
             rects: boxes.map {
                 NormalizedRect(
-                    x: $0.minX / page.width, y: $0.minY / page.height,
+                    x: $0.x / page.width, y: $0.y / page.height,
                     width: $0.width / page.width, height: $0.height / page.height
                 )
             },

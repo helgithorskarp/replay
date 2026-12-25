@@ -1,4 +1,3 @@
-import CoreGraphics
 import Foundation
 
 /// How much of the two shades behind the words a page needs: 1 is the shade
@@ -25,33 +24,26 @@ public struct PageShade: Codable, Hashable, Sendable {
         by composition: PageComposition, frames: [TemplateFrame], on page: PageSize
     ) -> PageShade {
         // The wordmark is large type and needs 3 to 1, the caption 4.5 to 1:
-        // the brightest grey white type may stand on, as a share of white.
-        let wordmark = page.wordmark.insetBy(dx: -8, dy: -12)
-        let caption = page.caption.insetBy(dx: -8, dy: -12)
+        // the brightest grey white type may stand on, as a share of white. Over
+        // a white sky all of the shade is not enough for the wordmark, and it
+        // reads by the shadow it carries.
+        func strength(under words: PageBox, allowed: Double, at y: Double) -> Double {
+            let place = words.inset(by: -8, -12)
+            guard let light = brightest(in: place, composition, frames, page) else { return 0 }
+            guard light > allowed else { return least }
+            let shade = PageMetrics.scrimAlpha(at: y, pageHeight: page.height)
+            return min(1, max(least, (1 - allowed / light) / shade))
+        }
         return PageShade(
-            top: strength(
-                under: brightest(in: wordmark, composition, frames, page),
-                allowed: 0.584, shade: 0.24
-            ),
-            bottom: strength(
-                under: brightest(in: caption, composition, frames, page),
-                allowed: 0.466, shade: 0.54
-            )
+            top: strength(under: page.wordmark, allowed: 0.584, at: page.wordmarkCentre),
+            bottom: strength(under: page.caption, allowed: 0.466, at: page.captionTop)
         )
-    }
-
-    private static func strength(
-        under light: Double?, allowed: Double, shade: Double
-    ) -> Double {
-        guard let light else { return 0 }
-        guard light > allowed else { return least }
-        return min(1, max(least, (1 - allowed / light) / shade))
     }
 
     /// The brightest cell of any picture under a box in points, or nil when
     /// the box stands on the bare page.
     private static func brightest(
-        in box: CGRect, _ composition: PageComposition,
+        in box: PageBox, _ composition: PageComposition,
         _ frames: [TemplateFrame], _ page: PageSize
     ) -> Double? {
         let columns = PhotoFraming.lightColumns, rows = PhotoFraming.lightRows
@@ -59,10 +51,10 @@ public struct PageShade: Codable, Hashable, Sendable {
         for (index, frame) in frames.enumerated() {
             let rect = composition.rects[index], crop = composition.crops[index]
             guard let across = cells(
-                box.minX / page.width, box.width / page.width,
+                box.x / page.width, box.width / page.width,
                 of: columns, box: (rect.x, rect.width), crop: (crop.x, crop.width)
             ), let down = cells(
-                box.minY / page.height, box.height / page.height,
+                box.y / page.height, box.height / page.height,
                 of: rows, box: (rect.y, rect.height), crop: (crop.y, crop.height)
             ) else { continue }
             let light = frame.framing?.light ?? []

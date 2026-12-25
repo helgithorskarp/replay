@@ -21,9 +21,6 @@ public enum PageShape: String, Codable, CaseIterable, Sendable {
         }
     }
 
-    /// No row lower than this: a wide picture drawn thinner is a strip.
-    static let lowestRow = 140.0
-
     /// Whether these frames may share a page of this shape at all. Whether
     /// they make a good one is the composer's to say.
     ///
@@ -35,17 +32,10 @@ public enum PageShape: String, Codable, CaseIterable, Sendable {
         guard !frames.contains(where: \.isVideo) else { return false }
         // Half a page is too little for a picture wider than tall.
         if self == .lead { return frames.allSatisfy { $0.aspect <= 1.01 } }
-        var total = PageComposer.hairline * Double(count - 1)
-        for frame in frames {
-            let height = page.width / frame.aspect
-            // A panorama's shape is the picture, so it may be a strip.
-            if frame.aspect < PageMetrics.panorama, height < PageShape.lowestRow {
-                return false
-            }
-            total += height
-        }
         // Rows a sliver too tall give that sliver up.
-        return total <= page.height / (1 - CropWindow.sliver)
+        let rows = frames.reduce(0) { $0 + page.width / $1.aspect }
+        return rows + PageComposer.hairline * Double(count - 1)
+            <= page.height / (1 - CropWindow.sliver)
     }
 }
 

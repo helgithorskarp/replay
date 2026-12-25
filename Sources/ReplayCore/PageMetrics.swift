@@ -1,5 +1,26 @@
-import CoreGraphics
 import Foundation
+
+/// A box on the page, in points from its top left corner.
+struct PageBox: Hashable, Sendable {
+    var x: Double
+    var y: Double
+    var width: Double
+    var height: Double
+
+    var right: Double { x + width }
+    var foot: Double { y + height }
+    var area: Double { width * height }
+
+    func inset(by dx: Double, _ dy: Double) -> PageBox {
+        PageBox(x: x + dx, y: y + dy, width: width - 2 * dx, height: height - 2 * dy)
+    }
+
+    /// How much of the page both of them cover.
+    func shared(with other: PageBox) -> Double {
+        max(0, min(right, other.right) - max(x, other.x))
+            * max(0, min(foot, other.foot) - max(y, other.y))
+    }
+}
 
 /// The page of one phone, in points.
 ///
@@ -66,24 +87,24 @@ public struct PageSize: Hashable, Sendable {
     }
 
     /// Where words and buttons stand on the page, in points.
-    var wordmark: CGRect {
-        CGRect(x: PageMetrics.margin, y: wordmarkCentre - 14, width: 72, height: 28)
+    var wordmark: PageBox {
+        PageBox(x: PageMetrics.margin, y: wordmarkCentre - 14, width: 72, height: 28)
     }
-    var caption: CGRect {
-        CGRect(x: PageMetrics.margin, y: captionTop, width: 170, height: captionFoot - captionTop)
+    var caption: PageBox {
+        PageBox(x: PageMetrics.margin, y: captionTop, width: 170, height: captionFoot - captionTop)
     }
-    var positionBar: CGRect {
-        CGRect(x: PageMetrics.margin, y: headerFoot - PageMetrics.positionBarHeight,
-               width: width - 2 * PageMetrics.margin, height: PageMetrics.positionBarHeight)
+    var positionBar: PageBox {
+        PageBox(x: PageMetrics.margin, y: headerFoot - PageMetrics.positionBarHeight,
+                width: width - 2 * PageMetrics.margin, height: PageMetrics.positionBarHeight)
     }
-    var buttons: [CGRect] {
+    var buttons: [PageBox] {
         let two = 2 * PageMetrics.button + PageMetrics.buttonGap
         let right = width - PageMetrics.margin
         return [
-            CGRect(x: right - two, y: wordmarkCentre - PageMetrics.button / 2,
-                   width: two, height: PageMetrics.button),
-            CGRect(x: right - PageMetrics.button, y: height - PageMetrics.captionFloor - two,
-                   width: PageMetrics.button, height: two),
+            PageBox(x: right - two, y: wordmarkCentre - PageMetrics.button / 2,
+                    width: two, height: PageMetrics.button),
+            PageBox(x: right - PageMetrics.button, y: height - PageMetrics.captionFloor - two,
+                    width: PageMetrics.button, height: two),
         ]
     }
 }
