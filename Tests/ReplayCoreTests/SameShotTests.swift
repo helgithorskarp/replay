@@ -64,20 +64,25 @@ struct SameShotTests {
 
     @Test("A dog asleep is one picture for an hour, two boys in one shirt are two")
     func nobodyInIt() {
+        let first = Scene(1).plate(people: 11), moved = Scene(1).plate(people: 12)
         var roll = Roll()
-        roll.add("asleep", at: 0, print: 1)
-        roll.add("still asleep", at: 600, print: 1, off: 0.36)
-        roll.add("sat up", at: 900, print: 1, off: 0.48)
-        roll.add("in the evening", at: 8_000, print: 1, off: 0.20)
-        roll.add("one boy", at: 20_000, print: 2, faces: 1)
-        roll.add("his friend", at: 20_300, print: 2, off: 0.36, faces: 1)
+        roll.add("asleep", at: 0, print: 1, plate: first)
+        roll.add("still asleep", at: 600, print: 1, off: 0.42, plate: moved)
+        roll.add("sat up", at: 700, print: 1, off: 0.50, plate: moved)
+        roll.add("from the door", at: 900, print: 1, off: 0.42, plate: Scene(2).plate())
+        roll.add("no plate", at: 1_000, print: 1, off: 0.42)
+        roll.add("in the evening", at: 8_000, print: 1, off: 0.20, plate: moved)
+        roll.add("one boy", at: 20_000, print: 2, faces: 1, plate: first)
+        roll.add("his friend", at: 20_300, print: 2, off: 0.42, faces: 1, plate: moved)
+        let context = roll.context
         #expect(
-            SameShot.isSame("asleep", "still asleep", in: roll.context)
+            SameShot.isSame("asleep", "still asleep", in: context)
                 != RuleSwitches.isDisabled("shot.still")
         )
-        #expect(!SameShot.isSame("asleep", "sat up", in: roll.context))
-        #expect(!SameShot.isSame("asleep", "in the evening", in: roll.context))
-        #expect(!SameShot.isSame("one boy", "his friend", in: roll.context))
+        for other in ["sat up", "from the door", "no plate", "in the evening"] {
+            #expect(!SameShot.isSame("asleep", other, in: context), "\(other)")
+        }
+        #expect(!SameShot.isSame("one boy", "his friend", in: context))
     }
 
     /// A shoot's set-ups are what the shoot is: the couple, then the couple and

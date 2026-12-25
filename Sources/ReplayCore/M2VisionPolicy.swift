@@ -1748,7 +1748,7 @@ public enum CoreDedupePolicy {
     /// with a frame around it is squarer, or knows what took it.
     static func mayBeASavedStory(_ asset: AssetRecord) -> Bool {
         let sides = [asset.pixelWidth, asset.pixelHeight]
-        return asset.hasCameraMetadata == false
+        return asset.provenance.headerProvenAbsent
             && Double(sides.max()!) >= 1.6 * Double(max(1, sides.min()!))
     }
 

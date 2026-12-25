@@ -18,9 +18,9 @@ import Foundation
 /// * **clock, print and cast** — the same sitting, a closer print, and the
 ///   same number of people. A changed cast is a new picture however alike the
 ///   room looks: a shoot's set-ups are what the shoot is;
-/// * **print, and nobody in it** — a dog asleep on a sofa is the same picture
-///   ten minutes later. With people in it, it is not: the prints of two boys
-///   in one shirt are as close as two of one boy;
+/// * **print, plates and nobody in it** — a dog asleep on a sofa is the same
+///   picture ten minutes later. With people in it, it is not: the prints of
+///   two boys in one shirt are as close as two of one boy;
 /// * **the plates** — the pixels themselves line up. The only witness that
 ///   knows a file saved again with a new date.
 ///
@@ -45,11 +45,10 @@ public enum SameShot {
     static let sceneWindow: TimeInterval = 30
     static let sceneDetail: Float = 0.18
     static let sceneFrame: Float = 0.80
-    /// Later than one sitting, with no face in either. Every pair within an
-    /// hour below this bar showed one thing twice, and the closest pair above
-    /// it, at .41, was one lake seen from two places.
+    /// How long a scene with nobody in it stays the same scene, if the prints
+    /// agree as they have to inside one sitting. One lake seen from two places
+    /// has prints as close as that, and its pixels do not line up.
     static let stillWindow: TimeInterval = 3_600
-    static let stillDistance = 0.39
     /// Detail and whole-frame correlation of two files of one picture, at any
     /// distance in time. Slides of one lecture reach .54, so this may not drop.
     static let copyDetail: Float = 0.55
@@ -142,8 +141,7 @@ public enum SameShot {
         // than that, the same wall with other people in front of it lines up
         // too, and is another picture.
         return isCopy(match) || ((quick || !newCast) && match.fine >= takeDetail)
-            || (gap <= sceneWindow && !newCast && match.coarse >= sceneFrame
-                && match.fine >= sceneDetail)
+            || (gap <= sceneWindow && !newCast && isOneScene(match))
     }
 
     private static func isStillThere(
@@ -151,9 +149,18 @@ public enum SameShot {
     ) -> Bool {
         guard gap <= stillWindow, !RuleSwitches.isDisabled("shot.still"),
               let one = context.signals[a], let two = context.signals[b],
-              one.faceCount == 0, two.faceCount == 0
+              one.faceCount == 0, two.faceCount == 0,
+              let first = context.plates[a], let second = context.plates[b],
+              isWithin(
+                  context.configuration.sameMomentPageDistance,
+                  one.featureVector, two.featureVector
+              )
         else { return false }
-        return isWithin(stillDistance, one.featureVector, two.featureVector)
+        return isOneScene(PlateDesk.shared.match(first, second))
+    }
+
+    private static func isOneScene(_ match: PlateMatch) -> Bool {
+        match.coarse >= sceneFrame && match.fine >= sceneDetail
     }
 
     /// Two files of one picture: saved again later, or with the same date to
