@@ -58,6 +58,10 @@ final class SettingsUITests: XCTestCase {
     func testEveryRowLeadsSomewhere() throws {
         openSettings()
         shoot("settings-top")
+        // The audit reads words off the picture, the feed's behind the glass
+        // too. At its full height the sheet has the screen to itself.
+        app.swipeUp()
+        sleep(1)
         // Here the audit only guesses what larger text would do, and guesses
         // wrong about system rows. The test below looks at the largest itself.
         try app.performAccessibilityAudit(
