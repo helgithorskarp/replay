@@ -129,6 +129,12 @@ final class FeedMessagesTests: XCTestCase {
         XCTAssertTrue(isHome, "caught at \(caught), left at \(page.contentOffset.y)")
     }
 
+    private static let cut = NormalizedRect(x: 0.1, y: 0, width: 0.6, height: 1)
+
+    private func picture(_ id: String, _ crop: NormalizedRect) -> PagePicture {
+        PagePicture(assetID: id, x: 0, y: 0, width: 440, height: 956, crop: crop)
+    }
+
     private func holds(_ condition: () -> Bool) async -> Bool {
         for _ in 0..<500 {
             if condition() { return true }
@@ -137,11 +143,25 @@ final class FeedMessagesTests: XCTestCase {
         return condition()
     }
 
-    func testOnlyAPictureThatIsCutIsWorthHolding() {
-        func picture(_ id: String, _ crop: NormalizedRect) -> PagePicture {
-            PagePicture(assetID: id, x: 0, y: 0, width: 440, height: 956, crop: crop)
+    /// One lesson on a page, and none for what the reader has done already.
+    func testThePageTeachesTheNextThingOnly() {
+        let whole = picture("a", .full), cut = picture("a", Self.cut)
+        let up = FeedLesson.hasTurnedAPageKey, sideways = FeedLesson.hasTurnedSidewaysKey
+        func next(_ page: Int, _ pages: [[PagePicture]], at position: Int, _ known: Set<String>)
+            -> FeedLesson.Lesson? {
+            FeedLesson.next(on: page, of: pages, at: position, knows: known.contains)
         }
-        let cut = NormalizedRect(x: 0.1, y: 0, width: 0.6, height: 1)
+        XCTAssertEqual(next(0, [[whole], [whole]], at: 1, []), .up)
+        XCTAssertEqual(next(0, [[whole], [whole]], at: 2, [up]), .sideways)
+        XCTAssertNil(next(1, [[whole], [whole]], at: 2, [up]), "they are already going sideways")
+        XCTAssertNil(next(0, [[whole]], at: 2, [up]))
+        XCTAssertNil(next(0, [[cut]], at: 5, [up, sideways]), "not before the sixth post")
+        XCTAssertEqual(next(0, [[cut]], at: 6, [up, sideways]), .hold)
+        XCTAssertNil(next(0, [[cut]], at: 6, [up, sideways, FeedLesson.hasHeldKey]))
+    }
+
+    func testOnlyAPictureThatIsCutIsWorthHolding() {
+        let cut = Self.cut
         XCTAssertFalse(FeedLesson.hidesPartOfItself([picture("a", .full)]))
         XCTAssertTrue(FeedLesson.hidesPartOfItself([picture("a", cut)]))
         XCTAssertFalse(
