@@ -138,6 +138,13 @@ final class TrustTests: XCTestCase {
         XCTAssertTrue(model.mayStillFetch(wifi))
         XCTAssertFalse(model.mayStillFetch(mobile))
         XCTAssertFalse(model.mayStillFetch(wifi), "the rest waits for the next pass")
+
+        let unplugged = DeferredFetchGate.Reading(hasUnmeteredNetwork: true, hasExternalPower: false)
+        model.indexingAllowsNetworkFetch = true
+        model.passRunningReason = .fetchWaiting
+        XCTAssertTrue(model.mayStillFetch(unplugged), "it was asked for")
+        model.passRunningReason = .libraryChange
+        XCTAssertFalse(model.mayStillFetch(unplugged), "only while the iPhone charges")
     }
 
     // MARK: Start over

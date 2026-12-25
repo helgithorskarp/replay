@@ -63,12 +63,16 @@ extension AppModel {
     }
 
     /// Whether the running pass may go on downloading. Wi-Fi can go away in the
-    /// middle of one, and what was left then waits for the next: a permission
+    /// middle of one, and so can the charger, which Settings promises to wait for
+    /// unless somebody asked. What was left then waits for the next pass: a permission
     /// that came back halfway would count the photos skipped meanwhile as broken.
     func mayStillFetch(
         _ reading: DeferredFetchGate.Reading = DeferredFetchGate.shared.lastKnownReading
     ) -> Bool {
-        if !reading.hasUnmeteredNetwork { indexingAllowsNetworkFetch = false }
+        let wasAsked = passRunningReason == .manual || passRunningReason == .fetchWaiting
+        if !reading.hasUnmeteredNetwork || !(reading.hasExternalPower || wasAsked) {
+            indexingAllowsNetworkFetch = false
+        }
         return indexingAllowsNetworkFetch
     }
 
