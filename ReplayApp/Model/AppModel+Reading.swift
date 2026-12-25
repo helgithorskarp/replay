@@ -16,7 +16,7 @@ extension AppModel {
         queue.firstIndex { !isCleared($0) } ?? queue.count
     }
 
-    private func isCleared(_ post: PostSpec) -> Bool {
+    func isCleared(_ post: PostSpec) -> Bool {
         post.orderedAssetIDs.allSatisfy { id in
             if clearedAssetIDs.contains(id) { return true }
             guard ReadBeforeShow.isCleared(persisted.signals[id]) else { return false }
@@ -34,16 +34,37 @@ extension AppModel {
     /// does, and they are read too. A post still unread after that is left out
     /// rather than waited for.
     ///
+    /// - Parameter libraryIsRead, base: see `runPipeline`.
+    /// - Parameter settled: posts the reader already has. They are not read
+    ///   again and not judged again.
+    /// - Parameter placing: puts the posts in the order they will be shown in,
+    ///   before the first of them are read.
     /// - Returns: nil when the pass was called off half way.
     func rebuiltFeed(
-        readingThrough depth: Int, asWholeFeed: Bool = false, passGen: Int
+        readingThrough depth: Int,
+        asWholeFeed: Bool = false,
+        libraryIsRead: Bool = true,
+        around base: [PostSpec]? = nil,
+        settled: Set<String> = [],
+        passGen: Int,
+        placing: (([PostSpec]) -> [PostSpec])? = nil
     ) async -> ReplayPipelineOutput? {
-        var output = await runPipeline(asWholeFeed: asWholeFeed)
+        @MainActor func arranged() async -> ReplayPipelineOutput {
+            var output = await runPipeline(
+                asWholeFeed: asWholeFeed, libraryIsRead: libraryIsRead, around: base
+            )
+            if let placing { output.state.queue = placing(output.state.queue) }
+            return output
+        }
+        var output = await arranged()
         for round in 0..<4 {
             guard !Task.isCancelled, passGen == passGeneration else { return nil }
-            output.state.queue.removeAll { wasRefused($0) }
+            output.state.queue.removeAll {
+                !settled.contains($0.id) && wasRefused($0)
+            }
             let unread = ReadBeforeShow.unread(
-                in: output.state.queue, through: depth, signals: persisted.signals
+                in: output.state.queue.filter { !settled.contains($0.id) },
+                through: depth, signals: persisted.signals
             )
             guard !unread.isEmpty else { return output }
             let lesson = await read(
@@ -52,16 +73,42 @@ extension AppModel {
                 passGen: passGen
             )
             if lesson.isWorthArranging(inRound: round) {
-                output = await runPipeline(asWholeFeed: asWholeFeed)
+                output = await arranged()
             }
         }
         guard !Task.isCancelled, passGen == passGeneration else { return nil }
         var position = 0
         output.state.queue.removeAll { post in
             defer { position += 1 }
-            return position < depth && !isCleared(post)
+            return position < depth && !settled.contains(post.id)
+                && !isCleared(post)
         }
         return output
+    }
+
+    /// Reads the posts of a finished feed that nobody has read yet, from the
+    /// top, and shows each as it is done. One that turns out to hold somebody's
+    /// papers leaves.
+    func readTheRestOfTheFeed(passGen: Int) async {
+        while !Task.isCancelled, passGen == passGeneration {
+            let queue = persisted.feedState.queue
+            let next = queue.filter {
+                $0.id != heldDeletedPostID && !isCleared($0)
+            }.prefix(8)
+            guard !next.isEmpty else { return }
+            _ = await read(
+                ReadBeforeShow.unread(
+                    in: Array(next), through: .max, signals: persisted.signals
+                ),
+                width: scoringWidth,
+                passGen: passGen
+            )
+            guard !Task.isCancelled, passGen == passGeneration else { return }
+            let refused = Set(next.filter { !isCleared($0) }.map(\.id))
+            setQueue(persisted.feedState.queue.filter { !refused.contains($0.id) })
+            publishPersistedState()
+            if phase == .indexing, !posts.isEmpty { arrive() }
+        }
     }
 
     /// Whether a post holds a photograph that was read and may not be shown,

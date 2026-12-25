@@ -276,7 +276,7 @@ extension UICollectionView {
         still.layer.zPosition = 1_000
         addSubview(still)
         UIView.animate(
-            withDuration: ReplayStyle.crossfadeDuration, delay: 0,
+            withDuration: ReplayStyle.reducedArrivalSeconds, delay: 0,
             options: [.curveEaseInOut, .allowUserInteraction]
         ) {
             still.alpha = 0

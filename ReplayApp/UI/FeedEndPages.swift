@@ -113,7 +113,7 @@ struct EmptyFeedView: View {
                             ? "\(found) Replay can fetch \(them) over Wi‑Fi to build your feed. This can take a while."
                             : "\(found) Connect to Wi‑Fi and Replay can fetch \(them) to build your feed.",
                         action: hasWiFi ? .init("Fetch over Wi‑Fi") {
-                            model.fetchFromICloud()
+                            Task { await model.fetchWaitingPhotos() }
                         } : nil,
                         others: [settings],
                         safeAreaInsets: safeAreaInsets

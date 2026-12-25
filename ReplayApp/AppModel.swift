@@ -275,8 +275,6 @@ final class AppModel {
     @ObservationIgnored var refillIsOwed = false
     /// How many refills have run. Read by the tests.
     @ObservationIgnored var refillCount = 0
-    /// The post on screen, as last reported by the pager.
-    @ObservationIgnored var readerPostID: String?
     /// The running indexing pass, retained so Start Over can cancel it and
     /// WAIT for it to unwind before wiping state — a fire-and-forget pass
     /// kept mutating (and re-saving) the freshly wiped state.
@@ -462,7 +460,19 @@ final class AppModel {
         guard persisted.checkpoint.lastCompletedAt != nil
             || persisted.feedState.streamingReveal?.isOpen == true
         else { return [] }
+        // A finished feed has nothing on its way that a post could be waiting
+        // behind, so one that cannot be shown does not hide the ones after it.
+        if persisted.checkpoint.lastCompletedAt != nil {
+            let held = heldDeletedPostID
+            return persisted.feedState.queue.filter { $0.id == held || isCleared($0) }
+        }
         return Array(persisted.feedState.queue.prefix(clearedDepth))
+    }
+
+    /// Whether every post there is can be reached. After an update that made
+    /// the feed again, most of it is still being read when it opens.
+    var feedIsWhole: Bool {
+        firstPassComplete && posts.count == persisted.feedState.queue.count
     }
 
     /// True once a complete pass exists — the feed footer distinguishes
@@ -531,15 +541,6 @@ final class AppModel {
         )
         persisted.checkpoint.deferredDraftStartedAt = next.startedAt
         persisted.checkpoint.deferredDraftAssetCount = next.assetCount
-    }
-
-    /// The empty feed that means "your photos are in iCloud", not "you have
-    /// no photos". A phone in the first hours after a restore has no local
-    /// renditions at all, and a local-only pass there produces zero posts;
-    /// showing the ordinary "no stories yet" card would be a lie.
-    var emptyFeedIsAwaitingDownload: Bool {
-        _ = persistedStateRevision
-        return posts.isEmpty && deferredAssetCount > 0
     }
 
     var excludedDateRanges: [DateRange] {
@@ -627,11 +628,16 @@ final class AppModel {
         guard !stateLoaded else { return }
         persisted = try await persistence.load()
         indexNeedsSaving = false
+        feedLength = persisted.feedState.queue.count
+        // Tens of megabytes that only grouping reads. The feed does not wait
+        // for them; everything that ranks waits for this task.
         let wanted = Set(persisted.assets.map(\.stableID))
-        let sidecar = await persistence.loadEmbeddings(wanted: wanted)
-        fullEmbeddings = sidecar.vectors
-        embeddingsCouldNotBeRead = sidecar.couldNotBeRead
-        plates = await persistence.loadPlates(wanted: wanted)
+        embeddingLoad = Task { [persistence] in
+            let sidecar = await persistence.loadEmbeddings(wanted: wanted)
+            fullEmbeddings = sidecar.vectors
+            embeddingsCouldNotBeRead = sidecar.couldNotBeRead
+            plates = await persistence.loadPlates(wanted: wanted)
+        }
         rebuildAssetIndex()
         restampCaptionsAsTimeAndPlace()
         adoptEarlierHearts()
@@ -930,32 +936,6 @@ final class AppModel {
         // grant handler recorded the flag, so the stale write could land last
         // and send the user back through onboarding on the next launch.
         persisted.preferences.onboardingComplete = true
-        // Nothing RECOMPUTES while the user is actually looking at the feed.
-        // Library changes are recorded and picked up the next time Replay is
-        // launched or the user explicitly asks for an update; scheduled passes
-        // still run while the app is not on screen.
-        //
-        // FINISHING THE FIRST PASS IS NOT RECOMPUTING. Opening the feed from
-        // disk means `hasStableFirstFeed` is now true on a launch where the
-        // index has NEVER completed, and without the `lastCompletedAt` term
-        // this guard swallowed the very pass `start()` had just launched to
-        // continue it — and set `hasDeferredLibraryChange` on the way out,
-        // which then failed the fast path's own precondition and sent the next
-        // launch back to the loading screen. The fix would have worked exactly
-        // once and then undone itself.
-        //
-        // So the guard now asks what it always meant: is there a FINISHED index
-        // that this pass would be redoing? If there is not, the work is the
-        // reader's own feed being completed behind them, it runs at `.utility`
-        // (see `runPipeline`), and it appends rather than rebuilds.
-        if isSceneActive, hasStableFirstFeed,
-           persisted.checkpoint.lastCompletedAt != nil,
-           reason != .manual, reason != .exclusionsChanged,
-           reason != .fetchWaiting {
-            persisted.checkpoint.hasDeferredLibraryChange = true
-            saveSoon()
-            return
-        }
         guard !isIndexing else {
             retainPendingIndexReason(reason)
             return
@@ -1014,31 +994,11 @@ final class AppModel {
         } else {
             indexingAllowsNetworkFetch = false
         }
-        // A manual or exclusions-driven rebuild returns to the loading screen:
-        // the user asked for a new feed, so they get a fully formed one again
-        // instead of watching it mutate.
-        // What a refused pass has to be able to put back. A pass that returns
-        // without doing anything must not leave the feed demolished on its way
-        // out — see the empty-fetch guard below.
-        let priorCompletedAt = persisted.checkpoint.lastCompletedAt
-        let priorHasStableFirstFeed = hasStableFirstFeed
-        let priorReveal = persisted.feedState.streamingReveal
-        if reason == .manual || reason == .exclusionsChanged {
-            hasStableFirstFeed = false
-            persisted.checkpoint.lastCompletedAt = nil
-            // AND THE REVEAL, otherwise the promise above is no longer kept.
-            //
-            // `firstFeedGateSatisfied` now accepts an open reveal as well as a
-            // completed pass, so clearing only those two left the OLD reveal
-            // open — and `apply(_:)` would put the reader straight back on
-            // `.ready` looking at the previous feed reordering itself under
-            // them, which is exactly the "watching it mutate" this comment
-            // promises they will not have to do. A rebuild asked for by hand
-            // starts from nothing, including the gate.
-            persisted.feedState.streamingReveal = nil
-            revealedSpecsByID.removeAll()
-        }
-        if posts.isEmpty || !hasStableFirstFeed {
+        // A FINISHED FEED STAYS UP, whatever asked for this pass. New work is
+        // read behind it and slipped into it (`catchUp`); only a feed that
+        // was never finished goes on being built here.
+        let isCatchUp = persisted.checkpoint.lastCompletedAt != nil
+        if !isCatchUp, posts.isEmpty || !hasStableFirstFeed {
             phase = .indexing
         }
         defer {
@@ -1092,10 +1052,18 @@ final class AppModel {
         // a single fetch.
         if assets.isEmpty, !persisted.assets.isEmpty {
             persisted.checkpoint.hasDeferredLibraryChange = priorDeferredLibraryChange
-            persisted.feedState.streamingReveal = priorReveal
-            hasStableFirstFeed = priorHasStableFirstFeed
-            isIndexing = false
-            phase = posts.isEmpty ? .emptyLibrary : .ready
+            // With full access an empty answer is asked twice.
+            if photoAuthorization == .authorized {
+                try? await Task.sleep(for: .seconds(2))
+                if photoLibrary.visibleAssetCount > 0 {
+                    retainPendingIndexReason(reason)
+                    return
+                }
+            }
+            libraryLooksEmpty = true
+            // Nothing can be shown until something is picked again, and the
+            // index is still here for when it is.
+            phase = .emptyLibrary
             saveSoon()
             return
         }
@@ -1137,7 +1105,7 @@ final class AppModel {
         let retryableFailureIDs = persisted.ioFailureReasons
             .filter { $0.value != Self.deferredFetchReason }
             .keys
-        if reason == .manual {
+        if reason == .manual || reason == .fetchWaiting {
             // A user-requested check is the explicit locality retry boundary.
             // Generic PhotoKit change callbacks must not immediately repeat
             // thousands of known-offline requests.
@@ -1191,6 +1159,14 @@ final class AppModel {
         persisted.checkpoint.libraryFingerprint = libraryFingerprint(assets)
         persisted.checkpoint.metadataComplete = true
 
+        if isCatchUp {
+            await catchUp(
+                reason: reason, passGen: passGen,
+                isOwed: priorDeferredLibraryChange
+            )
+            return
+        }
+
         guard !assets.isEmpty else {
             phase = .emptyLibrary
             await savePersisted()
@@ -1203,33 +1179,19 @@ final class AppModel {
         await drawCalibrationSample()
 
         if isMakingFirstChapter,
-           let stop = await makeFirstChapter(
-               resumes: priorCompletedAt == nil, passGen: passGen
-           ) {
+           let stop = await makeFirstChapter(resumes: true, passGen: passGen) {
             await leave(stop, passGen: passGen)
             return
         }
 
-        let plan: [String]
-        if persisted.checkpoint.lastCompletedAt == nil {
-            // Just opened, unless the app was closed on a scan further along.
-            await lengthenFeed(
-                asWholeFeed: posts.count <= DeviceFeedDefaults.openingPosts,
-                passGen: passGen
-            )
-            // The reader keeps the feed they have. This is only asked in which
-            // order the rest is worth looking at.
-            plan = await runPipeline().promisePlan.orderedAssetIDs
-        } else {
-            guard let output = await rebuiltFeed(readingThrough: .max, passGen: passGen)
-            else {
-                await leave(.atBoundary, passGen: passGen)
-                return
-            }
-            apply(output)
-            await savePersisted()
-            plan = output.promisePlan.orderedAssetIDs
-        }
+        // Just opened, unless the app was closed on a scan further along.
+        await lengthenFeed(
+            asWholeFeed: posts.count <= DeviceFeedDefaults.openingPosts,
+            passGen: passGen
+        )
+        // The reader keeps the feed they have. This is only asked in which
+        // order the rest is worth looking at.
+        let plan = await runPipeline().promisePlan.orderedAssetIDs
         if await passShouldLeave(passGen: passGen, at: "plan") { return }
         let pendingIDs = plan.filter {
             !persisted.checkpoint.scoredAssetIDs.contains($0)
@@ -1308,46 +1270,31 @@ final class AppModel {
     /// `await` in here nothing can be put between them and the feed.
     func completePass() {
         persisted.checkpoint.lastCompletedAt = .now
-        // Before anything reads `feedIsProvisional`: this pass is the only
-        // place the deferred count can have moved, and whether it moved decides
-        // if the draft is still live.
         noteDeferredDraftProgress()
-        // The queue is the full-pass feed, so the streaming bookkeeping
-        // retires — unless assets are still deferred and the draft is live.
-        // Then the pass is over but the library is not, and retiring the
-        // reveal would hand the deferred pass an append-only feed (see
-        // `feedIsProvisional`). The lock stays, holding exactly what the
-        // reader has read, and everything past it stays a draft.
-        if !feedIsProvisional {
-            persisted.feedState.streamingReveal = nil
-            revealedSpecsByID.removeAll()
-        } else if persisted.feedState.streamingReveal?.isOpen != true {
-            // An open lock with nothing seen locks nothing.
-            var reveal = persisted.feedState.streamingReveal
-                ?? StreamingRevealState()
-            reveal.isOpen = true
-            persisted.feedState.streamingReveal = reveal
-        }
+        // The queue is the finished feed, so the streaming bookkeeping retires.
+        persisted.feedState.streamingReveal = nil
+        revealedSpecsByID.removeAll()
         // The stamp is what `posts` and `firstPassComplete` read, and
         // `persisted` is not observed. Without this a reader already in the
         // feed keeps the old depth and the "still building" footer.
         publishPersistedState()
+        // Access can be withdrawn while a pass runs, and that screen stays.
+        guard phase != .permissionDenied else { return }
         arrive()
     }
 
     func setSceneActive(_ active: Bool) {
         isSceneActive = active
-        // THE CLOCK BEHIND `FeedOpenPolicy`, stamped on the way out rather than
-        // on the way in: what the next launch needs to know is when this
-        // session ENDED. Written on `.inactive` as well as `.background`, so a
-        // control-centre swipe leaves the same mark a real exit does — both are
-        // the last moment the reader was looking at the feed.
         noteWaitSceneActive(active)
-        if !active {
-            UserDefaults.standard.set(
-                Date().timeIntervalSince1970,
-                forKey: Self.lastActiveAtDefaultsKey
-            )
+        if active { visitIsOpen = true }
+        // THE CLOCK BEHIND A NEW VISIT, stamped on the way out rather than on
+        // the way in: what the next opening needs to know is when this one
+        // ended. Written on `.inactive` as well as `.background`, so a control
+        // centre swipe leaves the same mark a real exit does, and only when
+        // leaving: the app also passes through `.inactive` on its way back.
+        if !active, visitIsOpen {
+            visitIsOpen = false
+            lastActiveAt = .now
         }
     }
 
@@ -1764,7 +1711,6 @@ final class AppModel {
         refillIsOwed = false
         justHidden = nil
         lovedShelf = nil
-        readerPostID = nil
         pendingReaderSave?.cancel()
         pendingReaderSave = nil
         restingOn = nil
@@ -1795,6 +1741,13 @@ final class AppModel {
             // loop drains whatever it finds until none remains.
             pendingIndexReason = nil
         }
+        await embeddingLoad?.value
+        embeddingLoad = nil
+        libraryCheck?.cancel()
+        libraryCheck = nil
+        libraryLooksEmpty = false
+        onScreenPostID = nil
+        readerIsAtTheEnd = false
         playback.stop()
         photoLibrary.stopFetchingAhead()
         photoLibrary.setSiblingFallbacks([:])
@@ -1873,7 +1826,6 @@ final class AppModel {
         let posts = self.posts
         guard let index = posts.firstIndex(where: { $0.id == id })
         else { return }
-        readerPostID = id
         // Within a handful of posts of the tail, the reader is about to
         // starve — that is rerun pressure NOW, not at the next scheduled
         // backoff point.
@@ -1914,6 +1866,7 @@ final class AppModel {
         }
         indexNeedsSaving = indexNeededSaving
         saveReaderSoon()
+        if leftID != id { letGoOfDeletedPost(leftID) }
     }
 
     // MARK: - Where the reader was inside a post
@@ -2496,11 +2449,21 @@ final class AppModel {
         enforceHardExclusions()
     }
 
-    /// - Parameter asWholeFeed: arrange what has been looked at as if that
-    ///   were the whole library, which to a first chapter it is.
-    func runPipeline(asWholeFeed: Bool = false) async -> ReplayPipelineOutput {
+    /// `asWholeFeed` arranges what has been looked at as if that were the whole
+    /// library, which to a first chapter it is. `libraryIsRead` is false while
+    /// a catch-up still has photographs to read, so a moment is not told from
+    /// half of its pictures. `around` ranks against these posts instead of the
+    /// feed that is up.
+    func runPipeline(
+        asWholeFeed: Bool = false,
+        libraryIsRead: Bool = true,
+        around base: [PostSpec]? = nil
+    ) async -> ReplayPipelineOutput {
+        await embeddingLoad?.value
         var given = makePipelineInput()
         if asWholeFeed { given.visionScoringComplete = true }
+        if !libraryIsRead { given.visionScoringComplete = false }
+        if let base { given.feedState.queue = base }
         let input = given
         // THE QUEUE VANISHING IS AN EVENT, and until now it was an invisible
         // one. An epoch bump empties the whole retained queue inside
@@ -2735,8 +2698,15 @@ final class AppModel {
     /// session exonerates the assembly and points at the pager.
     @ObservationIgnored private(set) var queueGeneration = 0
 
-    func apply(_ output: ReplayPipelineOutput) {
-        let queueBefore = persisted.feedState.queue.map(\.id)
+    /// `placing` decides where this run's posts go in a feed somebody is
+    /// holding. It is given the run's queue and the feed as it is now.
+    func apply(
+        _ output: ReplayPipelineOutput,
+        placing: ((_ result: [PostSpec], _ current: [PostSpec]) -> [PostSpec])?
+            = nil
+    ) {
+        let current = persisted.feedState.queue
+        let queueBefore = current.map(\.id)
         defer {
             if persisted.feedState.queue.map(\.id) != queueBefore {
                 queueGeneration &+= 1
@@ -2790,6 +2760,10 @@ final class AppModel {
         persisted.rankingExplanations = output.ranking
         persisted.decisions = mergedDecisions(output.decisions)
         applyCropHintsAndHardFilters()
+        if let placing {
+            setQueue(placing(persisted.feedState.queue, current))
+        }
+        feedLength = persisted.feedState.queue.count
         advanceStreamingReveal()
         publishPersistedState()
 
@@ -2804,8 +2778,7 @@ final class AppModel {
         // through `openFeed`, once its photographs are ready to be drawn.
         if phase != .ready {
             if firstFeedGateSatisfied {
-                hasStableFirstFeed = true
-                phase = .ready
+                arrive()
             } else {
                 phase = .indexing
             }

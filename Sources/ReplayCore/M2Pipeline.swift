@@ -702,10 +702,18 @@ public enum ReplayPipeline {
         // junk or a collapsed sibling once more signals arrive. Conservatively
         // remove that recipe; regeneration can use the keeper without silently
         // rewriting a frozen recipe or creating a new cooldown collision.
-        workingFeedState.queue = workingFeedState.queue.filter { post in
-            post.orderedAssetIDs.allSatisfy {
-                visionAvailableIDs.contains($0)
-                    || (shownPostIDs.contains(post.id) && shownTwinIDs.contains($0))
+        // A finished feed keeps them: a photograph taken today does not take
+        // a story away because the two look alike.
+        if input.retainedQueueIsFinished {
+            workingFeedState.queue = PersonalDocument.removed(
+                from: workingFeedState.queue, signals: input.signals
+            )
+        } else {
+            workingFeedState.queue = workingFeedState.queue.filter { post in
+                post.orderedAssetIDs.allSatisfy {
+                    visionAvailableIDs.contains($0)
+                        || (shownPostIDs.contains(post.id) && shownTwinIDs.contains($0))
+                }
             }
         }
         workingFeedState.queue = repairRetainedQueue(

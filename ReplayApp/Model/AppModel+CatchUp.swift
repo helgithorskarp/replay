@@ -20,7 +20,7 @@ extension AppModel {
             else { return }
             guard !Task.isCancelled else { return }
             libraryCheck = nil
-            var isOwed = differs || libraryLooksEmpty
+            var isOwed = differs || libraryLooksEmpty || !feedIsWhole
                 || persisted.checkpoint.hasDeferredLibraryChange
             if !isOwed, hasDeferredFetchWork {
                 isOwed = await DeferredFetchGate.shared.reading().isSatisfied
@@ -123,13 +123,6 @@ extension AppModel {
     func letGoOfDeletedPost(_ id: String?) {
         guard let post = persisted.feedState.queue.first(where: { $0.id == id })
         else { return }
-        if PersonalDocument.removed(
-            from: [post], signals: persisted.signals
-        ).isEmpty {
-            removePapers()
-            saveSoon()
-            return
-        }
         guard post.orderedAssetIDs.contains(where: { assetsByStableID[$0] == nil })
         else { return }
         trimDeletedPhotographs()
@@ -169,6 +162,8 @@ extension AppModel {
         if savedFeedIsRetired {
             guard await remakeFeed(passGen: passGen) else { return }
         }
+        await readTheRestOfTheFeed(passGen: passGen)
+        if await passShouldLeave(passGen: passGen, at: "catchUp.feed") { return }
         let startingIDs = Set(persisted.feedState.queue.map(\.id))
         let waitingInCloud = deferredAssetCount
         let pending = photographsToRead()
@@ -187,7 +182,7 @@ extension AppModel {
                 pending, startingIDs: startingIDs, passGen: passGen
             ) else { return }
             if deferredAssetCount < waitingInCloud, deferredDraftIsLive {
-                await redraftUnread()
+                await redraftUnread(passGen: passGen)
             }
         }
         if await passShouldLeave(passGen: passGen, at: "catchUp") { return }
@@ -207,29 +202,15 @@ extension AppModel {
         await finishOldReadings(passGen: passGen)
     }
 
-    /// Facts older photographs still lack because their originals were in
-    /// iCloud when they were read. The feed does not wait for them: they count
-    /// the next time it is ranked, except that somebody's papers go now.
+    /// Camera headers older photographs still lack because their originals were
+    /// in iCloud. The feed does not wait for them: they count the next time it
+    /// is ranked.
     private func finishOldReadings(passGen: Int) async {
         var headers: [String: Bool] = [:]
         await backfillCameraHeaders(into: &headers)
         applyCameraMetadataUpdates(&headers)
-        await backfillTextReads()
         if await passShouldLeave(passGen: passGen, at: "catchUp.old") { return }
-        removePapers()
         await savePersisted()
-    }
-
-    /// Takes out every post that turned out to show somebody's papers, except
-    /// one that is on screen, which goes when the page is turned.
-    private func removePapers() {
-        let queue = persisted.feedState.queue
-        let kept = Set(PersonalDocument.removed(
-            from: queue, signals: persisted.signals
-        ).map(\.id)).union([heldDeletedPostID].compactMap { $0 })
-        guard kept.count < queue.count else { return }
-        setQueue(queue.filter { kept.contains($0.id) })
-        publishPersistedState()
     }
 
     /// A finished feed's old readings give way to whatever is asked for next.
@@ -255,95 +236,72 @@ extension AppModel {
     private func read(
         _ pending: [AssetRecord], startingIDs: Set<String>, passGen: Int
     ) async -> Bool {
-        var headers: [String: Bool] = [:]
         var nextRound = Self.firstRound
-        var readCount = 0
         let newAssetIDs = Set(pending.map(\.stableID))
             .union(persisted.checkpoint.unrankedAssetIDs ?? [])
         persisted.checkpoint.unrankedAssetIDs = newAssetIDs
-        let network = indexingAllowsNetworkFetch
-        let width = phase == .indexing
-            ? DeviceFeedDefaults.visionScoringWidth
-            : DeviceFeedDefaults.visionScoringWidthSettled
-        var waiting = pending.makeIterator()
-        var sequence = 0
-
-        let finished = await withTaskGroup(of: ScoredAsset.self) { group in
-            @MainActor func dispatch() -> Bool {
-                guard let record = waiting.next() else { return false }
-                let order = sequence
-                sequence += 1
-                let library = photoLibrary
-                let scorer = vision
-                let probes = Self.headerIsUnread(record)
-                group.addTask {
-                    await AppModel.scoreAsset(
-                        sequence: order,
-                        record: record,
-                        prefetched: nil,
-                        photoLibrary: library,
-                        vision: scorer,
-                        allowNetworkFetch: network,
-                        probeProvenance: probes,
-                        upgradeTextInline: true
-                    )
-                }
-                return true
-            }
-            for _ in 0..<width where !dispatch() { break }
-            while let result = await group.next() {
-                guard !Task.isCancelled, passGen == passGeneration,
-                      !result.wasCancelled
-                else {
-                    group.cancelAll()
-                    return false
-                }
-                if let hasMake = result.hasCameraMake {
-                    headers[result.assetID] = hasMake
-                }
-                if let savedFromWeb = result.savedFromWeb {
-                    stagedSavedFromWeb[result.assetID] = savedFromWeb
-                }
-                await keep(result, cameraMetadataUpdates: headers)
-                readCount += 1
-                if phase == .indexing {
-                    indexingProgress = min(
-                        0.99, Double(readCount) / Double(pending.count)
-                    )
-                }
-                if readCount == nextRound, readCount < pending.count {
-                    nextRound *= 4
-                    applyCameraMetadataUpdates(&headers)
-                    let output = await runPipeline(libraryIsRead: false)
-                    guard passGen == passGeneration else { return false }
-                    apply(output, placing: slippingIn(
-                        startingIDs: startingIDs, newAssetIDs: newAssetIDs
-                    ))
-                    await savePersisted()
-                }
-                _ = dispatch()
-            }
-            return true
+        waitEstimate = WaitEstimate()
+        waitIsFinishing = false
+        updateWaitLine()
+        let stop = await look(
+            at: pending.map(\.stableID), readsHeaders: true, passGen: passGen
+        ) { count in
+            noteLooked(done: count, of: pending.count)
+            guard count == nextRound, count < pending.count else { return nil }
+            nextRound *= 4
+            applyCameraMetadataUpdates(&stagedCameraHeaders)
+            return await putIn(
+                newAssetIDs, startingIDs: startingIDs,
+                libraryIsRead: false, passGen: passGen
+            ) ? nil : .atBoundary
         }
         // Before any way out: a photograph with its labels and without its
         // provenance would be ranked as if nobody had asked.
-        applyCameraMetadataUpdates(&headers)
+        applyCameraMetadataUpdates(&stagedCameraHeaders)
         if await passShouldLeave(passGen: passGen, at: "catchUp.read") {
             return false
         }
-        guard finished else {
+        guard stop == nil else {
             await savePersisted()
             return false
         }
-        let output = await runPipeline()
-        guard passGen == passGeneration else { return false }
-        apply(output, placing: slippingIn(
-            startingIDs: startingIDs, newAssetIDs: newAssetIDs
-        ))
-        return true
+        waitIsFinishing = true
+        updateWaitLine()
+        return await putIn(
+            newAssetIDs, startingIDs: startingIDs,
+            libraryIsRead: true, passGen: passGen
+        )
     }
 
     // MARK: Putting their posts in
+
+    /// Ranks what is known now and slips the new posts in, each of them read
+    /// first (`ReadBeforeShow`). False when the pass was abandoned.
+    private func putIn(
+        _ newAssetIDs: Set<String>, startingIDs: Set<String>,
+        libraryIsRead: Bool, passGen: Int
+    ) async -> Bool {
+        let place = slippingIn(startingIDs: startingIDs, newAssetIDs: newAssetIDs)
+        guard let output = await rebuiltFeed(
+            readingThrough: .max, libraryIsRead: libraryIsRead,
+            settled: Set(persisted.feedState.queue.map(\.id)), passGen: passGen,
+            // Placed before they are read, so only posts that get in are.
+            placing: { place($0, self.persisted.feedState.queue) }
+        ) else { return false }
+        // And once more: the reader has turned pages meanwhile.
+        apply(output, placing: place)
+        await savePersisted()
+        return true
+    }
+
+    /// The post the reader is at: the one on screen, the last one when they
+    /// are behind it, or the one the feed will open on.
+    func readerPlace(in queue: [PostSpec]) -> String? {
+        readerIsAtTheEnd
+            ? queue.last?.id
+            : onScreenPostID ?? UserDefaults.standard
+                .string(forKey: Self.resumePostIDDefaultsKey)
+    }
 
     /// How a finished run's posts join the feed somebody is holding.
     func slippingIn(
@@ -358,10 +316,7 @@ extension AppModel {
                 result,
                 into: current,
                 startingIDs: startingIDs,
-                visibleID: readerIsAtTheEnd
-                    ? current.last?.id
-                    : onScreenPostID ?? UserDefaults.standard
-                        .string(forKey: Self.resumePostIDDefaultsKey),
+                visibleID: readerPlace(in: current),
                 newAssetIDs: newAssetIDs,
                 // As many as have left. An empty feed takes what there is.
                 others: current.isEmpty
@@ -375,14 +330,18 @@ extension AppModel {
     /// An update has changed the rules, so the whole feed is made again from
     /// what is already known about the photographs, and shown when it is done.
     private func remakeFeed(passGen: Int) async -> Bool {
-        let output = await runPipeline()
-        if await passShouldLeave(passGen: passGen, at: "remake") { return false }
-        apply(output)
-        hasStableFirstFeed = true
+        waitIsFinishing = true
+        updateWaitLine()
         // In the order of a new visit whatever the hour: there is no old place
         // in a new feed to go back to.
-        beginVisit(lastVisitAt: lastActiveAt)
-        phase = posts.isEmpty ? .emptyLibrary : .ready
+        let lastVisitAt = lastActiveAt
+        // Its first posts are read before it opens, the others behind it.
+        guard let output = await rebuiltFeed(
+            readingThrough: DeviceFeedDefaults.openingPosts, passGen: passGen,
+            placing: { self.inVisitOrder($0, lastVisitAt: lastVisitAt) }
+        ) else { return false }
+        apply(output)
+        openVisit()
         await savePersisted()
         return true
     }
@@ -390,7 +349,7 @@ extension AppModel {
     /// Photographs came down from iCloud after the feed was finished without
     /// them. While nobody is looking, everything unread is ranked once more
     /// with all of them; what was read stays as it was.
-    private func redraftUnread() async {
+    private func redraftUnread(passGen: Int) async {
         guard !isSceneActive else { return }
         let queue = persisted.feedState.queue
         let readAt = VisitOrder.readDates(
@@ -399,11 +358,13 @@ extension AppModel {
         let place = UserDefaults.standard
             .string(forKey: Self.resumePostIDDefaultsKey)
         let kept = queue.filter { readAt[$0.id] != nil || $0.id == place }
-        let output = await runPipeline(around: kept)
+        let keptIDs = Set(kept.map(\.id))
+        guard let output = await rebuiltFeed(
+            readingThrough: .max, around: kept, settled: keptIDs, passGen: passGen
+        ) else { return }
         // Somebody came back while it worked. They keep the feed they have,
         // which already holds the new photographs.
         guard !isSceneActive, !Task.isCancelled else { return }
-        let keptIDs = Set(kept.map(\.id))
         apply(output) { result, _ in
             result.filter { !keptIDs.contains($0.id) }
                 + result.filter { keptIDs.contains($0.id) }

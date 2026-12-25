@@ -54,7 +54,7 @@ final class PhotoLibraryAdapter: NSObject {
 
     nonisolated static let folder = URL(fileURLWithPath: "__REPLAY_LIBRARY__")
 
-    nonisolated private static let records: [AssetRecord] = {
+    nonisolated private static let allRecords: [AssetRecord] = {
         // The unit the app writes its own index in.
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .millisecondsSince1970

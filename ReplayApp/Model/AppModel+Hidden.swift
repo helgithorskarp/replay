@@ -191,7 +191,7 @@ extension AppModel {
     /// Shown again means the reader will meet it: right after the post they are
     /// on, where nothing they have already passed has to move.
     private func bringBack(_ posts: [PostSpec]) {
-        var predecessor = readerPostID
+        var predecessor = readerPlace(in: persisted.feedState.queue)
         for post in posts {
             let queue = persisted.feedState.queue
             guard let post = post.keepingOnly({

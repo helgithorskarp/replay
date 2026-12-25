@@ -98,7 +98,7 @@ struct FeedView: View {
                 } else {
                     FeedPagerView(
                         posts: posts,
-                        feedComplete: model.firstPassComplete,
+                        feedComplete: model.feedIsWhole,
                         endsAtUnlock: model.waitingPostCount != nil,
                         isInFront: !lovedPresented,
                         recall: recall,
@@ -108,6 +108,14 @@ struct FeedView: View {
                         model: model
                     )
                     .onAppear {
+                        // Asked here once: what this view remembers from the
+                        // last visit still reads as it was until the update
+                        // that is clearing it has finished.
+                        let isNewVisit = placedVisit != model.visitNumber
+                        if isNewVisit {
+                            placedVisit = model.visitNumber
+                            lastActivatedPostID = nil
+                        }
                         model.rememberFreePosts()
                         let postIDs = model.readablePosts.map(\.id)
                         // THE FEED OPENS AT THE TOP unless the app was just
@@ -167,6 +175,10 @@ struct FeedView: View {
                         )
                     }
                     .accessibilityHidden(lovedPresented)
+                    // A new visit is a new pager, placed at its first page
+                    // rather than scrolled there. Outside everything above, so
+                    // all of it begins again.
+                    .id(model.visitNumber)
 
                     // Pinned above the pager, so a swipe moves the photograph
                     // and nothing else. Living inside the cell was the reason
@@ -580,10 +592,11 @@ struct FeedPagerView: UIViewRepresentable {
                 }
                 return
             }
-            if structureChanged {
-                restoreOffset(to: anchor)
-                if anchor == nil { landOnArrivedPost() }
+            if cardOnScreen {
+                staySeated(earlierIDs: earlierIDs, curtain: curtain)
+                return
             }
+            if structureChanged { restoreOffset(to: anchor) }
             followExternalCommand()
         }
 
@@ -873,20 +886,6 @@ struct FeedPagerView: UIViewRepresentable {
             )
         }
 
-        /// A reader waiting on the card at the end has a story slide in under
-        /// them when the feed grows. No scroll happened, so nothing else will
-        /// say that they are on it.
-        private func landOnArrivedPost() {
-            guard activeState.activePostID == nil, !readerOwnsScroll,
-                  pendingScrollTargetID == nil, currentAnchor() != nil
-            else { return }
-            // Settling writes the binding, which a view update may not do.
-            Task { [weak self] in
-                guard let self, let collectionView, !readerOwnsScroll else { return }
-                settle(collectionView)
-            }
-        }
-
         private func followExternalCommand() {
             guard let collectionView, let parent, hasLaidOut else { return }
             let height = collectionView.bounds.height
@@ -1126,6 +1125,7 @@ struct FeedPagerView: UIViewRepresentable {
                 // post becoming INACTIVE.
                 parent?.look.isOnTail = true
                 activeState.activePostID = nil
+                parent?.model.didReachFeedTail()
                 parent?.model.cancelShare()
                 parent?.model.playback.suspendVideoPlayback()
             }
@@ -1245,7 +1245,7 @@ private struct FeedPageCellView: View {
                 UnlockPageView(
                     store: store,
                     waiting: model.waitingPostCount ?? 0,
-                    feedComplete: model.firstPassComplete,
+                    feedComplete: model.feedIsWhole,
                     safeAreaInsets: safeAreaInsets
                 )
                 .accessibilityIdentifier("feed-page-unlock")

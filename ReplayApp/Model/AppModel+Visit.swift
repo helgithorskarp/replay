@@ -45,7 +45,12 @@ extension AppModel {
                 persisted.checkpoint.hasDeferredLibraryChange = true
             }
             hasStableFirstFeed = true
-            phase = posts.isEmpty || libraryLooksEmpty ? .emptyLibrary : .ready
+            if posts.isEmpty, !persisted.feedState.queue.isEmpty {
+                // There is a feed, and nobody has read it yet.
+                phase = .indexing
+            } else {
+                phase = posts.isEmpty || libraryLooksEmpty ? .emptyLibrary : .ready
+            }
             markOpenedFromDisk(isFinished: true)
             checkLibrary()
             return
@@ -114,20 +119,34 @@ extension AppModel {
     /// Puts a finished feed in the order of a new visit.
     func beginVisit(lastVisitAt: Date?, now: Date = .now) {
         guard !persisted.feedState.queue.isEmpty else { return }
-        setQueue(VisitOrder.arrange(
-            queue: persisted.feedState.queue,
+        setQueue(inVisitOrder(
+            persisted.feedState.queue, lastVisitAt: lastVisitAt, now: now
+        ))
+        openVisit()
+    }
+
+    func inVisitOrder(
+        _ queue: [PostSpec], lastVisitAt: Date?, now: Date = .now
+    ) -> [PostSpec] {
+        VisitOrder.arrange(
+            queue: queue,
             assets: assetsByStableID,
             tellingHistory: persisted.feedState.tellingHistory,
             lastVisitAt: lastVisitAt,
             now: now,
             deviceTimeZone: .current
-        ))
+        )
+    }
+
+    /// Starts the feed at its first page, as it stands.
+    func openVisit() {
         visitNumber += 1
+        lovedShelf = nil
         onScreenPostID = nil
         readerIsAtTheEnd = false
         // The place kept from last time belongs to the order it was kept in.
         UserDefaults.standard.set(
-            persisted.feedState.queue.first?.id,
+            posts.first?.id,
             forKey: Self.resumePostIDDefaultsKey
         )
         publishPersistedState()
@@ -174,11 +193,5 @@ extension AppModel {
         let unread = unavailableAssetIDs.count
         if unread > 0 { return .inICloud(most: unread * 2 >= count) }
         return isLimited ? .tooFewChosen(count) : .nothingUsable(count)
-    }
-
-    /// Asked for by hand, so it does not wait for a charger. It still waits
-    /// for Wi-Fi.
-    func fetchFromICloud() {
-        launchIndex(reason: .manual)
     }
 }

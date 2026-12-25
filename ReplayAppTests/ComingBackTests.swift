@@ -44,6 +44,9 @@ final class ComingBackTests: XCTestCase {
                 cohesionScore: 1
             ))
         }
+        for asset in state.assets {
+            state.signals[asset.stableID] = Self.read(asset.stableID)
+        }
         state.feedState.rulesEpoch = PipelineRules.epoch
         state.checkpoint.lastCompletedAt = .now
         model.replacePersistedStateForTesting(state)
@@ -52,6 +55,15 @@ final class ComingBackTests: XCTestCase {
             model.pendingSaveTask?.cancel()
         }
         return model
+    }
+
+    /// Looked at, and read: nothing is written on it.
+    private static func read(_ id: String) -> VisionSignals {
+        var signals = VisionSignals(
+            assetID: id, aestheticScore: 0.5, featureVector: [1]
+        )
+        signals.textReadLongestSide = 1_024
+        return signals
     }
 
     @MainActor
@@ -118,10 +130,12 @@ final class ComingBackTests: XCTestCase {
         let model = finishedModel()
         let before = model.persisted.feedState
         let generation = model.queueGeneration
+        // Every ranking writes down how long it took.
+        model.rebuildSeconds = -1
         model.toggleLike(model.posts[2])
         try? await Task.sleep(for: .milliseconds(300))
         XCTAssertTrue(model.isLiked(model.posts[2]))
-        XCTAssertNil(model.latestPipelineOutput)
+        XCTAssertEqual(model.rebuildSeconds, -1, "nothing was ranked")
         XCTAssertEqual(model.queueGeneration, generation)
         var after = model.persisted.feedState
         after.likedPostIDs = before.likedPostIDs
@@ -160,12 +174,24 @@ final class ComingBackTests: XCTestCase {
     @MainActor
     func testAFailedLoadDoesNotTakeAPostAway() {
         let model = finishedModel()
-        model.persisted.signals["asset-2-0"] = VisionSignals(
-            assetID: "asset-2-0", aestheticScore: 0.5, featureVector: [1]
-        )
         model.localMediaBecameUnavailable(assetID: "asset-2-0")
         model.enforceHardExclusions()
-        XCTAssertEqual(model.persisted.feedState.queue.count, 6)
+        XCTAssertEqual(ids(model).count, 6)
+    }
+
+    /// After an update most of the feed is still being read when it opens. A
+    /// post nobody has read is not shown, and does not hide the next one.
+    @MainActor
+    func testAFinishedFeedShowsWhatHasBeenRead() {
+        let model = finishedModel()
+        XCTAssertTrue(model.feedIsWhole)
+        var state = model.persisted
+        state.signals["asset-1-2"]?.textReadLongestSide = nil
+        model.replacePersistedStateForTesting(state)
+        XCTAssertEqual(
+            ids(model), ["post-0", "post-2", "post-3", "post-4", "post-5"]
+        )
+        XCTAssertFalse(model.feedIsWhole)
     }
 
     // MARK: Arrivals
