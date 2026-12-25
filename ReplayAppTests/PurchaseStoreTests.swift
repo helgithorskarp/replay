@@ -51,7 +51,7 @@ final class PurchaseStoreTests: XCTestCase {
         defaults.removePersistentDomain(forName: suite)
     }
 
-    private func store(_ shop: FakeShop, patience: Duration = .seconds(12)) -> PurchaseStore {
+    private func store(_ shop: any Shop, patience: Duration = .seconds(12)) -> PurchaseStore {
         PurchaseStore(shop: shop, defaults: defaults, patience: patience)
     }
 
@@ -185,10 +185,14 @@ final class PurchaseStoreTests: XCTestCase {
         defer { session.clearTransactions() }
 
         let shop = AppStoreShop()
-        guard let price = try? await shop.price() else {
+        // Without a local App Store the question can go unanswered for minutes.
+        let asking = store(shop, patience: .seconds(20))
+        Task { await asking.loadOffer() }
+        while asking.offer == .loading { try await Task.sleep(for: .milliseconds(100)) }
+        guard asking.offer != .unreachable else {
             throw XCTSkip("this simulator has no local App Store")
         }
-        XCTAssertEqual(price, "$4.99")
+        XCTAssertEqual(asking.offer, .ready(price: "$4.99"))
         let answer = try await shop.buy()
         XCTAssertEqual(answer, .bought)
         let evidence = await shop.evidence()
