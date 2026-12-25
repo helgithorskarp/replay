@@ -56,7 +56,7 @@ final class DeferredFetchGate {
     }
 
     /// Suspends until the monitor's first callback or `timeout`, whichever
-    /// comes first. Both paths resume the SAME continuation exactly once —
+    /// comes first. Both paths resume the same continuation exactly once;
     /// a task group would have had to await a child that nothing resumes.
     private func waitForFirstPath(timeout: Duration) async {
         let id = UUID()

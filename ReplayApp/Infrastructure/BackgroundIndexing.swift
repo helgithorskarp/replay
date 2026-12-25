@@ -76,7 +76,6 @@ final class BackgroundIndexing {
     /// and traces both outcomes. `BGTaskScheduler` can refuse (too many pending
     /// requests, an identifier missing from the plist, Background App Refresh
     /// off), and without a trace a refusal looks the same as never asking.
-    /// one of them looks like "the pass just doesn't finish".
     private func submitIfNeeded() async {
         guard let appModel else { return }
         let state = appModel.backgroundWorkState
@@ -110,7 +109,6 @@ final class BackgroundIndexing {
         // Scoring and the deferred downloads are long, and `DeferredFetchGate`
         // refuses the network off external power anyway, so a window granted on
         // battery could not do the work.
-        // charges".
         request.requiresExternalPower = wanted.requiresExternalPower
         request.requiresNetworkConnectivity = wanted.requiresNetworkConnectivity
         request.earliestBeginDate = .now.addingTimeInterval(wanted.earliestBeginDelay)
@@ -229,8 +227,8 @@ final class BackgroundIndexing {
             "seconds": Double(elapsed.components.seconds),
             "unscored": Double(appModel.unscoredAssetCount),
         ])
-        // WITH THE FACTS THE WINDOW PRODUCED: the submit at the top of this
-        // function was made before the pass. Awaited, because
+        // The submit at the top of this function was made before the pass, so it is
+        // made again with what the window found. Awaited, because
         // `setTaskCompleted` hands the process back to the system.
         await scheduleNextPassNow()
         task.setTaskCompleted(success: outcome == .completed)

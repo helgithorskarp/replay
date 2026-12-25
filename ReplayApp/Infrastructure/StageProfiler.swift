@@ -25,7 +25,6 @@ actor StageProfiler {
     /// Running totals per stage for the whole pass. The rolling window below holds
     /// only the last 300 samples, which a large library overwrites long before the
     /// end; totals cost two doubles a stage.
-    /// stage and survive the whole run.
     private var totals: [String: StageTotal] = [:]
 
     private func accumulate(
@@ -114,7 +113,6 @@ actor StageProfiler {
 /// time), `wall` (to join separate launches) and `cpu` (process seconds over
 /// all threads: `Δcpu / Δup` far below 1 means waiting on I/O), plus thermal
 /// state, low power mode and memory footprint.
-/// process's physical footprint.
 actor FirstOpenTrace {
     static let shared = FirstOpenTrace()
 
@@ -132,7 +130,6 @@ actor FirstOpenTrace {
     ///
     /// Never throws: an instrument must not break what it measures, and the first
     /// write failure turns it off for the process.
-    /// write failure disables it for the process.
     func mark(
         _ event: String,
         _ fields: [String: Double] = [:],

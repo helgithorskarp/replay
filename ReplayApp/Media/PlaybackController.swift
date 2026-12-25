@@ -427,7 +427,7 @@ final class PlaybackController {
         posterOnlyVideoIDs.contains(assetID)
     }
 
-    /// A clip that has just been declared cell-bound stops NOW, and its player
+    /// A clip that has just been declared cell-bound stops at once, and its player
     /// goes with it: nothing will ever draw it, so the decoder is pure cost.
     private func demotePosterOnlyVideos() {
         for id in clips.keys.filter(posterOnlyVideoIDs.contains) {

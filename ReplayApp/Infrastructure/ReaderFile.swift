@@ -5,7 +5,6 @@ import ReplayCore
 /// made again; what the reader loved, hid and chose, and how far they have
 /// read, is small and cannot. So it is written on every change, it is the one
 /// file that goes into the backup, and it does not go down with the index.
-/// the index.
 struct ReaderPart: Codable, Equatable, Sendable {
     /// Everything in the feed's state except the posts. The whole value and not
     /// a list of fields, so a choice added later is saved without anyone

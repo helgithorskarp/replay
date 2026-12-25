@@ -105,7 +105,6 @@ final class PhotoLibraryAdapter: NSObject {
     /// authorization is `.notDetermined` it raises the permission alert at once,
     /// over the screen that explains the request. So registration waits until
     /// access has been decided.
-    /// decided.
     private var isRegisteredForChanges = false
 
     override init() {
@@ -399,7 +398,7 @@ final class PhotoLibraryAdapter: NSObject {
         return nil
     }
 
-    /// The best rendering of an asset that is ALREADY ON THIS PHONE, for
+    /// The best rendering of an asset that is already on this phone, for
     /// reading text off it.
     ///
     /// Strictly one request, strictly `highQualityFormat`, strictly no

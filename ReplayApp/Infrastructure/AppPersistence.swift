@@ -138,7 +138,6 @@ struct PersistedReplayState: Codable, Sendable {
     /// derived and can be rebuilt, and the checkpoint is reconciled below so that
     /// it is. A file that is not an object at all still throws from the container
     /// call and reaches `load()`'s recovery.
-    /// unreadable index belongs.
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         var lostSections: [String] = []
@@ -257,7 +256,6 @@ actor AppPersistence {
     ///
     /// The unreadable file is kept aside as the only evidence of what broke it,
     /// the journal that depended on it is dropped, and a fresh state is returned.
-    /// state. The user pays one reindex. Nothing else in the app has to know.
     func load() throws -> PersistedReplayState {
         // Half a save that a kill left behind, as big as the index itself.
         try? fileManager.removeItem(at: nextStateURL)
@@ -277,7 +275,7 @@ actor AppPersistence {
                 indexWasRead = true
             } catch {
                 // The bytes were readable and are not a `PersistedReplayState`.
-                // THAT is a bad file.
+                // That is a bad file.
                 quarantineUnreadableState()
                 journalIsMeaningless = true
                 state = PersistedReplayState()
@@ -326,14 +324,12 @@ actor AppPersistence {
         leaveOutOfBackup(quarantineURL)
         // If the move failed, the original is left alone; it is set aside again at
         // the next launch.
-        // already has its virgin state.
         guard !fileManager.fileExists(atPath: stateURL.path) else { return }
         // The embeddings and plates are set aside, not deleted: they are keyed by
         // asset id, so a reindex can match what survived, and only a new pass over
         // the library could make them again.
         //
         // The journal is deleted: it is a list of changes to a snapshot that is gone.
-        // state describes assets that do not exist there.
         embeddings.setAside()
         plates.setAside()
         try? fileManager.removeItem(at: visionJournalURL)
@@ -404,12 +400,11 @@ actor AppPersistence {
         try plates.append(id: assetID, payload: plate.encoded)
     }
 
-    // MARK: - Embedding sidecar (P5)
+    // MARK: - Embedding sidecar
 
     /// What one read of the sidecar found, and whether the file could be read at
     /// all. A signal with no vector looks the same whether its record was lost or
     /// the file did not open this launch, and only the reader can tell which. See
-    /// `ScanStateGuard.vectorsToReadAgain`.
     /// `ScanStateGuard.vectorsToReadAgain`.
     struct EmbeddingSidecar: Sendable {
         var vectors: [String: [Float]] = [:]
