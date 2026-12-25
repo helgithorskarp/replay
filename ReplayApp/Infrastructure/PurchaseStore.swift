@@ -21,15 +21,15 @@ enum UnlockSwitch {
     static func makeStore() -> PurchaseStore? {
         guard isOn else { return nil }
         #if DEBUG
-        if debugValue == "pretend" || debugValue == "offline" {
-            return PurchaseStore(shop: PretendShop(isOffline: debugValue == "offline"))
+        if let debugValue, let shop = PretendShop(debugValue) {
+            return PurchaseStore(shop: shop)
         }
         #endif
         return PurchaseStore()
     }
 
     #if DEBUG
-    /// "1" asks the App Store, or Xcode's local one. "pretend" and "offline" ask nobody.
+    /// "1" asks the App Store, or Xcode's local one. "pretend", "slow" and "offline" ask nobody.
     private static let debugValue = ProcessInfo.processInfo.environment["REPLAY_UNLOCK"]
     #endif
 }

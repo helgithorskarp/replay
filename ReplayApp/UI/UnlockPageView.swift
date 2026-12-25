@@ -50,46 +50,48 @@ struct UnlockPageView: View {
     }
 
     /// At the largest text sizes the words are longer than the phone. They
-    /// scroll with one row of the wall, and the button stays.
+    /// scroll with one row of the wall, out of sight below the name of the app,
+    /// and the button stays.
     private var scrollingPage: some View {
         GeometryReader { room in
             let side = PictureWall.side(across: 2, in: room.size.width)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    WaitingWall(
-                        posts: waiting,
-                        room: CGSize(width: room.size.width, height: side * 4 / 3),
-                        mostAcross: 2
-                    )
-                    Group {
-                        words.padding(.top, ReplayStyle.pageWordsGap)
-                        links.padding(.top, 14)
+            VStack(spacing: 0) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        WaitingWall(
+                            posts: waiting,
+                            room: CGSize(width: room.size.width, height: side * 4 / 3),
+                            mostAcross: 2
+                        )
+                        Group {
+                            words.padding(.top, ReplayStyle.pageWordsGap)
+                            links.padding(.top, 14)
+                        }
+                        .padding(.horizontal, ReplayStyle.margin)
                     }
-                    .padding(.horizontal, ReplayStyle.margin)
+                    .padding(.vertical, Self.dusk)
                 }
-                .padding(.bottom, 40)
-            }
-            .scrollIndicators(.hidden)
-            .scrollBounceBehavior(.basedOnSize)
-            .safeAreaInset(edge: .bottom, spacing: 0) {
+                .scrollIndicators(.hidden)
+                .scrollBounceBehavior(.basedOnSize)
+                .mask {
+                    VStack(spacing: 0) {
+                        LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                            .frame(height: Self.dusk)
+                        Color.black
+                        LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                            .frame(height: Self.dusk)
+                    }
+                }
                 button
                     .padding(.horizontal, ReplayStyle.margin)
-                    .padding(.top, 28)
-                    .padding(.bottom, ReplayStyle.pageButtonFloor - ReplayStyle.button)
-                    .background {
-                        PageGround(color: .neutral).mask {
-                            LinearGradient(
-                                stops: [
-                                    .init(color: .clear, location: 0),
-                                    .init(color: .black, location: 0.25),
-                                ],
-                                startPoint: .top, endPoint: .bottom
-                            )
-                        }
-                    }
             }
+            .padding(.top, ReplayStyle.headerFloor)
+            .padding(.bottom, ReplayStyle.pageButtonFloor - ReplayStyle.button)
         }
     }
+
+    /// How far the edge of what scrolls takes to go out.
+    private static let dusk: CGFloat = 24
 
     // MARK: Words
 
@@ -144,7 +146,7 @@ struct UnlockPageView: View {
                     )
             }
         }
-        .buttonStyle(PageButtonStyle())
+        .buttonStyle(PageButton())
         .disabled(label == nil || store.isBusy || store.activity == .waitingForApproval)
         .opacity(store.activity == .waitingForApproval ? 0.5 : 1)
     }
@@ -214,7 +216,7 @@ private struct WaitingWall: View {
 }
 
 /// The white button of a page of words.
-private struct PageButtonStyle: ButtonStyle {
+private struct PageButton: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {

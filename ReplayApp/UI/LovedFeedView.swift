@@ -60,6 +60,7 @@ struct LovedFeedView: View {
 private struct LovedWall: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let posts: [PostSpec]
     let look: FeedLook
     let safeAreaInsets: EdgeInsets
@@ -97,6 +98,7 @@ private struct LovedWall: View {
         let across = typeSize.isAccessibilitySize ? 2 : 3
         let side = PictureWall.side(across: across, in: width)
         let size = CGSize(width: side, height: (side * 4 / 3).rounded())
+        let places = Place.of(posts, across: across, eachItsOwn: reduceMotion)
         return ScrollViewReader { scroll in
             ScrollView {
                 LazyVGrid(
@@ -106,12 +108,15 @@ private struct LovedWall: View {
                     ),
                     spacing: PictureWall.line
                 ) {
-                    ForEach(posts) { post in
-                        Button { open(post) } label: { WallTile(post: post, size: size) }
-                            .buttonStyle(.plain)
-                            .matchedTransitionSource(id: post.id, in: tiles)
-                            .accessibilityLabel(sentence(for: post))
-                            .accessibilityAddTraits(.isImage)
+                    ForEach(places) { place in
+                        Button { open(place.post) } label: {
+                            WallTile(post: place.post, size: size)
+                        }
+                        .buttonStyle(.plain)
+                        .matchedTransitionSource(id: place.post.id, in: tiles)
+                        .transition(.opacity)
+                        .accessibilityLabel(sentence(for: place.post))
+                        .accessibilityAddTraits(.isImage)
                     }
                 }
             }
@@ -129,8 +134,9 @@ private struct LovedWall: View {
             // The tile of the post in front is on screen before the reader
             // comes back to it.
             .onChange(of: visiblePostID) { _, id in
-                guard opened != nil, let id else { return }
-                scroll.scrollTo(id)
+                guard opened != nil,
+                      let place = places.first(where: { $0.post.id == id }) else { return }
+                scroll.scrollTo(place.id)
             }
         }
         .background { PageGround(color: .neutral).ignoresSafeArea() }
@@ -145,12 +151,28 @@ private struct LovedWall: View {
     private func comeBack() {
         model.cancelShare()
         model.playback.suspendVideoPlayback()
-        withAnimation { model.letGoOfUnloved() }
+        withAnimation(reduceMotion ? ReplayStyle.reducedMotion : ReplayStyle.open) {
+            model.letGoOfUnloved()
+        }
     }
 
     private func sentence(for post: PostSpec) -> String {
         let media = model.mediaCounts(in: post)
         return post.caption().sentence(photos: media.photos, videos: media.videos)
+    }
+}
+
+/// Where a post stands on the wall. When one leaves, those behind it in its row
+/// close up. One that has to change rows fades out of the old and into the new:
+/// tiles that fly across the wall tear holes into it.
+private struct Place: Identifiable {
+    let id: String
+    let post: PostSpec
+
+    static func of(_ posts: [PostSpec], across: Int, eachItsOwn: Bool) -> [Place] {
+        posts.enumerated().map { index, post in
+            Place(id: "\(eachItsOwn ? index : index / across)/\(post.id)", post: post)
+        }
     }
 }
 
