@@ -170,7 +170,12 @@ final class ShareUITests: XCTestCase {
             alert.staticTexts["Connect to the internet and try again."].exists
         )
         snapshot("offline")
-        alert.buttons.firstMatch.tap()
+        // Either button closes the message. It is back because it was tried
+        // again, and there is still no connection.
+        alert.buttons["Try again"].tap()
+        sleep(2)
+        XCTAssertTrue(alert.exists)
+        alert.buttons["Cancel"].tap()
         XCTAssertFalse(sheet.exists)
     }
 
@@ -187,7 +192,7 @@ final class ShareUITests: XCTestCase {
         menuAll.tap()
         let alert = app.alerts["Some of this is still in iCloud"]
         XCTAssertTrue(alert.waitForExistence(timeout: 5))
-        alert.buttons.firstMatch.tap()
+        alert.buttons["Cancel"].tap()
         XCTAssertNotNil(waitForVisible("Share"), "and it can be tried again")
     }
 

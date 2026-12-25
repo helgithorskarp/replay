@@ -80,9 +80,14 @@ private struct SummarySection: View {
                     ProgressView(value: share)
                         .tint(ReplayStyle.ink)
                         .frame(width: 128)
-                        .accessibilityLabel("Still looking through your library")
                 }
             }
+            // Read as one: the line alone is too thin for a finger to find.
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(model.feedSummary)
+            .accessibilityValue(model.lookedThrough.map {
+                "Still looking through your library, \($0.formatted(.percent.precision(.fractionLength(0))))"
+            } ?? "")
             .listRowInsets(EdgeInsets())
         }
     }
@@ -192,6 +197,10 @@ private struct SoundSection: View {
                 LabeledContent("Your own songs") {
                     if ownSongs > 0 { Text(ownSongs.formatted()).quietOnGlass() }
                 }
+                // Without a number beside it the row would have no name at all.
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Your own songs")
+                .accessibilityValue(ownSongs > 0 ? ownSongs.formatted() : "")
             }
         }
         .rowOnGlass()

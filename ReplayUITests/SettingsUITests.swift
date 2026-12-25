@@ -88,7 +88,16 @@ final class SettingsUITests: XCTestCase {
     func testTheLargestTextStillReachesEverything() throws {
         openSettings(largestText: true)
         shoot("large-settings-top")
-        try app.performAccessibilityAudit(for: [.textClipped, .hitRegion])
+        // The audit's own look at clipped text changes the size while it
+        // measures, and then calls every row that wraps clipped. So: a long row
+        // is taller than a short one, and has not lost its end.
+        try app.performAccessibilityAudit(for: .hitRegion)
+        let oneLine = app.switches["Sound"].firstMatch.frame.height
+        for row in ["Your own songs", "Privacy policy"] {
+            XCTAssertGreaterThan(
+                app.buttons[row].firstMatch.frame.height, oneLine * 1.3, "\(row) is cut short"
+            )
+        }
         reach(app.buttons["Privacy policy"])
         shoot("large-settings-middle")
         app.buttons["Privacy policy"].tap()
