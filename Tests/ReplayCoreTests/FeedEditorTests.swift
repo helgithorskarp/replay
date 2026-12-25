@@ -1414,24 +1414,6 @@ struct FeedEditorTests {
         #expect(front(1_000) == 1_000)
     }
 
-    @Test("The first three posts open on one large picture, further down four share a page")
-    func theFirstPostsOpenLarge() {
-        let names = (0..<4).map { "f\($0)" }
-        let byID = Dictionary(uniqueKeysWithValues: names.map {
-            ($0, AssetRecord(stableID: $0, creationDate: start))
-        })
-        func pages(behind queued: Int) -> [Int] {
-            var prepared = (0..<5).map { post("p\($0)", names) }
-            FeedRanker.openLarge([4, 3, 2, 1, 0], behind: queued, in: &prepared)
-            // One law for all of them, as in a run: the answer is remembered by post.
-            let law = PageLaw(assetsByID: byID)
-            return [4, 3, 2, 1, 0].map { law.pageCount(of: prepared[$0].spec) }
-        }
-        #expect(pages(behind: 0) == [4, 4, 4, 1, 1])
-        #expect(pages(behind: 2) == [4, 1, 1, 1, 1])
-        #expect(pages(behind: 9) == [1, 1, 1, 1, 1])
-    }
-
     @Test("Two posts of one pet are never neighbours")
     func petsKeepTheirDistance() {
         let roll = library(others: 34, pets: 6)

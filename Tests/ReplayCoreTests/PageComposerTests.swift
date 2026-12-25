@@ -1,0 +1,458 @@
+import Foundation
+import Testing
+@testable import ReplayCore
+
+/// Every kind of iPhone the app runs on, in points.
+let phones = [
+    PageSize.reference, PageSize(width: 402, height: 874), PageSize(width: 393, height: 852),
+    PageSize(width: 375, height: 812), PageSize(width: 414, height: 896),
+    PageSize(width: 375, height: 667),
+]
+
+/// Thin and wide, square and tall: the shapes a camera roll holds.
+let shapes = [9.0 / 19.5, 0.5, 9.0 / 16, 0.6, 2.0 / 3, 0.75, 0.8, 0.95, 1, 1.1, 4.0 / 3, 1.5, 16.0 / 9, 2.2]
+
+extension TemplateFrame {
+    /// A made-up picture that was looked at. What pulls the eye lies evenly
+    /// over `across` from left to right and over `down` from top to bottom.
+    static func made(
+        _ aspect: Double,
+        across: ClosedRange<Double> = 0.35...0.65, down: ClosedRange<Double> = 0.35...0.65,
+        faces: [NormalizedRect] = [], people: [NormalizedRect] = [],
+        animals: [NormalizedRect] = [], words: [NormalizedRect] = [],
+        light: UInt8 = 60, isVideo: Bool = false, pixelWidth: Int? = nil, looks: Double = 0.5
+    ) -> TemplateFrame {
+        func profile(_ span: ClosedRange<Double>) -> [UInt8] {
+            (0..<PhotoFraming.bins).map {
+                span.contains((Double($0) + 0.5) / Double(PhotoFraming.bins)) ? 255 : 0
+            }
+        }
+        return TemplateFrame(
+            aspect: aspect, faces: faces,
+            framing: PhotoFraming(
+                faces: faces, people: people, animals: animals, words: words,
+                attentionColumns: profile(across), attentionRows: profile(down),
+                objectColumns: profile(across), objectRows: profile(down),
+                light: Array(
+                    repeating: light, count: PhotoFraming.lightColumns * PhotoFraming.lightRows
+                )
+            ),
+            isVideo: isVideo, pixelWidth: pixelWidth, looks: looks
+        )
+    }
+}
+
+func box(_ x: Double, _ y: Double, _ width: Double, _ height: Double) -> NormalizedRect {
+    NormalizedRect(x: x, y: y, width: width, height: height)
+}
+
+private func points(_ composition: PageComposition, on page: PageSize) -> [PageBox] {
+    composition.rects.map {
+        PageBox(x: $0.x * page.width, y: $0.y * page.height,
+                width: $0.width * page.width, height: $0.height * page.height)
+    }
+}
+
+/// What holds for every page there is, whatever is on it.
+private func check(
+    _ composition: PageComposition, of frames: [TemplateFrame], on page: PageSize,
+    _ note: String = "", sourceLocation: SourceLocation = #_sourceLocation
+) {
+    let boxes = points(composition, on: page)
+    let words = Comment(rawValue: "\(composition.name) \(note) on \(page.width)x\(page.height)")
+    #expect(boxes.count == frames.count && composition.crops.count == frames.count,
+            words, sourceLocation: sourceLocation)
+    for (index, frame) in frames.enumerated() {
+        let place = boxes[index], crop = composition.crops[index]
+        // On the glass, and seen in its own proportions.
+        #expect(place.x > -0.01 && place.right < page.width + 0.01, words,
+                sourceLocation: sourceLocation)
+        #expect(place.y > -0.01 && place.foot < page.height + 0.01, words,
+                sourceLocation: sourceLocation)
+        #expect(crop.x > -1e-9 && crop.x + crop.width < 1 + 1e-9, words,
+                sourceLocation: sourceLocation)
+        #expect(crop.y > -1e-9 && crop.y + crop.height < 1 + 1e-9, words,
+                sourceLocation: sourceLocation)
+        #expect(abs(frame.aspect * crop.width / crop.height - place.width / place.height) < 1e-6,
+                words, sourceLocation: sourceLocation)
+        // Cut on one axis at most.
+        #expect(crop.width > 1 - 1e-9 || crop.height > 1 - 1e-9, words,
+                sourceLocation: sourceLocation)
+        // A face that is seen at all is seen whole.
+        for face in frame.faces where frame.framing != nil {
+            #expect(face.x > crop.x - 1e-9 && face.x + face.width < crop.x + crop.width + 1e-9,
+                    words, sourceLocation: sourceLocation)
+            #expect(face.y > crop.y - 1e-9 && face.y + face.height < crop.y + crop.height + 1e-9,
+                    words, sourceLocation: sourceLocation)
+        }
+    }
+    // The outer edges end clear of the words or lie well under all of them.
+    let top = boxes.map(\.y).min() ?? 0, foot = boxes.map(\.foot).max() ?? 0
+    #expect(top >= page.headerFoot - 0.01 && foot <= page.captionTop + 0.01
+        || top <= page.wordmarkCentre - PageMetrics.button / 2 + 0.01
+            && foot >= page.captionFoot - 0.01, words, sourceLocation: sourceLocation)
+}
+
+@Suite("One picture on a page")
+struct OnePictureTests {
+    private func page(_ frame: TemplateFrame, on page: PageSize = .reference) throws -> PageComposition {
+        let composition = try #require(PageComposer.compose([frame], shape: .full, on: page))
+        check(composition, of: [frame], on: page, "\(frame.aspect)")
+        return composition
+    }
+
+    @Test("It fills the phone when its subject stays in", arguments: phones)
+    func fills(phone: PageSize) throws {
+        for shape in [9.0 / 19.5, 0.5, 9.0 / 16, 2.0 / 3, 0.75] {
+            let composition = try page(.made(shape), on: phone)
+            #expect(composition.name == "fills" && composition.rects == [.full], "\(shape)")
+        }
+    }
+
+    @Test("Else it fills the room between the words, and touches none of them", arguments: phones)
+    func room(phone: PageSize) throws {
+        // The subject is as wide as the picture is where the room cuts it.
+        let room = phone.width / phone.roomHeight
+        let composition = try page(.made(room * 1.03, across: 0.03...0.97), on: phone)
+        #expect(composition.name == "room")
+        let place = points(composition, on: phone)[0]
+        #expect(abs(place.y - phone.roomTop) < 0.01 && abs(place.foot - phone.roomBottom) < 0.01)
+        #expect(abs(place.width - phone.width) < 0.01)
+    }
+
+    @Test("A wider one grows as far as its subject lets it")
+    func grown() throws {
+        var last = 1.0
+        for half in [0.32, 0.36, 0.4, 0.43, 0.46] {
+            let composition = try page(.made(4.0 / 3, across: (0.5 - half)...(0.5 + half)))
+            #expect(composition.name == "grown" && composition.rects[0].width > 0.999, "\(half)")
+            #expect(composition.rects[0].height <= last + 1e-9)
+            last = composition.rects[0].height
+        }
+        // Not one height for all of them, and still higher than whole.
+        #expect(last < 0.42 && last > 0.35)
+    }
+
+    @Test("And when it can lose nothing it stands whole", arguments: phones)
+    func whole(phone: PageSize) throws {
+        for shape in shapes {
+            let composition = try page(.made(shape, across: 0...1, down: 0...1), on: phone)
+            // What a crop of this size takes, the frame of the camera took too.
+            #expect(composition.crops[0].width * composition.crops[0].height > 0.84, "\(shape)")
+        }
+        let wide = try page(.made(1.5, across: 0...1), on: phone)
+        #expect(wide.name == "whole" && wide.crops == [.full] && wide.rects[0].width > 0.999)
+    }
+
+    @Test("Nobody looked at it: it is whole, but for a sliver", arguments: phones)
+    func unmeasured(phone: PageSize) throws {
+        for shape in shapes {
+            let composition = try page(TemplateFrame(aspect: shape), on: phone)
+            let kept = composition.crops[0].width * composition.crops[0].height
+            #expect(kept >= 1 - CropWindow.sliver - 1e-9, "\(shape)")
+        }
+        let nearly = try page(TemplateFrame(aspect: phone.aspect * 1.03), on: phone)
+        #expect(nearly.name == "fills")
+    }
+
+    @Test("A panorama is never cut")
+    func panorama() throws {
+        for isVideo in [false, true] {
+            let composition = try page(.made(PageMetrics.panorama + 0.01, isVideo: isVideo))
+            #expect(composition.name == "whole" && composition.crops == [.full])
+        }
+        #expect(try page(.made(PageMetrics.panorama - 0.05)).name != "whole")
+    }
+
+    @Test("A crop never shows a picture coarser than the screen can bear")
+    func enlargement() throws {
+        #expect(try page(.made(0.75, pixelWidth: 3024)).name == "fills")
+        #expect(try page(.made(0.75, pixelWidth: 700)).name != "fills")
+        #expect(try page(.made(1.5, pixelWidth: 700)).name == "whole")
+        // Less than a tenth off the sides draws it hardly larger than whole.
+        let nearly = PageSize.reference.aspect / 0.93
+        #expect(try page(.made(nearly, pixelWidth: 300)).name == "fills")
+    }
+
+    @Test("Everything that matters refuses a crop that would cut it", arguments: [
+        "face", "person", "animal", "letters", "pull",
+    ])
+    func refusals(what: String) throws {
+        func frame(at x: Double, wide: Double) -> TemplateFrame {
+            let place = box(x, 0.3, wide, 0.3)
+            return .made(
+                0.75, across: what == "pull" ? x...(x + wide) : 0.35...0.65,
+                faces: what == "face" ? [place] : [], people: what == "person" ? [place] : [],
+                animals: what == "animal" ? [place] : [], words: what == "letters" ? [place] : []
+            )
+        }
+        #expect(try page(frame(at: 0.4, wide: 0.2)).name == "fills")
+        let across = try page(frame(at: 0.04, wide: 0.92))
+        #expect(across.name != "fills" && across.crops[0].width > 0.8)
+        // Held at the side it stands at, not only in the middle.
+        guard what != "letters" else { return }
+        let left = try #require(CropWindow.solve(
+            frame(at: 0.1, wide: 0.2), aspect: PageSize.reference.aspect, keeping: 0
+        ))
+        let right = try #require(CropWindow.solve(
+            frame(at: 0.7, wide: 0.2), aspect: PageSize.reference.aspect, keeping: 0
+        ))
+        #expect(left.rect.x <= 0.14 && right.rect.x + right.rect.width >= 0.86)
+    }
+
+    @Test("Letters are shown whole or not at all")
+    func letters() throws {
+        let line = box(0.02, 0.8, 0.3, 0.05)
+        let window = try #require(CropWindow.solve(
+            .made(0.75, words: [line]), aspect: PageSize.reference.aspect, keeping: 0.85
+        )).rect
+        #expect(window.x >= line.x + 0.9 * line.width || window.x <= line.x + 0.1 * line.width)
+        // Print too small to read on the page may be cut.
+        let small = TemplateFrame.made(0.75, words: [box(0, 0.8, 1, 0.01)])
+        #expect(try page(small).name == "fills")
+    }
+
+    @Test("Two friends at the two sides are both in the picture")
+    func twoPeople() throws {
+        let faces = [box(0.08, 0.3, 0.14, 0.12), box(0.78, 0.3, 0.14, 0.12)]
+        for shape in [0.75, 1.0, 4.0 / 3, 16.0 / 9] {
+            #expect(try page(.made(shape, faces: faces)).name != "fills", "\(shape)")
+        }
+        // Somebody far behind them has no say.
+        let passer = box(0.02, 0.3, 0.03, 0.03)
+        let friend = box(0.4, 0.3, 0.2, 0.2)
+        let frame = TemplateFrame(
+            aspect: 0.75, framing: TemplateFrame.made(0.75, faces: [friend, passer]).framing
+        )
+        #expect(PageComposer.compose([frame], shape: .full)?.name == "fills")
+    }
+
+    @Test("A whole figure keeps its hands, somebody near may lose a shoulder")
+    func people() throws {
+        func window(face: Double) -> NormalizedRect? {
+            CropWindow.solve(.made(
+                1, faces: [box(0.5 - face / 2, 0.12, face, face)], people: [box(0.2, 0.1, 0.6, 0.85)]
+            ), aspect: 0.5, keeping: 0)?.rect
+        }
+        #expect(window(face: 0.08) == nil)
+        #expect(window(face: 0.2) != nil)
+    }
+
+    @Test("The words do not stand on a face where the room keeps them off it")
+    func facesAndWords() throws {
+        // At the foot of the picture, where the caption is.
+        let low = TemplateFrame.made(0.6, faces: [box(0.2, 0.86, 0.2, 0.1)])
+        let filling = PageComposition(
+            name: "fills", rects: [.full],
+            crops: [try #require(CropWindow.solve(
+                low, aspect: PageSize.reference.aspect, keeping: 0
+            )).rect]
+        )
+        #expect(PageComposer.facesUnderWords(filling, [low], on: .reference) == 1)
+        let composition = try page(low)
+        #expect(composition.name == "room")
+        #expect(PageComposer.facesUnderWords(composition, [low], on: .reference) == 0)
+    }
+
+    @Test("A wide clip that nothing else fits is seen through a 3:4 window")
+    func clips() throws {
+        func clip(_ faces: [NormalizedRect] = []) -> TemplateFrame {
+            .made(16.0 / 9, across: 0...1, faces: faces, isVideo: true)
+        }
+        let composition = try page(clip())
+        #expect(composition.name == "clip" && composition.crops[0].height == 1)
+        let place = points(composition, on: .reference)[0]
+        #expect(abs(place.width / place.height - 0.75) < 1e-6)
+        // It moves to a face, and two faces far apart keep the clip whole.
+        let aside = try page(clip([box(0.08, 0.3, 0.1, 0.2)]))
+        #expect(aside.name == "clip" && aside.crops[0].x < 0.08)
+        #expect(try page(clip([box(0.05, 0.3, 0.1, 0.2), box(0.85, 0.3, 0.1, 0.2)])).name == "whole")
+        // A photograph is never seen that way.
+        #expect(try page(.made(16.0 / 9, across: 0...1)).name == "whole")
+    }
+
+    @Test("Every shape, every subject, every phone", arguments: phones)
+    func everything(phone: PageSize) throws {
+        for shape in shapes {
+            for step in 0..<9 {
+                let x = Double(step) * 0.1
+                let face = box(x, 0.02 + 0.09 * Double(step), 0.12, 0.1)
+                for isVideo in [false, true] {
+                    _ = try page(.made(
+                        shape, across: x...(x + 0.12), faces: [face], isVideo: isVideo
+                    ), on: phone)
+                }
+            }
+        }
+    }
+}
+
+@Suite("Several pictures on a page")
+struct SeveralPicturesTests {
+    private func compose(
+        _ frames: [TemplateFrame], _ shape: PageShape, on page: PageSize = .reference,
+        after previous: PageComposition? = nil
+    ) -> PageComposition? {
+        PageComposer.compose(frames, shape: shape, on: page, after: previous)
+    }
+
+    /// From one side of the glass to the other, a hairline apart, and none
+    /// smaller than its row allows.
+    private func checkEdges(
+        _ composition: PageComposition, of frames: [TemplateFrame], on page: PageSize
+    ) {
+        check(composition, of: frames, on: page, "\(frames.map(\.aspect))")
+        let rows = Dictionary(grouping: points(composition, on: page)) { ($0.y * 10).rounded() }
+            .sorted { $0.key < $1.key }.map { $0.value.sorted { $0.x < $1.x } }
+        for row in rows {
+            #expect(abs(row[0].x) < 0.01 && abs(row[row.count - 1].right - page.width) < 0.01)
+            for (left, right) in zip(row, row.dropFirst()) {
+                #expect(abs(right.x - left.right - PageComposer.hairline) < 0.01)
+                #expect(abs(right.height - left.height) < 0.01)
+            }
+        }
+        for (upper, lower) in zip(rows, rows.dropFirst()) {
+            #expect(abs(lower[0].y - upper[0].foot - PageComposer.hairline) < 0.01)
+        }
+    }
+
+    @Test("Rows fill the phone when each can give up the same small share")
+    func rowsFill() throws {
+        for frames in [
+            [1.5, 1.5, 1.5], [1.4, 1.5, 1.6], [1.0, 0.95], [4.0 / 3, 0.75],
+        ].map({ $0.map { TemplateFrame.made($0) } }) {
+            let composition = try #require(compose(frames, frames.count == 2 ? .band : .stack))
+            #expect(composition.name == "rows" && composition.fill > 0.99)
+            let shares = composition.crops.map { $0.width * $0.height }
+            #expect(try #require(shares.max()) - #require(shares.min()) < 1e-6)
+            checkEdges(composition, of: frames, on: .reference)
+        }
+    }
+
+    @Test("Else they grow as far as they can, else they stand whole")
+    func rowsGrow() throws {
+        let some = [1.5, 1.5].map { TemplateFrame.made($0, across: 0.15...0.85) }
+        let grown = try #require(compose(some, .band))
+        #expect(grown.name == "rows-grown" && grown.fill > 0.65)
+        let all = [1.5, 1.5].map { TemplateFrame.made($0, faces: [box(0.03, 0.2, 0.94, 0.6)]) }
+        #expect(try #require(compose(all, .band)).name == "rows-whole")
+        let unknown = [1.5, 1.5].map { TemplateFrame(aspect: $0) }
+        let whole = try #require(compose(unknown, .band))
+        #expect(whole.name == "rows-whole" && whole.crops == [.full, .full])
+        for frames in [some, all, unknown] {
+            checkEdges(try #require(compose(frames, .band)), of: frames, on: .reference)
+        }
+    }
+
+    @Test("Pictures that would have to shrink do not share a page", arguments: phones)
+    func noShrinking(phone: PageSize) {
+        for shape in PageShape.allCases where shape.count > 1 {
+            for one in shapes {
+                for other in shapes {
+                    let frames = (0..<shape.count).map {
+                        TemplateFrame.made($0 == 0 ? one : other)
+                    }
+                    let known = frames.map { FrameGeometry(aspect: $0.aspect, isVideo: false) }
+                    guard shape.admits(known, on: phone),
+                          let composition = compose(frames, shape, on: phone) else { continue }
+                    checkEdges(composition, of: frames, on: phone)
+                    // Not lower than it is alone at that width, but for a sliver.
+                    #expect(shape == .lead || composition.crops.allSatisfy {
+                        $0.height > 1 - CropWindow.sliver - 1e-9
+                    })
+                }
+            }
+        }
+    }
+
+    @Test("Three portraits: the strongest across the page, two side by side")
+    func lead() throws {
+        for strongest in 0..<3 {
+            let frames = (0..<3).map {
+                TemplateFrame.made(0.75, looks: $0 == strongest ? 0.9 : 0.4)
+            }
+            let composition = try #require(compose(frames, .lead))
+            #expect(composition.name == "lead" && composition.fill > 0.99)
+            #expect(composition.rects[strongest].width == 1)
+            #expect(composition.rects.filter { $0.width < 0.6 }.count == 2)
+            checkEdges(composition, of: frames, on: .reference)
+        }
+        // A face leads before a slightly prettier wall.
+        let friend = TemplateFrame.made(0.75, faces: [box(0.4, 0.4, 0.2, 0.15)], looks: 0.5)
+        let wall = TemplateFrame.made(0.75, looks: 0.6)
+        let composition = try #require(compose([wall, wall, friend], .lead))
+        #expect(composition.rects[2].width == 1)
+    }
+
+    @Test("Another leads when only then the page fills the phone")
+    func nearlyAsStrong() throws {
+        // The strongest loses something as soon as it is drawn higher.
+        func page(others: Double) throws -> PageComposition {
+            let stiff = TemplateFrame.made(1, across: 0...1, looks: 0.6)
+            let free = TemplateFrame.made(0.7, looks: others)
+            return try #require(compose([stiff, free, free], .lead))
+        }
+        #expect(try page(others: 0.55).rects[0].width < 1 && page(others: 0.55).name == "lead")
+        #expect(try page(others: 0.1).rects[0].width == 1)
+    }
+
+    @Test("Two such pages in a row are each other's mirror")
+    func mirror() throws {
+        let frames = (0..<3).map { TemplateFrame.made(0.75, looks: $0 == 0 ? 0.9 : 0.4) }
+        let first = try #require(compose(frames, .lead))
+        let second = try #require(compose(frames, .lead, after: first))
+        let third = try #require(compose(frames, .lead, after: second))
+        #expect(first.rects[0].y < 0.01 && second.rects[0].y > 0.3 && third.rects[0].y < 0.01)
+        checkEdges(second, of: frames, on: .reference)
+        // Any other page before it changes nothing.
+        let alone = try #require(compose([frames[0]], .full))
+        #expect(compose(frames, .lead, after: alone) == first)
+    }
+
+    @Test("Of two arrangements the one that keeps the words off a face")
+    func arrangement() throws {
+        // A face where the caption would stand, if this one were the lower.
+        let person = TemplateFrame.made(1.05, faces: [box(0.1, 0.68, 0.16, 0.16)])
+        let view = TemplateFrame.made(1.05)
+        let own = try #require(compose([view, view], .band))
+        #expect(own.rects[0].y < own.rects[1].y)
+        #expect(PageComposer.facesUnderWords(own, [view, person], on: .reference) == 1)
+        let turned = try #require(compose([view, person], .band))
+        #expect(turned.rects[0].y > turned.rects[1].y)
+        #expect(PageComposer.facesUnderWords(turned, [view, person], on: .reference) == 0)
+        checkEdges(turned, of: [view, person], on: .reference)
+    }
+
+    @Test("A crop in a row is held to the same sharpness")
+    func sharpness() throws {
+        let coarse = [1.5, 1.5].map { TemplateFrame.made($0, pixelWidth: 500) }
+        #expect(try #require(compose(coarse, .band)).crops.allSatisfy { $0.width >= 0.9 })
+        let fine = [1.5, 1.5].map { TemplateFrame.made($0, pixelWidth: 3000) }
+        #expect(try #require(compose(fine, .band)).crops.allSatisfy { $0.width < 0.9 })
+    }
+}
+
+@Suite("The room on every phone")
+struct PageSizeTests {
+    @Test("Header, room and caption follow each other with air between", arguments: phones)
+    func order(phone: PageSize) {
+        #expect(phone.wordmarkCentre < phone.headerFoot)
+        #expect(phone.roomTop - phone.headerFoot == PageMetrics.clearance)
+        #expect(phone.captionTop - phone.roomBottom == PageMetrics.clearance)
+        #expect(phone.captionFoot < phone.height)
+        #expect(phone.roomHeight > 0.65 * phone.height)
+        #expect(phone.coveringHeight > phone.roomHeight && phone.coveringHeight < phone.height)
+        #expect(phone.buttons.allSatisfy { $0.right < phone.width && $0.foot < phone.height })
+    }
+
+    @Test("A block stands in the middle of the room and never leaves the glass", arguments: phones)
+    func blocks(phone: PageSize) {
+        for height in stride(from: 100, through: phone.height, by: 7) {
+            let top = phone.top(ofBlock: height)
+            #expect(top >= 0 && top + height <= phone.height + 1e-9)
+            if height <= phone.roomHeight {
+                #expect(abs(top - phone.roomTop - (phone.roomBottom - top - height)) < 1e-9)
+            }
+        }
+    }
+}

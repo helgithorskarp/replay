@@ -41,7 +41,10 @@ struct ReadyPlanTests {
 
     private func page(_ ids: String...) -> PlannedPage {
         PlannedPage(
-            shape: ids.count == 1 ? .full : .tiles, assetIDs: ids, firstFrameIndex: 0, fill: 1
+            shape: ids.count == 1 ? .full : .stack, assetIDs: ids, firstFrameIndex: 0,
+            composition: PageComposition(
+                name: "", rects: ids.map { _ in .full }, crops: ids.map { _ in .full }
+            )
         )
     }
 

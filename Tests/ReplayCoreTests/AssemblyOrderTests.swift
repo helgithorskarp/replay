@@ -58,12 +58,14 @@ struct AssemblyOrderTests {
 
     @Test("the arriving page is the packed page, not the pre-packing grouping")
     func arrivingPageIsPacked() {
-        // Four portrait stills. As a carousel they are one to a page; the packer draws one
-        // quad, so the reader arrives on four, and spacing rules must see four.
-        let ids = (0..<4).map { "frame-\($0)" }
+        // Three wide stills. As a carousel they are one to a page; the packer draws them
+        // under each other, so the reader arrives on three, and spacing rules must see three.
+        let ids = (0..<3).map { "frame-\($0)" }
         let assets = Dictionary(
             uniqueKeysWithValues: ids.enumerated().map {
-                ($0.element, Self.asset($0.element, day: 1, minute: $0.offset))
+                ($0.element, Self.asset(
+                    $0.element, day: 1, minute: $0.offset, width: 4032, height: 2688
+                ))
             }
         )
         var signals: [String: VisionSignals] = [:]
@@ -111,8 +113,8 @@ struct AssemblyOrderTests {
 
     @Test("the page-shape key is the packed page, not the pre-packing grouping")
     func pageShapeKeyIsPacked() {
-        // The same four stills. A key read off `drawnLayout` would call this a smaller post,
-        // but the packer draws a quad and spacing has to space what is drawn.
+        // A key read off `drawnLayout` would call this one picture to a page, but the packer
+        // draws three on the second and spacing has to space what is drawn.
         let ids = (0..<4).map { "frame-\($0)" }
         let assets = Dictionary(
             uniqueKeysWithValues: ids.enumerated().map {
@@ -122,20 +124,18 @@ struct AssemblyOrderTests {
         #expect(
             RankingPolicy.pageShapeKey(
                 Self.spec(ids), law: PageLaw(assetsByID: assets)
-            ) == "t4"
+            ) == "t3"
         )
     }
 
     @Test("a post drawn one frame to a page is solo whatever it holds")
     func pageShapeKeyIsSoloWhenEveryPageHoldsOne() {
-        // Three 3:4 portraits stacked full width are 1,761pt of a 956pt page and there is no
-        // three-up collage, so each gets its own page. Three swipes of one photograph each
-        // reads like three one-frame posts.
-        let ids = ["one", "two", "three"]
+        // Two portraits do not stand under each other on one page, so each gets its own. Two
+        // swipes of one photograph each read like two one-frame posts.
+        let ids = ["one", "two"]
         let assets = [
-            "one": Self.asset("one", day: 2, width: 3024, height: 4032),
-            "two": Self.asset("two", day: 2, minute: 1, width: 3024, height: 4032),
-            "three": Self.asset("three", day: 2, minute: 2, width: 3024, height: 4032)
+            "one": Self.asset("one", day: 2),
+            "two": Self.asset("two", day: 2, minute: 1)
         ]
         let law = PageLaw(assetsByID: assets)
         let plan = law.pages(of: Self.spec(ids))
@@ -309,25 +309,10 @@ struct AssemblyOrderTests {
             let assets = Dictionary(
                 uniqueKeysWithValues: on.assets.map { ($0.stableID, $0) }
             )
-            /// The key is read off the page the reader is shown: the packed page after the template
-            /// composer, which may cut a six-up that no template holds. It is rebuilt here from the
-            /// candidates and page systems, so the test cannot share a bug with the implementation.
-            func former(_ output: ReplayPipelineOutput) -> (PostSpec) -> String {
-                var hints: [String: CropHint] = [:]
-                for candidate in output.candidates {
-                    for (id, hint) in candidate.cropHints { hints[id] = hint }
-                }
-                let law = PageLaw(
-                    assetsByID: assets,
-                    templateFrame: { id in
-                        guard let record = assets[id] else { return nil }
-                        return TemplateFrame(
-                            aspect: Double(max(1, record.pixelWidth))
-                                / Double(max(1, record.pixelHeight)),
-                            hint: hints[id].map { TemplateCropHint($0) }
-                        )
-                    }
-                )
+            // Rebuilt here from the library, so that the test cannot share a bug with the
+            // implementation.
+            func former(_ input: ReplayPipelineInput) -> (PostSpec) -> String {
+                let law = PageLaw(assetsByID: assets, signals: input.signals)
                 return { post in
                     for page in law.pages(of: post)
                     where page.assetIDs.count > 1 {
@@ -336,8 +321,8 @@ struct AssemblyOrderTests {
                     return "solo"
                 }
             }
-            let spreadForm = former(spreadRun)
-            let controlForm = former(controlRun)
+            let spreadForm = former(on)
+            let controlForm = former(off)
             // A permutation: spacing may not buy its order with a post or a frame.
             #expect(spread.count == control.count)
             #expect(
@@ -365,6 +350,26 @@ struct AssemblyOrderTests {
         }
         #expect(withinAfter < withinBefore)
         #expect(adjacentAfter < adjacentBefore)
+    }
+
+    /// A photograph is measured when it is about to be shown, long after its post got its
+    /// place. The feed may not change under the reader for that.
+    @Test("measuring photographs moves no post and no picture", arguments: [21, 59] as [UInt64])
+    func measuringMovesNothing(seed: UInt64) {
+        var input = Self.syntheticRoll(seed: seed)
+        input.configuration.sequenceIterations = 60_000
+        let before = ReplayPipeline.run(input).state.queue
+        #expect(before.count > 10)
+        for (index, asset) in input.assets.enumerated() where index % 3 != 0 {
+            input.signals[asset.stableID]?.framing = TemplateFrame.made(
+                Double(asset.pixelWidth) / Double(asset.pixelHeight),
+                across: index % 2 == 0 ? 0.4...0.6 : 0...1
+            ).framing
+        }
+        let after = ReplayPipeline.run(input).state.queue
+        #expect(before.map(\.id) == after.map(\.id))
+        #expect(before.map(\.orderedAssetIDs) == after.map(\.orderedAssetIDs))
+        #expect(before.map(\.layout) == after.map(\.layout))
     }
 
     @Test("the cover re-pick re-asserts the spacing it runs after")
