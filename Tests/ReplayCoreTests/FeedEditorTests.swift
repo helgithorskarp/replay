@@ -86,6 +86,23 @@ struct FeedEditorTests {
                 order([first, great, other], slots: 2) == [1, 2])
     }
 
+    @Test("The second post of one pet waits until a dozen others have been met")
+    func theSamePetLater() {
+        let first = card(0.90, day: "first", subject: "dog", look: 0)
+        let again = card(0.85, day: "again", subject: "dog", look: 1)
+        let others = (0..<14).map {
+            card(0.80 - Double($0) / 100, day: "\($0)", look: $0 + 2)
+        }
+        let met = order([first, again] + others, slots: 14)
+        #expect(met.first == 0)
+        #expect((met.firstIndex(of: 1) ?? 0) >= 10, "\(met)")
+        // Where there is nothing but the dog, the dog it is.
+        let dogs = (0..<6).map {
+            card(0.80 - Double($0) / 100, day: "\($0)", subject: "dog", look: $0)
+        }
+        #expect(order(dogs, slots: 6).count == 6)
+    }
+
     @Test("A post the exit verdict will refuse takes no part in the order")
     func refusedPostsStepAside() {
         var signals = Dictionary(uniqueKeysWithValues: (0..<60).map {

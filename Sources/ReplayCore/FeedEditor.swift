@@ -1018,7 +1018,7 @@ extension FeedRanker {
             if !shared.isEmpty {
                 value -= near * (shared == ["baby"]
                     ? EditorOverrides.double("BABY", 0.16)
-                    : EditorOverrides.double("SUBJECT", 0.26))
+                    : EditorOverrides.double("SUBJECT", 0.6))
             }
             if back == 0 {
                 if card.solo, prior.solo { value -= 0.15 }
