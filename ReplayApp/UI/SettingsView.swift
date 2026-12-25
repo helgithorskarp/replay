@@ -5,6 +5,13 @@ import SwiftUI
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    /// Elsewhere the photograph stays in sight above the sheet. A phone with a
+    /// home button, whose foot is lower, is too short for that.
+    private var needsTheWholeHeight: Bool {
+        textSize.isAccessibilitySize || ReplayStyle.footCentre < 60
+    }
 
     var body: some View {
         NavigationStack {
@@ -29,19 +36,9 @@ struct SettingsView: View {
             }
             .floatsOverThePhotograph()
         }
-        .presentationDetents([.custom(HalfwayUp.self), .large])
+        .presentationDetents(needsTheWholeHeight ? [.large] : [.fraction(0.62), .large])
         .preferredColorScheme(.dark)
         .keepsItsColours()
-    }
-}
-
-/// The height the sheet opens at: the photograph stays in sight above it. A
-/// phone with a home button and the largest text need the whole height.
-private struct HalfwayUp: CustomPresentationDetent {
-    static func height(in context: Context) -> CGFloat? {
-        guard context.maxDetentValue > 700, !context.dynamicTypeSize.isAccessibilitySize
-        else { return nil }
-        return context.maxDetentValue * 0.62
     }
 }
 
