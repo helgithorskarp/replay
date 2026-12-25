@@ -163,5 +163,90 @@ final class ZeroLagRevealTests: XCTestCase {
         XCTAssertFalse(model.feedIsProvisional)
         XCTAssertNil(model.streamingRevealState)
     }
+
+    /// The last wait ended on "Finishing your feed". The next one, after a
+    /// Start over, may not begin there.
+    @MainActor
+    func testANewWaitKeepsNothingOfTheLastOne() {
+        let model = modelAtTheEndOfAPass(posts: 30)
+        model.phase = .indexing
+        model.waitIsFinishing = true
+        model.updateWaitLine()
+        model.noteOnTheGlobe("asset-3")
+        model.openFeed()
+        XCTAssertEqual(model.waitLine, .finishing)
+
+        model.phase = .needsPermission
+        model.phase = .indexing
+        XCTAssertEqual(model.waitLine, .reading)
+        XCTAssertTrue(model.photographsOnTheGlobe.isEmpty)
+        XCTAssertNil(model.indexingProgress)
+    }
+
+    /// Once the feed is in order, any story could be one it opens with.
+    @MainActor
+    func testTheGlobeTellsNothingMoreOnceTheFeedIsReady() {
+        let model = modelAtTheEndOfAPass(posts: 30)
+        model.phase = .indexing
+        model.waitStories = model.persisted.feedState.queue
+        XCTAssertFalse(model.formingPosts.isEmpty)
+        model.openFeed()
+        XCTAssertTrue(model.isArriving)
+        XCTAssertTrue(model.formingPosts.isEmpty)
+    }
+
+    /// Coming back, the app passes through inactive a second time. That is
+    /// still one absence, and the wait screen says it carries on.
+    @MainActor
+    func testComingBackToAWaitSaysThatItCarriesOn() {
+        let model = modelAtTheEndOfAPass(posts: 30)
+        model.phase = .indexing
+        model.indexingProgress = 0.4
+        model.setSceneActive(false)
+        model.leftAt = .now - .seconds(60)
+        model.setSceneActive(false)
+        model.setSceneActive(true)
+        XCTAssertEqual(model.waitLine, .resuming)
+        XCTAssertNil(model.leftAt)
+    }
+
+    @MainActor
+    func testAGlanceElsewhereIsNotAnInterruption() {
+        let model = modelAtTheEndOfAPass(posts: 30)
+        model.phase = .indexing
+        model.indexingProgress = 0.4
+        model.setSceneActive(false)
+        model.setSceneActive(true)
+        XCTAssertEqual(model.waitLine, .reading)
+    }
+
+    /// The pass sleeps with the app. Taken for a hung one, it was thrown away
+    /// and begun again every time somebody came back to a wait.
+    @MainActor
+    func testTimeAwayDoesNotMakeAPassLookHung() throws {
+        let model = modelAtTheEndOfAPass(posts: 30)
+        model.lastPassHeartbeat = .now - .seconds(300)
+        model.setSceneActive(false)
+        model.leftAt = .now - .seconds(299)
+        model.setSceneActive(true)
+        let heartbeat = try XCTUnwrap(model.lastPassHeartbeat)
+        XCTAssertLessThan(ContinuousClock.now - heartbeat, .seconds(10))
+    }
+
+    /// An index from before photographs were read ahead of being shown opens
+    /// on its first posts instead of waiting for all of it to be read.
+    @MainActor
+    func testAFinishedIndexNobodyHasReadOpensLikeANewOne() {
+        let model = modelAtTheEndOfAPass(posts: 30, unread: Set(0..<30))
+        model.persisted.checkpoint.lastCompletedAt = .now
+        XCTAssertFalse(model.isMakingFirstChapter)
+        model.reopenUnreadIndex()
+        XCTAssertTrue(model.isMakingFirstChapter)
+
+        let read = modelAtTheEndOfAPass(posts: 30, unread: [4])
+        read.persisted.checkpoint.lastCompletedAt = .now
+        read.reopenUnreadIndex()
+        XCTAssertFalse(read.isMakingFirstChapter, "somebody is reading this one")
+    }
 }
 #endif

@@ -106,6 +106,7 @@ final class AppModel {
         // Asking again whenever phase lands on a workable value closes the
         // race for every ordering; `ensurePassAlive` is idempotent.
         didSet {
+            if phase == .indexing, oldValue != .indexing { beginWait() }
             if phase == .ready || phase == .indexing { ensurePassAlive() }
         }
     }
@@ -121,7 +122,6 @@ final class AppModel {
     @ObservationIgnored var waitEstimate = WaitEstimate()
     @ObservationIgnored var waitIsFinishing = false
     @ObservationIgnored var waitResumedUntil: ContinuousClock.Instant?
-    @ObservationIgnored var waitLeftAt: ContinuousClock.Instant?
     /// How long the last rebuild took on this phone.
     @ObservationIgnored var rebuildSeconds = 5.0
     /// The stories the globe may tell while the first feed is being made.
@@ -313,6 +313,8 @@ final class AppModel {
     /// Whether the feed is on screen. Scheduled and change-driven passes are
     /// only allowed to run while it is not.
     @ObservationIgnored var isSceneActive = true
+    /// When the app was last left; nil while somebody is looking at it.
+    @ObservationIgnored var leftAt: ContinuousClock.Instant?
 
     /// The moment the reader last ran out of feed — settled on the loading
     /// card, or turned to within a few posts of the tail. The one moment the
@@ -1776,11 +1778,9 @@ final class AppModel {
         calibrationSampleIDs = []
         calibrationPlannedIDs = []
         revealedSpecsByID.removeAll()
-        indexingProgress = nil
-        waitStories = []
-        photographsOnTheGlobe = []
         clearedAssetIDs = []
         stagedCameraHeaders = [:]
+        stagedOrigins = [:]
         isArriving = false
         clearVisiblePostRequest()
         publishPersistedState()
@@ -1790,6 +1790,13 @@ final class AppModel {
         // is the point: the full first-launch flow, replayed at will.
         phase = .needsPermission
         await FirstOpenTrace.shared.mark("state.wiped")
+    }
+
+    /// They know how the feed moves. Nobody has to tell them again.
+    private func noteAPageWasTurned() {
+        guard !UserDefaults.standard.bool(forKey: SwipeUpHint.hasTurnedAPageKey)
+        else { return }
+        UserDefaults.standard.set(true, forKey: SwipeUpHint.hasTurnedAPageKey)
     }
 
     /// Why a post became the visible one. The lock follows the READER, and
@@ -1821,6 +1828,7 @@ final class AppModel {
         previousID: String? = nil,
         activation: PostActivation = .readerTurn
     ) {
+        if activation == .readerTurn { noteAPageWasTurned() }
         cancelShare(unlessShowing: id)
         // `posts` is not a stored array, and this runs on every page turn.
         let posts = self.posts
@@ -2232,7 +2240,6 @@ final class AppModel {
         let failureReason: String?
         /// Vision came back cancelled rather than failed.
         let wasCancelled: Bool
-        let probedProvenance: Bool
         let hasCameraMake: Bool?
         let origin: SourceHint?
         /// What this asset cost its own worker, for the fold to record.
@@ -2283,7 +2290,6 @@ final class AppModel {
                 plate: plate,
                 failureReason: failureReason,
                 wasCancelled: wasCancelled,
-                probedProvenance: probeProvenance,
                 hasCameraMake: hasCameraMake,
                 origin: origin,
                 visionDuration: visionDuration
@@ -2312,7 +2318,7 @@ final class AppModel {
                 // as its own knob. It ships as this pass being local, and the
                 // clip comes home with everything else.
                 //
-                // A clip holds ONE LANE of the group, and its twelve frames
+                // A clip holds ONE LANE of the group, and its frames
                 // stay serial inside `scoreVideo` — they share a single
                 // `AVAssetImageGenerator`, and that is correct.
                 let allowNetwork = allowNetworkFetch
@@ -3162,21 +3168,8 @@ final class AppModel {
         )
     }
 
-    /// FIELD-TESTED AND ROLLED BACK (2026-08-03): opening the feed at ~20
-    /// posts from the partial index. The index walks the roll
-    /// chronologically, so the mid-index feed is an honest portrait of
-    /// whatever ERA is scored so far — on the real roll that meant 52 of
-    /// the first 107 posts were the 2022 dog. Pinned-once-shown then locks
-    /// that skew in. Streaming needs era-spread scoring and subject pacing
-    /// BEFORE it needs a gate change — the ground-up redesign owns that;
-    /// until then the feed waits for the complete pass, which cannot skew.
-    /// Whether there is a feed worth showing instead of the loading screen.
-    ///
-    /// An OPEN REVEAL counts, not only a completed pass. The streaming gate
-    /// opening is the moment the app decided this assembly was fit for a human
-    /// to read; requiring `lastCompletedAt` on top of that meant a pass that
-    /// was interrupted — which is every pass on a large roll — could never
-    /// leave `.indexing`, however much finished feed it was sitting on. See
+    /// Whether there is a feed worth showing instead of the loading screen: a
+    /// finished one, or the first chapter of one that is still growing. See
     /// the same predicate in `start()`.
     var firstFeedGateSatisfied: Bool {
         guard !posts.isEmpty else { return false }

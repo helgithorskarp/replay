@@ -12,6 +12,7 @@ struct ReplayRootView: View {
             screen
                 .allowsHitTesting(!model.isArriving)
                 .accessibilityHidden(model.isArriving)
+            SwipeUpHint()
             // On top of the first post until its photographs are drawn, and
             // then it dissolves into them.
             if model.isWaiting {
@@ -1282,6 +1283,9 @@ private struct IndexingView: View {
             withAnimation(.smooth(duration: 0.3)) {
                 skyIn = true
                 rollCount = max(rollCount, field.total)
+                // Whatever the globe was showing goes back into it: only post
+                // one is there to dissolve into.
+                heroUp = false
             }
         }
         .accessibilityElement(children: .ignore)
@@ -1835,7 +1839,7 @@ private struct IndexingView: View {
 
         // The photograph opens out of the flare, if this story has a frame
         // that clears the showcase bar.
-        if let hero = next.hero {
+        if let hero = next.hero, !model.isArriving {
             heroAsset = hero
             shownFrames.insert(hero)
             model.noteOnTheGlobe(hero)
@@ -1920,7 +1924,7 @@ private struct IndexingView: View {
         // On the earth stage the photograph is earned by the arrival; a
         // story with no arrival keeps its label and its marker only.
         let showsHero = next.place != nil ? next.hero : nil
-        if let hero = showsHero {
+        if let hero = showsHero, !model.isArriving {
             heroAsset = hero
             shownFrames.insert(hero)
             model.noteOnTheGlobe(hero)

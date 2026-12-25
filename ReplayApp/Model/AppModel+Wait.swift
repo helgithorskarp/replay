@@ -10,6 +10,18 @@ extension AppModel {
     private static let readingWorth =
         Double(DeviceFeedDefaults.openingPosts) * 4.5 * 4
 
+    /// Every wait starts from nothing. The last one ended on "Finishing your
+    /// feed", which is no way to begin a new one.
+    func beginWait() {
+        waitEstimate = WaitEstimate()
+        waitIsFinishing = false
+        waitResumedUntil = nil
+        waitStories = []
+        photographsOnTheGlobe = []
+        indexingProgress = nil
+        updateWaitLine()
+    }
+
     // MARK: The line
 
     /// One more photograph of the first chapter has been looked at.
@@ -51,17 +63,12 @@ extension AppModel {
         }
     }
 
-    func noteWaitSceneActive(_ active: Bool) {
+    /// Somebody is back in front of the wait screen.
+    func noteWaitReturned(after away: Duration) {
         guard phase == .indexing else { return }
-        if active {
-            let away = waitLeftAt.map { ContinuousClock.now - $0 } ?? .zero
-            waitLeftAt = nil
-            // A glance at Control Center interrupted nothing.
-            if away > .seconds(3), indexingProgress ?? 0 > 0 { noteWaitResumed() }
-        } else {
-            waitLeftAt = .now
-            waitEstimate.interrupted()
-        }
+        waitEstimate.interrupted()
+        // A glance at Control Center interrupted nothing.
+        if away > .seconds(3), indexingProgress ?? 0 > 0 { noteWaitResumed() }
     }
 
     // MARK: The stories
@@ -121,6 +128,9 @@ extension AppModel {
             return
         }
         drawnPhotographs = []
+        // The feed is in its final order now, and a story told from here on
+        // could be one of the posts it opens with.
+        waitStories = []
         arrivedAt = .now
         isArriving = true
         phase = .ready
@@ -151,6 +161,5 @@ extension AppModel {
         guard isArriving else { return }
         isArriving = false
         drawnPhotographs = []
-        waitStories = []
     }
 }
