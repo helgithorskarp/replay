@@ -339,60 +339,57 @@ final class PhotoLibraryAdapter: NSObject {
     /// scrolling for main-thread time.
     nonisolated func localCGImage(
         assetID: String,
-        siblingIDs: [String] = [],
         longestSide: CGFloat = 512,
         allowNetwork: Bool = false
-    ) async -> (deliveredAssetID: String, image: CGImage)? {
-        for identifier in [assetID] + siblingIDs where !Task.isCancelled {
-            guard let asset = fetchAsset(id: identifier) else { continue }
-            let ratio = max(1, CGFloat(max(asset.pixelWidth, asset.pixelHeight)) / longestSide)
-            let size = CGSize(
-                width: max(1, CGFloat(asset.pixelWidth) / ratio),
-                height: max(1, CGFloat(asset.pixelHeight) / ratio)
+    ) async -> CGImage? {
+        guard !Task.isCancelled, let asset = fetchAsset(id: assetID) else { return nil }
+        let ratio = max(1, CGFloat(max(asset.pixelWidth, asset.pixelHeight)) / longestSide)
+        let size = CGSize(
+            width: max(1, CGFloat(asset.pixelWidth) / ratio),
+            height: max(1, CGFloat(asset.pixelHeight) / ratio)
+        )
+        // Each delivery path has its own counter, so a profile shows which one
+        // served the assets and what it cost.
+        let localStart = ContinuousClock.now
+        if let image = await requestSingleImage(asset: asset, targetSize: size)?.cgImage {
+            await StageProfiler.shared.record(
+                "fetch.local",
+                duration: localStart.duration(to: .now),
+                itemCount: 1
             )
-            // Each delivery path has its own counter, so a profile shows which one
-            // served the assets and what it cost.
-            let localStart = ContinuousClock.now
-            if let image = await requestSingleImage(asset: asset, targetSize: size)?.cgImage {
-                await StageProfiler.shared.record(
-                    "fetch.local",
-                    duration: localStart.duration(to: .now),
-                    itemCount: 1
-                )
-                return (identifier, image)
-            }
-            // With "Optimize iPhone Storage" the original is not on disk, so a local
-            // thumbnail is tried next. Only when the caller allows it is the asset then
-            // fetched from the user's own iCloud. Feed rendering does not come through
-            // here.
-            let thumbStart = ContinuousClock.now
+            return image
+        }
+        // With "Optimize iPhone Storage" the original is not on disk, so a local
+        // thumbnail is tried next. Only when the caller allows it is the asset then
+        // fetched from the user's own iCloud. Feed rendering does not come through
+        // here.
+        let thumbStart = ContinuousClock.now
+        if let image = await requestSingleImage(
+            asset: asset,
+            targetSize: size,
+            deliveryMode: .fastFormat
+        )?.cgImage {
+            await StageProfiler.shared.record(
+                "fetch.thumb",
+                duration: thumbStart.duration(to: .now),
+                itemCount: 1
+            )
+            return image
+        }
+        if allowNetwork {
+            let networkStart = ContinuousClock.now
             if let image = await requestSingleImage(
                 asset: asset,
                 targetSize: size,
-                deliveryMode: .fastFormat
+                deliveryMode: .highQualityFormat,
+                allowNetwork: true
             )?.cgImage {
                 await StageProfiler.shared.record(
-                    "fetch.thumb",
-                    duration: thumbStart.duration(to: .now),
+                    "fetch.network",
+                    duration: networkStart.duration(to: .now),
                     itemCount: 1
                 )
-                return (identifier, image)
-            }
-            if allowNetwork {
-                let networkStart = ContinuousClock.now
-                if let image = await requestSingleImage(
-                    asset: asset,
-                    targetSize: size,
-                    deliveryMode: .highQualityFormat,
-                    allowNetwork: true
-                )?.cgImage {
-                    await StageProfiler.shared.record(
-                        "fetch.network",
-                        duration: networkStart.duration(to: .now),
-                        itemCount: 1
-                    )
-                    return (identifier, image)
-                }
+                return image
             }
         }
         return nil

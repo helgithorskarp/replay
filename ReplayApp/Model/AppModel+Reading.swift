@@ -278,7 +278,7 @@ extension AppModel {
             var image = await library.localHighResolutionCGImage(
                 assetID: id, longestSide: readingLongestSide
             )
-            if image == nil { image = await library.localCGImage(assetID: id)?.image }
+            if image == nil { image = await library.localCGImage(assetID: id) }
             if let image, let lines = await vision.readWords(in: image) {
                 words = (lines, Double(max(image.width, image.height)))
             }

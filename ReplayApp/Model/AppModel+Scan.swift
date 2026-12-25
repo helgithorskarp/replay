@@ -43,7 +43,7 @@ extension AppModel {
     ) async -> PassInterruption? {
         let library = photoLibrary
         let scorer = vision
-        var prefetched: [String: Task<(String, CGImage)?, Never>] = [:]
+        var prefetched: [String: Task<CGImage?, Never>] = [:]
         @MainActor func prefetch(from index: Int) {
             for id in pendingIDs[index..<min(index + scoringWidth + 8, pendingIDs.count)]
             where prefetched[id] == nil && assetsByStableID[id]?.mediaType != .video {

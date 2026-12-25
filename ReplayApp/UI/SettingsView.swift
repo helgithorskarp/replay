@@ -249,7 +249,7 @@ private struct HiddenThumbnail: View {
         .task(id: assetID) {
             guard let assetID else { return }
             image = await model.photoLibrary
-                .localCGImage(assetID: assetID, longestSide: 200)?.image
+                .localCGImage(assetID: assetID, longestSide: 200)
         }
     }
 }

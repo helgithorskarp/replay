@@ -1765,7 +1765,7 @@ final class AppModel {
     nonisolated static func scoreAsset(
         sequence: Int,
         record: AssetRecord,
-        prefetched: Task<(String, CGImage)?, Never>?,
+        prefetched: Task<CGImage?, Never>?,
         photoLibrary: PhotoLibraryAdapter,
         vision: VisionAdapter,
         allowNetworkFetch: Bool,
@@ -1826,7 +1826,7 @@ final class AppModel {
                 // Time this worker waits for pixels. Near zero means the pass is bound by
                 // compute; a large share means it is bound by downloads.
                 let fetchWaitStart = ContinuousClock.now
-                let fetched: (String, CGImage)?
+                let fetched: CGImage?
                 if let prefetched {
                     fetched = await prefetched.value
                 } else {
@@ -1840,10 +1840,8 @@ final class AppModel {
                     duration: fetchWaitStart.duration(to: .now),
                     itemCount: 1
                 )
-                guard let local = fetched else {
-                    throw LocalMediaError.notAvailable
-                }
-                analysis = try await vision.scoreImage(assetID: assetID, image: local.1)
+                guard let fetched else { throw LocalMediaError.notAvailable }
+                analysis = try await vision.scoreImage(assetID: assetID, image: fetched)
             }
             return outcome(
                 signals: analysis.signals,
