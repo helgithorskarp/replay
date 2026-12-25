@@ -44,6 +44,8 @@ struct ReplayRootView: View {
         }
         .preferredColorScheme(.dark)
         .keepsItsColours()
+        #if DEBUG
+        // Only the inspector's export fails out loud like this.
         .alert(
             "Replay couldn’t finish that",
             isPresented: Binding(
