@@ -16,27 +16,29 @@ public struct OpeningDoor: Sendable {
     /// Posts there have to be for each one promised.
     ///
     /// The plan takes the best days first, so once eight posts are picked from
-    /// thirty, more days hardly change which eight. With three for each one, dull
-    /// photographs still got in among the eight. A library full of great days is
-    /// there after 200 photographs, most need 400.
-    public var choice = 4
+    /// forty, more days hardly change which eight. From thirty-two, the largest
+    /// library still opened with pictures it had better ones for, and the posts right
+    /// behind the first eight were worse than those of a chapter looked at to the
+    /// end. A library full of great days is there after 270 photographs, most need
+    /// 500 or 600.
+    public var choice = 5
 
     /// A slow phone opens with less to choose from and not later: past each of
     /// these there is one post less for each one promised.
     ///
     /// The first is where a phone that needs a quarter of a second for a look has
-    /// made its choice. At 30 and 45 seconds such a phone opened up to eleven
-    /// seconds sooner and lost good openers. One half as quick would gain four at the
-    /// most, but twelve with only a few hundred photographs.
-    public var lessChoiceAfter: [TimeInterval] = [45, 55]
+    /// made its choice. At 45 seconds such a phone opened four seconds sooner, and
+    /// what it opened with was what the larger choice is there to prevent.
+    public var lessChoiceAfter: [TimeInterval] = [60, 70]
 
     /// From here on even the first arrangement may open the feed.
     public var limit: TimeInterval { lessChoiceAfter.last ?? .infinity }
 
     /// A phone that looks quickly uses this long to look further, up to
     /// `DeviceFeedDefaults.chapterFrames`: more to choose from, at no price
-    /// anybody notices. A slow one is past it when it has enough to open on.
-    public var patience: TimeInterval = 15
+    /// anybody notices. A slow one is past it when it has enough to open on. Three
+    /// times as long bought nothing more: the choice is what decides.
+    public var patience: TimeInterval = 5
 
     public init() {}
 
@@ -72,12 +74,16 @@ public struct OpeningDoor: Sendable {
     /// - Parameter looked: how many photographs it was made of.
     /// - Parameter waited: seconds since the first of them was looked at.
     /// - Parameter nothingIsLeft: there is not one more photograph to look at.
+    /// - Parameter isStandingStill: the phone is too hot to look at another one, and
+    ///   nobody can say for how long.
     public func stands(
-        posts: Int, looked: Int, waited: TimeInterval, nothingIsLeft: Bool
+        posts: Int, looked: Int, waited: TimeInterval, nothingIsLeft: Bool,
+        isStandingStill: Bool = false
     ) -> Bool {
         if nothingIsLeft { return true }
-        guard posts >= DeviceFeedDefaults.openingPosts, looked >= firstArrangement
-        else { return false }
+        guard posts >= DeviceFeedDefaults.openingPosts else { return false }
+        if isStandingStill { return true }
+        guard looked >= firstArrangement else { return false }
         // Past a point, waiting on is worse than choosing from fewer.
         if looked >= DeviceFeedDefaults.chapterFrames { return true }
         guard looked > firstArrangement || waited >= limit else { return false }

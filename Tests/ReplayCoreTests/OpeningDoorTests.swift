@@ -24,7 +24,19 @@ struct OpeningDoorTests {
         #expect(!door.stands(posts: 100, looked: first - 1, waited: 99, nothingIsLeft: false))
     }
 
-    @Test("Eight posts out of eight are no choice, eight out of thirty-two are")
+    @Test("A phone too hot to go on opens as soon as it has what it promises")
+    func tooHotToGoOn() {
+        func opens(_ posts: Int, looked: Int) -> Bool {
+            door.stands(
+                posts: posts, looked: looked, waited: 1, nothingIsLeft: false,
+                isStandingStill: true
+            )
+        }
+        #expect(opens(DeviceFeedDefaults.openingPosts, looked: 60))
+        #expect(!opens(DeviceFeedDefaults.openingPosts - 1, looked: 300))
+    }
+
+    @Test("Eight posts out of eight are no choice, eight out of forty are")
     func thereHasToBeAChoice() {
         #expect(!door.stands(posts: plenty - 1, looked: 300, waited: 30, nothingIsLeft: false))
         #expect(door.stands(posts: plenty, looked: 300, waited: 30, nothingIsLeft: false))
@@ -33,15 +45,19 @@ struct OpeningDoorTests {
     @Test("Who has waited longer is given less to choose from, never less than was promised")
     func thereIsALimit() {
         let promised = DeviceFeedDefaults.openingPosts
-        #expect(door.wanted(after: 0) == promised * 4)
-        #expect(door.wanted(after: 45) == promised * 3)
-        #expect(door.wanted(after: 55) == promised * 2)
-        #expect(door.wanted(after: 600) == promised * 2)
+        let first = door.lessChoiceAfter[0]
+        #expect(door.wanted(after: 0) == plenty)
+        #expect(door.wanted(after: first) == plenty - promised)
+        #expect(door.wanted(after: door.limit) == plenty - 2 * promised)
+        #expect(door.wanted(after: 600) == plenty - 2 * promised)
 
-        #expect(door.stands(posts: promised * 3, looked: 300, waited: 45, nothingIsLeft: false))
-        #expect(!door.stands(posts: promised * 3 - 1, looked: 300, waited: 54, nothingIsLeft: false))
-        #expect(door.stands(posts: promised * 2, looked: 300, waited: 55, nothingIsLeft: false))
-        #expect(!door.stands(posts: promised * 2 - 1, looked: 300, waited: 600, nothingIsLeft: false))
+        func opens(on posts: Int, after waited: TimeInterval) -> Bool {
+            door.stands(posts: posts, looked: 300, waited: waited, nothingIsLeft: false)
+        }
+        #expect(opens(on: plenty - promised, after: first))
+        #expect(!opens(on: plenty - promised - 1, after: door.limit - 1))
+        #expect(opens(on: plenty - 2 * promised, after: door.limit))
+        #expect(!opens(on: plenty - 2 * promised - 1, after: 600))
 
         var tireless = door
         tireless.lessChoiceAfter = Array(stride(from: 1, to: 100, by: 1))
@@ -51,9 +67,9 @@ struct OpeningDoorTests {
     @Test("One that was too small may do later, and nobody has to ask in between")
     func theNextStep() {
         #expect(door.nextStep(after: 0) == door.patience)
-        #expect(door.nextStep(after: door.patience) == 45)
-        #expect(door.nextStep(after: 45) == 55)
-        #expect(door.nextStep(after: 55) == nil)
+        #expect(door.nextStep(after: door.patience) == door.lessChoiceAfter[0])
+        #expect(door.nextStep(after: door.lessChoiceAfter[0]) == door.limit)
+        #expect(door.nextStep(after: door.limit) == nil)
     }
 
     @Test("Time spent somewhere else is not time waited")
@@ -77,7 +93,7 @@ struct OpeningDoorTests {
 
     @Test("A quick phone looks further before it opens, but not past the chapter")
     func quickPhones() {
-        #expect(!door.stands(posts: plenty, looked: 300, waited: 5, nothingIsLeft: false))
+        #expect(!door.stands(posts: plenty, looked: 300, waited: door.patience - 1, nothingIsLeft: false))
         #expect(door.stands(
             posts: plenty, looked: DeviceFeedDefaults.chapterFrames, waited: 5,
             nothingIsLeft: false
@@ -118,7 +134,7 @@ struct OpeningDoorTests {
         #expect(next(after: 240, posts: 3) == 320)
         #expect(next(after: 240, posts: plenty) == 320)
         // Fewer are enough later, and are there sooner.
-        #expect(next(after: 240, posts: 14, waited: door.limit) == 240 * 16 / 14)
+        #expect(next(after: 240, posts: 20, waited: door.limit) == 240 * 24 / 20)
     }
 
     @Test("How much is still to come follows what has been learned")
@@ -135,7 +151,7 @@ struct OpeningDoorTests {
         ) == 400)
         // A quick phone looks at all of it.
         #expect(door.enoughToOpen(
-            posts: plenty, arranged: 200, looked: 300, pace: 60, waited: 5
+            posts: plenty, arranged: 200, looked: 300, pace: 200, waited: 1
         ) == chapter)
         #expect(door.enoughToOpen(
             posts: 1, arranged: 200, looked: 210, pace: 14, waited: 20
@@ -144,22 +160,22 @@ struct OpeningDoorTests {
 
     @Test("A slow phone counts to what it will have when less is asked")
     func enoughOnASlowPhone() {
-        // At 55 seconds it has looked at 275, and 16 posts take 200 of them.
+        // Of what it has looked at by 60 seconds, 32 posts take a little more.
         #expect(door.enoughToOpen(
             posts: 0, arranged: 0, looked: 50, pace: 5, waited: 10
-        ) == 275)
-        // It has 24 posts by 45 seconds, and opens as soon as it may.
+        ) == 320)
+        // It has 32 posts by 60 seconds, and opens as soon as it may.
         #expect(door.enoughToOpen(
             posts: 16, arranged: 160, looked: 200, pace: 5, waited: 35
-        ) == 250)
+        ) == 325)
         // Past the last step only the posts are missing.
         #expect(door.enoughToOpen(
-            posts: 12, arranged: 180, looked: 200, pace: 4, waited: 60
-        ) == 240)
+            posts: 12, arranged: 180, looked: 200, pace: 4, waited: door.limit
+        ) == 360)
         // As many as the first arrangement takes, however slow.
         #expect(door.enoughToOpen(
             posts: 0, arranged: 0, looked: 10, pace: 1, waited: 10
-        ) == 200)
+        ) == 240)
     }
 
     @Test("A better take of what the feed opens with is waited for, once")

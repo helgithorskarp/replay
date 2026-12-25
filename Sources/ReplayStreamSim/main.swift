@@ -247,7 +247,8 @@ if environment["REPLAY_SIM_FIRST_MINUTE"] != nil {
             ))
         },
         lookSeconds: seconds("LOOK", 0.27), wordSeconds: seconds("WORDS", 0.38),
-        pageSeconds: seconds("PAGE", 3), door: door
+        pageSeconds: seconds("PAGE", 3), door: door, drag: seconds("DRAG", 1),
+        framesAtFirst: Int(seconds("FRAMES", Double(OpeningScanPlan.framesAtFirst)))
     ).play()
     print(String(
         format: "first minute: opens after %.1f s on %d posts made of %d photographs"

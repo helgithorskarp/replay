@@ -7,11 +7,16 @@ import ReplayCore
 ///   REPLAY_SIM_LOOK=0.27         seconds a lane needs for one look
 ///   REPLAY_SIM_WORDS=0.38        seconds a lane needs to read one picture
 ///   REPLAY_SIM_PAGE=3            seconds the reader gives each post
+///   REPLAY_SIM_DRAG=1            how much slower the lanes are beside an arrangement
 ///   REPLAY_SIM_FEED=<path>       writes the feed the reader was given, for
 ///                                `REPLAY_GIVEN` in `replay-diag`
 ///
 /// The rules are the app's: `OpeningScanPlan`, `OpeningDoor`, `ReadBeforeShow`,
-/// `StreamingRevealPolicy`, `PassRerunSchedule`. Only time is made up.
+/// `StreamingRevealPolicy`, `PassRerunSchedule`. Only time is made up, and it is on
+/// the kind side: listing the library, loading the models and flying to the first
+/// post are not counted, nothing read casts a doubt or is refused, and a clip is
+/// glanced at in its first moment, because later ones were not kept. What it says is
+/// the least a phone needs.
 struct FirstMinute {
     var assets: [AssetRecord]
     var signals: [String: VisionSignals]
@@ -24,6 +29,8 @@ struct FirstMinute {
     var wordSeconds: Double
     var pageSeconds: Double
     var door = OpeningDoor.standard
+    var drag = 1.0
+    var framesAtFirst = OpeningScanPlan.framesAtFirst
 
     struct Outcome {
         var openedAt = 0.0
@@ -78,7 +85,7 @@ struct FirstMinute {
 
         var line = OpeningScanPlan.order(
             assets: readable, limit: DeviceFeedDefaults.chapterFrames,
-            framesPerOccasion: OpeningScanPlan.framesAtFirst
+            framesPerOccasion: framesAtFirst
         )
         var asked = Set<String>()
         var known: [String: VisionSignals] = [:]
@@ -370,7 +377,10 @@ struct FirstMinute {
                 case .words(let id): isClip(id)
                     ? (wordSeconds + lookSeconds) * looks : wordSeconds
                 }
-                lanes[lane] = (now + took * (isOpen ? 1.5 : 1), job)
+                let isBesideOne = making.map { $0.ready > now } ?? false
+                lanes[lane] = (
+                    now + took * (isOpen ? 1.5 : 1) * (isBesideOne ? drag : 1), job
+                )
             }
 
             var next = min(turnsAt > now ? turnsAt : .infinity, resumesAt > now ? resumesAt : .infinity)
