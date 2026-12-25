@@ -193,7 +193,8 @@ func packedPlan(
     assetIDs: [String],
     videoTrimIDs: [String],
     framesTile: Bool,
-    pageAspect: Double
+    pageAspect: Double,
+    opensLarge: Bool
 ) -> [(shape: String, ids: [String])]? {
     guard let archetype = PostArchetype(rawValue: rawArchetype),
           !assetIDs.isEmpty else { return nil }
@@ -221,7 +222,8 @@ func packedPlan(
             assetIDs: assetIDs, assetsByID: assetsByID,
             vector: { embeddingsByID[$0] }
         ),
-        pageAspect: pageAspect
+        pageAspect: pageAspect,
+        opensLarge: opensLarge
     ).map { (shape: $0.shape.rawValue, ids: $0.assetIDs) }
 }
 
@@ -293,7 +295,8 @@ if let dumpURL {
                     (post["videoTrims"] as? [String: Any] ?? [:]).keys
                 ),
                 framesTile: post["tileDimensionsAgree"] as? Bool ?? true,
-                pageAspect: Double(pageAspect)
+                pageAspect: Double(pageAspect),
+                opensLarge: post["opensLarge"] as? Bool ?? false
             )
         )
     }
