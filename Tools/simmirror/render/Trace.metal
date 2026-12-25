@@ -209,11 +209,11 @@ inline float3 stars(float3 dir, constant Frame& f) {
         for (int c = 0; c < 2; c++) for (int b = 0; b < 2; b++) for (int a = 0; a < 2; a++) {
             float3 cell = i + float3(a, b, c) * sign(fract(q) - 0.5f);
             float3 h = hash3(cell + layer * 311.0f);
-            if (h.x > 0.13f) continue;
+            if (h.x > 0.030f) continue;
             float3 star = normalize(cell + 0.25f + 0.5f * hash3(cell + 71));
             float d2 = 2 * (1 - dot(star, dir));
-            float power = 0.045f / (h.y * h.y + 0.012f);
-            float size = f.right.w * 0 + f.extra[2].w;
+            float power = 0.006f / (h.y * h.y + 0.0010f);
+            float size = f.extra[2].w;
             float3 tint = mix(float3(1.0f, 0.80f, 0.60f), float3(0.72f, 0.84f, 1.0f), h.z);
             sum += tint * power * exp(-d2 / (size * size));
         }
@@ -344,7 +344,7 @@ inline Meeting meet(float3 from, float3 dir, uint mask, thread const World& w, c
         float facing = abs(dot(n, dir));
         float3 body = mix(float3(1.0f, 0.42f, 0.09f), float3(1.0f, 0.70f, 0.32f), ramp(uv.y, 0.15f, 0.6f));
         float strong = ramp(uv.y, 0.05f, 0.35f) * (1 - 0.6f * ramp(uv.y, 0.75f, 1.0f));
-        s.glow = what.glow.rgb * (body * strong * (0.25f + facing) + float3(0.02f, 0.05f, 0.16f) * (1 - ramp(uv.y, 0.0f, 0.3f)));
+        s.glow = what.glow.rgb * (body * strong * (0.25f + facing) + float3(0.012f, 0.022f, 0.055f) * (1 - ramp(uv.y, 0.0f, 0.3f)));
         s.colour = 0;
         break;
     }
@@ -373,13 +373,13 @@ inline Meeting meet(float3 from, float3 dir, uint mask, thread const World& w, c
     case COFFEE: {
         // Foam that was poured as a leaf.
         float2 q = uv;
-        // A heart, drawn by lifting the jug through three rings.
+        // A heart.
         float2 h = (q + 0.03f * float2(noise(float3(q * 4, 2)), noise(float3(q * 4, 6)))) / 0.56f;
         h.y = -h.y + 0.12f;
         float fold = h.y - 0.62f * pow(abs(h.x), 0.72f) + 0.10f;
         float leaf = 1 - ramp(length(float2(h.x * 0.95f, fold)), 0.88f, 0.93f);
         float ring = length(float2(h.x * 0.95f, fold));
-        leaf *= 1 - 0.85f * ramp(ring, 0.66f, 0.70f) * (1 - ramp(ring, 0.73f, 0.77f)) * ramp(-h.y, -0.65f, 0.1f);
+        leaf *= 1 - 0.30f * ramp(ring, 0.45f, 0.85f);
         float bubbles = cells(q * 42).x;
         float3 crema = mix(float3(0.30f, 0.125f, 0.035f), float3(0.17f, 0.062f, 0.016f), ramp(length(q) + 0.2f * noise(float3(q * 7, 4)), 0.4f, 1.0f));
         s.colour = mix(crema * (0.9f + 0.2f * ramp(bubbles, 0.1f, 0.5f)), float3(0.80f, 0.66f, 0.46f), leaf);
@@ -483,7 +483,7 @@ inline float3 lamps(thread const Surface& s, float3 v, float3 from, thread const
 // MARK: One sample
 
 inline float3 sample(float3 from, float3 dir, thread const World& w, constant Frame& f,
-                     uint2 pixel, thread Chance& chance) {
+                     uint2 pixel, thread Chance& chance, thread bool& plain) {
     float3 light = 0, carried = 1;
     bool sharp = true, counted = false, wet = false, straight = true;
     float travelled = 0;
@@ -521,6 +521,7 @@ inline float3 sample(float3 from, float3 dir, thread const World& w, constant Fr
         }
         if (!m.any) {
             light += carried * skyOf(from, dir, w, f, sharp, sharp && !counted);
+            plain = depth == 0;
             break;
         }
         thread Surface& s = m.s;
@@ -680,10 +681,12 @@ kernel void trace(constant Frame& f [[buffer(0)]], constant uint2* tiles [[buffe
         from += (normalize(f.right.xyz) * cos(a) + normalize(f.up.xyz) * sin(a)) * r * f.eye.w;
         dir = sharp - from;
     }
-    float3 light = sample(from, normalize(dir), w, f, pixel, chance);
+    bool plain = false; // nothing but sky: the sun may outshine everything else
+    float3 light = sample(from, normalize(dir), w, f, pixel, chance, plain);
     if (!all(isfinite(light))) light = 0;
     float top = max(max(light.x, light.y), light.z);
-    if (top > f.forward.w) light *= f.forward.w / top;
+    float most = f.forward.w * (plain ? 40 : 1);
+    if (top > most) light *= most / top;
     uint where = pixel.y * f.size.x + pixel.x;
     float4 old = f.size.z == 0 ? float4(0) : film[where];
     film[where] = old + float4(light, 1);

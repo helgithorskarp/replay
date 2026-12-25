@@ -29,6 +29,7 @@ func makeScene(_ name: String, _ s: Settings, cache: URL) throws -> Scene {
 func movingWaves(_ name: String, _ s: Settings, at second: Float) -> Waves? {
     switch name {
     case "pool": Waves(size: 7, wind: 2.0, towards: 0.8, height: s.number("ripples", 0.020), depth: 1.5, shortest: 0.05, time: second, seed: 15, spreadOut: 0.4)
+    case "north": Waves(size: 34, wind: 3.0, towards: 0.9, height: s.number("ripples", 0.030), time: second, seed: 6)
     default: nil
     }
 }

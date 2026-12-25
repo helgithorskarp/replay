@@ -119,7 +119,7 @@ func lake(_ s: Settings, _ cache: URL) -> Scene {
     scene.put(hills.tiles(material: meadow, at: V3(0, -sink, 0)))
     // The far bank, near enough for single trees to stand out of the mist.
     func bank(_ x: Float, _ z: Float) -> Float {
-        let r = simd_length(V2(x * 0.72, z + 40)), edge = 92 + 34 * Noise.layers(x / 90, z / 90, 3, 167)
+        let r = simd_length(V2(x * 0.72, z + 40)), edge = 92 + 400 * simd_smoothstep(-10, 60, z) + 34 * Noise.layers(x / 90, z / 90, 3, 167)
         return simd_clamp((r - edge) * 0.10, -3, 9) + 0.6 * Noise.layers(x / 14, z / 14, 3, 168)
     }
     let shore = Land(n: 513, size: 700, bank)

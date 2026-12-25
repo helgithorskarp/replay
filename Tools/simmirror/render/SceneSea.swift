@@ -137,7 +137,7 @@ func shore(_ s: Settings) -> Scene {
 
 func pool(_ s: Settings) -> Scene {
     var scene = Scene()
-    let tile = scene.material(Material(.tiles, V3(0.20, 0.52, 0.60), shine: 0.04, bumps: 0.20)), stone = scene.material(Material(.tiles, V3(0.70, 0.64, 0.55), shine: 0.02, bumps: 0.62))
+    let tile = scene.material(Material(.tiles, V3(0.20, 0.52, 0.60), rough: 0.24, shine: 0.04, bumps: 0.20)), stone = scene.material(Material(.tiles, V3(0.78, 0.71, 0.60), rough: 0.13, shine: 0.02, bumps: 0.62))
     let edge = scene.material(Material(.plain, V3(0.74, 0.70, 0.62), rough: 0.6, bumps: 0.1, bump: 0.1)), sea = scene.material(Material(.water))
     let w: Float = 3.4, l: Float = 7.0, d: Float = 1.5
     var m = Mesh()
@@ -170,7 +170,7 @@ func pool(_ s: Settings) -> Scene {
         if n == 1 { b.add(solid(from: V3(0.1, 0.4, -0.1), to: V3(0.9, 0.6, 0.85), cell: 0.025, material: { _ in towel }) { p in Shape.box(p - V3(0.5, 0.485, 0.36), V3(0.28, 0.022, 0.37), 0.02) + 0.006 * Noise.one(p.x * 7, p.z * 7, 4) }) }
         scene.put(b, place(V3(w + 1.0, 0, z), turn: 0.03 * Float(n * 2 - 1)))
     }
-    palm(&scene, at: V3(-w - 1.7, 0.1, -3.2), high: 6.5, seed: 4); palm(&scene, at: V3(-w - 2.6, 0.1, 4.4), high: 5.2, seed: 5)
+    if s.whole("palms", 0) > 0 { palm(&scene, at: V3(-w - 1.7, 0.1, -3.2), high: 6.5, seed: 4); palm(&scene, at: V3(-w - 2.6, 0.1, 4.4), high: 5.2, seed: 5) }
     return scene
 }
 
@@ -202,7 +202,7 @@ func palm(_ scene: inout Scene, at p: V3, high: Float, seed: Int) {
 
 func pier(_ s: Settings, _ cache: URL) -> Scene {
     var scene = Scene()
-    let sea = scene.material(Material(.water)), board = scene.material(Material(.plain, V3(0.19, 0.145, 0.105), rough: 0.7, shine: 0.03, bumps: 0.07, bump: 0.35)), post = scene.material(Material(.plain, V3(0.10, 0.075, 0.055), bumps: 0.12, bump: 0.5))
+    let sea = scene.material(Material(.water)), board = scene.material(Material(.plain, V3(0.19, 0.145, 0.105), rough: 0.7, shine: 0.03, bumps: 0.03, bump: 0.10)), post = scene.material(Material(.plain, V3(0.10, 0.075, 0.055), bumps: 0.12, bump: 0.5))
     let size: Float = 60
     let waves = Waves(size: size, wind: s.number("wind", 5), towards: 1.9, height: s.number("ripples", 0.16), seed: 14)
     scene.waves = waves
@@ -248,9 +248,12 @@ func pier(_ s: Settings, _ cache: URL) -> Scene {
     }
     if let q = s.list("lighthouse") { // x, z, height
         let rock = highland("skerry", seed: 51, width: 900, top: 60, steep: 1.3, cut: 0.30, fine: 1025, cache: cache) { x, z in max(0, 1 - 2.6 * simd_length(V2(x, z * 1.3))) + 0.02 }
-        var land = rock, top: Float = 0
-        for n in land.h.indices { top = max(top, land.h[n]) }
-        for n in land.h.indices { land.h[n] = land.h[n] / top * 26 - 5 }
+        var land = rock
+        let top = land.h.max()!, foot = land.h.min()! + 9
+        for j in 0..<land.n { for i in 0..<land.n { // only the middle stands out of the sea
+            let r = simd_length(V2(Float(i), Float(j)) / Float(land.n - 1) - 0.5)
+            land.h[j * land.n + i] = (land.h[j * land.n + i] - foot) / (top - foot) * 27 - 5 - 60 * simd_smoothstep(0.26, 0.40, r)
+        } }
         let stone = scene.material(Material(.mountain, V3(0.13, 0.115, 0.10), bumps: 0.035, bump: 1, glow: V3(9000, 100, 5)))
         scene.put(land.tiles(material: stone, at: V3(q[0], 0, q[1])))
         let y = land.at(0, 0) - 1, h = q[2]

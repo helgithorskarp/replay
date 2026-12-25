@@ -19,9 +19,10 @@ func dunes(_ s: Settings, _ cache: URL) -> Scene {
         h += 13 * wave(small, 0.72) * simd_clamp(0.6 + 0.8 * Noise.one(x / 240, z / 240, seed + 6), 0, 1)
         return h + 6 * Noise.layers(x / 260, z / 260, 2, seed + 8)
     }
-    let land = Land.kept("dunes-\(seed)-c", in: cache) {
+    let land = Land.kept("dunes-\(seed)-e", in: cache) {
         var land = Land(n: 2049, size: width, height)
         land.slide(0.64, rounds: 150)
+        land.soften(6) // no stairs along the crests
         return land
     }
     let colour = s.three("colour", V3(0.60, 0.335, 0.165))

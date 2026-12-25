@@ -89,7 +89,7 @@ func north(_ s: Settings, _ cache: URL) -> Scene {
     var m = Mesh()
     m.pane(V3(-40_000, 0, 40_000), V3(40_000, 0, 40_000), V3(40_000, 0, -40_000), V3(-40_000, 0, -40_000), sea)
     scene.put(m, casts: false)
-    scene.waves = Waves(size: 34, wind: 3.0, towards: 0.9, height: s.number("ripples", 0.030), seed: 6)
+    scene.waves = movingWaves("north", s, at: 0)
     // The shore: boulders and snow, a little bay in front.
     func height(_ x: Float, _ z: Float) -> Float {
         // Our side of the cove, and the tongue of land across it where the cabins stand.

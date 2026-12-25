@@ -171,6 +171,17 @@ struct Land {
         return land
     }
 
+    /// Every point moves towards the mean of its neighbours.
+    mutating func soften(_ rounds: Int) {
+        for _ in 0..<rounds {
+            let old = h
+            for j in 1..<(n - 1) { for i in 1..<(n - 1) {
+                let at = j * n + i, sides = old[at - 1] + old[at + 1] + old[at - n] + old[at + n]
+                h[at] = 0.25 * old[at] + 0.125 * sides + 0.0625 * (old[at - n - 1] + old[at - n + 1] + old[at + n - 1] + old[at + n + 1])
+            } }
+        }
+    }
+
     /// As triangles, in tiles, wherever `wanted` says yes to the middle of a tile.
     func tiles(material: Int, side: Int = 64, every: Int = 1, at origin: V3 = .zero, mark: ((Float, Float) -> V2)? = nil,
                wanted: (Float, Float) -> Bool = { _, _ in true }) -> [Mesh] {

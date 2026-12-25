@@ -218,7 +218,7 @@ func coffee(_ s: Settings) -> Scene {
     }
     scene.put(vase, place(s.three("vase", V3(-0.17, 0, -0.20))))
     // Light through the open window: the sky itself, asked for directly.
-    let sky = s.number("sky", 1.0)
+    let sky = s.number("sky", 3.0)
     if sky > 0 { scene.lamps.append(Lamp(pane: V3(x - 0.2, (lo + hi) / 2, (a + b) / 2), V3(0, 0, (b - a) / 2), V3(0, (hi - lo) / 2, 0), V3(0.80, 0.92, 1.05) * sky)) }
     return scene
 }

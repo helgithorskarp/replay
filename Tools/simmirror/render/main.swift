@@ -38,6 +38,8 @@ func frame(_ s: Settings, _ scene: Scene, width: Int, height: Int, sun: Float) -
         if let up = s.values["above"] as? NSNumber { eye.y = ground(eye.x, eye.z) + up.floatValue }
         if let up = s.values["lookAbove"] as? NSNumber { look.y = ground(look.x, look.z) + up.floatValue }
     }
+    let drift = s.three("drift") * s.number("second") // a camera that moves, metres a second
+    eye += drift; look += drift
     let forward = simd_normalize(look - eye), roll = s.number("roll") * .pi / 180
     let north = abs(forward.y) > 0.999 ? V3(0, 0, -1) : V3(0, 1, 0)
     let right0 = simd_normalize(simd_cross(forward, north)), up0 = simd_cross(right0, forward)

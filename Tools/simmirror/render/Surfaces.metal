@@ -64,17 +64,17 @@ inline void sand(thread Surface& s, constant Material& m, float dist, float3 win
     // The wind draws lines across itself; on the steep side the sand only slides.
     float lee = ramp(s.n.y, 0.80f, 0.88f);
     float2 across = normalize(wind.xz);
-    float along = dot(p.xz, across) + 0.55f * noise(p * 0.55f) + 0.16f * noise(p * 2.3f);
+    float along = dot(p.xz, across) + 0.42f * noise(p * 0.30f) + 0.035f * noise(p * 1.7f);
     float side = dot(p.xz, float2(-across.y, across.x));
     float wave = 0.125f * m.more.z, a = along / wave * 2 * PI + 1.3f * noise(float3(side * 0.9f, along * 0.5f, 1));
-    float fade = exp(-dist * wave * 0.0f - dist / (90 * m.more.z));
+    float fade = exp(-dist / (26 * m.more.z));
     float ripple = cos(a) + 0.35f * cos(2 * a + 0.8f);
     float3 slope = float3(across.x, 0, across.y) * ripple * 0.30f * lee * fade * m.more.w;
     float4 broad = layered(p / 13, 4);
     float4 grain = noised(p * 90);
-    slope += broad.yzw * 0.10f + grain.yzw * 0.10f * exp(-dist / 7);
+    slope += broad.yzw * 0.022f + grain.yzw * 0.10f * exp(-dist / 7);
     s.n = bumped(s.n, slope, 1);
-    s.colour = m.colour.rgb * (1 + 0.10f * broad.x + 0.12f * grain.x * exp(-dist / 7)
+    s.colour = m.colour.rgb * (1 + 0.05f * broad.x + 0.12f * grain.x * exp(-dist / 7)
                                - 0.07f * fade * lee * sin(a));
     s.rough = 0.9f;
 }
@@ -167,10 +167,10 @@ inline void litter(thread Surface& s, constant Material& m) {
     float3 a = cells(q), b = cells(q * 1.7f + 9.1f);
     float tone = mix(a.z, b.z, 0.4f);
     float4 broad = layered(s.p * 0.7f, 4);
-    float3 leaf = mix(float3(0.16f, 0.060f, 0.018f), float3(0.34f, 0.15f, 0.038f), tone);
+    float3 leaf = mix(float3(0.13f, 0.068f, 0.030f), float3(0.36f, 0.20f, 0.070f), tone);
     leaf *= 0.45f + 0.8f * ramp(a.y - a.x, 0.02f, 0.3f);
     float3 moss = float3(0.05f, 0.075f, 0.018f);
-    s.colour = mix(leaf, moss, ramp(broad.x + 0.15f * tone, 0.12f, 0.42f)) * m.colour.rgb;
+    s.colour = mix(leaf, moss, 0.6f * ramp(broad.x + 0.5f * tone, 0.30f, 0.90f)) * m.colour.rgb;
     float3 lean = (hash3(float3(a.z * 91, b.z * 37, 1)) - 0.5f);
     s.n = normalize(s.n + lean * 0.9f + broad.yzw * -0.2f);
     s.rough = 0.65f;
@@ -218,10 +218,10 @@ inline void tiles(thread Surface& s, constant Material& m, float2 uv) {
     float2 d = min(w, 1 - w);
     float joint = ramp(min(d.x, d.y), 0.025f, 0.06f);
     float3 h = hash3(float3(i, 3));
-    float3 colour = m.colour.rgb * (0.80f + 0.36f * h.x) * mix(float3(1), float3(0.85f, 1.02f, 1.1f), h.y);
-    s.colour = mix(float3(0.62f, 0.66f, 0.64f), colour, joint);
+    float3 colour = m.colour.rgb * (1 - m.colour.a * (0.5f - h.x)) * mix(float3(1), float3(0.85f, 1.02f, 1.1f), h.y * m.colour.a * 2);
+    s.colour = mix(mix(m.colour.rgb, float3(0.62f), 0.7f), colour, joint);
     s.n = normalize(s.n + (h - 0.5f) * 0.03f * joint);
-    s.rough = mix(0.9f, 0.18f, joint);
+    s.rough = mix(0.9f, m.more.z > 0.4f ? 0.55f : 0.18f, joint);
 }
 
 inline void asphalt(thread Surface& s, constant Material& m) {
