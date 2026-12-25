@@ -3298,6 +3298,30 @@ public enum FeedRanker {
         return outcome
     }
 
+    /// The posts that may take in a frame of their day. An occasion told in chapters
+    /// was divided by the clock, so a frame joins the chapter it was taken closest to
+    /// or none: otherwise one sitting stands in two posts.
+    static func tellings(
+        _ hosts: [Int],
+        open stray: AssetRecord,
+        prepared: [PreparedPost],
+        assetsByID: [String: AssetRecord]
+    ) -> [Int] {
+        guard hosts.count > 1 else { return hosts }
+        var nearest: [String: TimeInterval] = [:]
+        let told = hosts.map { index -> (occasion: String, away: TimeInterval) in
+            let spec = prepared[index].spec
+            let away = spec.orderedAssetIDs.compactMap { assetsByID[$0] }
+                .map { abs($0.creationDate.timeIntervalSince(stray.creationDate)) }
+                .min() ?? .infinity
+            let occasion = RankingPolicy.occasionHistoryKey(spec.provenance.clusterID)
+            nearest[occasion] = min(away, nearest[occasion] ?? .infinity)
+            return (occasion, away)
+        }
+        return zip(hosts, told).filter { $1.away <= nearest[$1.occasion] ?? .infinity }
+            .map(\.0)
+    }
+
     /// Rescues frames of an occasion the feed tells nowhere.
     ///
     /// `absorbStrandedFrames` gives a frame to the post that tells its cluster.
@@ -3434,15 +3458,17 @@ public enum FeedRanker {
                 continue
             }
             let day = dayKey(stray)
-            guard let hosts = hostsByDay[day] else { continue }
+            // A kind is an eligible host, since its synthetic cluster is absent from
+            // `clustersByID` like an aggregate's, but it may not take a sibling's frame.
+            let hosts = tellings(
+                (hostsByDay[day] ?? []).filter {
+                    !partitions.crossesAKindBoundary(
+                        assetID: stray.stableID, host: $0, prepared: prepared
+                    )
+                },
+                open: stray, prepared: prepared, assetsByID: assetsByID
+            )
             for index in hosts {
-                // A kind is an eligible host, since its synthetic cluster is absent from
-                // `clustersByID` like an aggregate's, but it may not take a sibling's frame.
-                if partitions.crossesAKindBoundary(
-                    assetID: stray.stableID, host: index, prepared: prepared
-                ) {
-                    continue
-                }
                 let ceiling = archetypeFrameCeiling(
                     prepared[index].spec.archetype,
                     configuration: context.configuration

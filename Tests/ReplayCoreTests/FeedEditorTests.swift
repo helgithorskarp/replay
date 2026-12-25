@@ -399,6 +399,40 @@ struct FeedEditorTests {
         ]) == [["on-the-sofa", "in-the-hall"], ["concert"]])
     }
 
+    // MARK: - Which post a picture may still join
+
+    /// The posts that may take a picture in, of an evening told in two chapters
+    /// and a lunch somewhere else.
+    private func open(second: Double) -> [String] {
+        let shown: [(id: String, second: Double)] = [
+            ("lunch", -9_000), ("seats", 0), ("seats-again", 600), ("stage", 5_400),
+        ]
+        let assets = shown.map {
+            AssetRecord(stableID: $0.id, creationDate: start.addingTimeInterval($0.second))
+        }
+        let prepared = [
+            post("early", ["seats", "seats-again"], cluster: "day:2024-05-04:story-ch0"),
+            post("late", ["stage"], cluster: "day:2024-05-04:story-ch1"),
+            post("lunch", ["lunch"], cluster: "outing:canteen"),
+        ]
+        let stray = AssetRecord(
+            stableID: "stray", creationDate: start.addingTimeInterval(second)
+        )
+        return FeedRanker.tellings(
+            Array(prepared.indices), open: stray, prepared: prepared,
+            assetsByID: Dictionary(uniqueKeysWithValues: assets.map { ($0.stableID, $0) })
+        ).map { prepared[$0].candidate.id }
+    }
+
+    @Test("A picture joins the chapter it was taken closest to, not its neighbour")
+    func theNearestChapter() {
+        #expect(open(second: 900) == ["early", "lunch"])
+        #expect(open(second: 5_000) == ["late", "lunch"])
+        // Another occasion of the day is no chapter of this one: the picture was taken
+        // nearer to the seats, and the lunch may have it all the same.
+        #expect(open(second: -3_000) == ["early", "lunch"])
+    }
+
     // MARK: - A photograph that may stand alone
 
     @Test("The interest head answers for a still it is sure of, never for a clip")
