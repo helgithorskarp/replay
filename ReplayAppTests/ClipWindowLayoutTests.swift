@@ -5,32 +5,16 @@ import UIKit
 @testable import Replay
 import ReplayCore
 
-/// THE FREEZE OF 0815, WRITTEN DOWN AS AN INVARIANT.
+/// Laying out the player view must not change the view's own geometry.
 ///
-/// `pack.wideClipSolo` gave a lone wide clip a window to be drawn through, and
-/// `PlayerLayerView` implemented that window as a LAYOUT: the picture laid out
-/// at `bounds / window` and slid so the window's corner lands on the view's.
-/// The arithmetic was right. Where it was written was fatal.
-///
-/// The first version wrote that rectangle onto `playerLayer`, and
-/// `playerLayer` IS the view's own backing layer (`layerClass` returns
-/// `AVPlayerLayer`). So `layoutSubviews` set the view's OWN frame, from inside
-/// the layout pass, to something `1 / window.width` times wider than the bounds
-/// it had just read. `CALayer.setBounds` marks the layer as needing layout when
-/// the size changes, so the pass ran again on the bigger bounds and grew it
-/// again — a geometric series with ratio `1 / window.width` (2.37 for a 16:9
-/// clip in the roll's own 3:4 page) that never converges. The main thread never
-/// came back: music kept playing on its own thread, the last committed frame
-/// stayed on screen, and no touch was ever delivered.
-///
-/// THE INVARIANT THAT MAKES IT IMPOSSIBLE: laying out this view must not change
-/// this view's own geometry. The window is applied to a SUBLAYER now, so a
-/// layout pass reads `bounds` and writes something that is not `bounds` — and
-/// `layoutSubviews` is therefore a pure function of its inputs and idempotent,
-/// which is what the repetition tests below assert.
+/// A lone wide clip is drawn through a window: the picture laid out at
+/// `bounds / window` and slid into place. Written onto the view's backing
+/// layer, that resizes the view from inside its own layout pass, which grows
+/// it again on every pass and never lets go of the main thread. So the window
+/// is applied to a sublayer, and `layoutSubviews` is idempotent, which the
+/// repetition tests below assert.
 final class ClipWindowLayoutTests: XCTestCase {
-    /// A 16:9 clip cropped into the roll's own 3:4 page: the exact shape of the
-    /// page the owner's feed opened on. `width` is `0.75 / (16/9)`.
+    /// A 16:9 clip cropped into a 3:4 page. `width` is `0.75 / (16/9)`.
     private var wideClipWindow: NormalizedRect {
         NormalizedRect(x: 0.29, y: 0, width: 0.421875, height: 1)
     }
@@ -45,11 +29,7 @@ final class ClipWindowLayoutTests: XCTestCase {
         return view
     }
 
-    /// THE REGRESSION. One layout pass, and the view is the size it was.
-    ///
-    /// Before the fix this assertion reads 931.6 against 393: the pass had
-    /// resized the view it was laying out, which is the first turn of the loop
-    /// that froze the phone.
+    /// One layout pass, and the view is the size it was.
     @MainActor
     func testLayingOutACroppedClipDoesNotResizeTheViewItself() {
         let view = makeView(window: wideClipWindow)
@@ -61,11 +41,8 @@ final class ClipWindowLayoutTests: XCTestCase {
         XCTAssertEqual(view.bounds.size.height, before.height, accuracy: 0.0001)
     }
 
-    /// THE LOOP ITSELF, RUN BOUNDED SO THE TEST CANNOT HANG.
-    ///
-    /// Eight passes is what UIKit would do in the first fraction of a second.
-    /// Before the fix the width is 2.37^8 = 985x the page by the eighth; after
-    /// it, every pass reads and writes the same numbers.
+    /// Repeated layout, run a bounded number of times so the test cannot hang:
+    /// every pass reads and writes the same numbers.
     @MainActor
     func testRepeatedLayoutPassesAreIdempotent() {
         let view = makeView(window: wideClipWindow)
@@ -86,9 +63,8 @@ final class ClipWindowLayoutTests: XCTestCase {
         }
     }
 
-    /// The window arithmetic itself, unchanged by the move to a sublayer: the
-    /// whole clip drawn at the size that makes the window fill the view, slid so
-    /// the window's corner lands on the view's own.
+    /// The window arithmetic: the whole clip drawn at the size that makes the
+    /// window fill the view, slid so the window's corner lands on the view's own.
     @MainActor
     func testTheWindowFillsTheViewWithTheRightPartOfTheClip() {
         let view = makeView(window: wideClipWindow)
@@ -104,9 +80,8 @@ final class ClipWindowLayoutTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(drawn.maxX, page.width - 0.01)
     }
 
-    /// EVERY OTHER CLIP IN THE FEED, which is most of them: no window, and the
-    /// picture fills the view's bounds and aspect-fits inside it exactly as it
-    /// has since long before `pack.wideClipSolo`.
+    /// Most clips have no window: the picture fills the view's bounds and
+    /// aspect-fits inside it.
     @MainActor
     func testAClipWithNoWindowFillsItsBounds() {
         let view = makeView(window: nil)
@@ -119,9 +94,8 @@ final class ClipWindowLayoutTests: XCTestCase {
         XCTAssertEqual(view.clipLayerFrameForTesting, CGRect(origin: .zero, size: page))
     }
 
-    /// A DEGENERATE WINDOW MUST NOT DIVIDE BY ZERO. `SoloClipPage` cannot
-    /// produce one, but the view takes the rect from a persisted plan and a
-    /// zero-width window would put an infinity into CoreAnimation's geometry.
+    /// A degenerate window must not divide by zero. `SoloClipPage` cannot produce
+    /// one, but the view takes the rect from a stored plan.
     @MainActor
     func testADegenerateWindowFallsBackToTheWholeView() {
         let view = makeView(window: NormalizedRect(x: 0, y: 0, width: 0, height: 1))
@@ -131,12 +105,8 @@ final class ClipWindowLayoutTests: XCTestCase {
         XCTAssertEqual(view.clipLayerFrameForTesting, CGRect(origin: .zero, size: page))
     }
 
-    /// THE FULL LAYOUT PASS, driven by UIKit rather than by hand.
-    ///
-    /// `layoutIfNeeded` is what the buggy version could never return from, so
-    /// this is the test that would have hung. It runs the real invalidation
-    /// path — the one that turned a resize inside `layoutSubviews` into an
-    /// endless pass — and asserts the view comes out the size it went in.
+    /// The full layout pass, driven by UIKit rather than by hand: a resize inside
+    /// `layoutSubviews` would keep `layoutIfNeeded` from returning.
     @MainActor
     func testUIKitLayoutPassSettlesOnACroppedClipPage() {
         let host = UIView(frame: CGRect(origin: .zero, size: page))
@@ -154,10 +124,8 @@ final class ClipWindowLayoutTests: XCTestCase {
         )
     }
 
-    /// THE PLAN THE VIEW IS DRAWN FROM. `SoloClipPage` must still hand a wide
-    /// clip a window at all — the hotfix that unbuilt this was a `return nil` at
-    /// the top of it, and a green layout test over a window nothing produces
-    /// would be a green test over a dead path.
+    /// `SoloClipPage` must still hand a wide clip a window, or the layout tests
+    /// above would cover a path nothing uses.
     func testSoloClipPageStillWindowsAWideClip() throws {
         let frame = TemplateFrame(aspect: 16.0 / 9.0)
         let solved = try XCTUnwrap(SoloClipPage.window(frame: frame, isVideo: true))
@@ -165,21 +133,18 @@ final class ClipWindowLayoutTests: XCTestCase {
         XCTAssertEqual(solved.crop.width, 0.421875, accuracy: 0.0001)
         XCTAssertEqual(solved.crop.height, 1, accuracy: 0.0001)
         XCTAssertEqual(solved.rect.width, 1, accuracy: 0.0001)
-        // The window is narrower than the clip, which is exactly the number
-        // the old layout divided the view's own width by, every pass.
+        // The window is narrower than the clip; the layout divides by this width.
         XCTAssertLessThan(solved.crop.width, 1)
     }
 
-    /// And the same frame as a PHOTOGRAPH is untouched, which is the sentence
-    /// that keeps every photo page in the feed byte-identical.
+    /// The same frame as a photograph gets no window.
     func testSoloClipPageLeavesAPhotographAlone() {
         let frame = TemplateFrame(aspect: 16.0 / 9.0)
         XCTAssertNil(SoloClipPage.window(frame: frame, isVideo: false))
     }
 
-    /// THE STRUCTURAL CLAIM, asserted rather than trusted: the layer the layout
-    /// writes to is not the layer the view's own geometry lives in. As long as
-    /// this holds, `layoutSubviews` cannot dirty the layout that called it.
+    /// The layer the layout writes to is not the one holding the view's geometry,
+    /// so `layoutSubviews` cannot invalidate the layout that called it.
     @MainActor
     func testThePlayerLayerIsNotTheViewsBackingLayer() {
         let view = makeView(window: wideClipWindow)

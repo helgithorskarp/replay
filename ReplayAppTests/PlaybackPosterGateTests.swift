@@ -2,16 +2,13 @@
 import XCTest
 @testable import Replay
 
-/// THE CELL-BOUND CLIP MUST NOT PLAY.
+/// A clip drawn in a cell must not play. A wide clip can be one row of a band
+/// or a stack, and such a cell draws the poster with a play badge and mounts no
+/// player. Promotion follows the post's frame order and knows nothing about
+/// pages, so it needs this gate.
 ///
-/// Since `pack.videoSharesBand` a wide clip can be one row of a band or a
-/// stack, and such a cell draws the poster frame with a play badge and mounts
-/// no player. Promotion, though, comes out of the post's FRAME order and knows
-/// nothing about pages — so without this gate a banded clip is made active and
-/// played behind a poster it can never draw into.
-///
-/// Every assertion here is on state `prepareVideos` sets SYNCHRONOUSLY, before
-/// its PhotoKit task runs, so these are honest without a photo library.
+/// Every assertion is on state `prepareVideos` sets synchronously, before its
+/// PhotoKit task runs, so no photo library is needed.
 final class PlaybackPosterGateTests: XCTestCase {
     @MainActor
     private func makeController() -> PlaybackController {

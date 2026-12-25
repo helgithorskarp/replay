@@ -1,9 +1,9 @@
 import XCTest
 
-/// The PITFALLS #20 gesture matrix, automated: after every gesture the feed
-/// must sit exactly on the page these tests predict. Pages carry positional
-/// `feed-page-<index>` accessibility identifiers; carousels say "Page i of n"
-/// as their accessibility value.
+/// The gesture matrix: after every gesture the feed must sit exactly on the
+/// page these tests predict. Pages carry positional `feed-page-<index>`
+/// accessibility identifiers; carousels say "Page i of n" as their
+/// accessibility value.
 final class FeedGestureUITests: XCTestCase {
     private var app: XCUIApplication!
 
@@ -179,9 +179,9 @@ final class FeedGestureUITests: XCTestCase {
         assertSettledPage(0, "top of feed rubber-bands back to the first post")
     }
 
-    /// The carousel/feed interleavings that broke the SwiftUI lock design:
-    /// horizontal swipes must never page the feed, and a vertical swipe
-    /// immediately after a carousel fling (mid-deceleration) must page.
+    /// Carousel and feed gestures interleaved: horizontal swipes must never page
+    /// the feed, and a vertical swipe right after a carousel fling, while it is
+    /// still decelerating, must page.
     func testCarouselAndFeedArbitration() throws {
         let pageIndex = try goToACarousel()
 
@@ -190,8 +190,7 @@ final class FeedGestureUITests: XCTestCase {
         waitForCarouselPosition(2)
         assertSettledPage(pageIndex, "horizontal carousel swipe must not page the feed")
 
-        // Vertical swipe launched while the carousel may still be settling —
-        // the old lock pinned this back to the same post.
+        // Vertical swipe launched while the carousel may still be settling.
         app.swipeLeft()
         app.swipeUp()
         assertSettledPage(pageIndex + 1, "vertical swipe right after a carousel fling must page")
@@ -213,9 +212,9 @@ final class FeedGestureUITests: XCTestCase {
         assertSettledPage(pageIndex)
     }
 
-    /// Press and hold is a second recogniser on the paging view, which is
-    /// exactly what wedged this feed once. The swipes come straight after it,
-    /// in both directions, and more than once.
+    /// Press and hold is a second recogniser on the paging view and can leave the
+    /// feed stuck. The swipes come straight after it, in both directions, and
+    /// more than once.
     func testSwipesWorkRightAfterAHold() throws {
         let page = try goToACarousel()
         waitForCarouselPosition(1)

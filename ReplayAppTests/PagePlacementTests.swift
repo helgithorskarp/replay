@@ -7,10 +7,10 @@ import XCTest
 
 /// What is on the glass, against what `photoPlacements` solved.
 ///
-/// The solver was right and tested; the view drew something else. A photograph
-/// taller than its cell stretched the stack it lives in, and the stack was then
-/// pinned to the cell's top corner, so the picture landed half the overflow too
-/// low. Only pixels can tell, so these tests host the real page and read them.
+/// A correct solve can still be drawn wrongly: a photograph taller than its
+/// cell stretches the stack it lives in, which is pinned to the cell's top
+/// corner, so the picture lands low. Only pixels can tell, so these tests host
+/// the real page and read them.
 final class PagePlacementTests: XCTestCase {
     private static let page = CGSize(width: 440, height: 956)
     private static let portrait = "placement-portrait"

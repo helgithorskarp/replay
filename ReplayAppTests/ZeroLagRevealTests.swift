@@ -4,7 +4,7 @@ import ReplayCore
 import XCTest
 @testable import Replay
 
-/// THE STEP FROM THE LOADING SCREEN INTO THE FEED.
+/// The step from the loading screen into the feed.
 ///
 /// Nothing is published while the first chapter is being made, and nothing
 /// ever is that has not been read. The depth arithmetic is Core's and is
