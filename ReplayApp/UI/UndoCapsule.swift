@@ -30,6 +30,7 @@ struct UndoCapsule: View {
     private var button: some View {
         Button(action: undo) {
             Text("Undo")
+                .wordsAsButton()
                 .font(ReplayStyle.body.weight(.semibold))
                 .padding(.horizontal, 16)
                 .frame(minHeight: ReplayStyle.button)

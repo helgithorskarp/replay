@@ -21,6 +21,7 @@ struct StorageNotice: View {
                     }
                 } label: {
                     Text("Try again")
+                        .wordsAsButton()
                         .font(ReplayStyle.buttonLabel)
                         .frame(minWidth: ReplayStyle.button, minHeight: ReplayStyle.button)
                         .contentShape(.rect)

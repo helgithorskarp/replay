@@ -136,6 +136,7 @@ struct UnlockPageView: View {
 
     private func link(_ title: String) -> some View {
         Text(title)
+            .wordsAsButton()
             .frame(minHeight: ReplayStyle.button)
             .contentShape(Rectangle())
     }

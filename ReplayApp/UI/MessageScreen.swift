@@ -67,6 +67,7 @@ struct MessageScreen: View {
             ForEach(others, id: \.title) { other in
                 Button(action: other.perform) {
                     Text(other.title)
+                        .wordsAsButton()
                         .font(ReplayStyle.buttonLabel)
                         .foregroundStyle(ReplayStyle.secondInk)
                         .multilineTextAlignment(.center)
