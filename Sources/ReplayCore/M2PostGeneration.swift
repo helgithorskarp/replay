@@ -346,19 +346,6 @@ public struct PostGenerationContext: Sendable {
         return signals[assetID]?.aestheticScore ?? 0.5
     }
 
-    /// What `PostAnchor` needs to know about the library: how many days it covers,
-    /// how many each scene label appears on, and its top aesthetic quantile. All are
-    /// measured here already, so the anchor bar is derived, never typed.
-    public var anchorRollContext: PostAnchor.RollContext {
-        PostAnchor.RollContext(
-            libraryDayCount: libraryDayCount,
-            labelDayCounts: labelDayCounts,
-            // The hero bar, reused: "beautiful enough to be the whole page in this library"
-            // is the same question.
-            aestheticTopQuantile: heroAestheticThreshold
-        )
-    }
-
     /// Fewest long-edge pixels a frame needs for a full-bleed card of its own; `0`
     /// when the rule is disabled.
     ///
@@ -379,33 +366,6 @@ public struct PostGenerationContext: Sendable {
 }
 
 public enum PostCandidateGenerator {
-
-    /// A bag must hold one thing you could name, or it does not ship.
-    ///
-    /// Off by default: refusing a bag frees its frames without placing them, which
-    /// loses coverage until there is another vehicle for them. Enable with
-    /// `REPLAY_BAG_ANCHOR=1`; `REPLAY_DISABLE=generation.bagAnchor` wins over that.
-    /// Read once, because this is asked inside the per-day and per-month builder
-    /// loops and `ProcessInfo.environment` copies the whole environment on each
-    /// access.
-    static let bagAnchorEnabled =
-        ProcessInfo.processInfo.environment["REPLAY_BAG_ANCHOR"] != nil
-            && !RuleSwitches.isDisabled("generation.bagAnchor")
-
-    /// Would this bag ship with nothing in it a person could name? The bag shape is
-    /// not the defect; a bag with nothing in it is.
-    static func bagWithoutAnchor(
-        _ assets: [AssetRecord],
-        context: PostGenerationContext
-    ) -> Bool {
-        guard bagAnchorEnabled else { return false }
-        return !PostAnchor.hasNameableAnchor(
-            assets: assets,
-            signals: context.signals,
-            pageAnchorEligible: context.pageAnchorEligible,
-            context: context.anchorRollContext
-        )
-    }
 
     /// Utility junk: a plate of food with nobody near it can score high on aesthetics
     /// without being flagged as utility. It is found from what the frame is, with no
@@ -451,16 +411,12 @@ public enum PostCandidateGenerator {
     }
 
     /// The stray-hero bar. A hero minted because the story gates refused the leftover
-    /// group must carry life or be nameable (the anchor test bags use) and must not
-    /// be utility junk. Ablate with `gen.scrapsNeverLead`.
+    /// group must not be utility junk. Ablate with `gen.scrapsNeverLead`.
     static func strayHeroEarnsIt(
         _ assets: [AssetRecord],
         context: PostGenerationContext
     ) -> Bool {
         guard !RuleSwitches.isDisabled("gen.scrapsNeverLead") else { return true }
-        guard carriesLife(assets, context: context)
-                || !bagWithoutAnchor(assets, context: context)
-        else { return false }
         return assets.contains { !isUtilityJunk($0, context: context) }
     }
 
@@ -1107,7 +1063,6 @@ public enum PostCandidateGenerator {
                        (context.signals[$0.stableID]?.aestheticScore ?? 0)
                            < (context.signals[$1.stableID]?.aestheticScore ?? 0)
                    }) {
-                guard !bagWithoutAnchor([lone], context: context) else { continue }
                 var cluster = ClusterCandidate(
                     id: "day:\(key):uncovered-lone",
                     assetIDs: [lone.stableID],
@@ -1133,7 +1088,6 @@ public enum PostCandidateGenerator {
                     ? $0.stableID < $1.stableID
                     : $0.creationDate < $1.creationDate
             }
-            guard !bagWithoutAnchor(ordered, context: context) else { continue }
             var cluster = ClusterCandidate(
                 id: "day:\(key):uncovered",
                 assetIDs: ordered.map(\.stableID),
@@ -1536,10 +1490,6 @@ public enum PostCandidateGenerator {
                 trace(key, "footnotes REFUSED at the G8 bar")
                 continue
             }
-            guard !bagWithoutAnchor(ordered, context: context) else {
-                trace(key, "footnotes REFUSED: nothing nameable")
-                continue
-            }
             var cluster = ClusterCandidate(
                 id: "day:\(key):footnotes",
                 assetIDs: ordered.map(\.stableID),
@@ -1575,10 +1525,10 @@ public enum PostCandidateGenerator {
             // The story gates (pool spread, single-subject-faceless, static retake) may
             // rightly refuse a leftover group a carousel, but that must not erase the
             // moment: one hero of its best frame is the honest size, if `strayHeroEarnsIt`
-            // (it must carry life or be nameable and pass the utility-junk class).
+            // (it must pass the utility-junk class).
             if generated.isEmpty, ordered.count >= 2 {
                 guard strayHeroEarnsIt(ordered, context: context) else {
-                    trace(key, "strayHero REFUSED: no life, no name, or utility")
+                    trace(key, "strayHero REFUSED: utility")
                     continue
                 }
                 extra.append(contentsOf: generateInternal(
@@ -1598,14 +1548,12 @@ public enum PostCandidateGenerator {
             guard parts.count == 2, let m = Int(parts[1]) else { return month }
             return "\(parts[0])-Q\((m - 1) / 3 + 1)"
         }
-        let looseEndsStrict =
-            ProcessInfo.processInfo.environment["REPLAY_LOOSE_ENDS_STRICT"] != nil
         var buckets: [(key: String, strays: [AssetRecord])] = []
         var rolledUp: [String: [AssetRecord]] = [:]
         for (month, strays) in looseEndsByMonth.sorted(by: { $0.key < $1.key }) {
             if strays.count >= 2 {
                 buckets.append((month, strays))
-            } else if !looseEndsStrict {
+            } else {
                 rolledUp[quarterKey(month), default: []].append(contentsOf: strays)
             }
         }
@@ -1624,10 +1572,6 @@ public enum PostCandidateGenerator {
             )
             guard !ordered.isEmpty else {
                 trace(key, "looseEnds REFUSED at the G8 bar")
-                continue
-            }
-            guard !bagWithoutAnchor(ordered, context: context) else {
-                trace(key, "looseEnds REFUSED: nothing nameable")
                 continue
             }
             var cluster = ClusterCandidate(
@@ -1678,63 +1622,57 @@ public enum PostCandidateGenerator {
         // the unsure band with no hero path. One dump of the remainder per quarter is
         // bounded, ranking still decides, and a declined frame has at least been
         // offered.
-        if !EnvironmentFlags.noResidue {
-            var offeredNow = offered
-            for candidate in extra {
-                offeredNow.formUnion(candidate.orderedAssetIDs)
+        var offeredNow = offered
+        for candidate in extra {
+            offeredNow.formUnion(candidate.orderedAssetIDs)
+        }
+        let residue = leftovers.filter {
+            !offeredNow.contains($0.stableID)
+                && !sameDayDupeDropped.contains($0.stableID)
+                // Days already told are excluded here too: their leftovers were offered to that
+                // day's own telling and lost, and returning them as a quarter's residue would be
+                // the same sibling bag under a longer calendar.
+                && !alreadyTold.contains(dayKey($0))
+        }
+        // The quarter is not cut into smaller grids: a demoted lone frame is usually
+        // absorbed by the month footnotes above, so the quarterly cap is not the binding
+        // limit; ranking is.
+        for (key, group) in Dictionary(
+            grouping: residue,
+            by: { quarterKey(String(dayKey($0).prefix(7))) }
+        ).sorted(by: { $0.key < $1.key }) {
+            let ordered = bagAdmits(
+                group.sorted {
+                    $0.creationDate == $1.creationDate
+                        ? $0.stableID < $1.stableID
+                        : $0.creationDate < $1.creationDate
+                },
+                site: .rollup,
+                context: context
+            )
+            guard !ordered.isEmpty else {
+                trace(key, "residue REFUSED at the G8 bar")
+                continue
             }
-            let residue = leftovers.filter {
-                !offeredNow.contains($0.stableID)
-                    && !sameDayDupeDropped.contains($0.stableID)
-                    // Days already told are excluded here too: their leftovers were offered to that
-                    // day's own telling and lost, and returning them as a quarter's residue would be
-                    // the same sibling bag under a longer calendar.
-                    && !alreadyTold.contains(dayKey($0))
-            }
-            // The quarter is not cut into smaller grids: a demoted lone frame is usually
-            // absorbed by the month footnotes above, so the quarterly cap is not the binding
-            // limit; ranking is.
-            for (key, group) in Dictionary(
-                grouping: residue,
-                by: { quarterKey(String(dayKey($0).prefix(7))) }
-            ).sorted(by: { $0.key < $1.key }) {
-                let ordered = bagAdmits(
-                    group.sorted {
-                        $0.creationDate == $1.creationDate
-                            ? $0.stableID < $1.stableID
-                            : $0.creationDate < $1.creationDate
-                    },
-                    site: .rollup,
-                    context: context
-                )
-                guard !ordered.isEmpty else {
-                    trace(key, "residue REFUSED at the G8 bar")
-                    continue
-                }
-                guard !bagWithoutAnchor(ordered, context: context) else {
-                    trace(key, "residue REFUSED: nothing nameable")
-                    continue
-                }
-                var cluster = ClusterCandidate(
-                    id: "quarter:\(key):residue",
-                    assetIDs: ordered.map(\.stableID),
-                    lens: .day,
-                    confidence: 0.35,
-                    features: ClusterFeatures(),
-                    sourceSessionIDs: []
-                )
-                cluster.eventIDs = nil
-                cluster.claimsOccasion = false
-                let generated = generateInternal(
-                    cluster: cluster,
-                    requestedArchetype: ordered.count == 1 ? .heroShot : .photoDump,
-                    context: context,
-                    skipWorthiness: true,
-                    chaptersDisabled: true
-                )
-                trace(key, "residue strays=\(ordered.count) generated=\(generated.count)")
-                extra.append(contentsOf: generated)
-            }
+            var cluster = ClusterCandidate(
+                id: "quarter:\(key):residue",
+                assetIDs: ordered.map(\.stableID),
+                lens: .day,
+                confidence: 0.35,
+                features: ClusterFeatures(),
+                sourceSessionIDs: []
+            )
+            cluster.eventIDs = nil
+            cluster.claimsOccasion = false
+            let generated = generateInternal(
+                cluster: cluster,
+                requestedArchetype: ordered.count == 1 ? .heroShot : .photoDump,
+                context: context,
+                skipWorthiness: true,
+                chaptersDisabled: true
+            )
+            trace(key, "residue strays=\(ordered.count) generated=\(generated.count)")
+            extra.append(contentsOf: generated)
         }
         return candidates + extra
     }
@@ -2600,58 +2538,23 @@ public enum PostCandidateGenerator {
                 pinned: pinned,
                 context: context
             )
-            // The redundancy ledger. The selector defers redundancy to the caps below, which
-            // delete from its answer in turn. `REPLAY_SWEEP_CAPS=1` prints one row per drawn
-            // post so what each cap deletes can be measured; it costs nothing when unset.
-            let capsLedger = ProcessInfo.processInfo
-                .environment["REPLAY_SWEEP_CAPS"] != nil
-            let drawn = selected.count
-            var capBill: [String] = []
-            func priced(
-                _ name: String,
-                _ apply: ([AssetRecord]) -> [AssetRecord]
-            ) {
-                let before = selected.count
-                selected = apply(selected)
-                if capsLedger { capBill.append("\(name)=\(before - selected.count)") }
-            }
+            // The selector defers redundancy to the caps below, which delete from its answer
+            // in turn.
             let keep = Set(pinned.map(\.stableID))
             // Each scene keeps its best few frames only: more near-identical poses add only
             // fatigue.
-            priced("scene") {
-                capFramesPerScene($0, alwaysKeep: keep, context: context)
-            }
-            priced("pose") {
-                capPoseSessions($0, alwaysKeep: keep, context: context)
-            }
-            priced("visibleDupe") {
-                capVisibleDuplicates($0, alwaysKeep: keep, context: context)
-            }
+            selected = capFramesPerScene(selected, alwaysKeep: keep, context: context)
+            selected = capPoseSessions(selected, alwaysKeep: keep, context: context)
+            selected = capVisibleDuplicates(selected, alwaysKeep: keep, context: context)
             // One moment, several files (see `AssetCopies`). This runs after the
             // embedding-based collapses because a resized copy can move a vector further
             // than a real change between two shots does, so they cannot see it.
-            priced("fileCopy") {
-                collapseFileCopies($0, alwaysKeep: keep, context: context)
-            }
-            priced("rapid") {
-                capRapidSequences($0, alwaysKeep: keep, context: context)
-            }
-            priced("oneMoment") {
-                capSingleMomentPosts($0, alwaysKeep: keep, context: context)
-            }
-            priced("video") {
-                capVideosPerPost(
-                    $0, alwaysKeep: keep, clusterID: cluster.id, context: context
-                )
-            }
-            if capsLedger {
-                print(
-                    "CAPS \(cluster.id) \(archetype) v\(variant)"
-                        + " target=\(target) drawn=\(drawn)"
-                        + " " + capBill.joined(separator: " ")
-                        + " kept=\(selected.count)"
-                )
-            }
+            selected = collapseFileCopies(selected, alwaysKeep: keep, context: context)
+            selected = capRapidSequences(selected, alwaysKeep: keep, context: context)
+            selected = capSingleMomentPosts(selected, alwaysKeep: keep, context: context)
+            selected = capVideosPerPost(
+                selected, alwaysKeep: keep, clusterID: cluster.id, context: context
+            )
             // A post whose whole span is one rapid sequence is one moment, and several
             // frames of it promise a story and deliver a duplicate. Embeddings can call such
             // frames different, so this test uses only the clock: the best frame stands
@@ -2914,9 +2817,6 @@ public enum PostCandidateGenerator {
         alwaysKeep: Set<String> = [],
         context: PostGenerationContext
     ) -> [AssetRecord] {
-        if EnvironmentFlags.noMomentCap {
-            return selected
-        }
         let stills = selected
             .filter { $0.mediaType != .video }
             .sorted {
@@ -3050,9 +2950,6 @@ public enum PostCandidateGenerator {
         alwaysKeep: Set<String> = [],
         context: PostGenerationContext
     ) -> [AssetRecord] {
-        if EnvironmentFlags.noMomentCap {
-            return selected
-        }
         guard selected.count > 1 else { return selected }
         let ranked = selected.sorted { lhs, rhs in
             let pinned = (
@@ -4724,8 +4621,6 @@ public enum PostCandidateGenerator {
     /// would pull every percentile down to 2. The median rather than the lower
     /// quartile, because a chapter smaller than a typical capture event is the tail
     /// of one, not a beat.
-    ///
-    /// `REPLAY_SWEEP_CHFLOOR=<n>` forces the floor and prints the distribution.
     static func chapterFloor(context: PostGenerationContext) -> Int {
         let typed = 6
         guard !RuleSwitches.isDisabled("gen.subSceneGates") else { return typed }
@@ -4733,20 +4628,7 @@ public enum PostCandidateGenerator {
         // Too few tellings to judge: the hard minimum stands.
         guard sizes.tellable >= 8 else { return 4 }
         let median = Int(sizes.median.rounded())
-        let discovered = min(max(4, median), typed)
-        if let sweep = ProcessInfo.processInfo
-            .environment["REPLAY_SWEEP_CHFLOOR"] {
-            print(
-                "CHFLOOR tellable=\(sizes.tellable)"
-                    + " p25=\(sizes.lowerQuartile)"
-                    + " p50=\(sizes.median)"
-                    + " p75=\(sizes.upperQuartile)"
-                    + " -> \(discovered)"
-                    + (Int(sweep).map { " FORCED \($0)" } ?? "")
-            )
-            if let forced = Int(sweep) { return forced }
-        }
-        return discovered
+        return min(max(4, median), typed)
     }
 
     /// The one entry floor: is this pool bigger than the tellings this library
@@ -4758,8 +4640,6 @@ public enum PostCandidateGenerator {
     /// holding two of the largest quarter of tellings is very probably more than one.
     /// Same population as `chapterFloor` (events with at least 3 assets), and never
     /// below the chapter floor.
-    ///
-    /// `REPLAY_SWEEP_CHENTRY=<n>` forces it and prints the distribution.
     static func chapterEntryFloor(context: PostGenerationContext) -> Int {
         let floor = chapterFloor(context: context)
         guard oneEntryFloorIsLive else { return 2 * floor }
@@ -4767,19 +4647,7 @@ public enum PostCandidateGenerator {
         // Too few tellings to judge: twice the minimum stands.
         guard sizes.tellable >= 8 else { return 2 * floor }
         let upper = Int(sizes.upperQuartile.rounded())
-        let discovered = 2 * max(floor, upper)
-        if let sweep = ProcessInfo.processInfo
-            .environment["REPLAY_SWEEP_CHENTRY"] {
-            print(
-                "CHENTRY tellable=\(sizes.tellable)"
-                    + " p50=\(sizes.median)"
-                    + " p75=\(sizes.upperQuartile)"
-                    + " chapterFloor=\(floor) -> \(discovered)"
-                    + (Int(sweep).map { " FORCED \($0)" } ?? "")
-            )
-            if let forced = Int(sweep) { return forced }
-        }
-        return discovered
+        return 2 * max(floor, upper)
     }
 
     // MARK: - The one minting law
@@ -5331,28 +5199,12 @@ public enum PostCandidateGenerator {
     /// quartile, clamped to `[2, chapterFloor]`. The population is the same: events
     /// with at least 3 assets. With fewer than eight of them the library is too small
     /// to judge and the chapter floor stands.
-    ///
-    /// `REPLAY_SWEEP_KINDFLOOR=<n>` forces the floor and prints the distribution,
-    /// like `REPLAY_SWEEP_CHFLOOR`.
     static func kindFloor(context: PostGenerationContext) -> Int {
         let ceiling = chapterFloor(context: context)
         let sizes = context.eventIndex
         guard sizes.tellable >= 8 else { return ceiling }
         let quartile = Int(sizes.lowerQuartile.rounded())
-        let discovered = min(max(2, quartile), max(2, ceiling))
-        if let sweep = ProcessInfo.processInfo
-            .environment["REPLAY_SWEEP_KINDFLOOR"] {
-            print(
-                "KINDFLOOR tellable=\(sizes.tellable)"
-                    + " p25=\(sizes.lowerQuartile)"
-                    + " p50=\(sizes.median)"
-                    + " p75=\(sizes.upperQuartile)"
-                    + " ceiling=\(ceiling) -> \(discovered)"
-                    + (Int(sweep).map { " FORCED \($0)" } ?? "")
-            )
-            if let forced = Int(sweep) { return forced }
-        }
-        return discovered
+        return min(max(2, quartile), max(2, ceiling))
     }
 
     /// One cell of the kind space, on the one categorical channel used: the cast

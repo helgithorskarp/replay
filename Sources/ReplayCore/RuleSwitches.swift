@@ -95,8 +95,8 @@ public enum RuleSwitches {
         "gen.staticRetake", "gen.strayPosts", "gen.worthVouches",
         "gen.subSceneChapters", "gen.subSceneGates",
         "gen.tripsCorroborate",
-        // generation (2)
-        "generation.bagAnchor", "generation.eventClaimHonesty",
+        // generation (1)
+        "generation.eventClaimHonesty",
         // layout (3)
         "layout.momentPacking", "layout.packedOpener", "layout.pagePacking",
         // pack (4): video-alone is law, so no switch permits a clip in a shared cell.
@@ -239,23 +239,4 @@ public enum RuleSwitches {
         )
         return lines.joined(separator: "\n")
     }
-}
-
-/// Hot-path environment flags, read once per process. Every access to
-/// `ProcessInfo`'s `environment` bridges the whole environ block into a fresh
-/// dictionary, too costly in ranking's inner loops. These diagnostics seams
-/// are only ever set before launch.
-public enum EnvironmentFlags {
-    public static let noLookalike =
-        ProcessInfo.processInfo.environment["REPLAY_NO_LOOKALIKE"] != nil
-    public static let eventHeroStrict =
-        ProcessInfo.processInfo.environment["REPLAY_EVENT_HERO_STRICT"] != nil
-    public static let noResidue =
-        ProcessInfo.processInfo.environment["REPLAY_NO_RESIDUE"] != nil
-    public static let noMomentCap =
-        ProcessInfo.processInfo.environment["REPLAY_NO_MOMENTCAP"] != nil
-    // Day-scoped depth ablates through `REPLAY_DISABLE=rank.dayScopedDepth`.
-    /// Read inside `evaluateCandidate` for every candidate, so it is hoisted here.
-    public static let headlineAdjacencySkip =
-        ProcessInfo.processInfo.environment["REPLAY_HEADLINE_ADJACENCY_SKIP"] != nil
 }

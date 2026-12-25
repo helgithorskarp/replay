@@ -631,16 +631,6 @@ public enum FeedRanker {
                 .map(\.archetype)
         )
         selectedArchetypes.formUnion(selected.map { prepared[$0].candidate.archetype })
-        // Captions are derived from dates, so unrelated stories can share a headline.
-        // These positions are recorded for the `headlineAdjacencySkip` switch.
-        var selectedHeadlines: [String: (clusterID: String, position: Int)] = [:]
-        for (position, post) in context.feedState.queue.enumerated() {
-            selectedHeadlines[post.headline] = (post.provenance.clusterID, position)
-        }
-        for (order, index) in selected.enumerated() {
-            selectedHeadlines[prepared[index].spec.headline] =
-                (prepared[index].candidate.clusterID, order)
-        }
         /// The drawn page count for the form ledger, so it prices the pages the reader
         /// swipes.
         let packedPages: @Sendable (PostSpec) -> Int = { pageLaw.pageCount(of: $0) }
@@ -821,16 +811,7 @@ public enum FeedRanker {
                     }
                 }
                 // Ranking does not read caption text to order posts: a refused candidate leaves
-                // its slot empty, and order should not depend on copy. The skip below runs only
-                // under `REPLAY_HEADLINE_ADJACENCY_SKIP`.
-                if EnvironmentFlags.headlineAdjacencySkip,
-                   let owner = selectedHeadlines[prepared[value.index].spec.headline],
-                   position - owner.position <= 8,
-                   !RankingPolicy.areStorySiblings(
-                       owner.clusterID, prepared[value.index].candidate.clusterID
-                   ) {
-                    return nil
-                }
+                // its slot empty, and order should not depend on copy.
                 let month = monthByIndex[value.index] ?? "0000-00"
                 let year = String(month.prefix(4))
                 let archetype = prepared[value.index].candidate.archetype
@@ -1062,10 +1043,9 @@ public enum FeedRanker {
                     continue
                 }
                 let ordered = prepared[index].spec.orderedAssetIDs
-                let lookalikeSpending = !EnvironmentFlags.noLookalike
                 let keep = ordered.filter {
                     constraintState.assetUseCounts[$0, default: 0] < maximumUses
-                        && (!lookalikeSpending || !spentByLookalike($0))
+                        && !spentByLookalike($0)
                 }
                 guard keep.count < ordered.count,
                       keep.count >= max(
@@ -1140,8 +1120,6 @@ public enum FeedRanker {
             selectedMonths.insert(month)
             selectedYears.insert(String(month.prefix(4)))
             selectedArchetypes.insert(prepared[winner.value.index].candidate.archetype)
-            selectedHeadlines[prepared[winner.value.index].spec.headline] =
-                (prepared[winner.value.index].candidate.clusterID, selected.count - 1)
             exposureLedger.append((
                 month,
                 String(month.prefix(4)),
@@ -2733,14 +2711,13 @@ public enum FeedRanker {
             // picture: close on the clock and inside the widened dedupe radius.
             if let events = candidate.candidate.eventIDs,
                !constraintState.heroEventIDs.isDisjoint(with: events),
-               EnvironmentFlags.eventHeroStrict
-                   || sharesMomentWithShippedHero(
-                       candidate: prepared[candidateIndex],
-                       events: events,
-                       constraintState: constraintState,
-                       assetsByID: assetsByID,
-                       context: context
-                   ) {
+               sharesMomentWithShippedHero(
+                   candidate: prepared[candidateIndex],
+                   events: events,
+                   constraintState: constraintState,
+                   assetsByID: assetsByID,
+                   context: context
+               ) {
                 reasons.append("repeated-hero-event")
             }
             // `RankingPolicy.heroCeiling` is the one formula. The two callers differ:
@@ -2975,7 +2952,6 @@ public enum FeedRanker {
         let dupeBar = max(0, context.configuration.greedyDupeDistanceCap)
         let lookalikeBar = context.configuration.dedupeDistance
         let lookalikeWindow = context.configuration.crossPostLookalikeWindow
-        let lookalikeSpending = !EnvironmentFlags.noLookalike
         // The time spans of the other tellings of the same occasion, per post, for the
         // interleave guard. Built once: the selection is closed by now.
         var siblingSpans: [Int: [ClosedRange<Date>]] = [:]
@@ -3097,8 +3073,7 @@ public enum FeedRanker {
                     outcome.refusedSameMoment += 1
                     continue
                 }
-                if lookalikeSpending,
-                   (shippedVectorsByDay[dayKey(asset)] ?? []).contains(where: { entry in
+                if (shippedVectorsByDay[dayKey(asset)] ?? []).contains(where: { entry in
                        abs(entry.time.timeIntervalSince(asset.creationDate)) <= lookalikeWindow
                            && (ReplayMath.vectorDistance(vector, entry.vector) ?? .infinity)
                                < lookalikeBar

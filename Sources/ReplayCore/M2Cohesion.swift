@@ -84,18 +84,10 @@ public enum CohesionJudge {
                 configuration: configuration
             )
         }
-        // `REPLAY_SWEEP_COHESIONSPLIT=1` reports this arm's cuts. It fires rarely but
-        // covers what the other two splitters refuse by design: two stories
-        // interleaved in time, with no seam for `subSceneChapters`, that differ only
-        // in appearance, where `kindPartitions` requires two signals. Without it such
-        // an evening ships as one post.
-        // to price it can re-run the sweep instead of re-deriving the census.
-        if ProcessInfo.processInfo.environment["REPLAY_SWEEP_COHESIONSPLIT"] != nil {
-            print(
-                "COHESIONSPLIT \(cluster.id) \(cluster.assetIDs.count) -> "
-                    + children.map { "\($0.assetIDs.count)" }.joined(separator: "+")
-            )
-        }
+        // Covers what the other two splitters refuse by design: two stories interleaved
+        // in time, with no seam for `subSceneChapters`, that differ only in appearance,
+        // where `kindPartitions` requires two signals. Without it such an evening ships
+        // as one post.
         var splitJudgement = judgement(
             originalID: cluster.id,
             clusters: children,
