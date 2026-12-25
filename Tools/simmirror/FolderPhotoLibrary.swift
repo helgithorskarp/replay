@@ -64,9 +64,43 @@ final class PhotoLibraryAdapter: NSObject {
         ), let index = try? decoder.decode(FolderIndex.self, from: data)
         else { return [] }
         // `REPLAY_ROLL=30` is somebody with thirty photographs, `0` with none.
+        let assets = ofKind(index.assets)
         guard let size = ProcessInfo.processInfo.environment["REPLAY_ROLL"].flatMap(Int.init)
-        else { return index.assets }
-        return Array(index.assets.prefix(size))
+        else { return assets }
+        return Array(assets.prefix(size))
+    }()
+
+    /// `REPLAY_KIND=clips`, or several with commas: `screenshots`, `clips` and
+    /// `oneday` keep only those, `unplaced` forgets every location, `icloud`
+    /// leaves the pixels of all of them in iCloud and `halfcloud` of every
+    /// other one.
+    nonisolated private static let kinds = Set(
+        (ProcessInfo.processInfo.environment["REPLAY_KIND"] ?? "")
+            .split(separator: ",").map(String.init)
+    )
+
+    nonisolated private static func ofKind(_ assets: [AssetRecord]) -> [AssetRecord] {
+        var assets = assets
+        if kinds.contains("screenshots") { assets.removeAll { !$0.isScreenshot } }
+        if kinds.contains("clips") { assets.removeAll { $0.mediaType != .video } }
+        if kinds.contains("oneday") {
+            let days = Dictionary(grouping: assets) {
+                Calendar.current.startOfDay(for: $0.creationDate)
+            }
+            assets = days.max { ($0.value.count, $0.key) < ($1.value.count, $1.key) }?
+                .value ?? []
+        }
+        if kinds.contains("unplaced") {
+            for index in assets.indices { assets[index].coordinate = nil }
+        }
+        return assets
+    }
+
+    nonisolated private static let inICloud: Set<String> = {
+        if kinds.contains("icloud") { return Set(allRecords.map(\.stableID)) }
+        guard kinds.contains("halfcloud") else { return [] }
+        return Set(allRecords.enumerated()
+            .filter { $0.offset.isMultiple(of: 2) }.map(\.element.stableID))
     }()
 
     /// What a person would do to the library, from a file in the app's
@@ -74,18 +108,25 @@ final class PhotoLibraryAdapter: NSObject {
     /// `{"hidden": [asset ids], "only": [asset ids], "today": [asset ids]}`.
     /// `hidden` photographs are deleted (or not taken yet), `only` is what a
     /// limited selection holds, and `today` moves photographs to this day, as
-    /// far apart as they were.
+    /// far apart as they were. `access` is what the reader has decided in the
+    /// system's Settings meanwhile, in the words of `REPLAY_ACCESS`.
     private struct Script: Decodable {
+        var access: String?
         var hidden: Set<String>?
         var only: Set<String>?
         var today: Set<String>?
     }
 
+    nonisolated private static let scriptFile =
+        URL.documentsDirectory.appending(path: "library.json")
+
+    nonisolated private static var script: Script? {
+        (try? Data(contentsOf: scriptFile))
+            .flatMap { try? JSONDecoder().decode(Script.self, from: $0) }
+    }
+
     nonisolated private static var records: [AssetRecord] {
-        let url = URL.documentsDirectory.appending(path: "library.json")
-        guard let data = try? Data(contentsOf: url),
-              let script = try? JSONDecoder().decode(Script.self, from: data)
-        else { return allRecords }
+        guard let script else { return allRecords }
         let latest = allRecords
             .filter { script.today?.contains($0.stableID) == true }
             .map(\.creationDate).max() ?? .now
@@ -103,7 +144,8 @@ final class PhotoLibraryAdapter: NSObject {
     private var pending: Set<UUID> = []
     private var siblingFallbacks: [String: [String]] = [:]
 
-    /// `REPLAY_ACCESS=ask|denied|limited` walks the permission screens.
+    /// `REPLAY_ACCESS=ask|denied|limited` walks the permission screens, and
+    /// `REPLAY_ANSWER=denied|limited` is what the question is answered with.
     nonisolated private static let access =
         ProcessInfo.processInfo.environment["REPLAY_ACCESS"] ?? ""
     /// `REPLAY_READ_MS=300` reads photographs about as slowly as a phone.
@@ -113,16 +155,32 @@ final class PhotoLibraryAdapter: NSObject {
     private var hasAsked = false
 
     var authorizationStatus: PHAuthorizationStatus {
-        switch Self.access {
-        case "ask" where !hasAsked: .notDetermined
+        var access = Self.script?.access ?? Self.access
+        if access == "ask" {
+            guard hasAsked else { return .notDetermined }
+            access = ProcessInfo.processInfo.environment["REPLAY_ANSWER"] ?? ""
+        }
+        return switch access {
         case "denied": .denied
+        case "restricted": .restricted
         case "limited": .limited
         default: .authorized
         }
     }
 
     func registerForChangesIfPermitted() {}
-    func observeChanges(_ handler: @escaping @MainActor (PHAuthorizationStatus) -> Void) {}
+    /// The script file changing is the library changing.
+    func observeChanges(_ handler: @escaping @MainActor (PHAuthorizationStatus) -> Void) {
+        Task { @MainActor [weak self] in
+            var last = try? Data(contentsOf: Self.scriptFile)
+            while let self {
+                try? await Task.sleep(for: .seconds(1))
+                let now = try? Data(contentsOf: Self.scriptFile)
+                if now != last { handler(self.authorizationStatus) }
+                last = now
+            }
+        }
+    }
     func requestAuthorization() async -> PHAuthorizationStatus {
         hasAsked = true
         return authorizationStatus
@@ -222,7 +280,8 @@ final class PhotoLibraryAdapter: NSObject {
         longestSide: CGFloat = 512, allowNetwork: Bool = false
     ) async -> (deliveredAssetID: String, image: CGImage)? {
         if let pause = Self.readPause { try? await Task.sleep(for: pause) }
-        for id in [assetID] + siblingIDs {
+        for id in [assetID] + siblingIDs
+        where allowNetwork || !Self.inICloud.contains(id) {
             if let image = Self.image(for: id, longestSide: longestSide) {
                 return (id, image)
             }
@@ -244,7 +303,10 @@ final class PhotoLibraryAdapter: NSObject {
     }
     nonisolated func localAVAsset(
         assetID: String, allowNetwork: Bool = false
-    ) async -> AVAsset? { Self.clip(for: assetID).map { AVURLAsset(url: $0) } }
+    ) async -> AVAsset? {
+        guard allowNetwork || !Self.inICloud.contains(assetID) else { return nil }
+        return Self.clip(for: assetID).map { AVURLAsset(url: $0) }
+    }
     nonisolated func provenanceProbe(
         assetID: String, readingHeader: Bool = true
     ) async -> (hasMake: Bool?, origin: SourceHint?) { (nil, nil) }
