@@ -20,17 +20,20 @@ public enum UnlockPolicy {
     /// They are remembered by id and not by position: the feed changes its
     /// order between visits, and "the first ten of today" would lock a post
     /// somebody has already read. A remembered post that a new feed no longer
-    /// has gives its place to another. One the reader hid does not, or hiding
-    /// would be a way to page through the rest.
+    /// has gives its place to another, and is still remembered, so that it can
+    /// be read if a later feed brings it back. One the reader hid keeps its
+    /// place, or hiding would be a way to page through the rest.
     public static func freePosts(
         remembered: [String], feed: [String], hidden: Set<String>
     ) -> [String] {
         guard !feed.isEmpty else { return remembered }
         let present = Set(feed)
-        var free = remembered.filter { present.contains($0) || hidden.contains($0) }
-        var taken = Set(free)
-        for id in feed where free.count < freePostCount {
-            if taken.insert(id).inserted { free.append(id) }
+        var free = remembered
+        var taken = Set(remembered)
+        var held = taken.count { present.contains($0) || hidden.contains($0) }
+        for id in feed where held < freePostCount && taken.insert(id).inserted {
+            free.append(id)
+            held += 1
         }
         return free
     }

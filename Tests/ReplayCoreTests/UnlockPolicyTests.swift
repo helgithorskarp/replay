@@ -50,7 +50,16 @@ struct UnlockPolicyTests {
         let first = ids(0..<10)
         let remade = ids(3..<60)
         let free = UnlockPolicy.freePosts(remembered: first, feed: remade, hidden: [])
-        #expect(free == ids(3..<13))
+        #expect(gate(remade, free: free) == .closed(readable: ids(3..<13), waiting: 47))
+    }
+
+    @Test
+    func aPostThatComesBackIsStillReadable() {
+        let first = ids(0..<10)
+        let without = UnlockPolicy.freePosts(remembered: first, feed: ids(3..<60), hidden: [])
+        let back = UnlockPolicy.freePosts(remembered: without, feed: ids(0..<60), hidden: [])
+        #expect(back == without)
+        #expect(gate(ids(0..<60), free: back) == .closed(readable: ids(0..<13), waiting: 47))
     }
 
     @Test

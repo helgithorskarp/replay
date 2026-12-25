@@ -22,6 +22,10 @@ struct UnlockPageView: View {
             .padding(.bottom, max(safeAreaInsets.bottom, 20) + 12)
         }
         .task { await store.loadOffer() }
+        .onChange(of: store.activity) { _, activity in
+            guard let note = activity.note else { return }
+            AccessibilityNotification.Announcement(note).post()
+        }
         .sheet(item: $document) { document in
             NavigationStack {
                 LegalTextView(document: document)
@@ -50,6 +54,15 @@ struct UnlockPageView: View {
 
             offer
                 .padding(.top, 28)
+
+            // Under every offer: Restore works without a price, and has to answer.
+            if let note = store.activity.note {
+                Text(note)
+                    .font(ReplayStyle.small)
+                    .foregroundStyle(ReplayStyle.secondInk)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 14)
+            }
 
             links
                 .padding(.top, 12)
@@ -85,26 +98,19 @@ struct UnlockPageView: View {
                     .controlSize(.large)
             }
         case let .ready(price):
-            VStack(alignment: .leading, spacing: 14) {
-                Button {
-                    Task { await store.buy() }
-                } label: {
-                    Text(store.activity == .buying ? "One moment" : "Open everything for \(price)")
-                        .font(ReplayStyle.buttonLabel)
-                        .foregroundStyle(.black)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 6)
-                }
-                .buttonStyle(.glassProminent)
-                .controlSize(.large)
-                .tint(.white)
-                .disabled(store.isBusy || store.activity == .waitingForApproval)
-                if let note = store.activity.note {
-                    Text(note)
-                        .font(ReplayStyle.small)
-                        .foregroundStyle(ReplayStyle.secondInk)
-                }
+            Button {
+                Task { await store.buy() }
+            } label: {
+                Text(store.activity == .buying ? "One moment" : "Open everything for \(price)")
+                    .font(ReplayStyle.buttonLabel)
+                    .foregroundStyle(.black)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
             }
+            .buttonStyle(.glassProminent)
+            .controlSize(.large)
+            .tint(.white)
+            .disabled(store.isBusy || store.activity == .waitingForApproval)
         }
     }
 

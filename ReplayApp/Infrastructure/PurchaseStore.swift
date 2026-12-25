@@ -114,7 +114,8 @@ final class PurchaseStore {
 
     func loadOffer() async {
         guard !isOwned else { return }
-        offer = .loading
+        // Coming back to the page keeps the price it had until a new answer is in.
+        if case .ready = offer {} else { offer = .loading }
         // The App Store can take a minute to admit that it is unreachable.
         let deadline = Task { [weak self, patience] in
             try? await Task.sleep(for: patience)
