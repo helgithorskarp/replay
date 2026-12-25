@@ -6241,7 +6241,7 @@ public enum FeedRanker {
         )
     }
 
-    private static func semanticEventRelated(
+    static func semanticEventRelated(
         _ lhs: StoryDescriptor,
         _ rhs: StoryDescriptor,
         configuration: TuningConfiguration
@@ -6288,7 +6288,9 @@ public enum FeedRanker {
             && gap <= distinctiveMaximumGap
         guard eventArmPossible || tripArmPossible else { return false }
 
-        let allLabels = Set(lhs.labelWeights.keys).union(rhs.labelWeights.keys)
+        // In one order: a set has another one in every run, and with it the last digit
+        // of both sums, which can lie on either side of the bar.
+        let allLabels = Set(lhs.labelWeights.keys).union(rhs.labelWeights.keys).sorted()
         guard !allLabels.isEmpty else { return false }
         let intersection = allLabels.reduce(0.0) {
             $0 + min(

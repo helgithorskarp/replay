@@ -123,6 +123,37 @@ struct RandomLibraryFindingsTests {
         #expect(held.count == 200)
     }
 
+    /// Whether two posts tell one event is a sum over their labels against a bar.
+    @Test func twoPostsAreOneEventEveryTimeOrNever() {
+        let labels = (0..<12).map { "label \($0)" }
+        func post(_ step: Int) -> StoryDescriptor {
+            StoryDescriptor(
+                startDate: Date(timeIntervalSince1970: 1_700_000_000),
+                endDate: Date(timeIntervalSince1970: 1_700_003_600),
+                labelWeights: Dictionary(uniqueKeysWithValues: labels.enumerated().map {
+                    ($0.element, 0.2 + Double(($0.offset * step) % 11) / 14)
+                }),
+                lens: .outing
+            )
+        }
+        let one = post(3), other = post(7)
+        // The bar is the likeness of the two, so the last digit decides.
+        let shared = labels.sorted().reduce(0.0) {
+            $0 + min(one.labelWeights[$1]!, other.labelWeights[$1]!)
+        }
+        let all = labels.sorted().reduce(0.0) {
+            $0 + max(one.labelWeights[$1]!, other.labelWeights[$1]!)
+        }
+        var configuration = TuningConfiguration()
+        configuration.semanticEventMinimumLabelSimilarity = shared / all
+        var held: [Set<String>] = []
+        for _ in 0..<200 {
+            held.append(Set(labels))
+            #expect(FeedRanker.semanticEventRelated(one, other, configuration: configuration))
+        }
+        #expect(held.count == 200)
+    }
+
     /// The long print of a picture lives in a file of its own. Where it is
     /// missing the short one stands in, and posts that open alike with a long
     /// one first and a short one later ended the app.
