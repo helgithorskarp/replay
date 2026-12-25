@@ -131,6 +131,13 @@ extension FeedRanker {
             ])
         }
 
+        /// Somebody typed on it, or an app wrote on it.
+        func readsWords(_ id: String) -> Bool {
+            signals[id]?.recognizedText?.contains {
+                $0.confidence >= 0.5 && $0.text.filter(\.isLetter).count >= 3
+            } ?? false
+        }
+
         /// Every iPhone's screen in pixels, the short side first.
         private static let phoneScreens: Set<[Int]> = [
             [640, 960], [640, 1_136], [750, 1_334], [828, 1_792],

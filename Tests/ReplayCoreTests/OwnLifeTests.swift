@@ -21,6 +21,7 @@ struct OwnLifeTests {
         var faces = 0
         var labels: [SceneLabel] = []
         var clip = false
+        var words = ""
     }
 
     private let start = Date(timeIntervalSince1970: 1_700_000_000)
@@ -52,6 +53,11 @@ struct OwnLifeTests {
                 },
                 sceneLabels: f.labels, featureVector: vector
             )
+            if !f.words.isEmpty {
+                signals[f.id]?.recognizedText = [
+                    RecognizedTextLine(text: f.words, confidence: 1)
+                ]
+            }
             worth[f.id] = f.worth
         }
         posts.flatMap(\.frames).forEach(add)
@@ -211,6 +217,24 @@ struct OwnLifeTests {
             $0.header = nil; $0.worth = 0.55
             $0.labels = [SceneLabel("screenshot", confidence: 0.25)]
         })
+    }
+
+    @Test("Words on a picture as large as a phone's screen settle it, however good it is")
+    func wordsAcrossASavedStory() {
+        let own = Frame(id: "mine", worth: 0.8)
+        func left(_ change: (inout Frame) -> Void) -> Bool {
+            var story = Frame(
+                id: "story", worth: 0.9, axis: 3, size: (1_242, 2_208), header: false,
+                faces: 3, words: "what a night"
+            )
+            change(&story)
+            return kept([("day:a", [own, story])])[0] == ["mine"]
+        }
+        #expect(left { _ in })
+        #expect(!left { $0.words = "" }, "a friend's photograph, saved from a chat")
+        #expect(!left { $0.words = "12" }, "the number on a shirt")
+        #expect(!left { $0.size = (3_024, 4_032) }, "a street sign in a photograph")
+        #expect(!left { $0.header = true })
     }
 
     @Test("Two looks at one moment do not leave the feed with the picture beside them")

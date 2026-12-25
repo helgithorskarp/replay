@@ -190,12 +190,15 @@ extension FeedRanker {
     /// A still that was put together on a screen: a chat, a forwarded story
     /// with words across it, faces pasted on another picture. The junk probe
     /// has to think so more strongly than the interest head thinks it worth
-    /// seeing, and the shape has to agree. A place is no witness here, because
+    /// seeing, and the shape has to agree. Words on a picture exactly as large
+    /// as a phone's screen settle it, however good the evening was: nobody's
+    /// camera wrote either. A place is no witness here, because
     /// a screenshot that was edited keeps one, and for the same reason the
     /// probe is not told what a place makes us guess about an unread header.
     private static func isMadeOnAScreen(
         _ id: String, shapes: CaptureShapes, desk: EditorDesk
     ) -> Bool {
+        if desk.isMadeOnAScreen(id), desk.readsWords(id) { return true }
         guard let asset = desk.assetsByID[id], let signal = desk.signals[id],
               asset.mediaType == .photo, !asset.provenance.attestsCapture,
               shapes.isForeignStill(asset),
