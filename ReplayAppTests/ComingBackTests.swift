@@ -171,6 +171,35 @@ final class ComingBackTests: XCTestCase {
         XCTAssertEqual(ids(model), ["post-0", "post-3", "post-4", "post-5"])
     }
 
+    /// The first pass goes on with the list it began with, which still has
+    /// what was deleted meanwhile.
+    @MainActor
+    func testAPhotographDeletedDuringTheFirstPassLeavesAtOnce() {
+        let model = finishedModel()
+        model.didShowPost(id: "post-1")
+        model.takeOut(["asset-0-2", "asset-1-1", "asset-2-0", "asset-2-1", "asset-2-2"])
+        XCTAssertEqual(
+            ids(model), ["post-0", "post-1", "post-3", "post-4", "post-5"]
+        )
+        XCTAssertEqual(
+            model.posts[0].orderedAssetIDs, ["asset-0-0", "asset-0-1", "asset-0-3"]
+        )
+        XCTAssertTrue(
+            model.unavailableAssetIDs.isSuperset(of: ["asset-0-2", "asset-2-0"])
+        )
+        // The page on screen keeps what it shows until it is turned.
+        model.enforceHardExclusions()
+        XCTAssertEqual(model.posts[1].orderedAssetIDs.count, 4)
+        model.didShowPost(id: "post-3", previousID: "post-1")
+        XCTAssertEqual(
+            model.posts[1].orderedAssetIDs, ["asset-1-0", "asset-1-2", "asset-1-3"]
+        )
+
+        // The next list is the truth again, also for one that was put back.
+        model.reconcile(with: model.persisted.assets)
+        XCTAssertTrue(model.unavailableAssetIDs.isEmpty)
+    }
+
     /// A photograph that would not load just now is not a photograph that is
     /// gone.
     @MainActor

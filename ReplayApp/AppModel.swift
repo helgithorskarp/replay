@@ -259,6 +259,8 @@ final class AppModel {
     /// The one armed timer for the current burst of library changes. Exactly
     /// one exists at a time — every arrival cancels and re-arms it.
     @ObservationIgnored var libraryChangeTask: Task<Void, Never>?
+    /// See `takeOutWhatWentWhileReading`.
+    @ObservationIgnored var goneWhileReading: Set<String> = []
     #if DEBUG
     @ObservationIgnored var inspectorTapCount = 0
     #endif
@@ -1355,6 +1357,7 @@ final class AppModel {
                 self.checkLibrary()
             } else {
                 self.launchIndex(reason: .libraryChange)
+                await self.takeOutWhatWentWhileReading()
             }
         }
     }
@@ -1800,6 +1803,7 @@ final class AppModel {
         fullEmbeddings.removeAll()
         embeddingsCouldNotBeRead = false
         plates.removeAll()
+        goneWhileReading.removeAll()
         hasStableFirstFeed = false
         visionPassAttemptedAll = false
         calibrationSampleIDs = []
@@ -2442,6 +2446,7 @@ final class AppModel {
 
     func reconcile(with assets: [AssetRecord]) {
         let currentIDs = Set(assets.map(\.stableID))
+        goneWhileReading.removeAll()
         // `hasCameraMetadata` is earned per asset by reading the original's
         // EXIF head — PhotoKit's metadata fetch cannot know it, so a fresh
         // fetch must not erase what previous passes determined.
@@ -3001,12 +3006,11 @@ final class AppModel {
         persisted.feedState.queue = persisted.feedState.queue.compactMap { source in
             guard !hiddenPosts.contains(source.id),
                   source.orderedAssetIDs.allSatisfy({ id in
-                      guard !hiddenAssets.contains(id),
-                            !unavailableAssets.contains(id)
-                      else { return false }
-                      guard let asset = assetsByID[id] else {
-                          return source.id == heldPostID
-                      }
+                      guard !hiddenAssets.contains(id) else { return false }
+                      guard let asset = assetsByID[id],
+                            !goneWhileReading.contains(id)
+                      else { return source.id == heldPostID }
+                      guard !unavailableAssets.contains(id) else { return false }
                       return !ranges.contains(where: { $0.contains(asset.creationDate) })
                   })
             else { return nil }

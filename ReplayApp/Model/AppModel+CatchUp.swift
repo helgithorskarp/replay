@@ -112,13 +112,39 @@ extension AppModel {
         let held = heldDeletedPostID
         let known = assetsByStableID
         persisted.feedState.queue = persisted.feedState.queue.compactMap { post in
-            let gone = Set(post.orderedAssetIDs.filter { known[$0] == nil })
+            let gone = Set(post.orderedAssetIDs.filter(isGone))
             guard !gone.isEmpty, post.id != held else { return post }
             return post.removing(
                 gone, assets: known, deviceTimeZone: .current,
                 configuration: Self.pipelineConfiguration
             )
         }
+    }
+
+    /// Deleted, whether or not the list of the library has been read again
+    /// since.
+    private func isGone(_ id: String) -> Bool {
+        assetsByStableID[id] == nil || goneWhileReading.contains(id)
+    }
+
+    /// The library changed while it was being read for the first time. That
+    /// pass goes on with the list it began with, so a photograph deleted
+    /// meanwhile is only kept out of the feed; the next list is without it.
+    func takeOutWhatWentWhileReading() async {
+        let shown = Set(persisted.feedState.queue.flatMap(\.orderedAssetIDs))
+        guard !shown.isEmpty else { return }
+        let present = await photoLibrary.present(among: shown)
+        // None of them at all is a library that could not be read.
+        guard !present.isEmpty else { return }
+        takeOut(shown.subtracting(present))
+    }
+
+    func takeOut(_ gone: Set<String>) {
+        guard !gone.isSubset(of: goneWhileReading) else { return }
+        goneWhileReading.formUnion(gone)
+        trimDeletedPhotographs()
+        publishPersistedState()
+        saveSoon()
     }
 
     /// The post on screen, which keeps what it shows until the page is turned.
@@ -128,21 +154,21 @@ extension AppModel {
     func letGoOfDeletedPost(_ id: String?) {
         guard let post = persisted.feedState.queue.first(where: { $0.id == id })
         else { return }
-        guard post.orderedAssetIDs.contains(where: { assetsByStableID[$0] == nil })
-        else { return }
+        guard post.orderedAssetIDs.contains(where: isGone) else { return }
         trimDeletedPhotographs()
         publishPersistedState()
         saveSoon()
     }
 
-    /// Photographs no post may be made of: they could not be read at all.
+    /// Photographs no post may be made of: they could not be read at all, or
+    /// went while the library was being read.
     ///
     /// One that was read before and would not load just now is not among them.
     /// Its post stays, and shows it again when it can.
     var unavailableAssetIDs: Set<String> {
         Set(persisted.ioFailureReasons.keys.filter {
             persisted.signals[$0] == nil
-        })
+        }).union(goneWhileReading)
     }
 
     // MARK: Reading them
