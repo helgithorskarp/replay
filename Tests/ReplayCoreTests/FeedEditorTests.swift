@@ -451,6 +451,27 @@ struct FeedEditorTests {
         #expect(edited(frames).ids?.count == 3)
     }
 
+    @Test("Small faces tell a group from one of them, and nobody new is still a repeat")
+    func aSmallGroupIsAnotherPicture() {
+        func faces(_ count: Int) -> [NormalizedRect] {
+            (0..<count).map {
+                NormalizedRect(x: 0.1 + Double($0) * 0.15, y: 0.5, width: 0.03, height: 0.03)
+            }
+        }
+        func left(_ first: Int, _ second: Int) -> Int? {
+            edited([
+                Frame(id: "a", second: 0, worth: 0.8, axis: 0, faces: faces(first)),
+                Frame(id: "b", second: 20, worth: 0.8, axis: 0, tilt: 0.42,
+                      faces: faces(second)),
+                Frame(id: "c", second: 900, worth: 0.8, axis: 4),
+            ]).ids?.count
+        }
+        #expect(left(1, 5) == 3)
+        #expect(left(2, 2) == 2)
+        // Nobody in one of them is a view with a passer-by, not another group.
+        #expect(left(0, 1) == 2)
+    }
+
     @Test("A post opens on somebody, and on a still before a clip")
     func theOpener() {
         let frames = [

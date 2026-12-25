@@ -817,10 +817,18 @@ extension FeedRanker {
         let price = min(1, max(0, Double(seated - bars.usual) / Double(bars.usual)))
         let rising = bars.strict + (bars.loose - bars.strict) * price
         let bar: Double
-        if desk.hasFace(a), desk.hasFace(b) {
+        let otherPeople = PostCandidateGenerator.castChanged(
+            left, right, signals: desk.signals
+        )
+        // The whole group in front of the view has small faces, and is not the
+        // picture of one of them at the same spot.
+        let smallGroups = otherPeople
+            && left.mediaType != .video && right.mediaType != .video
+            && [a, b].allSatisfy { desk.signals[$0]?.faceRects.isEmpty == false }
+        if smallGroups || (desk.hasFace(a) && desk.hasFace(b)) {
             // A different set of people is a different picture whatever the
             // room looks like, so faces hold a pair to the strictest reading.
-            if PostCandidateGenerator.castChanged(left, right, signals: desk.signals) {
+            if otherPeople {
                 bar = min(bars.strict, 0.40)
             } else {
                 bar = near ? rising : min(bars.strict, 0.45)
