@@ -82,6 +82,18 @@ extension AppModel {
         persisted.feedState.readerChoices = choices
     }
 
+    /// What was hidden is written at once and the feed without it a moment
+    /// later, or not at all on a full iPhone. An app stopped in between comes
+    /// back with the choice and with the story.
+    func leaveOutWhatWasHidden() {
+        let before = persisted.feedState.queue.count
+        let indexNeededSaving = indexNeedsSaving
+        enforceHardExclusions()
+        if persisted.feedState.queue.count == before {
+            indexNeedsSaving = indexNeededSaving
+        }
+    }
+
     private func forgetHiding(postID: String) {
         persisted.preferences.hiddenPostIDs.remove(postID)
         persisted.feedState.readerChoices.hidden.removeAll {

@@ -223,6 +223,21 @@ final class KeptAndHiddenTests: XCTestCase {
         model.libraryCheck?.cancel()
     }
 
+    /// The choice is on disk before the feed without the story is.
+    func testAnAppStoppedRightAfterAChoiceStillHonoursIt() {
+        let model = model([post("a", ["1"]), post("b", ["2"]), post("c", ["3"])]) {
+            $0.preferences.hiddenPostIDs = ["a"]
+            $0.feedState.hiddenAssetIDs = ["2"]
+        }
+        model.indexNeedsSaving = false
+        model.leaveOutWhatWasHidden()
+        XCTAssertEqual(model.posts.map(\.id), ["c"])
+        XCTAssertTrue(model.indexNeedsSaving)
+        model.indexNeedsSaving = false
+        model.leaveOutWhatWasHidden()
+        XCTAssertFalse(model.indexNeedsSaving, "nothing changed")
+    }
+
     // MARK: Settings
 
     func testShowAgainBringsAStoryBackIntoTheFeed() throws {
