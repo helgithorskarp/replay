@@ -43,28 +43,20 @@ public struct AssetRecord: Codable, Hashable, Identifiable, Sendable {
     public var isScreenshot: Bool
     public var burstID: String?
     public var sourceHints: Set<SourceHint>
-    /// Whether the file's own header names the camera that shot it — EXIF
-    /// Make for stills, the QuickTime make/model keys for video. Measured on
-    /// a fully labelled four-year roll this is the strongest single junk
-    /// signal there is: 96% of headerless photos and 91% of headerless
-    /// videos were clutter (saves, downloads, re-encodes), against 55%/28%
-    /// with a header. It is evidence, never a verdict — AirDropped and
-    /// messaged photographs from friends lose their headers too, and those
-    /// are some of the best memories in a roll. `nil` means not yet read;
-    /// consumers must treat that as unknown, not as absent.
+    /// Whether the file's own header names the camera that shot it (EXIF Make for
+    /// stills, the QuickTime make and model keys for video). A strong junk signal,
+    /// since most headerless files are saves and re-encodes, but evidence only:
+    /// AirDropped and messaged photographs from friends lose their headers too.
+    /// `nil` means not yet read; treat it as unknown, not as absent.
     public var hasCameraMetadata: Bool?
-    /// P(the original names a camera), estimated from provenance the Photos
-    /// database can answer without the original file — see `CameraHeaderPrior`.
-    /// Filled once per pass at the pipeline's mouth for assets whose header is
-    /// genuinely unknown, and read by exactly one consumer: the junk probe's
-    /// camera-header feature, in place of the midpoint it used to assume.
+    /// P(the original names a camera), estimated from what the Photos database can
+    /// answer without the original (see `CameraHeaderPrior`). Filled once per pass
+    /// for unread headers and read by one consumer, the junk probe's camera-header
+    /// feature.
     ///
-    /// Deliberately NOT persisted (it is absent from `CodingKeys`). It is a
-    /// derivation from this pass's inputs, not a fact about the asset, and a
-    /// guess written into the index beside a measured field is how a stale
-    /// number outlives the evidence that produced it. It is also never
-    /// promoted into `hasCameraMetadata`: every rule that CONVICTS on a
-    /// missing header must keep reading `nil`.
+    /// Not persisted (absent from `CodingKeys`): it is a derivation from this
+    /// pass's inputs. It is never promoted into `hasCameraMetadata`, so every rule
+    /// that convicts on a missing header keeps reading `nil`.
     public var cameraHeaderLikelihood: Double?
 
     /// Explicit so `cameraHeaderLikelihood` stays out of the persisted index.
@@ -76,26 +68,15 @@ public struct AssetRecord: Codable, Hashable, Identifiable, Sendable {
         case burstID, sourceHints, hasCameraMetadata
     }
 
-    /// A FIELD ADDED HERE MAY NEVER COST A USER THEIR INDEX.
+    /// A field added here must never cost a user their index.
     ///
-    /// Swift's synthesized decoder throws on a missing key rather than
-    /// falling back to a property's default, so ONE non-Optional addition to
-    /// this struct would fail to decode every index already on a phone. The
-    /// consequence is not hypothetical: `AppPersistence.load()` answers an undecodable
-    /// index by quarantining it and handing back a virgin state, so the
-    /// addition would silently cost every existing install its whole roll —
-    /// hours of Vision — on the install that shipped it. The rule this
-    /// enforces is at `PersistedReplayState.init(from:)`.
-    ///
-    /// So every field that HAS a sensible default is read with
-    /// `decodeIfPresent` and given exactly the default the memberwise
-    /// initialiser gives it. Only the two facts that make a record a record
-    /// — the identity and the moment — are required, because a record
-    /// missing those is not an older record, it is garbage.
-    ///
-    /// This tolerates a MISSING key only. `decodeIfPresent` still throws when
-    /// the key is present with the wrong type, which is corruption rather
-    /// than age and belongs in the recovery path, not defaulted over.
+    /// The synthesized decoder throws on a missing key, so one non-optional
+    /// addition would make every existing index undecodable, and
+    /// `AppPersistence.load()` answers that by quarantining it and starting empty.
+    /// So every field with a sensible default is read with `decodeIfPresent`; only
+    /// identity and moment are required. A present key of the wrong type still
+    /// throws, which is corruption and belongs in the recovery path. See
+    /// `PersistedReplayState.init(from:)`.
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         stableID = try container.decode(String.self, forKey: .stableID)
@@ -205,18 +186,15 @@ public struct VideoFrameSignal: Codable, Hashable, Sendable {
     public var faceRects: [NormalizedRect]
     public var sceneLabels: [SceneLabel]
     public var featureVector: [Double]
-    /// Optional so checkpoints written before text analysis was introduced
-    /// remain decodable. New App analyses always populate both text fields.
+    /// Optional so that checkpoints without text analysis still decode. New App
+    /// analyses always populate both text fields.
     public var textRegionCount: Int?
     public var textRegionCoverage: Double?
 
-    /// Missing keys default, for the reason written at
-    /// `VisionSignals.init(from:)` — and this type is the reason that rule
-    /// cannot stop at the top level. It carries the same accumulating fields
-    /// as `VisionSignals` (the text pair above was itself an addition), it
-    /// sits INSIDE the signals map, and a strict field here makes the entire
-    /// map undecodable exactly as a strict field there would. `time` stays
-    /// required: it is which frame this is.
+    /// Missing keys default, for the reason at `VisionSignals.init(from:)`: this
+    /// type sits inside the signals map, so a strict field here would make the
+    /// whole map undecodable. `time` stays required, since it says which frame
+    /// this is.
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         time = try container.decode(TimeInterval.self, forKey: .time)
@@ -266,16 +244,9 @@ public struct VideoFrameSignal: Codable, Hashable, Sendable {
     }
 }
 
-/// One line of text Vision read out of one frame, with the confidence its own
-/// top candidate carried.
-///
-/// The confidence is kept because it is the whole admission argument. Measured
-/// over every delivered frame of the shipped feed, `conf == 1.0` and `conf ==
-/// 0.5` are two different populations: the 1.0 lines include `WELCOME TO THE
-/// THEATRE OF DREAMS`, `R&DE STANFORD DINING` and `SUPER`/`NINTENDO`/`WORLD`,
-/// and the 0.5 lines include a banner misread by one letter that a previous
-/// build printed as a headline. A reader that throws the confidence away
-/// cannot tell those apart.
+/// One line of text Vision read out of one frame, with the confidence of its
+/// top candidate. The confidence is the admission argument: lines read at 1.0
+/// and at 0.5 are different populations, and the lower one holds misreadings.
 public struct RecognizedTextLine: Codable, Hashable, Sendable {
     public var text: String
     public var confidence: Double
@@ -296,121 +267,58 @@ public struct VisionSignals: Codable, Hashable, Sendable {
     /// A normalized synthetic or Vision-derived vector used only for distance.
     public var featureVector: [Double]
     public var videoFrames: [VideoFrameSignal]
-    /// Bounding-box statistics from Vision text detection. They deliberately
-    /// record geometry, never recognized text, preserving Replay's privacy
-    /// boundary while distinguishing a small real-world sign from a screen,
-    /// document, or text-heavy meme.
+    /// Bounding-box statistics from Vision text detection: geometry only, to tell a
+    /// small real-world sign from a screen, document or text-heavy meme.
     public var textRegionCount: Int?
     public var textRegionCoverage: Double?
 
-    /// What Vision's `VNRecognizeTextRequest` READ in this frame, at index
-    /// time, beside the labels and the faces.
+    /// The text `VNRecognizeTextRequest` read in this frame at index time.
     ///
-    /// THIS MOVES A PRIVACY BOUNDARY AND THE MOVE IS DELIBERATE.
-    /// `textRegionCount`/`textRegionCoverage` above record only geometry, and
-    /// their comment says so; this records the words. It stays on device, it
-    /// is never sent anywhere (this package makes no network calls at all),
-    /// and it exists because the owner asked for captions that "point out
-    /// stuff IN THE PICTURES right, AND LOCATION — like NAME OLD TRAFFORD".
-    /// Nothing else in the pipeline can name Old Trafford: geocoding is off by
-    /// decision, `namedPlaces` is empty on his device, and the classifier's
-    /// entire speakable vocabulary is 70 common nouns. The stadium names
-    /// itself on its own ring boards, five times, at confidence 1.0.
+    /// Unlike the geometry above this stores words. They stay on the device and
+    /// this package makes no network calls. They are evidence, not copy: no caption
+    /// may print a line from here. `RecognizedTextGate` admits a phrase only when
+    /// several independent reads agree, because full-confidence misreadings happen.
     ///
-    /// IT IS EVIDENCE, NOT COPY. No caption may print a line from here. The
-    /// reader is `RecognizedTextGate`, which admits a phrase only when several
-    /// independent 1.0 reads of the same post agree on it, and every rule it
-    /// applies was written against the measured failures: `Hally Potter`,
-    /// `LOVIS STADIUM`, `MAKE AMBRICA` and `srom Old Traitore` are all
-    /// confidence-1.0 lines off this roll.
-    ///
-    /// `nil` means the frame was never read, which is normal: an index written
-    /// before this field existed, or a frame the provenance gate refused.
+    /// `nil` means the frame was never read: an older index, or a frame the
+    /// provenance gate refused.
     public var recognizedText: [RecognizedTextLine]?
 
-    /// The longest side, in pixels, of the image `recognizedText` was read
-    /// from — because THE SAME PHOTOGRAPH SAYS DIFFERENT THINGS AT DIFFERENT
-    /// RESOLUTIONS and until now nothing recorded which one was asked.
+    /// The longest side, in pixels, of the image `recognizedText` was read from.
     ///
-    /// The whole-library read that produced every OCR caption this project
-    /// has reported ran at 2048 px on the original file. The device scores
-    /// from a 512 px derivative. Re-reading the identical 4,978 originals at
-    /// 512 px keeps 52% of the lines and 25% of them verbatim, and 306 assets
-    /// go from having text to having none — so a caption measured on the Mac
-    /// can be unreachable on the phone with no error anywhere. Recording the
-    /// resolution makes that difference a number in the index instead of a
-    /// surprise in the feed, and it is what tells a later pass which frames
-    /// are still owed a proper read.
-    ///
-    /// `nil` means an index written before this field existed, or a frame
-    /// never read at all.
+    /// The same photograph reads differently at different resolutions, and a small
+    /// derivative loses many lines, so this records which was asked and tells a
+    /// later pass which frames are still owed a full read. `nil` means an older
+    /// index or a frame never read.
     public var textReadLongestSide: Double?
 
-    /// THE COLOUR THE WHOLE FRAME AVERAGES TO, in LINEAR light — three
-    /// channels, 0...1, from a 16x16 box downsample.
+    /// The colour the whole frame averages to, in linear light: three channels,
+    /// 0...1, from a 16x16 box downsample.
     ///
-    /// It exists for one consumer: the PLATE a multi-photograph page is laid
-    /// on (`PlateColor.derived`), which is the chromaticity of the photographs
-    /// at one fixed very dark luminance — what is left of a photograph when you
-    /// take the photograph out of it. Working in LINEAR light rather than in
-    /// HSV is the whole difference between rgb(16,15,13), which is black, and
-    /// rgb(19,35,0), which is a football pitch, and it is why this is recorded
-    /// rather than derived from anything already here: nothing else in the
-    /// index knows what colour a photograph is.
-    ///
-    /// The same three numbers also answer whether a set of photographs is a
-    /// TYPOLOGY (`TemplateFrame.chromaticity`), which decides whether a page
-    /// gets a hero or gets equality.
-    ///
-    /// `nil` means an index written before this field existed, or a frame that
-    /// was never scored from pixels. The plate then falls back to neutral,
-    /// which is a mount rather than a grey slab because it is the SCRIM
-    /// COMPENSATION that makes a plate flat, not the chroma.
+    /// Used for the plate behind a multi-photograph page (`PlateColor.derived`),
+    /// where working in linear light rather than HSV matters at very low
+    /// luminance, and for judging whether a set is a typology
+    /// (`TemplateFrame.chromaticity`). `nil` means an older index or a frame never
+    /// scored from pixels, and the plate falls back to neutral.
     public var meanLinearRGB: [Double]?
 
-    /// THE BOXES VISION ALREADY DREW, and the pipeline threw away.
+    /// The saliency rectangles from
+    /// `GenerateAttentionBasedSaliencyImageRequest`. `CropHint.saliencyPoint` keeps
+    /// only the centre of their union, which cannot say how big a subject is.
+    /// Faces are detected on a small derivative and miss distant people, so these
+    /// are often the only subject geometry.
     ///
-    /// `GenerateAttentionBasedSaliencyImageRequest` reports salient OBJECTS —
-    /// rectangles — and `CropPlanner.hint` reduced them to the CENTRE of their
-    /// union and stored that as `CropHint.saliencyPoint`. A point cannot say
-    /// how big a subject is, cannot be kept whole by a crop, and cannot tell a
-    /// page which of its photographs has a subject at all.
-    ///
-    /// WHICH IS THE 20.2%. Measured on his live feed: of the frames the
-    /// classifier calls people, one in five carries no face rectangle, because
-    /// faces are detected on a 512 px derivative and a distant group arrives
-    /// blind. Those frames were subjectless to every rule downstream — and
-    /// three quarters of all placed frames have no face box at all. The
-    /// saliency boxes are their first subject geometry, and they cost nothing:
-    /// the request already runs, on every frame, in the same batched perform.
-    ///
-    /// Vision's own space, origin BOTTOM-LEFT, exactly as `faceRects` are
-    /// stored. `TemplateCropHint` flips them once, where it flips the faces.
-    ///
-    /// `nil` means an index written before this field existed, or a frame never
-    /// scored from pixels — never "no subject". A reader falls back to the
-    /// saliency point and then to nothing, and NOTHING may force a device-wide
-    /// rescore for this: new scans and frames rescored for their own reasons
-    /// gain boxes progressively, and the feed improves under them.
+    /// Vision's space, origin bottom-left, like `faceRects`; `TemplateCropHint`
+    /// flips both. `nil` means never scored from pixels, not "no subject". Readers
+    /// fall back to the saliency point, and nothing may force a whole-library
+    /// rescore for this.
     public var salientRects: [NormalizedRect]?
 
-    /// A FIELD ADDED HERE MAY NEVER COST A USER THEIR ROLL — and this is the
-    /// type where that rule is worth the most.
+    /// A field added here must never cost a user their library's signals.
     ///
-    /// These are the scored signals: the only thing in the index that cannot
-    /// be recomputed without running Vision over the whole library again,
-    /// which on his phone is hours. A single non-Optional addition to this
-    /// struct would make every signal on every existing install undecodable,
-    /// and `PersistedReplayState.init(from:)` would answer that by dropping
-    /// the section and clearing `scoredAssetIDs` — a correct recovery, and a
-    /// full reindex the reader never asked for. Reading with `decodeIfPresent`
-    /// means the addition costs nothing at all: old signals decode with the
-    /// new field at its default and the pipeline fills it as it rescores for
-    /// its own reasons.
-    ///
-    /// `assetID` stays required: a signal that does not say what it is a
-    /// signal ABOUT cannot be keyed, healed, or attributed, and defaulting it
-    /// would put an empty-id record into the map.
+    /// Recomputing them means running Vision over every asset again. A non-optional
+    /// addition would make every stored signal undecodable and force that, so new
+    /// fields are read with `decodeIfPresent` and filled as assets are rescored.
+    /// `assetID` stays required: a signal about nothing cannot be keyed.
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         assetID = try container.decode(String.self, forKey: .assetID)
@@ -484,11 +392,9 @@ public struct VisionSignals: Codable, Hashable, Sendable {
             $0.count == 3 && $0.allSatisfy(\.isFinite)
                 ? $0.map { min(1, max(0, $0)) } : nil
         }
-        // A non-finite rectangle is a bad measurement, not a subject, and the
-        // crop solver's whole contract is that it never invents geometry. They
-        // are dropped here, once, rather than in each reader. An EMPTY list
-        // after filtering still means "asked, nothing salient" — which is a
-        // different fact from `nil`, "never asked" — so it is kept.
+        // A non-finite rectangle is a bad measurement and is dropped here. An empty
+        // list still means "asked, nothing salient", which differs from `nil`, "never
+        // asked".
         self.salientRects = salientRects.map {
             $0.filter {
                 $0.x.isFinite && $0.y.isFinite
@@ -498,51 +404,27 @@ public struct VisionSignals: Codable, Hashable, Sendable {
         }
     }
 
-    /// Whether this frame is known to carry text — the one predicate that
-    /// decides which frames are owed the 2048 px re-read.
+    /// Whether this frame is known to carry text, which decides which frames are
+    /// owed the high-resolution re-read.
     ///
-    /// IT IS A UNION, AND THE SECOND HALF IS NOT REDUNDANT. It reads as
-    /// belt-and-braces — surely anything the recognizer read, the rectangle
-    /// detector saw first — and a proposal to drop the seventh Vision request
-    /// on frames where `textRegionCount == 0` rests on exactly that
-    /// assumption. On the owner's own device index the assumption is false:
-    /// of 2,771 scored signals, 760 have `textRegionCount == 0` AND a
-    /// non-empty reading, 629 of them read at the identical 512 px the
-    /// rectangle detector ran at. Re-measured on a later index of the same
-    /// roll (3,266 signals): 903. `DetectTextRectangles` is precise (87% of
-    /// its positives read out) and only about half sensitive (it finds 755 of
-    /// the 1,515 frames that turn out to have words), because it is a
-    /// dense-block detector and half this roll's text is a sign, a shirt, a
-    /// receipt line or a UI label.
-    ///
-    /// So the recognizer's own output is the ONLY thing that admits those
-    /// frames here, and this predicate is the only gate to the high-resolution
-    /// read. Gate the recognizer on the detector and 27% of the roll loses its
-    /// reading permanently — it can never become evidence, because nothing
-    /// would ever ask it again.
+    /// A union on purpose: the text rectangle detector finds only about half the
+    /// frames that turn out to have words, such as signs, shirts and receipt lines.
+    /// Gating the recognizer on the detector would lose those readings for good.
     public var hasTextEvidence: Bool {
         (textRegionCount ?? 0) > 0 || !(recognizedText ?? []).isEmpty
     }
 
     public var faceCount: Int { faceRects.count }
 
-    /// The fraction of the frame a face has to fill before it counts as
-    /// SOMEONE IN THE ROOM rather than a face that happens to be in the
-    /// picture.
-    ///
-    /// Written once, here, because three places already used the same number
-    /// (`EventSegmenter.isDocumentationScene`, the documentation-scene guard
-    /// in `M2VisionPolicy`) and a fourth was about to. The bar is an AREA and
-    /// not a count on purpose: a photographed squad list or a passport spread
-    /// is a dozen card portraits, each under one percent of the frame, and a
-    /// count-based guard hands both of them an exemption.
+    /// The fraction of the frame a face has to fill to count as someone in the room
+    /// rather than a face that happens to be in the picture. An area and not a
+    /// count, so a page of small card portraits does not qualify.
+    /// `EventSegmenter.isDocumentationScene` and `M2VisionPolicy` use it too.
     public static let bigFaceMinimumArea = 0.018
 
-    /// True when at least one face fills `bigFaceMinimumArea` of the frame.
-    ///
-    /// This is the one CONTENT signal the junk doctrine tolerates as a
-    /// provenance-grade fact: no screenshot of a spreadsheet has a face
-    /// filling two percent of it, and no crop of a receipt does either.
+    /// True when at least one face fills `bigFaceMinimumArea` of the frame. This is
+    /// the one content signal the junk rules treat as provenance-grade: screenshots
+    /// and receipts do not have a face that large.
     public var hasBigFace: Bool {
         faceRects.contains { $0.width * $0.height >= Self.bigFaceMinimumArea }
     }
@@ -575,11 +457,9 @@ public struct Session: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
-/// The v4 pipeline atom: one contiguous stretch of real shooting — bounded by
-/// the user's own capture rhythm, place changes, and visual discontinuity —
-/// computed once, before any lens. Lenses aggregate whole events, so a post
-/// can never mix media from unrelated occasions: the incoherence class that
-/// bucket lenses kept producing is structurally unrepresentable.
+/// One contiguous stretch of shooting, bounded by capture rhythm, place changes
+/// and visual discontinuity, computed once before any lens. Lenses aggregate
+/// whole events, so a post cannot mix media from unrelated occasions.
 public struct CaptureEvent: Codable, Hashable, Identifiable, Sendable {
     public var id: String
     /// Chronological, deterministic order.
@@ -730,23 +610,13 @@ public struct ClusterCandidate: Codable, Hashable, Identifiable, Sendable {
     /// Optional so pre-v4 checkpoints stay decodable; bucket-lens clusters
     /// leave it nil.
     public var eventIDs: [String]?
-    /// Whether this cluster CLAIMS to be about an occasion at all.
+    /// Whether this cluster claims to be about an occasion at all.
     ///
-    /// `eventIDs == nil` used to mean two different things and post assembly
-    /// could not tell them apart: "unknown — work it out from the frames"
-    /// (a bucket-lens cluster) and "deliberately NONE" (a month bag, a
-    /// subject catalogue, a quarter of residue — a bag of unrelated moments
-    /// that is not the telling of any occasion). Six builders in
-    /// `M2PostGeneration` set `eventIDs = nil` meaning the second, and
-    /// `makeCandidate` re-derived provenance over the top of them, which made
-    /// an aggregate a HUB in the budget wall's union-find and spent one
-    /// catalogue's spacing budget as if it were twenty real occasions.
-    ///
-    /// `nil` is "unknown", which is what every existing caller means, so the
-    /// distinction is additive. Optional and not `Bool` on purpose:
-    /// synthesised `Codable` does not default missing keys, and a
-    /// non-Optional field on a persisted value silently fails to decode
-    /// everything written before it existed.
+    /// `false` marks a month bag, subject catalogue or residue collection, whose
+    /// `eventIDs == nil` is deliberate; `nil` means unknown, so post assembly may
+    /// work it out from the frames. Re-deriving events for a catalogue would make
+    /// it a hub in the budget wall's union-find. Optional because synthesised
+    /// `Codable` does not default missing keys on persisted values.
     public var claimsOccasion: Bool?
 
     public init(
@@ -819,18 +689,10 @@ public enum PostArchetype: String, Codable, CaseIterable, Sendable {
     case seasonRecap
 }
 
-/// The shape a post is drawn in — the feed's whole visual vocabulary.
+/// The shape a post is drawn in, the feed's whole visual vocabulary.
 ///
-/// This lives in Core rather than in the view layer because two stages need
-/// the same answer: the feed draws it, and the ranker spreads it across an
-/// occasion's tellings so the same night is never built the same way twice.
-/// Two definitions would let the ranker congratulate itself for varying
-/// something the screen renders identically — which is exactly the state this
-/// type was added to end. Before it, `PostTemplates.swift` branched the feed
-/// on `orderedAssetIDs.count > 1` and on nothing else, so `montage`,
-/// `photoDump`, `tripRecap` and `seasonRecap` all drew the identical carousel
-/// and `archetype` — the field every ranking wall arbitrates over — reached
-/// the reader only as the number of dots in the segment bar.
+/// It lives in Core because two stages need the same answer: the feed draws it
+/// and the ranker spreads it across an occasion's tellings.
 public enum PostLayout: String, Codable, CaseIterable, Sendable {
     /// One frame, full bleed. The held look.
     case single
@@ -839,111 +701,43 @@ public enum PostLayout: String, Codable, CaseIterable, Sendable {
     /// One frame per page. The walk-through.
     case carousel
 
-    /// Tiles a mosaic page aims for. Not a hard size — `pages` balances the
-    /// post across whole pages so a twelve-frame dump is 4+4+4 and a
-    /// ten-frame dump is 4+3+3 rather than 4+4+2 with half a page of black.
+    /// Tiles a mosaic page aims for. `pages` balances the post across whole pages,
+    /// so twelve frames are 4+4+4 and ten are 4+3+3.
     public static let mosaicTileTarget = 4
-    /// Fewest frames worth tiling. Three is a real page — two half-width
-    /// tiles over one that spans the row — and rendering the reference roll
-    /// both ways, three doubles the tiled share of the feed from 6% to 11%
-    /// and is what turns the audited concert from seven carousels and one
-    /// mosaic into six and two. Two is not a page: a pair of half-width
-    /// full-height strips letterboxes portrait photographs badly, and a
-    /// camera roll is mostly portrait.
+    /// Fewest frames worth tiling. Two half-width full-height strips letterbox
+    /// portrait photographs badly, and a camera roll is mostly portrait.
     public static let mosaicMinimumFrames = 3
 
-    /// Whether a frame set's DIMENSIONS agree well enough to tile.
+    /// Whether a frame set's dimensions agree well enough to tile.
     ///
-    /// The owner's verdict on mosaics, verbatim: "it just looks off sometimes
-    /// when the DIMENSIONS of the pictures is bad." A mosaic tile is a
-    /// portrait box — half the width of a portrait page — so the only frame
-    /// that fills one is a portrait frame. A landscape or square photograph
-    /// aspect-fits into a tile the same way it would into `split`'s
-    /// half-height rows, the shape that was killed for exactly that render:
-    /// a small picture floating in blurred bands. So the rule is one
-    /// orientation class, and the class the tile itself belongs to:
-    /// **every frame portrait** (`pixelHeight > pixelWidth`), no judgement
-    /// call, no aspect arithmetic.
-    ///
-    /// Measured on the reference feed (`fable-0805/mosaic/mosaic-survival.json`):
-    /// 16 of 53 drawn mosaics carried a landscape or panoramic frame, among
-    /// them the post the eye verdict called "Emerald Bay crushed into a tile".
-    /// Candidate bands (strict portrait, w/h <= 0.9, w/h <= 1.05) all keep the
-    /// same 36 — the roll is 75% portrait and mixes are not marginal — so the
-    /// crispest statement wins. All-landscape sets fail too: the tile stays
-    /// portrait no matter what is put in it.
+    /// A mosaic tile is a portrait box, so only a portrait frame fills one; a
+    /// landscape or square photograph floats in blurred bands. Every frame must be
+    /// portrait.
     public static func framesTile(dimensions: [(width: Int, height: Int)]) -> Bool {
         !dimensions.isEmpty && dimensions.allSatisfy { $0.height > $0.width }
     }
 
     public static func of(archetype: PostArchetype, frameCount: Int) -> PostLayout {
         if archetype == .heroShot || frameCount <= 1 { return .single }
-        // A dump is a handful of frames of one loose thing, and carries no
-        // video by construction (`M2PostGeneration` refuses a video-heavy
-        // photoDump). That is exactly what tiles well, and exactly what reads
-        // worst as a slow one-at-a-time walk.
+        // A dump is a handful of frames of one loose thing with no video
+        // (`M2PostGeneration` refuses a video-heavy photoDump), which tiles well.
         //
-        // Below the tiling floor it stays a carousel. The first version of
-        // this enum had a fourth shape, `split` — exactly two frames stacked
-        // at half height — and rendering the reference feed and looking at it
-        // killed it: a camera roll is mostly PORTRAIT, so a half-height row
-        // letterboxes a phone photograph into a landscape box with blurred
-        // bands above and below, smaller and worse than the same photograph
-        // full bleed. Mosaic tiles keep the page's own portrait proportions,
-        // which is why they work where split did not. A shape that makes the
-        // photographs worse is not variety.
-        // See Tools/loop/work/arch-0805/sheets for both renders.
-        //
-        // NOTE: this is the shape of the ARCHETYPE, blind to video and to
-        // frame dimensions. Anything that can see the frames must go through
-        // `available`/`resolve`, which take both and are the only paths the
-        // ranker and the feed read.
+        // This is the shape of the archetype alone, blind to video and dimensions.
+        // Anything that can see the frames goes through `available`/`resolve`.
         if archetype == .photoDump, frameCount >= mosaicMinimumFrames { return .mosaic }
         return .carousel
     }
 
-    /// Every shape this frame set may honestly wear, natural shape first.
+    /// Every shape this frame set may wear, natural shape first. `first` is always
+    /// `of(...)`, so nothing changes shape unless asked.
     ///
-    /// `of` answers "what shape IS this post", which is a derivation from the
-    /// archetype label and nothing else — so a stills-only twelve-frame
-    /// `montage` had exactly one shape available to it and a video-heavy
-    /// occasion had exactly one available to every one of its tellings. That is
-    /// the supply side of the repetition the owner reported: the ranker gained
-    /// a mechanism to vary form and had almost nothing to vary it with.
-    ///
-    /// This answers the different question — what COULD it wear — and it is the
-    /// menu both stages read. `first` is always `of(...)`, so nothing changes
-    /// shape unless something deliberately asks for the alternative.
-    ///
-    /// The membership is decided by what survives the render, not by taste:
-    ///
-    /// * **Tiles need three frames.** Below three there is no page: a two-tile
-    ///   row letterboxes portrait photographs into landscape boxes, which is
-    ///   what killed the `split` shape on a roll that is mostly portrait.
-    /// * **Tiles never hold clips.** The owner, verbatim: "the split screen
-    ///   stuff DOESN'T WORK WITH VIDEO." A tile shows a clip's poster and does
-    ///   not play it — `PostTemplates` passes `allowVideo: false`, and it
-    ///   must: `PlaybackController` keeps exactly two `AVPlayer`s and plays
-    ///   exactly one, so four playing tiles is a different playback
-    ///   architecture, not a layout. Under `maximumAssetUsesPerFeed = 1` a
-    ///   tiled clip is therefore a clip that never moves ANYWHERE in the
-    ///   feed. The previous menu allowed that as "the alternative, once per
-    ///   occasion" and the reference feed showed the price: six shipped
-    ///   mosaics holding frozen clips, one of them a concert post with eight.
-    ///   Video excludes mosaic from the menu entirely; a post with motion in
-    ///   it is a post whose motion plays.
-    /// * **Tiles need dimensions that agree.** `framesTile(dimensions:)` —
-    ///   every frame portrait, because the tile is. His verdict on the
-    ///   renders that mixed in a landscape frame: "it just looks off ... when
-    ///   the DIMENSIONS of the pictures is bad." Rather a swipeable post than
-    ///   a letterboxed tile, so everything that fails the rule is a carousel.
-    /// * **`thenAndNow` is a carousel and only a carousel.** Its THEN and NOW
-    ///   capsules are drawn on page 0 and page 1; putting both frames on one
-    ///   page erases the comparison that is the entire post.
-    /// * **One frame is one frame.** No arrangement of a single photograph is
-    ///   a different shape. This is where the vocabulary genuinely runs out:
-    ///   an occasion told only through heroes has one shape available to every
-    ///   telling and no re-drawing can help it.
+    ///  * Tiles need `mosaicMinimumFrames`.
+    ///  * Tiles never hold clips: a tile shows a poster, `PlaybackController` plays
+    ///    one video at a time, and with one use per asset a tiled clip would never
+    ///    move anywhere in the feed.
+    ///  * Tiles need every frame portrait (`framesTile`).
+    ///  * `thenAndNow` is only a carousel: its labels sit on pages 0 and 1.
+    ///  * One frame has one shape.
     public static func available(
         archetype: PostArchetype,
         frameCount: Int,
@@ -956,8 +750,7 @@ public enum PostLayout: String, Codable, CaseIterable, Sendable {
               videoCount == 0,
               framesTile
         else { return [.carousel] }
-        // A dump carries no video by construction and tiles by nature; a story
-        // that holds motion tiles only when asked.
+        // A dump tiles by nature; other stories tile only when asked.
         if archetype == .photoDump { return [.mosaic, .carousel] }
         return [.carousel, .mosaic]
     }
@@ -1000,11 +793,9 @@ public struct CropHint: Codable, Hashable, Sendable {
     public var saliencyPointX: Double?
     public var saliencyPointY: Double?
 
-    /// Missing keys default rather than throw, for the reason written at
-    /// `VisionSignals.init(from:)`: a crop hint is earned during scoring, so
-    /// losing the section costs the same reindex the signals do. `frame` is
-    /// the one required field — a hint that does not say which frame it was
-    /// computed for would be applied to the wrong one.
+    /// Missing keys default, for the reason at `VisionSignals.init(from:)`: a crop
+    /// hint is earned during scoring. `frame` is required, since a hint applied to
+    /// the wrong frame is worse than none.
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         frame = try container.decode(FrameKind.self, forKey: .frame)
@@ -1070,19 +861,8 @@ public struct CaptionInputs: Codable, Hashable, Sendable {
         }
     }
     public var placeName: String?
-    /// True when `placeName` was READ OFF THE PIXELS rather than set by the
-    /// owner.
-    ///
-    /// It exists because the two have different standing in a sentence. A
-    /// user-named place is a label on a map pin and belongs where the writer
-    /// has always put it — near the bottom of `occasionCopy`, under the
-    /// subject and the venue. A place the photograph prints about itself is
-    /// the single most specific thing the post knows, and the whole caption
-    /// brief is that it should lead: "went to the arena" over Old Trafford is
-    /// the failure, and the ring boards say the name six times.
-    ///
-    /// Nothing else changes shape: `namedPlaces` is empty on the measured
-    /// device, so a place has never in fact reached the low branch at all.
+    /// True when `placeName` was read off the pixels rather than set by the reader.
+    /// `PlaceNamer` then leaves `placeName` as it is when a post is re-cut.
     public var placeWasRead: Bool
     /// The named ground this post stood on, when something besides the
     /// distance witnessed it: a stadium, a museum, a theme park. Always a
@@ -1094,60 +874,35 @@ public struct CaptionInputs: Codable, Hashable, Sendable {
     public var labels: [String]
     public var assetCount: Int
     public var anniversaryYears: Int?
-    /// Facts a caption can actually be about. Month, season and a generic
-    /// scene label ("people, adult, outdoor") are what produced "summer 2023":
-    /// there was nothing specific enough in the inputs to say anything else.
-    /// The most faces in any one frame, how many clips there are and how long
-    /// the longest runs, whether it happened after dark, which weekday, and
-    /// whether the date lands on a holiday — these are what let copy be about
-    /// the occasion rather than about the calendar.
+    /// Facts a caption can be about beyond month, season and a generic scene label:
+    /// faces, clips and their length, night, weekday, holiday.
     public var peopleCount: Int
     public var videoCount: Int
     public var longestVideoSeconds: Double
     public var isAfterDark: Bool
-    /// True only when the post is a night post AND some frame's local hour is
-    /// 00-04. "well past midnight energy" over a 21:21 photo is a lie the
-    /// clock can prove; the phrase is only available when a frame actually
-    /// crossed midnight.
+    /// True only when the post is a night post and some frame's local hour is 00-04.
     public var hasFramePastMidnight: Bool
-    /// One `year * 100 + month` per member, in the member's caption-resolved
-    /// local zone. The endpoints alone let "eleven frames from January" ship
-    /// over a January-to-June collection: the anchor was January, so the
-    /// claim validated. A month or year a caption names is checked against
-    /// every member, not the anchor. Empty on legacy payloads, in which case
-    /// validation falls back to the endpoint span.
+    /// One `year * 100 + month` per member, in the member's caption zone. A month
+    /// or year a caption names is checked against every member, not only the
+    /// endpoints. Empty on stored payloads that lack it, which fall back to the
+    /// endpoint span.
     public var memberLocalYearMonths: [Int]
     public var weekday: String?
     public var holiday: String?
 
-    // MARK: - Facts the pipeline already computes and used to throw away
-    //
-    // Everything below was measurable at the construction site before this
-    // existed; none of it reached the writer. A caption cannot notice what it
-    // was never told, and "there is nothing to say about this post" was mostly
-    // the writer never being handed the interesting part.
+    // MARK: - Facts measured when the post is built
 
-    /// Seconds between the post's first and last frame.
-    ///
-    /// The two endpoints alone cannot tell eleven frames shot inside four
-    /// minutes from eleven frames spread over eleven hours, and those are
-    /// completely different posts. The value was literally computed at the
-    /// construction site as a gate on the venue name and then dropped.
+    /// Seconds between the first and last frame. The endpoints' dates alone cannot
+    /// tell four minutes from eleven hours.
     public var spanSeconds: Double
 
-    /// How many distinct days of the WHOLE roll carry the subject this post is
-    /// about, and how many days the roll holds in total.
-    ///
-    /// The rarity term (`-log(documentCount / libraryTotal)`) was already
-    /// computed while choosing which label to speak, and only the winning
-    /// string survived — so copy could not tell "dog, which is a third of your
-    /// roll" from "aurora, which happened twice". Days rather than frames
-    /// because forty photos of one aurora is still one night.
+    /// How many distinct days of the whole library carry the post's subject, and
+    /// how many days the library holds, so a common subject can be told from a rare
+    /// one. Days rather than frames, because forty photos of one night are one.
     public var subjectDayCount: Int?
     public var libraryDayCount: Int
 
-    /// Frames in this post the owner starred themselves. The single strongest
-    /// explicit signal in the library, and it reached nothing.
+    /// Frames in this post the reader favourited.
     public var favouriteCount: Int
 
     /// The largest face in the post as a fraction of its own frame. A face
@@ -1155,82 +910,57 @@ public struct CaptionInputs: Codable, Hashable, Sendable {
     /// wide shot are a scene. `peopleCount` alone cannot separate them.
     public var largestFaceArea: Double
 
-    /// Faces in the frame the post OPENS on.
-    ///
-    /// `peopleCount` is the maximum over every member, so a post whose third
-    /// tile holds six faces reads as a gathering even when the picture the
-    /// reader is looking at holds none. Post #13 of SHIP2 shipped "all of us,
-    /// august" over an empty Old Trafford pitch on exactly that arithmetic:
-    /// faces `[0, 0, 5, 3, 6, 4]`, and the two frames with nobody in them lead.
-    /// A claim about who was there is made over the photograph it is drawn on.
+    /// Faces in the frame the post opens on. `peopleCount` is the maximum over all
+    /// members, and a claim about who was there is made over the picture it is
+    /// drawn on.
     public var leadFaceCount: Int
 
     /// The most frames this post holds inside any three-minute window — the
     /// shape of someone taking the same picture until they get it.
     public var tightestBurstCount: Int
 
-    /// Seconds of video the feed will ACTUALLY play. `longestVideoSeconds` is
-    /// the source clip; the player trims every clip to four seconds
-    /// (`bestVideoTrim`), so copy built on the source length promises the
-    /// reader a four-minute take they are about to not watch.
+    /// Seconds of video the feed will actually play: the player trims each clip
+    /// (`bestVideoTrim`), unlike `longestVideoSeconds`, the source length.
     public var playedVideoSeconds: Double
 
-    // MARK: - Where this happened, relative to everywhere else he goes
+    // MARK: - Where this happened, relative to everywhere else
     //
-    // Half this owner's library carries a coordinate and NOT ONE of them ever
-    // reached a caption: the coordinate was reduced to a grid-cell string and
-    // used as a key into `namedPlaces`, which is `[:]` on every real device.
-    // See `PlaceIdentity` for why the answer here is a RELATION rather than a
-    // name — no gazetteer, no geocoder, no network, nothing new on disk.
-    //
-    // EVERY FIELD IS OPTIONAL OR HAS A "WE DO NOT KNOW" DEFAULT, and that is
-    // load-bearing rather than tidy: the persisted index carries no version
-    // field, so a non-optional addition bricks every install. `nil`/`false`
-    // means "no claim", and an old payload captions exactly as it does today.
+    // See `PlaceIdentity` for why this is a relation rather than a name. Every
+    // field is optional or has a "no claim" default: the persisted index has no
+    // version field, so a non-optional addition would break existing installs.
 
-    /// Distinct days of the WHOLE roll spent at this post's place.
+    /// Distinct days of the whole library spent at this post's place.
     public var placeVisitDays: Int?
 
-    /// Distinct VISITS to it — runs of days close enough together to be one
-    /// going. Visits and not days are what "how many times have I been here"
-    /// means: a five-day trip is one visit, and counting its days would have
-    /// its last morning captioned "the fifth time here".
+    /// Distinct visits to it, runs of days close enough together to be one going.
+    /// "How many times have I been here" counts visits: a five-day trip is one.
     public var placeVisitCount: Int?
 
     /// Which visit this post sits in, 1-based. `nil` when the post's anchor
     /// day is not one the place holds.
     public var placeVisitOrdinal: Int?
 
-    /// This post happened at the place he is at most.
-    ///
-    /// It exists to make the writer REFUSE. Home is 59% of this owner's
-    /// geotagged days and 40 posts of his shipped feed; forty headlines
-    /// reading "home again" would be the monotony he complained about,
-    /// rebuilt somewhere new. The single exception worth a sentence is
-    /// `placeHomecomingAfterDays`.
+    /// This post happened at the place the reader is at most, so the writer should
+    /// not remark on it, except for `placeHomecomingAfterDays`.
     public var placeIsHome: Bool
 
-    /// How far this post's place sits from home. Carried as a fact; no line
-    /// in the writer is gated on a threshold in kilometres, because a bar in
-    /// km is a bar measured from HIS house and would not generalise.
+    /// How far this post's place sits from home. No line is gated on a fixed
+    /// distance, which would not generalise.
     public var kilometresFromHome: Double?
 
-    /// FAR, by this roll's own standard: the distance above sits past the
-    /// 75th percentile of everywhere this roll ever goes (floored at 100 km
-    /// so a two-neighbourhood roll never calls the far side of town a
-    /// journey). Computed by `PlaceIdentity`, which is the only thing that
-    /// can see everywhere else — the per-post writer must never invent it.
+    /// Far by this library's own standard: past the 75th percentile of the places
+    /// it goes, floored at 100 km. Computed by `PlaceIdentity`, which alone sees
+    /// every place.
     public var placeIsFar: Bool
 
-    /// This post is the first time he was ever here.
+    /// This post is the first time the reader was ever here.
     public var placeFirstVisit: Bool
 
-    /// He came back to this place at least once.
+    /// The reader came back to this place at least once.
     public var placeEverReturned: Bool
 
-    /// Away days immediately before this home day, when this home day ends a
-    /// trip. `nil` on every other post — including almost every home post,
-    /// which is the point.
+    /// Away days immediately before this home day, when it ends a trip. `nil`
+    /// otherwise.
     public var placeHomecomingAfterDays: Int?
 
     public init(
@@ -1375,9 +1105,7 @@ public struct CaptionInputs: Codable, Hashable, Sendable {
             forKey: .deviceTimeZoneIdentifier
         )
         placeName = try container.decodeIfPresent(String.self, forKey: .placeName)
-        // Absent in every payload written before a place could be read off a
-        // sign; false means "the owner named it", which is what every older
-        // recipe meant.
+        // Absent in payloads without it; false means the reader named the place.
         placeWasRead = try container.decodeIfPresent(
             Bool.self, forKey: .placeWasRead
         ) ?? false
@@ -1388,8 +1116,7 @@ public struct CaptionInputs: Codable, Hashable, Sendable {
             Int.self,
             forKey: .anniversaryYears
         )
-        // Absent in payloads written before captions had anything specific to
-        // say; defaults keep old recipes decodable.
+        // Absent in older payloads; defaults keep them decodable.
         peopleCount = try container.decodeIfPresent(Int.self, forKey: .peopleCount) ?? 0
         videoCount = try container.decodeIfPresent(Int.self, forKey: .videoCount) ?? 0
         longestVideoSeconds = try container.decodeIfPresent(
@@ -1404,11 +1131,8 @@ public struct CaptionInputs: Codable, Hashable, Sendable {
         ) ?? []
         weekday = try container.decodeIfPresent(String.self, forKey: .weekday)
         holiday = try container.decodeIfPresent(String.self, forKey: .holiday)
-        // Absent in every payload written before the writer was told about
-        // span, rarity, favourites, face size and burst shape. The defaults
-        // are the "we do not know" value for each, and each observation
-        // built on them requires positive evidence, so an old recipe simply
-        // captions the way it always did.
+        // Absent in older payloads. The defaults mean "unknown", and everything built
+        // on these fields requires positive evidence.
         spanSeconds = try container.decodeIfPresent(
             Double.self, forKey: .spanSeconds
         ) ?? 0
@@ -1433,12 +1157,8 @@ public struct CaptionInputs: Codable, Hashable, Sendable {
         playedVideoSeconds = try container.decodeIfPresent(
             Double.self, forKey: .playedVideoSeconds
         ) ?? 0
-        // Absent in every payload written before the writer was told WHERE a
-        // post happened. `nil`/`false` is the "we make no claim" value for
-        // each, and every place branch requires positive evidence, so an old
-        // recipe captions exactly the way it always did. The persisted index
-        // has no version field, which is why not one of these may be
-        // non-optional without a default.
+        // Absent in older payloads; `nil`/`false` means no claim. The persisted index
+        // has no version field, so none of these may be non-optional without a default.
         placeVisitDays = try container.decodeIfPresent(
             Int.self, forKey: .placeVisitDays
         )
@@ -1557,39 +1277,23 @@ public struct PostCandidate: Codable, Hashable, Identifiable, Sendable {
     public var noveltySeed: UInt64
     /// Capture events the selected media belongs to, chronological.
     ///
-    /// This is the post's CLAIM: "I am a telling of these occasions." A bag —
-    /// a month of loose ends, a subject catalogue, a quarter of residue —
-    /// makes no such claim, and its cluster says so through
-    /// `ClusterCandidate.claimsOccasion`, so this is `nil` for one. What the
-    /// bag's frames were nevertheless SHOT at lives in `frameEventIDs`.
+    /// This is the post's claim to be a telling of these occasions. A bag (a month
+    /// of loose ends, a subject catalogue) makes no claim
+    /// (`ClusterCandidate.claimsOccasion`), so this is `nil`; when its frames were
+    /// shot is in `frameEventIDs`.
     public var eventIDs: [String]?
-    /// Capture events the selected media was shot at, whatever the post claims
-    /// to be about.
-    ///
-    /// Two different questions were being asked of one field. "Which occasions
-    /// is this post a telling of" decides folding, spacing and re-telling;
-    /// "which moments do these frames deliver" decides whether a hero is
-    /// redundant and how much novelty a candidate adds. A bag answers the
-    /// first with nothing and the second with everything its frames touch, and
-    /// collapsing the two is what let a dog catalogue claim eighteen
-    /// occasions. `nil` means "not computed" — every reader falls back to
-    /// `eventIDs`, which is exactly the old behaviour.
+    /// Capture events the selected media was shot at, whatever the post claims to
+    /// be about. The claim decides folding, spacing and re-telling; this decides
+    /// whether a hero is redundant and how much novelty a candidate adds. `nil`
+    /// means not computed, and readers fall back to `eventIDs`.
     public var frameEventIDs: [String]?
-    /// The shape generation asked for, out of `PostLayout.available`. Shape is
-    /// a decision this stage owns, not a derivation the view makes: two cuts of
-    /// one occasion that differ only in which frames are in them converge on
-    /// one look, and the reader reads that as the same post again.
-    /// `nil` means "the natural shape", and is what a post persisted before
-    /// this field existed decodes to.
+    /// The shape generation asked for, out of `PostLayout.available`, so that two
+    /// cuts of one occasion need not look the same. `nil` means the natural shape.
     public var layout: PostLayout?
-    /// Whether every selected frame is portrait — `PostLayout.framesTile` over
-    /// the frame set, computed at generation because only generation holds the
-    /// `AssetRecord`s. Carried rather than derived: `drawnLayout` resolves on
-    /// the spec alone, far from any asset store. Stays valid when the ranker
-    /// shrinks a post (a subset of an all-portrait set is all-portrait) and is
-    /// recomputed by the one pass that grows one (`mergeThinMonthTellings`).
-    /// `nil` on candidates persisted before the field existed — read as
-    /// "agrees", which preserves those posts' drawn shape.
+    /// Whether every selected frame is portrait (`PostLayout.framesTile`), computed
+    /// at generation because `drawnLayout` has no asset records. A subset stays
+    /// portrait, and `mergeThinMonthTellings`, which grows a post, recomputes it.
+    /// `nil` reads as "agrees".
     public var tileDimensionsAgree: Bool?
 
     public init(
@@ -1633,10 +1337,8 @@ public struct PostCandidate: Codable, Hashable, Identifiable, Sendable {
         frameEventIDs ?? eventIDs ?? []
     }
 
-    /// The shape this candidate will actually be drawn in. A requested shape
-    /// the frame set can no longer wear falls back to the natural one — the
-    /// ranker shrinks posts on overlap, and a four-frame mosaic cut to two is
-    /// not a mosaic any more.
+    /// The shape this candidate will be drawn in. A requested shape the frames can
+    /// no longer wear falls back to the natural one.
     public var drawnLayout: PostLayout {
         PostLayout.resolve(
             layout,
@@ -1673,19 +1375,10 @@ public extension PostLayout {
 public struct PostCopy: Codable, Hashable, Sendable {
     public var headline: String
     public var subhead: String
-    /// WHICH RUNG THESE WORDS CAME FROM: `place`, or `date-day` /
-    /// `date-days` / `date-month` / `date-months` / `date-years` /
-    /// `date-holiday`.
-    ///
-    /// It named the SENTENCE LIST a writer reached into, and the pass that
-    /// spaced sentences apart read it — a shipped headline could not be traced
-    /// back to its list from its own text. Both are gone; what a caption is
-    /// drawn from is now one of seven named facts, and the instruments group by
-    /// it (`replay-diag`'s family column) so a roll can be asked how much of
-    /// itself is a place and how much is a date.
-    ///
-    /// Optional because it is nil on posts persisted before the field existed,
-    /// and Swift's synthesised `Codable` does not default a missing key.
+    /// Which rung these words came from: `place`, or `date-day`, `date-days`,
+    /// `date-month`, `date-months`, `date-years`, `date-holiday`. Instruments group
+    /// by it (the family column of `replay-diag`). Optional because synthesised
+    /// `Codable` does not default a missing key.
     public var family: String?
 
     public init(headline: String, subhead: String, family: String? = nil) {
@@ -1730,58 +1423,23 @@ public struct PostSpec: Codable, Hashable, Identifiable, Sendable {
     public var seed: UInt64
     public var provenance: PostProvenance
     public var cohesionScore: Double
-    /// The shape this post is drawn in. Carried on the spec, not recomputed by
-    /// the view, because the ranker may re-shape a post whose occasion has
-    /// already worn its natural shape and the feed has to draw the shape that
-    /// was actually chosen. `nil` on posts persisted before the field existed;
-    /// read it through `drawnLayout`, never directly.
+    /// The shape this post is drawn in. Carried on the spec because the ranker may
+    /// re-shape a post. Read it through `drawnLayout`, never directly.
     public var layout: PostLayout?
-    /// Whether every frame is portrait — see `PostCandidate.tileDimensionsAgree`.
-    /// Carried on the spec so `drawnLayout` can refuse tiles for a post whose
-    /// dimensions disagree without reaching for an asset store the view does
-    /// not have. `nil` on posts persisted before the field existed — read as
-    /// "agrees", so their drawn shape does not shift under the reader.
+    /// Whether every frame is portrait; see `PostCandidate.tileDimensionsAgree`.
+    /// `nil` reads as "agrees", so a stored post's shape does not shift.
     public var tileDimensionsAgree: Bool?
 
-    /// True when the caption names nothing the reader cannot already see.
-    ///
-    /// The writer has always known this. `occasionCopy` runs a ladder of
-    /// branches, each guarded by the evidence it needs, and when every one
-    /// declines it falls through to an archetype template whose own comment
-    /// reads "when there is nothing to say, say the date and stop". That is a
-    /// finding about the POST, not about the writer — the pipeline gave a
-    /// whole full-bleed page to something it cannot describe — and it was
-    /// computed and discarded 49 times in the shipped feed.
-    ///
-    /// Recorded here so selection can read it. Deliberately only RECORDED:
-    /// what a downstream stage does about it is that stage's decision, and
-    /// the solo-hero gate is owned elsewhere.
-    ///
-    /// `nil` on posts written before the field existed, which is not the same
-    /// as `false` — consumers must treat it as unknown.
+    /// True when the caption names nothing the reader cannot already see, which
+    /// selection can read. `nil` means unknown, not `false`.
     public var captionNamesNothing: Bool?
 
-    /// See `PostCopy.family`. Carried on the spec because the pass that spaces
-    /// sentences runs over the shipped feed, long after the writer that chose
-    /// this one, and a shipped headline cannot be traced back to its list from
-    /// its own text. `nil` on posts written before the field existed and on
-    /// copy that came from a template rather than a list — both mean "fall
-    /// back to the skeleton", which is what the pass did for everything.
+    /// See `PostCopy.family`. `nil` on posts stored without it.
     public var captionFamily: String?
 
-    /// The facts this post's copy was written from.
-    ///
-    /// CARRIED ON THE SPEC SO A CAPTION CAN BE REWRITTEN WITHOUT A PIPELINE
-    /// PASS. `PostCandidate.captionInputs` exists only inside a
-    /// `ReplayPipelineOutput`, which exists only while a pass is running. A
-    /// queue loaded from disk with the words but not the facts behind them
-    /// could be re-captioned only by re-ranking the whole feed — which moves
-    /// posts the reader has already read.
-    ///
-    /// `nil` on posts persisted before the field existed, which is why it is
-    /// Optional and not defaulted: Swift's synthesized decoder throws on a
-    /// missing key rather than falling back to a default, and a non-optional
-    /// addition here would silently reindex every library already on a phone.
+    /// The facts this post's copy was written from, carried so a caption can be
+    /// rewritten without re-ranking a feed the reader has already read. Optional:
+    /// a non-optional addition would make stored queues undecodable.
     public var captionInputs: CaptionInputs?
 
     public init(
@@ -1839,15 +1497,10 @@ public struct TellingRecord: Codable, Hashable, Sendable {
     public var assetIDs: Set<String>
     /// Whether the reader actually reached this telling.
     ///
-    /// A telling is banked the moment its post is ranked, but a streamed pass
-    /// ranks its whole feed over and over while the library is still being
-    /// scored, and most of what it ranks is dropped again on the next rerun.
-    /// Banking those anyway retired their occasion from generation for good
-    /// (see `prioritizedGenerationClusters`), which is how a real device pass
-    /// ended with 117 occasions marked told and holding no post at all.
-    ///
-    /// So the flag, not the mere existence of a record, is what says the
-    /// occasion has been spent — together with the queue check in
+    /// A streamed pass ranks the whole feed repeatedly while the library is still
+    /// being scored, and most of what it ranks is dropped. A record alone therefore
+    /// does not spend an occasion (see `prioritizedGenerationClusters`); this flag
+    /// does, together with the queue check in
     /// `TellingHistory.deliveredHistory(in:)`.
     public var wasSeen: Bool
     /// When the reader last had it on screen. Nil on a telling they have not
@@ -1870,13 +1523,9 @@ public struct TellingRecord: Codable, Hashable, Sendable {
         self.seenAt = seenAt
     }
 
-    // Hand-written so a snapshot written before the flag existed still
-    // decodes — there is a real feed on a real phone and it must not fail to
-    // load. Old records default to NOT seen, which is the safe reading rather
-    // than the generous one: `deliveredHistory` independently vouches for
-    // every telling whose post the queue still carries, so nothing actually
-    // in the feed is forgotten, and the records that only ever existed as
-    // bookkeeping release the occasions they were holding down.
+    // Hand-written so snapshots without the flag still decode. They default to not
+    // seen: `deliveredHistory` separately vouches for every telling whose post the
+    // queue still carries.
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         seed = try container.decode(UInt64.self, forKey: .seed)
@@ -1913,66 +1562,37 @@ public struct FeedState: Codable, Hashable, Sendable {
     /// StreamingRevealPolicy); nil once the pass completes, and on states
     /// persisted before streaming existed.
     public var streamingReveal: StreamingRevealState?
-    /// Posts the reader dismissed outright ("hide this"), as opposed to
-    /// `hiddenAssetIDs`, which condemns the media itself.
-    ///
-    /// Core needs this because it is the only exclusion the App used to apply
-    /// on its own, in a second ranking pass, and dropping that pass would
-    /// otherwise turn "hide" from *replace the post* into *leave a hole*: the
-    /// ranker can only backfill a slot it knows is empty before it selects.
-    /// nil on every state persisted before this field existed, and read
-    /// everywhere as "no posts hidden".
+    /// Posts the reader hid, as opposed to `hiddenAssetIDs`, which condemns the
+    /// media. Core needs it so the ranker can fill the slot before selecting. `nil`
+    /// reads as none hidden.
     public var hiddenPostIDs: Set<String>?
-    /// Which pipeline RULES minted the retained queue. nil on every state
-    /// persisted before the field existed. When it differs from
-    /// `PipelineRules.epoch` the rerun retires the retained queue WHOLE —
-    /// the read prefix included — and re-mints it under the rules that now
-    /// hold. THE EPOCH OUTRANKS THE LOCK: a post's grouping is frozen at
-    /// mint, so a queue carried across a rules change is a museum of the
-    /// defects the change exists to remove, and the reveal's promise ("this
-    /// does not move under your thumb") is an in-session promise that an
-    /// epoch bump — once per rules generation, on the first rerun after an
-    /// install — is not asked to keep. The owner's verdict, verbatim: "who
-    /// cares about a feed built on the wrong things". This doc said the
-    /// opposite for a while ("the revealed prefix keeps the reveal's
-    /// promise, the unseen tail re-mints"); the code has always emptied the
-    /// queue, and the code is the doctrine. Nothing the reader chose is
-    /// touched: likes, hides, exclusions and `tellingHistory` all live on
-    /// their own fields, and signals are evidence rather than rules, so the
-    /// re-mint uses every frame scored so far. See `ReplayPipeline.run`,
-    /// where the retirement is made, for the two narrower keys that were
-    /// tried first and why both were wrong.
+    /// Which pipeline rules minted the retained queue.
+    ///
+    /// When it differs from `PipelineRules.epoch`, the rerun retires the whole
+    /// queue, the read prefix included, and mints it again: grouping is frozen at
+    /// mint, so a queue carried across a rules change keeps the defects the change
+    /// removes. Likes, hides, exclusions, `tellingHistory` and signals are kept.
+    /// See `ReplayPipeline.run`.
     public var rulesEpoch: Int?
     /// What the reader kept and what they put away, with the posts themselves.
     /// `likedPostIDs`, `hiddenPostIDs` and `hiddenAssetIDs` are the ids the
     /// ranker reads; this is what the reader reads back.
     public var readerChoices: ReaderChoices
 
-    /// THE READER'S CHOICES OUTLIVE THE FEED THEY WERE MADE IN.
+    /// The reader's choices outlive the feed they were made in.
     ///
-    /// Every field is read on its own and falls back to its default, so no
-    /// one field can take the others down with it. That asymmetry is the
-    /// whole point: `queue` is by far the largest and fastest-changing thing
-    /// here — `PostSpec` gains fields most runs — while `hiddenAssetIDs` and
-    /// `excludedDateRanges` are the reader's NEVER-SHOW choices and
-    /// `likedPostIDs` is the only thing in the feed they made by hand. Under
-    /// the synthesized decoder a single new `PostSpec` field made all of them
-    /// undecodable together, and the recovery path then threw the lot away.
-    /// Now the worst case is that the queue rebuilds itself from signals that
-    /// are still on disk — invisible to the reader — while what they hid
-    /// stays hidden and what they liked stays liked.
-    ///
-    /// A caught error here is age or corruption in ONE field; the file-level
-    /// answer to a genuinely unreadable index still lives in
-    /// `AppPersistence.load()`.
+    /// Every field is read on its own and falls back to its default, so one
+    /// undecodable field cannot take the others with it. `queue` changes most often,
+    /// while likes, hidden assets and excluded ranges are the reader's own; at
+    /// worst the queue is rebuilt from signals. A file that cannot be read at all
+    /// is handled by `AppPersistence.load()`.
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         func lenient<T: Decodable>(_ key: CodingKeys, _ fallback: T) -> T {
             (try? container.decodeIfPresent(T.self, forKey: key)) ?? fallback
         }
         queue = lenient(.queue, [])
-        // Entry by entry: these are lists the reader made, or a record of what
-        // they read, and one bad entry may not cost the rest.
+        // Entry by entry, so one bad entry does not cost the rest.
         tellingHistory = container.readable(.tellingHistory)
         likedPostIDs = container.readable(.likedPostIDs)
         hiddenAssetIDs = container.readable(.hiddenAssetIDs)
@@ -2015,32 +1635,18 @@ public struct FeedState: Codable, Hashable, Sendable {
         self.readerChoices = readerChoices
     }
 
-    /// THE MINT'S HALF OF THIS STATE, CARRIED ONTO THE READER'S HALF.
+    /// The fields the pipeline owns, carried onto the reader's state.
     ///
-    /// A rerun's output state descends from the input state, so it carries
-    /// stale copies of everything the reader may have changed while the pass
-    /// ran — likes, hidden assets, excluded ranges, the reveal cursor. So the
-    /// App never assigns `output.state` whole; it moves across exactly the
-    /// fields the pipeline OWNS and leaves the reader's as the reader left
-    /// them.
-    ///
-    /// That list lives HERE, and not at the call site, because it is a
-    /// contract rather than a convenience — and it was wrong for its whole
-    /// life. `rulesEpoch` was minted by every run and persisted by none, so
-    /// the next run read nil, decided the queue predated the current rules,
-    /// and retired it. Every pass. The retirement's own protections could not
-    /// see it: the locked ids were held against an already-emptied queue, and
-    /// a re-minted post gets a new content-derived id, so the reveal pruned
-    /// the reader's locked prefix as "media condemned" and said nothing. One
-    /// function and one test now, so the next field added to the mint cannot
-    /// go missing the same way.
+    /// A rerun's output holds stale copies of everything the reader may have changed
+    /// while it ran, so the App never assigns `output.state` whole. The list lives
+    /// here, with a test, so that a new minted field (`rulesEpoch`, say, without
+    /// which every queue is retired on every pass) is not forgotten.
     public func carryingPipelineResult(_ minted: FeedState) -> FeedState {
         var carried = self
         carried.queue = minted.queue
         carried.tellingHistory = minted.tellingHistory
-        // The history is banked by the mint and read by the reader, so both
-        // halves of it are live. A page turned while the run was working is
-        // a mark the run never saw.
+        // History is written by both sides, so a page turned while the pass ran keeps
+        // its mark.
         for (key, records) in tellingHistory {
             for record in records where record.wasSeen {
                 carried.markSeen(record, under: key)
@@ -2070,11 +1676,8 @@ public struct FeedState: Codable, Hashable, Sendable {
 public struct MusicTrack: Codable, Hashable, Identifiable, Sendable {
     public var id: String
     public var filename: String
-    /// The recording artist. Optional because older manifests predate the
-    /// field, but when present the sequence planner uses it to stop two
-    /// neighbouring posts drawing on the same artist — with a catalogue where
-    /// one artist supplies more than half the tracks, distinct ids alone still
-    /// read as the same song twice.
+    /// The recording artist. Optional because some manifests lack it; the sequence
+    /// planner uses it to keep neighbouring posts off the same artist.
     public var artist: String?
     public var moodTags: [String]
     public var bpm: Int

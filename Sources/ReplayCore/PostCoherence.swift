@@ -1,46 +1,25 @@
 import Foundation
 
-/// WHAT GOES INTO ONE POST — the rule, as a relation over frames.
+/// What goes into one post, as a relation over frames.
 ///
-/// The owner's complaint, verbatim: *"Some posts had weird grouping ... but I
-/// liked how it often massed frames together — photos of my dog — but
-/// sometimes overdid it with trips or something. I think there is a
-/// distinction there that can be generalized."*
-///
-/// There is, and it is not span. His favourite posts span the MOST: a
-/// twenty-three frame collection over fifteen capture days and four hundred
-/// and twenty-five days of calendar, and another of thirty-two frames over
-/// three hundred and ninety-nine. What separates those from the bags he calls
-/// weird is whether the frames are ATTACHED to each other at all:
+/// A collection can span many days and still be one thing; what makes a post
+/// odd is frames that are not attached to each other:
 ///
 /// ```
-/// ATTACH(i,j) := sameLocalCaptureDay(i,j)
-///              ∨ |t_i − t_j| ≤ G           (default 8h)
-///              ∨ ‖v_i − v_j‖ ≤ R           (measured, see attachDistanceBar)
+/// ATTACH(i,j) := sameLocalCaptureDay(i,j)   (or the same capture event)
+///              ∨ |t_i − t_j| ≤ G
+///              ∨ ‖v_i − v_j‖ ≤ R            (see attachDistanceBar)
 /// ```
 ///
-/// Take the connected components of that relation over a post's frames. A post
-/// that is ONE component is a thing. A post whose largest component holds less
-/// than `T` (default 70%) of its frames is a union of strangers wearing one
-/// headline — a concert and a dog, a group photograph and an avocado.
-///
-/// Nothing here is named. There is no subject, no place, no year, no label
-/// vocabulary and no post id in the rule, which is why it transfers: measured
-/// on the owner's phone feed it caught 19 of 19 eye-verified defects, flagged
-/// none of the 8 aggregates that were actually fine and none of 43 loved
-/// posts; held out unchanged on a stranger's roll from a different decade it
-/// flagged 7 posts, every one a calendar bucket, and passed that roll's
-/// recurring-child collections *for the right reason* — the subject recurs —
-/// without ever knowing the word "child".
-///
-/// The relation is deliberately a UNION of a temporal clause and a visual one,
-/// not an intersection: an occasion is a thing whether or not it looks alike,
-/// and a subject is a thing whether or not it happened at once. Requiring both
-/// re-splits every collection he loves; requiring neither is what ships today.
+/// A post that is one connected component is coherent. A post whose largest
+/// component holds less than `dominantShare` of its frames is a union of
+/// unrelated things under one headline. No subject, place or label is named.
+/// The relation is a union of a temporal and a visual clause: an occasion need
+/// not look alike, and a subject need not happen at once.
 public enum PostCoherence {
     /// One frame, reduced to what the relation reads.
     public struct Frame: Sendable {
-        /// Local capture day, in the frame's OWN zone — a roll crosses time
+        /// Local capture day, in the frame's own zone — a roll crosses time
         /// zones and a UTC day boundary cuts an evening in half.
         public var dayKey: String
         public var date: Date
@@ -48,10 +27,8 @@ public enum PostCoherence {
         /// no vector. An absent vector means the subject clause simply does
         /// not fire for that pair; it never fabricates an attachment.
         public var vector: [Double]
-        /// WHICH CAPTURE EVENT THIS FRAME IS IN — the segmenter's own answer
-        /// to "one occasion". Empty means the caller carries no event map and
-        /// the clock clauses fall back to the calendar, exactly as they read
-        /// before this field existed.
+        /// The capture event this frame is in, as the segmenter decided. Empty means
+        /// the caller has no event map and the clock clauses use the calendar.
         public var eventKey: String
 
         public init(
@@ -69,10 +46,8 @@ public enum PostCoherence {
 
     /// Connected components of ATTACH, largest first.
     ///
-    /// Deterministic in full: components are ordered by size and then by their
-    /// smallest member, and each component's members keep their input order.
-    /// The feed is compared parse-for-parse between runs, so an iteration
-    /// order that depends on a hash is a bug, not a detail.
+    /// Deterministic: ordered by size then smallest member, members in input
+    /// order. Feeds are compared between runs.
     public static func attachComponents(
         frames: [Frame],
         attachHours: Double,
@@ -102,24 +77,10 @@ public enum PostCoherence {
                 if find(a) == find(b) { continue }
                 let lhs = frames[a]
                 let rhs = frames[b]
-                // THE CLOCK CLAUSE IS THE OCCASION, NOT THE CALENDAR (H4).
-                //
-                // Both clauses below say "these happened around the same
-                // time", and both say it in calendar units: one local day, or
-                // a window wide enough to bridge a midnight. When the event
-                // layer has already answered the question they are proxies
-                // for, its answer is strictly better — it read the same clock
-                // AND the place jump AND the visual discontinuity — so when
-                // both frames carry an event key, the event key IS the clock
-                // clause. When either does not, the calendar runs exactly as
-                // it always has.
-                //
-                // The midnight case survives on its own merits rather than on
-                // a window: an evening that crosses midnight is ONE capture
-                // event by construction, because the segmenter has no same-day
-                // requirement. What stops surviving is a day used as glue —
-                // an afternoon at home welded to an evening out seven hours
-                // later because the two share a date.
+                // The clock clause. When both frames carry an event key it replaces the
+                // calendar: the segmenter also saw the place jump and the visual break, and a
+                // shared date must not weld an afternoon to an unrelated evening. An evening
+                // crossing midnight is already one event. Otherwise the calendar applies.
                 let occasionsKnown = !lhs.eventKey.isEmpty
                     && !rhs.eventKey.isEmpty
                     && !RuleSwitches.isDisabled("rank.coherenceClockIsTheOccasion")
@@ -156,65 +117,20 @@ public enum PostCoherence {
         }
     }
 
-    /// WHAT A DISTANCE MEANS IS A PROPERTY OF THE READER'S LIBRARY, so read it
-    /// there instead of typing it.
+    /// The visual bar, measured from this library instead of fixed.
     ///
-    /// The visual clause shipped as a constant — 0.90 — and a constant is a
-    /// claim about embedding geometry, not about photographs. Measured on the
-    /// owner's roll over 399,068 random CROSS-DAY pairs, 0.90 sits at the
-    /// **1.81st percentile**: 1.8% of any two unrelated frames satisfy it. A
-    /// twelve-frame post spanning two occasions makes twenty-seven cross-day
-    /// pairs, so it had roughly a two-in-five chance of being welded into one
-    /// component by coincidence alone — which is exactly what happened to the
-    /// owner's "California's Great America day", where nine park frames and
-    /// three frames of a concert five days later were joined by two links at
-    /// 0.892 and 0.888. The clause was never testing "same subject". It was
-    /// testing "not maximally different".
+    /// A distance means different things in different embedding spaces, so what is
+    /// configured is a rarity: how unusual a link between two frames from different
+    /// days must be before it counts. Same-day pairs attach by the clock already,
+    /// so they are not the population.
     ///
-    /// So the number that enters the relation is measured every run from the
-    /// library's own cross-day pair distribution, and what is stated instead is
-    /// a RARITY: how surprising a visual link has to be before it counts as
-    /// evidence. A rarity transfers between rolls where a distance cannot — a
-    /// 2007 point-and-shoot roll and a 2026 iPhone roll have different
-    /// embedding geometry and will get different distances for the same reason.
+    /// Returns nil, and the caller keeps the constant, when the library has too
+    /// few pairs to resolve the tail (about a hundred draws are wanted in it), or
+    /// when `replacing` is already at or above the median cross-day distance: the
+    /// constant then does not discriminate in this space, and replacing it would be
+    /// a different rule rather than a refinement.
     ///
-    /// CROSS-DAY, deliberately: same-day pairs already attach through the
-    /// temporal clause, so they are not the population this clause is deciding
-    /// over, and including them would let a roll shot in long bursts on few
-    /// days set the bar for a roll shot everywhere.
-    ///
-    /// Returns `nil` — meaning "this library cannot say" — when too few pairs
-    /// are eligible for the quantile to be worth anything; the caller then
-    /// keeps the configured constant. The floor is `100 / rarity` accepted
-    /// pairs so that roughly a hundred land in the tail being measured, which
-    /// is a ~10% standard error on the quantile; anything thinner would make
-    /// the feed's grouping depend on the sampler.
-    ///
-    /// AND IT REFUSES TO SPEAK IN A SPACE THE CONSTANT WAS NEVER A BAR IN.
-    ///
-    /// `replacing` is the constant this measurement would take over from, and
-    /// the measurement is a PORT of that calibrated bar to a new geometry, not
-    /// a redesign of the clause. That distinction has a measurable test: if the
-    /// constant already sits at or above the library's MEDIAN cross-day
-    /// distance, then more than half of all unrelated pairs already satisfy the
-    /// clause, the clause is not discriminating in that space at all, and a
-    /// rarity read is not a refinement of it — it is a different rule.
-    ///
-    /// This is not hypothetical and it is not the owner's roll. The evaluation
-    /// harness's synthetic libraries carry three-dimensional stand-in vectors
-    /// whose entire cross-day range tops out at 0.836, below the 0.90 constant:
-    /// every pair attaches, the coherence pass has never once fired on them,
-    /// and switching it on inside a rarity change would have been a silent
-    /// redesign measured as a 13-point drop in first-40 gold coverage. Half is
-    /// not a tuned number — it is the point at which a test stops being one.
-    ///
-    /// Deliberately conservative: a library in that state has a badly wrong bar
-    /// and this returns `nil` rather than fixing it. Naming the case is the
-    /// point; fixing it is a separate rule with its own evidence.
-    ///
-    /// Deterministic in full: a fixed-seed SplitMix64 walk over the frames in
-    /// the order the caller supplies them. The feed is compared parse-for-parse
-    /// between runs, so a sampler seeded from the clock is a bug, not a detail.
+    /// Deterministic: a fixed-seed SplitMix64 walk in the caller's order.
     public static func attachDistanceBar(
         frames: [Frame],
         rarity: Double,
@@ -225,18 +141,9 @@ public enum PostCoherence {
         let eligible = frames.indices.filter {
             !frames[$0].vector.isEmpty && !frames[$0].dayKey.isEmpty
         }
-        // TWO FLOORS, AND THEY ASK DIFFERENT QUESTIONS.
-        //
-        // The first is about the LIBRARY: sampling with replacement will
-        // happily return twenty thousand draws from a roll holding fifteen
-        // distinct pairs, and a quantile of that is a quantile of nothing. A
-        // library has to hold `100 / rarity` pairs before it is allowed an
-        // opinion about its own tail — at the 1% rarity that is 142 scored
-        // frames, which a young roll reaches long before it has a feed and a
-        // three-hundred-asset roll clears comfortably.
-        //
-        // The second, below, is about the SAMPLE: enough of the draws must
-        // actually have landed cross-day to resolve the tail being read.
+        // Two floors. The library must hold `100 / rarity` distinct pairs, since
+        // sampling with replacement would otherwise return many draws from a handful
+        // of pairs. Further down, enough draws must have landed cross-day.
         guard eligible.count >= 2 else { return nil }
         let availablePairs = Double(eligible.count) * Double(eligible.count - 1) / 2
         guard availablePairs * rarity >= 100 else { return nil }
@@ -250,17 +157,12 @@ public enum PostCoherence {
         }
         var distances: [Double] = []
         distances.reserveCapacity(samplePairs)
-        // Attempts are capped at a multiple of the request so a library shot
-        // almost entirely on one day cannot spin here looking for a cross-day
-        // pair that does not exist.
+        // Attempts are capped so a library shot almost entirely on one day cannot
+        // spin here.
         var attempts = 0
         let attemptCeiling = samplePairs * 4
-        // SQUARED, and the square root taken once at the end. This loop is
-        // twenty thousand 768-dimensional differences on the reader's phone,
-        // and it runs before the feed can be ranked — `ReplayMath.vectorDistance`
-        // pays for a `zip` over two `prefix` slices and a `sqrt` per pair, which
-        // is the difference between a bar that is free and a bar the reader
-        // waits for.
+        // Squared distances, with one square root at the end: this loop is many
+        // high-dimensional differences and runs before the feed can be ranked.
         while distances.count < samplePairs, attempts < attemptCeiling {
             attempts += 1
             let a = eligible[Int(next() % UInt64(eligible.count))]
@@ -282,8 +184,7 @@ public enum PostCoherence {
             distances.append(sum)
         }
         guard Double(distances.count) * rarity >= 100 else { return nil }
-        // Sorting the SQUARES is sorting the distances — the square root is
-        // monotone — so it is taken once, on the answer.
+        // Sorting the squares sorts the distances.
         distances.sort()
         // The constant has to be a tail bar here before this may replace it.
         if constant > 0 {
@@ -298,23 +199,12 @@ public enum PostCoherence {
         return sqrt(distances[rank])
     }
 
-    /// THE COMPONENT THAT SHARES NO DAY WITH THE POST IT IS IN.
+    /// The components that share no day with the post's dominant one.
     ///
-    /// `isUnionOfStrangers` asks a question about PROPORTION, and proportion is
-    /// blind to the case the owner actually named. Nine park frames plus three
-    /// concert frames is 75% dominant with no lone frame: coherent by that
-    /// predicate, and a post whose headline is about a theme park over frames
-    /// of a concert five days later.
-    ///
-    /// So ask the other question too, and ask it with a FACT rather than a
-    /// similarity: a component of real size that shares no local capture day
-    /// with the post's dominant component was not there. That is the same
-    /// day-disjointness test the budget wall's `foldIsHonest` already trusts to
-    /// decide where frames may be moved — applied here to the post the feed
-    /// ended up with rather than to the fold that made it.
-    ///
-    /// Size matters and share does not: a two-frame island from another day is
-    /// its own telling whether the post around it holds four frames or forty.
+    /// `isUnionOfStrangers` looks at proportions, so it passes nine frames of one
+    /// day plus three from another. This looks at facts: a component of real size
+    /// sharing no capture day with the dominant one is its own telling, whatever
+    /// its share. `foldIsHonest` uses the same day-disjointness test.
     public static func dayDisjointParts(
         components: [[Int]],
         frames: [Frame],
@@ -339,13 +229,8 @@ public enum PostCoherence {
         }
     }
 
-    /// Is this post a union of strangers, or a thing with residue?
-    ///
-    /// Both verdicts mean the same remedy — the post is not one thing — and
-    /// both are reported as `true`. The distinction the offline instrument
-    /// draws (SPLIT below the dominant share, SHED at or above it with a
-    /// stranded frame) is kept in the arithmetic so a Swift verdict can be
-    /// compared post-for-post against the Python one that calibrated it.
+    /// Whether this post is a union of strangers, or a thing with stranded frames.
+    /// Both mean the post is not one thing.
     public static func isUnionOfStrangers(
         components: [[Int]],
         frameCount: Int,

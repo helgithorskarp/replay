@@ -1,84 +1,43 @@
 import Foundation
 
-// ONE MOMENT, SEVERAL FILES.
+// One moment, several files.
 //
-// The eye audit's slot 141 was read for hours as a rendering bug — "the
-// identical motorbike photo in two renderings side by side" — and it is not a
-// bug. It is one picture that exists as several FILES: the original, a
-// re-crop, a scaled re-save, a next-morning screenshot with baked black bars.
-// Two more specimens sit in the reference feed and were verified frame by
-// frame: post 143 ships `36BE929E` at 3024x4032 and `1367FB52` at 6048x8064,
-// two seconds apart, an exact 2x derivative, both on the same tiled page; post
-// 4 and post 15 do the same thing.
+// One picture can exist as several files: the original, a re-crop, a scaled
+// re-save, a screenshot of it. The embedding does not reliably call these the
+// same frame, because a resize and re-encode can move a vector further than a
+// new shutter press does.
 //
-// Every existing collapse in the pipeline asks the EMBEDDING whether two
-// frames are one picture, and on these pairs the embedding says no: they sit
-// at 0.50, 0.57 and 0.69 while `sameMomentDistance` is 0.35. A resize and a
-// re-encode move a SigLIP vector further than a person moves between two
-// shutter presses, which is the whole reason this class survives every wall.
-//
-// SO THIS ASKS THE FILES, NOT THE PIXELS. It is the standing doctrine —
-// junk is PROVENANCE, never semantics — generalised from "where did this file
-// come from" to "is this file a copy of that one". A pair is a copy only when
-// a FILE RELATIONSHIP fires; the embedding is then allowed to VETO, never to
-// convict. The negatives that route is chosen against are already banked and
-// are not re-litigated here:
-//
-//   * clock alone at 120 s: -107 must clusters (magic report);
-//   * clock and look at r=0.47: -11 must clusters (magic report);
-//   * "identical capture second + identical dimensions": measured here on his
-//     roll, this fires 525 times, removes 183 frames of which 43 are
-//     hand-labelled `must`, and empties four `must` clusters. It is not the
-//     re-import class, it is the RAPID BURST class — his roll's timestamps
-//     have one-second resolution — and it is dead. See
-//     `Tools/loop/work/newloop/worldA/source/sweep.py`.
-//   * "same aspect, different pixel count, under 1.5x": fires on
-//     4284x5712 beside 3024x4032 two seconds apart — two `must` frames his
-//     own labels put in DIFFERENT clusters. Dead for the same reason; the
-//     1.5x bar is exactly where that pair falls on the safe side.
-//
-// Both surviving clauses are about a file being a DERIVATIVE of another file,
-// and both bars they use are read off the roll rather than typed in (C2).
+// So this asks about the files, not the pixels. A pair is a copy only when a
+// file relationship fires; the embedding may then veto, never convict. Rules
+// on capture time alone, on time plus look, on identical second and
+// dimensions (which catches rapid bursts), and on a small pixel-count
+// difference were rejected because they remove distinct photographs. The
+// bars are read off the library.
 public enum AssetCopies {
 
-    /// Which file relationship makes one of these two files a copy of the
-    /// other. Deliberately a small closed set: every member is a statement
-    /// about the FILES, and none of them is a statement about the subject.
+    /// Which file relationship makes one of two files a copy of the other. Every
+    /// member is a statement about the files, not the subject.
     public enum Relation: String, Codable, Sendable {
-        /// Identical shape, and one file is at least half again as large on
-        /// its long edge. A camera does not write the same frame twice at two
-        /// resolutions two seconds apart; an export, a share-sheet re-save and
-        /// a "duplicate and resize" all do.
+        /// Identical shape, and one file at least half again as large on its long
+        /// edge. A camera does not write one frame at two resolutions seconds apart;
+        /// an export or a re-save does.
         case scaledDerivative
-        /// One file was acquired from a screen and the other was not. The
-        /// screenshot is the copy — this is the screenshot-arm's one true
-        /// target, and wave 4's face guard now spares it, so it needs to be
-        /// caught as a DUPLICATE rather than as junk.
+        /// One file was acquired from a screen and the other was not, so the screen
+        /// file is the copy.
         case screenCopy
     }
 
-    /// The shapes have to agree to within this fraction of the ratio before
-    /// two files can be the same picture. Not a taste constant: 1% is the
-    /// width of the rounding a resize introduces (3024/4032 and 6048/8064 are
-    /// exactly equal; 1170/2532 against 1179/2556 is 0.4% apart).
+    /// The aspect ratios must agree to within this fraction, about the rounding a
+    /// resize introduces.
     static let aspectTolerance = 0.01
 
-    /// How much bigger one file has to be before "different size" means
-    /// "derivative" rather than "different camera". Measured, and the whole
-    /// difference between a safe rule and one that costs a must cluster: on
-    /// his roll every pair above 1.5x that his labels judged is one picture,
-    /// and the first pair below it (1.42x) is two.
+    /// How much larger one file must be before a different size means a derivative
+    /// rather than a different camera. Below this, distinct photographs qualify.
     static let scaleBar = 1.5
 
-    /// Is there evidence this file came off a screen rather than a lens?
-    /// Provenance only, exactly as `CoreDedupePolicy.statesScreenOrSaved`
-    /// opens — but WITHOUT the pixel and label arms, because here the question
-    /// is "which of these two is the copy", not "is this junk", and a label is
-    /// not a fact about a file.
-    ///
-    /// This spelled the four-clause disjunction out for itself until 0820. It
-    /// was one of four hand-copies of one sentence; it reads
-    /// `ProvenanceVerdict.statesAcquisition` now, and so does everyone else.
+    /// Whether there is evidence this file came off a screen rather than a lens.
+    /// Provenance only, because the question is which of two files is the copy,
+    /// not whether a frame is junk.
     static func isScreenAcquired(_ asset: AssetRecord) -> Bool {
         asset.provenance.statesAcquisition
     }
@@ -92,13 +51,10 @@ public enum AssetCopies {
         max(asset.pixelWidth, asset.pixelHeight)
     }
 
-    /// The file relationship between two frames, or `nil` when the files say
-    /// nothing. Symmetric by construction — a relation that depended on
-    /// argument order would make the keeper depend on iteration order.
+    /// The file relationship between two frames, or nil when the files say
+    /// nothing. Symmetric, so the keeper does not depend on iteration order.
     ///
-    /// Video is never a copy: two clips seconds apart hold different footage
-    /// by definition, and that exemption is the same one `capRapidSequences`
-    /// and `capSingleMomentPosts` already take.
+    /// Video is exempt here; `videoRelation` handles copies of clips.
     public static func fileRelation(
         _ lhs: AssetRecord,
         _ rhs: AssetRecord
@@ -119,16 +75,11 @@ public enum AssetCopies {
         return nil
     }
 
-    /// The video derivative — the exemption above ("video is never a copy")
-    /// stated a truth about FOOTAGE and got read as a truth about FILES: a
-    /// re-encode, a share-sheet re-save or an app export of one clip is the
-    /// same footage twice, and the audited feed showed the same motorcycle
-    /// clip on three pages and one mall clip pixel-identical on two. Two
-    /// REAL consecutive clips almost never match durations to a twentieth
-    /// of a second; a copy always does. Live Photos are excluded — their
-    /// clips are all the same fixed length by construction — and two
-    /// full-provenance camera files of equal size are left alone, because a
-    /// copy has to have come from somewhere.
+    /// A clip that was re-encoded, re-saved or exported is the same footage twice.
+    /// Two real clips almost never match durations this closely. Live Photos are
+    /// excluded because their clips share one fixed length, and equal-size files
+    /// whose provenance agrees are left alone, since a copy has to come from
+    /// somewhere.
     static func videoRelation(
         _ lhs: AssetRecord,
         _ rhs: AssetRecord
@@ -143,14 +94,8 @@ public enum AssetCopies {
                 <= aspectTolerance * max(lhsAspect, rhsAspect)
         else { return nil }
         let differentSizes = longEdge(lhs) != longEdge(rhs)
-        // "A copy has to have come from somewhere": two files of equal size
-        // are only a pair when their PROVENANCE ANSWERS disagree. That used to
-        // read `(lhs.hasCameraMetadata == true) != (rhs.hasCameraMetadata ==
-        // true)`, which collapses `nil` into `false` and so called a camera
-        // clip beside an UNPROBED clip a provenance split — 3,153 assets of
-        // the reference roll are unprobed, and four fifths of a real phone's
-        // are. An unread header is a question, not the opposite of an answer;
-        // `ProvenanceVerdict.answersDiffer` is the reading that says so.
+        // Two files of equal size are a pair only when their provenance answers
+        // disagree. An unread header is not a disagreement.
         let provenanceSplit = ProvenanceVerdict.answersDiffer(
             lhs.provenance, rhs.provenance
         )
@@ -158,11 +103,8 @@ public enum AssetCopies {
         return .scaledDerivative
     }
 
-    /// Which of two copies to keep: never the one off a screen, then the
-    /// bigger file, then the one the owner starred, then the id so a tie is
-    /// still deterministic. "Not cropped" is carried by the shape test — a
-    /// crop changes the aspect, and a pair whose aspects differ is only ever
-    /// a `screenCopy` here, where the screen file loses anyway.
+    /// Which of two copies to keep: never the one off a screen, then the larger
+    /// file, then the favourite, then the id so ties are deterministic.
     public static func keeper(
         _ lhs: AssetRecord,
         _ rhs: AssetRecord
@@ -178,21 +120,12 @@ public enum AssetCopies {
         return rank(lhs) > rank(rhs) ? lhs : rhs
     }
 
-    /// THE TWO BARS, READ OFF THE ROLL.
+    /// The two bars, read off the library.
     ///
     /// `window` is how long this photographer stays on one picture: the 25th
-    /// percentile of same-day consecutive capture gaps. On his roll that is
-    /// 3 s, which is exactly where all three shipped specimens sit; on a roll
-    /// shot at a different rhythm it is a different number, which is the
-    /// point.
-    ///
-    /// `look` is how far apart two frames of one scene sit in THIS roll's
-    /// embedding space: the 75th percentile of the distances between frames
-    /// captured inside that window. It is a VETO bar and nothing else — the
-    /// file relationship has already fired, and this only refuses a pair whose
-    /// pictures are further apart than three quarters of what the roll shoots
-    /// inside its own shutter window (his roll: 0.80, against an in-window
-    /// median of 0.55 and a `sameMomentDistance` of 0.35).
+    /// percentile of same-day capture gaps. `look` is the 75th percentile of the
+    /// embedding distances between frames captured inside that window. It is only
+    /// a veto: the file relationship has already fired.
     public struct Bars: Sendable, Hashable {
         public var window: TimeInterval
         public var look: Double
@@ -202,16 +135,13 @@ public enum AssetCopies {
             self.look = look
         }
 
-        /// What a caller with no roll to measure gets: a window that still
-        /// covers the specimens and a veto that never fires. Deliberately
-        /// permissive rather than absent — a missing measurement must not
-        /// silently turn the rule off.
+        /// The bars for a caller with no library to measure: a short window and a veto
+        /// that never fires, so a missing measurement does not switch the rule off.
         public static let unmeasured = Bars(window: 3, look: .infinity)
     }
 
-    /// Measure the roll. One pass for the gaps, one bounded pass for the
-    /// in-window distances; both are O(n) in practice because the inner loop
-    /// breaks the moment it leaves the window.
+    /// Measures the library: one pass for the gaps and one for the in-window
+    /// distances, each inner loop stopping when it leaves the window.
     public static func measure(
         assets: [AssetRecord],
         signals: [String: VisionSignals]
@@ -232,9 +162,8 @@ public enum AssetCopies {
             if gap >= 0, gap <= 3600 { gaps.append(gap) }
         }
         gaps.sort()
-        // Clamped: a roll shot in continuous bursts would derive a window of
-        // zero and stop seeing its own derivatives, and a roll of one photo a
-        // week would derive an hour and start calling an afternoon a copy.
+        // Clamped, so continuous bursts cannot give a zero window and a sparse
+        // library cannot give one of an hour.
         let window = max(1.0, min(8.0, ReplayMath.percentile(gaps, 0.25)))
         var distances: [Double] = []
         for index in 0..<stills.count {
@@ -260,26 +189,10 @@ public enum AssetCopies {
 
     /// Copy pairs among one post's frames: `[copy: (keeper, relation)]`.
     ///
-    /// Deliberately PAIRWISE and deliberately WITHIN A POST. A global sweep
-    /// was measured and is banked in `WHAT-LANDED.md`: over the whole roll it
-    /// removes eight frames and empties one `must` cluster whose only frame
-    /// sits at fate `available`, which is a coverage landmine for any refill
-    /// pass. Inside a post the cost of a wrong call is bounded — the frame
-    /// stays in the pool and remains free to carry its cluster somewhere else
-    /// — and the win is exactly the one the eye asked for: no page ever shows
-    /// one photograph twice.
-    ///
-    /// AND IT NAMES WHICH RELATION SAID SO. The relation used to be thrown
-    /// away at the door — the pass returned `[copy: keeper]` and nothing else
-    /// — and one of the two is
-    /// an exemption-undo nobody could see: `wall.screenshotFaceGuard` spares a
-    /// screenshot that shows a face and reads as no text — the guard's whole
-    /// measured purpose — and then `screenCopy` removes that same frame from
-    /// the page as a duplicate. That is very likely the right answer (a
-    /// screenshot OF a photograph beside the photograph is the copy), but a
-    /// removal that leaves no name behind cannot be priced, and the discard
-    /// audit's histogram never showed the class at all. So the relation rides
-    /// out with the pair and generation's trace prints it.
+    /// Pairwise and within a post: a frame dropped here stays in the pool and can
+    /// still represent its moment elsewhere. The relation is returned so the trace
+    /// can say why a frame left the page; `screenCopy` can remove a screenshot
+    /// that `wall.screenshotFaceGuard` spared.
     public static func dispositions(
         among assets: [AssetRecord],
         signals: [String: VisionSignals],
@@ -294,13 +207,8 @@ public enum AssetCopies {
                     : $0.creationDate < $1.creationDate
             }
         var result: [String: (keeper: String, relation: Relation)] = [:]
-        // A POST OF NOTHING BUT CLIPS USED TO SKIP THE CLIP RULE. The still
-        // pass guarded with an early `return [:]` on "fewer than two stills",
-        // which took the video pass below out with it: a post made of three
-        // clips — the exact shape the video-derivative rule was written for,
-        // after the audited feed showed one motorcycle clip on three pages —
-        // never reached it. A guard on one pass may not decide another; the
-        // switch `dedupe.videoCopies` still governs the clip half alone.
+        // The still pass is guarded on its own so that a post made only of clips
+        // still reaches the video pass below, which `dedupe.videoCopies` switches.
         if ordered.count > 1 {
             for index in 0..<ordered.count {
                 var other = index + 1
@@ -311,9 +219,8 @@ public enum AssetCopies {
                     if gap > bars.window { break }
                     other += 1
                     guard let relation = fileRelation(lhs, rhs) else { continue }
-                    // The veto. A pair the vector space cannot judge is NOT
-                    // vetoed: the file relationship is the evidence, and a
-                    // missing embedding is not a counter-argument.
+                    // The veto. A pair with no embeddings is not vetoed, since the file
+                    // relationship is the evidence.
                     if bars.look.isFinite,
                        let lhsVector = signals[lhs.stableID]?.featureVector,
                        let rhsVector = signals[rhs.stableID]?.featureVector,
@@ -327,10 +234,8 @@ public enum AssetCopies {
                 }
             }
         }
-        // Video derivatives, over the same window logic but on the clips the
-        // still pass filtered out. The duration+shape match IS the evidence;
-        // no embedding veto applies, because two files of one clip can carry
-        // arbitrarily different poster vectors.
+        // Video derivatives among the clips. Matching duration and shape is the
+        // evidence; no embedding veto, because poster frames of one clip can differ.
         let clips = assets
             .filter { $0.mediaType == .video }
             .sorted {
@@ -350,10 +255,8 @@ public enum AssetCopies {
                 }
             }
         }
-        // A copy of a copy keeps the surviving original: resolve the chain so
-        // a three-file moment does not keep the middle file. The RELATION
-        // stays the one that convicted this file — it is the pair's evidence,
-        // not the chain's.
+        // A copy of a copy resolves to the surviving original. The relation stays the
+        // one that convicted this file.
         for (copy, entry) in result {
             var keeper = entry.keeper
             var hops = 0

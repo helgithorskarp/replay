@@ -1,32 +1,16 @@
 import Foundation
 
-/// THE CAPTION IS A TIME AND A PLACE. NOTHING ELSE, EVER.
+/// The caption is a time and a place, and nothing else.
 ///
-/// Two nights of caption work ended in the same verdict twice, and on
-/// 2026-08-21 the owner closed the question: the invented voice dies. A
-/// caption may say only what the pipeline can DERIVE — a place name that has
-/// already been voted on, corroborated and home-suppressed
-/// (`M2PostGeneration.makeCaptionInputs`, untouched by this file), and a date
-/// off the calendar. No model words. No template prose. No "the baby, seen
-/// here", which is the line that opened his reference feed the day this
-/// shipped.
+/// A caption says only what can be derived: a place name that has already been
+/// voted on and home-suppressed (`M2PostGeneration.makeCaptionInputs`) and a
+/// date off the calendar. No model words and no template prose.
 ///
-/// ## The law
-///
-///   * **The headline is the place**, `venueName ?? placeName`. A venue wins
-///     when both exist, because the venue is a fact about the OCCASION and
-///     the locality is a fact about the coordinate.
-///   * **When no place is derivable the headline IS the date rung**, and then
-///     the second line is empty. The era is printed once or not at all —
-///     `SubheadHonesty`'s law survives this demolition intact, and it survives
-///     structurally rather than by a guard: the two facts never share a line.
-///   * **The truth floor is trivial.** Every claim is a calendar fact or a
-///     gazetteer fact, so the validator that used to stand at the exit has
-///     nothing left to refuse. What replaces it is the RUNG CHOOSER below,
-///     which is `contradictsCalendar`'s only surviving half: a date claim must
-///     be true of EVERY member, not of the anchor. That is the rule that once
-///     shipped "eleven frames from January" over January-to-June frames, and
-///     it is the rule that keeps a two-month post from naming one month.
+///  * The headline is the place, `venueName ?? placeName`. A venue wins because
+///    it is a fact about the occasion rather than the coordinate.
+///  * With no place the headline is the date and the second line is empty, so
+///    the date is never printed twice.
+///  * A date claim has to be true of every member, not of the anchor.
 ///
 /// The date ladder, from the most specific rung a post can honestly reach:
 ///
@@ -38,35 +22,17 @@ import Foundation
 ///     Dec 2023 to Jan 2024    one stretch across a new year
 ///     2018 to 2021            it spans years, and says so
 ///
-/// ## What this file does NOT decide
-///
-/// Where the words are drawn is the typography surface's business. The feed
-/// already draws a chrome dateline above every headline (`FeedView`), and on a
-/// date-only post that line and this headline now say the same thing twice on
-/// screen. That is a LAYOUT question — it is recorded as a debt for the
-/// typography wave rather than answered here by a caption maker reaching into
-/// a view.
+/// Layout belongs to the views. The dateline above a headline in `FeedView`
+/// can repeat a date-only headline.
 public enum TimePlaceCaption {
 
     /// The words, and the one ranking-visible fact about them.
     public struct Written: Equatable, Sendable {
         public var copy: PostCopy
-        /// THE FACT-DERIVED FLAG, and why it is not a word count any more.
-        ///
-        /// `captionNamesNothing` is read by ranking twice — `mutedHero` and
-        /// the closing reserve's tie-break in `M2Ranking`, plus all four arms
-        /// of `OpenerGuard` — so its definition decides which posts exist and
-        /// which one opens the feed. It used to be a vocabulary test over a
-        /// sentence a later pass was still free to rewrite
-        /// (`CaptionSpecificity.namesNothing`), which meant ranking priced
-        /// words that the same run replaced.
-        ///
-        /// Now it is one fact: **a caption names something exactly when it
-        /// prints a place.** A date-only post names nothing, which is the same
-        /// answer the old vocabulary gave for the same posts (every calendar
-        /// word was in its `calendar` set) — so the muted-hero rule keeps
-        /// doing precisely the job it was written for, on a signal nothing
-        /// downstream can invalidate.
+        /// Whether the caption prints a place. Ranking reads it (the muted-hero rule,
+        /// the closing reserve's tie-break and `OpenerGuard`), so it decides which
+        /// posts exist and which opens the feed. It is a fact of the post, not a test
+        /// of the words, so nothing downstream can invalidate it.
         public var namesNothing: Bool
 
         public init(copy: PostCopy, namesNothing: Bool) {
@@ -75,19 +41,15 @@ public enum TimePlaceCaption {
         }
     }
 
-    /// The one maker. Deterministic, pure, and free — no seed, no rotation,
-    /// no avoid-sets, no model. Two posts at the same place on the same day
-    /// SAY THE SAME THING, and that is correct: they were at the same place
-    /// on the same day.
+    /// Deterministic and pure: two posts at one place on one day say the same
+    /// thing.
     public static func write(inputs: CaptionInputs) -> Written {
         let rung = dateRung(inputs: inputs)
         guard let place = placeName(inputs: inputs) else {
             return Written(
                 copy: PostCopy(
                     headline: rung.text,
-                    // NEVER THE ERA TWICE. The date has the headline; there is
-                    // nothing left for a second line to say that is not this
-                    // line again.
+                    // The date has the headline, so there is no second line to repeat it.
                     subhead: "",
                     family: rung.family
                 ),
@@ -106,16 +68,11 @@ public enum TimePlaceCaption {
 
     // MARK: - the place
 
-    /// `venueName ?? placeName`, spoken the way its source speaks it.
+    /// `venueName ?? placeName`, as their sources spell them.
     ///
-    /// No compaction and no rewriting. `makeCaptionInputs` and `PlaceNamer`
-    /// have already done every honest thing that can be done to these two
-    /// fields — the owner's pin beats a sign read off the pixels beats the
-    /// gazetteer's town, the majority vote, the venue's witness, the home
-    /// suppression — and a caption maker that trims a name it did not earn is
-    /// a second opinion about a question that was already answered. The only
-    /// edit is a leading capital, for the names a gazetteer files under a
-    /// small letter ("la Rambla").
+    /// `makeCaptionInputs` and `PlaceNamer` have already decided what may be said,
+    /// so nothing is compacted or rewritten. The only edit is a leading capital,
+    /// for names a gazetteer files in lower case ("le Marais").
     static func placeName(inputs: CaptionInputs) -> String? {
         for candidate in [inputs.venueName, inputs.placeName] {
             guard let value = candidate?
@@ -136,24 +93,16 @@ public enum TimePlaceCaption {
     /// Which rung a post may stand on, and the word for it.
     struct Rung: Equatable {
         var text: String
-        /// What the instruments group by, now that a family is no longer the
-        /// name of a sentence list. See `PostCopy.family`.
+        /// What the instruments group by. See `PostCopy.family`.
         var family: String
     }
 
-    /// THE MEMBER-HONESTY LADDER.
+    /// The member-honesty ladder.
     ///
-    /// Moved from `CaptionTemplateEngine.anchorLine`, which computed the same
-    /// three shapes off the post's ENDPOINTS. The endpoints are not the claim:
-    /// a post whose first and last frames are both in January can hold a
-    /// February frame between them, and `memberLocalYearMonths` is the field
-    /// that exists to say so (`CaptionInputs`, "the anchor was January, so the
-    /// claim validated"). So the rung is chosen from every member, and the
-    /// endpoints are consulted only for the DAY — a day the endpoints agree on
-    /// is a day every frame between them shares.
-    ///
-    /// Legacy payloads carry an empty `memberLocalYearMonths`; those fall back
-    /// to the endpoint span, which is the reading they were written under.
+    /// The endpoints are not the claim: a post that starts and ends in January can
+    /// hold a February frame between them. So the rung is chosen from
+    /// `memberLocalYearMonths`, and the endpoints are consulted only for the day.
+    /// Stored posts without that field fall back to the endpoint span.
     static func dateRung(inputs: CaptionInputs, locale: Locale? = nil) -> Rung {
         let (start, end) = localEnds(inputs)
         let dayFirst = locale.map(SpokenDate.isDayFirst) ?? false
@@ -173,11 +122,9 @@ public enum TimePlaceCaption {
         let days = inclusiveDayCount(start: start, end: end)
         let plainDates = RuleSwitches.isDisabled("caption.datesSayTheirDays")
 
-        // A FEW DAYS SAY WHICH DAYS. There was no rung between one day and
-        // one month, so a night away read "April 2026", a weekend across a
-        // month's end read "May to June 2025", and four days over a new year
-        // read as two whole years. Every member has to sit in the months the
-        // range prints, for the same reason every other rung asks them all.
+        // A few days say which days, so a night away does not read as a month and
+        // four days over a new year do not read as two years. Every member has to sit
+        // in the months the range prints.
         if !plainDates, (2...dayRangeLongest).contains(days),
            months.isSubset(of: [
                startYear * 100 + startMonth, endYear * 100 + endMonth
@@ -209,13 +156,9 @@ public enum TimePlaceCaption {
             let only = months.first ?? (startYear * 100 + startMonth)
             let month = monthName(only % 100)
             if days == 1 {
-                // A HOLIDAY IS A CALENDAR FACT, and the only decoration this
-                // maker allows. It replaces the rung rather than joining it —
-                // "Christmas 2024", never "Christmas, December 25, 2024" —
-                // and it is gated on the post being ONE DAY, because a
-                // holiday inherited by a post that has since grown a second
-                // day is exactly how a photograph taken 2024-08-19 shipped
-                // headlined "the fourth of july, documented".
+                // A holiday replaces the rung ("Christmas 2024") rather than joining it,
+                // and only for a post of one day, since a post that has grown a second day
+                // must not inherit it.
                 if let holiday = inputs.holiday?
                     .trimmingCharacters(in: .whitespacesAndNewlines),
                    !holiday.isEmpty,
@@ -249,7 +192,7 @@ public enum TimePlaceCaption {
                 family: "date-months"
             )
         }
-        // ONE WINTER IS NOT TWO YEARS. A post that starts in December and ends
+        // A post that starts in December and ends
         // in January says so, up to about half a year; past that the months
         // at its two ends no longer describe what lies between them.
         if !plainDates, last / 100 - first / 100 == 1,
@@ -270,12 +213,8 @@ public enum TimePlaceCaption {
     /// About half a year, both ends counted.
     static let newYearSpanLongest = 200
 
-    /// The longest line naming two months in full that fits.
-    ///
-    /// The date shares one line with the frame count, and that line has 301
-    /// points on a 393 point phone. Measured in SwiftUI's own layout beside
-    /// "24 frames", every such line of twenty-three characters fits (to the
-    /// point) and most longer ones are cut off at the end.
+    /// The longest line naming two months in full that fits. The date shares a
+    /// line with the frame count, which has 301 points on a 393 point phone.
     static let twoMonthLineLongest = 23
 
     /// Two months in full while the line has room for them, short when not.
@@ -286,13 +225,11 @@ public enum TimePlaceCaption {
 
     // MARK: - as this reader writes dates
 
-    /// THE CAPTION AS IT IS SHOWN AND SPOKEN, in the reader's own date order.
+    /// The caption as shown and spoken, in the reader's own date order.
     ///
-    /// `write` is the stored caption. Ranking compares it, so it is the same on
-    /// every phone in the world; this is what goes on the screen and into
-    /// VoiceOver. Same facts, same ladder, two differences: the day stands
-    /// where the reader's region puts it, and a holiday that belongs to one
-    /// country is named only there.
+    /// `write` is the stored caption, which ranking compares, so it is the same on
+    /// every phone. This differs in two ways: the day stands where the reader's
+    /// region puts it, and a holiday belonging to one country is named only there.
     public static func display(
         inputs: CaptionInputs, locale: Locale = .current
     ) -> DisplayCaption {
@@ -302,21 +239,13 @@ public enum TimePlaceCaption {
         )
     }
 
-    // MARK: - the moved vocabulary
+    // MARK: - spans
 
-    /// ONE SPAN, SPOKEN ONCE.
+    /// One span, spoken once.
     ///
-    /// Moved verbatim from `CaptionTemplateEngine`, where it was written after
-    /// *"the white dog — 2018 to 2021 2018 to 2021"* shipped on the owner's
-    /// own feed: a post that crosses a new year has no month to name, so the
-    /// month span collapses TO the year span and any line that glues the two
-    /// prints the era twice. The two facts are one fact whenever they are the
-    /// same string, and a fact is said once.
-    ///
-    /// It is load-bearing twice over in the ladder above — the year span
-    /// itself ("2024", not "2024 to 2024") and the holiday decoration — which
-    /// is why it survived a demolition that took six thousand lines of its
-    /// neighbours.
+    /// A post crossing a new year has no month to name, so both spans can come out
+    /// as the same years, and gluing them would print the era twice. The ladder
+    /// relies on this for the year span and the holiday line.
     static func spanned(
         _ lower: String,
         _ upper: String,
@@ -358,7 +287,7 @@ public enum TimePlaceCaption {
     }
 
     /// Endpoint-local components are mapped into a neutral Gregorian calendar
-    /// before subtraction, so this counts the represented LOCAL dates rather
+    /// before subtraction, so this counts the represented local dates rather
     /// than letting either endpoint's UTC offset distort a cross-timezone
     /// span. A post running 09:00 to 23:00 spans 0.6 of a day and is plainly
     /// one day; a post running 23:50 to 00:10 spans 0.01 of a day and is two.
@@ -427,7 +356,7 @@ extension PostSpec {
     }
 }
 
-/// THE ONE PLACE A DAY IS WRITTEN OUT.
+/// The one place a day is written out.
 ///
 /// The words are English everywhere, because the app is. The order is the
 /// region's: "January 4, 2024" in the United States, "4 January 2024" in most of the
@@ -466,21 +395,11 @@ public enum SpokenDate {
     }
 }
 
-/// THE TWO CAPTION FACTS THAT ARE PROPERTIES OF A CALENDAR DAY.
-///
-/// A weekday and a holiday are pure functions of one instant in one zone, and
-/// they are derived here for `M2PostGeneration.makeCaptionInputs`, when a post
-/// is built, and for every pass that re-cuts one (`restate`). A fact that can
-/// only be derived at one site is a fact every other site inherits — which is
-/// exactly how a photograph taken on 2024-08-19 shipped headlined *"the fourth
-/// of july, documented"*.
-///
-/// Moved out of `M2Captions` when the template writer died. The weekday is now
-/// a fact NOBODY PRINTS — no rung of the ladder names a weekday, because
-/// "a Thursday in November" is the chrome dateline's job and was always the
-/// second printing of something already on screen — but it is still derived,
-/// still persisted on the fact sheet, and still what a later wave would read
-/// if it ever wanted to ask what day of the week an occasion fell on.
+/// The two caption facts that belong to a calendar day, the weekday and the
+/// holiday. `M2PostGeneration.makeCaptionInputs` derives them and every pass
+/// that re-cuts a post restates them (`restate`), so a post never inherits a
+/// fact from a cut it no longer has. No rung prints the weekday; it is stored
+/// on the fact sheet.
 enum CaptionOccasionFacts {
     static let weekdayNames = [
         "Sunday", "Monday", "Tuesday", "Wednesday",
@@ -494,14 +413,9 @@ enum CaptionOccasionFacts {
         return weekdayNames.indices.contains(index) ? weekdayNames[index] : nil
     }
 
-    /// BOTH OF THEM, ASKED AGAIN OF A POST WHOSE FRAMES HAVE CHANGED.
-    ///
-    /// They are facts of one day, so a post that covers two has neither, and a
-    /// post cut back to one has both. Read off the sheet's own ends and
-    /// clocks, which the caller settles first. The passes that re-cut a post
-    /// each did this by hand and disagreed: one dropped the holiday whenever
-    /// the first frame changed, and New Year's Day reached the feed as
-    /// "January 1, 2024".
+    /// Both facts, asked again of a post whose frames have changed. A post that
+    /// covers two days has neither; one cut back to a single day has both. The
+    /// caller settles the sheet's ends and clocks first.
     static func restate(_ inputs: inout CaptionInputs) {
         guard TimePlaceCaption.localDays(inputs) == 1 else {
             inputs.weekday = nil
@@ -520,7 +434,7 @@ enum CaptionOccasionFacts {
     /// a wrong holiday is worse than none, and these are the ones whose photos
     /// read as that occasion without needing to guess.
     ///
-    /// `zoneIdentifier` is the clock the frame was TAKEN on, and nil when the
+    /// `zoneIdentifier` is the clock the frame was taken on, and nil when the
     /// frame cannot say. Only one of these days asks: the others are the same
     /// day everywhere, and the Fourth of July is a Tuesday in Paris.
     static func holiday(
@@ -540,14 +454,12 @@ enum CaptionOccasionFacts {
         }
     }
 
-    /// Whether this reader would call the day by this name. The fourth of July
-    /// is an ordinary Friday in most of the world, so it takes a photograph
-    /// taken in the United States and a reader who lives there. The others in
-    /// the table are kept in more places than not. No locale means the stored
-    /// caption, which is the same everywhere.
+    /// Whether this reader would call the day by this name. The Fourth of July
+    /// takes a photograph taken in the United States and a reader who lives there.
+    /// A nil locale means the stored caption, which is the same everywhere.
     ///
-    /// The photograph is asked again here because a loved post keeps the facts
-    /// it was given by an earlier version, which named the day on any clock.
+    /// The photograph's zone is checked again here because a saved post may carry
+    /// a holiday that was derived without regard to zone.
     static func isKnown(_ holiday: String, of inputs: CaptionInputs, in locale: Locale?) -> Bool {
         guard let locale, holiday.hasSuffix("Fourth of July") else { return true }
         return locale.region?.identifier == "US"
@@ -595,8 +507,8 @@ struct CaptionZones {
 }
 
 extension CaptionInputs {
-    /// The capture-local zones the caption reads its clock in, with the
-    /// device's zone as the witness of last resort. Moved from `M2Captions`.
+    /// The capture-local zones the caption reads its clock in, with the device's
+    /// zone as the last resort.
     var captionZones: CaptionZones {
         let deviceFallback = deviceTimeZoneIdentifier
             .flatMap(TimeZone.init(identifier:))

@@ -1,49 +1,21 @@
 import Foundation
 
-/// THE ONE GATE THAT LOOKS AT AN ASSEMBLED POST.
+/// The one gate that looks at an assembled post.
 ///
-/// Everything upstream of here judges a PART. The prefilter judges a frame,
-/// dedupe judges a pair, cohesion judges a cluster, generation judges a
-/// candidate's recipe, and ranking judges a candidate against the feed around
-/// it. Eight sequential repair passes in `M2Ranking` each approximate "is this
-/// worth publishing" locally — the shrink pass, the two absorbs, the budget
-/// wall's fold, the month merge, the coherence split, the cover repick, the
-/// spread. Not one of them is ever handed the finished thing and asked the
-/// plain question: *would you put this in front of him?*
+/// Everything upstream judges a part: a frame, a pair, a cluster, a
+/// candidate's recipe, a candidate against the feed around it. This runs once
+/// per finished post, at the end of `FeedRanker.rank` after every repair pass
+/// has rewritten it, and may publish, drop frames, or decline. It catches what
+/// no part-level rule can, such as a lone frame of a bare ceiling that ships
+/// because its location qualified.
 ///
-/// The post that made the case is post 114 of the feed that shipped to his
-/// phone yesterday, headlined "the start of a long run". ONE frame of a bare
-/// ceiling — renovation documentation, photographed to remember where a cable
-/// ran. `captionInputs.labels` was empty, there were no faces, and the
-/// strongest scene label read about 0.50 against a roll whose median top label
-/// reads 0.830. It shipped as a solo post because the GEOGRAPHY qualified: the
-/// coordinate said "somewhere he has been dozens of times", the place gate
-/// said yes, and no gate anywhere was in a position to notice that the post
-/// itself knew nothing at all.
+/// Every bar is measured on the library in front of it: the median top-label
+/// confidence and the aesthetic floor. So a library where every classifier
+/// reading is weak has correspondingly low bars.
 ///
-/// So this runs once per assembled post and may do exactly three things:
-/// publish, drop a frame, or decline. It is called at the END of
-/// `FeedRanker.rank`, over the selected posts, and the placement is a finding
-/// rather than a preference — see the call site. The post the reader gets does
-/// not exist until every repair pass has finished rewriting it.
-///
-/// EVERY BAR IS THE ROLL'S OWN. Nothing here is a number about his camera
-/// roll: the label bar is his roll's median top-label confidence and the
-/// aesthetic bar is his roll's own bottom twentieth, both re-measured on
-/// whatever library is in front of it. Measured on the reference roll they
-/// come out at 0.830 and 0.338 — the warning prints both alongside the
-/// population they were measured over, so the claim checks itself — and on a
-/// roll where every classifier reading is weak the label bar falls with it and
-/// the ceiling post is nobody's mistake.
-/// That property has a test of its own, because it is the whole difference
-/// between a rule that ships and a rule that is tuned to one man's
-/// photographs.
-///
-/// ABSENCE OF EVIDENCE IS NEVER GROUNDS. A frame with no signal at all is not
-/// refused and not trimmed. Mid-pass is the state every real feed is built in
-/// — on his own phone only 18% of the roll had been scored when the feed was
-/// assembled — and a gate that reads "unscored" as "worthless" empties the
-/// feed exactly when the reader is most likely to be looking at it.
+/// Absence of evidence is never grounds. A frame with no signal is neither
+/// refused nor trimmed, because feeds are built while most of the library is
+/// still unscored.
 public enum PostVerdict {
 
     // MARK: - what the gate may say
@@ -57,64 +29,25 @@ public enum PostVerdict {
         case decline(check: String)
     }
 
-    /// The roll's own distribution, measured once per pass.
-    ///
-    /// Both bars are `nil` on a library too small for the statistic to mean
-    /// anything, and a nil bar disables its check outright rather than falling
-    /// back to a constant. `minimumScoredFrames` is a fact about percentiles
-    /// rather than a fact about photographs: a tenth percentile over fewer
-    /// than thirty samples is computed from at most two frames below the bar,
-    /// which is a coin toss dressed as a threshold. Thirty is the smallest
-    /// population where the p10 has three samples under it.
+    /// The library's own distribution, measured once per pass. Both bars are nil
+    /// on a library too small for a percentile to mean anything, and a nil bar
+    /// disables its check: below `minimumScoredFrames` a low percentile rests on
+    /// one or two frames.
     public struct RollBars: Equatable, Sendable {
         public static let minimumScoredFrames = 30
 
-        /// WHERE THE AESTHETIC FLOOR SITS IN THE ROLL'S OWN DISTRIBUTION, and
-        /// the one number here that was moved by measurement rather than
-        /// chosen.
+        /// Where the aesthetic floor sits in the library's own distribution.
         ///
-        /// The verdict was commissioned at the tenth percentile, and p10 is
-        /// also the pipeline's own historic library-wide quality floor, so it
-        /// was tried first. On the reference roll (bar 0.482) it drops twelve
-        /// shipped frames from nine posts — and it costs FOUR whole moments,
-        /// turns two multi-frame posts into single-frame posts (45 singles ->
-        /// 47) and tips the median post size from 3 to 2. Those are his two
-        /// standing complaints, paid to remove frames reading 0.43 and 0.48.
-        ///
-        /// The trade is intrinsic and cannot be engineered away: a frame ships
-        /// in at most one post (`maximumAssetUsesPerFeed`), so every frame
-        /// this check drops is the last shipped copy of itself and any moment
-        /// it completed stops being told whole. The only real lever is how bad
-        /// a frame has to be before that price is worth paying.
-        ///
-        /// At p05 (bar 0.338 on this roll) it drops six frames from five
-        /// posts, and those six are exactly the ones the audit exhibited —
-        /// 0.17, 0.17, 0.22, 0.25, 0.25, 0.26. The frames at 0.34 to 0.48 stay
-        /// where they are, which also leaves the 25-frame Loro Parque post and
-        /// the 8-frame Old Trafford post untouched. A frame in the bottom
-        /// twentieth of the whole library is indefensible on any screen; a
-        /// frame at the tenth is merely the weakest of a good set.
-        ///
-        /// P05 IS NOT FREE EITHER, and the residue is stated here rather than
-        /// left for someone to rediscover. Run alone on the reference roll it
-        /// still costs two whole moments (66 -> 64) and still makes one more
-        /// single-frame post (45 -> 46): "November in Reykjavík" was a hero
-        /// carrying one spare frame at 0.216, and a hero's floor is one, so
-        /// the spare goes and the post becomes the lone photograph it always
-        /// really was. That is the trade bought deliberately — six
-        /// indefensible frames for two moments and one single — where p10's
-        /// twelve frames for four moments, two singles and the median was not.
+        /// A frame ships in at most one post (`maximumAssetUsesPerFeed`), so each one
+        /// dropped here is lost, along with any moment only it told. The fifth
+        /// percentile removes frames that are indefensible on any screen; the tenth
+        /// would also remove the merely weakest of a good set.
         public static let aestheticFloorPercentile = 0.05
 
-        /// The median TOP scene-label confidence across every scored frame —
-        /// how sure this roll's classifier usually is about what it is
-        /// looking at. On the reference roll it reads 0.830; the population it
-        /// was measured over travels with it in the warning.
+        /// The median top scene-label confidence across scored frames: how sure the
+        /// classifier usually is on this library.
         public let topLabelConfidenceMedian: Double?
-        /// The aesthetic score at `aestheticFloorPercentile`. On the reference
-        /// roll: 0.338 over 2,771 scored frames, against a shipped-frame p10
-        /// of 0.659 and a shipped minimum of 0.167 — the gap between those
-        /// last two numbers is the whole reason this check exists.
+        /// The aesthetic score at `aestheticFloorPercentile`.
         public let aestheticFloor: Double?
         public let population: Int
 
@@ -135,11 +68,8 @@ public enum PostVerdict {
             aesthetics.reserveCapacity(signals.count)
             for signal in signals.values {
                 aesthetics.append(signal.aestheticScore)
-                // Measured with the SAME instrument the test below uses. A bar
-                // read off `sceneLabels` alone and then applied to a value that
-                // also considers a video's own frames is a bar about a
-                // different population, and the clips would sit systematically
-                // on one side of it.
+                // Measured with the same function the test below uses, so the bar and the
+                // values compared with it come from one population (videos included).
                 if let top = topLabelConfidence(signal) {
                     confidences.append(top)
                 }
@@ -158,22 +88,15 @@ public enum PostVerdict {
 
     // MARK: - arms, and why they are named one by one
 
-    /// ONE CHECK LABEL PER ARM.
-    ///
-    /// Three unrelated arms once shared the label `utilitySolo`, so in a
-    /// rejection histogram it named a bucket and not a rule: it could not say
-    /// which test convicted a frame, no one could ablate the right one, and a
-    /// rule that cannot be attributed cannot be retired either.
-    ///
-    /// The label is also the arm's id in `ArmTally`, so a histogram row and a
-    /// firing counter are the same word.
+    /// One check label per arm, so a rejection histogram names the rule that
+    /// fired and each can be switched off and judged on its own. The label is also
+    /// the arm's id in `ArmTally`.
     public struct Arm: Sendable, Hashable {
         /// The check label a decline under this arm carries, and its id in the
         /// tally. `publication-verdict.<id>` is the rejection reason.
         public let id: String
-        /// The `REPLAY_DISABLE` name that takes this arm off. A switch is a
-        /// unit of ABLATION and a label is a unit of BLAME, so the two are
-        /// named apart.
+        /// The `REPLAY_DISABLE` name that takes this arm off. Several labels can
+        /// share one switch.
         public let control: String
 
         public init(id: String, control: String) {
@@ -194,15 +117,9 @@ public enum PostVerdict {
         Arm(id: "worstFrame", control: "verdict.worstFrame"),
     ]
 
-    /// PER-ARM FIRING COUNTERS: what this gate DID, not only what it refused.
-    ///
-    /// A decline count answers "how many posts were refused". It cannot answer
-    /// "did the intimate-clothing list match anything at all this pass",
-    /// because an arm can match and still not decline: a favourite spares the
-    /// frame, and a doomed frame may only be trimmed. So an arm is counted when
-    /// its OWN TEST passes, before any mercy. That is the number that goes to
-    /// zero when a word list quietly stops matching what the classifier says,
-    /// and it is the only number that can.
+    /// Per-arm firing counters. An arm is counted when its own test passes, before
+    /// any mercy (a favourite spares a frame, or a frame is only trimmed), so a
+    /// word list that has stopped matching the classifier shows as zero.
     public struct ArmTally: Sendable, Equatable {
         public private(set) var firings: [String: Int] = [:]
 
@@ -235,12 +152,9 @@ public enum PostVerdict {
         public var declined: Int
         public var trimmedPosts: Int
         public var droppedFrames: Int
-        /// Which ARM did it, and how often — including the arms that fired and
-        /// were then overruled by a mercy. See `ArmTally`.
+        /// Which arm fired and how often, including arms a mercy overruled.
         public var arms: ArmTally
-        /// `nil` when the gate refused nothing AND no arm fired — a warning
-        /// that fires on every pass is a warning nobody reads, and a pass in
-        /// which nothing happened has nothing to say.
+        /// Nil when nothing was refused and no arm fired.
         public var warning: String?
 
         public init(
@@ -262,32 +176,14 @@ public enum PostVerdict {
 
     // MARK: - the gate
 
-    /// EVERYTHING THE GATE NEEDS BESIDES THE POST, measured once per pass.
+    /// Everything the gate needs besides the post, measured once per pass.
     ///
-    /// THE MINT AND THE EXIT ARE ONE JUDGE, and this type is what makes that
-    /// true rather than intended. A lifted part is judged here at the mint —
-    /// "a part that would decline is never lifted" — because on the measured
-    /// feed 10 of 17 end-of-line declines were parts minted and then shot,
-    /// each a lost slot and an orphaned frame. A mint that called the
-    /// three-argument convenience instead would default `assetsByID` and
-    /// `shapes` away, and that is not a slightly weaker court:
-    ///
-    ///  * **THE FAVOURITE MERCY INVERTS.** The intimate arm spares a starred
-    ///    frame by asking `assetsByID[frame]?.isFavorite`. Against an empty
-    ///    dictionary that reads `nil`, the mercy never applies, and a
-    ///    favourited frame is REFUSED at the mint that the exit would have
-    ///    spared. The owner's star is the one input the pipeline is never
-    ///    allowed to overrule, and here nobody would see it overruled.
-    ///  * **TWO ARMS RUN DEAD.** `acquiredSolo` needs `shapes`, and
-    ///    `singleMomentPost` needs the capture times in
-    ///    `assetsByID`; without them the mint waves through exactly the parts
-    ///    the exit exists to refuse.
-    ///  * **THE BARS ARE RE-MEASURED PER PART.** `RollBars.measure` walks
-    ///    every signal in the library, and the mint sits inside a per-part
-    ///    loop.
-    ///
-    /// So the context is built once, by one initialiser, and both callers pass
-    /// the same one. `MintVerdictAgreementTests` pins the property.
+    /// The mint and the exit have to be one judge: a lifted part is judged at the
+    /// mint with the same context the exit uses, so that no part is minted and
+    /// then refused. Without `assetsByID` the favourite mercy and the
+    /// single-moment arm cannot work, and without `shapes` the acquired-solo arm
+    /// cannot. `RollBars.measure` walks every signal, so it is built once, not per
+    /// part. `MintVerdictAgreementTests` pins this.
     public struct Context: Sendable {
         public let bars: RollBars
         public let assetsByID: [String: AssetRecord]
@@ -296,11 +192,9 @@ public enum PostVerdict {
         /// The interest head's score per frame; empty where there is none.
         public let worthByID: [String: Double]
 
-        /// `assets` is the whole library, not the feed's frames: the solo
-        /// acquisition arm reads the roll's own camera SHAPES, which is a
-        /// statistic over every attested file and not over the ones that
-        /// happened to ship. Empty stands those arms down rather than
-        /// measuring a distribution from a sample that is already the answer.
+        /// `assets` is the whole library, not only the feed's frames: the camera
+        /// shapes are a statistic over every attested file. Empty stands those arms
+        /// down.
         public init(
             signals: [String: VisionSignals],
             assets: [AssetRecord] = [],
@@ -339,10 +233,9 @@ public enum PostVerdict {
         )
     }
 
-    /// The single-post entry point with no roll context at all. Measures the
-    /// roll's bars from `signals`, so it costs a pass over the library, and
-    /// every arm that needs the library stands down — use the `Context`
-    /// overload from anything inside a loop, and `rule(on:)` for a whole
+    /// The single-post entry point with no context. It measures the bars from
+    /// `signals`, a pass over the library, and arms that need the library stand
+    /// down. Use the `Context` overload inside loops and `rule(on:)` for a whole
     /// assembly.
     public static func assess(
         post: PreparedPost,
@@ -364,15 +257,14 @@ public enum PostVerdict {
         configuration: TuningConfiguration,
         assetsByID: [String: AssetRecord] = [:],
         shapes: SavedContentProvenance.CameraShapes? = nil,
-        /// The roll's own frame-scale bar for "somebody is in this frame".
-        /// See `RankingContext.faceAreaBar`; the default is the ceiling that
-        /// bar is capped at, so an un-threaded caller asks the strictest form
-        /// of the same question rather than a different one.
+        /// The library's frame-scale bar for "somebody is in this frame" (see
+        /// `RankingContext.faceAreaBar`). The default is the ceiling that bar is
+        /// capped at, the strictest form of the question.
         faceAreaBar: Double = CoreDedupePolicy.companyFaceMinimumArea,
         worthByID: [String: Double] = [:]
     ) -> Verdict {
-        // The counting overload, with the counts thrown away. `inout` cannot
-        // carry a default, and every existing caller wants the verdict alone.
+        // The counting overload with the counts discarded; `inout` cannot carry a
+        // default.
         var tally = ArmTally()
         return assess(
             post: post, signals: signals, bars: bars,
@@ -382,7 +274,7 @@ public enum PostVerdict {
         )
     }
 
-    /// The same gate, recording WHICH ARM fired. Identical decisions — the
+    /// The same gate, recording which arm fired. The decisions are the same; the
     /// tally is written beside the verdict, never consulted by it.
     public static func assess(
         post: PreparedPost,
@@ -396,9 +288,8 @@ public enum PostVerdict {
         tally: inout ArmTally
     ) -> Verdict {
         guard !RuleSwitches.isDisabled("verdict") else { return .publish }
-        // The frames the page actually draws. `withDistinctFrames` guarantees
-        // this downstream; asking the distinct question here means a post that
-        // ships one photograph twice is judged as the single-frame post it is.
+        // The frames the page draws, so a post showing one photograph twice is judged
+        // as a single-frame post.
         var seen: Set<String> = []
         let frames = post.spec.orderedAssetIDs.filter { seen.insert($0).inserted }
         guard !frames.isEmpty else { return .publish }
@@ -424,24 +315,12 @@ public enum PostVerdict {
                 tally.fire("utilitySolo")
                 return .decline(check: "utilitySolo")
             }
-            // A MAN IN HIS UNDERWEAR IS NOT A POSTER.
-            //
-            // The defect is the SEAT, never the frame. His own camera wrote
-            // it, so every provenance wall rightly passes it, and four-up
-            // inside a telling the same photograph is context and reads as
-            // one. So the solo lane refuses it and nothing else does: the
-            // frame stays in the library, stays groupable, and only the
-            // whole-page billing is withdrawn.
-            //
-            // The garment's own name is the whole test. No skin, no pose, no
-            // body: those would be a new taxonomy. A favourite is spared — a
-            // starred frame is the owner saying he wants this page.
-            //
-            // THE LABEL IS COUNTED BEFORE THE MERCY. A favourited frame
-            // labelled "underwear" is the arm WORKING and being overruled; a
-            // pass in which the words never matched at all is the arm dead.
-            // Only the first of those two should ever be quiet, and a counter
-            // placed after the favourite test could not tell them apart.
+            // A frame labelled as intimate clothing does not get a page to itself. Inside
+            // a multi-frame telling the same photograph reads as context, so only the solo
+            // seat is withdrawn and the frame stays groupable. The garment's name is the
+            // whole test, and a favourite is spared. The arm is counted before the mercy,
+            // so a favourite overruling it is distinguishable from a word list that never
+            // matches.
             if !RuleSwitches.isDisabled("verdict.intimateSoloStandsDown"),
                labelsSpeakIntimateClothing(
                    (signals[frames[0]]?.sceneLabels ?? []).map(\.label)
@@ -453,19 +332,11 @@ public enum PostVerdict {
             }
             return .publish
         }
-        // ONE MOMENT IS NOT A STORY (wave G, G2) — the cross-cutting arm.
-        //
-        // Generation refuses this shape at the mint, where the cluster's hero
-        // lane still catches the better frame. But a post can ARRIVE at this
-        // shape after generation is over: the budget wall folds, the two
-        // absorbs re-home frames, the coherence split cuts an island out of a
-        // bag, and the month merge repackages. None of those paths re-asks the
-        // question, and the five confessed pairs on his live queue prove
-        // nothing downstream was asking it.
-        //
-        // A HERO IS EXEMPT BY CONSTRUCTION (one frame never reaches here), and
-        // so is `thenAndNow`, whose whole subject IS one thing seen twice.
-        // A favourite anywhere spares the post: the owner outranks the clock.
+        // One moment is not a story. Generation refuses this at the mint, but a post
+        // can arrive at this shape later (folds, absorbs, the coherence split, the
+        // month merge). A single frame never reaches this arm, `thenAndNow` is exempt
+        // because its subject is one thing seen twice, and a favourite anywhere spares
+        // the post.
         if !RuleSwitches.isDisabled("verdict.singleMomentPost"),
            frames.count >= 2,
            post.spec.archetype != .thenAndNow,
@@ -484,33 +355,16 @@ public enum PostVerdict {
         )
     }
 
-    /// IS THIS WHOLE POST ONE MOMENT? Two arms, because the class has two
-    /// shapes and only one of them is visible to pixels.
+    /// Whether the whole post is one moment. Two arms:
     ///
-    /// **THE PAIR ARM — the clock alone.** Two frames that never leave one
-    /// sitting are the confessed sin: all five of the posts that admitted it
-    /// in their own headlines on his live queue ("one moment, two frames",
-    /// "twice, for safety", "the second one is barely different") are bursts
-    /// of TWO spanning 24–57 seconds. Pixels cannot reach them — measured,
-    /// those five pairs sit 0.54–0.90 apart in the 768-d space against a
-    /// same-day baseline median of 0.805, and every earlier attempt to catch
-    /// this class with a distance is recorded in this tree as a zero-fire. The
-    /// clock can (AUC 0.958 against the print's 0.946 on exactly this
-    /// question). The bar is `sittingChainGap`, the codebase's own fitted
-    /// answer to "still the same beat", and the arm is deliberately restricted
-    /// to a PAIR: L1 licenses a sitting to give a post up to three frames, and
-    /// a rule here that convicted three would be legislating against a law the
-    /// feed is already scored on.
+    /// The pair arm reads the clock alone. Two frames within one sitting
+    /// (`sittingChainGap`) are a retake, which embeddings do not reliably show. It
+    /// is limited to a pair because a sitting may give a post up to three frames.
     ///
-    /// **THE BLOB ARM — complete linkage over `isSameMomentOnPage`.** Above a
-    /// pair the question is different: not "is this a retake" but "is this
-    /// post a single photograph told three ways". Complete rather than single
-    /// linkage on purpose — single linkage chains, and a brisk seven-minute
-    /// run collapses one pair at a time into "one moment", which is a real
-    /// sequence convicted for being shot fast. Every pair must agree, on both
-    /// the clock AND the embedding, which is the joint test absorption already
-    /// obeys at 87% owner agreement. A frame the vector space cannot judge is
-    /// never called a repeat, so an unjudgeable pair spares the post.
+    /// The blob arm, above a pair, uses complete linkage over
+    /// `isSameMomentOnPage`: every pair must agree on both clock and embedding, so
+    /// a brisk sequence does not chain into one moment. A pair without embeddings
+    /// is never called a repeat.
     static func isOneMoment(
         _ frames: [String],
         signals: [String: VisionSignals],
@@ -526,11 +380,8 @@ public enum PostVerdict {
             dated.append((asset.creationDate, signals[id]?.featureVector))
         }
         if dated.count == 2 {
-            // A SHOOT IS NOT ONE MOMENT (H1). The pair arm reads the clock
-            // alone, which is right for a shutter fired twice at one picture
-            // and wrong for the two set-ups of a photoshoot — and this gate
-            // DELETES what it convicts, because nothing replaces a decline.
-            // The cast test is the same one the mint uses.
+            // A photoshoot is not one moment. This gate deletes what it convicts, so the
+            // pair arm applies the same cast test the mint uses.
             let pair = frames.compactMap { assetsByID[$0] }
             if pair.count == 2, PostCandidateGenerator.isPhotoshoot(
                 pair,
@@ -556,19 +407,16 @@ public enum PostVerdict {
         return true
     }
 
-    /// Every verdict for one assembly, with the bars measured once.
-    /// `assets` is the whole library, not the feed's frames: the two solo
-    /// provenance arms below read the roll's own camera SHAPES, which is a
-    /// statistic over every attested file and not over the ones that happened
-    /// to ship. Empty stands the acquisition arm down rather than measuring a
-    /// distribution from a sample that is already the answer.
+    /// Every verdict for one assembly, with the bars measured once. `assets` is the
+    /// whole library, since the camera shapes are a statistic over every attested
+    /// file. Empty stands the acquisition arm down.
     public static func rule(
         on posts: [PreparedPost],
         signals: [String: VisionSignals],
         configuration: TuningConfiguration,
         assets: [AssetRecord] = [],
-        /// See `assess`. Handed over from generation through the ranker so
-        /// every stage asks "is somebody in this" at one bar.
+        /// See `assess`. Passed from generation through the ranker so every stage asks
+        /// "is somebody in this" at one bar.
         faceAreaBar: Double = CoreDedupePolicy.companyFaceMinimumArea,
         worthByID: [String: Double] = [:]
     ) -> Ruling {
@@ -579,11 +427,9 @@ public enum PostVerdict {
         let bars = context.bars
         let assetsByID = context.assetsByID
         let shapes = context.shapes
-        // ONE SITTING, ONE HERO. The within-post twin arms cannot see two
-        // SOLO posts minted from one shutter-burst — the bolt-cutter pair
-        // shipped as two heroes twelve slots apart. Judged here because this
-        // is the one gate that sees every assembled post at once. The frame
-        // with more faces stays, and between equals the better-looking one.
+        // One sitting, one hero. Two solo posts minted from one burst are invisible to
+        // the within-post arms, so they are judged here, where every post is in view.
+        // The frame with more faces stays, then the better-looking one.
         var sittingTwinDeclines: Set<Int> = []
         if !RuleSwitches.isDisabled("verdict.sittingTwinPosts") {
             struct SoloCard {
@@ -614,18 +460,9 @@ public enum PostVerdict {
                           !sittingTwinDeclines.contains(b.index),
                           abs(a.date.timeIntervalSince(b.date)) <= 60
                     else { continue }
-                    // THE SHOOT MERCY (H1). Two solo posts inside one sitting
-                    // whose CAST changed between them are not one moment
-                    // minted twice — they are two set-ups of one photoshoot,
-                    // and declining either deletes a shot. His January family
-                    // pair (three faces, then four, fifty-seven seconds
-                    // apart) was convicted here: the old face mercy asked for
-                    // a 1.5x ratio and three-to-four is 1.33. The law that
-                    // decides this at the mint decides it here, from the same
-                    // stored face geometry, so the gate and the mint cannot
-                    // disagree about what a shoot is. The right answer is
-                    // still the merged post upstream; this only stops the
-                    // backstop from taking a shot out when the merge missed.
+                    // Two solo posts inside one sitting whose cast changed between them are two
+                    // set-ups of a photoshoot, not one moment twice. The same law as at the mint
+                    // decides it, from the same stored face geometry.
                     if let assetA = assetsByID[a.assetID],
                        let assetB = assetsByID[b.assetID],
                        PostCandidateGenerator.castChanged(
@@ -634,9 +471,8 @@ public enum PostVerdict {
                        ) {
                         continue
                     }
-                    // The regroup mercy: people came or went between the two
-                    // frames, so they are two pictures. The face count is all
-                    // there is to say so, and a difference spares on its own.
+                    // People came or went between the two frames, so they are two pictures. A
+                    // difference in face count spares on its own.
                     let hi = max(a.faces, b.faces), lo = min(a.faces, b.faces)
                     let facesDiffer = hi - lo >= 2
                         || (lo >= 1 && Double(hi) / Double(lo) >= 1.5)
@@ -689,14 +525,8 @@ public enum PostVerdict {
             let breakdown = declinedByCheck.sorted { $0.key < $1.key }
                 .map { "\($0.key) \($0.value)" }
                 .joined(separator: ", ")
-            // THE FEED GETS SHORTER, AND THE WARNING SAYS SO. An earlier
-            // draft of this sentence promised the slot went "to the next-best
-            // candidate rather than being lost" — which is what a gate placed
-            // BEFORE selection would do, and is not what this one does. The
-            // gate runs after the greedy loop, because that is the first
-            // moment the finished post exists (see the call site). Measured on
-            // the reference roll: 129 posts in, 125 out. A warning that
-            // describes a cost the run did not pay is worse than no warning.
+            // The gate runs after the greedy selection, the first moment a finished post
+            // exists, so a declined slot is not refilled and the feed gets shorter.
             let barsNote = "the roll's own bars, over \(bars.population) scored"
                 + " frames: aesthetic floor"
                 + (bars.aestheticFloor.map { String(format: " %.3f", $0) }
@@ -704,10 +534,8 @@ public enum PostVerdict {
                 + ", median top label"
                 + (bars.topLabelConfidenceMedian
                     .map { String(format: " %.3f", $0) } ?? " unmeasurable")
-            // WHICH ARM, AND WHICH ARM SAID NOTHING. The decline breakdown
-            // above counts POSTS REFUSED; the tally counts ARMS THAT FIRED,
-            // including the ones a favourite then overruled. The two disagree
-            // by design, and the gap is the mercy budget.
+            // The decline breakdown counts posts refused; the tally counts arms that
+            // fired, including ones a favourite overruled.
             let armNote = tally.isEmpty
                 ? " No arm fired."
                 : " Arms fired: \(tally.report)."
@@ -740,37 +568,13 @@ public enum PostVerdict {
 
     // MARK: - check 1: namelessSolo
 
-    /// A whole full-bleed page given to a photograph nothing can name.
+    /// A whole page given to a photograph nothing can name.
     ///
-    /// Four conditions, and the conjunction is deliberately narrow because the
-    /// cost of a false refusal is a lost memory. The post must be ONE frame,
-    /// that frame must hold no face and no caption label, and the classifier
-    /// must be less sure about it than it usually is about this roll. A fjord
-    /// passes on its label confidence; a portrait passes on its face.
-    ///
-    /// THE `labels` CLAUSE IS WHAT MAKES IT SAFE, and it was added because the
-    /// commissioned rule without it declined a real post. Measured on the
-    /// reference feed: the confidence test alone refuses "Vogar, 2024" — a
-    /// landscape hero whose top label reads 0.57 against the 0.830 median but
-    /// whose sheet carries `outdoor, land, hill` and can therefore say
-    /// something true. With the clause the check refuses four posts, and all
-    /// four carry an EMPTY sheet: "From Keflavík" (0.49), "Hveragerði in
-    /// September" (0.70), "Old Trafford" (0.72) and "From Universal City"
-    /// (0.73). Every one of them is a lone frame headlined by its coordinate,
-    /// which is exactly the ceiling post's failure.
-    ///
-    /// WHAT IT COSTS, run alone on the reference roll: the feed goes 129 -> 125
-    /// posts and 45 -> 41 single-frame posts, and two whole moments go with it
-    /// (66 -> 64). Those two are moments where the declined frame was the only
-    /// AVAILABLE one the roll had — `maximumAssetUsesPerFeed` is 1, so every
-    /// refusal here is the last shipped copy of itself. Four fewer lone
-    /// nameless pages against two moments that were only ever one frame of a
-    /// moment: that is the whole trade, and it is his own standing complaint
-    /// about single-frame posts on the winning side of it.
-    ///
-    /// The interest head overrules it. A caption is a day and a place now, so
-    /// a frame nothing can name says as much as any other, and the head has
-    /// looked at the picture where this reads four words about it.
+    /// All must hold: one frame, no face, no caption label, and a top label less
+    /// confident than this library's median. The `labels` clause spares a
+    /// landscape whose confidence is low but whose sheet can still say something
+    /// true. The interest head can overrule, since it has looked at the picture and
+    /// a caption is only a day and a place.
     private static func declinesAsNamelessSolo(
         post: PreparedPost,
         frame: String,
@@ -790,86 +594,34 @@ public enum PostVerdict {
         return top < bar
     }
 
-    /// The ablation names for the two solo arms, carried here so the loop and
-    /// the tests read one list rather than two string literals that drift.
+    /// The ablation names of the two solo arms, so the loop and the tests read one
+    /// list.
     public static let soloArmSwitchNames = [
         "verdict.acquiredSolo", "verdict.utilitySolo",
         "verdict.intimateSoloStandsDown",
     ]
 
-    // MARK: - checks 1b/1c: the two solo arms, and why they are HERE
+    // MARK: - checks 1b/1c: the two solo arms
 
-    /// WHY BOTH OF THE NEXT TWO CHECKS LIVE IN THIS FILE AND NOT AT THE WALL.
+    /// Why the next two checks live here and not at the junk wall.
     ///
-    /// The owner's 0814 feed leaked two frames that no wall should have
-    /// passed: a saved picture of a racing driver (post 11, "from november
-    /// 12") and a photograph of a lecture slide (post 81, "a monday in
-    /// september"). Both were traced through the shipped pipeline against his
-    /// own evening index, and they are ONE defect wearing two hats.
-    ///
-    /// The junk wall convicts both. `isSavedMediaWithoutContext` returns true
-    /// for the driver — 1200x1199 against a library whose median photo is
-    /// 2531 long, no GPS on a roll where 89% of big photos carry it, no
-    /// capture within three hours, two session companions — and
-    /// `junkAttribution` returns `semantic.textOrDocument` for the lecture,
-    /// whose text geometry covers 0.488 of the frame against a 0.22 bar.
-    /// Neither wall ever ran. The learned probe scored the driver 0.2268 and
-    /// the lecture 0.2171 against a keep bar of 0.30, and the rescue clause
-    /// `continue`s: a vouch from the probe is final, and every provenance and
-    /// text-geometry wall downstream of it is skipped.
-    ///
-    /// THE OBVIOUS FIX IS WRONG, and it was measured before it was rejected.
-    /// Letting provenance overrule the probe's rescue outright moves 51 frames
-    /// on this roll, 37 of them SHIPPED — and they are his dogs (`animal,
-    /// canine, dog` at 0.055 and 0.053), his landscapes (`outdoor, land,
-    /// grass` at 0.011 to 0.079), his people. His headerless small-format
-    /// frames are overwhelmingly old real photographs, exactly as
-    /// `SavedContentProvenance` has always warned, and a rule that convicts
-    /// them to catch one press photograph is the blanket wall the doctrine
-    /// forbids.
-    ///
-    /// What is true of the driver and the lecture and NOT of the dogs is that
-    /// each was given a WHOLE PAGE ALONE. That is the narrowest place the
-    /// defect is real: inside a six-frame day the probe's rescue costs one
-    /// frame among five that vouch for it, and a solo has no company to check
-    /// it. This gate is the only one that knows a post is a solo, so this is
-    /// where the two arms go. Measured on the reference feed: 38 solo posts,
-    /// of which these two arms decline 6 — and every multi-frame post on the
-    /// feed is untouched by construction.
+    /// The learned keep-probe can rescue a frame, which skips every later
+    /// provenance and text-geometry wall. Letting provenance overrule that rescue
+    /// everywhere would remove many real photographs, because old headerless
+    /// small-format pictures are common. The defect is real only when such a frame
+    /// gets a whole page alone, with no company to vouch for it, and this gate is
+    /// the only one that knows a post is a solo.
 
-    /// A whole page given to a file this library's own cameras did not write.
+    /// A whole page given to a file this library's cameras did not write.
     ///
-    /// `SavedContentProvenance` already owns the question and answers it from
-    /// provenance alone: a stated screenshot or screen-recording or web-saved
-    /// still, or — the arm that catches the driver — a file whose header names
-    /// no camera AND whose pixel shape is one no attested frame in this
-    /// library was ever produced at. THE FIRST CONJUNCT IS THE ONE DOING THE
-    /// WORK, and the honest number is now written where it is measured: the
-    /// shape test convicts 413 of the 419 headerless stills on this roll, so
-    /// what makes `.saved` rare is how rarely the OS STATES that a file has no
-    /// camera header — nil, the answer for 14,504 of these assets, never
-    /// reaches the test at all. Read `SavedContentProvenance.verdict` before
-    /// leaning on this arm any harder than the solo confinement below.
+    /// `SavedContentProvenance` answers from provenance: a stated screenshot,
+    /// screen recording or web save, or a header read as absent on a shape no
+    /// camera here produced. Read it before using this arm beyond solo posts.
     ///
-    /// THE COMPANY CLAUSE IS WHAT MAKES IT SAFE. A photograph a friend sent
-    /// him is acquired by exactly the same provenance and is a real memory,
-    /// and what separates it from a press save is that somebody is IN it at
-    /// real frame scale. The driver's one face fills 0.69% of the frame — it
-    /// is a face ON the photograph, not company in the room — which is the
-    /// distinction `CoreDedupePolicy.hasCompanyInFrame` already draws for the
-    /// walls, reused here rather than restated. Safe in the sense of
-    /// FALSE-NEGATIVE: the doc on that function carries the measurement, and
-    /// face size does not predict provenance at all on this roll. The clause
-    /// buys mercy, not evidence, which is why it is allowed to rebut a shape
-    /// INFERENCE and would have no business rebutting a stated screenshot.
-    ///
-    /// Measured on his evening feed: 7 of the 38 solo posts read `.saved`, and
-    /// the company clause spares 2 of them ("april 1, 2026" and "starred at
-    /// the time", both carrying a real-sized face). Five decline, and the two
-    /// this run can name from their own signals are the driver and a 629x880
-    /// `recreation, sport, ballgames` frame headlined "Manchester City Centre
-    /// in April" — the same saved-football class the owner has complained
-    /// about twice.
+    /// A photograph sent by a friend has the same provenance and is a real memory,
+    /// so somebody in frame at real scale (`CoreDedupePolicy.hasCompanyInFrame`)
+    /// spares it. A face printed on a picture is far smaller than that. The mercy
+    /// rebuts an inference only, never a stated screenshot.
     private static func declinesAsAcquiredSolo(
         frame: String,
         signals: [String: VisionSignals],
@@ -878,61 +630,30 @@ public enum PostVerdict {
     ) -> Bool {
         guard !RuleSwitches.isDisabled("verdict.acquiredSolo"),
               let asset,
-              // No shapes is a library too small to have a camera vocabulary,
-              // and the whole point of the instrument is that it is measured
-              // rather than assumed. It stands down; it does not guess.
+              // No usable shapes means a library too small to have a camera vocabulary, so
+              // the arm stands down rather than guess.
               let shapes, shapes.isUsable,
               SavedContentProvenance.verdict(for: asset, shapes: shapes) == .saved,
-              // No signal is no evidence, exactly as in `namelessSolo`: a
-              // mid-pass frame nobody has looked at cannot be convicted of
-              // having nobody in it.
+              // No signal is no evidence, as in `namelessSolo`.
               let signal = signals[frame]
         else { return false }
-        // MERCY REBUTS AN INFERENCE, NEVER A STATED SCREENSHOT — this arm's
-        // own doc has said so from the start, and the clause did not enforce
-        // it: a Snapchat chat screenshot took a whole page because the
-        // mirror selfie in it read as company. A stated screenshot, screen
-        // recording or web-save gets no mercy at all. Stated-headerless
-        // stops here: a goalkeeper press save and a friend's sent portrait
-        // are byte-for-byte the same provenance with one real-scale face
-        // each (the pinned airDroppedPhotographOfPeopleSurvives doctrine),
-        // and no face count can separate them, so both keep their page.
-        //
-        // The third hand-copy of the stated-acquisition disjunction lived on
-        // these five lines; it reads `ProvenanceVerdict` now.
+        // Mercy rebuts an inference, never a stated screenshot, recording or web
+        // save. A headerless file with a real face keeps its page, because a sent
+        // portrait and a saved press picture cannot be told apart here (pinned by
+        // `airDroppedPhotographOfPeopleSurvives`).
         if asset.provenance.statesAcquisition { return true }
         return !CoreDedupePolicy.hasCompanyInFrame(signal)
     }
 
-    /// A whole page given to a written surface — a slide, a whiteboard, a
-    /// screen, a page of text.
+    /// A whole page given to a written surface: a slide, a whiteboard, a screen, a
+    /// page of text.
     ///
-    /// The roll's own utility vocabulary decides, not a list typed here.
-    /// `CoreDedupePolicy.junkAttribution` is the pipeline's existing name for
-    /// "which wall condemns this frame, and why", and this arm admits only its
-    /// text-and-screen family: the `utilityVision.*` rules and
-    /// `semantic.textOrDocument` and `semantic.photographedScreen`. It
-    /// deliberately does NOT admit `semantic.utilityTopLabel(...)` or
-    /// `semantic.documentationScene`, which convict on what the SUBJECT is
-    /// rather than on writing and screens, and which fire on 404 frames of
-    /// this roll against 15 for the text rule — a solo arm resting on those
-    /// would be a semantic wall in a gate's clothing.
-    ///
-    /// WHY `namelessSolo` COULD NOT CATCH IT. That check requires an empty
-    /// caption sheet and a below-median top label, and the lecture frame has
-    /// neither: `people` and `adult` both read 0.871 against this roll's 0.835
-    /// median, because there is a lecturer standing in front of the slide. It
-    /// is not a post that names nothing — it is a post that names the wrong
-    /// thing. Utility is a different question from anonymity and needs its own
-    /// arm, which is the owner's point 11 in one sentence.
-    ///
-    /// The company clause is the same one the acquisition arm uses and does
-    /// the same job: the lecturer's face fills 0.23% of the frame, so nobody
-    /// is in the room with the camera — while a photograph of a friend at a
-    /// whiteboard, or the owner in front of his own slide, keeps its page.
-    ///
-    /// Measured on his evening feed: 1 of the 38 solo posts declines here, and
-    /// it is "a monday in september" — the lecture.
+    /// Only the text-and-screen rules of `CoreDedupePolicy.junkAttribution` count
+    /// (`utilityVision.*`, `semantic.textOrDocument`,
+    /// `semantic.photographedScreen`), not the subject-based ones, which would make
+    /// this a semantic wall. `namelessSolo` cannot catch a slide with a lecturer in
+    /// front of it, because the post names something. The same company clause
+    /// spares a friend at a whiteboard.
     private static func declinesAsUtilitySolo(
         frame: String,
         signals: [String: VisionSignals],
@@ -952,19 +673,9 @@ public enum PostVerdict {
 
     // MARK: - check 2: worstFrame
 
-    /// The frame that should never have been in the post.
-    ///
-    /// The audit found 0.17 and 0.22 aesthetics riding inside shipped posts,
-    /// against a shipped-frame p10 of 0.659. These are not merely the weakest
-    /// of a good set; they are frames the roll itself puts in its bottom
-    /// twentieth. A post is trimmed of them when it can still stand up
-    /// afterwards and declined when it cannot, because a story that is only a
-    /// story because of its worst frame is not a story.
-    ///
-    /// Measured on the reference feed at the shipped bar: five posts trimmed,
-    /// six frames dropped (0.17, 0.17, 0.22, 0.25, 0.25, 0.26), none declined.
-    /// See `RollBars.aestheticFloorPercentile` for what the wider bar cost and
-    /// why it was not kept.
+    /// The frame that should never have been in the post: below the library's
+    /// aesthetic floor. The post is trimmed when it can still stand afterwards and
+    /// declined when it cannot. See `RollBars.aestheticFloorPercentile`.
     private static func worstFrameVerdict(
         post: PreparedPost,
         frames: [String],
@@ -986,31 +697,10 @@ public enum PostVerdict {
             doomed.append(contentsOf: frames.filter { id in
                 guard let signal = signals[id], !doomed.contains(id)
                 else { return false }
-                // …AND A DARK CLIP OF YOUR FRIENDS IS NOT A BAD PHOTOGRAPH.
-                //
-                // The junk wall's own aesthetic floor has carried this mercy
-                // since it was written — it exempts experience moments, and
-                // it exempts two faces outright, in a comment that says *"a
-                // dark, noisy frame of your friends is not a bad photo of a
-                // landscape; it is the photo"*. This floor, the second copy
-                // of the same question, carried none of it, and a roll where
-                // one stage spares a frame so a later stage can convict it on
-                // the identical number has not decided anything.
-                //
-                // The owner's clip is what the disagreement cost: 8.8 seconds
-                // at Levi's, two faces at the roll's own frame scale, his
-                // friend mid-scream, **aesthetic 0.099** against this roll's
-                // 0.317 floor. It cleared the junk wall on the two-face
-                // mercy, won its seat back at the fold, and died here — the
-                // last wall in the pipeline, on the first number the owner
-                // said to ignore.
-                //
-                // Narrower than the wall's mercy on purpose. Not every
-                // two-face frame and not every experience label: a CLIP that
-                // is alive (`clipIsAlive` — company in frame, inside an
-                // experience), which is the class the owner named and the
-                // only one where the score being read is one sampled frame of
-                // something that moves. Behind `rank.aliveClipsWinSeats`.
+                // A dark clip of friends is not a bad photograph. A clip that is alive
+                // (`clipIsAlive`: company in frame, inside an experience) is spared, matching
+                // the mercy of the junk wall's own floor, because its score comes from one
+                // sampled frame of something that moves. Behind `rank.aliveClipsWinSeats`.
                 if let asset = assetsByID[id],
                    CoreDedupePolicy.clipIsAlive(
                        asset, signal: signal, faceBar: faceAreaBar
@@ -1028,12 +718,9 @@ public enum PostVerdict {
         return .trim(dropping: doomed, check: "worstFrame")
     }
 
-    /// How few frames an archetype can be and still be itself.
-    ///
-    /// A hero IS one photograph. A then-and-now IS a pair — halve it and the
-    /// only claim it makes disappears. Everything else is a story and needs
-    /// whatever the profile says a story needs, which is where the number
-    /// comes from rather than from here.
+    /// How few frames an archetype can be and still be itself. A hero is one
+    /// photograph, a then-and-now is a pair, and everything else is a story that
+    /// needs what the profile says.
     static func archetypeFloor(
         _ archetype: PostArchetype,
         configuration: TuningConfiguration
@@ -1047,10 +734,8 @@ public enum PostVerdict {
 
     // MARK: - the intimate-clothing labels
 
-    /// NOTHING SAYS THESE WORDS TODAY. `VNClassifyImageRequest` offers 1,303
-    /// labels on macOS 26 and none of these is among them; the nearest are
-    /// `clothing`, `swimsuit` and `suit`, which describe a wardrobe and convict
-    /// nobody. The list is here for the classifier that learns one of them.
+    /// The classifier in use offers none of these words; the list is for one that
+    /// does.
     static let intimateClothingLabels: Set<String> = [
         "underwear", "underpants", "undergarment", "undergarments",
         "briefs", "thong", "thongs", "lingerie", "panties", "knickers",

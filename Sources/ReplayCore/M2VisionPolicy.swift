@@ -40,18 +40,13 @@ public struct VisionPromisePlan: Codable, Hashable, Sendable {
 }
 
 public enum VisionPromisePrioritizer {
-    /// The pause that ends a moment, learned from this roll's own rhythm.
+    /// The pause that ends a moment, learned from this library's rhythm.
     ///
-    /// Deliberately the same statistic `EventSegmenter.adaptiveEventGap` uses
-    /// — percentile of observed inter-frame gaps, scaled, clamped to
-    /// [eventMinimumGap, sessionTimeGap] — because the scoring plan and the
-    /// segmenter should not disagree about where one occasion stops. The
-    /// segmenter learns it per session, from wall-clock dates it has already
-    /// resolved; this runs before any of that exists, so it reads capture
-    /// order over the whole library. Same shape, same knobs, one idea.
-    ///
-    /// A roll with too few observations to learn from falls back to the
-    /// session boundary, which is what the segmenter does too.
+    /// The same statistic `EventSegmenter.adaptiveEventGap` uses (a percentile of
+    /// inter-frame gaps, scaled, clamped to [eventMinimumGap, sessionTimeGap]), so
+    /// planning and segmenting agree about where an occasion stops. This runs before
+    /// sessions exist, so it reads capture order over the whole library. Too few
+    /// observations fall back to the session boundary.
     static func learnedMomentGap(
         assets: [AssetRecord],
         configuration: TuningConfiguration
@@ -63,9 +58,7 @@ public enum VisionPromisePrioritizer {
         gaps.reserveCapacity(ordered.count - 1)
         for index in 1..<ordered.count {
             let gap = ordered[index].timeIntervalSince(ordered[index - 1])
-            // A same-second burst says nothing about the pause between
-            // occasions, and a gap that spans a session is a different
-            // question entirely.
+            // Skip same-second bursts and gaps longer than a session.
             if gap >= 1, gap <= ceiling { gaps.append(gap) }
         }
         guard gaps.count >= 24 else { return ceiling }
@@ -77,18 +70,12 @@ public enum VisionPromisePrioritizer {
     }
 
     /// Ranks cheap metadata candidates before any decode, then emits them
-    /// INTERLEAVED: chunks round-robin across era buckets, highest-promise
-    /// cluster within each bucket, low-discrepancy order within a cluster.
+    /// interleaved: chunks round-robin across era buckets, the most promising
+    /// cluster first within each, low-discrepancy order within a cluster.
     ///
-    /// The first shipped plan emitted whole clusters sequentially, oldest
-    /// frame first inside each — so the single biggest cluster (someone's
-    /// home) ate the entire opening of the scoring order, starting at its
-    /// oldest era. On the measured roll that made the first 400 scored
-    /// assets 33% one pet and the mid-index feed a portrait of 2022.
-    /// Interleaving makes every prefix of the plan a miniature of the roll:
-    /// each round visits every era, each visit spends one chunk on that
-    /// era's most promising remaining cluster, and no cluster — however
-    /// large — can outrun the rotation.
+    /// Emitting whole clusters in turn would let one large cluster fill the start of
+    /// the order. Interleaving keeps every prefix of the plan a miniature of the
+    /// library.
     public static func plan(
         clusters: [ClusterCandidate],
         assets: [AssetRecord],
@@ -115,13 +102,9 @@ public enum VisionPromisePrioritizer {
                 let ageYears = max(0, referenceDate.timeIntervalSince(newestDate))
                     / (365.25 * 24 * 60 * 60)
                 let recency = exp(-ageYears / 8)
-                // A moment already part-scored is a debt the plan owes itself.
-                // See `VisionPromiseWeights.completion`: below the readiness
-                // gate a half-told moment is not half a post, it is no post,
-                // and every frame already decoded for it is spent for nothing.
-                // Finishing it is also the cheapest post available — the
-                // remainder of a 3-frame moment is two decodes, where a fresh
-                // moment is three.
+                // Finishing a part-scored moment comes first (see
+                // `VisionPromiseWeights.completion`): below the readiness gate half a moment is
+                // no post, and the remainder is the cheapest post available.
                 let unscored = cluster.assetIDs.contains { !alreadyScoredAssetIDs.contains($0) }
                 let started = cluster.assetIDs.contains { alreadyScoredAssetIDs.contains($0) }
                 let completion = (started && unscored)
@@ -149,11 +132,9 @@ public enum VisionPromisePrioritizer {
         var requestedByClusterID: [String: [String]] = [:]
         var deferred: [String] = []
 
-        // The calibration sample rides in front: its members must be scored
-        // before any feed can be revealed, because every pinned statistical
-        // threshold is computed from them (see CalibrationPopulation). They
-        // are also perfectly stratified, so the front of the plan is already
-        // a miniature of the roll.
+        // The calibration sample goes first: its members must be scored before a feed
+        // can be revealed, because pinned thresholds are computed from them (see
+        // `CalibrationPopulation`). It is stratified, so it spans the library.
         var frontloaded: Set<String> = []
         for assetID in frontloadAssetIDs
         where !seen.contains(assetID) && assetsByID[assetID] != nil {
@@ -163,10 +144,8 @@ public enum VisionPromisePrioritizer {
             globallyOrdered.append(assetID)
         }
 
-        // A low-discrepancy walk over a list, returned as indices. Never starts
-        // at "the oldest" and each successive draw fills the largest remaining
-        // gap, so any prefix is spread over the whole span rather than being
-        // its opening stretch.
+        // A low-discrepancy walk returned as indices: each draw fills the largest
+        // remaining gap, so any prefix is spread over the whole span.
         func lowDiscrepancyOrder(count: Int) -> [Int] {
             guard count > 2 else { return Array(0..<count) }
             var width = 1
@@ -193,30 +172,13 @@ public enum VisionPromisePrioritizer {
             return order
         }
 
-        // THE UNIT OF SPREAD IS THE MOMENT, NOT THE FRAME.
+        // The unit of spread is the moment, not the frame.
         //
-        // The first shipped plan walked the frames of a cluster in
-        // low-discrepancy order, which spread every prefix evenly over the
-        // cluster's whole span. That is the right instinct applied at the
-        // wrong grain: it guarantees that at partial coverage NO occasion is
-        // ever complete, because the walk is designed never to take
-        // consecutive frames. Measured on the owner's roll at 18% scored —
-        // 52% of his multi-frame moments were partly scored and only 16% were
-        // whole, so the grouper had almost nothing it was allowed to group,
-        // and 37% of his feed came out as one-frame posts with their siblings
-        // sitting unscored beside them.
-        //
-        // Spreading over MOMENTS keeps every property the frame-level walk was
-        // defending — no era leads the plan, no cluster marches chronologically
-        // from its oldest frame, deterministic, favourites first — while making
-        // each chunk land somewhere a story can actually form. Same compute,
-        // same number of assets scored; what changes is that the frames scored
-        // are ones that belong together.
-        //
-        // The boundary is the rhythm of this roll, not a number: the same
-        // percentile-of-observed-gaps statistic `EventSegmenter` already learns
-        // a library's occasions with, so a dense shooter's moments break at
-        // minutes and a sparse one's stay together.
+        // A walk over single frames avoids consecutive ones, so at partial coverage no
+        // occasion would be complete and the grouper would have little to group.
+        // Spreading over moments keeps the other properties (no era leads, favourites
+        // first, deterministic) and scores frames that belong together. The boundary
+        // is this library's own rhythm (`learnedMomentGap`).
         let momentGap = Self.learnedMomentGap(
             assets: assets, configuration: configuration
         )
@@ -247,16 +209,14 @@ public enum VisionPromisePrioritizer {
                 return favorites + walk.filter { !$0.isFavorite }
             }
             let grouped = moments(members)
-            // Moments carrying a favourite lead, for the same reason single
-            // favourites used to: he already told us those matter.
+            // Moments carrying a favourite lead.
             let order = lowDiscrepancyOrder(count: grouped.count).map { grouped[$0] }
             let favored = order.filter { $0.contains(where: \.isFavorite) }
             let rest = order.filter { !$0.contains(where: \.isFavorite) }
             return (favored + rest).flatMap { $0 }
         }
 
-        // Era buckets: half-years over the cluster pool's own span — relative
-        // to whatever roll this is, never to a particular library's shape.
+        // Era buckets: half-years over the cluster pool's own span.
         func eraKey(_ cluster: ClusterCandidate) -> String {
             let newest = cluster.assetIDs.compactMap { assetsByID[$0]?.creationDate }.max()
                 ?? referenceDate
@@ -283,13 +243,11 @@ public enum VisionPromisePrioritizer {
                 if value.cluster.assetIDs.contains(where: {
                     !alreadyScoredAssetIDs.contains($0) && !frontloaded.contains($0)
                 }) {
-                    // Starved by the budget, not satisfied: same deferral
-                    // semantics the sequential plan had.
+                    // Starved by the budget rather than satisfied, so it is deferred.
                     deferred.append(value.cluster.id)
                 } else {
-                    // Every member already scored or riding in the sample:
-                    // an empty live request keeps downstream accounting
-                    // seeing the cluster, as before.
+                    // Every member is already scored or in the sample. An empty request keeps the
+                    // cluster visible to downstream accounting.
                     requestedByClusterID[value.cluster.id] = []
                     requestOrder.append(value.cluster.id)
                 }
@@ -304,9 +262,8 @@ public enum VisionPromisePrioritizer {
                 )
             )
         }
-        // Buckets keep their internal promise order (they were filled from
-        // `ordered`); the bucket rotation starts at a different era each
-        // round so no single era permanently leads the plan.
+        // Buckets keep their promise order. The rotation starts at a different era
+        // each round so none permanently leads.
         var bucketKeys = buckets.keys.sorted(by: >)
         let chunk = max(1, configuration.visionPromiseChunkSize)
         var round = 0
@@ -345,8 +302,7 @@ public enum VisionPromisePrioritizer {
             bucketKeys = nextKeys.sorted(by: >)
             round += 1
         }
-        // Budget exhausted with material still queued: those clusters are
-        // deferred, same as the sequential plan reported them.
+        // Budget exhausted with material still queued: those clusters are deferred.
         for pending in buckets.values {
             for value in pending
             where !value.remaining.isEmpty
@@ -394,9 +350,8 @@ public enum VisionPromisePrioritizer {
                 return $0.stableID < $1.stableID
             }
         var orphanRequestIDs: [String] = []
-        // `seen` matters here: a frontloaded sample member that belongs to
-        // no cluster is an orphan too, and without the check it was planned
-        // twice.
+        // A frontloaded sample member in no cluster is an orphan too; `seen` keeps it
+        // from being planned twice.
         for asset in orphanAssets where !seen.contains(asset.stableID) {
             guard globallyOrdered.count < budget else { break }
             seen.insert(asset.stableID)
@@ -431,17 +386,13 @@ public struct DedupeResult: Codable, Hashable, Sendable {
     public var decisions: [AssetDecision]
     /// Refresh may replace a keeper with one of these visually equivalent frames.
     public var siblingsByKeptID: [String: [String]]
-    /// The third way: frames the learned probe convicted with no provenance
-    /// evidence to corroborate it. They are AVAILABLE — nothing here condemns
-    /// them — and post assembly refuses them a page of their own. Optional so
-    /// older checkpoints stay decodable.
+    /// Frames the learned probe convicted with no provenance evidence. Nothing
+    /// here condemns them, but post assembly refuses them a page of their own.
+    /// Optional so older checkpoints stay decodable.
     public var unsureAssetIDs: [String]
-    /// Survivors of a download-shaped session (zero attested members, every
-    /// member acquisition-suspect, in a library where attestation is the
-    /// norm). The probe vouched for their pixels, but the SESSION is still a
-    /// place files arrived rather than a place photographs were taken — so
-    /// post assembly holds two structural rules over them: never a lone
-    /// card, and never a post of nothing but them below the shared-batch
+    /// Survivors of a download-shaped session (no attested member, every member
+    /// suspect, in a library where attestation is the norm). Post assembly never
+    /// makes one a lone card, nor a post of only them below the shared-batch
     /// floor. Optional so older checkpoints stay decodable.
     public var downloadSessionAssetIDs: [String]
 
@@ -479,32 +430,26 @@ public struct DedupeResult: Codable, Hashable, Sendable {
     }
 }
 
-/// What the learned probe's conviction is actually WORTH on a frame.
+/// What the learned probe's conviction is worth on a frame.
 ///
-/// The 2026-08-05 doctrine, in the owner's words: acquired-from-a-screen is
-/// junk, everything else is UNSURE — never "keep", but never condemned either.
-/// The probe cannot make that distinction on its own: measured on a foreign
-/// roll it convicts by SEMANTICS, and the frames it is surest about there are a
-/// newborn in a hospital cap (0.985), a newborn breastfeeding (0.944) and a
-/// handwritten "IT'S A BOY" card carrying the son's name (0.988). Its ability
-/// on classes it has met transfers perfectly and by pixels (100% of planted
-/// screenshots and receipts stay condemned with the screenshot flag zeroed AND
-/// the camera header neutralised); its OVERKILL is what does not travel —
-/// 0% of the owner's own memories, 7.7% and 14.1% of two foreign rolls'.
+/// Acquired from a screen is junk; everything else is at worst unsure. The probe
+/// alone cannot tell them apart: it convicts on semantics and can be sure about
+/// precious frames of a kind it has not seen, so a high score needs
+/// corroboration.
 public enum AcquisitionVerdict: String, Codable, Hashable, Sendable {
-    /// Probe-high AND corroborated by evidence about where the file came
+    /// Probe-high and corroborated by evidence about where the file came
     /// from. This is the only state that condemns.
     case condemned
-    /// Probe-high with nothing to corroborate it. Not junk — it keeps every
-    /// post it might have joined — but it may not anchor a page either. The
-    /// interest floor in post assembly, not the junk wall, decides that.
+    /// Probe-high with nothing to corroborate it. It keeps every post it might have
+    /// joined but may not anchor a page; post assembly's interest floor decides
+    /// that.
     case unsure
     /// The probe did not raise its hand.
     case clear
 }
 
 public enum CoreDedupePolicy {
-    /// Scene labels that name a SCREEN rather than a room. Shared by the
+    /// Scene labels that name a screen rather than a room. Shared by the
     /// corroborator and the photographed-screen wall so the two cannot drift.
     static let screenFamilyLabels: Set<String> = [
         "television", "tv", "screen", "computer screen", "display", "monitor",
@@ -513,13 +458,9 @@ public enum CoreDedupePolicy {
         "web page", "website", "interface", "terminal", "source code"
     ]
 
-    /// Scene labels that name a document. Kept separate from the screen family
-    /// because the two carry different transfer risk: `document` is what
-    /// convicted the handwritten birth card and a black-and-white photobooth
-    /// strip on the foreign roll, and it is the entire difference between the
-    /// two measured corroboration variants (V3 87.3% of the owner's junk catch
-    /// retained, V4 without it 71.9%). V3 ships; `wall.documentCorroborates`
-    /// switches to V4 for the ablation.
+    /// Scene labels that name a document. Kept apart from the screen family because
+    /// `document` also convicts cards and photo strips;
+    /// `wall.documentCorroborates` switches it off for ablation.
     static let documentFamilyLabels: Set<String> = [
         "document", "printed page", "handwriting", "receipt", "invoice",
         "form", "spreadsheet", "whiteboard", "document scan", "chart",
@@ -533,45 +474,17 @@ public enum CoreDedupePolicy {
             .replacingOccurrences(of: "-", with: " ")
     }
 
-    /// The share of the frame a face has to fill before it is somebody who was
-    /// THERE rather than somebody who was on the thing being photographed.
-    ///
-    /// `isPhotographedScreen` states the doctrine in one line — *faces on
-    /// screens are content, not company* — and the walls below have been
-    /// deciding it with a bare `>= 0.01` written out three separate times
-    /// (`isSavedMediaWithoutContext`'s `realFaces`, `isPhotographedScreen`'s
-    /// exemption, `isSemanticUtility`'s group-photo exemption). Three copies
-    /// of a number is three chances to drift, and the number is load-bearing:
-    /// it is the entire difference between a photographed transfer list of a
-    /// dozen card portraits and a group photo of a dozen friends.
+    /// The share of the frame a face has to fill to be somebody who was there
+    /// rather than somebody on the thing being photographed. It separates a
+    /// photographed list of card portraits from a group photo.
     public static let companyFaceMinimumArea = 0.01
 
-    /// Is anyone actually in the room with the camera?
+    /// How many faces in this frame read as someone in the room: the area bar of
+    /// `hasCompanyInFrame`, counted. A sent family photo has two or more, a
+    /// portrait-style press save one.
     ///
-    /// Deliberately NOT `faceCount > 0`. A saved press photograph of a driver
-    /// beside his car carries exactly one face at 0.69% of the frame, and a
-    /// detector that counts it the same as a friend across a table is how a
-    /// picture of somebody else's afternoon earns a page of its own — see
-    /// `PostVerdict.declinesAsAcquiredSolo`, which exists because it did.
-    ///
-    /// WHAT THIS IS NOT, MEASURED 2026-08-14. It is not a provenance detector,
-    /// and the roll says so flatly. Across the owner's 15,445-asset evening
-    /// index, the largest face in a camera-attested frame and the largest face
-    /// in a frame the OS states came off a screen are drawn from the same
-    /// distribution — medians 0.0193 and 0.0183 of frame, with 34.7% and 35.4%
-    /// respectively falling under this bar. Face size tells you NOTHING about
-    /// where a file came from. So this is a deliberate false-negative device:
-    /// its job is to make the acquisition arm decline less often than the
-    /// evidence would allow, on the side of a photograph a friend sent him,
-    /// and a caller must not read a passing face as a vote for provenance. The
-    /// corollary is the one that would bite: a stated screenshot with a big
-    /// face on it is still a screenshot, and any future caller that lets this
-    /// overrule STATED acquisition would be overruling provenance with a
-    /// number measured to be uninformative about it.
-    /// How many faces in this frame read as SOMEONE IN THE ROOM — the same
-    /// area bar `hasCompanyInFrame` draws, counted instead of tested. Two is
-    /// the shape of a sent family photo; a portrait-style press save has
-    /// exactly one by construction.
+    /// A face bar says nothing about where a file came from, so a passing face must
+    /// never overrule stated acquisition.
     public static func companyFaceCount(_ signal: VisionSignals) -> Int {
         signal.faceRects.filter {
             $0.width * $0.height >= companyFaceMinimumArea
@@ -584,49 +497,27 @@ public enum CoreDedupePolicy {
         }
     }
 
-    /// Is there EVIDENCE, beyond what the picture depicts, that this file was
-    /// acquired from a screen rather than taken by a camera?
-    ///
-    /// Every clause here is about provenance or about writing on the frame —
-    /// never about the subject. That is the whole point: the doctrine holds
-    /// that semantic classification of photo content does not generalise, and
-    /// the external benchmark measured exactly that failure.
+    /// Is there evidence, beyond what the picture depicts, that this file was
+    /// acquired from a screen rather than taken by a camera? Every clause is about
+    /// provenance or writing on the frame, never the subject.
     public static func screenAcquisitionCorroborated(
         _ asset: AssetRecord,
         signal: VisionSignals,
         configuration: TuningConfiguration
     ) -> Bool {
-        // The single strongest transferable signal there is, and the one that
-        // is switched off wherever nothing fills the field: 96% of headerless
-        // photos and 91% of headerless videos were clutter on the labelled
-        // roll. `nil` is unknown and corroborates nothing.
-        //
-        // IT IS ALSO AN ABSENCE, and that is why it lives here rather than in
-        // `statesScreenOrSaved` below: a caller that may only convict on
-        // something AFFIRMATIVE reads the other function, and gets every
-        // clause of this one except the empty header.
-        //
-        // PROVEN absent, never merely unread — see `ProvenanceVerdict`. The
-        // two used to be spelled six different ways across the tree, and they
-        // are different facts about 3,153 assets of this roll alone.
+        // A header read as absent is the strongest signal here. `nil` corroborates
+        // nothing. It is an absence, so it lives here and not in
+        // `statesScreenOrSaved`, which callers use when they may only convict on
+        // something affirmative.
         if asset.provenance.headerProvenAbsent { return true }
         return statesScreenOrSaved(
             asset, signal: signal, configuration: configuration
         )
     }
 
-    /// WRITING ON THE FRAME, AS GEOMETRY RATHER THAN AS RECOGNISED TEXT.
-    ///
-    /// Half the semantic wall's bar: a screenshot, a receipt or a meme carries
-    /// writing the way a photograph does not, and the SHAPE of that writing —
-    /// how many blocks, how much of the frame — says so without anybody
-    /// reading a word of it. The privacy boundary is the reason it is
-    /// expressed this way (see `VisionSignals.textRegionCount`), and the
-    /// corroboration bars are the ones the acquisition wall already stands on.
-    ///
-    /// Named here because a SECOND consumer arrived: `coverIsClean` asks the
-    /// identical question of a frame about to become a post's cover. Two
-    /// spellings of one bar drift invisibly, so there is one.
+    /// Writing on the frame, as geometry rather than recognised text: how many
+    /// blocks and how much of the frame. `coverIsClean` asks the same question of a
+    /// cover, so the bar is spelled once.
     public static func carriesWritingGeometry(
         regions: Int?,
         coverage: Double?,
@@ -637,11 +528,9 @@ public enum CoreDedupePolicy {
                 >= max(0.01, configuration.corroborationTextCoverage)
     }
 
-    /// The asset's own answer. For a CLIP this reads the aesthetic pick's
-    /// geometry and nothing else — see the note at `recordsAScreen` for why
-    /// that is the wrong frame to ask about provenance — so a caller that
-    /// cares about every sampled frame polls `videoFrames` with the call
-    /// above, exactly as `recordsAScreen` polls them for labels.
+    /// The asset's own answer. For a clip this reads the aesthetic pick's geometry
+    /// only; a caller that cares about every sampled frame polls `videoFrames`, as
+    /// `recordsAScreen` does for labels.
     public static func carriesWritingGeometry(
         _ signal: VisionSignals,
         configuration: TuningConfiguration
@@ -653,25 +542,15 @@ public enum CoreDedupePolicy {
         )
     }
 
-    /// The affirmative half of the question above: does anything here SAY
-    /// screen, or SAY saved — as opposed to merely failing to say camera?
-    ///
-    /// THE DISTINCTION IS THE DOCTRINE (`JUNK = PROVENANCE`): acquired-from-a-
-    /// screen is junk, and everything else is UNSURE rather than keep. A
-    /// missing header, a missing coordinate and an odd frame size are three
-    /// ways of not knowing; none of them is a witness. This function holds
-    /// only witnesses.
+    /// The affirmative half of the question above: does anything say screen or
+    /// saved, as opposed to failing to say camera? A missing header, a missing
+    /// coordinate and an odd frame size are not witnesses.
     public static func statesScreenOrSaved(
         _ asset: AssetRecord,
         signal: VisionSignals,
         configuration: TuningConfiguration
     ) -> Bool {
-        // Stated by the system: a screenshot is a picture of a screen by
-        // definition, a screen recording is the same thing moving,
-        // `savedFromWeb` is PNG/WebP/GIF stills which no camera writes, and
-        // `imported` came off a computer. ONE SENTENCE, SPELLED ONCE — see
-        // `ProvenanceVerdict.statesAcquisition`, which retired the four
-        // hand-copied versions of this disjunction.
+        // Stated by the system; see `ProvenanceVerdict.statesAcquisition`.
         if asset.provenance.statesAcquisition { return true }
         if carriesWritingGeometry(signal, configuration: configuration) {
             return true
@@ -690,43 +569,19 @@ public enum CoreDedupePolicy {
         }
     }
 
-    /// A CLIP IS CONVICTED BY WHAT SPEAKS, NOT BY WHAT IS MISSING.
+    /// A clip is convicted by what speaks, not by what is missing.
     ///
-    /// `isSavedMediaWithoutContext` decides a video on three absences —
-    /// no coordinate, a long side under 2000, no camera header — and every
-    /// one of them is a fact about what the file does NOT carry. The owner
-    /// filmed 78 seconds of a 10cc concert on his own phone: `people 0.80 /
-    /// adult 0.78 / performance 0.54 / concert 0.52`, aesthetic 0.75, no
-    /// text at all, and twelve sampled frames that are twelve frames of a
-    /// band playing. It carried no GPS and no header, it was the only thing
-    /// he filmed that night so nothing sat beside it to vouch for it, and it
-    /// died `junk.savedImage` in every build — with `junkRule` EMPTY, because
-    /// no semantic rule had anything to say about it. Nothing accused it. It
-    /// simply failed to produce papers.
+    /// `isSavedMediaWithoutContext` judges a video on absences (no coordinate, a
+    /// small long side, no header), which a clip the reader filmed can easily
+    /// show. So a clip meets the saved-media wall only when something affirmative
+    /// says acquired:
     ///
-    /// That is the exact inversion the provenance doctrine forbids:
-    /// *acquired-from-a-screen is junk; everything else is UNSURE, not keep* —
-    /// and UNSURE must not be CONVICTED. So this asks the affirmative question
-    /// instead, and a clip only meets the saved-media wall when the answer is
-    /// yes:
+    ///  * `statesScreenOrSaved`, or
+    ///  * `recordsAScreen`: a quarter of the clip's sampled frames, never fewer
+    ///    than three, read screenshot or document.
     ///
-    ///  * `statesScreenOrSaved` — the system says screenshot/screen-recording/
-    ///    saved/imported, or the frame carries writing at the corroboration
-    ///    geometry, or its labels name a screen or a document. Chrome and
-    ///    social-media smell live here.
-    ///  * `recordsAScreen` — the clip's OWN sampled frames, a quarter of them
-    ///    and never fewer than three, read `screenshot`/`document`. This is
-    ///    the evidence a still can never have and a clip always can, which is
-    ///    why the affirmative bar is affordable here and is not asked of
-    ///    photographs (their 49 kills on the reference roll are untouched).
-    ///
-    /// Nothing behind this wall moved. The download-session arm still condemns
-    /// a save binge wholesale, the metadata prefilter still kills sub-1100px
-    /// short-form saves before Vision ever runs, the learned probe still
-    /// convicts with corroboration, `recordsAScreen` still fires as a semantic
-    /// wall of its own ahead of this one, and the publication verdict still
-    /// judges content. This narrows ONE wall, the one that was convicting on
-    /// silence.
+    /// The download-session arm, the metadata prefilter, the learned probe and the
+    /// publication verdict are unaffected.
     static func clipStatesAcquisition(
         _ asset: AssetRecord,
         signal: VisionSignals,
@@ -738,22 +593,12 @@ public enum CoreDedupePolicy {
         return recordsAScreen(signal)
     }
 
-    /// The condemnation bar this frame faces. Provenance tiers it the same way
-    /// faces tier the rescue bar.
+    /// The condemnation bar this frame faces, tiered by provenance.
     ///
-    /// The tier used to be a step function on a fact the device usually does
-    /// not have: `hasCameraMetadata == false` bought the lower bar, and
-    /// `nil` — three quarters of a real roll — silently bought the *lenient*
-    /// one. That is why an unattested library ships MORE junk than the loop
-    /// ever sees (measured 24 -> 30 frames at a 73% unknown rate): the frames
-    /// this tier exists to convict simply stopped facing it.
-    ///
-    /// So the step becomes a ramp between the same two bars, walked by the
-    /// probability that a camera wrote the header. A known header still sits
-    /// on an end of the ramp and faces exactly the bar it always faced — this
-    /// is a no-op wherever the field is filled — and an unknown one faces a
-    /// bar proportioned to the evidence, which is the whole difference
-    /// between "we do not know" and "we have no opinion".
+    /// A ramp between two bars, walked by the probability that a camera wrote the
+    /// header. A known header sits at one end; an unread one gets a bar in
+    /// proportion to the library's prior, so an unattested library is not simply
+    /// judged leniently.
     static func condemnBar(
         for asset: AssetRecord,
         configuration: TuningConfiguration
@@ -761,10 +606,8 @@ public enum CoreDedupePolicy {
         let ordinary = configuration.junkProbeJunkThreshold
         guard !RuleSwitches.isDisabled("wall.noCameraTier") else { return ordinary }
         let headerless = min(configuration.junkProbeNoCameraJunkThreshold, ordinary)
-        // A read header answers 1 or 0 for itself; an unread one answers with
-        // the roll's own prior; nil is NO OPINION, and no opinion falls back
-        // to the old lenient bar, because a bar is not a place to guess. All
-        // three cases live in `ProvenanceVerdict.cameraConfidence`.
+        // `cameraConfidence` is 1 or 0 for a read header and the library's prior for an
+        // unread one; nil is no opinion and takes the lenient bar.
         guard let camera = asset.provenance.cameraConfidence else {
             return ordinary
         }
@@ -774,7 +617,7 @@ public enum CoreDedupePolicy {
     /// The three-way verdict, from the probe score alone plus provenance.
     ///
     /// Pure in (asset, signal, configuration) so the junk wall and post
-    /// assembly read ONE definition rather than two that drift. Pass
+    /// assembly read one definition rather than two that drift. Pass
     /// `probeScore` when the caller already has it; the probe is a 779-d dot
     /// product and generation asks this question inside per-variant loops.
     public static func acquisitionVerdict(
@@ -820,10 +663,9 @@ public enum CoreDedupePolicy {
                 : $0.creationDate < $1.creationDate
         }
         let assetsByID = Dictionary(uniqueKeysWithValues: sortedAssets.map { ($0.stableID, $0) })
-        // Provenance context for the saved-media wall. GPS-is-norm: when this
-        // library's real captures overwhelmingly carry location (measured 89%
-        // of ≥2400px photos vs 5.7% of the saved-size band), its absence is
-        // evidence. Real-capture timestamps power the event-adjacency veto.
+        // Provenance context for the saved-media wall: when this library's real
+        // captures almost always carry location, its absence is evidence. Capture
+        // times of those photos feed the event-adjacency veto.
         let largePhotos = sortedAssets.filter {
             $0.mediaType == .photo && !$0.isScreenshot
                 && max($0.pixelWidth, $0.pixelHeight) >= 2400
@@ -831,27 +673,17 @@ public enum CoreDedupePolicy {
         let gpsIsNorm = largePhotos.count >= 50
             && largePhotos.filter { $0.coordinate != nil }.count * 10
                 >= largePhotos.count * 6
-        // Header-is-norm, the attestation twin of GPS-is-norm: the probe's
-        // "no camera header" answer convicts only on a roll whose PROBED
-        // capture-sized photos overwhelmingly carry one — on an unattested
-        // or barely-probed library the answer means "the probe has not been
-        // here", not "this file is foreign".
-        // ONE GATE, NOT TWO. This local used to inline its own copy of the
-        // 50-count test, and the copy is exactly how the evidence-based
-        // arming fix shipped inert: the mid-pass device roll (45 probed
-        // capture-sized photos, 45 camera-true) armed `ForeignWitness` and
-        // still met a wall whose private gate demanded the magic 50.
+        // The attestation twin of GPS-is-norm: a missing camera header convicts only on
+        // a library whose probed capture-sized photos overwhelmingly carry one.
+        // `ForeignWitness.headerIsNorm` is the single gate.
         let probedLarge = largePhotos.filter { $0.provenance.headerWasRead }
         let headerIsNorm = ForeignWitness.headerIsNorm(
             attested: probedLarge.filter { $0.provenance.headerAttested }.count,
             probed: probedLarge.count
         )
         // What a download looks like is relative to what this library's camera
-        // produces. The wall used a flat 1600px, which silently encodes "an
-        // iPhone photo is about four thousand pixels wide" — run against a
-        // real 2007-2012 collection it condemned 39% of the library as saved
-        // media, because every frame in it was smaller than a modern capture.
-        // A download is notably smaller than this owner's own photos.
+        // produces: notably smaller than its own photos. A fixed pixel width would
+        // condemn a library shot on older cameras.
         let cameraLongSides = sortedAssets
             .filter { $0.mediaType == .photo && !$0.isScreenshot }
             .map { max($0.pixelWidth, $0.pixelHeight) }
@@ -898,35 +730,19 @@ public enum CoreDedupePolicy {
             return max(0, count - 1)
         }
 
-        // THE DOWNLOAD SESSION. Acquired media travels in packs — a save
-        // binge puts several screen-sized, headerless items into one capture
-        // session, which is exactly the signature the per-frame walls read as
-        // a camera burst and wave through (the sessionCompanions hatch). The
-        // session itself is the provenance: the owner's real sessions carry
-        // camera headers or live photos, and a multi-frame session with ZERO
-        // attested members where EVERY member is acquisition-suspect is a
-        // binge, wholesale. His leaked post's session: 4 items, none
-        // camera-shaped (576x1024 headerless video + three small headerless
-        // stills). A real night out with friends' WhatsApp shares between his
-        // own live photos stays untouched — one attested member re-classes
-        // the whole session as a place where sharing happened.
+        // The download session. A save binge puts several small, headerless items into
+        // one capture session, which the per-frame walls read as a camera burst. A
+        // multi-frame session with no attested member, where every member is suspect,
+        // is a binge. One attested member marks the session as a real occasion where
+        // files were shared.
         //
-        // ARMED ONLY WHEN ATTESTATION IS THE NORM. A roll that is itself
-        // mostly re-encoded shares (a WhatsApp-export roll, an old collection
-        // migrated through a messenger) has no norm to deviate from, and this
-        // rule stands down rather than condemn somebody's library — the same
-        // shape as gpsIsNorm above.
+        // Armed only when attestation is the norm: a library that is mostly re-encoded
+        // shares has no norm to deviate from, and the rule stands down, like
+        // `gpsIsNorm`.
         let downloadSessionMemberIDs: Set<String> = {
-            // 81% of his real roll has no header verdict — iCloud-evicted
-            // originals nobody has read — and treating nil as "not a camera"
-            // left the attestation norm at 29% and the whole gate standing
-            // down on the very phone it was built for, while every
-            // fully-attested harness library armed it. The prior
-            // (`CameraHeaderPrior`, estimated from the roll's own
-            // GPS/live-photo cell rates) answers for an unknown header at a
-            // HIGH bar: a guess never convicts, but a confident one may VOUCH
-            // a session as camera-born. `attestsCapture(vouchingAt:)` is that
-            // one-directional reading, named once.
+            // Most headers may be unread (originals in iCloud), so the library's prior
+            // (`CameraHeaderPrior`) may vouch for a session at a high bar. It can only
+            // vouch, never accuse.
             func isAttested(_ asset: AssetRecord) -> Bool {
                 asset.provenance.attestsCapture(vouchingAt: 0.8)
             }
@@ -937,11 +753,7 @@ public enum CoreDedupePolicy {
                 if asset.mediaType == .video {
                     return longSide < configuration.lonePostMinimumLongSide
                 }
-                // Relative only — no absolute band. The per-frame wall's
-                // <1600 conjunct let a 1774px save ride through the exact
-                // session this rule exists for; "notably below what this
-                // owner's camera produces" is the whole test, and it is the
-                // formulation that survives a 500px-camera roll.
+                // Relative to this library only: notably below what its camera produces.
                 return typicalLongSide > 0 && longSide * 10 < typicalLongSide * 7
             }
             let multiMemberSessions = sessions.filter { session in
@@ -969,10 +781,9 @@ public enum CoreDedupePolicy {
             return members
         }()
 
-        // The floor's population comes from the pinned calibration when one
-        // is set: a percentile over the currently-scored subset moves as
-        // indexing progresses, and a moving floor flips junk verdicts
-        // between streamed passes (see CalibrationPopulation).
+        // The floor's population comes from the pinned calibration when one is set, so
+        // that the floor does not move as indexing progresses and flip verdicts
+        // between streamed passes (see `CalibrationPopulation`).
         let floorAssets = calibration?.assets ?? sortedAssets
         let floorSignals = calibration?.signals ?? signals
         let nonUtilityScores = floorAssets.compactMap { asset -> Double? in
@@ -992,13 +803,10 @@ public enum CoreDedupePolicy {
         let enforceAestheticFloor =
             sortedAssets.count >= max(24, configuration.minimumFeedPosts * 6)
 
-        // The learned probe reads the same embedding the distance math uses —
-        // `resolvedSignals()` has already substituted the full vector in — so
-        // it costs one dot product per asset and nothing at index time. It
-        // speaks only at the two ends of its range: condemn what it is sure is
-        // clutter, and wave through what it is sure is a memory. In between it
-        // stays quiet and the rules below decide, which is where they are
-        // actually good.
+        // The learned probe reads the same embedding as the distance math, one dot
+        // product per asset. It speaks only at the ends of its range: condemn what it
+        // is sure is clutter and wave through what it is sure is a memory. The rules
+        // below decide the rest.
         let probe = configuration.junkProbe
         var probeScores: [String: Double] = [:]
         if let probe {
@@ -1012,15 +820,10 @@ public enum CoreDedupePolicy {
             }
         }
 
-        // The rescue bar is tiered by whether anyone is in the frame. A
-        // faceless frame the walls condemned is usually documentation — the
-        // summer-house build, the empty new rooms — and the probe reads its
-        // real-camera outdoor texture as memory-ish, so a flat bar re-shipped
-        // twelve jobsite frames. With people in it, the walls' kill is far
-        // more likely wrong (the concert group shot the aesthetic floor
-        // hated), so the probe's word is worth more. Measured on the labelled
-        // roll: the tiered bar keeps 103 of the flat bar's 128 rescued
-        // memories while re-admitting 1 junk frame instead of 14.
+        // The rescue bar depends on whether anyone is in the frame. A faceless frame
+        // the walls condemned is usually documentation, which the probe reads as
+        // memory-like; with people in it the kill is more likely wrong, so the probe's
+        // word counts for more.
         func rescueThreshold(
             for signal: VisionSignals,
             configuration: TuningConfiguration
@@ -1031,15 +834,9 @@ public enum CoreDedupePolicy {
                 : configuration.junkProbeKeepThreshold
         }
 
-        // What was happening AROUND a frame, which the probe cannot see: it
-        // scores every photograph alone. In the gray zone — where all the
-        // remaining junk and all the remaining misses live — the mean probe
-        // score of a frame's neighbours within ten minutes separates junk on
-        // its own at AUC 0.79 (median neighbour score: 0.13 for `must`, 0.32
-        // for `nice`, 0.76 for `never`), and it holds on the held-out year.
-        // The intuition is ordinary: people photograph in bouts. A frame
-        // surrounded by memories is part of one; a frame surrounded by
-        // screenshots is another screenshot.
+        // The probe scores every photograph alone, but people photograph in bouts: the
+        // mean score of a frame's neighbours within a few minutes helps decide the gray
+        // zone.
         let contextWindow = configuration.neighbourhoodContextWindow
         var neighbourhoodScores: [String: Double] = [:]
         if contextWindow > 0, !probeScores.isEmpty {
@@ -1073,29 +870,15 @@ public enum CoreDedupePolicy {
         }
 
         var dispositions: [String: AssetDisposition] = [:]
-        // Frames the probe convicted with nothing to corroborate it. Reported
-        // so a run can be audited and so the diag can count the third way;
-        // post assembly recomputes the same verdict from the same pure
-        // function rather than depending on this being plumbed to it.
+        // Frames the probe convicted with nothing to corroborate it, reported for audit.
+        // Post assembly recomputes the verdict with the same pure function.
         var unsureAssetIDs: Set<String> = []
         for asset in sortedAssets {
-            // A download-shaped session is a SUSPICION the probe arbitrates,
-            // not a verdict. Measured on his own roll: the same
-            // zero-attestation signature covers both the meme binge (the
-            // TikTok pair that leaked) and a friend's whole shared batch of
-            // a real evening — 20 must-clusters died when this junked
-            // wholesale. The probe separates them frame by frame: the saved
-            // tiktoker still reads 0.83, the wedding shares read 0.05–0.29.
-            // The session flag IS the corroboration: every other wall wants
-            // provenance evidence beside a high probe score before it
-            // condemns, and "this frame's whole session is download-shaped"
-            // is that evidence — so the no-camera condemn bar applies here
-            // with nothing further. NOT the vouch bar: condemning the
-            // genuinely-uncertain middle band (0.30–0.75) took three must
-            // clusters of friends' shares in one measured pass, the exact
-            // blanket-wall failure the doctrine forbids. Members the bar
-            // spares survive carrying the flag, and post assembly holds the
-            // structural rule pixels cannot decide: never a lone card.
+            // A download-shaped session is a suspicion the probe arbitrates. A batch of
+            // files a friend shared has the same signature as a save binge, so each frame
+            // is judged: the session counts as corroboration and the no-camera condemn bar
+            // applies. Spared members keep the flag, and post assembly never makes one of
+            // them a lone card.
             if downloadSessionMemberIDs.contains(asset.stableID),
                probeScores[asset.stableID].map({
                    $0 >= configuration.junkProbeNoCameraJunkThreshold
@@ -1107,27 +890,19 @@ public enum CoreDedupePolicy {
                 dispositions[asset.stableID] = .pendingVision
                 continue
             }
-            // Before anything below is allowed to vouch. See `PersonalDocument`.
+            // Checked before anything below is allowed to vouch. See `PersonalDocument`.
             if !RuleSwitches.isDisabled("wall.personalDocument"),
                PersonalDocument.isPresent(in: signal) {
                 dispositions[asset.stableID] = .junk(reason: .semanticUtility)
                 continue
             }
-            // Provenance tiers the condemnation bar the same way faces tier
-            // the rescue bar: a frame whose header names no camera is
-            // overwhelmingly saved content (96% junk among photos, 91% among
-            // videos on the labelled roll), so the probe needs less
-            // conviction to condemn it. The frames this catches are exactly
-            // the saved press photography whose people-and-stadium pixels
-            // keep it just under the flat bar.
+            // Provenance tiers the condemnation bar as faces tier the rescue bar: a frame
+            // with no camera header is usually saved content, so the probe needs less
+            // conviction.
             let condemnBar = Self.condemnBar(for: asset, configuration: configuration)
-            // THE THREE-WAY WALL. A high score is a suspicion, not a verdict:
-            // it condemns only when something about where the file CAME FROM
-            // agrees. Uncorroborated, the frame is UNSURE — it keeps every
-            // post it could have joined, and post assembly refuses it a page
-            // of its own. Measured: this keeps 87.3% of the owner's junk
-            // catch at zero cost in his own memories, and on a foreign roll it
-            // takes 4 of 5 eye-confirmed real-memory kills back off the wall.
+            // The three-way wall. A high score is a suspicion: it condemns only when
+            // evidence about where the file came from agrees. Uncorroborated, the frame is
+            // unsure, keeps every post it could join, and gets no page of its own.
             if let p = probeScores[asset.stableID], p >= condemnBar {
                 switch Self.acquisitionVerdict(
                     for: asset,
@@ -1139,21 +914,16 @@ public enum CoreDedupePolicy {
                     dispositions[asset.stableID] = .junk(reason: .learnedJunk)
                     continue
                 case .unsure:
-                    // Fall through to the rules below exactly as a frame the
-                    // probe never flagged would. They are the walls that read
-                    // evidence — metadata class, photographed screen, text
-                    // geometry — and a suspicion should not buy immunity from
-                    // them. What it must not do is condemn on its own.
+                    // Fall through to the rules below as an unflagged frame would: a suspicion
+                    // must not condemn on its own, nor buy immunity from the walls that read
+                    // evidence.
                     unsureAssetIDs.insert(asset.stableID)
                 case .clear:
                     break
                 }
             }
-            // Neighbourhood only ever breaks a tie. It applies inside the
-            // gray zone, where the probe has already declined to decide, and
-            // never overrules a confident score in either direction — the
-            // signal is a prior about the bout a frame belongs to, not
-            // evidence about the frame.
+            // Neighbourhood only breaks ties inside the gray zone. It is a prior about the
+            // bout a frame belongs to, not evidence about the frame.
             if contextWindow > 0,
                let p = probeScores[asset.stableID],
                p > rescueThreshold(for: signal, configuration: configuration),
@@ -1168,52 +938,28 @@ public enum CoreDedupePolicy {
                     continue
                 }
             }
-            // Metadata suspects the prefilter passed through for a look at
-            // their pixels. The bar is the *keep* threshold, not the junk
-            // one: the metadata class is itself strong evidence (screenshots
-            // ran 99% junk on the labelled roll), so the probe must actively
-            // vouch for the frame — anything short of that and the original
-            // metadata verdict stands, under its original name.
+            // Metadata suspects the prefilter passed through for a look at their pixels.
+            // The bar is the keep threshold: the metadata class is itself strong evidence,
+            // so the probe has to vouch actively or the original verdict stands.
             if probe != nil,
                !RuleSwitches.isDisabled("wall.metadataSuspects"),
                let reason = MetadataPrefilter.suspectClass(
                    asset, configuration: configuration
                ) {
-                // Flat bar here, deliberately not the face-tiered one. The
-                // tiering exists because the *Vision* walls' faceless kills
-                // are usually right (jobsite documentation); the metadata
-                // classes' faceless kills are usually thumbnails and
-                // received re-encodes of real photographs, whose tiny frames
-                // often defeat face detection — and the measured re-admission
-                // cost of the flat bar on this class was 4 junk frames
-                // against 11 memories.
+                // A flat bar, not the face-tiered one: faceless frames in the metadata classes
+                // are often received re-encodes of real photographs, whose tiny frames defeat
+                // face detection.
                 let p = probeScores[asset.stableID]
-                // THE SCREENSHOT ARM IS 0/5 ON HIS OWN ROLL. Of the five
-                // frames this rule kills in the reference feed, five are
-                // hand-labelled `nice` and none is `never`: zero precision,
-                // and four of the five carry faces. A screenshot flag says
-                // how a file was made, and a screenshot of a photograph of
-                // people is a photograph of people — the counterexample class
-                // the doctrine has always had.
-                //
-                // So the arm spares a frame that shows a face and reads as no
-                // text at all. Text geometry is what keeps chat screenshots,
-                // memes-with-people and photographed squad lists condemned;
-                // without it this would be a hole rather than a guard.
-                // Measured cost on his roll: zero junk frames.
-                //
-                // Geometry alone is not that answer: on four of the five test
-                // rolls it found nothing on half of the flagged screenshots,
-                // and a profile page was spared as a photograph of people. So
-                // the words count too, once they are read, which is before a
-                // frame is shown.
+                // A screenshot flag says how a file was made, and a screenshot of a photograph
+                // of people is still a photograph of people. So a screenshot that shows a face
+                // and reads as no text is spared. Text geometry keeps chat screenshots,
+                // memes and photographed lists condemned; geometry misses many of them, so the
+                // recognised words count too once they are read.
                 let screenshotFaceSpared = reason == .screenshot
                     && !RuleSwitches.isDisabled("wall.screenshotFaceGuard")
                     && signal.faceCount > 0
-                    // Explicitly zero, not `?? 0`: nil means the text
-                    // question was never asked (the simulator's stand-in
-                    // signals), and an unasked question must not buy an
-                    // exemption.
+                    // Explicitly zero: nil means the text question was never asked (the
+                    // simulator's stand-in signals), and that must not buy an exemption.
                     && signal.textRegionCount == 0
                     && (RuleSwitches.isDisabled("wall.screenshotWords")
                         || !Self.readsAsAScreen(signal))
@@ -1228,10 +974,8 @@ public enum CoreDedupePolicy {
             }
             if let p = probeScores[asset.stableID],
                p <= rescueThreshold(for: signal, configuration: configuration),
-               // …and qualified for a CLIP. The probe reads one frame's
-               // pixels; `recordsAScreen` reads the clip's own sampled
-               // frames, and a vouch off the prettiest of twelve is not
-               // evidence against the four that say `screenshot 0.89`.
+               // This also asks about the clip as a whole: the probe reads one frame, and
+               // that vouch is not evidence against sampled frames that read as a screen.
                !recordsAScreen(signal) {
                 // A rescue, not a promotion. Near-duplicate collapsing below
                 // still applies: this says the frame is a memory, not that it
@@ -1239,63 +983,24 @@ public enum CoreDedupePolicy {
                 dispositions[asset.stableID] = .available
                 continue
             }
-            // SOMEONE IS IN THE ROOM. `isDocumentationScene` has had this
-            // guard since it was written; the semantic walls beside it did
-            // not, and `aestheticFloor` had `faceCount < 2` instead — which
-            // means one large face never saved anything.
+            // Someone is in the room. The semantic walls and the aesthetic floor do not
+            // travel well between libraries, and they can kill family memories; a face
+            // filling real frame area is a fact about acquisition as much as subject, since
+            // no screenshot of a spreadsheet has one.
             //
-            // Measured on camroll1, a real 2007-2012 family roll: the
-            // semantic stack and the aesthetic floor kill 132 frames there,
-            // and 18 of them contain a face filling 1.8% or more of the
-            // frame. All 18 were rendered and looked at; 17 are unambiguous
-            // family memories — two newborns in hospital caps, a baby at a
-            // keyboard, a mother reading, the B&W boy holding a camera, the
-            // girl in a pirate eye-patch. The whole bill on the owner's own
-            // roll is ONE junk frame: none of his 53 aestheticFloor kills has
-            // any face at all, and exactly 1 of his 354 semanticUtility kills
-            // has a big one.
-            //
-            // Semantic classification of photo content does not travel
-            // between rolls — that is the doctrine. A face filling real frame
-            // area is the exception that does, because it is a fact about
-            // acquisition as much as about subject: no screenshot of a
-            // spreadsheet has one.
-            //
-            // WITH ONE EXCLUSION, and it is the failure mode the research
-            // named: a photographed squad list and a passport spread both
-            // carry card portraits ABOVE the area bar at close range, and
-            // `isSemanticUtility` opens by condemning a confident screenshot
-            // "even when it is full of people" because that rule was measured
-            // against real screenshots that reached the feed. A face may not
-            // override a label that names the artefact outright. Costs
-            // nothing on either roll: with the exclusion in place the guard
-            // still takes all 18 camroll1 frames off the wall and still moves
-            // exactly one frame on his.
-            //
-            // AND ONE CLAUSE THE RESEARCH DID NOT HAVE. A blanket face guard
-            // re-admits the meme: `QualityRankingRegressionTests` pins a
-            // frame with a face filling 9% of it and text covering 38%, and
-            // the un-clauses guard freed it. A photograph of a person and a
-            // caption laid over a person are the same pixels to a face
-            // detector and different things entirely, and text geometry is
-            // the only signal that separates them — which is exactly what the
-            // learned-wall face-veto research concluded independently. So the
-            // guard applies only where the frame reads as clean.
-            //
-            // The bill is real and it is stated here rather than in a
-            // footnote: 4 of the 18 camroll1 frames stay on the wall (three
-            // `semantic.textOrDocument` kills at 0.26-0.88 coverage and one
-            // aesthetic-floor frame at 0.067), because by text geometry they
-            // are indistinguishable from the meme the test pins. 14 come off.
+            // Two limits. A label that names the artefact outright (screenshot, document)
+            // is not overridden, because photographed lists and passport spreads carry
+            // card portraits above the bar. And the frame must read as clean by text
+            // geometry, which is all that separates a portrait from a meme with a caption
+            // over a face (pinned by `QualityRankingRegressionTests`).
             let textCoverage = signal.textRegionCoverage ?? 1
             let bigFaceSpared = !RuleSwitches.isDisabled("wall.bigFaceGuard")
                 && signal.hasBigFace
                 && !Self.hasDefinitiveUtilityLabel(signal)
                 && textCoverage < Self.bigFaceGuardTextCoverageCeiling
             if recordsAScreen(signal) {
-                // Ahead of the big-face guard on purpose: the face this clip
-                // offers is a face ON the screen it recorded. See
-                // `recordsAScreen`.
+                // Ahead of the big-face guard on purpose: the face in this clip is on the
+                // screen it recorded. See `recordsAScreen`.
                 dispositions[asset.stableID] = .junk(reason: .semanticUtility)
             } else if signal.isUtility,
                !RuleSwitches.isDisabled("wall.utilityVision"),
@@ -1330,25 +1035,17 @@ public enum CoreDedupePolicy {
                       !RuleSwitches.isDisabled("wall.aestheticFloor"),
                       signal.aestheticScore < floor,
                       !isExperienceMoment(signal),
-                      // Two or more faces is people together, and people
-                      // together are never discarded for exposure. The clip the
-                      // owner missed most — three friends arm in arm at a night
-                      // concert — scored 0.10 and died here, and it could not
-                      // be saved by the experience-moment escape because that
-                      // has an aesthetic guard of its own. A dark, noisy frame
-                      // of your friends is not a bad photo of a landscape; it
-                      // is the photo.
+                      // Two or more faces is people together, and they are never discarded for
+                      // exposure: a dark, noisy frame of friends is the photo.
                       signal.faceCount < 2 {
                 dispositions[asset.stableID] = .junk(reason: .aestheticFloor)
             } else {
                 dispositions[asset.stableID] = .available
             }
         }
-        // A picture that lies on a mount came off a screen: a photo viewer
-        // with somebody's picture between two black bars, or a story saved from
-        // an app. It says nothing the walls above can read. There are often no
-        // words on it, and what it shows may well be worth showing, which is
-        // how the copy came to stand beside the picture itself.
+        // A picture that lies on a mount came off a screen: a photo viewer with black
+        // bars, or a saved story. The walls above often have nothing to read on it,
+        // and the copy would otherwise stand beside the picture itself.
         if !RuleSwitches.isDisabled("wall.pictureOnAMount") {
             for asset in sortedAssets
             where asset.mediaType == .photo && !asset.isFavorite
@@ -1393,27 +1090,17 @@ public enum CoreDedupePolicy {
                     let rhs = eligible[rhsIndex]
                     let captureGap = rhs.creationDate.timeIntervalSince(lhs.creationDate)
                     if captureGap > rapidWindow { break }
-                    // A label-identity collapse was tried here (sparkler-cake
-                    // shots defeat embeddings) and REMOVED after a device
-                    // discard audit: generic vocabularies (people/child/baby)
-                    // made it collapse entire real sessions — a jet-ski ride,
-                    // a whole baby photoshoot — starving every story
-                    // archetype. Embedding distance under rapid capture is
-                    // the only session-time collapse — and only truly rapid:
-                    // uniform scenes (open water, sky) measure under the
-                    // dupe distance between genuinely different moments, and
-                    // union-find chains a whole ride together across a
-                    // minute-scale window. Twelve seconds is a tap-storm.
+                    // Embedding distance under rapid capture is the only session-time collapse.
+                    // Label identity is not used: generic labels (people, child) collapse whole
+                    // sessions. And only truly rapid capture counts, because uniform scenes such
+                    // as water or sky measure as duplicates and union-find would chain a long
+                    // stretch together.
                     let nearDuplicate: Bool
                     if let lhsVector = signals[lhs.stableID]?.featureVector,
                        let rhsVector = signals[rhs.stableID]?.featureVector,
                        let distance = ReplayMath.vectorDistance(lhsVector, rhsVector) {
-                        // Fitted, not asserted. Distance alone at 0.30
-                        // recalls 43.6% of hand-labelled same-moment pairs
-                        // (F1 0.62, held-out 0.47); the clock alone beats it
-                        // (AUC 0.958 to 0.946) and the two together reach
-                        // F1 0.87, held-out 0.78, over 13,260 labelled
-                        // same-day pairs. Both axes, or neither.
+                        // Both axes, or neither: distance alone and clock alone each recall
+                        // same-moment pairs much worse than the two together.
                         nearDuplicate = distance <= configuration.sameMomentDistance
                             && captureGap
                                 <= min(configuration.sameMomentWindow, rapidWindow)
@@ -1434,29 +1121,18 @@ public enum CoreDedupePolicy {
         let groups = Dictionary(grouping: availableIDs, by: { union.root(of: $0) })
         var siblings: [String: [String]] = [:]
         for group in groups.values where group.count > 1 {
-            // ONE scoring closure for keeper choice and keep ordering. These
-            // used to be two hand-copied sorts that disagreed on the
-            // isFavorite bonus, so a favourite could win the keeper sort yet
-            // fall outside `ordered.prefix(keepCount)` — and then be written
-            // as `.deduped(keptSiblingID: <itself>)`, silently dropping the
-            // one frame the user starred (real instance: 2830D0F9).
+            // One scoring closure for both keeper choice and keep ordering. Two sorts that
+            // disagree can put a favourite outside the kept prefix and record it as a
+            // duplicate of itself.
             let dedupeScore: (String) -> Double = { id in
                 (signals[id]?.aestheticScore ?? 0.5)
                     + min(0.09, Double(signals[id]?.faceCount ?? 0) * 0.03)
                     + ((assetsByID[id]?.isFavorite ?? false) ? 0.015 : 0)
             }
-            // Faces change between "identical" frames — the expression is the
-            // memory, and collapsing a portrait burst to one keeper left whole
-            // sessions (a mother and baby, a cohort at a sign) with too little
-            // material to form a story at all, so the day shipped a lone hero
-            // or nothing. Keep a few of the best when people are in frame;
-            // landscapes and objects still collapse to one.
-            // MEASURED, do not re-buy: loosening this — either the audited
-            // "faceCount >= 2 of any size" trigger or a 0.4% area bar —
-            // LOST 3-4 covered clusters and added 1-2 junk on the labelled
-            // roll. Keeping more siblings floods pools and displaces better
-            // material downstream. The 1%-of-frame bar stays; the knob
-            // exists for the rules-on-trial ablation.
+            // Faces change between "identical" frames, and collapsing a portrait burst to
+            // one keeper leaves too little for a story, so a few of the best are kept when
+            // people are in frame. Loosening the area bar or counting faces of any size
+            // floods pools and displaces better material. The knob exists for ablation.
             let peopled = group.contains { id in
                 signals[id]?.faceRects.contains {
                     $0.width * $0.height
@@ -1502,30 +1178,17 @@ public enum CoreDedupePolicy {
         )
     }
 
-    /// Vision's general-purpose utility bit misses photographed monitors and
-    /// text-heavy saved images on real libraries. Combine high-confidence
-    /// semantic evidence with text *geometry* (never recognized text) so a
-    /// small street sign remains eligible while screenshots, documents,
-    /// receipts, whiteboards, code screens, and large-caption memes do not.
-    /// Vision's `isUtility` asks whether an image looks non-memorable, not
-    /// whether it is a document. Measured on a real camera roll it fires on
-    /// roughly half of all photos — most with no text at all and an aesthetic
-    /// score near the library median — so trusting it alone discards ordinary
-    /// snapshots and starves the feed. Require it to be corroborated by actual
-    /// evidence of a utility capture, and never discard a photo of people.
+    /// Vision's `isUtility` asks whether an image looks non-memorable, not whether
+    /// it is a document, and it fires on many ordinary snapshots. So it must be
+    /// corroborated by evidence of a utility capture (semantic labels and text
+    /// geometry, never recognised text), and a photo of people is never discarded.
     static func isCorroboratedUtility(
         _ signal: VisionSignals,
         configuration: TuningConfiguration
     ) -> Bool {
-        // COMPANY vetoes, not faces. The blanket faces-veto kept four camera
-        // photos of a game's transfer screen in the feed: the player cards
-        // ON the screen read as one to seven faces, every one under 0.7% of
-        // the frame, and the veto handed the whole frame an exemption from
-        // its own utility bit. Faces on screens are content, not company —
-        // `isPhotographedScreen` says so in as many words — so the veto is
-        // the same company bar the acquisition and utility-solo arms use:
-        // someone whose face covers real area is in the room with the
-        // camera, and their photo is never discarded here.
+        // Company vetoes, not faces: faces on a screen (player cards, say) are
+        // content. Only somebody whose face covers real area, the same bar as the
+        // acquisition and utility-solo arms, is in the room with the camera.
         if RuleSwitches.isDisabled("wall.contentFaces") {
             guard signal.faceCount == 0 else { return false }
         } else {
@@ -1534,10 +1197,9 @@ public enum CoreDedupePolicy {
         if isSemanticUtility(signal, configuration: configuration) {
             return true
         }
-        // A photographed screen is a utility capture whatever else is in the
-        // frame. `isSemanticUtility` only accepts a screen alongside a document
-        // label, which misses the common case: a phone photo of a TV or monitor
-        // whose on-screen text is too blurry for text detection to register.
+        // A photographed screen is a utility capture whatever else is in the frame.
+        // This catches a phone photo of a monitor whose text is too blurry for text
+        // detection.
         let screenLabels: Set<String> = [
             "television", "tv", "screen", "computer screen", "display",
             "monitor", "laptop", "computer", "projection screen"
@@ -1566,21 +1228,13 @@ public enum CoreDedupePolicy {
         return signal.aestheticScore < configuration.utilityVisionAestheticCeiling
     }
 
-    /// Names the first semantic rule that condemns a signal — used by tooling
-    /// to attribute discard-audit kills to the exact rule so mistuned walls
-    /// can be found and loosened, and by `PostVerdict.declinesAsUtilitySolo`
-    /// as the roll's own utility vocabulary.
+    /// Names the first semantic rule that condemns a signal, used by tooling to
+    /// attribute discard-audit kills and by `PostVerdict.declinesAsUtilitySolo` as
+    /// the utility vocabulary.
     ///
-    /// IT ANSWERS FOR THE WALL THAT ACTUALLY RAN. Every arm below is gated on
-    /// the same `RuleSwitches` name the wall gates its own arm on, because
-    /// the arms were previously switch-BLIND: an ablation sweep that took
-    /// `wall.semanticUtility` off still read `semantic.textOrDocument` in the
-    /// attribution histogram, so the instrument that prices a rule reported
-    /// the rule firing in the very run that proved it was not. Worse, the
-    /// solo-utility verdict arm reads these names to convict, so an ablated
-    /// wall kept declining posts through the gate's back door. With every
-    /// switch at its default — which is every shipping run — nothing here
-    /// moves; the whole change is visible only under `REPLAY_DISABLE`.
+    /// Every arm is gated on the same `RuleSwitches` name as the wall's own arm, so
+    /// an ablated wall neither shows in the histogram nor declines posts through
+    /// the gate.
     public static func junkAttribution(
         _ signal: VisionSignals,
         configuration: TuningConfiguration = .default
@@ -1589,8 +1243,8 @@ public enum CoreDedupePolicy {
            PersonalDocument.isPresent(in: signal) {
             return "semantic.personalDocument"
         }
-        // Same order as the wall: the clip poll runs first there too.
-        // (`recordsAScreen` asks `wall.screenRecordedClip` for itself.)
+        // Same order as the wall: the clip poll runs first. `recordsAScreen` checks
+        // `wall.screenRecordedClip` itself.
         if recordsAScreen(signal) { return "semantic.screenRecordedClip" }
         if signal.isUtility,
            !RuleSwitches.isDisabled("wall.utilityVision"),
@@ -1624,30 +1278,19 @@ public enum CoreDedupePolicy {
            !EventWorthiness.countsPeople(signal) {
             return "semantic.utilityTopLabel(\(top.label))"
         }
-        // DELIBERATELY UNGATED, and the one arm that is. The documentation
-        // wall STOOD DOWN at intake (see `isDefiniteUtilitySubject`) and the
-        // stand-down's own note says the arm "still names frames
-        // diagnostically via `junkAttribution`" — naming a class the wall
-        // chose not to convict is exactly this arm's remaining job. Nothing
-        // that CONVICTS reads it: `declinesAsUtilitySolo` admits only the
-        // `utilityVision.*` / text / screen family and excludes this name by
-        // hand, for the reason recorded there.
+        // Ungated on purpose. The documentation wall does not convict at intake (see
+        // `isDefiniteUtilitySubject`), and this arm only names the class for
+        // diagnostics. `declinesAsUtilitySolo` excludes it.
         if EventWorthiness.isDocumentationScene(signal, strict: true) {
             return "semantic.documentationScene"
         }
         return nil
     }
 
-    /// Downloaded and messenger-received media wear non-camera shapes: small
-    /// long sides, missing GPS on a library where real captures carry it,
-    /// press-photo aspect ratios no capture mode emits. But the same
-    /// metadata describes the group photo a friend AirDropped from last
-    /// night — a device discard audit found concert group shots, a baby in
-    /// sunglasses, and portraits of friends dying to metadata-only rules.
-    /// Two things spare a suspicious frame: people in it AND capture-time
-    /// adjacency to this user's own real photography (the friend's photo
-    /// arrives around the shared moment; the Mbappé press save at homework
-    /// o'clock is temporally alone).
+    /// Downloaded and messenger media wear non-camera shapes: small long sides,
+    /// missing GPS, odd aspect ratios. So does a group photo a friend AirDropped,
+    /// so a suspicious frame is spared when it has people in it and was captured
+    /// near this library's own photography.
     static func isSavedMediaWithoutContext(
         _ asset: AssetRecord,
         signal: VisionSignals,
@@ -1667,11 +1310,9 @@ public enum CoreDedupePolicy {
         let longSide = max(asset.pixelWidth, asset.pixelHeight)
         let shortSide = min(asset.pixelWidth, asset.pixelHeight)
         guard longSide > 0, shortSide > 0 else { return false }
-        // A CLIP NEEDS AN ACCUSER — see `clipStatesAcquisition`. Every band
-        // below is an absence, and the owner's own 10cc footage is what
-        // absences convict. Ahead of the bands rather than behind them so the
-        // shape arm and the probed-foreign arm are re-founded together: both
-        // read "no coordinate", and neither is a witness.
+        // A clip needs an accuser (see `clipStatesAcquisition`). Every band below is
+        // an absence, so this goes ahead of them, covering the shape arm and the
+        // probed-foreign arm together.
         if asset.mediaType == .video,
            !RuleSwitches.isDisabled("wall.clipJunkNeedsEvidence"),
            !clipStatesAcquisition(
@@ -1683,9 +1324,8 @@ public enum CoreDedupePolicy {
         }
 
         let suspicious: Bool
-        // Small in absolute terms AND small for this library. A collection
-        // whose own camera tops out at 500px has no "too small to be a photo"
-        // band, and treating one as if it did discards the whole roll.
+        // Small in absolute terms and small for this library. A library whose camera
+        // tops out at 500px has no "too small to be a photo" band.
         let smallForLibrary = typicalLongSide <= 0
             || longSide * 10 < typicalLongSide * 7
         if asset.mediaType == .video {
@@ -1703,36 +1343,25 @@ public enum CoreDedupePolicy {
         } else {
             suspicious = false
         }
-        // THE PROBE'S OWN ANSWER OUTRANKS SHAPE. When the metadata probe has
-        // RUN and found no camera header, and the frame carries no
-        // coordinate either, the file did not come off this camera — the
-        // shape tests above exist to guess exactly this fact from proxies.
-        // A De Gea stat graphic, a Hamilton trophy press photo and a
-        // five-frame Mourinho video-call strip all shipped wearing sizes the
-        // shape bands happen to permit. The rescues below still stand
-        // unchanged — the family-sent group photo keeps its faces-and-
-        // adjacency escape — and `nil` (unprobed) stays exactly as it was.
+        // The probe's own answer outranks shape. A header read as absent, with no
+        // coordinate, means the file did not come off this camera, which the shape
+        // bands only guess at. The rescues below still apply, and an unread header
+        // changes nothing.
         let probedForeign = headerIsNorm
             && asset.provenance.headerProvenAbsent
             && !asset.provenance.hasCaptureCoordinate
             && !RuleSwitches.isDisabled("wall.probedForeign")
         guard suspicious || probedForeign else { return false }
-        // Downloads arrive alone or in twos; a whole afternoon of them is a
-        // camera. Seventeen frames and six videos of an ATV ride across the
-        // highlands — shot on a mount, so no GPS and an odd frame size — were
-        // discarded to the last frame until this ran.
+        // Downloads arrive alone or in twos; a whole afternoon of such files is
+        // a camera, such as a mounted one with no GPS and an odd frame size.
         if sessionCompanions >= 3 { return false }
-        // A group of real-sized faces with no caption text is a moment
-        // someone shared BECAUSE it matters — a 1290×968 WhatsApp photo of
-        // three suited friends died here while single-face celebrity saves
-        // (the meme heartland) still need the adjacency escape below.
+        // A few real-sized faces with no caption text is a moment someone shared
+        // because it matters; single-face saves still need the adjacency escape below.
         let realFaces = signal.faceRects.filter {
             $0.width * $0.height >= companyFaceMinimumArea
         }.count
-        // A crowd is a group photo of people who were there. Faces measured
-        // at frame scale miss it — a ten-person team shot from six feet back
-        // puts every face under a percent of the frame — so the raw count
-        // carries this one, with text coverage keeping captioned memes out.
+        // A crowd is a group photo even when every face is tiny at frame scale, so the
+        // raw count carries this one, with text coverage keeping captioned memes out.
         if signal.faceCount >= 4, (signal.textRegionCoverage ?? 0) < 0.25 {
             return false
         }
@@ -1752,12 +1381,10 @@ public enum CoreDedupePolicy {
             && Double(sides.max()!) >= 1.6 * Double(max(1, sides.min()!))
     }
 
-    /// Whether the words read off a flagged screenshot are those of an app.
-    ///
-    /// A shirt says one word, a phone's screen says many and tells the time. Of
-    /// 84 flagged frames with a face and no text regions, all 51 with a clock
-    /// or three lines were an app's page and none was a memory; under that,
-    /// most were photographs of people somebody had kept.
+    /// Whether the words read off a flagged screenshot are those of an app. A shirt
+    /// says one word; a phone's screen says many and tells the time. A clock or
+    /// several lines marks an app's page; with less, the frame is usually a
+    /// photograph of people that somebody kept.
     static func readsAsAScreen(_ signal: VisionSignals) -> Bool {
         let lines = signal.recognizedText ?? []
         let words = lines.filter {
@@ -1781,50 +1408,15 @@ public enum CoreDedupePolicy {
         return hour < 24 && minute < 60
     }
 
-    /// A CLIP'S PROVENANCE IS NOT ITS PRETTIEST FRAME.
+    /// A clip's provenance is not its prettiest frame.
     ///
-    /// Round 14 shipped a saved Twitter video — `@Treeez`, "Which FOOTBALLER
-    /// made 2020 their year?", 11.3K quote tweets and 196.9K likes printed
-    /// across it — welded to three photographs of a white dog under the
-    /// headline "dog took over january". Every provenance wall passed it, and
-    /// the trace says why in one line: a video's TOP-LEVEL `VisionSignals` is
-    /// the signal of ONE sampled frame, chosen by aesthetic score, and this
-    /// clip's prettiest frame is the football footage the tweet was carrying.
-    /// It reads `people 0.84 / adult 0.84` with a face filling 5.8% of it —
-    /// a footballer's face, at company scale, which the big-face guard then
-    /// spends on sparing the whole frame from every semantic wall.
-    ///
-    /// The evidence was never missing. Four of the clip's twelve sampled
-    /// frames read `document`/`screenshot` at **0.81–0.89**, and two of them
-    /// carry Vision's own utility bit. Nobody looked, because
-    /// `isPhotographedScreen` and its neighbours read `signal.sceneLabels`
-    /// and `signal.sceneLabels` on a clip is the aesthetic pick.
-    /// `PostVerdict.topLabelConfidence` already states the doctrine for the
-    /// other direction — *"a clip's own frames are considered too"* — and
-    /// this is the same sentence said about provenance.
-    ///
-    /// SO THE CLIP IS POLLED, and the bars are what the roll measured:
-    ///
-    ///  * `screenClipConfidence` 0.70 — the label bar. The convicted frames
-    ///    on his roll sit at 0.81–0.89; nothing near the bar is marginal.
-    ///  * `screenClipMinimumFrames` 3 AND `screenClipShare` 0.25 — a QUARTER
-    ///    of the clip, never fewer than three frames. One frame that pans
-    ///    across a television is a moment; a third of a clip that is a
-    ///    screen is a recording of one.
-    ///
-    /// MEASURED, ON ALL THREE ROLLS. `library-bloom` (15,446 assets, 3,667
-    /// clips): 96 clips convicted, of which **exactly one had been delivered**
-    /// — the offender. `lib2run` and `lib300run`: zero, at every bar swept
-    /// (0.60–0.85 × 0.25–0.60), so the synthetic rolls come out unchanged.
-    /// Fourteen convictions read at random are a TikTok save, a Twitter save,
-    /// a Snapchat capture, a FIFA draft screen, a betting stream, an iOS
-    /// screen-mirroring capture, a video-editor UI — every one of them a
-    /// recording of a screen, and not one a memory.
-    ///
-    /// AND IT IS NOT BEHIND THE BIG-FACE GUARD, for the reason the guard's
-    /// own neighbours already give: *faces on screens are content, not
-    /// company*. A clip whose sampled frames are a third screenshot has
-    /// answered the question the face was being asked to answer.
+    /// A video's top-level signal is one sampled frame, chosen by aesthetic score,
+    /// which in a saved screen recording can be the footage it was carrying. So
+    /// every sampled frame is polled: at least `screenClipMinimumFrames` and
+    /// `screenClipShare` of them reading screenshot or document at
+    /// `screenClipConfidence` convicts. One frame that pans across a television is a
+    /// moment. This is not behind the big-face guard, because faces on screens are
+    /// content, not company.
     static func recordsAScreen(_ signal: VisionSignals) -> Bool {
         guard !RuleSwitches.isDisabled("wall.screenRecordedClip"),
               !signal.videoFrames.isEmpty
@@ -1841,10 +1433,9 @@ public enum CoreDedupePolicy {
         return screenish >= max(screenClipMinimumFrames, share)
     }
 
-    /// The two labels Vision emits for a captured interface. Deliberately not
-    /// the wider `screenLabels` vocabulary below: `television`, `monitor` and
-    /// `laptop` are things that appear IN somebody's living room, and a clip
-    /// of a family evening with a TV in the corner must keep its seat.
+    /// The two labels Vision gives a captured interface. Narrower than
+    /// `screenLabels` on purpose: a television or a laptop can be part of a living
+    /// room, and such a clip keeps its seat.
     static let screenClipLabels: Set<String> = ["screenshot", "document"]
     static let screenClipConfidence = 0.70
     static let screenClipMinimumFrames = 3
@@ -1870,36 +1461,23 @@ public enum CoreDedupePolicy {
             "monitor", "computer monitor", "laptop", "computer",
             "projection screen", "consumer electronics", "screenshot"
         ]
-        // Two ways in: a screen-named top label, or a grid of sub-percent
-        // faces under a document/screenshot/sign label — the signature of a
-        // filmed game screen or card collection (a FIFA squad screen shipped
-        // with people:0.85 as its top label; its seven "faces" together
-        // covered under 3% of the frame, while every real group photo
-        // measured has at least one face near 1%).
+        // Two ways in: a screen-named top label, or a grid of sub-percent faces under
+        // a document, screenshot or sign label, the signature of a filmed game screen
+        // or card collection.
         let screenTopLabel = signal.sceneLabels.prefix(3).contains {
             $0.confidence >= 0.34 && screenLabels.contains(normalized($0.label))
         }
         let flatMediaLabels: Set<String> = ["document", "screenshot", "sign"]
-        // Nobody films a television outdoors under open sky: a cohort posed
-        // in front of a big logo sign reads as tiny faces + "sign" too, and
-        // nineteen frames of a real Meta-HQ visit died that way.
+        // Nobody films a television under open sky, and a group posed before a big
+        // sign also reads as tiny faces plus "sign".
         let outdoors = signal.sceneLabels.contains {
             $0.confidence >= 0.5
                 && ["outdoor", "sky", "land", "grass"].contains(normalized($0.label))
         }
-        // The original arm required a flat-media label in the top three at
-        // 0.34, and four FIFA transfer screens shipped past it: the
-        // classifier reads the screen's CONTENT — `people` 0.47–0.78 off the
-        // player-card portraits — and the screen itself surfaces at position
-        // four (`consumer_electronics` 0.33, `sign` 0.28, `screenshot` 0.21).
-        // So when the face evidence is a card grid (three or more faces, all
-        // sub-0.7%), any screen or flat-media word in the top FOUR at 0.20
-        // convicts. Bars swept against the full 15,447-asset device roll:
-        // this exact shape convicts 20 frames, every reviewable one of them
-        // a filmed game screen, a stream capture or a flyer, and all six
-        // that had been DELIVERED; one label-window step tighter loses two
-        // of the shipped screens. Company and big faces still walk (below),
-        // and outdoors still vetoes — the Meta-HQ cohort keeps its frames.
+        // A card grid of portraits makes the classifier read the screen's content as
+        // people, with the screen words further down. With three or more sub-0.7%
+        // faces, any screen or flat-media word in the top four convicts. Company and
+        // big faces still pass, and outdoors still vetoes.
         let cardGrid = !RuleSwitches.isDisabled("wall.screenCardGrid")
         let gridVocabulary = cardGrid
             ? flatMediaLabels.union(screenLabels) : flatMediaLabels
@@ -1910,14 +1488,8 @@ public enum CoreDedupePolicy {
                 $0.confidence >= (cardGrid ? 0.20 : 0.34)
                     && gridVocabulary.contains(normalized($0.label))
             }
-        // A PROJECTED SLIDE IS A SCREEN WEARING A CLASSROOM. The lecture
-        // frame reads people 0.73 / adult 0.73 / office_supplies 0.35 /
-        // whiteboard 0.35 — the board one position outside the top-three
-        // window, in vocabulary the screen list never carried — and the solo
-        // it anchored was the exact post the utility-solo verdict was built
-        // on. Indoors only: swept on the device roll, the fourth-position
-        // widening convicts four delivered frames, and the two that are not
-        // screens are gadgets on grass, which the outdoors veto keeps.
+        // A projected slide reads as a classroom, with `whiteboard` or `projector`
+        // outside the top three. Indoors only.
         let boardLabels: Set<String> = [
             "whiteboard", "blackboard", "projector", "projection"
         ]
@@ -1946,25 +1518,11 @@ public enum CoreDedupePolicy {
         return !signal.hasBigFace
     }
 
-    /// How confidently this roll must name a utility subject before the top
-    /// label alone convicts the frame.
-    ///
-    /// One definition, two consumers — the rule below and `junkAttribution`'s
-    /// `semantic.utilityTopLabel` arm — because a bar that two sites spell
-    /// separately is a bar that drifts.
-    ///
-    /// SWEPT AGAINST THE ROLL'S OWN DISTRIBUTION, not chosen. On his library
-    /// 1,015 of 2,771 scored frames (37%) top-label as a utility subject, and
-    /// 0.55 sits near the 30th percentile of their confidences — it condemns
-    /// 710 of the 1,015. Walking the bar up the percentiles of that same
-    /// distribution (p40 0.67, p50 0.77, p60 0.83, p75 0.90) is what the
-    /// sweep measured; see the value chosen below for what it bought and what
-    /// the publication verdict caught on the way through.
-    ///
-    /// Overridable for that sweep by `REPLAY_CFG_definiteUtilityTopConfidence`
-    /// so walking it costs a run rather than a rebuild. Read once: this sits
-    /// inside a per-asset loop and `ProcessInfo.environment` bridges the whole
-    /// environ block on every access (see `EnvironmentFlags`).
+    /// How confidently a utility subject has to be named before the top label alone
+    /// convicts. One definition for the rule below and `junkAttribution`'s
+    /// `semantic.utilityTopLabel` arm. Overridable for sweeps by
+    /// `REPLAY_CFG_definiteUtilityTopConfidence`, and read once because
+    /// `ProcessInfo.environment` is costly inside a per-asset loop.
     static let definiteUtilityTopConfidence: Double = {
         let fallback = 0.55
         guard let raw = ProcessInfo.processInfo
@@ -1973,12 +1531,9 @@ public enum CoreDedupePolicy {
         return value
     }()
 
-    /// A frame whose *top* label is a utility subject at high confidence and
-    /// which shows no real person is an appliance/errand photo, whatever
-    /// event it was captured inside. Feed audits found machine:0.98 frames
-    /// riding into montages because event-level worthiness averaged them
-    /// away. Confidence is deliberately high: a 0.17 "machine" is a scene
-    /// that merely contains machinery.
+    /// A top label that is a utility subject at high confidence, with no real
+    /// person, marks an appliance or errand photo whatever event it was in. The bar
+    /// is high because a weak "machine" only means the scene contains machinery.
     static func isDefiniteUtilitySubject(_ signal: VisionSignals) -> Bool {
         if let top = signal.sceneLabels.first,
            top.confidence >= definiteUtilityTopConfidence,
@@ -1986,29 +1541,11 @@ public enum CoreDedupePolicy {
            !EventWorthiness.countsPeople(signal) {
             return true
         }
-        // THE DOCUMENTATION ARM STANDS DOWN AT INTAKE (the owner's
-        // generous-in / strict-out doctrine, measured before believed).
-        // The wall sweep found intake is not the binding constraint —
-        // ablating this arm alone buys 69% of everything loosening can
-        // ever buy (+24 shipped frames, +9 whole moments, 0 provenance
-        // violations, verdict declines 4 -> 5, holds at 300 assets) — and
-        // the eyes-pass over its 41 marginal admits found the white dog
-        // four times, the owner's father with a medal round his neck, his
-        // parents in front of the Bay Bridge, and a studio-lot Ferrari,
-        // against two frames of genuine documentation (a bearing heater,
-        // wall wiring). A wall that eats ten memories to stop two errands
-        // is doing the verdict's job, badly, in the wrong place; the junk
-        // probe, the screen walls and PostVerdict remain, and the arm
-        // still names frames diagnostically via `junkAttribution`.
-        // WRITING KEEPS THE WALL. A passport spread, a printed page, a
-        // handwritten list — frames whose labels say the subject IS a
-        // document — are the class this wall exists for and the class the
-        // eyes-pass found none of among its false kills. The stand-down is
-        // for the CO-OCCURRENCE convictions (errands, construction,
-        // interiors), which is where the dog and the medal died. World
-        // signage ("sign") deliberately does not keep the wall: a sign is
-        // place evidence before it is a document, and the Meta-HQ cohort
-        // died to sign-vocabulary once already.
+        // The documentation arm does not convict at intake: it caught too many real
+        // memories. The junk probe, the screen walls and `PostVerdict` remain, and
+        // `junkAttribution` still names the class. Frames whose labels say the subject
+        // is writing keep the wall. `sign` does not count, since a sign is evidence of
+        // a place before it is a document.
         let writing: Set<String> = [
             "document", "printed page", "handwriting", "screenshot"
         ]
@@ -2031,18 +1568,15 @@ public enum CoreDedupePolicy {
         return false
     }
 
-    /// Concerts, festivals, fireworks, parties: dark, blurred, and loud —
-    /// and exactly the frames people keep forever. Vision's aesthetic model
-    /// grades them like failed landscape photography (a beloved 80-second
-    /// crowd video died at ae=0.38), so experience context earns an exemption
-    /// from the adaptive floor. A tiny absolute bar still drops pocket
-    /// videos and pure-black frames, and every semantic wall still applies.
+    /// Concerts, fireworks and parties are dark and blurred, and the aesthetic
+    /// model grades them low, so experience context exempts them from the adaptive
+    /// floor. A small absolute bar still drops pocket videos and black frames, and
+    /// every semantic wall still applies.
     static let experienceContextLabels = SceneWords.experience
 
-    /// Is this frame IN an experience — concert, crowd, stage, party? The
-    /// label half of `isExperienceMoment`, on its own, because the aesthetic
-    /// half answers a different question (see `M2PostGeneration.isAliveClip`)
-    /// and one caller needs this one without it.
+    /// Whether this frame is in an experience (concert, crowd, stage, party): the
+    /// label half of `isExperienceMoment`, for callers that do not want the
+    /// aesthetic half.
     static func hasExperienceContext(_ signal: VisionSignals) -> Bool {
         signal.sceneLabels.contains {
             $0.confidence >= 0.30
@@ -2055,30 +1589,13 @@ public enum CoreDedupePolicy {
         return hasExperienceContext(signal)
     }
 
-    /// A CLIP WITH COMPANY IN IT, whatever the exposure meter thinks.
+    /// A clip with company in it, whatever its exposure.
     ///
-    /// The predicate itself lives here rather than in generation because two
-    /// stages ask it — `M2PostGeneration.isAliveClip` at the in-post seat
-    /// contests, and the ranker's budget wall when it decides which frames of
-    /// a folded sitting travel — and a question two stages answer by two
-    /// different rules is a question nobody has answered. The reasoning, the
-    /// clip it was written for and the cost are all recorded at
-    /// `M2PostGeneration.isAliveClip`; this is only the shape of the test.
-    ///
-    /// `faceBar` is the caller's own frame-scale bar for "somebody is in this"
-    /// — `faceAreaBar`, discovered per library — because a typed 1% calls
-    /// every distant person not a person, which is most of what a stadium
-    /// looks like. Behind `rank.aliveClipsWinSeats`.
-    ///
-    /// **A CLIP'S LIFE IS THE LIFE ANYWHERE IN IT (H3, 0822).** The top-level
-    /// `faceRects` of a video are one SAMPLED FRAME's answer — the first — and
-    /// asking a still's question of something that moves is how the owner's
-    /// missing concert video went missing. `AF171A43`, sixteen seconds of the
-    /// crowd he was standing in, carries no face at t=0 and TWO at t=5.3 and
-    /// one at t=6.6; the stage washes that shipped instead carry none in any
-    /// sampled frame at all. So every sampled frame gets a vote, from
-    /// `videoFrames`, which the pipeline has been storing all along. A still
-    /// is unaffected: it has one frame and this reads it.
+    /// Generation's seat contests (`M2PostGeneration.isAliveClip`) and the ranker's
+    /// budget wall share this one test. `faceBar` is the caller's per-library bar
+    /// for "somebody is in this". Every sampled frame in `videoFrames` gets a say,
+    /// because the top-level `faceRects` are one frame's answer and people can
+    /// appear seconds later. Behind `rank.aliveClipsWinSeats`.
     public static func clipIsAlive(
         _ asset: AssetRecord,
         signal: VisionSignals?,
@@ -2099,34 +1616,13 @@ public enum CoreDedupePolicy {
         }
     }
 
-    /// Swipe from one of these frames to the other: does the picture change?
+    /// Swipe from one of these frames to the other: does the picture change? Used by
+    /// the in-post cap, the whole-post wall and stranded-frame absorption.
     ///
-    /// One definition, three consumers — the in-post cap, the whole-post wall,
-    /// and stranded-frame absorption — because a page that three stages judge
-    /// by three different rules is a page nobody has judged.
-    ///
-    /// Two frames are one moment on one page when they are close in BOTH the
-    /// clock and the embedding. Each axis alone was measured and each alone is
-    /// wrong, in opposite directions:
-    ///
-    /// * **Distance alone** was tried twice here and reverted twice
-    ///   (269 → 192 posts), and it cannot see a serving line: nine frames of
-    ///   one buffet counter sit 0.55–0.90 apart because the embedding is
-    ///   looking at the food in the tray, not the counter it sits on.
-    /// * **The clock alone** calls a concert a retake. Eight frames of one
-    ///   show inside eighteen seconds are two performers, a stage screen, a
-    ///   crowd in red smoke and a lone figure on the catwalk — eight different
-    ///   photographs — and 46 seconds of a buffet line is nine different
-    ///   dishes. Measured over every labelled same-day still pair, two frames
-    ///   shot 0–5 s apart are the same picture to the owner only 48% of the
-    ///   time. A rate rule would have deleted both of those posts.
-    ///
-    /// Together they decide: inside `sameMomentWindow` and under
-    /// `sameMomentPageDistance`, 87% of pairs are ones the owner himself
-    /// grouped as one picture.
-    ///
-    /// A frame the vector space cannot judge is never called a repeat — the
-    /// same stance `capVisibleDuplicates` takes, for the same reason.
+    /// Two frames are one moment when close in both clock and embedding
+    /// (`sameMomentWindow`, `sameMomentPageDistance`). Distance alone misses a row
+    /// of similar scenes, and the clock alone calls a concert a retake. A frame
+    /// without an embedding is never called a repeat.
     public static func isSameMomentOnPage(
         lhsDate: Date,
         lhsVector: [Double]?,
@@ -2144,20 +1640,13 @@ public enum CoreDedupePolicy {
         return distance <= configuration.sameMomentPageDistance
     }
 
-    /// How much text geometry a frame may carry and still be spared by the
-    /// big-face guard. 0.06 is the same bar the learned-wall face-veto study
-    /// arrived at from the other direction; the meme the regression suite
-    /// pins sits at 0.38.
+    /// How much text geometry a frame may carry and still be spared by the big-face
+    /// guard.
     static let bigFaceGuardTextCoverageCeiling = 0.06
 
-    /// The labels that condemn a frame on their own, whatever else is in it.
-    ///
-    /// Includes the vocabulary Vision actually emits on a real camera roll
-    /// (measured: document, printed page, handwriting, chart, diagram), not
-    /// only the words a taxonomy would guess. Lifted out of
-    /// `isSemanticUtility` so the big-face guard can refuse to override them:
-    /// "a confident screenshot is a screenshot even when it is full of
-    /// people" is a measured rule, and a face must not undo it.
+    /// The labels that condemn a frame on their own, in the vocabulary Vision emits.
+    /// Kept apart from `isSemanticUtility` so the big-face guard can refuse to
+    /// override them.
     static let definitiveUtilityLabels: Set<String> = [
         "screenshot", "screen shot", "screen capture", "receipt",
         "whiteboard", "document scan", "source code", "spreadsheet",
@@ -2165,9 +1654,9 @@ public enum CoreDedupePolicy {
         "diagram"
     ]
 
-    /// True when one of those labels is present at strength — the frames the
-    /// big-face guard must leave alone (a photographed squad list and a
-    /// passport spread both carry card portraits above the area bar).
+    /// True when one of those labels is present at strength. The big-face guard
+    /// leaves such frames alone, since photographed lists and passports carry card
+    /// portraits above the area bar.
     static func hasDefinitiveUtilityLabel(_ signal: VisionSignals) -> Bool {
         signal.sceneLabels.contains { label in
             label.confidence >= 0.50
@@ -2184,11 +1673,8 @@ public enum CoreDedupePolicy {
         _ signal: VisionSignals,
         configuration: TuningConfiguration
     ) -> Bool {
-        // Three or more REAL-sized faces is a group photo whatever the
-        // labels say — Vision co-fires document/screenshot on flash-lit
-        // groups. The size requirement keeps FIFA squad screens out: a
-        // photographed transfer list carries a dozen card portraits, every
-        // one under a percent of the frame.
+        // Three or more real-sized faces is a group photo whatever the labels say. The
+        // size requirement keeps photographed card lists out.
         func normalized(_ label: String) -> String {
             label
                 .lowercased()
@@ -2200,26 +1686,16 @@ public enum CoreDedupePolicy {
             (label: normalized($0.label), confidence: $0.confidence)
         }
         let definitiveLabels = definitiveUtilityLabels
-        // A confident screenshot is a screenshot even when it is full of
-        // people. This is checked BEFORE the group-photo exemption below:
-        // measured against a library seeded with real phone screenshots, the
-        // only three that reached the feed were app screens showing avatars —
-        // four and thirteen detected faces, and `screenshot: 0.95`. Vision had
-        // named them correctly and the exemption overrode it.
-        // Raising this bar when many faces are present was tried and reverted:
-        // the frames it was meant to rescue turned out to be FIFA squad screens
-        // photographed off a monitor, which carry a dozen card portraits and
-        // score screenshot ~0.80. A confident screenshot label wins outright.
+        // A confident screenshot is a screenshot even when it is full of people, so
+        // this comes before the group exemption. Raising the bar when there are many
+        // faces would let photographed card screens through.
         if labels.contains(where: {
             $0.confidence >= 0.50 && definitiveLabels.contains($0.label)
         }) {
             return true
         }
-        // Three or more REAL-sized faces is a group photo whatever the weaker
-        // labels say — Vision co-fires document/screenshot on flash-lit groups
-        // (a seven-face scarf photo died to document:0.21). The size
-        // requirement keeps photographed squad lists out: a transfer screen
-        // carries a dozen card portraits, every one under a percent of frame.
+        // Three or more real-sized faces is a group photo whatever the weaker labels
+        // say; Vision co-fires document on flash-lit groups.
         if signal.faceCount >= 3,
            hasCompanyInFrame(signal) {
             return false
@@ -2243,22 +1719,17 @@ public enum CoreDedupePolicy {
             $0.confidence >= 0.30 && screenOrTextLabels.contains($0.label)
         }
         if hasDocument && hasScreenOrText {
-            // Labels alone, with nothing written in the frame. Vision co-fires
-            // document/printed_page on ordinary scenes — a couple at a New York
-            // restaurant (people:0.82, two faces, document:0.48) died here with
-            // a text coverage of 0.007, i.e. no text at all. A real document or
-            // printed page carries text geometry; a face plus a caption (the
-            // meme case this branch exists for) carries much more than this.
+            // Labels alone, with nothing written in the frame. Vision co-fires document on
+            // ordinary scenes, while a real document or a captioned meme carries far more
+            // text than this.
             let coverage = signal.textRegionCoverage ?? 0
             if signal.faceCount >= 1, coverage < 0.02 { return false }
             return true
         }
 
-        // Text geometry alone cannot condemn a live moment: a jumbotron full
-        // of lyrics reads as dense text, and it killed concert crowd videos
-        // (one at ae=0.77) as "utility". Experience context keeps the frame;
-        // documents and screens never carry it. A bare "people" label is NOT
-        // enough — memes are exactly a face plus dense caption text.
+        // Text geometry alone cannot condemn a live moment: a screen of lyrics at a
+        // concert reads as dense text. Experience context keeps the frame. A bare
+        // "people" label is not enough, since memes are a face plus caption text.
         if signal.sceneLabels.contains(where: {
             $0.confidence >= 0.25
                 && CoreDedupePolicy.experienceContextLabels.contains(
@@ -2267,13 +1738,9 @@ public enum CoreDedupePolicy {
         }) {
             return false
         }
-        // Text *geometry* is unreliable on exactly the scenes worth keeping.
-        // `DetectTextRectangles` fires on the grain of a dark sky and on
-        // rippling water, so dense-text alone condemned an aurora over the bay
-        // (aesthetic 0.84, label aurora:0.72), a lagoon (water_body:0.85), and
-        // a nine-person group photo at night. A document never carries one of
-        // these labels at strength, so a confident natural-scene subject means
-        // the rectangles are detector noise rather than writing.
+        // `DetectTextRectangles` fires on sky grain and rippling water. A document
+        // never carries a natural-scene label at strength, so a confident one means
+        // the rectangles are noise.
         if signal.sceneLabels.contains(where: {
             $0.confidence >= 0.60
                 && naturalSceneLabels.contains(
@@ -2284,10 +1751,8 @@ public enum CoreDedupePolicy {
         }) {
             return false
         }
-        // A crowd of real people is a group photo, whatever the rectangles
-        // say — but only when nothing names a document or a screen, which is
-        // what keeps photographed squad lists (a dozen tiny card portraits)
-        // condemned even though they count as faces.
+        // A crowd of real people is a group photo whatever the rectangles say, unless
+        // something names a document or a screen.
         if signal.faceCount >= 3, !hasDocument, !hasScreenOrText {
             return false
         }

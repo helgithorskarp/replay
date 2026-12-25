@@ -1,77 +1,44 @@
 import Foundation
 
-/// WHAT A PLACE IS TO THIS PERSON — with no gazetteer, no network and no name.
+/// What a place is to this person, with no gazetteer, no network and no name.
 ///
-/// Half of this owner's library carries a coordinate and not one of them ever
-/// reached a caption. The coordinate travelled as far as a coarse grid-cell
-/// string and was then used as a key into `namedPlaces`, a dictionary that is
-/// `[:]` on every real device, so ten written place templates had never once
-/// fired and 81% of his subheads were bare calendar.
+/// A geocoder is a network call, which `ReplayCore` never makes, and it can
+/// fail under throttling so the same roll captions differently on two runs. A
+/// gazetteer carries a licence question. So the library's own coordinates are
+/// clustered, and a post knows how many days happened at its place, whether
+/// the reader ever came back, and whether it is the place they are at most.
 ///
-/// The reflex fix is a name — a reverse geocoder or a bundled gazetteer. Both
-/// were considered and both were declined for this pass. A geocoder is a
-/// network call, and `ReplayCore` makes none; it also fails silently under
-/// throttling, so the same roll would caption differently on two runs. A
-/// gazetteer is offline and deterministic but carries a licence question, and
-/// the best word it could give him is "Reykjavík" on 336 of his 569 geotagged
-/// days — true, and boring, which is the defect restated.
-///
-/// So this says what a place IS TO HIM instead of what it is called. Cluster
-/// the roll's own coordinates once and a post knows three things it has never
-/// known: how many days of his whole life happened here, whether he ever came
-/// back, and whether this is the place he is at most. None of that needs a
-/// name, a network, or a byte of new data, and every one of them is a better
-/// caption than a proper noun would be.
-///
-/// THE SHAPE IS THE GENERAL CASE, NOT HIS. Measured on his roll: 78 places
-/// from 569 geotagged days, one holding 336 of them (59%), a second holding
-/// 84, and a long tail of 55 places he visited exactly once. One dominant
-/// pole, one secondary pole and a tail of one-offs is what a camera roll IS.
-/// Nothing here is a distance from a named city or a hardcoded home: home is
-/// DISCOVERED as the cluster holding the most days, and every band below is a
-/// count of his own visits.
-///
-/// Pure, deterministic, offline, and a function of the asset records alone —
-/// identical on the Mac harness and on the phone.
+/// Home is discovered as the cluster holding the most days, and every band
+/// below is a count of visits. Pure, deterministic and offline, a function of
+/// the asset records alone, so the Mac and the phone agree.
 public struct PlaceIdentity: Sendable, Equatable {
     // MARK: - The four constants, and why each is what it is
 
-    /// How close two DAY CENTROIDS have to be to be the same place.
+    /// How close two day centroids have to be to be the same place.
     ///
-    /// Membership is by distance and never by the existing 0.2° grid cell
-    /// (`ReplayMath.placeKey`). That grid is anisotropic at high latitude and
-    /// splits this owner's metro area in two: at 0.2° his top two cells hold
-    /// 355 and 106 days, and at 1.5 km leader clustering the same days resolve
-    /// cleanly as 336 and 84. A grid cell is fine for lens eligibility; it
-    /// cannot answer "is this the same place".
+    /// Distance, not the coarse grid cell of `ReplayMath.placeKey`: that grid is
+    /// anisotropic at high latitude and can split one town in two.
     public static let clusterRadiusKilometres = 1.5
 
-    /// How close a single FRAME has to be to a place's centre to be counted at
-    /// it. Twice the clustering radius, because the clustering radius is about
-    /// a day's centroid and an individual photograph legitimately sits a
-    /// radius away from the middle of its own day.
+    /// How close a single frame has to be to a place's centre to be counted at
+    /// it. Twice the clustering radius, because an individual photograph can sit
+    /// a radius away from the middle of its own day.
     public static let membershipRadiusKilometres = 2 * clusterRadiusKilometres
 
-    /// Days at one place further apart than this are different VISITS.
+    /// Days at one place further apart than this are different visits.
     ///
-    /// Visits and not days are what "how many times have I been here" means. A
-    /// five-day trip somewhere he never returned to is ONE visit, and counting
-    /// its days would have the fifth morning captioned "the fifth time here".
+    /// "How many times have I been here" counts visits: a five-day trip is one.
     public static let visitBreakDays = 3
 
-    /// Visits that make a place one of the regular ones. Below it a place is
-    /// somewhere he has been a handful of times and the copy may say so
-    /// outright; at or above it the only honest register is "the usual spot".
+    /// Visits that make a place one of the regular ones.
     public static let regularPlaceVisits = 8
 
     /// A run of away days this long, ending on a home day, is a homecoming.
     /// Two, because one night elsewhere is not a trip to come back from.
     public static let homecomingMinimumAwayDays = 2
 
-    /// How soon after the last away day the home day has to land for the home
-    /// day to be the FIRST day back. Without it a home photograph taken a
-    /// fortnight after a trip would claim a homecoming that happened while he
-    /// was not photographing anything.
+    /// How soon after the last away day the home day has to land to count as the
+    /// first day back. A home photograph taken much later is not a homecoming.
     public static let homecomingMaximumGapDays = 2
 
     // MARK: - The model
@@ -104,12 +71,9 @@ public struct PlaceIdentity: Sendable, Equatable {
     public var homeIndex: Int?
     /// Home days that end a run of away days, and how long that run was.
     public var homecomings: [Int: Int]
-    /// What "far from home" means ON THIS ROLL: the 75th percentile of the
-    /// nonzero place-to-home distances, floored at 100 km. Zero when the
-    /// roll has no home or never leaves it — the far register then never
-    /// speaks, which is the honest answer. A fixed number here would be a
-    /// bar measured from one particular house; a commuter who crosses a
-    /// border daily must not read "far from home" over breakfast.
+    /// What "far from home" means on this roll: the 75th percentile of the
+    /// nonzero place-to-home distances, floored at 100 km. Zero when the roll
+    /// has no home or never leaves it, and the far wording is then never used.
     public var farKilometresBar: Double
 
     public static let empty = PlaceIdentity(
@@ -132,9 +96,7 @@ public struct PlaceIdentity: Sendable, Equatable {
 
     // MARK: - Building
 
-    /// One pass over the roll. O(days × places) haversine — 569 × 78 on this
-    /// owner's library, which is nothing beside the per-asset work the same
-    /// context already does.
+    /// One pass over the roll, O(days × places) in haversine distances.
     public static func build(
         assets: [AssetRecord],
         deviceTimeZone: TimeZone
@@ -154,8 +116,8 @@ public struct PlaceIdentity: Sendable, Equatable {
         }
         guard !coordinatesByDay.isEmpty else { return .empty }
 
-        // A DAY is the unit, not a frame. Forty photographs of one afternoon
-        // would otherwise elect the afternoon as home.
+        // A day is the unit, not a frame, so one busy afternoon does not elect
+        // itself as home.
         var dayCentres: [(day: Int, centre: Coordinate)] = []
         dayCentres.reserveCapacity(coordinatesByDay.count)
         for day in coordinatesByDay.keys.sorted() {
@@ -219,9 +181,8 @@ public struct PlaceIdentity: Sendable, Equatable {
             )
         }
 
-        // HOME IS DISCOVERED, NEVER TYPED IN. Most days wins; the earliest
-        // first day and then the coordinate itself break ties, so two rolls
-        // with the same shape elect the same home.
+        // Home is discovered: most days wins, and the earliest first day and then
+        // the coordinate break ties, so the choice is deterministic.
         var homeIndex: Int?
         for index in places.indices {
             guard let current = homeIndex else { homeIndex = index; continue }
@@ -266,7 +227,7 @@ public struct PlaceIdentity: Sendable, Equatable {
                     }
                     awayRun = 0
                 } else if places[place].isRegular {
-                    // An errand to a place he goes to constantly is not a
+                    // An errand to a place visited constantly is not a
                     // trip, and coming back from one is not a homecoming.
                     awayRun = 0
                 } else {
@@ -284,11 +245,8 @@ public struct PlaceIdentity: Sendable, Equatable {
                 .map { ReplayGeography.distanceKilometers(from: home, to: places[$0].centre) }
                 .filter { $0.isFinite && $0 > 0 }
                 .sorted()
-            // A percentile of one is not a standard: with fewer than five
-            // away-places the "usual radius" is whatever the roll happens to
-            // hold, and a student's single university town 150 km out read
-            // as "nowhere near home" forty times. No distribution, no far
-            // register — silence is the honest answer on a two-place roll.
+            // A percentile needs a distribution. With fewer than five away places
+            // there is no far wording.
             if distances.count >= 5 {
                 let p75 = distances[min(distances.count - 1, (distances.count * 3) / 4)]
                 farBar = max(100, p75)
@@ -305,17 +263,9 @@ public struct PlaceIdentity: Sendable, Equatable {
 
     // MARK: - Asking
 
-    /// What this post's frames say about where they were, or nil when the
-    /// post may not make a place claim at all.
-    ///
-    /// Three refusals, and each one is a wrong caption that would otherwise
-    /// have shipped:
-    ///
-    /// * no frame carries a coordinate — the roll simply does not know;
-    /// * fewer than half the frames carry one — "one geotagged member does not
-    ///   put the whole month there", which is the rule `placeName` already
-    ///   obeys at the merge;
-    /// * the frames disagree — a post spanning two places is about neither.
+    /// What this post's frames say about where they were, or nil when the post
+    /// may not make a place claim: no frame carries a coordinate, fewer than
+    /// half do, or they disagree about the place.
     public func facts(
         for members: [AssetRecord],
         deviceTimeZone: TimeZone
@@ -338,8 +288,8 @@ public struct PlaceIdentity: Sendable, Equatable {
         guard let index = chosen else { return nil }
         let place = places[index]
 
-        // The day the post ANCHORS on, read off its earliest geotagged frame
-        // so the ordinal below is asked about a day the place actually holds.
+        // The post's anchor day is its earliest geotagged frame's, so the visit
+        // ordinal is asked about a day the place holds.
         let anchorDay = located.compactMap {
             Self.localDayIndex(for: $0, deviceTimeZone: deviceTimeZone)
         }.min()
@@ -380,11 +330,9 @@ public struct PlaceIdentity: Sendable, Equatable {
 
     /// Home, when somebody plainly lives there.
     ///
-    /// `homeIndex` is most-days-wins, so a six-frame fixture and a three-week
-    /// trip crown a "home" too, and a rule that silences home would then
-    /// silence exactly the places such a roll is about. A month of separate
-    /// days, and a quarter of everywhere the roll goes, is a place someone
-    /// lives.
+    /// `homeIndex` is most-days-wins, so a short fixture or a single trip also
+    /// has one. Requiring 30 days and a quarter of all days keeps rules that
+    /// silence home from silencing those.
     public var livedInHome: Place? {
         guard let homeIndex, places.indices.contains(homeIndex) else {
             return nil
@@ -420,17 +368,10 @@ public struct PlaceIdentity: Sendable, Equatable {
         return best
     }
 
-    /// Days since 1970-01-01 of the frame's own LOCAL date.
-    ///
-    /// The asset's capture zone with the device as fallback — the same
-    /// convention day clustering and `labelDayCounts` use, so a place counting
-    /// days counts the days the feed itself groups by. Every geotagged frame
-    /// carries a coordinate-derived zone on both the phone and the harness, so
-    /// this answer does not move when the Mac's clock is in a different
-    /// hemisphere from his.
-    ///
-    /// A day INDEX and not a `yyyymmdd` key, because every question below is
-    /// arithmetic on distances between days.
+    /// Days since 1970-01-01 of the frame's own local date, in its capture zone
+    /// with the device zone as fallback. Day clustering and `labelDayCounts` use
+    /// the same convention. A day index, not a `yyyymmdd` key, because callers do
+    /// arithmetic on it.
     static func localDayIndex(
         for asset: AssetRecord,
         deviceTimeZone: TimeZone
@@ -455,10 +396,8 @@ public struct PlaceIdentity: Sendable, Equatable {
 }
 
 public extension CaptionInputs {
-    /// ONE PLACE FOR ONE FACT. Every pass that re-cuts a post has to be able
-    /// to set or drop the whole relation in one move, and a relation half
-    /// applied is how "the fourth of july, documented" reached a photograph
-    /// taken on the nineteenth of August.
+    /// Sets or drops the whole place relation at once, so a re-cut post never
+    /// keeps half of one.
     mutating func apply(placeFacts: PlaceFacts?) {
         guard let facts = placeFacts else {
             clearPlaceRelation()
@@ -474,15 +413,6 @@ public extension CaptionInputs {
         placeEverReturned = facts.everReturned
         placeHomecomingAfterDays = facts.homecomingAfterDays
     }
-
-    // `adoptPlaceRelation(from:)` lived here and retired 0821 with its only
-    // caller. It existed so the App could re-caption a queued post from the
-    // freshest CANDIDATE sheet while taking the place relation off the
-    // SHIPPED one — the candidates describe the cut that went into ranking,
-    // and a relation ranking has since re-derived or refused is still
-    // standing on that copy. The App no longer re-captions anything: a
-    // caption is decided at the mint from the post's own sheet, so there are
-    // no two sheets left to reconcile.
 
     /// The post may no longer say where it was.
     mutating func clearPlaceRelation() {
@@ -500,14 +430,14 @@ public extension CaptionInputs {
 
 /// The place relation a single post is entitled to speak about.
 public struct PlaceFacts: Sendable, Equatable {
-    /// Distinct days of the WHOLE roll spent at this place.
+    /// Distinct days of the whole library spent at this place.
     public var visitDays: Int
     /// Distinct visits — runs of days close enough together to be one going.
     public var visitCount: Int
     /// Which visit this post sits in, 1-based. `nil` when the post's anchor
     /// day is not one the place holds.
     public var visitOrdinal: Int?
-    /// This is the place he is at most.
+    /// This is the place the reader is at most.
     public var isHome: Bool
     public var kilometresFromHome: Double?
     /// Past the 75th percentile of everywhere this roll goes (>=100 km).
