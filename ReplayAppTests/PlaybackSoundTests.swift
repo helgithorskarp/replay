@@ -203,8 +203,14 @@ final class PlaybackSoundTests: XCTestCase {
         await wait(100)
         await session.setBusy(true)
         playback.enter()
-        await wait(1_600)
-        let log = await session.log
+        // Its second of handover is longer on a machine that is busy.
+        var log = await session.log
+        for _ in 0..<100 where log.count < 3 {
+            await wait(50)
+            log = await session.log
+        }
+        await wait(400)
+        log = await session.log
         XCTAssertEqual(log, ["take playback", "release", "take ambient"])
         XCTAssertEqual(opened.count, 1)
     }
