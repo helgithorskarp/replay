@@ -139,6 +139,7 @@ final class ComingBackTests: XCTestCase {
         XCTAssertEqual(model.queueGeneration, generation)
         var after = model.persisted.feedState
         after.likedPostIDs = before.likedPostIDs
+        after.readerChoices = before.readerChoices
         XCTAssertEqual(after, before)
     }
 

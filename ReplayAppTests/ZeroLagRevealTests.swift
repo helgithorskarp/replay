@@ -244,21 +244,5 @@ final class ZeroLagRevealTests: XCTestCase {
         model.setSceneActive(true)
         XCTAssertLessThanOrEqual(try XCTUnwrap(model.lastPassHeartbeat), .now)
     }
-
-    /// An index from before photographs were read ahead of being shown opens
-    /// on its first posts instead of waiting for all of it to be read.
-    @MainActor
-    func testAFinishedIndexNobodyHasReadOpensLikeANewOne() {
-        let model = modelAtTheEndOfAPass(posts: 30, unread: Set(0..<30))
-        model.persisted.checkpoint.lastCompletedAt = .now
-        XCTAssertFalse(model.isMakingFirstChapter)
-        model.reopenUnreadIndex()
-        XCTAssertTrue(model.isMakingFirstChapter)
-
-        let read = modelAtTheEndOfAPass(posts: 30, unread: [4])
-        read.persisted.checkpoint.lastCompletedAt = .now
-        read.reopenUnreadIndex()
-        XCTAssertFalse(read.isMakingFirstChapter, "somebody is reading this one")
-    }
 }
 #endif

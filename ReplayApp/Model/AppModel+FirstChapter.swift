@@ -14,19 +14,6 @@ extension AppModel {
             && persisted.feedState.streamingReveal?.isOpen != true
     }
 
-    /// An index from before photographs were read ahead of being shown is
-    /// finished and holds nothing that may be shown. Reading all of it would
-    /// be a long wait, so it opens the way a new library does: on its first
-    /// posts, with the rest behind them.
-    func reopenUnreadIndex() {
-        guard persisted.checkpoint.lastCompletedAt != nil,
-              posts.isEmpty, !persisted.feedState.queue.isEmpty
-        else { return }
-        persisted.checkpoint.lastCompletedAt = nil
-        persisted.feedState.streamingReveal = nil
-        revealedSpecsByID.removeAll()
-    }
-
     /// Looks at the first chapter and opens the feed on it.
     ///
     /// - Parameter resumes: whether part of this library was looked at before

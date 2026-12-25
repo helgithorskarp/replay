@@ -1287,13 +1287,28 @@ final class AppModel {
 
     func setSceneActive(_ active: Bool) {
         isSceneActive = active
-        noteWaitSceneActive(active)
-        if active { visitIsOpen = true }
+        if active {
+            visitIsOpen = true
+            let away = leftAt.map { ContinuousClock.now - $0 } ?? .zero
+            leftAt = nil
+            // A pass that slept while the app was away has not been silent,
+            // and the watchdog must not take it for a hung one.
+            // One that worked on meanwhile gets no credit into the future.
+            if let heartbeat = lastPassHeartbeat {
+                lastPassHeartbeat = min(.now, heartbeat + away)
+            }
+            noteWaitReturned(after: away)
+        } else {
+            // The way back passes through `.inactive` too, and that is not
+            // leaving again.
+            if leftAt == nil { leftAt = .now }
+            waitEstimate.interrupted()
+        }
         // THE CLOCK BEHIND A NEW VISIT, stamped on the way out rather than on
         // the way in: what the next opening needs to know is when this one
         // ended. Written on `.inactive` as well as `.background`, so a control
         // centre swipe leaves the same mark a real exit does, and only when
-        // leaving: the app also passes through `.inactive` on its way back.
+        // leaving.
         if !active, visitIsOpen {
             visitIsOpen = false
             lastActiveAt = .now
@@ -1750,6 +1765,9 @@ final class AppModel {
         libraryLooksEmpty = false
         onScreenPostID = nil
         readerIsAtTheEnd = false
+        // Whatever was started beside the pass (the globe's stories) reads this
+        // before it writes anything down.
+        passGeneration &+= 1
         playback.stop()
         photoLibrary.stopFetchingAhead()
         photoLibrary.setSiblingFallbacks([:])
@@ -1815,6 +1833,7 @@ final class AppModel {
     /// card is not a post page), which silenced the starvation signal at the
     /// exact moment it mattered. It now demands a rerun and marks the trace.
     func didReachFeedTail() {
+        noteAPageWasTurned()
         readerIsAtTheEnd = true
         guard !firstPassComplete else { return }
         readerStarvedAt = Date()

@@ -56,6 +56,7 @@ extension AppModel {
             if let placing { output.state.queue = placing(output.state.queue) }
             return output
         }
+        var promised = promisedPostIDs
         var output = await arranged()
         for round in 0..<4 {
             guard !Task.isCancelled, passGen == passGeneration else { return nil }
@@ -73,6 +74,7 @@ extension AppModel {
                 passGen: passGen
             )
             if lesson.isWorthArranging(inRound: round) {
+                promised = promisedPostIDs
                 output = await arranged()
             }
         }
@@ -110,6 +112,25 @@ extension AppModel {
             publishPersistedState()
             if phase == .indexing, !posts.isEmpty { arrive() }
         }
+    }
+
+    private var promisedPostIDs: Set<String> {
+        Set(persisted.feedState.streamingReveal?.revealedPostIDs ?? [])
+    }
+
+    /// Puts back the posts somebody turned to while `output` was being made.
+    private func keepWhatWasReached(
+        since promised: Set<String>, in output: inout ReplayPipelineOutput
+    ) {
+        guard let reveal = persisted.feedState.streamingReveal else { return }
+        let late = Set(reveal.revealedPostIDs).subtracting(promised)
+        guard !late.isEmpty else { return }
+        output.state.queue = StreamingRevealPolicy.keeping(
+            reached: persisted.feedState.queue.filter {
+                late.contains($0.id) && isCleared($0)
+            },
+            in: output.state.queue, state: reveal
+        )
     }
 
     /// Whether a post holds a photograph that was read and may not be shown,
