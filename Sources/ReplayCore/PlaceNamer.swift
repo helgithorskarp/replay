@@ -164,7 +164,8 @@ public final class PlaceNamer: @unchecked Sendable {
     /// is in, and refutes the name when that was elsewhere. The cover has to
     /// be placed one way or the other.
     private func isTrue(
-        of members: [AssetRecord], _ holds: (Coordinate, Bool) -> Bool
+        of members: [AssetRecord], coverAsks limit: TimeInterval = speaksForCover,
+        _ holds: (Coordinate, Bool) -> Bool
     ) -> Bool {
         members.enumerated().allSatisfy { offset, frame in
             let isCover = offset == 0
@@ -173,7 +174,7 @@ public final class PlaceNamer: @unchecked Sendable {
             }
             guard let witness = nearestFix(
                 to: frame.creationDate,
-                within: isCover ? Self.speaksForCover : Self.speaksFor
+                within: isCover ? limit : Self.speaksFor
             ) else { return !isCover }
             return holds(witness, isCover)
         }
@@ -249,7 +250,9 @@ public final class PlaceNamer: @unchecked Sendable {
 
     /// The cover was on the ground, its car park and its paths included: three
     /// times as far out as it may claim, as for a town. The rest of the day may
-    /// have strayed as far as a village names its country roads.
+    /// have strayed as far as a village names its country roads. A town is still
+    /// the same town hours later and a ground is not, so nobody that far off
+    /// speaks for the cover.
     private func isGroundOfAll(
         _ standing: [Standing], members: [AssetRecord]
     ) -> Bool {
@@ -257,7 +260,7 @@ public final class PlaceNamer: @unchecked Sendable {
             return true
         }
         guard let ground = standing.first?.venue else { return false }
-        return isTrue(of: members) { spot, isCover in
+        return isTrue(of: members, coverAsks: Self.speaksFor) { spot, isCover in
             ReplayGeography.distanceKilometers(from: spot, to: ground.centre)
                 <= (isCover
                     ? 3 * ground.kind.claimKilometres
@@ -369,11 +372,28 @@ public final class PlaceNamer: @unchecked Sendable {
         guard let best = ranked.first else { return nil }
         if !RuleSwitches.isDisabled("caption.placeNameNeedsMemberMajority") {
             guard best.value * 2 >= members.count,
-                  ranked.dropFirst().first.map({ $0.value < best.value }) != false,
-                  isTrue(of: members, { reaches(best.key, from: $0, isCover: $1) })
+                  ranked.dropFirst().first.map({ $0.value < best.value }) != false
+            else { return nil }
+            if let city = cityOfTheCover(best.key, members: members) { return city }
+            guard isTrue(of: members, { reaches(best.key, from: $0, isCover: $1) })
             else { return nil }
         }
         return best.key == homeTown ? nil : best.key
+    }
+
+    /// The words stand under the cover first. When it was taken in the city that
+    /// swallows the town most of the post was in, and the city is true of every
+    /// picture too, a person says the city: dinner in town after an afternoon at
+    /// a stadium whose quarter has a name of its own.
+    private func cityOfTheCover(
+        _ town: String, members: [AssetRecord]
+    ) -> String? {
+        guard let cover = members.first, let spot = Self.position(of: cover),
+              let city = settledTown(of: cover), city != town, city != homeTown,
+              resolver.town(city, swallows: town, around: spot),
+              isTrue(of: members, { reaches(city, from: $0, isCover: $1) })
+        else { return nil }
+        return city
     }
 
     /// The town of one frame. Where two towns have equal claims the days

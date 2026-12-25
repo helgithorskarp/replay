@@ -304,6 +304,19 @@ public final class PlaceNameResolver: @unchecked Sendable {
         }
     }
 
+    /// Whether one of these two towns is so much larger that it is the one
+    /// people name.
+    public func town(
+        _ city: String, swallows town: String, around spot: Coordinate
+    ) -> Bool {
+        let near = rows(of: townCells, around: spot, within: Self.ringKilometres)
+        func people(_ name: String) -> Double {
+            near.filter { spokenName(at: $0.index, isTown: true) == name }
+                .map(\.population).max() ?? 0
+        }
+        return people(city) >= Self.muchLarger * people(town)
+    }
+
     // MARK: - Rows
 
     private struct Row {

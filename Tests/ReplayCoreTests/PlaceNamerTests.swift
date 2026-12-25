@@ -362,6 +362,40 @@ struct PlaceNamerTests {
             == PlaceNamer.Name(venue: nil, town: "London"))
     }
 
+    /// A quarter with a name of its own does not name a dinner in the city. The
+    /// city names both, and only while the dinner is what the reader sees first.
+    @Test func theCoverIsInTheCityAndNotInItsQuarter() throws {
+        let rows = [
+            Fixture.london, Fixture.cannes, Fixture.antibes,
+            Fixture.town("Wembley", 51.55242, -0.29686, population: 102_856),
+        ]
+        let quarter = Frame(latitude: 51.5535, longitude: -0.2900)
+        let dinner = Frame(latitude: 51.5300, longitude: -0.2300)
+        #expect(try name(rows, [dinner, quarter, quarter, quarter]).town == "London")
+        #expect(try name(rows, [quarter, quarter, quarter, dinner]).town == "Wembley")
+        // Two towns of a size are two towns, and most of the post chooses.
+        let bay = Frame(latitude: 43.5800, longitude: 7.1200)
+        let border = Frame(latitude: 43.5630, longitude: 7.0600)
+        #expect(try name(rows, [border, bay, bay, bay]).town == "Antibes")
+    }
+
+    /// A town is still the same town hours later. A ground is left when the
+    /// match is over, so only a picture from the same hour says the cover is of it.
+    @Test func aGroundIsBorrowedOnlyFromTheSameHour() throws {
+        let rows = [
+            Fixture.london,
+            Fixture.venue("Wembley Stadium", .stadium, 51.55584, -0.27958),
+        ]
+        func venue(coverAt hour: Double) throws -> PlaceNamer.Name {
+            func match(_ hour: Double) -> Frame {
+                Frame(latitude: 51.5558, longitude: -0.2796, labels: ["stadium"], hour: hour)
+            }
+            return try name(rows, [Frame(hour: hour), match(0), match(0.5), match(1)])
+        }
+        #expect(try venue(coverAt: 2) == .init(venue: "Wembley Stadium", town: "London"))
+        #expect(try venue(coverAt: 5) == .init(venue: nil, town: "London"))
+    }
+
     /// Halfway between two towns, the days around the photograph know which
     /// one the trip was to. With nobody to ask it stays silent.
     @Test func anAmbiguousSpotGoesToTheTownOfTheDaysAroundIt() throws {
