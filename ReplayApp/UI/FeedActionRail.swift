@@ -13,7 +13,7 @@ struct FeedActionRail: View {
         GlassEffectContainer(spacing: ReplayStyle.buttonSpacing) {
             VStack(spacing: ReplayStyle.buttonSpacing) {
                 FeedActionButton(
-                    label: model.isLiked(post) ? "Liked" : "Like",
+                    label: model.isLiked(post) ? "Remove from Loved" : "Love",
                     systemImage: model.isLiked(post) ? "heart.fill" : "heart",
                     tint: model.isLiked(post) ? ReplayStyle.liked : ReplayStyle.ink
                 ) {

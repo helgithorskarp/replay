@@ -330,10 +330,10 @@ final class FeedGestureUITests: XCTestCase {
 
     func testALovedStoryOpensInItsOwnFeed() {
         let story = app.otherElements["feed-page-0"]
-        if app.buttons["Like"].firstMatch.isHittable { middle.doubleTap() }
-        XCTAssertTrue(app.buttons["Liked"].firstMatch.waitForExistence(timeout: 3))
+        if app.buttons["Love"].firstMatch.isHittable { middle.doubleTap() }
+        XCTAssertTrue(app.buttons["Remove from Loved"].firstMatch.waitForExistence(timeout: 3))
         middle.doubleTap()
-        XCTAssertTrue(app.buttons["Liked"].firstMatch.exists, "never un-hearts")
+        XCTAssertTrue(app.buttons["Remove from Loved"].firstMatch.exists, "never un-hearts")
         choose("Loved")
         XCTAssertTrue(app.otherElements["loved-page-0"].waitForExistence(timeout: 5))
         app.buttons["Close"].tap()

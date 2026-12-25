@@ -40,7 +40,7 @@ struct PostSpeech: ViewModifier {
                         action: model.toggleClipSound
                     )
                 }
-                Button(model.isLiked(post) ? "Remove heart" : "Heart") {
+                Button(model.isLiked(post) ? "Remove from Loved" : "Love") {
                     model.toggleLike(post)
                 }
                 Button(pages > 1 ? "Share this page" : "Share") {

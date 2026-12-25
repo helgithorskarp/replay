@@ -208,7 +208,7 @@ final class ShareUITests: XCTestCase {
     /// The same button in the other feed.
     func testSharingFromLoved() throws {
         launch()
-        if let heart = waitForVisible("Like", seconds: 2) { heart.tap() }
+        if let heart = waitForVisible("Love", seconds: 2) { heart.tap() }
         try XCTUnwrap(waitForVisible("Menu")).tap()
         app.buttons["Loved"].firstMatch.tap()
         XCTAssertNotNil(waitForVisible("Close"))

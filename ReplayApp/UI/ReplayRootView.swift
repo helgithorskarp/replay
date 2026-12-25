@@ -509,7 +509,7 @@ private struct IntroFeedPage: View {
                         .allowsHitTesting(false)
 
                     FeedActionButton(
-                        label: "Like",
+                        label: "Love",
                         systemImage: isLiked ? "heart.fill" : "heart",
                         tint: isLiked ? ReplayStyle.liked : ReplayStyle.ink
                     ) {
@@ -614,7 +614,8 @@ private struct IntroVideoPage: View {
             clipTaps += 1
         }
         .introClip(asset, player: $player, isShowing: isActive)
-        .accessibilityLabel("\(place). Video example, tap to toggle its sound.")
+        .accessibilityLabel("\(place), \(date). Sample video")
+        .accessibilityHint("Turns its sound on or off")
         .accessibilityAddTraits(.isButton)
     }
 }
