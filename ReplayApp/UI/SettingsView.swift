@@ -77,14 +77,17 @@ private struct PhotosSection: View {
                     }
                 }
             } footer: {
-                Text(Self.waitingSentence(waiting, needsWiFi: needsWiFi))
+                Text(Self.waitingSentence(
+                    model.waitingInICloud, count: waiting, needsWiFi: needsWiFi
+                ))
             }
         }
     }
 
-    static func waitingSentence(_ count: Int, needsWiFi: Bool) -> String {
-        let photos = AppModel.counted(count, "photo")
-        return needsWiFi
+    private static func waitingSentence(
+        _ photos: String, count: Int, needsWiFi: Bool
+    ) -> String {
+        needsWiFi
             ? "Connect to Wi-Fi with Low Data Mode off, then try again. \(photos) \(count == 1 ? "is" : "are") still only in iCloud."
             : "\(photos) \(count == 1 ? "is" : "are") only in iCloud. Replay adds \(count == 1 ? "it" : "them") on Wi-Fi while your iPhone charges, or when you ask."
     }

@@ -456,6 +456,11 @@ final class ComingBackTests: XCTestCase {
         state.ioFailureReasons["c"] = AppModel.deferredFetchReason
         model.replacePersistedStateForTesting(state)
         XCTAssertEqual(model.feedSummary, "0 posts from 2 photos")
+        XCTAssertEqual(model.waitingInICloud, "1 photo")
+        state.assets[0].mediaType = .video
+        model.replacePersistedStateForTesting(state)
+        XCTAssertEqual(model.feedSummary, "0 posts from 2 photos and videos")
+        XCTAssertEqual(model.waitingInICloud, "1 photo")
     }
 }
 #endif

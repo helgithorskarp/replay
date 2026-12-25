@@ -93,7 +93,7 @@ struct EmptyFeedView: View {
             case let .tooFewChosen(count):
                 MessageScreen(
                     title: "Not enough for a story yet",
-                    detail: "Replay found no story in the \(Self.items(count)) you picked. Add more photos from the same day or trip.",
+                    detail: "Replay found no story in the \(model.librarySays(count)) you picked. Add more photos from the same day or trip.",
                     action: .init("Add more photos") {
                         model.presentLimitedLibraryPicker()
                     },
@@ -117,7 +117,7 @@ struct EmptyFeedView: View {
             case let .nothingUsable(count):
                 MessageScreen(
                     title: "Nothing to show yet",
-                    detail: "Replay looked through \(Self.items(count)) and found no story. It leaves out screenshots, saved pictures and papers. Take some photos and come back.",
+                    detail: "Replay looked through \(model.librarySays(count)) and found no story. It leaves out screenshots, saved pictures and papers. Take some photos and come back.",
                     others: [settings],
                     safeAreaInsets: safeAreaInsets
                 )
@@ -158,9 +158,5 @@ struct EmptyFeedView: View {
             if now != hasWiFi { hasWiFi = now }
             try? await Task.sleep(for: .seconds(2))
         }
-    }
-
-    static func items(_ count: Int) -> String {
-        count == 1 ? "1 item" : "\(count.formatted()) items"
     }
 }

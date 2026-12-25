@@ -94,11 +94,16 @@ final class TrustTests: XCTestCase {
 
     @MainActor
     func testTheFeedIsSummedUpInOneSentence() {
-        XCTAssertEqual(AppModel.feedSummary(posts: 214, photos: 2_614),
-                       "214 posts from \(2_614.formatted()) photos")
-        XCTAssertEqual(AppModel.feedSummary(posts: 1, photos: 1), "1 post from 1 photo")
-        XCTAssertEqual(AppModel.feedSummary(posts: 3, photos: 40, onlyClips: true),
-                       "3 posts from 40 videos")
+        XCTAssertEqual(AppModel.counted(214, "post"), "214 posts")
+        XCTAssertEqual(AppModel.counted(1, "post"), "1 post")
+        XCTAssertEqual(AppModel.counted(2_614, photos: true, videos: false),
+                       "\(2_614.formatted()) photos")
+        XCTAssertEqual(AppModel.counted(40, photos: false, videos: true), "40 videos")
+        XCTAssertEqual(AppModel.counted(40, photos: true, videos: true),
+                       "40 photos and videos")
+        XCTAssertEqual(AppModel.counted(1, photos: true, videos: true),
+                       "1 photo or video")
+        XCTAssertEqual(AppModel.counted(0, photos: false, videos: false), "0 photos")
         XCTAssertEqual(AppModel.counted(photos: 1, videos: 0), "1 photo")
         XCTAssertEqual(AppModel.counted(photos: 0, videos: 1), "1 video")
         XCTAssertEqual(AppModel.counted(photos: 1, videos: 2), "3 photos and videos")

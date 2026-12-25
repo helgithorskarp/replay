@@ -9,16 +9,35 @@ extension AppModel {
         // Nobody has looked at the ones whose pixels are still in iCloud.
         let photos = firstPassComplete
             ? indexedAssets.count - deferredAssetCount : scoredAssetCount
-        // Stops at the first photograph, so a large library costs nothing here.
-        let hasPhotos = persisted.assets.contains { $0.mediaType != .video }
-        return Self.feedSummary(
-            posts: posts.count, photos: photos,
-            onlyClips: !persisted.assets.isEmpty && !hasPhotos
+        return "\(Self.counted(posts.count, "post")) from \(librarySays(photos))"
+    }
+
+    /// "2,614 photos and videos", with the noun this library deserves.
+    func librarySays(_ count: Int) -> String {
+        let kinds = libraryKinds(of: persisted.assets)
+        return Self.counted(count, photos: kinds.photos, videos: kinds.videos)
+    }
+
+    /// How many are still only in iCloud, in the same words.
+    var waitingInICloud: String {
+        let waiting = persisted.assets.filter {
+            persisted.ioFailureReasons[$0.stableID] == Self.deferredFetchReason
+        }
+        let kinds = libraryKinds(of: waiting)
+        return Self.counted(deferredAssetCount, photos: kinds.photos, videos: kinds.videos)
+    }
+
+    private func libraryKinds(of assets: [AssetRecord]) -> (photos: Bool, videos: Bool) {
+        (
+            assets.contains { $0.mediaType != .video },
+            assets.contains { $0.mediaType == .video }
         )
     }
 
-    static func feedSummary(posts: Int, photos: Int, onlyClips: Bool = false) -> String {
-        "\(counted(posts, "post")) from \(counted(photos, onlyClips ? "video" : "photo"))"
+    /// A count out of a library that holds `photos`, `videos` or both.
+    static func counted(_ count: Int, photos: Bool, videos: Bool) -> String {
+        guard photos, videos else { return counted(count, videos ? "video" : "photo") }
+        return "\(count.formatted()) \(count == 1 ? "photo or video" : "photos and videos")"
     }
 
     static func counted(_ count: Int, _ noun: String) -> String {
@@ -88,7 +107,7 @@ extension AppModel {
     /// names a file nobody has heard of.
     nonisolated static func failureReason(_ error: any Error) -> String {
         if isOutOfRoom(error) {
-            return "This iPhone is out of storage. Free some space, then try again."
+            return "Your iPhone is full. Free up some space, then try again."
         }
         return "What Replay saved can’t be read right now."
     }

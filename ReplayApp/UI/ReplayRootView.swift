@@ -874,6 +874,8 @@ private struct SkyField {
     /// The true roll size, which is what gets printed. `stars` may be an
     /// even sample of it — see `Sky.maxPoints`.
     var total = 0
+    var hasPhotos = false
+    var hasVideos = false
     var origin: Double = 0
     var span: Double = 1
 }
@@ -902,6 +904,8 @@ private enum Sky {
         guard !records.isEmpty else { return field }
         let sorted = records.sorted { $0.creationDate < $1.creationDate }
         field.total = sorted.count
+        field.hasPhotos = sorted.contains { $0.mediaType != .video }
+        field.hasVideos = sorted.contains { $0.mediaType == .video }
         field.first = sorted.first?.creationDate
         field.last = sorted.last?.creationDate
         field.origin = sorted[0].creationDate.timeIntervalSinceReferenceDate
@@ -1303,10 +1307,17 @@ private struct IndexingView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
             field.total > 0
-                ? "\(AppModel.counted(field.total, "photo")). \(model.waitLine.text)"
+                ? "\(library). \(model.waitLine.text)"
                 : model.waitLine.text
         )
         .accessibilityAddTraits(.updatesFrequently)
+    }
+
+    /// The number on screen with its noun, for a reader who cannot see it.
+    private var library: String {
+        AppModel.counted(
+            field.total, photos: field.hasPhotos, videos: field.hasVideos
+        )
     }
 
     // MARK: The ignition
