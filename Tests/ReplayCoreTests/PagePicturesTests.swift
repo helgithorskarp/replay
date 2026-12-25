@@ -39,11 +39,15 @@ struct PagePicturesTests {
             NormalizedRect(x: 0.52, y: 0.2, width: 0.48, height: 0.3),
         ]
         let crop = NormalizedRect(x: 0.05, y: 0, width: 0.9, height: 1)
+        let round = SlotCorners(
+            topLeading: 0.01, topTrailing: 0.02, bottomLeading: 0.03, bottomTrailing: 0
+        )
         let page = PlannedPage(
             shape: .tiles, assetIDs: ["a", "b"], firstFrameIndex: 0, fill: 1,
             composition: PageComposition(
                 templateName: "t", plateStyle: .head, plateColor: .neutral,
                 rects: rects, crops: [crop, .full],
+                corners: [round, .square],
                 fill: 1, keep: 1, silhouette: "s"
             )
         )
@@ -59,6 +63,11 @@ struct PagePicturesTests {
             #expect(abs(picture.height - rect.height * height) < 1e-9)
         }
         #expect(pictures.map(\.crop) == [crop, .full])
+        let corners = pictures[0].corners
+        #expect(abs(corners.topLeading - 4.4) < 1e-9)
+        #expect(abs(corners.topTrailing - 8.8) < 1e-9)
+        #expect(abs(corners.bottomLeading - 13.2) < 1e-9)
+        #expect(corners.bottomTrailing == 0 && pictures[1].corners == .square)
     }
 
     @Test("A page that cannot be measured has no pictures")

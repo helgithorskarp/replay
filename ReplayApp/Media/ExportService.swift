@@ -3,6 +3,7 @@ import CoreGraphics
 import Foundation
 import ImageIO
 import ReplayCore
+import SwiftUI
 import UniformTypeIdentifiers
 
 /// One thing that leaves the app. Each becomes one file.
@@ -225,6 +226,27 @@ actor ExportService {
         return CGRect(x: left, y: top, width: right - left, height: bottom - top)
     }
 
+    /// The shape the feed gives this photograph, from the bottom up as Core
+    /// Graphics counts. The corners of the whole picture stay square, as the
+    /// corners of a page do: a round one would be a notch in it.
+    private static func outline(
+        of picture: PagePicture, box: CGRect, scale: Double, in size: CGSize
+    ) -> CGPath {
+        let (left, right) = (box.minX <= 0.5, box.maxX >= size.width - 0.5)
+        let (top, bottom) = (box.minY <= 0.5, box.maxY >= size.height - 0.5)
+        let round = picture.corners
+        let shape = UnevenRoundedRectangle(
+            topLeadingRadius: top && left ? 0 : round.topLeading * scale,
+            bottomLeadingRadius: bottom && left ? 0 : round.bottomLeading * scale,
+            bottomTrailingRadius: bottom && right ? 0 : round.bottomTrailing * scale,
+            topTrailingRadius: top && right ? 0 : round.topTrailing * scale,
+            style: .continuous
+        ).path(in: box)
+        return shape.applying(
+            CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: size.height)
+        ).cgPath
+    }
+
     static func scale(for bounds: CGRect) -> Double {
         min(
             pageWidth / bounds.width,
@@ -269,10 +291,11 @@ actor ExportService {
             let tall = box.height / max(1e-6, picture.crop.height)
             context.saveGState()
             // Core Graphics counts from the bottom.
-            context.clip(to: CGRect(
-                x: box.minX, y: height - box.maxY,
-                width: box.width, height: box.height
+            context.addPath(Self.outline(
+                of: picture, box: box, scale: scale,
+                in: CGSize(width: Double(context.width), height: height)
             ))
+            context.clip()
             context.draw(image, in: CGRect(
                 x: box.minX - picture.crop.x * width,
                 y: height - box.minY + picture.crop.y * tall - tall,

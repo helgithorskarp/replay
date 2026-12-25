@@ -10,10 +10,12 @@ public struct PagePicture: Hashable, Sendable {
     public let height: Double
     /// Normalised, origin top left. `.full` for a photograph drawn whole.
     public let crop: NormalizedRect
+    /// How round it is, in points.
+    public let corners: SlotCorners
 
     public init(
         assetID: String, x: Double, y: Double, width: Double, height: Double,
-        crop: NormalizedRect = .full
+        crop: NormalizedRect = .full, corners: SlotCorners = .square
     ) {
         self.assetID = assetID
         self.x = x
@@ -21,6 +23,7 @@ public struct PagePicture: Hashable, Sendable {
         self.width = width
         self.height = height
         self.crop = crop
+        self.corners = corners
     }
 
     /// The size of the whole photograph when its window fills the box.
@@ -48,7 +51,8 @@ public extension PlannedPage {
                     width: rect.width * pageWidth,
                     height: rect.height * pageHeight,
                     crop: composition.crops.indices.contains(index)
-                        ? composition.crops[index] : .full
+                        ? composition.crops[index] : .full,
+                    corners: composition.corners(at: index).scaled(by: pageWidth)
                 )
             }
         }
@@ -65,5 +69,15 @@ public extension PlannedPage {
                 width: placement.drawnWidth, height: placement.drawnHeight
             )
         }
+    }
+}
+
+private extension SlotCorners {
+    func scaled(by factor: Double) -> SlotCorners {
+        SlotCorners(
+            topLeading: topLeading * factor, topTrailing: topTrailing * factor,
+            bottomLeading: bottomLeading * factor,
+            bottomTrailing: bottomTrailing * factor
+        )
     }
 }
