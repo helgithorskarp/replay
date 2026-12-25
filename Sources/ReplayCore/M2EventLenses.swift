@@ -190,6 +190,10 @@ public struct EventTripLens: ReplayLens {
 
         var results: [ClusterCandidate] = []
         var emitted: Set<String> = []
+        /// Trips from one day to one other day. There are two when somebody flies
+        /// back over the date line, or at home while the pictures of a friend who is
+        /// away arrive in the same library.
+        var tripsBySpan: [String: Int] = [:]
 
         func flush(_ run: [CaptureEvent]) {
             guard !run.isEmpty else { return }
@@ -210,8 +214,11 @@ public struct EventTripLens: ReplayLens {
             // Trip identity is its day span, which comes from metadata and survives
             // members arriving mid-stream; a membership hash would rename it.
             let sortedDays = dayKeys.sorted()
+            let span = "\(sortedDays.first ?? "?"):\(sortedDays.last ?? "?")"
+            let earlier = tripsBySpan[span, default: 0]
+            tripsBySpan[span] = earlier + 1
             if let cluster = EventLensBuilder.cluster(
-                id: "trip:\(sortedDays.first ?? "?"):\(sortedDays.last ?? "?")",
+                id: "trip:\(span)" + (earlier == 0 ? "" : ":\(earlier + 1)"),
                 events: run,
                 lens: lensType,
                 confidence: ReplayMath.clamp01(
