@@ -122,6 +122,16 @@ extension FeedRanker {
             }
         }
 
+        /// Somebody to look at, and not the half of a head that a picture of
+        /// something else cuts off: the face stands clear of the picture's edge.
+        func showsSomebodyWhole(_ id: String) -> Bool {
+            signals[id]?.faceRects.contains { rect in
+                rect.width * rect.height >= faceBar
+                    && min(rect.x, 1 - rect.x - rect.width) >= 0.1 * rect.width
+                    && min(rect.y, 1 - rect.y - rect.height) >= 0.1 * rect.height
+            } ?? false
+        }
+
         func hasFace(_ id: String) -> Bool {
             signals[id]?.faceRects.contains {
                 $0.width * $0.height >= faceBar
@@ -587,13 +597,12 @@ extension FeedRanker {
             value < bar(for: prepared[index].spec, postBar: postBar, desk: desk)
         }.map(\.0)
         let gone = Set(outcome.withdrawn)
-        let running = Array(zip(selected, best))
         selected.removeAll { gone.contains($0) }
         let pets = petPostsOverShare(
-            running.filter { !gone.contains($0.0) },
-            prepared: prepared, desk: desk, assetSubjectKeys: assetSubjectKeys,
+            selected, prepared: prepared, desk: desk, assetSubjectKeys: assetSubjectKeys,
             retained: context.feedState.queue,
-            look: looseBar ?? context.configuration.coherenceAttachDistance
+            look: looseBar ?? context.configuration.coherenceAttachDistance,
+            same: outcome.strictBar
         )
         selected.removeAll { pets.contains($0) }
         outcome.withdrawn += pets.sorted()
@@ -849,15 +858,20 @@ extension FeedRanker {
     /// A pet gets about one post in seven. People photograph a pet every week,
     /// each picture good, and one post a month still lets it fill a large part of
     /// the feed. What goes first is the plainest and most like the rest: every
-    /// sofa evening is a good picture, and all of them are one picture.
+    /// sofa evening is a good picture, and all of them are one picture. An evening
+    /// from the months a collection of the pet already tells goes before one from
+    /// any other time, and where all it has is a picture that collection shows, it
+    /// goes whatever the share is.
     ///
-    /// Not touched: a post with somebody in it or from a journey, which counts for
-    /// half; a favourite; a collection; and any feed that would drop under forty
-    /// posts, since someone whose library is mostly their cat came to see the cat.
+    /// Not touched: a post that opens on somebody with the pet or comes from a
+    /// journey, which counts for half; a favourite; a collection; and any feed that
+    /// would drop under forty posts, since someone whose library is mostly their
+    /// cat came to see the cat.
     private static func petPostsOverShare(
-        _ posts: [(Int, Double)],
+        _ posts: [Int],
         prepared: [PreparedPost], desk: EditorDesk,
-        assetSubjectKeys: [String: String], retained: [PostSpec], look: Double
+        assetSubjectKeys: [String: String], retained: [PostSpec],
+        look: Double, same: Double
     ) -> Set<Int> {
         guard !RuleSwitches.isDisabled("rank.petShare"),
               !assetSubjectKeys.isEmpty else { return [] }
@@ -873,17 +887,29 @@ extension FeedRanker {
                 $0.value == $1.value ? $0.key > $1.key : $0.value < $1.value
             }), most.value * 2 > ids.count else { return nil }
             return (most.key, spec.provenance.lens != .trip
-                && ids.allSatisfy { desk.presence($0) == 0 })
+                && !(ids.first.map(desk.showsSomebodyWhole) ?? false))
         }
+        func isCollection(_ spec: PostSpec) -> Bool {
+            spec.provenance.clusterID.contains("subject:")
+        }
+        /// From the first picture of a post to the last.
+        func span(_ spec: PostSpec) -> ClosedRange<Date>? {
+            let dates = spec.orderedAssetIDs.compactMap { desk.assetsByID[$0]?.creationDate }
+            guard let first = dates.min(), let last = dates.max() else { return nil }
+            return first...last
+        }
+        /// The months each collection of the pet tells, by post.
+        var chapters: [String: [Int: ClosedRange<Date>]] = [:]
         var shown: [String: Int] = [:]
         var shared: [String: Int] = [:]
-        var byPet: [String: [(index: Int, best: Double)]] = [:]
+        var byPet: [String: [Int]] = [:]
         /// Every picture of the pet the feed would show, by post.
         var album: [String: [Int: [[Double]]]] = [:]
         func paste(_ spec: PostSpec, of key: String, as post: Int) {
             album[key, default: [:]][post] = spec.orderedAssetIDs.compactMap {
                 desk.signals[$0]?.featureVector
             }
+            if isCollection(spec) { chapters[key, default: [:]][post] = span(spec) }
         }
         for (place, spec) in retained.enumerated() {
             guard let post = pet(spec) else { continue }
@@ -892,11 +918,11 @@ extension FeedRanker {
             else { shared[post.key, default: 0] += 1 }
         }
         var total = retained.count
-        for (index, best) in posts {
+        for index in posts {
             total += 1
             guard let post = pet(prepared[index].spec) else { continue }
             paste(prepared[index].spec, of: post.key, as: index)
-            if post.alone { byPet[post.key, default: []].append((index, best)) }
+            if post.alone { byPet[post.key, default: []].append(index) }
             else { shared[post.key, default: 0] += 1 }
         }
         var over: Set<Int> = []
@@ -906,41 +932,65 @@ extension FeedRanker {
             let others = total - mine.count - already - company
             let allowed = max(40 - others - company, others / 8 - company / 2)
                 - already
-            var open = mine.filter { post in
-                let spec = prepared[post.index].spec
-                return !spec.provenance.clusterID.contains("subject:")
+            var open = mine.filter { index in
+                let spec = prepared[index].spec
+                return !isCollection(spec)
                     && !spec.orderedAssetIDs.contains {
                         desk.assetsByID[$0]?.isFavorite == true
                     }
             }
-            let excess = min(open.count, mine.count - allowed)
-            guard excess > 0, var shows = album[key] else { continue }
+            guard !open.isEmpty, var shows = album[key] else { continue }
             /// By frame of an open post, how near each other post comes to it.
-            let near = Dictionary(uniqueKeysWithValues: open.map { post in
-                (post.index, (shows[post.index] ?? []).map { print in
+            let near = Dictionary(uniqueKeysWithValues: open.map { index in
+                (index, (shows[index] ?? []).map { print in
                     shows.compactMapValues { prints in
                         prints.compactMap { ReplayMath.vectorDistance(print, $0) }.min()
                     }
                 })
             })
-            /// The post's best picture, and how far its most unusual one is
-            /// from anything else the feed shows of the pet.
-            func value(_ post: (index: Int, best: Double)) -> Double {
-                let unusual = (near[post.index] ?? []).map { distances in
+            /// The collections that tell the time this post is from.
+            let telling = Dictionary(uniqueKeysWithValues: open.map { index in
+                (index, (chapters[key] ?? [:]).filter { _, months in
+                    span(prepared[index].spec).map {
+                        months.contains($0.lowerBound) && months.contains($0.upperBound)
+                    } ?? false
+                }.map(\.key))
+            })
+            func isTold(_ index: Int) -> Bool { telling[index]?.isEmpty == false }
+            /// What its pictures are worth, every one a swipe, and how far the most
+            /// unusual one is from anything else the feed shows of the pet.
+            func value(_ index: Int) -> Double {
+                let ids = prepared[index].spec.orderedAssetIDs
+                let worth = ids.map(desk.appeal).reduce(0, +) / Double(max(1, ids.count))
+                let unusual = (near[index] ?? []).map { distances in
                     min(look, distances.filter {
-                        $0.key != post.index && shows[$0.key] != nil
+                        $0.key != index && shows[$0.key] != nil
                     }.values.min() ?? look)
                 }.max() ?? look
-                return post.best + 0.75 * unusual
+                return worth + 0.75 * unusual - (isTold(index) ? 0.1 : 0)
             }
-            for _ in 0..<excess {
+            func isShownAlready(_ index: Int) -> Bool {
+                guard isTold(index), let pictures = near[index], !pictures.isEmpty
+                else { return false }
+                return pictures.allSatisfy { distances in
+                    telling[index]?.contains {
+                        (distances[$0] ?? .infinity) < min(same, look)
+                    } == true
+                }
+            }
+            let again = open.filter(isShownAlready).prefix(max(0, total - 40))
+            for index in again { shows[index] = nil }
+            over.formUnion(again)
+            open.removeAll { again.contains($0) }
+            let excess = min(open.count, mine.count - again.count - allowed)
+            for _ in 0..<max(0, excess) {
                 guard let least = open.indices.min(by: { a, b in
                     let left = value(open[a]), right = value(open[b])
-                    return left == right ? open[a].index > open[b].index : left < right
+                    return left == right ? open[a] > open[b] : left < right
                 }) else { break }
-                let post = open.remove(at: least)
-                shows[post.index] = nil
-                over.insert(post.index)
+                let index = open.remove(at: least)
+                shows[index] = nil
+                over.insert(index)
             }
         }
         return over

@@ -518,6 +518,8 @@ struct FeedEditorTests {
     }
 
     private static let face = NormalizedRect(x: 0.3, y: 0.3, width: 0.25, height: 0.25)
+    /// Somebody the picture cuts off at its upper edge.
+    private static let halfAHead = NormalizedRect(x: 0.3, y: 0.75, width: 0.25, height: 0.25)
     private let start = Date(timeIntervalSince1970: 1_700_000_000)
 
     /// Runs the editor over one post in a library that also holds enough
@@ -986,7 +988,8 @@ struct FeedEditorTests {
     /// feed-level rules below are asked about.
     private func library(
         others: Int, pets: Int, daysApart: Double = 1,
-        peopled: Set<Int> = [], loved: Set<Int> = [], sofa: Set<Int> = [], dull: Int = 0
+        peopled: Set<Int> = [], peeking: Set<Int> = [], loved: Set<Int> = [],
+        sofa: Set<Int> = [], dull: Int = 0
     ) -> (names: [String], prepared: [PreparedPost], context: RankingContext,
           subjects: [String: String]) {
         let names = (0..<others).map { "other-\($0)" } + (0..<pets).map { "pet-\($0)" }
@@ -1005,7 +1008,8 @@ struct FeedEditorTests {
             ))
             signals[name] = VisionSignals(
                 assetID: name, aestheticScore: 0.6,
-                faceRects: peopled.contains(pet) ? [Self.face] : [],
+                faceRects: peopled.contains(pet) ? [Self.face]
+                    : peeking.contains(pet) ? [Self.halfAHead] : [],
                 featureVector: frame.vector
             )
             // Every one of them good, and each pet a little better than the last.
@@ -1023,11 +1027,13 @@ struct FeedEditorTests {
     }
 
     private func petsLeft(
-        others: Int, pets: Int, peopled: Set<Int> = [], loved: Set<Int> = [],
-        sofa: Set<Int> = [], dull: Int = 0, backwards: Bool = false
+        others: Int, pets: Int, peopled: Set<Int> = [], peeking: Set<Int> = [],
+        loved: Set<Int> = [], sofa: Set<Int> = [], dull: Int = 0,
+        backwards: Bool = false, collection: [Int] = []
     ) -> Set<Int> {
         let roll = library(
-            others: others, pets: pets, peopled: peopled, loved: loved, sofa: sofa, dull: dull
+            others: others, pets: pets, peopled: peopled, peeking: peeking,
+            loved: loved, sofa: sofa, dull: dull
         )
         let byID = Dictionary(
             uniqueKeysWithValues: roll.context.assets.map { ($0.stableID, $0) }
@@ -1035,6 +1041,13 @@ struct FeedEditorTests {
         var selected = Array(roll.prepared.indices)
         if backwards { selected.reverse() }
         var prepared = roll.prepared
+        // Told together, in the place of the first of them.
+        if let first = collection.first {
+            prepared[others + first] = post(
+                "subject:dog", collection.map { roll.names[others + $0] }
+            )
+            selected.removeAll { collection.dropFirst().contains($0 - others) }
+        }
         var descriptors = prepared.map {
             FeedRanker.storyDescriptor(
                 assetIDs: $0.spec.orderedAssetIDs, lens: .day,
@@ -1063,6 +1076,35 @@ struct FeedEditorTests {
         #expect(petsLeft(others: 60, pets: 20, peopled: [1]).contains(1))
         // Pictures of the two of you leave less room for the pet alone.
         #expect(petsLeft(others: 60, pets: 20, peopled: Set(0..<6)) == Set(Array(0..<6) + Array(16..<20)))
+    }
+
+    @Test("Half a head at the edge of the picture is still a picture of the pet")
+    func halfAHeadIsNobody() {
+        #expect(petsLeft(others: 60, pets: 20, peeking: Set(0..<6)) == Set(13..<20))
+        // Somebody whole beside the pet, and the post counts for half.
+        #expect(petsLeft(others: 60, pets: 20, peopled: Set(0..<6)).isSuperset(of: 0..<6))
+    }
+
+    @Test("An evening from the months a collection tells goes before any other")
+    func theCollectionToldThoseMonths() {
+        // The four best evenings lie between the first and the last picture of it.
+        #expect(petsLeft(others: 60, pets: 22, collection: [16, 21])
+            == Set(Array(10..<16) + [16]))
+        // Next to its months they are the best evenings there are.
+        #expect(petsLeft(others: 60, pets: 22, collection: [16, 17])
+            == Set([15, 16] + Array(18..<22) + [14]))
+    }
+
+    @Test("A picture the collection of those months shows is not a post of its own")
+    func theCollectionShowsItAlready() {
+        // The four plainest do not run at all. Five and seven look like the first
+        // picture of the collection, and only five is from the months it tells.
+        #expect(petsLeft(others: 60, pets: 8, sofa: [4, 5, 7], collection: [4, 6]) == [4, 7])
+        // Another picture from those months stays, and so does everything where
+        // there is little else.
+        #expect(petsLeft(others: 60, pets: 8, sofa: [4, 7], collection: [4, 6]) == [4, 5, 7])
+        #expect(petsLeft(others: 12, pets: 8, sofa: [4, 5, 7], collection: [4, 6])
+            == [0, 1, 2, 3, 4, 5, 7])
     }
 
     @Test("Of many evenings on one sofa the feed keeps one")

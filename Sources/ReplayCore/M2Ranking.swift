@@ -1388,6 +1388,14 @@ public enum FeedRanker {
             rejectionReasons[prepared[index].candidate.id, default: []]
                 .insert("already-in-another-post")
         }
+        for index in withdrawPets(
+            selected: &selected, prepared: prepared, assetsByID: assetsByID,
+            assetSubjectKeys: assetSubjectKeys, looseBar: attachBar,
+            strictBar: edit.strictBar, context: context
+        ) {
+            rejectionReasons[prepared[index].candidate.id, default: []]
+                .insert("editor-nothing-to-stop-for")
+        }
         let storefront = arrangeStorefront(
             selected: &selected,
             prepared: prepared,
