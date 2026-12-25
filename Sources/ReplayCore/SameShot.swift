@@ -27,9 +27,11 @@ public enum SameShot {
     /// may be for it. Ten of eleven pairs that near were one shot by eye.
     static let onePress: TimeInterval = 1.5
     static let onePressDistance = 0.85
-    /// How far apart two prints may be when the clock says seconds and the
-    /// cast agrees.
-    static let quickRetakeDistance = 0.50
+    /// Once more, please: within a minute, with nobody new in it, and how far
+    /// apart two prints may be for that. Of 14 pairs sorted by eye that only
+    /// this bar catches, ten were retakes and four the same scene from beside.
+    static let retakeWindow: TimeInterval = 60
+    static let retakeDistance = 0.55
     /// Detail correlation of two takes inside one sitting. Fitted against
     /// pairs sorted by eye: none that a reader would call different reached it.
     static let takeDetail: Float = 0.42
@@ -146,7 +148,7 @@ public enum SameShot {
         let faces = (one?.faceCount ?? 0, two?.faceCount ?? 0)
         let newCast = isNewCast(faces.0, faces.1)
         if !newCast, let distance, !RuleSwitches.isDisabled("shot.sitting") {
-            if quick, distance <= quickRetakeDistance { return true }
+            if gap <= retakeWindow, distance <= retakeDistance { return true }
             // A crowded frame's print is mostly crowd, so it has to be closer.
             let bar = max(faces.0, faces.1) <= 1
                 ? context.configuration.sameMomentPageDistance

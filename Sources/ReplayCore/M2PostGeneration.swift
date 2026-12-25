@@ -3565,7 +3565,12 @@ public enum PostCandidateGenerator {
             // Three files of two pictures used to pass this floor as three.
             // Counted honestly they are two, and two is all there is: a post
             // showing every different picture its pool holds is a whole one.
+            // Unless they are seconds apart: then it is one moment, and
+            // `onePictureStory` tells it with the better of the two.
+            let moment = selected.map(\.creationDate)
             if selected.count >= 2, selected.count < floor,
+               let first = moment.min(), let last = moment.max(),
+               last.timeIntervalSince(first) > context.configuration.sameMomentWindow,
                !RuleSwitches.isDisabled("gen.sameShotDraw"),
                pool.allSatisfy({ frame in
                    selected.contains {

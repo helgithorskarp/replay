@@ -35,6 +35,18 @@ struct SameShotTests {
         #expect(SameShot.isSame("sent", "sent twice", in: roll.context))
     }
 
+    @Test("Once more, please: within a minute a looser print is still a retake")
+    func withinAMinute() {
+        var roll = Roll()
+        roll.add("group", at: 0, print: 1, faces: 11)
+        roll.add("once more", at: 24, print: 1, off: 0.52, faces: 10)
+        roll.add("without us", at: 40, print: 1, off: 0.52, faces: 5)
+        roll.add("later", at: 100, print: 1, off: 0.52, faces: 11)
+        #expect(SameShot.isSame("group", "once more", in: roll.context))
+        #expect(!SameShot.isSame("group", "without us", in: roll.context))
+        #expect(!SameShot.isSame("group", "later", in: roll.context))
+    }
+
     @Test("Inside one sitting the print has to be closer the more faces it holds")
     func insideOneSitting() {
         var roll = Roll()
@@ -331,6 +343,19 @@ struct SameShotTests {
         #expect(posts.contains {
             Set($0.orderedAssetIDs) == ["view", "supper"]
         })
+    }
+
+    @Test("Two pictures of one moment run as the better one, not as a post of two")
+    func secondsAreNotAStory() {
+        var roll = Roll()
+        roll.add("three friends", at: 0, print: 1, faces: 3, aesthetic: 0.9)
+        roll.add("again", at: 1, print: 1, off: 0.2, faces: 3, aesthetic: 0.8)
+        roll.add("from the side", at: 5, print: 2, faces: 3, aesthetic: 0.8)
+        let posts = PostCandidateGenerator.generate(
+            cluster: roll.cluster, context: roll.generation
+        ).map(\.orderedAssetIDs)
+        #expect(posts.contains(["three friends"]))
+        #expect(posts.allSatisfy { $0.count == 1 })
     }
 }
 
