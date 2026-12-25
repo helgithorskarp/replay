@@ -133,7 +133,7 @@ public enum SameShot {
         // than that, the same wall with other people in front of it lines up
         // too, and is another picture.
         return isCopy(match) || ((quick || !newCast) && match.fine >= takeDetail)
-            || (gap <= sceneWindow && match.coarse >= sceneFrame
+            || (gap <= sceneWindow && !newCast && match.coarse >= sceneFrame
                 && match.fine >= sceneDetail)
     }
 
