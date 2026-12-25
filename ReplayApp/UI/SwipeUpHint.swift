@@ -53,5 +53,7 @@ struct SwipeUpHint: View {
 
     private var canBeSeen: Bool {
         model.phase == .ready && !model.isArriving && !model.posts.isEmpty
+            // Loved covers the feed, and may have nothing to turn to.
+            && model.lovedShelf == nil
     }
 }
