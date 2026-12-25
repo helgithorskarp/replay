@@ -3,7 +3,7 @@ import Testing
 @testable import ReplayCore
 
 @Suite
-struct M2PipelineRefreshTests {
+struct M2PipelineTests {
     @Test
     func pipelineKeepsUnscoredAssetsPendingAndPublishesOnlyScoredMedia() {
         let start = m2PRDate(2023, 3, 1)
@@ -342,177 +342,6 @@ struct M2PipelineRefreshTests {
         #expect(ReplayPipeline.run(reorderedInput).sessions == expected)
     }
 
-    @Test
-    func refreshProducesThreeAllHistoryNovelTellings() throws {
-        let start = m2PRDate(2023, 7, 1)
-        let assets = (0..<36).map { index in
-            AssetRecord(
-                stableID: "refresh-\(index)",
-                creationDate: start.addingTimeInterval(Double(index) * 300),
-                mediaType: index.isMultiple(of: 8) ? .video : .photo,
-                duration: index.isMultiple(of: 8) ? 10 : 0
-            )
-        }
-        let signals = Dictionary(uniqueKeysWithValues: assets.enumerated().map { index, asset in
-            (
-                asset.stableID,
-                VisionSignals(
-                    assetID: asset.stableID,
-                    aestheticScore: 0.52 + Double(index % 12) / 30,
-                    faceRects: index.isMultiple(of: 3)
-                        ? [NormalizedRect(x: 0.4, y: 0.3, width: 0.18, height: 0.2)]
-                        : [],
-                    sceneLabels: [SceneLabel("concert", confidence: 0.85)],
-                    featureVector: [Double(index % 9) / 10, Double(index % 7) / 10],
-                    videoFrames: asset.mediaType == .video
-                        ? [
-                            VideoFrameSignal(
-                                time: 7,
-                                aestheticScore: 0.92,
-                                isUtility: false,
-                                featureVector: [0.4, 0.4]
-                            )
-                        ]
-                        : []
-                )
-            )
-        })
-        let cluster = ClusterCandidate(
-            id: "refresh-cluster",
-            assetIDs: assets.map(\.stableID),
-            lens: .outing,
-            confidence: 0.9,
-            features: ClusterFeatures(
-                season: .summer,
-                seasonYear: 2023,
-                peopleDensity: 0.4,
-                videoShare: 0.2
-            ),
-            assetCohesion: assets.map {
-                AssetCohesion(
-                    assetID: $0.stableID,
-                    featureDistance: 0.1,
-                    labelOverlap: 0.8,
-                    fit: 0.9,
-                    isDemoted: false
-                )
-            },
-            cohesionScore: 0.9
-        )
-        let generation = PostGenerationContext(
-            assets: assets,
-            signals: signals,
-            referenceDate: m2PRDate(2026, 1, 1),
-            baseSeed: 10
-        )
-        let firstCandidate = try #require(
-            PostCandidateGenerator.generate(cluster: cluster, context: generation)
-                .first { $0.archetype == .montage }
-        )
-        var previous = try PostMaterializer.prepare(
-            candidate: firstCandidate,
-            tracks: [m2PRTrack()]
-        ).spec
-        var state = FeedState(queue: [previous])
-        state = RefreshEngine.record(previous, in: state, wasSeen: true)
-        var tellings = [previous]
-        for attempt in 1...3 {
-            let result = try #require(
-                try RefreshEngine.refresh(
-                    previous: previous,
-                    cluster: cluster,
-                    context: RefreshContext(
-                        assets: assets,
-                        signals: signals,
-                        musicTracks: [m2PRTrack()],
-                        state: state,
-                        referenceDate: m2PRDate(2026, 1, 1),
-                        seed: UInt64(100 + attempt)
-                    )
-                )
-            )
-            #expect(result.novelty.isNovel)
-            for earlier in tellings {
-                let record = TellingRecord(
-                    seed: earlier.seed,
-                    openingAssetID: earlier.orderedAssetIDs.first!,
-                    headline: earlier.headline,
-                    assetIDs: Set(earlier.orderedAssetIDs)
-                )
-                #expect(RefreshEngine.novelty(of: result.post, versus: record).isNovel)
-            }
-            #expect(result.post.videoTrims.values.allSatisfy { $0.duration <= 4 })
-            tellings.append(result.post)
-            previous = result.post
-            state = result.state
-        }
-        #expect(state.tellingHistory[cluster.id]?.count == 4)
-    }
-
-    @Test
-    func pipelineRefreshRevalidatesSignalsFromTheCurrentInput() throws {
-        // Eight four-photo capture days: day-lens stories under the v4 event
-        // path. (The old shape — one photo every six days at a single place —
-        // only ever told place-affinity reels, an archetype device review
-        // retired for feeling like an unmagical multi-year mix.)
-        let start = m2PRDate(2023, 1, 3)
-        let assets = (0..<32).map { index in
-            AssetRecord(
-                stableID: "stale-refresh-\(index)",
-                creationDate: start.addingTimeInterval(
-                    Double(index / 4) * 6 * 86_400 + Double(index % 4) * 300
-                ),
-                coordinate: Coordinate(latitude: 64.14, longitude: -21.94)
-            )
-        }
-        let signals = Dictionary(uniqueKeysWithValues: assets.enumerated().map {
-            index, asset in
-            (
-                asset.stableID,
-                VisionSignals(
-                    assetID: asset.stableID,
-                    aestheticScore: 0.65 + Double(index % 10) / 40,
-                    sceneLabels: [SceneLabel("city", confidence: 0.9)],
-                    featureVector: [
-                        0.3 + Double(index / 4) / 40,
-                        0.5 - Double(index / 4) / 40
-                    ]
-                )
-            )
-        })
-        let input = ReplayPipelineInput(
-            assets: assets,
-            signals: signals,
-            referenceDate: m2PRDate(2026, 1, 1),
-            deviceTimeZone: .gmt,
-            musicTracks: [m2PRTrack()],
-            seed: 818
-        )
-        let output = ReplayPipeline.run(input)
-        let previous = try #require(output.state.queue.first)
-        let poisonedID = try #require(previous.orderedAssetIDs.first)
-        var changedInput = input
-        changedInput.feedState = output.state
-        var poisonedSignal = try #require(changedInput.signals[poisonedID])
-        // `isUtility` alone no longer disqualifies an asset — Vision raises it
-        // on about half a real camera roll — so poison this signal the way a
-        // genuine utility capture presents: the flag plus the dense text of a
-        // document. The point of the test is that refresh re-reads signals from
-        // the current input rather than the snapshot it was handed.
-        poisonedSignal.isUtility = true
-        poisonedSignal.textRegionCount = 16
-        poisonedSignal.textRegionCoverage = 0.35
-        changedInput.signals[poisonedID] = poisonedSignal
-
-        let refreshed = try ReplayPipeline.refresh(
-            postID: previous.id,
-            output: output,
-            input: changedInput,
-            seed: 819
-        )
-        #expect(refreshed == nil)
-    }
-
     // MARK: - The rebuild says it is still moving
 
     /// A REBUILD MUST NOT BE A HELD BREATH.
@@ -603,20 +432,20 @@ struct TellingDeliveryTests {
     func onlyQueuedOrSeenTellingsCountAsTold() {
         let queued = tdPost(id: "queued", seed: 1, opening: "a", cluster: "day:1")
         var state = FeedState(queue: [queued])
-        state = RefreshEngine.record(queued, in: state, wasSeen: false)
-        state = RefreshEngine.record(
+        state = TellingHistory.record(queued, in: state, wasSeen: false)
+        state = TellingHistory.record(
             tdPost(id: "read", seed: 2, opening: "b", cluster: "day:2"),
             in: state,
             wasSeen: true
         )
-        state = RefreshEngine.record(
+        state = TellingHistory.record(
             tdPost(id: "dropped", seed: 3, opening: "c", cluster: "day:3"),
             in: state,
             wasSeen: false
         )
 
         #expect(state.tellingHistory.count == 3)
-        let delivered = RefreshEngine.deliveredHistory(in: state)
+        let delivered = TellingHistory.deliveredHistory(in: state)
         // In the queue, so told even though nobody has scrolled to it yet.
         #expect(delivered["day:1"]?.count == 1)
         // Read, so told even though its post has since left the queue.
@@ -630,8 +459,8 @@ struct TellingDeliveryTests {
     func seeingAPostUpgradesTheTellingItAlreadyBanked() {
         let post = tdPost(id: "p", seed: 7, opening: "a", cluster: "day:1")
         var state = FeedState(queue: [post])
-        state = RefreshEngine.record(post, in: state, wasSeen: false)
-        state = RefreshEngine.markSeen(throughDepth: 1, in: state)
+        state = TellingHistory.record(post, in: state, wasSeen: false)
+        state = TellingHistory.markSeen(throughDepth: 1, in: state)
 
         // Upgraded in place, not duplicated.
         #expect(state.tellingHistory["day:1"]?.count == 1)
@@ -639,7 +468,7 @@ struct TellingDeliveryTests {
 
         // Sticky: the telling survives its post leaving the queue.
         state.queue = []
-        #expect(RefreshEngine.deliveredHistory(in: state)["day:1"]?.count == 1)
+        #expect(TellingHistory.deliveredHistory(in: state)["day:1"]?.count == 1)
     }
 
     @Test
@@ -647,9 +476,9 @@ struct TellingDeliveryTests {
         let first = tdPost(id: "1", seed: 1, opening: "a", cluster: "day:1")
         let second = tdPost(id: "2", seed: 2, opening: "b", cluster: "day:2")
         var state = FeedState(queue: [first, second])
-        state = RefreshEngine.record(first, in: state, wasSeen: false)
-        state = RefreshEngine.record(second, in: state, wasSeen: false)
-        state = RefreshEngine.markSeen(throughDepth: 1, in: state)
+        state = TellingHistory.record(first, in: state, wasSeen: false)
+        state = TellingHistory.record(second, in: state, wasSeen: false)
+        state = TellingHistory.markSeen(throughDepth: 1, in: state)
 
         #expect(state.tellingHistory["day:1"]?.first?.wasSeen == true)
         #expect(state.tellingHistory["day:2"]?.first?.wasSeen == false)
@@ -672,7 +501,7 @@ struct TellingDeliveryTests {
 
         let post = tdPost(id: "p", seed: 42, opening: "a", cluster: "day:1")
         let state = FeedState(queue: [post], tellingHistory: ["day:1": [decoded]])
-        #expect(RefreshEngine.deliveredHistory(in: state)["day:1"]?.count == 1)
+        #expect(TellingHistory.deliveredHistory(in: state)["day:1"]?.count == 1)
 
         let round = try JSONDecoder().decode(
             TellingRecord.self,

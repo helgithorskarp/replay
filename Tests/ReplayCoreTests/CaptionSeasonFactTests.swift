@@ -36,58 +36,6 @@ struct CaptionSeasonFactTests {
         return (asset, signal)
     }
 
-    /// The device refresh path re-derives caption inputs for a retained post;
-    /// it must not re-poison the season from the cluster's placeholder after
-    /// generation already computed it from the members.
-    @Test
-    func aRefreshDoesNotRepoisonTheSeasonFromTheClusterDefault() {
-        var assets: [AssetRecord] = []
-        var signals: [String: VisionSignals] = [:]
-        for index in 0..<4 {
-            let (asset, signal) = frame("ref-\(index)", minute: Double(index) * 7)
-            assets.append(asset)
-            signals[asset.stableID] = signal
-        }
-        let cluster = ClusterCandidate(
-            id: "day:2023-05-24",
-            assetIDs: assets.map(\.stableID),
-            lens: .day,
-            confidence: 0.9,
-            features: ClusterFeatures(),
-            cohesionScore: 0.8
-        )
-        let context = PostGenerationContext(
-            assets: assets,
-            signals: signals,
-            configuration: .default
-        )
-        let candidates = PostCandidateGenerator.generate(
-            cluster: cluster, context: context
-        )
-        guard var candidate = candidates.first else {
-            Issue.record("a plain four-frame day minted nothing")
-            return
-        }
-        RefreshEngine.refreshDerivedValues(
-            &candidate,
-            cluster: cluster,
-            assetsByID: Dictionary(
-                uniqueKeysWithValues: assets.map { ($0.stableID, $0) }
-            ),
-            context: RefreshContext(
-                assets: assets,
-                signals: signals,
-                musicTracks: [],
-                state: FeedState(),
-                seed: 7
-            )
-        )
-        #expect(
-            candidate.captionInputs.season == .spring,
-            "refresh re-poisoned a May post to \(candidate.captionInputs.season)"
-        )
-    }
-
     /// Music warmth read the same placeholder: every non-season cluster was
     /// scored as winter (cold base 0.32). A sunny outdoor May post must carry
     /// the warm base.
@@ -116,24 +64,10 @@ struct CaptionSeasonFactTests {
         let candidates = PostCandidateGenerator.generate(
             cluster: cluster, context: context
         )
-        guard var candidate = candidates.first else {
+        guard let candidate = candidates.first else {
             Issue.record("a plain four-frame day minted nothing")
             return
         }
-        RefreshEngine.refreshDerivedValues(
-            &candidate,
-            cluster: cluster,
-            assetsByID: Dictionary(
-                uniqueKeysWithValues: assets.map { ($0.stableID, $0) }
-            ),
-            context: RefreshContext(
-                assets: assets,
-                signals: signals,
-                musicTracks: [],
-                state: FeedState(),
-                seed: 7
-            )
-        )
         #expect(
             candidate.musicMood.warmth > 0.6,
             "an outdoor May post scored winter-cold warmth \(candidate.musicMood.warmth)"

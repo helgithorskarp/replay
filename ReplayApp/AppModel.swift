@@ -1847,7 +1847,7 @@ final class AppModel {
             lastActiveAt = .now
             // This page and not the ones above it. The next visit begins with
             // what has not been read, and a page somebody jumped past has not.
-            persisted.feedState = RefreshEngine.markSeen(
+            persisted.feedState = TellingHistory.markSeen(
                 postIDs: [id], at: .now, in: persisted.feedState
             )
         }
@@ -2638,9 +2638,8 @@ final class AppModel {
         // `featureVector` is the compact 64-d print rather than the sidecar's
         // 768-d one, so every cohesion, split and stray distance was computed
         // at 8% of the resolution Core uses; over an unprefiltered population
-        // with no camera-header prior; against a raw `.now` that the
-        // start-of-day determinism fix never reached; and with `ownerNames`
-        // dropped on the floor.
+        // with no camera-header prior; and against a raw `.now` that the
+        // start-of-day determinism fix never reached.
         //
         // Measured on the gate library and on a phone-shaped one: 21 of 144
         // posts the loop scored never reached the reader and 20 it had never

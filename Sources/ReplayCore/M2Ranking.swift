@@ -108,11 +108,6 @@ public struct RankingContext: Sendable {
     public var deviceTimeZone: TimeZone
     public var configuration: TuningConfiguration
     public var seed: UInt64
-    /// See `ReplayPipelineInput.ownerNames`. Ranking needs it because the
-    /// shrink pass re-writes captions over a trimmed frame set, and a claim
-    /// about what is printed in this post has to be re-checked against the
-    /// frames the post still ships.
-    public var ownerNames: [String]
     /// How much of the library's evidence this assembly has seen (1 for a
     /// complete pass). The feed cap scales with it: a feed built from 60%
     /// of the roll may only claim 60% of `maximumFeedPosts`. Measured on a
@@ -123,7 +118,7 @@ public struct RankingContext: Sendable {
     /// crowded out of a capped feed. Scaling the cap keeps the worst-case
     /// lock small enough that full evidence always gets its share.
     public var evidenceFraction: Double
-    /// The roll's own places, for the same reason `ownerNames` is here: every
+    /// The roll's own places, because every
     /// pass that re-cuts a post has to be able to RE-DERIVE its facts from the
     /// frames it is left holding, and a fact that can only be derived at one
     /// site is a fact every other site inherits. That is exactly how a
@@ -200,7 +195,6 @@ public struct RankingContext: Sendable {
         deviceTimeZone: TimeZone = .current,
         configuration: TuningConfiguration = .default,
         seed: UInt64 = 0,
-        ownerNames: [String] = [],
         evidenceFraction: Double = 1,
         placeIdentity: PlaceIdentity = .empty,
         placeNamer: PlaceNamer? = nil,
@@ -234,7 +228,6 @@ public struct RankingContext: Sendable {
         self.deviceTimeZone = deviceTimeZone
         self.configuration = configuration
         self.seed = seed
-        self.ownerNames = ownerNames
         self.evidenceFraction = evidenceFraction
         self.placeIdentity = placeIdentity
     }
@@ -3557,7 +3550,7 @@ public enum FeedRanker {
         // post ACTUALLY SHIPS: "Super Nintendo World" over a cut that no
         // longer contains the gate is the same class of lie the frame-count
         // re-derivation above exists to prevent, and a louder one.
-        if inputs.placeWasRead || inputs.ownerNameInFrame {
+        if inputs.placeWasRead {
             let reading = RecognizedTextGate.read(
                 frames: kept.map { asset in
                     RecognizedTextGate.Frame(
@@ -3566,14 +3559,10 @@ public enum FeedRanker {
                         mayBeSpokenAbout: SavedContentProvenance
                             .mayDescribe(asset)
                     )
-                },
-                ownerNames: context.ownerNames
+                }
             )
-            if inputs.placeWasRead {
-                inputs.placeName = reading.placeName
-                inputs.placeWasRead = reading.placeName != nil
-            }
-            inputs.ownerNameInFrame = reading.ownerNameInFrame
+            inputs.placeName = reading.placeName
+            inputs.placeWasRead = reading.placeName != nil
         }
         // …and so may the stadium. Its name was a claim about the frames that
         // stood in it, so the frames the post ships are asked again.
@@ -6387,12 +6376,6 @@ public enum FeedRanker {
         inputs.placeName = places.count == 1 ? contributors[0].placeName : nil
         inputs.placeWasRead = inputs.placeName != nil
             && contributors.allSatisfy(\.placeWasRead)
-        // The name on the certificate belongs to the post that shows the
-        // certificate. A merge that pulls in a second occasion is no longer
-        // that post, and "my name, in print" over a month of other afternoons
-        // is the anchor talking.
-        inputs.ownerNameInFrame = !contributors.isEmpty
-            && contributors.allSatisfy(\.ownerNameInFrame)
         // WHERE THE MERGED POST WAS, re-asked of every frame it now holds.
         //
         // A bag that pulled in a second occasion is usually no longer at one
@@ -6499,8 +6482,7 @@ public enum FeedRanker {
                     lines: context.signals[asset.stableID]?.recognizedText ?? [],
                     mayBeSpokenAbout: SavedContentProvenance.mayDescribe(asset)
                 )
-            },
-            ownerNames: context.ownerNames
+            }
         )
         if inputs.placeWasRead {
             inputs.placeName = reading.placeName
@@ -6512,7 +6494,6 @@ public enum FeedRanker {
             // of somebody's sofa.
             inputs.placeName = nil
         }
-        inputs.ownerNameInFrame = reading.ownerNameInFrame
         // WHERE THE BAG WAS IS NOT WHERE THE PART WAS.
         //
         // A part is by construction the frames that attached to nothing at

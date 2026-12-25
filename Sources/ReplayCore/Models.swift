@@ -1084,14 +1084,6 @@ public struct CaptionInputs: Codable, Hashable, Sendable {
     /// Nothing else changes shape: `namedPlaces` is empty on the measured
     /// device, so a place has never in fact reached the low branch at all.
     public var placeWasRead: Bool
-    /// The owner's own name is printed in one of this post's frames.
-    ///
-    /// A boolean and never a string, deliberately. The evidence is a fuzzy
-    /// match against a name the app already knows, so the OCR here is answering
-    /// a yes/no question rather than supplying words — which is what makes it
-    /// safe to trust a 0.5 read on the one post where it matters, the ceremony
-    /// certificate that shipped captioned "one from march 2".
-    public var ownerNameInFrame: Bool
     /// The named ground this post stood on, when something besides the
     /// distance witnessed it: a stadium, a museum, a theme park. Always a
     /// proper name. See `PlaceNamer`.
@@ -1251,7 +1243,6 @@ public struct CaptionInputs: Codable, Hashable, Sendable {
         deviceTimeZoneIdentifier: String? = nil,
         placeName: String? = nil,
         placeWasRead: Bool = false,
-        ownerNameInFrame: Bool = false,
         venueName: String? = nil,
         labels: [String] = [],
         assetCount: Int,
@@ -1290,7 +1281,6 @@ public struct CaptionInputs: Codable, Hashable, Sendable {
         self.deviceTimeZoneIdentifier = deviceTimeZoneIdentifier
         self.placeName = placeName
         self.placeWasRead = placeWasRead
-        self.ownerNameInFrame = ownerNameInFrame
         self.venueName = venueName
         self.peopleCount = peopleCount
         self.videoCount = videoCount
@@ -1332,7 +1322,6 @@ public struct CaptionInputs: Codable, Hashable, Sendable {
         case deviceTimeZoneIdentifier
         case placeName
         case placeWasRead
-        case ownerNameInFrame
         case venueName
         case labels
         case assetCount
@@ -1391,9 +1380,6 @@ public struct CaptionInputs: Codable, Hashable, Sendable {
         // recipe meant.
         placeWasRead = try container.decodeIfPresent(
             Bool.self, forKey: .placeWasRead
-        ) ?? false
-        ownerNameInFrame = try container.decodeIfPresent(
-            Bool.self, forKey: .ownerNameInFrame
         ) ?? false
         venueName = try container.decodeIfPresent(String.self, forKey: .venueName)
         labels = try container.decode([String].self, forKey: .labels)
@@ -1505,7 +1491,6 @@ public struct CaptionInputs: Codable, Hashable, Sendable {
         )
         try container.encodeIfPresent(placeName, forKey: .placeName)
         try container.encode(placeWasRead, forKey: .placeWasRead)
-        try container.encode(ownerNameInFrame, forKey: .ownerNameInFrame)
         try container.encodeIfPresent(venueName, forKey: .venueName)
         try container.encode(labels, forKey: .labels)
         try container.encode(assetCount, forKey: .assetCount)
@@ -1863,7 +1848,7 @@ public struct TellingRecord: Codable, Hashable, Sendable {
     ///
     /// So the flag, not the mere existence of a record, is what says the
     /// occasion has been spent — together with the queue check in
-    /// `RefreshEngine.deliveredHistory(in:)`.
+    /// `TellingHistory.deliveredHistory(in:)`.
     public var wasSeen: Bool
     /// When the reader last had it on screen. Nil on a telling they have not
     /// reached, and on one read before the date was kept.

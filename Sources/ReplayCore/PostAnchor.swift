@@ -85,15 +85,13 @@ public enum PostAnchor {
         assets: [AssetRecord],
         signals: [String: VisionSignals],
         pageAnchorEligible: Set<String>,
-        context: RollContext,
-        ownerNames: [String] = []
+        context: RollContext
     ) -> Bool {
         anchor(
             assets: assets,
             signals: signals,
             pageAnchorEligible: pageAnchorEligible,
-            context: context,
-            ownerNames: ownerNames
+            context: context
         ) != nil
     }
 
@@ -104,13 +102,12 @@ public enum PostAnchor {
         assets: [AssetRecord],
         signals: [String: VisionSignals],
         pageAnchorEligible: Set<String>,
-        context: RollContext,
-        ownerNames: [String] = []
+        context: RollContext
     ) -> AssetRecord? {
         assets.first { asset in
             guard pageAnchorEligible.contains(asset.stableID),
                   let signal = signals[asset.stableID] else { return false }
-            return isNameable(signal, context: context, ownerNames: ownerNames)
+            return isNameable(signal, context: context)
         }
     }
 
@@ -118,8 +115,7 @@ public enum PostAnchor {
     /// classification of what the photograph is OF.
     static func isNameable(
         _ signal: VisionSignals,
-        context: RollContext,
-        ownerNames: [String] = []
+        context: RollContext
     ) -> Bool {
         // 1. SOMEBODY IS IN IT, at a size that means they are the picture.
         if signal.faceRects.contains(where: { $0.width * $0.height >= faceArea }) {

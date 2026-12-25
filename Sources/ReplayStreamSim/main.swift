@@ -455,7 +455,7 @@ var retainedForFinalAssembly: [PostSpec] = []
 var carriedHistory: [String: [TellingRecord]] = [:]
 var historyForFinalAssembly: [String: [TellingRecord]] = [:]
 /// The final assembly's state, kept so the run can ask the shipping rule —
-/// RefreshEngine.deliveredHistory — which occasions the pass actually treats
+/// TellingHistory.deliveredHistory — which occasions the pass actually treats
 /// as spent. The raw history is append-only bookkeeping and is not that set.
 var lastStreamedState = FeedState()
 /// The feed as it stood at the end of the first (local-only) session, kept
@@ -624,7 +624,7 @@ for (stopIndex, stop) in stops.enumerated() {
         // The app does this on every page turn (AppModel.didShowPost). It is
         // what makes a telling count as told, so a sim that skipped it would
         // measure a reader who never banks anything.
-        streamedState = RefreshEngine.markSeen(
+        streamedState = TellingHistory.markSeen(
             throughDepth: revealState.seenDepth,
             in: streamedState
         )
@@ -864,7 +864,7 @@ let bankedGhosts = carriedHistory.keys
 // The set that actually costs content. `tellingHistory` is append-only
 // bookkeeping; what retires an occasion from generation is the rule
 // prioritizedGenerationClusters asks, so that is the rule to measure.
-let spentHistory = RefreshEngine.deliveredHistory(in: lastStreamedState)
+let spentHistory = TellingHistory.deliveredHistory(in: lastStreamedState)
 let spentOccasions = Set(spentHistory.keys)
 let ghostOccasions = spentOccasions
     .filter { !deliveredOccasions.contains($0) }
@@ -873,7 +873,7 @@ let deliveredFrames = Set(lastAssembly.flatMap(\.orderedAssetIDs))
 // Frames the pass SPENT and did not deliver. The old form drew from the raw
 // append-only history, which includes every telling that was merely ranked
 // and dropped — those cost nothing, their occasions are still generatable
-// (that is exactly what RefreshEngine.deliveredHistory exists to say), and
+// (that is exactly what TellingHistory.deliveredHistory exists to say), and
 // counting them reported 122 lost frames for a pass that lost 12.
 let spentFrames = Set(spentHistory.values.flatMap { $0.flatMap(\.assetIDs) })
 let lostFrames = spentFrames.subtracting(deliveredFrames).sorted()

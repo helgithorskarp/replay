@@ -594,7 +594,7 @@ struct StreamingRevealTests {
         // waiver is scoped to what was actually shown, and with the reveal
         // retired (this is the settled-feed path) the banked `wasSeen`
         // tellings are the only evidence there is that anyone read this.
-        let persisted = RefreshEngine.markSeen(
+        let persisted = TellingHistory.markSeen(
             throughDepth: first.state.queue.count,
             in: FeedState().carryingPipelineResult(first.state)
         )
@@ -743,11 +743,11 @@ struct StreamingRevealTests {
         // Settled feed, nothing banked as reached: the positions alone say
         // nothing, and neither does a telling ranking merely recorded.
         #expect(ReplayPipeline.seenPostIDs(in: state).isEmpty)
-        state = RefreshEngine.record(posts[2], in: state, wasSeen: false)
+        state = TellingHistory.record(posts[2], in: state, wasSeen: false)
         #expect(ReplayPipeline.seenPostIDs(in: state).isEmpty)
 
         // The reader turns two pages.
-        state = RefreshEngine.markSeen(throughDepth: 2, in: state)
+        state = TellingHistory.markSeen(throughDepth: 2, in: state)
         #expect(ReplayPipeline.seenPostIDs(in: state) == ["a", "b"])
 
         // With a reveal alive, the reveal answers — including its lookahead

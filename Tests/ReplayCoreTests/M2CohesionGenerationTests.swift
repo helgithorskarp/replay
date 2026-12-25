@@ -376,7 +376,7 @@ struct CohesionNeutralFitTests {
     func unscoredMembersCarryNoOpinion() {
         // Six scored members of one mediocre-cohesion story...
         let scoredIDs = (0..<6).map { "scored-\($0)" }
-        var signals = Dictionary(uniqueKeysWithValues: scoredIDs.enumerated().map {
+        let signals = Dictionary(uniqueKeysWithValues: scoredIDs.enumerated().map {
             (
                 $0.element,
                 m2CGSignal(

@@ -42,24 +42,16 @@ public enum RecognizedTextGate {
         /// of Dreams", "Super Nintendo World", "Stanford Dining". Already
         /// trimmed, re-cased and safe to put in a sentence.
         public var placeName: String?
-        /// The owner's own name is printed in one of these frames. Read as a
-        /// PREDICATE, never as text: the matched string is thrown away and the
-        /// caption says "my name, in print", so a garbled read of a name that
-        /// is already known cannot put a garbled string on screen.
-        public var ownerNameInFrame: Bool
         /// One line, for `replay-diag` and for the WHAT-LANDED table. Never
         /// shown to a reader.
         public var evidence: String
 
-        public var isEmpty: Bool { placeName == nil && !ownerNameInFrame }
+        public var isEmpty: Bool { placeName == nil }
 
-        public static let none = Reading(
-            placeName: nil, ownerNameInFrame: false, evidence: ""
-        )
+        public static let none = Reading(placeName: nil, evidence: "")
 
-        public init(placeName: String?, ownerNameInFrame: Bool, evidence: String) {
+        public init(placeName: String?, evidence: String) {
             self.placeName = placeName
-            self.ownerNameInFrame = ownerNameInFrame
             self.evidence = evidence
         }
     }
@@ -196,10 +188,7 @@ public enum RecognizedTextGate {
 
     // MARK: - The gate
 
-    public static func read(
-        frames: [Frame],
-        ownerNames: [String] = []
-    ) -> Reading {
+    public static func read(frames: [Frame]) -> Reading {
         let speakable = frames.filter {
             $0.mayBeSpokenAbout && $0.lines.count <= documentLineCount
         }
@@ -227,16 +216,9 @@ public enum RecognizedTextGate {
         }
         guard !lines.isEmpty else { return .none }
 
-        let owner = ownerName(in: lines, ownerNames: ownerNames)
-        let place = placePhrase(in: lines)
-        guard place != nil || owner else { return .none }
-        var evidence: [String] = []
-        if let place { evidence.append("place=\(place.phrase) [\(place.why)]") }
-        if owner { evidence.append("owner-name matched") }
+        guard let place = placePhrase(in: lines) else { return .none }
         return Reading(
-            placeName: place?.phrase,
-            ownerNameInFrame: owner,
-            evidence: evidence.joined(separator: "; ")
+            placeName: place.phrase, evidence: "place=\(place.phrase) [\(place.why)]"
         )
     }
 
@@ -515,43 +497,6 @@ public enum RecognizedTextGate {
                 return lower.prefix(1).uppercased() + lower.dropFirst()
             }
             .joined(separator: " ")
-    }
-
-    // MARK: - Rule 5: the owner's own name
-
-    /// Whether one of these frames prints the owner's name.
-    ///
-    /// This is the only rule that admits a 0.5 line, and it is the safest one
-    /// in the file, because the OCR string is a QUESTION and not an ANSWER: the
-    /// name is already known, the read is only asked whether it agrees, and
-    /// nothing read is ever printed. OCR may substitute Latin letters for
-    /// Icelandic thorn and eth; matching compares that reading with a name
-    /// supplied by the owner rather than treating the OCR as a public caption.
-    ///
-    /// The surname carries the match. Icelandic patronymics are long and
-    /// unmistakable; a first name alone is not evidence of anything.
-    static func ownerName(
-        in lines: [Line],
-        ownerNames: [String]
-    ) -> Bool {
-        for name in ownerNames {
-            let parts = tokenize(name)
-            guard parts.count >= 2, let surname = parts.last,
-                  surname.count >= 6 else { continue }
-            let others = parts.dropLast()
-            for line in lines where line.confidence >= corroboratingConfidence {
-                guard line.tokens.contains(where: {
-                    similarity($0, surname) >= 0.85
-                }) else { continue }
-                let second = others.contains { part in
-                    part.count >= 3 && line.tokens.contains {
-                        similarity($0, part) >= 0.8
-                    }
-                }
-                if second { return true }
-            }
-        }
-        return false
     }
 
     // MARK: - Text plumbing

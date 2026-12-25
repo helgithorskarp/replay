@@ -15,10 +15,6 @@ public struct ReplayPipelineInput: Sendable {
     public var referenceDate: Date
     public var deviceTimeZone: TimeZone
     public var namedPlaces: [String: String]
-    /// The owner's own name(s), for the one caption register that needs to
-    /// recognise it: a certificate, a programme, a bib. See
-    /// `RecognizedTextGate.ownerName`. Empty disables that register.
-    public var ownerNames: [String]
     public var musicTracks: [MusicTrack]
     public var feedState: FeedState
     public var configuration: TuningConfiguration
@@ -82,7 +78,6 @@ public struct ReplayPipelineInput: Sendable {
         referenceDate: Date = Date(),
         deviceTimeZone: TimeZone = .current,
         namedPlaces: [String: String] = [:],
-        ownerNames: [String] = [],
         musicTracks: [MusicTrack],
         feedState: FeedState = FeedState(),
         configuration: TuningConfiguration = .default,
@@ -145,7 +140,6 @@ public struct ReplayPipelineInput: Sendable {
             .startOfDay(for: referenceDate)
         self.deviceTimeZone = deviceTimeZone
         self.namedPlaces = namedPlaces
-        self.ownerNames = ownerNames
         self.musicTracks = musicTracks
         self.feedState = feedState
         self.configuration = configuration
@@ -526,7 +520,7 @@ public enum ReplayPipeline {
         //   2. Once the reveal has retired (`nil`, i.e. the settled feed the
         //      app locks by `!feedIsProvisional`), the tellings banked as
         //      `wasSeen`. That flag is written in one place — the reader's
-        //      page turn, through `RefreshEngine.markSeen` — it is sticky,
+        //      page turn, through `TellingHistory.markSeen` — it is sticky,
         //      and it survives the reveal it was recorded under. Its
         //      identity is the telling's identity, the (seed, opening asset)
         //      pair the history has always deduped on.
@@ -936,7 +930,6 @@ public enum ReplayPipeline {
             referenceDate: input.referenceDate,
             deviceTimeZone: input.deviceTimeZone,
             namedPlaces: input.namedPlaces,
-            ownerNames: input.ownerNames,
             configuration: input.configuration,
             baseSeed: input.seed,
             events: events,
@@ -1069,8 +1062,7 @@ public enum ReplayPipeline {
                 deviceTimeZone: input.deviceTimeZone,
                 configuration: input.configuration,
                 seed: input.seed,
-                ownerNames: input.ownerNames,
-                evidenceFraction: input.visionScoringComplete
+                    evidenceFraction: input.visionScoringComplete
                     ? 1
                     : Double(input.signals.count)
                         / Double(max(1, input.assets.count)),
@@ -1200,7 +1192,7 @@ public enum ReplayPipeline {
             // from scratch every rerun and most of these posts will not
             // survive the next one; treating them as told is what spent 117
             // occasions that never reached anybody.
-            state = RefreshEngine.record(post, in: state, wasSeen: false)
+            state = TellingHistory.record(post, in: state, wasSeen: false)
         }
         state.lastShownPositions = [:]
         for (position, post) in state.queue.enumerated() {
@@ -1254,240 +1246,6 @@ public enum ReplayPipeline {
             stageTimings: timings,
             pipelineErrors: errors
         )
-    }
-
-    public static func refresh(
-        postID: String,
-        output: ReplayPipelineOutput,
-        input rawInput: ReplayPipelineInput,
-        seed: UInt64
-    ) throws -> RefreshResult? {
-        // THE SAME NORMALISATION `run` GETS, and it used to be only half of it:
-        // the signals were resolved here but the camera-header prior was not,
-        // so a shuffled post was judged by a wall its neighbours never faced.
-        let input = rawInput.normalized()
-        var currentState = output.state
-        if input.feedState.queue.contains(where: { $0.id == postID }) {
-            currentState = input.feedState
-        } else {
-            currentState.hiddenAssetIDs.formUnion(input.feedState.hiddenAssetIDs)
-            currentState.excludedDateRanges = Array(
-                Set(currentState.excludedDateRanges + input.feedState.excludedDateRanges)
-            )
-        }
-
-        // Refresh receives a prior pipeline snapshot, but its input may carry a
-        // newer exclusion set or newer Vision signals. Re-run the hard current
-        // eligibility boundary before letting the old cluster regenerate.
-        let prefilter = MetadataPrefilter.run(
-            assets: input.assets,
-            exclusions: MetadataExclusions(feedState: currentState),
-            configuration: input.configuration
-        )
-        let metadataAssetIDs = Set(prefilter.includedAssets.map(\.stableID))
-        currentState.queue = currentState.queue.filter {
-            $0.orderedAssetIDs.allSatisfy { metadataAssetIDs.contains($0) }
-        }
-        let sessions: [Session]
-        if let supplied = input.sessions {
-            sessions = filteredSessions(
-                supplied,
-                includedAssets: prefilter.includedAssets,
-                configuration: input.configuration,
-                deviceTimeZone: input.deviceTimeZone
-            )
-        } else {
-            sessions = SessionClusterer.cluster(
-                prefilter.includedAssets,
-                configuration: input.configuration,
-                deviceTimeZone: input.deviceTimeZone
-            )
-        }
-        // Same population rule as run(): the floor's calibration slice is
-        // cut to this refresh's prefiltered assets.
-        let refreshIncludedIDs = Set(prefilter.includedAssets.map(\.stableID))
-        let dedupe = CoreDedupePolicy.run(
-            assets: prefilter.includedAssets,
-            sessions: sessions,
-            signals: input.signals,
-            configuration: input.configuration,
-            calibration: input.calibration.map { population in
-                CalibrationPopulation(
-                    assets: population.assets.filter {
-                        refreshIncludedIDs.contains($0.stableID)
-                    },
-                    signals: population.signals
-                )
-            },
-            plates: input.plates
-        )
-        let scoredIDs = Set(input.signals.keys)
-        let availableIDs = Set(dedupe.availableAssetIDs).intersection(scoredIDs)
-        currentState.queue = currentState.queue.filter {
-            $0.orderedAssetIDs.allSatisfy { availableIDs.contains($0) }
-        }
-        currentState.queue = repairRetainedQueue(
-            currentState.queue,
-            configuration: input.configuration
-        )
-        currentState.lastShownPositions = [:]
-        for (position, post) in currentState.queue.enumerated() {
-            for assetID in post.orderedAssetIDs {
-                currentState.lastShownPositions[assetID] = position
-            }
-        }
-
-        guard let previous = currentState.queue.first(where: { $0.id == postID })
-        else { return nil }
-        // Chapter posts carry a synthetic ":story-chN" cluster ID minted at
-        // generation; the underlying cohesive cluster is the parent occasion,
-        // and a refresh legitimately re-cuts from the whole of it.
-        let parentClusterID = previous.provenance.parts.occasionKey
-        guard var cluster = output.cohesiveClusters.first(where: {
-            $0.id == previous.provenance.clusterID || $0.id == parentClusterID
-        }) else { return nil }
-
-        let baseAssetIDs = cluster.assetIDs.filter { availableIDs.contains($0) }
-        let siblingIDs = Set(baseAssetIDs.flatMap {
-            dedupe.siblingsByKeptID[$0] ?? []
-        }).intersection(scoredIDs)
-        var cohesionInputIDs = baseAssetIDs
-        cohesionInputIDs.append(
-            contentsOf: siblingIDs
-                .subtracting(cohesionInputIDs)
-                .sorted()
-        )
-        guard !cohesionInputIDs.isEmpty else { return nil }
-        cluster.assetIDs = cohesionInputIDs
-        let currentJudgement = CohesionJudge.judge(
-            cluster: cluster,
-            signals: input.signals,
-            configuration: input.configuration
-        )
-        let previousAssetIDs = Set(previous.orderedAssetIDs)
-        // The story that carries the previous telling: cohesion re-judgement
-        // may demote a frame or two the last refresh selected, so exact
-        // subset matching is brittle — majority overlap identifies the same
-        // story without letting refresh wander into a different one.
-        var bestStory: ClusterCandidate?
-        var bestOverlap = 0
-        for story in currentJudgement.clusters {
-            var selectable: Set<String> = []
-            for value in story.assetCohesion where !value.isDemoted {
-                selectable.insert(value.assetID)
-            }
-            let overlap = previousAssetIDs.intersection(selectable).count
-            if overlap > bestOverlap
-                || (overlap == bestOverlap && overlap > 0
-                    && story.id < (bestStory?.id ?? "")) {
-                bestOverlap = overlap
-                bestStory = story
-            }
-        }
-        guard var refreshedStory = bestStory,
-              bestOverlap * 2 >= previousAssetIDs.count
-        else { return nil }
-        let selectableIDs = Set(
-            refreshedStory.assetCohesion
-                .filter { !$0.isDemoted }
-                .map(\.assetID)
-        )
-        let siblingsByKeptID = dedupe.siblingsByKeptID.reduce(
-            into: [String: [String]]()
-        ) { result, entry in
-            guard baseAssetIDs.contains(entry.key) else { return }
-            let siblings = entry.value.filter {
-                siblingIDs.contains($0)
-                    && selectableIDs.contains($0)
-                    && input.signals[$0]?.isUtility == false
-            }
-            if !siblings.isEmpty {
-                result[entry.key] = siblings
-            }
-        }
-        refreshedStory.id = previous.provenance.clusterID
-        refreshedStory.assetIDs = refreshedStory.assetIDs.filter {
-            availableIDs.contains($0) && selectableIDs.contains($0)
-        }
-        refreshedStory.assetCohesion = refreshedStory.assetCohesion.filter {
-            refreshedStory.assetIDs.contains($0.assetID)
-        }
-        cluster = refreshedStory
-
-        if let position = currentState.queue.firstIndex(where: { $0.id == previous.id }) {
-            let cooldown = max(1, input.configuration.assetCooldownPositions)
-            let lower = max(0, position - cooldown)
-            let upper = min(currentState.queue.count - 1, position + cooldown)
-            var neighboringAssets: Set<String> = []
-            for neighbor in lower...upper where neighbor != position {
-                neighboringAssets.formUnion(currentState.queue[neighbor].orderedAssetIDs)
-            }
-            cluster.assetIDs.removeAll { neighboringAssets.contains($0) }
-        }
-        // What the rest of the feed shows is not available to a new telling,
-        // in any of its takes.
-        let sameShot = SameShot.Context(
-            assets: Dictionary(
-                uniqueKeysWithValues: prefilter.includedAssets.map { ($0.stableID, $0) }
-            ),
-            signals: input.signals,
-            configuration: input.configuration,
-            plates: input.plates.filter { availableIDs.contains($0.key) }
-        )
-        let elsewhere = SameShot.Shown(
-            currentState.queue.filter { $0.id != previous.id }
-                .flatMap(\.orderedAssetIDs),
-            in: sameShot
-        )
-        cluster.assetIDs.removeAll { elsewhere.shows($0) }
-        guard !cluster.assetIDs.isEmpty else { return nil }
-
-        let refreshAssetIDs = Set(cluster.assetIDs).union(
-            siblingsByKeptID.values.flatMap { $0 }
-        )
-        let allowedAssets = prefilter.includedAssets.filter {
-            refreshAssetIDs.contains($0.stableID)
-        }
-        // Over the WHOLE eligible library, not over `allowedAssets`. The
-        // refresh context is one cluster plus its siblings; home elected
-        // from that is whatever this post is about.
-        let places = PlaceIdentity.build(
-            assets: prefilter.includedAssets,
-            deviceTimeZone: input.deviceTimeZone
-        )
-        let context = RefreshContext(
-            assets: allowedAssets,
-            signals: input.signals,
-            musicTracks: input.musicTracks,
-            state: currentState,
-            siblingsByKeptID: siblingsByKeptID,
-            namedPlaces: input.namedPlaces,
-            ownerNames: input.ownerNames,
-            referenceDate: input.referenceDate,
-            deviceTimeZone: input.deviceTimeZone,
-            configuration: input.configuration,
-            seed: seed,
-            placeIdentity: places,
-            downloadSessionAssetIDs: Set(dedupe.downloadSessionAssetIDs),
-            placeNamer: placeNamer(
-                for: input, over: prefilter.includedAssets, places: places
-            ),
-            sameShot: sameShot
-        )
-        guard let result = try RefreshEngine.refresh(
-            previous: previous,
-            cluster: cluster,
-            context: context
-        ) else { return nil }
-        if refreshRespectsCooldown(
-            result.post,
-            replacing: previous,
-            in: currentState.queue,
-            cooldown: input.configuration.assetCooldownPositions
-        ) {
-            return result
-        }
-        return nil
     }
 
     /// The roll's namer, when the host loaded a gazetteer. One per run, lent
@@ -1672,7 +1430,7 @@ public enum ReplayPipeline {
             feedState.queue.map {
                 RankingPolicy.occasionHistoryKey($0.provenance.clusterID)
             }
-        ).union(RefreshEngine.deliveredHistory(in: feedState).keys)
+        ).union(TellingHistory.deliveredHistory(in: feedState).keys)
         let ordered = clusters.sorted { lhs, rhs in
             let lhsUntold = !toldClusterIDs.contains(lhs.id)
             let rhsUntold = !toldClusterIDs.contains(rhs.id)
@@ -1706,27 +1464,6 @@ public enum ReplayPipeline {
             return ""
         }
         return "\(clusterID):\(featureDistance):\(labelOverlap)"
-    }
-
-    private static func refreshRespectsCooldown(
-        _ replacement: PostSpec,
-        replacing previous: PostSpec,
-        in queue: [PostSpec],
-        cooldown: Int
-    ) -> Bool {
-        guard cooldown > 0,
-              let position = queue.firstIndex(where: { $0.id == previous.id }) else {
-            return true
-        }
-        let replacementAssets = Set(replacement.orderedAssetIDs)
-        let lower = max(0, position - cooldown)
-        let upper = min(queue.count - 1, position + cooldown)
-        for neighbor in lower...upper where neighbor != position {
-            if !replacementAssets.isDisjoint(with: queue[neighbor].orderedAssetIDs) {
-                return false
-            }
-        }
-        return true
     }
 
     /// If exclusions compress a previously valid opening, retain the longest
@@ -1832,13 +1569,13 @@ public enum ReplayPipeline {
     /// authoritative because it is the same list the app pins the assembly
     /// back to. Once the pass settles the reveal retires to `nil` and the
     /// only durable record of a reader's thumb is the telling history:
-    /// `wasSeen` is written by `RefreshEngine.markSeen` on a page turn and
+    /// `wasSeen` is written by `TellingHistory.markSeen` on a page turn and
     /// never by ranking (see `TellingRecord.wasSeen` for the 117-occasion
     /// incident that put the flag there), so it is the one field that can
     /// tell a post the reader reached from a post that merely sat in a queue.
     ///
     /// A telling's identity is `(seed, openingAssetID)` under its occasion
-    /// key — the pair `RefreshEngine` has always deduped on. Two retained
+    /// key — the pair `TellingHistory` has always deduped on. Two retained
     /// posts sharing that pair are the same telling and stand or fall
     /// together, which is the same reading `deliveredHistory` takes.
     static func seenPostIDs(in state: FeedState) -> Set<String> {

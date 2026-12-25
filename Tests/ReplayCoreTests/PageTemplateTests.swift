@@ -339,13 +339,12 @@ struct PageTemplateTests {
         func walk() -> [String] {
             var composer = FeedPageComposer()
             var out: [String] = []
-            for post in 0..<8 {
+            for _ in 0..<8 {
                 composer.beginPost()
-                for page in 0..<2 {
+                for _ in 0..<2 {
                     if let composition = composer.compose(portraits(4)) {
                         out.append(composition.templateName)
                     }
-                    _ = post
                 }
             }
             return out

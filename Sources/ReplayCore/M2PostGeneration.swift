@@ -21,15 +21,6 @@ public struct PostGenerationContext: Sendable {
     public var referenceDate: Date
     public var deviceTimeZone: TimeZone
     public var namedPlaces: [String: String]
-    /// The owner's own name, as the app knows it — the Photos "Me" person, or
-    /// the device contact card. Empty is the normal state and disables the
-    /// milestone register entirely.
-    ///
-    /// It is here rather than derived because a name is not something a
-    /// pipeline may guess. `RecognizedTextGate` uses it as a question and
-    /// never as an answer: it asks whether a frame's printed text agrees with
-    /// a name already known, and throws the matched characters away.
-    public var ownerNames: [String]
     public var configuration: TuningConfiguration
     public var baseSeed: UInt64
     public var heroAestheticThreshold: Double
@@ -194,7 +185,6 @@ public struct PostGenerationContext: Sendable {
         referenceDate: Date = Date(),
         deviceTimeZone: TimeZone = .current,
         namedPlaces: [String: String] = [:],
-        ownerNames: [String] = [],
         configuration: TuningConfiguration = .default,
         baseSeed: UInt64 = 0,
         events: [CaptureEvent] = [],
@@ -219,7 +209,6 @@ public struct PostGenerationContext: Sendable {
         self.referenceDate = referenceDate
         self.deviceTimeZone = deviceTimeZone
         self.namedPlaces = namedPlaces
-        self.ownerNames = ownerNames
         self.configuration = configuration
         self.baseSeed = baseSeed
         self.events = events
@@ -482,7 +471,7 @@ public enum PostCandidateGenerator {
     /// Read once: this is asked inside the per-day and per-month builder
     /// loops, and `ProcessInfo.environment` bridges the whole environ block
     /// on every access.
-    nonisolated(unsafe) static let bagAnchorEnabled =
+    static let bagAnchorEnabled =
         ProcessInfo.processInfo.environment["REPLAY_BAG_ANCHOR"] != nil
             && !RuleSwitches.isDisabled("generation.bagAnchor")
 
@@ -502,8 +491,7 @@ public enum PostCandidateGenerator {
             assets: assets,
             signals: context.signals,
             pageAnchorEligible: context.pageAnchorEligible,
-            context: context.anchorRollContext,
-            ownerNames: context.ownerNames
+            context: context.anchorRollContext
         )
     }
 
@@ -8236,8 +8224,7 @@ public enum PostCandidateGenerator {
                     // Telemundo promo and a FIFA press photograph.
                     mayBeSpokenAbout: SavedContentProvenance.mayDescribe(asset)
                 )
-            },
-            ownerNames: context.ownerNames
+            }
         )
         let namedPlace = cluster.features.placeKey
             .flatMap { context.namedPlaces[$0] }
@@ -8287,7 +8274,6 @@ public enum PostCandidateGenerator {
             // was not read from the picture and may not claim it was.
             placeName: namedPlace ?? reading.placeName ?? named?.town,
             placeWasRead: namedPlace == nil && reading.placeName != nil,
-            ownerNameInFrame: reading.ownerNameInFrame,
             venueName: named?.venue,
             labels: labels,
             assetCount: assets.count,

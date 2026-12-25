@@ -315,15 +315,4 @@ public enum ShippedInputs {
             .flatMap(Double.init)
             .map(Date.init(timeIntervalSince1970:)) ?? fallback
     }
-
-    /// The owner's own name(s), the offline stand-in for the Photos "Me"
-    /// person. Enables exactly one caption register and nothing else.
-    public static func ownerNames(
-        environment: [String: String] = ProcessInfo.processInfo.environment
-    ) -> [String] {
-        (environment["REPLAY_OWNER_NAME"] ?? "")
-            .split(separator: ",")
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty }
-    }
 }

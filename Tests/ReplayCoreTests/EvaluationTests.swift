@@ -151,8 +151,6 @@ struct EvaluationTests {
         #expect(report.metrics.cohesionDemotionViolations == 0)
         #expect(report.metrics.openingMonthCount >= 3)
         #expect(report.metrics.openingLensCount >= 2)
-        #expect(report.metrics.refreshTrials.count == 3)
-        #expect(report.metrics.refreshTrials.allSatisfy { $0.passed })
         #expect(check("Lisbon story", in: report) == .passed)
         #expect(check("Lisbon near-event repetition", in: report) == .passed)
         #expect(report.passed)

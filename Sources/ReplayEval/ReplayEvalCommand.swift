@@ -56,7 +56,6 @@ enum ReplayEvalCommand {
             configuration: configuration,
             deviceTimeZone: ShippedInputs.deviceTimeZone(environment: environment),
             placeNames: gazetteer.value,
-            ownerNames: ShippedInputs.ownerNames(environment: environment),
             visionScoringComplete: !visionIncomplete,
             calibrationSampleSize: calibrationSampleSize,
             referenceDate: environment["REPLAY_REF_DATE"]
@@ -233,10 +232,7 @@ enum ReplayEvalCommand {
             "  cohesion-demotion violations: "
                 + "\(metrics.cohesionDemotionViolations); "
                 + "contaminated split posts: "
-                + "\(metrics.splitCrossContaminatedPosts); "
-                + "refresh novelty: "
-                + "\(metrics.refreshTrials.filter(\.passed).count)/"
-                + "\(metrics.refreshTrials.count)"
+                + "\(metrics.splitCrossContaminatedPosts)"
         )
     }
 

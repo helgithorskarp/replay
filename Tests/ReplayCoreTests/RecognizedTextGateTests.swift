@@ -54,32 +54,7 @@ struct RecognizedTextGateTests {
         #expect(reading.placeName == "Northwood Dining")
     }
 
-    @Test
-    func theCertificateIsRecognisedWithoutBeingQuoted() {
-        let reading = RecognizedTextGate.read(
-            frames: [frame([("Einar Por Gudmundsson", 0.5)])],
-            ownerNames: ["Einar Þór Guðmundsson"]
-        )
-        #expect(reading.ownerNameInFrame)
-        #expect(reading.placeName == nil)
-    }
-
-    @Test
-    func nobodyElsesNameMatches() {
-        let reading = RecognizedTextGate.read(
-            frames: [frame([("Freyr Sigurdur Olafsson", 1.0)])],
-            ownerNames: ["Einar Þór Guðmundsson"]
-        )
-        #expect(!reading.ownerNameInFrame)
-    }
-
-    @Test
-    func withoutANameToCompareAgainstNothingMatches() {
-        let reading = RecognizedTextGate.read(frames: [
-            frame([("Einar Por Gudmundsson", 0.5)])
-        ])
-        #expect(!reading.ownerNameInFrame)
-    }
+    // MARK: - The refusals, which are most of the file's value
 
     @Test
     func aSingleConfidentMisreadIsNeverSpoken() {

@@ -172,7 +172,7 @@ struct M2CaptionMusicRankingTests {
     }
 
     @Test
-    func generationAndRefreshAttachActualSelectedEndpointTimezones() throws {
+    func generationAttachesActualSelectedEndpointTimezones() throws {
         let deviceZone = try #require(TimeZone(identifier: "Europe/London"))
         let start = m2CMRDateTime(2023, 7, 1, 0, 0)
         let zoneIDs = [
@@ -234,44 +234,6 @@ struct M2CaptionMusicRankingTests {
         #expect(firstCandidate.captionInputs.startTimeZoneIdentifier == firstZones.start)
         #expect(firstCandidate.captionInputs.endTimeZoneIdentifier == firstZones.end)
         #expect(firstCandidate.captionInputs.deviceTimeZoneIdentifier == deviceZone.identifier)
-
-        let prepared = try PostMaterializer.prepare(
-            candidate: firstCandidate,
-            tracks: [m2CMRTrack()]
-        )
-        var state = FeedState(queue: [prepared.spec])
-        state = RefreshEngine.record(prepared.spec, in: state, wasSeen: true)
-        let refreshed = try #require(
-            try RefreshEngine.refresh(
-                previous: prepared.spec,
-                cluster: cluster,
-                context: RefreshContext(
-                    assets: assets,
-                    signals: signals,
-                    musicTracks: [m2CMRTrack()],
-                    state: state,
-                    referenceDate: m2CMRDate(2026, 1, 1),
-                    deviceTimeZone: deviceZone,
-                    seed: 901
-                )
-            )
-        )
-        let refreshedCandidate = refreshed.prepared.candidate
-        let refreshedZones = try #require(
-            m2CMREndpointZones(for: refreshedCandidate, assets: assets)
-        )
-        #expect(
-            refreshedCandidate.captionInputs.startTimeZoneIdentifier
-                == refreshedZones.start
-        )
-        #expect(
-            refreshedCandidate.captionInputs.endTimeZoneIdentifier
-                == refreshedZones.end
-        )
-        #expect(
-            refreshedCandidate.captionInputs.deviceTimeZoneIdentifier
-                == deviceZone.identifier
-        )
     }
 
     @Test

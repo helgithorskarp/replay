@@ -480,15 +480,6 @@ let referenceDate = ProcessInfo.processInfo.environment["REPLAY_REF_DATE"]
 // of where both were run. Naming the zone says what is meant
 // and keeps the agreement true for a reason instead of by coincidence; the
 // zone is UTC+0 year-round, so nothing about this run changes.
-// REPLAY_OWNER_NAME is the offline stand-in for what the app reads off the
-// Photos "Me" person or the device contact card. It enables exactly one
-// caption register — the one that recognises the owner's own name printed in
-// a frame — and nothing at all when unset. Comma-separated for people whose
-// name is spelled more than one way.
-let ownerNames = (ProcessInfo.processInfo.environment["REPLAY_OWNER_NAME"] ?? "")
-    .split(separator: ",")
-    .map { $0.trimmingCharacters(in: .whitespaces) }
-    .filter { !$0.isEmpty }
 // THE REAL MANIFEST, because that is what the phone loads.
 //
 // This used to be a single invented track. Music does not decide which posts
@@ -614,12 +605,6 @@ var input = ReplayPipelineInput(
     referenceDate: referenceDate,
     deviceTimeZone: ProcessInfo.processInfo.environment["REPLAY_DEVICE_TZ"]
         .flatMap(TimeZone.init(identifier:)) ?? DeviceFeedDefaults.homeTimeZone,
-    // REPLAY_OWNER_NAME is the offline stand-in for what the app reads off the
-    // Photos "Me" person or the device contact card. It enables exactly one
-    // caption register — the one that recognises the owner's own name printed
-    // in a frame — and nothing at all when unset. Comma-separated for people
-    // whose name is spelled more than one way.
-    ownerNames: ownerNames,
     musicTracks: musicTracks,
     configuration: configuration,
     // Shared with the App by name, never retyped. See DeviceFeedDefaults.
@@ -923,8 +908,7 @@ for (position, post) in out.rankingResult.posts.enumerated() {
                 lines: snap.signals[asset.stableID]?.recognizedText ?? [],
                 mayBeSpokenAbout: SavedContentProvenance.mayDescribe(asset)
             )
-        },
-        ownerNames: ownerNames
+        }
     )
     guard !reading.isEmpty else { continue }
     // Whether the caption actually SAYS it. A merged month telling drops a
@@ -1391,7 +1375,6 @@ if let dumpPath = CommandLine.arguments.dropFirst(2).first {
             row["inVenue"] = inputs.venueName ?? ""
             row["inPlace"] = inputs.placeName ?? ""
             row["inPlaceWasRead"] = inputs.placeWasRead
-            row["inOwnerName"] = inputs.ownerNameInFrame
             row["inLabels"] = inputs.labels
             row["inBurst"] = inputs.tightestBurstCount
             row["inPlayedVideoSeconds"] = inputs.playedVideoSeconds

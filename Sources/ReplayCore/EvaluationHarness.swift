@@ -132,34 +132,6 @@ public struct EvaluationOpeningPost: Hashable, Sendable {
     }
 }
 
-public struct RefreshNoveltyTrial: Hashable, Sendable {
-    public var attempt: Int
-    public var openingChanged: Bool
-    public var headlineChanged: Bool
-    public var minimumMediaDifference: Double
-    public var usedDedupedSibling: Bool
-    public var passed: Bool
-    public var failureReason: String?
-
-    public init(
-        attempt: Int,
-        openingChanged: Bool,
-        headlineChanged: Bool,
-        minimumMediaDifference: Double,
-        usedDedupedSibling: Bool,
-        passed: Bool,
-        failureReason: String? = nil
-    ) {
-        self.attempt = attempt
-        self.openingChanged = openingChanged
-        self.headlineChanged = headlineChanged
-        self.minimumMediaDifference = minimumMediaDifference
-        self.usedDedupedSibling = usedDedupedSibling
-        self.passed = passed
-        self.failureReason = failureReason
-    }
-}
-
 public struct EvaluationMetrics: Hashable, Sendable {
     /// Junk selections divided by all selections in the evaluated queue.
     public var junkLeakage: EvaluationRate
@@ -182,7 +154,6 @@ public struct EvaluationMetrics: Hashable, Sendable {
     public var openingFive: [EvaluationOpeningPost]
     public var cohesionDemotionViolations: Int
     public var splitCrossContaminatedPosts: Int
-    public var refreshTrials: [RefreshNoveltyTrial]
     public var pureStoryPostCountsByEvent: [String: Int]
 
     public init(
@@ -198,7 +169,6 @@ public struct EvaluationMetrics: Hashable, Sendable {
         openingFive: [EvaluationOpeningPost] = [],
         cohesionDemotionViolations: Int = 0,
         splitCrossContaminatedPosts: Int = 0,
-        refreshTrials: [RefreshNoveltyTrial] = [],
         pureStoryPostCountsByEvent: [String: Int] = [:]
     ) {
         self.junkLeakage = junkLeakage
@@ -213,7 +183,6 @@ public struct EvaluationMetrics: Hashable, Sendable {
         self.openingFive = openingFive
         self.cohesionDemotionViolations = cohesionDemotionViolations
         self.splitCrossContaminatedPosts = splitCrossContaminatedPosts
-        self.refreshTrials = refreshTrials
         self.pureStoryPostCountsByEvent = pureStoryPostCountsByEvent
     }
 }
@@ -310,8 +279,7 @@ public struct EvaluationSuiteReport: Hashable, Sendable {
             },
             splitCrossContaminatedPosts: reports.reduce(0) {
                 $0 + $1.metrics.splitCrossContaminatedPosts
-            },
-            refreshTrials: reports.flatMap(\.metrics.refreshTrials)
+            }
         )
         var timings: [String: TimeInterval] = [:]
         for report in reports {
@@ -422,7 +390,7 @@ public enum EvaluationDataLoader {
     /// from. `replay-diag` has decoded either form per value since it was
     /// written; this is the same rule, tried first.
     public static func decodeSnapshot(_ data: Data) throws -> IndexSnapshot {
-        func numeric(_ value: Double) -> Date {
+        @Sendable func numeric(_ value: Double) -> Date {
             let magnitude = abs(value)
             if magnitude >= 100_000_000_000 {
                 return Date(timeIntervalSince1970: value / 1_000)
@@ -521,8 +489,6 @@ public struct EvaluationHarness: Sendable {
     /// The offline gazetteer. Nil disables place naming and nothing else — but
     /// the phone always has one, so a gate run without it is not the gate.
     public var placeNames: PlaceNameResolver?
-    /// The owner's own name(s); enables exactly one caption register.
-    public var ownerNames: [String]
     /// True once the pass has ATTEMPTED every plannable asset — which is what
     /// a finished synthetic library and a pulled device container both are.
     /// Assets with no signals in a pulled container were attempted and did not
@@ -549,7 +515,6 @@ public struct EvaluationHarness: Sendable {
         configuration: TuningConfiguration = .default,
         deviceTimeZone: TimeZone = DeviceFeedDefaults.homeTimeZone,
         placeNames: PlaceNameResolver? = nil,
-        ownerNames: [String] = [],
         visionScoringComplete: Bool = true,
         calibrationSampleSize: Int = DeviceFeedDefaults.calibrationSampleSize,
         calibrationSampleSeed: UInt64 = DeviceFeedDefaults.calibrationSampleSeed,
@@ -561,7 +526,6 @@ public struct EvaluationHarness: Sendable {
         self.configuration = configuration
         self.deviceTimeZone = deviceTimeZone
         self.placeNames = placeNames
-        self.ownerNames = ownerNames
         self.visionScoringComplete = visionScoringComplete
         self.calibrationSampleSize = calibrationSampleSize
         self.calibrationSampleSeed = calibrationSampleSeed
@@ -603,7 +567,6 @@ public struct EvaluationHarness: Sendable {
             referenceDate: referenceDate ?? library.referenceDate,
             deviceTimeZone: deviceTimeZone,
             namedPlaces: library.namedPlaces,
-            ownerNames: ownerNames,
             musicTracks: tracks,
             feedState: FeedState(),
             configuration: configuration,
@@ -693,7 +656,6 @@ public struct EvaluationHarness: Sendable {
             referenceDate: referenceDate ?? snapshot.exportedAt,
             deviceTimeZone: deviceTimeZone,
             namedPlaces: [:],
-            ownerNames: ownerNames,
             musicTracks: tracks,
             feedState: FeedState(),
             configuration: configuration,
@@ -845,16 +807,6 @@ private extension EvaluationHarness {
             splitImpurePostCount = 0
         }
 
-        let shouldCheckRefresh: Bool
-        if case .synthetic(.commuterYear) = source {
-            shouldCheckRefresh = true
-        } else {
-            shouldCheckRefresh = false
-        }
-        let refreshTrials = shouldCheckRefresh
-            ? try refreshTrials(input: input, output: output)
-            : []
-
         let counts = EvaluationCounts(
             inputAssets: input.assets.count,
             unavailableAssets: input.unavailableAssetIDs.count,
@@ -899,7 +851,6 @@ private extension EvaluationHarness {
             openingFive: opening,
             cohesionDemotionViolations: demotionViolations.count,
             splitCrossContaminatedPosts: splitImpurePostCount,
-            refreshTrials: refreshTrials,
             pureStoryPostCountsByEvent: split.purePostCounts
         )
 
@@ -1283,23 +1234,6 @@ private extension EvaluationHarness {
                     explanations: nearbyLisbonPairs
                 )
             )
-            checks.append(
-                check(
-                    name: "three refreshes stay novel",
-                    passed: metrics.refreshTrials.count == 3
-                        && metrics.refreshTrials.allSatisfy(\.passed),
-                    expectation: "3 / 3 satisfy opening, headline, and 40% media novelty",
-                    actual: "\(metrics.refreshTrials.filter(\.passed).count) / "
-                        + "\(metrics.refreshTrials.count)",
-                    explanations: metrics.refreshTrials.filter { !$0.passed }.map {
-                        "refresh \($0.attempt): openingChanged=\($0.openingChanged), "
-                            + "headlineChanged=\($0.headlineChanged), "
-                            + "minimumMediaDifference=\($0.minimumMediaDifference), "
-                            + "sibling=\($0.usedDedupedSibling), "
-                            + "reason=\($0.failureReason ?? "novelty constraint")"
-                    }
-                )
-            )
         }
 
         if case .synthetic(.fusedStoriesEvening) = source {
@@ -1564,168 +1498,6 @@ private extension EvaluationHarness {
             result[key, default: 0] += 1
         }
         return result
-    }
-}
-
-// MARK: - Refresh
-
-private extension EvaluationHarness {
-    func refreshTrials(
-        input: ReplayPipelineInput,
-        output: ReplayPipelineOutput
-    ) throws -> [RefreshNoveltyTrial] {
-        let clusterSizes = Dictionary(
-            uniqueKeysWithValues: output.cohesiveClusters.map {
-                ($0.id, $0.assetIDs.count)
-            }
-        )
-        let refreshablePosts = output.state.queue
-            .filter { $0.orderedAssetIDs.count > 1 }
-            .sorted(by: {
-                let lhsSize = clusterSizes[$0.provenance.clusterID] ?? 0
-                let rhsSize = clusterSizes[$1.provenance.clusterID] ?? 0
-                if lhsSize != rhsSize { return lhsSize > rhsSize }
-                if $0.orderedAssetIDs.count != $1.orderedAssetIDs.count {
-                    return $0.orderedAssetIDs.count > $1.orderedAssetIDs.count
-                }
-                return $0.id < $1.id
-            })
-        guard var currentPost = refreshablePosts.first else {
-            return []
-        }
-
-        var currentInput = input
-        var currentOutput = output
-        var history = [currentPost]
-        var trials: [RefreshNoveltyTrial] = []
-        for attempt in 1...3 {
-            let refreshSeed = input.seed &+ UInt64(attempt) &* 0x9E37_79B9
-            let result: RefreshResult
-            do {
-                guard let refreshed = try ReplayPipeline.refresh(
-                    postID: currentPost.id,
-                    output: currentOutput,
-                    input: currentInput,
-                    seed: refreshSeed
-                ) else {
-                    trials.append(
-                        RefreshNoveltyTrial(
-                            attempt: attempt,
-                            openingChanged: false,
-                            headlineChanged: false,
-                            minimumMediaDifference: 0,
-                            usedDedupedSibling: false,
-                            passed: false,
-                            failureReason: "pipeline returned no refresh"
-                        )
-                    )
-                    break
-                }
-                result = refreshed
-            } catch {
-                trials.append(
-                    RefreshNoveltyTrial(
-                        attempt: attempt,
-                        openingChanged: false,
-                        headlineChanged: false,
-                        minimumMediaDifference: 0,
-                        usedDedupedSibling: false,
-                        passed: false,
-                        failureReason: error.localizedDescription
-                    )
-                )
-                break
-            }
-            let candidate = result.post
-            let comparisons = history.map {
-                noveltyComparison(
-                    previous: $0,
-                    refreshed: candidate,
-                    decisions: output.decisions
-                )
-            }
-            let openingChanged = comparisons.allSatisfy(\.openingChanged)
-            let headlineChanged = comparisons.allSatisfy(\.headlineChanged)
-            let minimumDifference = comparisons.map(\.mediaDifference).min() ?? 0
-            let sibling = comparisons.contains(where: \.usedDedupedSibling)
-            // ONE LAW, ASKED. This used to be a hand-copied version of
-            // `RefreshNovelty.isNovel` that had already drifted from it — it
-            // was missing the media-alone arm entirely — so the harness could
-            // fail a refresh the engine had just accepted. Both copies also
-            // demanded a different HEADLINE, which after the 0821 caption
-            // ruling is a demand that the app lie about where and when the
-            // frames were taken.
-            let passed = RefreshNovelty(
-                differentOpening: openingChanged,
-                differentHeadline: headlineChanged,
-                differentMediaFraction: minimumDifference,
-                usedDedupedSibling: sibling
-            ).isNovel
-            trials.append(
-                RefreshNoveltyTrial(
-                    attempt: attempt,
-                    openingChanged: openingChanged,
-                    headlineChanged: headlineChanged,
-                    minimumMediaDifference: minimumDifference,
-                    usedDedupedSibling: sibling,
-                    passed: passed
-                )
-            )
-            history.append(candidate)
-            currentPost = candidate
-            currentInput.feedState = result.state
-            currentOutput.state = result.state
-        }
-        return trials
-    }
-
-    struct NoveltyComparison {
-        var openingChanged: Bool
-        var headlineChanged: Bool
-        var mediaDifference: Double
-        var usedDedupedSibling: Bool
-    }
-
-    func noveltyComparison(
-        previous: PostSpec,
-        refreshed: PostSpec,
-        decisions: [AssetDecision]
-    ) -> NoveltyComparison {
-        let previousIDs = Set(previous.orderedAssetIDs)
-        let refreshedIDs = Set(refreshed.orderedAssetIDs)
-        let overlap = previousIDs.intersection(refreshedIDs).count
-        let basis = max(previousIDs.count, refreshedIDs.count)
-        let difference = basis > 0
-            ? 1 - Double(overlap) / Double(basis)
-            : 0
-        return NoveltyComparison(
-            openingChanged: previous.orderedAssetIDs.first
-                != refreshed.orderedAssetIDs.first,
-            headlineChanged: previous.headline != refreshed.headline,
-            mediaDifference: difference,
-            usedDedupedSibling: containsSiblingSwap(
-                lhs: previousIDs,
-                rhs: refreshedIDs,
-                decisions: decisions
-            )
-        )
-    }
-
-    func containsSiblingSwap(
-        lhs: Set<String>,
-        rhs: Set<String>,
-        decisions: [AssetDecision]
-    ) -> Bool {
-        for decision in decisions {
-            guard case .deduped(let keeper) = decision.disposition else {
-                continue
-            }
-            if lhs.contains(keeper) && rhs.contains(decision.assetID)
-                || rhs.contains(keeper) && lhs.contains(decision.assetID) {
-                return true
-            }
-        }
-        return false
     }
 }
 

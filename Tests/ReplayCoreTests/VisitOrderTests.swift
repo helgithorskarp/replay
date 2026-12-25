@@ -52,7 +52,7 @@ struct VisitOrderTests {
     ) -> [String: [TellingRecord]] {
         var state = FeedState(queue: read.map(\.0))
         for (post, daysAgo) in read {
-            state = RefreshEngine.markSeen(
+            state = TellingHistory.markSeen(
                 postIDs: [post.id],
                 at: now.addingTimeInterval(-(daysAgo ?? 0) * day),
                 in: state
@@ -368,8 +368,8 @@ struct VisitOrderTests {
     func aPageTurnDuringARunSurvivesTheRun() {
         let a = post("a"), b = post("b")
         let before = FeedState(queue: [a, b])
-        let live = RefreshEngine.markSeen(postIDs: ["b"], at: now, in: before)
-        let minted = RefreshEngine.record(a, in: before, wasSeen: false)
+        let live = TellingHistory.markSeen(postIDs: ["b"], at: now, in: before)
+        let minted = TellingHistory.record(a, in: before, wasSeen: false)
         let carried = live.carryingPipelineResult(minted)
         #expect(
             VisitOrder.readDates(
