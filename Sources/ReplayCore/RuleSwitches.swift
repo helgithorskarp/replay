@@ -109,7 +109,7 @@ public enum RuleSwitches {
         "provenance.cameraHeaderPrior",
         // own life (2): which posts and pictures are not the reader's own.
         "rank.ownLifeFrames", "rank.ownLifePosts",
-        // rank (62): `foldFindsRoom` answers one question, "has the target room for
+        // rank (63): `foldFindsRoom` answers one question, "has the target room for
         // these frames?", including the archetype refusal.
         "rank.absorbAcrossOccasions", "rank.absorbStranded",
         "rank.aggregateLensHonesty", "rank.aliveClipsWinSeats",
@@ -126,7 +126,8 @@ public enum RuleSwitches {
         "rank.foldKeepsTheEra",
         "rank.formPricedInSelection", "rank.globalSequence",
         "rank.hiddenStoryBarsSiblings",
-        "rank.looseEndsAreOneThing", "rank.oneThingOnePost",
+        "rank.looseEndsAreOneThing", "rank.lostMomentsHeardAgain",
+        "rank.oneThingOnePost",
         "rank.kindsShipWholeOrNotAtAll", "rank.lockIsTheSeenPrefix",
         "rank.mintedFollowsVerdict", "rank.monthBagBindsBeyondCalendar",
         "rank.monthBagHonesty",

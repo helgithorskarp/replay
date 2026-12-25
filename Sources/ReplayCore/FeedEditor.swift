@@ -31,6 +31,7 @@ extension FeedRanker {
         var postBar = 0.0
         var strictBar = 0.0
         var looseBar = 0.0
+        var repeatBars: RepeatBars?
 
         func report(storefront: Int) -> String {
             let bars = String(
@@ -397,6 +398,7 @@ extension FeedRanker {
                          looseBar: looseBar, context: context)
         outcome.strictBar = bars?.strict ?? 0
         outcome.looseBar = bars?.loose ?? 0
+        outcome.repeatBars = bars
 
         for index in selected {
             let ids = prepared[index].spec.orderedAssetIDs
@@ -579,31 +581,173 @@ extension FeedRanker {
         return outcome
     }
 
-    /// The seat of a lone picture that does not run goes to the best one the cap on
-    /// lone pictures turned away.
+    /// Which moments these pictures were taken at. A post answers for these and for no
+    /// others, whatever it was made for: the passes behind selection take pictures out
+    /// of it. Without an event map the candidate's own word stands.
+    static func momentsShown(
+        _ ids: [String], claim: [String]?, context: RankingContext
+    ) -> Set<String> {
+        guard !context.eventOfAsset.isEmpty else { return Set(claim ?? []) }
+        return Set(ids.compactMap { context.eventOfAsset[$0] })
+    }
+
+    private static func momentsShown(
+        in item: PreparedPost, context: RankingContext
+    ) -> Set<String> {
+        momentsShown(
+            item.spec.orderedAssetIDs, claim: item.candidate.deliveredEventIDs,
+            context: context
+        )
+    }
+
+    /// The last cut is made: a post claims the moments it still shows. The next pass
+    /// over this library reads the claim, and may tell what no post shows any more.
+    static func claimWhatIsShown(
+        selected: [Int], prepared: inout [PreparedPost], context: RankingContext
+    ) {
+        guard !RuleSwitches.isDisabled("rank.lostMomentsHeardAgain") else { return }
+        for index in selected {
+            guard let claim = prepared[index].spec.provenance.eventIDs else { continue }
+            let shown = momentsShown(
+                prepared[index].spec.orderedAssetIDs, claim: claim, context: context
+            )
+            let kept = claim.filter(shown.contains)
+            if !kept.isEmpty { prepared[index].spec.provenance.eventIDs = kept }
+        }
+    }
+
+    /// Two kinds of telling get another hearing when the editor is done.
     ///
-    /// The cap is spent in ranking order, before anybody asks whether a picture is
-    /// worth stopping for. In a library of single pictures it was full of plain ones
-    /// that this editor then took out, while better ones had been refused. Only a
-    /// picture that can stand alone, of an occasion the feed tells nowhere, takes a
-    /// seat, and never a pet, which has a share of its own.
+    /// A moment no post shows. A post is chosen for all its pictures, and then loses the
+    /// ones that have nothing to do with the rest, or falls as a whole, while every other
+    /// telling of what it lost was refused because it counted as told. Or a story was
+    /// refused for one picture that another post shows. The best telling is cut to the
+    /// pictures of that moment and clears the bar every post clears.
+    ///
+    /// And the seat of a lone picture that does not run goes to the best one the cap on
+    /// lone pictures turned away. The cap is spent in ranking order, before anybody
+    /// asks whether a picture is worth stopping for. In a library of single pictures it
+    /// was full of plain ones that this editor then took out, while better ones had
+    /// been refused. Only a picture that can stand alone takes such a seat.
+    ///
+    /// Neither tells what the feed tells already, and neither brings a pet, which has a
+    /// share of its own.
     static func seatTheNext(
-        selected: inout [Int], unedited: [Int], withdrawn: [Int],
-        turnedAway: Set<Int>, prepared: [PreparedPost],
+        selected: inout [Int], unedited: [Int], edit: EditOutcome,
+        turnedAway: Set<Int>, chosen: [Int: [String]] = [:], tellings: [Int] = [],
+        prepared: inout [PreparedPost], descriptors: inout [StoryDescriptor],
+        candidateAssetSets: inout [Set<String>], candidateRecipes: inout [String],
         assetsByID: [String: AssetRecord], assetSubjectKeys: [String: String],
         context: RankingContext
     ) -> [Int] {
         func isLone(_ index: Int) -> Bool {
             prepared[index].spec.orderedAssetIDs.count == 1
         }
-        let gone = Set(withdrawn)
-        var seats = unedited.filter { gone.contains($0) && isLone($0) }
-        guard !turnedAway.isEmpty, !seats.isEmpty else { return [] }
+        let gone = Set(edit.withdrawn)
         let retained = context.feedState.queue
         var shown = selected.flatMap { prepared[$0].spec.orderedAssetIDs }
             + retained.flatMap(\.orderedAssetIDs)
-        var told = Set(selected.flatMap { prepared[$0].candidate.deliveredEventIDs })
-            .union(retained.flatMap { $0.provenance.eventIDs ?? [] })
+        var told = selected.reduce(into: Set(retained.flatMap {
+            momentsShown($0.orderedAssetIDs, claim: $0.provenance.eventIDs, context: context)
+        })) { $0.formUnion(momentsShown(in: prepared[$1], context: context)) }
+        func isNew(_ id: String) -> Bool {
+            guard let asset = assetsByID[id],
+                  assetSubjectKeys[id].flatMap(RecurringSubjectBudget.pet) == nil
+            else { return false }
+            return !shown.contains { other in
+                other == id || assetsByID[other].map {
+                    SameShot.isSame(asset, $0, in: context.sameShot)
+                } == true
+            }
+        }
+
+        var heard: [Int] = []
+        if edit.postBar > 0, !RuleSwitches.isDisabled("rank.lostMomentsHeardAgain") {
+            let desk = EditorDesk(context: context, assetsByID: assetsByID)
+            /// This telling of the moment as it could run: the opener first, no plain
+            /// picture, none twice.
+            func cut(_ index: Int, to moment: String) -> [String] {
+                let draw = prepared[index].spec.orderedAssetIDs.filter {
+                    context.eventOfAsset[$0] == moment
+                        && !desk.isFiller($0, bar: edit.postBar) && isNew($0)
+                }.sorted {
+                    let a = desk.openingValue($0), b = desk.openingValue($1)
+                    return a == b ? $0 < $1 : a > b
+                }
+                var kept: [String] = []
+                for id in draw where !kept.contains(where: { other in
+                    SameShot.isSame(id, other, in: context.sameShot)
+                        || edit.repeatBars.map {
+                            repeatsPicture(
+                                id, other, seated: kept.count, bars: $0, desk: desk
+                            )
+                        } == true
+                }) { kept.append(id) }
+                guard let opener = openingFrame(of: kept, desk: desk) else { return [] }
+                return PostVerdict.isOneMoment(
+                    kept, signals: context.signals, assetsByID: assetsByID,
+                    configuration: context.configuration
+                ) ? [opener] : [opener] + prepared[index].spec.orderedAssetIDs.filter {
+                    $0 != opener && kept.contains($0)
+                }
+            }
+            func best(_ ids: [String]) -> Double {
+                ids.map { desk.isDoubted($0) ? 0 : desk.appeal($0) }.max() ?? 0
+            }
+            // The post that was chosen for a moment and lost it.
+            var hosts: [String: Int] = [:]
+            for index in unedited + chosen.keys.filter({ !unedited.contains($0) }).sorted() {
+                for id in chosen[index] ?? [] {
+                    guard let moment = context.eventOfAsset[id], hosts[moment] == nil
+                    else { continue }
+                    hosts[moment] = index
+                }
+            }
+            // A lone picture nobody chose is a matter of the cap, and needs a seat below.
+            var offers: [String: [Int]] = [:]
+            let running = Set(selected)
+            for index in tellings where !running.contains(index) && !gone.contains(index) {
+                for moment in momentsShown(in: prepared[index], context: context)
+                where !told.contains(moment) && (hosts[moment] != nil || !isLone(index)) {
+                    offers[moment, default: []].append(index)
+                }
+            }
+            for (moment, offered) in offers.sorted(by: { $0.key < $1.key }) {
+                var winner: (index: Int, order: [String], worth: Double)?
+                for index in offered where !heard.contains(index) {
+                    let order = cut(index, to: moment)
+                    let worth = best(order)
+                    var spec = prepared[index].spec
+                    spec.orderedAssetIDs = order
+                    guard !order.isEmpty,
+                          worth >= bar(for: spec, postBar: edit.postBar, desk: desk),
+                          winner.map({
+                              worth == $0.worth
+                                  ? order.count > $0.order.count : worth > $0.worth
+                          }) ?? true
+                    else { continue }
+                    winner = (index, order, worth)
+                }
+                guard let winner else { continue }
+                reseat(
+                    winner.order, at: winner.index, prepared: &prepared,
+                    descriptors: &descriptors, candidateAssetSets: &candidateAssetSets,
+                    candidateRecipes: &candidateRecipes, assetsByID: assetsByID,
+                    context: context
+                )
+                // It runs where the post that lost it stands or stood, or comes last.
+                let host = hosts[moment]
+                let before = Set(unedited.prefix { $0 != host } + (host.map { [$0] } ?? []))
+                let at = selected.lastIndex(where: before.contains).map { $0 + 1 } ?? 0
+                selected.insert(winner.index, at: at)
+                shown += winner.order
+                told.insert(moment)
+                heard.append(winner.index)
+            }
+        }
+
+        var seats = unedited.filter { gone.contains($0) && isLone($0) }
+        guard !turnedAway.isEmpty, !seats.isEmpty else { return heard }
         func worth(_ index: Int) -> Double {
             prepared[index].spec.orderedAssetIDs.first
                 .flatMap { context.worthByID[$0] } ?? 0
@@ -616,26 +760,22 @@ extension FeedRanker {
             guard let seat = seats.first,
                   let id = prepared[index].spec.orderedAssetIDs.first,
                   let asset = assetsByID[id],
-                  standsAlone(asset, worth: context.worthByID[id]),
-                  assetSubjectKeys[id].flatMap(RecurringSubjectBudget.pet) == nil
+                  standsAlone(asset, worth: context.worthByID[id])
             else { continue }
-            let events = prepared[index].candidate.deliveredEventIDs
-            guard told.isDisjoint(with: events), !shown.contains(where: { other in
-                other == id || assetsByID[other].map {
-                    SameShot.isSame(asset, $0, in: context.sameShot)
-                } == true
-            }) else { continue }
+            let events = momentsShown(in: prepared[index], context: context)
+            guard told.isDisjoint(with: events), isNew(id) else { continue }
             seated[seat] = index
             seats.removeFirst()
             shown.append(id)
             told.formUnion(events)
         }
-        guard !seated.isEmpty else { return [] }
-        let staying = Set(selected)
-        let order = unedited.compactMap { seated[$0] ?? (staying.contains($0) ? $0 : nil) }
-        let kept = Set(order)
-        selected = order + selected.filter { !kept.contains($0) }
-        return seated.values.sorted()
+        guard !seated.isEmpty else { return heard }
+        for (seat, index) in seated.sorted(by: { $0.key < $1.key }) {
+            let before = Set(unedited.prefix { $0 != seat }.map { seated[$0] ?? $0 })
+            let at = selected.lastIndex(where: before.contains).map { $0 + 1 } ?? 0
+            selected.insert(index, at: at)
+        }
+        return heard + seated.values.sorted()
     }
 
     /// What the best picture of this post has to be worth for it to run.

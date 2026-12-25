@@ -1028,16 +1028,99 @@ struct FeedEditorTests {
             }
         }
         var selected = [0, 1, 2, 3].filter { !withdrawn.contains($0) }
-        _ = FeedRanker.seatTheNext(
-            selected: &selected, unedited: [0, 1, 2, 3], withdrawn: withdrawn,
-            turnedAway: [4, 5, 6], prepared: roll.prepared,
-            assetsByID: Dictionary(
-                uniqueKeysWithValues: roll.context.assets.map { ($0.stableID, $0) }
-            ),
-            assetSubjectKeys: pet.map { [roll.names[$0]: "dog"] } ?? [:],
+        var edit = FeedRanker.EditOutcome()
+        edit.withdrawn = withdrawn
+        seat(
+            &selected, unedited: [0, 1, 2, 3], edit: edit, turnedAway: [4, 5, 6],
+            prepared: &roll.prepared, subjects: pet.map { [roll.names[$0]: "dog"] } ?? [:],
             context: roll.context
         )
         return selected
+    }
+
+    private func seat(
+        _ selected: inout [Int], unedited: [Int], edit: FeedRanker.EditOutcome,
+        turnedAway: Set<Int> = [], chosen: [Int: [String]] = [:], tellings: [Int] = [],
+        prepared: inout [PreparedPost], subjects: [String: String] = [:],
+        context: RankingContext
+    ) {
+        let byID = Dictionary(uniqueKeysWithValues: context.assets.map { ($0.stableID, $0) })
+        var descriptors = prepared.map {
+            FeedRanker.storyDescriptor(
+                assetIDs: $0.spec.orderedAssetIDs, lens: .day,
+                assetsByID: byID, signals: context.signals
+            )
+        }
+        var sets = prepared.map { Set($0.spec.orderedAssetIDs) }
+        var recipes = prepared.map(\.candidate.id)
+        _ = FeedRanker.seatTheNext(
+            selected: &selected, unedited: unedited, edit: edit, turnedAway: turnedAway,
+            chosen: chosen, tellings: tellings, prepared: &prepared,
+            descriptors: &descriptors, candidateAssetSets: &sets,
+            candidateRecipes: &recipes, assetsByID: byID, assetSubjectKeys: subjects,
+            context: context
+        )
+    }
+
+    /// The first of two posts was chosen for two evenings and lost the picture of the
+    /// second one. Another telling holds that picture between two of other days.
+    /// Returns the posts of the feed, each with its pictures.
+    private func afterTheCut(
+        worth: Double = 0.70, alsoShown: Bool = false, pet: Bool = false,
+        chosen: Bool = true, alone: Bool = false
+    ) -> [[String]] {
+        var roll = library(others: 6, pets: 0)
+        let names = roll.names
+        for name in names[1...3] { roll.context.worthByID[name] = name == names[1] ? worth : 0.3 }
+        roll.context.eventOfAsset = Dictionary(uniqueKeysWithValues: names.map { ($0, "event-\($0)") })
+        // The fifth picture was taken on the evening that was cut.
+        if alsoShown { roll.context.eventOfAsset[names[4]] = "event-\(names[1])" }
+        roll.prepared = [
+            post("two evenings", [names[0]]), post("another day", [names[4]]),
+            post("the month", alone ? [names[1]] : [names[2], names[1], names[3]]),
+        ]
+        var selected = [0, 1]
+        var edit = FeedRanker.EditOutcome()
+        edit.postBar = 0.52
+        seat(
+            &selected, unedited: [0, 1], edit: edit,
+            chosen: chosen ? [0: [names[0], names[1]], 1: [names[4]]] : [:],
+            tellings: [0, 1, 2],
+            prepared: &roll.prepared, subjects: pet ? [names[1]: "dog"] : [:],
+            context: roll.context
+        )
+        return selected.map { roll.prepared[$0].spec.orderedAssetIDs }
+    }
+
+    @Test("A moment its post was cut out of is told by another telling, where it stood")
+    func aLostMomentIsHeardAgain() {
+        #expect(afterTheCut() == [["other-0"], ["other-1"], ["other-4"]])
+        // Nobody chose it, and its story was refused for another picture.
+        #expect(afterTheCut(chosen: false) == [["other-0"], ["other-4"], ["other-1"]])
+    }
+
+    @Test("A lost moment stays away when it is told, plain, or only the pet again")
+    func aLostMomentMayStayLost() {
+        let asItWas = [["other-0"], ["other-4"]]
+        #expect(afterTheCut(alsoShown: true) == asItWas)
+        #expect(afterTheCut(worth: 0.45) == asItWas)
+        #expect(afterTheCut(pet: true) == asItWas)
+        // A lone picture nobody chose waits for a seat.
+        #expect(afterTheCut(chosen: false, alone: true) == asItWas)
+    }
+
+    @Test("A post claims the moments it shows, and a page of loose ends still claims none")
+    func aPostAnswersForWhatItShows() {
+        var roll = library(others: 3, pets: 0)
+        roll.context.eventOfAsset = ["other-0": "a", "other-1": "b", "other-2": "c"]
+        var prepared = [post("cut", ["other-0"]), post("whole", ["other-1", "other-2"]),
+                        post("loose", ["other-2"])]
+        prepared[0].spec.provenance.eventIDs = ["a", "b"]
+        prepared[1].spec.provenance.eventIDs = ["b", "c"]
+        FeedRanker.claimWhatIsShown(
+            selected: [0, 1, 2], prepared: &prepared, context: roll.context
+        )
+        #expect(prepared.map(\.spec.provenance.eventIDs) == [["a"], ["b", "c"], nil])
     }
 
     @Test("The seat of a plain lone picture goes to the best one that was turned away")

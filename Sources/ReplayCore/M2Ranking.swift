@@ -765,7 +765,9 @@ public enum FeedRanker {
         // True only while a short feed makes its last request: every story is spent and
         // the choice is a third single picture in a row or the end of the feed.
         var loneRunsAllowed = false
-        // Lone pictures that only the cap on lone pictures kept out; see `seatTheNext`.
+        // Pictures that only the cap on lone pictures kept out; see `seatTheNext`. One
+        // refused for its neighbour still waits when the feed is full, so the cap kept
+        // it out as well.
         var turnedAway: Set<Int> = []
         func evaluateCandidate(
             _ value: RankedValue,
@@ -794,7 +796,10 @@ public enum FeedRanker {
                 )
                 if !allowingMinimumFeedHeroRelaxation, let first = reasons.first,
                    permanent.contains(first) { settled.insert(value.index) }
-                if reasons.first == "hero-feed-cap" { turnedAway.insert(value.index) }
+                if let first = reasons.first,
+                   ["hero-feed-cap", "adjacent-same-lens"].contains(first) {
+                    turnedAway.insert(value.index)
+                }
                 if !reasons.isEmpty {
                     // Reaching a viable feed may overrule the hero fraction. Adjacency yields only
                     // when the library offers nothing but heroes; wherever a story exists it
@@ -1134,6 +1139,12 @@ public enum FeedRanker {
             remaining.removeAll { $0.index == winner.value.index }
         }
 
+        // What each post was chosen for, before anything behind this takes pictures out
+        // of it; see `seatTheNext`.
+        let chosen = Dictionary(uniqueKeysWithValues: selected.map {
+            ($0, prepared[$0].spec.orderedAssetIDs)
+        })
+
         // The month bag and the coherence relation both ask whether two frames are
         // alike enough to be evidence of one thing, so the bar is measured once from
         // this library and shared. See `PostCoherence.attachDistanceBar`.
@@ -1327,9 +1338,15 @@ public enum FeedRanker {
                 .insert("editor-nothing-to-stop-for")
         }
         let seated = seatTheNext(
-            selected: &selected, unedited: unedited, withdrawn: edit.withdrawn,
-            turnedAway: turnedAway, prepared: prepared, assetsByID: assetsByID,
-            assetSubjectKeys: assetSubjectKeys, context: context
+            selected: &selected, unedited: unedited, edit: edit,
+            turnedAway: turnedAway, chosen: chosen,
+            tellings: eligible.map(\.index).filter {
+                !partitions.parentIndices.contains($0)
+                    && !partitions.isKindTelling(at: $0, prepared: prepared)
+            },
+            prepared: &prepared, descriptors: &descriptors,
+            candidateAssetSets: &candidateAssetSets, candidateRecipes: &candidateRecipes,
+            assetsByID: assetsByID, assetSubjectKeys: assetSubjectKeys, context: context
         )
         for index in seated {
             rejectionReasons[prepared[index].candidate.id] = nil
@@ -1706,6 +1723,7 @@ public enum FeedRanker {
             rejectionReasons[prepared[index].candidate.id, default: []]
                 .insert("editor-nothing-left-to-stop-for")
         }
+        claimWhatIsShown(selected: selected, prepared: &prepared, context: context)
         if repeats.frames + repeats.withdrawn.count + repeats.sources > 0 {
             warnings.append(
                 "same shot: the last look took \(repeats.frames) repeated "
