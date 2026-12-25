@@ -157,6 +157,8 @@ public enum PageShape: String, Codable, CaseIterable, Sendable {
     case stack
     /// Two frames, each the page's full width at its own aspect.
     case band
+    /// Three portraits: one across the page, two side by side below it.
+    case lead
 
     /// The reference page, 440x956 points, which is also `ReplayFeedRender`'s
     /// default. Shape choice depends on page aspect only through the fill
@@ -175,9 +177,8 @@ public enum PageShape: String, Codable, CaseIterable, Sendable {
         case .full: return [1]
         // Larger first: a quad and a pair can cost the same, and the planner
         // keeps the fuller page.
-        case .tiles: return [4, 2]
-        case .grid: return []
-        case .stack: return [3]
+        case .tiles, .grid: return []
+        case .stack, .lead: return [3]
         case .band: return [2]
         }
     }
@@ -188,7 +189,7 @@ public enum PageShape: String, Codable, CaseIterable, Sendable {
     public var admits: FrameOrientation? {
         switch self {
         case .full, .stack, .band: return nil
-        case .tiles, .grid: return .portrait
+        case .tiles, .grid, .lead: return .portrait
         }
     }
 
@@ -197,7 +198,7 @@ public enum PageShape: String, Codable, CaseIterable, Sendable {
     public var isFullWidth: Bool {
         switch self {
         case .full, .band, .stack: return true
-        case .tiles, .grid: return false
+        case .tiles, .grid, .lead: return false
         }
     }
 
@@ -212,6 +213,12 @@ public enum PageShape: String, Codable, CaseIterable, Sendable {
             return PageShape.uniform(columns: 1, rows: 3)
         case .band:
             return PageShape.uniform(columns: 1, rows: 2)
+        case .lead:
+            return [
+                PageCell(x: 0, y: 0, width: 1, height: 2.0 / 3),
+                PageCell(x: 0, y: 2.0 / 3, width: 0.5, height: 1.0 / 3),
+                PageCell(x: 0.5, y: 2.0 / 3, width: 0.5, height: 1.0 / 3),
+            ]
         case .tiles:
             // Two to a row; a lone trailing tile spans its row, because a page
             // that ends in half a screen of black reads as a bug.
@@ -269,6 +276,7 @@ public enum PageShape: String, Codable, CaseIterable, Sendable {
         if isFullWidth {
             return PageShape.stacksWithinThePage(frames, pageAspect: pageAspect)
         }
+        if self == .lead { return frames.allSatisfy { $0.aspect < 0.95 } }
         guard let admits else { return true }
         guard frames.allSatisfy({ $0.orientation == admits }) else { return false }
         guard cells(count: frames.count).allSatisfy({ cell in
@@ -296,7 +304,7 @@ public enum PageShape: String, Codable, CaseIterable, Sendable {
         guard !frames.isEmpty else { return false }
         let pageWidth = PageMetrics.width
         let pageHeight = pageWidth / max(1e-9, pageAspect)
-        var total = cellGutter * Double(frames.count - 1)
+        var total = PageComposer.hairline * Double(frames.count - 1)
         for frame in frames {
             let height = pageWidth / max(1e-9, frame.aspect)
             // A panorama's shape is the picture, so it is exempt from the
@@ -305,7 +313,8 @@ public enum PageShape: String, Codable, CaseIterable, Sendable {
                height < PageMetrics.minimumCellHeight - 1e-6 { return false }
             total += height
         }
-        return total <= pageHeight + 1e-6
+        // Rows a sliver too tall give that sliver up.
+        return total <= pageHeight / (1 - CropWindow.sliver)
     }
 
     /// The share of the page the photographs cover. Asked of
@@ -317,6 +326,10 @@ public enum PageShape: String, Codable, CaseIterable, Sendable {
     ) -> Double {
         let pageWidth = PageMetrics.width
         let pageHeight = pageWidth / max(1e-9, pageAspect)
+        if self == .lead, frames.count == 3 {
+            let pair = pageWidth / (frames[1].aspect + frames[2].aspect)
+            return min(1, (pageWidth / frames[0].aspect + pair) / pageHeight)
+        }
         let placements = photoPlacements(
             frames, pageWidth: pageWidth, pageHeight: pageHeight
         )
@@ -627,6 +640,9 @@ public struct PlannedPage: Hashable, Sendable {
     /// The one flat colour behind this page's photographs. Filled by
     /// `FeedPagePlanner` from the photographs' own means, for every page alike.
     public var mount: PlateColor = .neutral
+    /// How much of the shades behind the words this page needs. Filled by
+    /// `FeedPagePlanner`.
+    public var shade: PageShade = .full
 
     public init(
         shape: PageShape,
@@ -676,194 +692,39 @@ public enum FeedPagePlanner {
         composer: inout FeedPageComposer,
         vector: (String) -> [Double]? = { _ in nil }
     ) -> [[PlannedPage]] {
-        // A composed page never holds a clip. The packer cannot plan one, and
-        // the guard below also covers pages from a persisted index or the
-        // unpacked layout path.
-        let wideClipSolo = !RuleSwitches.isDisabled("pack.wideClipSolo")
-        /// Applies the lone-clip window to any page holding a single frame,
-        /// including the parts of a split page.
-        func windowed(_ page: PlannedPage) -> PlannedPage {
-            guard wideClipSolo, page.assetIDs.count == 1,
-                  let id = page.assetIDs.first,
-                  assetsByID[id]?.mediaType == .video,
-                  let frame = templateFrame(id) else { return page }
-            var page = page
-            page.soloWindow = SoloClipPage.window(
-                frame: frame, isVideo: true, pageAspect: pageAspect
-            )
-            return page
-        }
-        func mounted(_ page: PlannedPage) -> PlannedPage {
-            var page = page
-            page.mount = .derived(
-                from: page.assetIDs.compactMap { templateFrame($0)?.meanLinearRGB }
-            )
-            return page
-        }
-        var out: [[PlannedPage]] = []
-        out.reserveCapacity(posts.count)
-        for post in posts {
+        posts.map { post in
             composer.beginPost()
             let geometry = FrameGeometryBuilder.geometry(
                 assetIDs: post.orderedAssetIDs, assetsByID: assetsByID,
                 vector: vector
             )
+            let frames = post.orderedAssetIDs.map(templateFrame)
             let pages = post.pagePlan(
-                geometry: geometry, pageAspect: pageAspect
+                geometry: geometry, pageAspect: pageAspect,
+                composes: { range, shape in
+                    let known = frames[range].compactMap { $0 }
+                    return known.count < range.count || PageComposer.compose(
+                        known, shape: shape, pageAspect: pageAspect
+                    ) != nil
+                }
             )
-            var composed: [PlannedPage] = []
-            composed.reserveCapacity(pages.count)
-            for page in pages {
+            var led = false
+            return pages.map { page in
+                var page = page
                 let frames = page.assetIDs.compactMap(templateFrame)
-                // Only a collage page is composed. The full-width shapes draw
-                // through `photoPlacements`; handing a `band` of two landscapes
-                // to the library would turn it into two small side-by-side
-                // tiles. The packer decides the kind of page.
-                guard page.shape == .tiles,
-                      page.assetIDs.count > 1,
-                      frames.count == page.assetIDs.count,
-                      !page.assetIDs.contains(where: {
-                          assetsByID[$0]?.mediaType == .video
-                      })
-                else {
-                    composed.append(windowed(page))
-                    continue
-                }
-                /// The library solves on the reference page and reports
-                /// fractions, so on a differently shaped phone the composition
-                /// is re-fitted to keep photographs from stretching.
-                func onThisPage(
-                    _ composition: PageComposition?, _ frames: [TemplateFrame]
-                ) -> PageComposition? {
-                    composition?.fitted(toPageAspect: pageAspect, frames: frames)
-                }
-                // Frames of one moment keep their order among the slots, since
-                // that order is the telling. `nil` is its own moment.
-                let groups = page.assetIDs.map { geometry($0)?.momentKey }
-                let parts = composer.plan(frames, groups: groups)
-                if parts.count == 1 {
-                    var page = page
-                    page.composition = onThisPage(parts[0].composition, frames)
-                    composed.append(page)
-                    continue
-                }
-                // The page split: nothing composed, so the photographs become
-                // two or three pages in the same order. That costs a swipe, so
-                // it happens only when it makes at least one photograph bigger
-                // (`splitEarnsItsSwipe`). Full-width rows already span the
-                // page, and cutting them apart would only add empty mount.
-                //
-                // Ranking reads page counts through `PageLaw`, so a change to
-                // this rule changes what posts are priced at.
-                if !splitEarnsItsSwipe(
-                    page: page, frames: frames, parts: parts,
-                    geometry: geometry, pageAspect: pageAspect
-                ) {
-                    var page = page
-                    page.composition = nil
-                    composed.append(windowed(page))
-                    continue
-                }
-                var offset = 0
-                for part in parts {
-                    let upper = min(page.assetIDs.count, offset + part.count)
-                    let ids = Array(page.assetIDs[offset..<upper])
-                    let partFrames = Array(frames[offset..<upper])
-                    let composition = onThisPage(part.composition, partFrames)
-                    // Each part reports its own fill, not the whole page's;
-                    // the audit sheets print it.
-                    let shape: PageShape = ids.count > 1 ? .tiles : .full
-                    composed.append(windowed(PlannedPage(
-                        // `tiles` divides any count into rows of two, so a part
-                        // that somehow reaches the fallback path still draws.
-                        shape: shape,
-                        assetIDs: ids,
-                        firstFrameIndex: page.firstFrameIndex + offset,
-                        fill: composition?.fill ?? shape.fill(
-                            ids.compactMap(geometry), pageAspect: pageAspect
-                        ),
-                        composition: composition
-                    )))
-                    offset += part.count
-                }
-            }
-            out.append(composed.map(mounted))
-        }
-        return out
-    }
-
-    /// Whether cutting this page makes any photograph bigger, by drawn area on
-    /// the page the reader holds.
-    ///
-    /// Before: the cells of `photoPlacements`, aspect-fit. After: a composed
-    /// slot (its crop fills it), or for a single-frame part the fitted page or
-    /// the lone clip's window, or `tiles` for a part nothing composed. A
-    /// composition is measured before `fitted(toPageAspect:)`, which can only
-    /// give area back, so a split is never credited with ink it will not have.
-    static func splitEarnsItsSwipe(
-        page: PlannedPage,
-        frames: [TemplateFrame],
-        parts: [FeedPageComposer.ComposedPart],
-        geometry: (String) -> FrameGeometry?,
-        pageAspect: Double
-    ) -> Bool {
-        // No rule switch: this belongs to the template design as a whole.
-        let pageWidth = PageMetrics.width
-        let pageHeight = PageMetrics.width / max(1e-9, pageAspect)
-        let geometries = page.assetIDs.compactMap(geometry)
-        guard geometries.count == page.assetIDs.count,
-              frames.count == page.assetIDs.count else { return true }
-
-        var before = [Double](repeating: 0, count: frames.count)
-        for placement in page.shape.photoPlacements(
-            geometries, pageWidth: pageWidth, pageHeight: pageHeight
-        ) where before.indices.contains(placement.index) {
-            before[placement.index] = placement.drawnWidth * placement.drawnHeight
-        }
-
-        var after = [Double](repeating: 0, count: frames.count)
-        var offset = 0
-        for part in parts {
-            let upper = min(frames.count, offset + part.count)
-            let range = offset..<upper
-            offset += part.count
-            guard range.lowerBound < range.upperBound else { continue }
-            if let composition = part.composition,
-               composition.rects.count == range.count {
-                for (slot, index) in range.enumerated() {
-                    let rect = composition.rects[slot]
-                    after[index] = rect.width * pageWidth * rect.height * pageHeight
-                }
-                continue
-            }
-            if range.count == 1, let index = range.first {
-                let solo = SoloClipPage.window(
-                    frame: frames[index],
-                    isVideo: geometries[index].isVideo,
-                    pageAspect: pageAspect
-                )
-                if let solo {
-                    after[index] = solo.rect.width * pageWidth
-                        * solo.rect.height * pageHeight
-                } else {
-                    let drawn = PageShape.fitted(
-                        frames[index].aspect, pageWidth, pageHeight
-                    )
-                    after[index] = drawn.width * drawn.height
-                }
-                continue
-            }
-            let partGeometries = Array(geometries[range])
-            for placement in PageShape.tiles.photoPlacements(
-                partGeometries, pageWidth: pageWidth, pageHeight: pageHeight
-            ) where range.lowerBound + placement.index < after.count {
-                after[range.lowerBound + placement.index] =
-                    placement.drawnWidth * placement.drawnHeight
+                page.mount = .derived(from: frames.compactMap(\.meanLinearRGB))
+                // Two such pages in a row are each other's mirror.
+                let mirrored = page.shape == .lead && led
+                led = page.shape == .lead && !led
+                guard frames.count == page.assetIDs.count,
+                      let composition = PageComposer.compose(
+                          frames, shape: page.shape, pageAspect: pageAspect, mirrored: mirrored
+                      ) else { return page }
+                page.composition = composition
+                page.shade = .needed(by: composition, frames: frames, pageAspect: pageAspect)
+                return page
             }
         }
-        for index in before.indices
-        where after[index] > before[index] * 1.001 { return true }
-        return false
     }
 }
 
@@ -1035,12 +896,13 @@ public enum PagePacker {
         archetype: PostArchetype,
         geometry: (String) -> FrameGeometry?,
         pageAspect: Double = PageShape.referencePageAspect,
-        opensLarge: Bool = false
+        opensLarge: Bool = false,
+        composes: (Range<Int>, PageShape) -> Bool = { _, _ in true }
     ) -> [PlannedPage] {
         plan(
             assetIDs: assetIDs, layout: layout, archetype: archetype,
             geometry: geometry, pageAspect: pageAspect, rules: .live,
-            opensLarge: opensLarge
+            opensLarge: opensLarge, composes: composes
         )
     }
 
@@ -1051,7 +913,8 @@ public enum PagePacker {
         geometry: (String) -> FrameGeometry?,
         pageAspect: Double = PageShape.referencePageAspect,
         rules: PackRules,
-        opensLarge: Bool = false
+        opensLarge: Bool = false,
+        composes: (Range<Int>, PageShape) -> Bool = { _, _ in true }
     ) -> [PlannedPage] {
         guard !assetIDs.isEmpty else { return [] }
         let frames = assetIDs.map(geometry)
@@ -1178,12 +1041,12 @@ public enum PagePacker {
                         guard shape.admits(
                             measured, pageAspect: pageAspect
                         ) else { continue }
+                        if size > 1, !composes(i..<(i + size), shape) { continue }
                         // A page never shows one picture twice.
                         if rules.oneTakePerPage, size > 1,
                            repeatsWithin(i..<(i + size)) { continue }
                         // The first page of a longer post is full width.
-                        if rules.opensOnAPicture, i == 0, size < n || opensLarge,
-                           !shape.isFullWidth {
+                        if rules.opensOnAPicture, i == 0, !shape.isFullWidth {
                             continue
                         }
                         let moment = momentCost(i..<(i + size))
@@ -1357,7 +1220,8 @@ public extension PostSpec {
     /// drift, and `PostSpec` stays unchanged in persistence.
     func pagePlan(
         geometry: (String) -> FrameGeometry?,
-        pageAspect: Double = PageShape.referencePageAspect
+        pageAspect: Double = PageShape.referencePageAspect,
+        composes: (Range<Int>, PageShape) -> Bool = { _, _ in true }
     ) -> [PlannedPage] {
         PagePacker.plan(
             assetIDs: orderedAssetIDs,
@@ -1365,7 +1229,8 @@ public extension PostSpec {
             archetype: archetype,
             geometry: geometry,
             pageAspect: pageAspect,
-            opensLarge: opensLarge ?? false
+            opensLarge: opensLarge ?? false,
+            composes: composes
         )
     }
 }

@@ -38,7 +38,13 @@ decoder.dateDecodingStrategy = .custom { decoder in
         debugDescription: "Unrecognized date encoding"
     )
 }
-let snap = try! decoder.decode(IndexSnapshot.self, from: Data(contentsOf: url))
+let (snap, framings) = {
+    var snap = try! decoder.decode(IndexSnapshot.self, from: Data(contentsOf: url))
+    let framed = ShippedInputs.framed(snap.signals, besides: url)
+    snap.signals = framed.value ?? snap.signals
+    return (snap, framed.banner)
+}()
+print(framings)
 
 // A pulled embeddings sidecar beside the snapshot (embeddings-v1.bin, or
 // <snapshot-stem>-embeddings.bin) puts diag in the same embedding space the
@@ -934,17 +940,7 @@ if let dumpPath = CommandLine.arguments.dropFirst(2).first {
         templateFrame: { id in
             guard let record = byID[id] else { return nil }
             return TemplateFrame(
-                aspect: Double(max(1, record.pixelWidth))
-                    / Double(max(1, record.pixelHeight)),
-                // The salient boxes live on the SIGNAL, not on the hint, and
-                // the phone reads them there too. An instrument that re-derives
-                // a page without them reports a page the phone does not draw.
-                hint: hintsByID[id].map {
-                    TemplateCropHint(
-                        $0, salientRects: snap.signals[id]?.salientRects ?? []
-                    )
-                },
-                meanLinearRGB: snap.signals[id]?.meanLinearRGB
+                record: record, signals: snap.signals[id], hint: hintsByID[id]
             )
         },
         pageAspect: pageAspect,
@@ -1096,6 +1092,7 @@ if let dumpPath = CommandLine.arguments.dropFirst(2).first {
                 // The colour behind the photographs, as the eye sees it after
                 // the scrims. `PlateColor.painted(at:)` is how a renderer gets
                 // from here to what it fills with.
+                row["shade"] = [page.shade.top, page.shade.bottom]
                 row["mountRGB"] = [
                     page.mount.red, page.mount.green, page.mount.blue,
                 ]

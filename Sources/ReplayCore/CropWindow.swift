@@ -1,0 +1,154 @@
+import Foundation
+
+/// Which part of a photograph a box on the page shows.
+///
+/// A crop takes from two sides only, left and right or top and bottom. It may
+/// not touch a face, a person or an animal, nor run through a line of letters,
+/// and it has to keep nearly all of what pulls the eye. When no window of the
+/// wanted shape can do that there is none, and the photograph is drawn whole.
+public enum CropWindow {
+    public struct Solved: Hashable, Sendable {
+        /// A fraction of the photograph, origin top-left.
+        public let rect: NormalizedRect
+        /// The share of what pulls the eye that is still in it.
+        public let pull: Double
+    }
+
+    /// A crop this small needs nobody's leave: what it could cut, the edge of
+    /// the picture has cut already.
+    public static let sliver = 0.04
+
+    /// The best window of the shape `aspect`, or nil when a window of that
+    /// shape loses something that matters or less than `least` of the pull
+    /// stays in it.
+    public static func solve(
+        _ frame: TemplateFrame, aspect: Double, keeping least: Double
+    ) -> Solved? {
+        let sideways = aspect < frame.aspect
+        let keep = sideways ? aspect / frame.aspect : frame.aspect / aspect
+        func window(at start: Double) -> NormalizedRect {
+            sideways
+                ? NormalizedRect(x: start, y: 0, width: keep, height: 1)
+                : NormalizedRect(x: 0, y: start, width: 1, height: keep)
+        }
+        guard keep < 1 - 1e-6 else { return Solved(rect: .full, pull: 1) }
+        let isSliver = keep >= 1 - sliver
+        guard let framing = frame.framing else {
+            return isSliver ? Solved(rect: window(at: (1 - keep) / 2), pull: 1) : nil
+        }
+
+        let held = musts(of: frame, framing, sideways: sideways)
+        let first = held.map(\.lowerBound).min() ?? 1
+        let last = held.map(\.upperBound).max() ?? 0
+        var low = max(0, last - keep), high = min(1 - keep, first)
+        if low > high {
+            guard isSliver else { return nil }
+            low = min(max(0, (low + high) / 2), 1 - keep)
+            high = low
+        }
+
+        let attention = Profile(sideways ? framing.attentionColumns : framing.attentionRows)
+        let objects = Profile(sideways ? framing.objectColumns : framing.objectRows)
+        let letters = lines(of: framing, sideways: sideways)
+        var best: (start: Double, score: Double, pull: Double)?
+        for step in 0...steps {
+            let start = low + (high - low) * Double(step) / Double(steps)
+            let end = start + keep
+            if !isSliver, letters.contains(where: { line in
+                line.contains(start) && start > 0.002 || line.contains(end) && end < 0.998
+            }) { continue }
+            let looked = attention.share(from: start, to: end)
+            let stood = objects.share(from: start, to: end)
+            // Of two windows that show as much, the one nearer the middle:
+            // the person who took the picture put it there.
+            let score = (looked + stood) / 2 - 0.15 * abs(start + keep / 2 - 0.5)
+            if score > (best?.score ?? -.infinity) {
+                best = (start, score, min(looked, stood))
+            }
+        }
+        guard let best, best.pull >= least || isSliver else { return nil }
+        return Solved(rect: window(at: best.start), pull: best.pull)
+    }
+
+    private static let steps = 160
+
+    /// What has to stay in, along the axis that is cropped, with the room it
+    /// needs to look comfortable there.
+    private static func musts(
+        of frame: TemplateFrame, _ framing: PhotoFraming, sideways: Bool
+    ) -> [ClosedRange<Double>] {
+        func span(
+            _ box: NormalizedRect, before: Double, after: Double
+        ) -> ClosedRange<Double> {
+            let start = sideways ? box.x : box.y
+            let length = max(0, sideways ? box.width : box.height)
+            let low = min(1, max(0, start - before * length))
+            return low...max(low, min(1, start + (1 + after) * length))
+        }
+        func area(_ box: NormalizedRect) -> Double { box.width * box.height }
+
+        let faces = framing.faces + (frame.hint?.faceRects ?? [])
+        let biggest = faces.map(area).max() ?? 0
+        // A face in the crowd behind may go; hair and chin may not.
+        var held = faces.filter { area($0) >= 0.12 * biggest }.map {
+            sideways ? span($0, before: 0.2, after: 0.2) : span($0, before: 0.35, after: 0.15)
+        }
+        let tallest = framing.people.map(\.height).max() ?? 0
+        held += framing.people.filter { person in
+            person.height >= 0.45 * tallest && area(person) > 0.015
+                && !faces.contains { person.contains(centreOf: $0) }
+        }.map {
+            sideways ? span($0, before: -0.16, after: -0.16) : span($0, before: 0, after: -0.1)
+        }
+        held += framing.animals.filter { area($0) > 0.01 }.map {
+            span($0, before: -0.05, after: -0.05)
+        }
+        return held
+    }
+
+    /// Letters big enough to read on the page. An edge may pass beside a line,
+    /// never through it.
+    private static func lines(
+        of framing: PhotoFraming, sideways: Bool
+    ) -> [ClosedRange<Double>] {
+        framing.words.filter { $0.height >= 0.025 }.map {
+            let start = sideways ? $0.x : $0.y
+            let length = sideways ? $0.width : $0.height
+            return (start + 0.06 * length)...(start + 0.94 * length)
+        }
+    }
+
+    /// How the pull is spread along one side of a photograph.
+    private struct Profile {
+        private let sums: [Double]
+
+        init(_ bins: [UInt8]) {
+            // A little pull lies everywhere; it says nothing.
+            let floor = 0.08 * Double(bins.max() ?? 0)
+            var total = 0.0
+            sums = [0] + bins.map {
+                total += max(0, Double($0) - floor)
+                return total
+            }
+        }
+
+        /// All of it when there is nothing to lose.
+        func share(from: Double, to: Double) -> Double {
+            guard let total = sums.last, total > 0 else { return 1 }
+            return (upTo(to) - upTo(from)) / total
+        }
+
+        private func upTo(_ position: Double) -> Double {
+            let place = min(1, max(0, position)) * Double(sums.count - 1)
+            let bin = min(Int(place), sums.count - 2)
+            return sums[bin] + (place - Double(bin)) * (sums[bin + 1] - sums[bin])
+        }
+    }
+}
+
+private extension NormalizedRect {
+    func contains(centreOf other: NormalizedRect) -> Bool {
+        let x = other.x + other.width / 2, y = other.y + other.height / 2
+        return x >= self.x && x <= self.x + width && y >= self.y && y <= self.y + height
+    }
+}

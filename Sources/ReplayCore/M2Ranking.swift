@@ -8192,17 +8192,7 @@ enum RankingPolicy {
             templateFrame: { id in
                 guard let record = assetsByID[id] else { return nil }
                 return TemplateFrame(
-                    aspect: Double(max(1, record.pixelWidth))
-                        / Double(max(1, record.pixelHeight)),
-                    // The salient boxes live on the signal, not on the hint, which carries
-                    // only their centre. They are empty for a frame scored before they were
-                    // persisted.
-                    hint: hintsByID[id].map {
-                        TemplateCropHint(
-                            $0, salientRects: signals[id]?.salientRects ?? []
-                        )
-                    },
-                    meanLinearRGB: signals[id]?.meanLinearRGB
+                    record: record, signals: signals[id], hint: hintsByID[id]
                 )
             }
         )

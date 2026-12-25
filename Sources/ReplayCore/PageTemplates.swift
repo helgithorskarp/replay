@@ -155,11 +155,11 @@ public enum PageMetrics {
 
     /// The plate's luminance in linear light, as seen after the scrim. Much
     /// brighter and a plate reads as a panel of the interface.
-    public static let plateLevel: Double = 0.026
+    public static let plateLevel: Double = 0.009
 
     /// How far the chromaticity is pushed from neutral. A whole photograph
     /// averages close to grey; a stronger pull distorts hues.
-    public static let plateChromaPull: Double = 1.25
+    public static let plateChromaPull: Double = 1.0
 
     /// The most light any one channel of a mount may carry, against a grey
     /// mount of the same darkness. Beyond that it reads as a colour of its own.
@@ -344,15 +344,62 @@ public struct TemplateFrame: Hashable, Sendable {
     /// Mean colour in linear light, three channels. `nil` for a frame indexed
     /// before the field existed; the page's plate then falls back to neutral.
     public var meanLinearRGB: [Double]?
+    /// What a crop may not lose. `nil` until the photograph is about to be
+    /// shown, and it is drawn whole until then.
+    public var framing: PhotoFraming?
+    public var isVideo: Bool
+    /// Width of the file in pixels, when known.
+    public var pixelWidth: Int?
+    /// How good it looks by itself, 0...1.
+    public var looks: Double
+
+    /// Which of several pictures on a page is drawn largest.
+    var leads: Double { looks + (bearsSubject ? 0.2 : 0) }
 
     public init(
         aspect: Double,
         hint: TemplateCropHint? = nil,
-        meanLinearRGB: [Double]? = nil
+        meanLinearRGB: [Double]? = nil,
+        framing: PhotoFraming? = nil,
+        isVideo: Bool = false,
+        pixelWidth: Int? = nil,
+        looks: Double = 0
     ) {
         self.aspect = max(.leastNonzeroMagnitude, aspect)
         self.hint = hint
         self.meanLinearRGB = meanLinearRGB
+        self.framing = framing
+        self.isVideo = isVideo
+        self.pixelWidth = pixelWidth
+        self.looks = looks
+    }
+
+    /// A photograph as the library knows it. The one place that puts a frame
+    /// together, so that the ranking, the phone and the Mac tools plan the
+    /// same pages.
+    public init(record: AssetRecord, signals: VisionSignals?, hint: CropHint?) {
+        var known = hint.map {
+            // The boxes live on the signal; the hint carries only their centre.
+            TemplateCropHint($0, salientRects: signals?.salientRects ?? [])
+        }
+        if record.mediaType == .video {
+            // A clip moves: a face of any moment the scan looked at stays in.
+            let faces = (signals?.videoFrames ?? []).flatMap(\.faceRects)
+                .map(TemplateCropHint.flip)
+            if !faces.isEmpty {
+                known = known ?? TemplateCropHint()
+                known?.faceRects += faces
+            }
+        }
+        self.init(
+            aspect: Double(max(1, record.pixelWidth)) / Double(max(1, record.pixelHeight)),
+            hint: known,
+            meanLinearRGB: signals?.meanLinearRGB,
+            framing: signals?.framing,
+            isVideo: record.mediaType == .video,
+            pixelWidth: record.pixelWidth,
+            looks: signals?.aestheticScore ?? 0
+        )
     }
 
     /// The union of Vision's salient-object boxes, or `nil` when the frame has
