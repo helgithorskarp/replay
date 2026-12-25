@@ -120,8 +120,8 @@ private struct HeaderTitle: View {
             .font(ReplayStyle.wordmark)
             .tracking(ReplayStyle.wordmarkTracking)
             .foregroundStyle(ReplayStyle.ink)
-            .shadow(color: .black.opacity(0.55), radius: 1.5)
-            .shadow(color: .black.opacity(0.45), radius: 7, y: 2)
+            .shadow(color: .black.opacity(0.85), radius: 2)
+            .shadow(color: .black.opacity(0.7), radius: 7, y: 2)
             .frame(height: ReplayStyle.button)
             // Wider than the word, without moving it off the margin.
             .padding(.trailing, ReplayStyle.margin)
