@@ -399,8 +399,9 @@ final class FeedGestureUITests: XCTestCase {
         }
     }
 
-    /// Where a heart goes is said about one post and never stands on the next.
-    func testKeptInLovedLeavesWithTheHeartAndWithThePost() throws {
+    /// It never stands on the next post. Only the first three hearts say it, so
+    /// this comes before the tests that leave some behind.
+    func testAHeartSaysWhereItGoesOnlyOnItsOwnPost() throws {
         app.launchArguments += ["-replay.hasLoved", "NO", "-replay.timesKeptWasSaid", "0"]
         app.launch()
         assertSettledPage(0)
