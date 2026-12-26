@@ -221,7 +221,8 @@ public enum PageComposer {
             let pages = ways.map { PageComposition(name + suffix, $0, crops, on: page) }
             let hidden = pages.map {
                 (facesUnderWords($0, frames, on: page),
-                 covered(by: page.island, $0, frames, on: page).filter { $0 > 0.05 }.reduce(0, +),
+                 covered(by: page.island, fromTheEyes: true, $0, frames, on: page)
+                     .filter { $0 > 0.05 }.reduce(0, +),
                  faces(under: [page.wordmark, page.menu], $0, frames, on: page))
             }
             return pages[hidden.indices.min { hidden[$0] < hidden[$1] } ?? 0]
@@ -272,9 +273,11 @@ public enum PageComposer {
             .count { $0 > 0.15 }
     }
 
-    /// How much of every face that matters these boxes cover.
+    /// How much of every face that matters these boxes cover, or only of what
+    /// lies from the eyes down: hair and forehead may give way. A face that the
+    /// edge of its photograph cuts has nothing left to give.
     private static func covered(
-        by words: [PageBox], atLeast share: Double = 0,
+        by words: [PageBox], atLeast share: Double = 0, fromTheEyes: Bool = false,
         _ composition: PageComposition, _ frames: [TemplateFrame], on page: PageSize
     ) -> [Double] {
         frames.indices.flatMap { index in
@@ -284,10 +287,11 @@ public enum PageComposer {
             let faces = CropWindow.facesThatMatter(in: frames[index])
             let largest = faces.map { $0.width * $0.height }.max() ?? 0
             return faces.filter { $0.width * $0.height >= share * largest }.map { face in
+                let brow = fromTheEyes && face.y > 0.03 ? face.height / 4 : 0
                 let box = PageBox(
                     x: rect.x * page.width + (face.x - crop.x) * across,
-                    y: rect.y * page.height + (face.y - crop.y) * down,
-                    width: face.width * across, height: face.height * down
+                    y: rect.y * page.height + (face.y + brow - crop.y) * down,
+                    width: face.width * across, height: (face.height - brow) * down
                 )
                 return words.map(box.shared).reduce(0, +) / box.area
             }

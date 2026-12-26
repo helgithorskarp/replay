@@ -533,6 +533,17 @@ struct SeveralPicturesTests {
         }
     }
 
+    @Test("A family does not give up its place because the camera stands on somebody's hair")
+    func arrangementWithHairUnderTheCamera() throws {
+        let view = TemplateFrame.made(1.05)
+        let hair = TemplateFrame.made(1.05, faces: [box(0.5, 0.07, 0.19, 0.22)])
+        let eyes = TemplateFrame.made(1.05, faces: [box(0.5, 0.035, 0.19, 0.15)])
+        for (person, staysFirst) in [(hair, true), (eyes, false)] {
+            let composition = try #require(compose([person, view], .band))
+            #expect((composition.rects[0].y < composition.rects[1].y) == staysFirst)
+        }
+    }
+
     @Test("Of those that keep the words off every face, the one with most faces clear at the top")
     func arrangementAtTheTop() throws {
         // Friends whose faces the camera and the menu would stand on.
