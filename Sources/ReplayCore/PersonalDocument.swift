@@ -43,7 +43,7 @@ public enum PersonalDocument {
         guard !RuleSwitches.isDisabled("wall.misreadPapers") else { return false }
         return lines.contains {
             isMisreadStrip($0.text) || isGroupedLikeACard($0.text)
-        } || holdsACardInPieces(lines)
+        } || holdsACardInPieces(lines) || showsMostOfACard(lines)
     }
 
     /// These posts without the ones that show somebody's papers.
@@ -147,7 +147,11 @@ public enum PersonalDocument {
                 $0.isASCII && ($0.isLetter || $0.isNumber)
             }
             && groups.joined().count(where: \.isNumber) >= 10
-            && !groups.allSatisfy { Int($0).map((1_800...2_100).contains) ?? false }
+            && !groups.allSatisfy(isAYear)
+    }
+
+    private static func isAYear(_ group: Substring) -> Bool {
+        group.count == 4 && Int(group).map((1_800...2_100).contains) ?? false
     }
 
     /// A card's number over several lines, or with other words in its line. Each
@@ -168,6 +172,34 @@ public enum PersonalDocument {
                         && isPaymentCard(piece.joined())
                 }
             }
+        }
+    }
+
+    /// A card that lies partly outside the picture, so that no digit can be checked:
+    /// a line one short of four groups of four, or most of a number and the date on
+    /// which a card runs out.
+    static func showsMostOfACard(_ lines: [RecognizedTextLine]) -> Bool {
+        let numbers: [[Substring]] = lines.map(\.text).filter {
+            $0.allSatisfy { $0.isASCII && $0.isNumber || " -".contains($0) }
+        }.map { line in line.split { " -".contains($0) }.filter { $0.count >= 3 } }
+        // A year may be a piece of a number. Years alone are years.
+        func isMore(_ groups: [Substring]) -> Bool {
+            groups.contains { $0.count >= 4 && !isAYear($0) }
+        }
+        if numbers.contains(where: { line in
+            [[3, 4, 4, 4], [4, 4, 4, 3]].contains(line.map(\.count)) && isMore(line)
+        }) { return true }
+        let pieces = numbers.joined().filter { $0.count >= 4 }
+        return pieces.reduce(0) { $0 + $1.count } >= 11 && isMore(pieces)
+            && lines.contains { namesAMonthOfAYear($0.text) }
+    }
+
+    /// 12/29, by itself or among words, and not as a part of 12/29/2024.
+    private static func namesAMonthOfAYear(_ text: String) -> Bool {
+        text.split { !($0.isNumber || $0 == "/") }.contains { word in
+            let parts = word.split(separator: "/", omittingEmptySubsequences: false)
+            return parts.map(\.count) == [2, 2]
+                && Int(parts[0]).map((1...12).contains) ?? false
         }
     }
 

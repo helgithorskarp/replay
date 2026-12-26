@@ -96,6 +96,18 @@ struct PersonalDocumentTests {
         #expect(PersonalDocument.isPresent(in: Self.signal(text: lines)))
     }
 
+    @Test("A card of which the edge of the picture takes a digit is still a card", arguments: [
+        ["555 5555 5555 4444"],
+        ["5555 5555 5555 444"],
+        // On its side it is read group by group. The date it runs out tells.
+        ["AMPLE BANK", "242", "4242", "4242", "12/29", "4242", "CARDHOLDER"],
+        ["782 822463", "10005", "12/29"],
+        ["000056655665556", "VALID THRU 12/29"],
+    ])
+    func cardOverTheEdge(lines: [String]) {
+        #expect(PersonalDocument.isPresent(in: Self.signal(text: lines)))
+    }
+
     @Test("Photographs that merely contain writing are left alone", arguments: [
         ["WELCOME TO THE", "THEATRE OF DREAMS"],
         ["<3 <3 <3"],
@@ -107,7 +119,11 @@ struct PersonalDocumentTests {
         ["WINNERS 1958 1962 1970 1994 2002"],
         ["9 780306 406157"],
         ["www.example.com/summer/festival/tickets/2024"],
-        ["1234 5678 9012"]
+        ["1234 5678 9012"],
+        // Not a date on which a card runs out, and years beside one.
+        ["31/12/2024", "4711 0815 1234"],
+        ["CHAMPIONS 05/12", "2008 2009 2012"],
+        ["2010 2011 2012 201"]
     ])
     func ordinaryWriting(lines: [String]) {
         #expect(!PersonalDocument.isPresent(
