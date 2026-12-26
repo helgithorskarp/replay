@@ -13,7 +13,7 @@ struct UnlockPageView: View {
 
     var body: some View {
         ZStack {
-            PageGround(color: .neutral)
+            Color.black
             if typeSize.isAccessibilitySize { scrollingPage } else { page }
         }
         .task { await store.loadOffer() }
@@ -107,8 +107,8 @@ struct UnlockPageView: View {
             // What the App Store has to say takes the sentence's place. The
             // room never shrinks, so nothing above it moves.
             ZStack(alignment: .topLeading) {
-                Text(Self.promise).hidden().accessibilityHidden(true)
-                Text(store.activity.note ?? (isUnreachable ? Self.unreachable : Self.promise))
+                Text(promise).hidden().accessibilityHidden(true)
+                Text(store.activity.note ?? (isUnreachable ? Self.unreachable : promise))
             }
             .font(ReplayStyle.body)
             .foregroundStyle(ReplayStyle.secondInk)
@@ -117,15 +117,14 @@ struct UnlockPageView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private static let promise = "One payment, not a subscription. The first ten stay yours."
+    private var promise: String {
+        (feedComplete ? "" : "More are on the way. ")
+            + "One payment, not a subscription.\nThe first ten posts stay yours."
+    }
     private static let unreachable = "The App Store can’t be reached right now."
 
-    private var title: String {
-        let count = waiting.count
-        let posts = count == 1 ? "1 more post" : "\(count.formatted()) more posts"
-        guard feedComplete else { return "\(posts) so far, and more on the way" }
-        return count == 1 ? "\(posts) is waiting" : "\(posts) are waiting"
-    }
+    /// Never one: nobody is asked before ten of them wait.
+    private var title: String { "\(waiting.count.formatted()) more posts are waiting" }
 
     // MARK: The button
 

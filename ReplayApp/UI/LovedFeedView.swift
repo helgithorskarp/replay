@@ -148,7 +148,7 @@ private struct LovedWall: View {
                 scroll.scrollTo(place.id)
             }
         }
-        .background { PageGround(color: .neutral).ignoresSafeArea() }
+        .background { Color.black.ignoresSafeArea() }
         .task { await model.photoLibrary.warmHandles(posts.compactMap(\.orderedAssetIDs.first)) }
     }
 
