@@ -12,7 +12,7 @@ struct PagePicturesTests {
             [.made(1.5), .made(1.2)], shape: .band, on: phone
         ))
         let page = PlannedPage(
-            shape: .band, assetIDs: ["a", "b"], firstFrameIndex: 0, composition: composition
+            shape: .band, assetIDs: ["a", "b"], composition: composition
         )
         let pictures = page.pictures(on: phone)
         #expect(pictures.map(\.assetID) == ["a", "b"])
@@ -31,7 +31,7 @@ struct PagePicturesTests {
     @Test("A picture nobody can measure has the page to itself")
     func unmeasured() {
         let page = PlannedPage(
-            shape: .full, assetIDs: ["a"], firstFrameIndex: 0, composition: .unknown
+            shape: .full, assetIDs: ["a"], composition: .unknown
         )
         #expect(page.pictures(on: .reference) == [
             PagePicture(assetID: "a", x: 0, y: 0, width: 440, height: 956),
@@ -41,7 +41,7 @@ struct PagePicturesTests {
     @Test("One clip moves on a page")
     func clip() {
         let page = PlannedPage(
-            shape: .band, assetIDs: ["a", "b"], firstFrameIndex: 0, composition: .unknown
+            shape: .band, assetIDs: ["a", "b"], composition: .unknown
         )
         #expect(page.clip { $0 == "b" } == "b")
         #expect(page.clip { _ in false } == nil)

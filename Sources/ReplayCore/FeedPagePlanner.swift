@@ -4,8 +4,6 @@ import Foundation
 public struct PlannedPage: Hashable, Sendable {
     public let shape: PageShape
     public let assetIDs: [String]
-    /// Index of this page's first frame in the post's frame list.
-    public let firstFrameIndex: Int
     /// Where every picture of this page stands and what is seen of it, in the
     /// order of `assetIDs`.
     public let composition: PageComposition
@@ -17,14 +15,12 @@ public struct PlannedPage: Hashable, Sendable {
     public init(
         shape: PageShape,
         assetIDs: [String],
-        firstFrameIndex: Int,
         composition: PageComposition,
         mount: PlateColor = .neutral,
         shade: PageShade = .full
     ) {
         self.shape = shape
         self.assetIDs = assetIDs
-        self.firstFrameIndex = firstFrameIndex
         self.composition = composition
         self.mount = mount
         self.shade = shade
@@ -47,10 +43,10 @@ public enum FeedPagePlanner {
         let ids = post.orderedAssetIDs
         let frames = ids.map(templateFrame)
         func compose(
-            _ range: Range<Int>, _ shape: PageShape, after previous: PageComposition? = nil
+            _ places: [Int], _ shape: PageShape, after previous: PageComposition? = nil
         ) -> PageComposition? {
-            let known = frames[range].compactMap { $0 }
-            guard known.count == range.count else { return nil }
+            let known = places.compactMap { frames[$0] }
+            guard known.count == places.count else { return nil }
             return PageComposer.compose(known, shape: shape, on: page, after: previous)
         }
         let plan = PagePacker.plan(
@@ -60,13 +56,12 @@ public enum FeedPagePlanner {
         )
         var previous: PageComposition?
         return plan.map { planned in
-            let shown = frames[planned.frames].compactMap { $0 }
+            let shown = planned.frames.compactMap { frames[$0] }
             let composition = compose(planned.frames, planned.shape, after: previous)
             previous = composition
             return PlannedPage(
                 shape: planned.shape,
-                assetIDs: Array(ids[planned.frames]),
-                firstFrameIndex: planned.frames.lowerBound,
+                assetIDs: planned.frames.map { ids[$0] },
                 composition: composition ?? .unknown,
                 mount: .derived(from: shown.compactMap(\.meanLinearRGB)),
                 shade: composition.map { .needed(by: $0, frames: shown, on: page) } ?? .full

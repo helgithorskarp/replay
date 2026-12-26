@@ -89,8 +89,9 @@ public struct FrameGeometry: Hashable, Sendable {
 /// Decides which pictures of a post share a page.
 ///
 /// A swipe costs one and `fillWeight` prices empty page; a dynamic program over
-/// the frames picks the cheapest plan. Frame order is never changed: it is the
-/// post's own and its first frame is the cover.
+/// the frames picks the cheapest plan. The post is told in its order, and its
+/// first frame is the cover. Only where a picture would stand between two empty
+/// bands may one from a little further on come forward and fill them.
 public enum PagePacker {
     /// The price of an empty page against a swipe. Values from 1 to 8 give the
     /// same plan on a measured feed; it has to be positive and finite.
@@ -112,10 +113,21 @@ public enum PagePacker {
     /// Frames per page of a typical multi-frame post (the measured median).
     static let rollFramesPerPage = 2
 
+    /// How far ahead of the story company may be fetched from, in pictures.
+    static let reach = 5
+
+    /// What every picture costs that is passed over for it.
+    static let passedOver = 0.05
+
+    /// What the whole plan has to gain before anything leaves its place: a third
+    /// of the ground around one upright picture that stands whole.
+    static let worthMoving = 0.4
+
     /// One page of a post: which of its frames, and how they share it.
     struct Page: Hashable {
         let shape: PageShape
-        let frames: Range<Int>
+        /// Their places in the post, as they stand on the page.
+        let frames: [Int]
     }
 
     /// The pages of a post, in order.
@@ -129,39 +141,42 @@ public enum PagePacker {
         archetype: PostArchetype,
         on page: PageSize,
         opensOnAPicture: Bool = !RuleSwitches.isDisabled("pack.opensOnAPicture"),
-        fill: (Range<Int>, PageShape) -> Double?
+        fill: ([Int], PageShape) -> Double?
     ) -> [Page] {
         let n = frames.count
         guard n > 0 else { return [] }
-        if layout == .single { return [Page(shape: .full, frames: 0..<1)] }
+        if layout == .single { return [Page(shape: .full, frames: [0])] }
         // Then and now stand on pages of their own, so they can be compared.
         guard archetype != .thenAndNow, !RuleSwitches.isDisabled("layout.pagePacking")
-        else { return (0..<n).map { Page(shape: .full, frames: $0..<($0 + 1)) } }
+        else { return (0..<n).map { Page(shape: .full, frames: [$0]) } }
 
         let moments = momentRuns(frames)
+        /// What these frames cost as a page of this shape, or nil when they make none.
+        func price(_ places: [Int], _ shape: PageShape) -> Double? {
+            let known = places.compactMap { frames[$0] }
+            guard known.count == shape.count, shape.admits(known, on: page) else { return nil }
+            // A post opens on its strongest picture, drawn large, or on
+            // full-width rows.
+            if opensOnAPicture, places[0] == 0, shape == .lead { return nil }
+            return fill(places, shape).map {
+                1 + fillWeight * (1 - $0) + momentCost(places, moments)
+            }
+        }
         // best[i]: the price of frames i..<n and the page that starts there.
         var best = [(cost: Double, page: Page)](
-            repeating: (0, Page(shape: .full, frames: n..<n)), count: n + 1
+            repeating: (0, Page(shape: .full, frames: [])), count: n + 1
         )
         for i in stride(from: n - 1, through: 0, by: -1) {
             // What a frame nobody can measure costs.
-            best[i] = (
-                1 + fillWeight + best[i + 1].cost, Page(shape: .full, frames: i..<(i + 1))
-            )
+            best[i] = (1 + fillWeight + best[i + 1].cost, Page(shape: .full, frames: [i]))
             for shape in PageShape.allCases where i + shape.count <= n {
-                let range = i..<(i + shape.count)
-                let known = frames[range].compactMap { $0 }
-                guard known.count == shape.count, shape.admits(known, on: page) else { continue }
-                // A post opens on its strongest picture, drawn large, or on
-                // full-width rows.
-                if opensOnAPicture, i == 0, shape == .lead { continue }
-                guard let fill = fill(range, shape) else { continue }
-                let cost = 1 + fillWeight * (1 - fill)
-                    + momentCost(range, moments) + best[range.upperBound].cost
+                let places = Array(i..<(i + shape.count))
+                guard let its = price(places, shape) else { continue }
+                let cost = its + best[i + shape.count].cost
                 // Ties, which nobody could see, go to the fuller page.
                 let tie = shape.count > best[i].page.frames.count ? sameFill : -1e-9
                 if cost < best[i].cost + tie {
-                    best[i] = (cost, Page(shape: shape, frames: range))
+                    best[i] = (cost, Page(shape: shape, frames: places))
                 }
             }
         }
@@ -169,9 +184,75 @@ public enum PagePacker {
         var next = 0
         while next < n {
             pages.append(best[next].page)
-            next = best[next].page.frames.upperBound
+            next += best[next].page.frames.count
         }
-        return pages
+
+        // Company for the pictures that stand between two empty bands.
+        let bare = pages.map { its in
+            frames[its.frames[0]]?.isVideo == false
+                && (fill(its.frames, its.shape) ?? 1) < page.roomHeight / page.height - sameFill
+        }
+        guard pages.count > 1, bare.contains(true) else { return pages }
+        guard let moved = moving(n, keeping: bare[0] ? nil : pages[0], price: price),
+              moved.cost + worthMoving <= best[0].cost else { return pages }
+        return moved.pages
+    }
+
+    /// The cheapest plan in which every page begins with the first picture not yet
+    /// shown, and may hold others from up to `reach` places further on.
+    private static func moving(
+        _ n: Int, keeping cover: Page?, price: ([Int], PageShape) -> Double?
+    ) -> (cost: Double, pages: [Page])? {
+        guard n < Int.bitWidth - 1 else { return nil }
+        func set(_ places: [Int]) -> Int { places.reduce(0) { $0 | 1 << $1 } }
+        /// The pages that can begin with each picture, every one priced once.
+        let choices = (0..<n).map { first in
+            var found: [(page: Page, set: Int, price: Double)] = []
+            func offer(_ places: [Int], _ shape: PageShape, _ price: Double?) {
+                guard let price else { return }
+                found.append((Page(shape: shape, frames: places), set(places), price))
+            }
+            if first == 0, let cover {
+                offer(cover.frames, cover.shape, price(cover.frames, cover.shape))
+                return found
+            }
+            offer([first], .full, price([first], .full) ?? 1 + fillWeight)
+            let near = first + 1..<max(first + 1, min(n, first + 1 + reach))
+            for one in near {
+                offer([first, one], .band, price([first, one], .band))
+                for two in near where two > one {
+                    offer([first, one, two], .stack, price([first, one, two], .stack))
+                    offer([first, one, two], .lead, price([first, one, two], .lead))
+                }
+            }
+            return found
+        }
+        /// The price of what is left and the page to go on with, by what was shown.
+        var known: [Int: (cost: Double, next: Int)] = [:]
+        func rest(_ shown: Int) -> Double {
+            let first = (~shown).trailingZeroBitCount
+            guard first < n else { return 0 }
+            if let known = known[shown] { return known.cost }
+            var best = (cost: Double.infinity, next: 0)
+            for (index, choice) in choices[first].enumerated() where choice.set & shown == 0 {
+                let last = Int.bitWidth - choice.set.leadingZeroBitCount
+                let passed = (~(shown | choice.set) & ((1 << last) - 1)).nonzeroBitCount
+                let cost = choice.price + passedOver * Double(passed) + rest(shown | choice.set)
+                if cost < best.cost - 1e-9 { best = (cost, index) }
+            }
+            known[shown] = best
+            return best.cost
+        }
+        let cost = rest(0)
+        guard cost.isFinite else { return nil }
+        var pages: [Page] = []
+        var shown = 0
+        while let next = known[shown]?.next {
+            let choice = choices[(~shown).trailingZeroBitCount][next]
+            pages.append(choice.page)
+            shown |= choice.set
+        }
+        return (cost, pages)
     }
 
     /// For every frame the run of its moment, or nil when that is not known.
@@ -192,15 +273,14 @@ public enum PagePacker {
         return runs
     }
 
-    /// A page pays for every moment that continues past one of its edges, and
-    /// earns a small credit for every one it holds entire.
-    private static func momentCost(_ page: Range<Int>, _ runs: [Range<Int>?]) -> Double {
+    /// A page pays for every moment that continues on another one, and earns a
+    /// small credit for every one it holds entire.
+    private static func momentCost(_ page: [Int], _ runs: [Range<Int>?]) -> Double {
         var cost = 0.0
-        for index in page {
-            guard let run = runs[index],
-                  index == max(run.lowerBound, page.lowerBound) else { continue }
-            let isWhole = page.lowerBound <= run.lowerBound && run.upperBound <= page.upperBound
-            cost += isWhole ? -wholeMomentBonus : momentSplitCost
+        for (index, place) in page.enumerated() {
+            guard let run = runs[place], !page[..<index].contains(where: run.contains)
+            else { continue }
+            cost += run.allSatisfy(page.contains) ? -wholeMomentBonus : momentSplitCost
         }
         return cost
     }

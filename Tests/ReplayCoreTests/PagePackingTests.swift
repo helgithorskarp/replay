@@ -19,9 +19,9 @@ struct PagePackingTests {
         PagePacker.plan(
             frames, layout: layout, archetype: archetype, on: page,
             opensOnAPicture: opensOnAPicture
-        ) { range, shape in
-            let known = frames[range].compactMap { $0 }
-            guard known.count == range.count else { return nil }
+        ) { places, shape in
+            let known = places.compactMap { frames[$0] }
+            guard known.count == places.count else { return nil }
             return PageComposer.compose(known.map { frame in
                 subject.map {
                     .made(frame.aspect, across: (0.5 - $0 / 2)...(0.5 + $0 / 2), isVideo: frame.isVideo)
@@ -32,7 +32,7 @@ struct PagePackingTests {
 
     /// Every picture once and in its place, whatever the pages are.
     private func checkOrder(_ pages: [PagePacker.Page], _ count: Int) {
-        #expect(pages.flatMap { Array($0.frames) } == Array(0..<count))
+        #expect(pages.flatMap(\.frames) == Array(0..<count))
         #expect(pages.allSatisfy { $0.frames.count == $0.shape.count })
     }
 
@@ -72,6 +72,48 @@ struct PagePackingTests {
             #expect(plan(portraits, opensOnAPicture: false)[0].shape == .lead)
         }
         #expect(plan(frames(Array(repeating: 1.5, count: 6)))[0].shape == .stack)
+    }
+
+    @Test("What would stand between two empty bands shares a page with one from further on")
+    func company() {
+        /// Two that need their whole width, and two wide ones that fit below them.
+        let four = frames([0.75, 0.75, 1.5, 1.5])
+        #expect(plan(four, subject: 1).map(\.frames) == [[0, 2], [1, 3]])
+        // A cover with most of the glass to itself keeps it, whatever the rest would gain.
+        #expect(plan(four, subject: 0.7).map(\.frames).first == [0])
+        // Where every page is full anyway, nothing leaves its place.
+        checkOrder(plan(four, subject: 0.3), 4)
+        // Where it would only bare another page, nothing does either.
+        checkOrder(plan(frames([0.75, 0.75, 1.5]), subject: 1), 3)
+    }
+
+    @Test("Whatever moves, every picture is up once and the story runs on", arguments: 1...60)
+    func companyInAnyPost(seed: Int) {
+        /// The same posts in every run.
+        var state = UInt64(seed)
+        func roll(_ sides: Int) -> Int {
+            state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return Int((state >> 33) % UInt64(sides))
+        }
+        let shapes = [0.46, 0.5625, 0.75, 1, 1.33, 1.5, 1.78]
+        let count = 1 + roll(14)
+        let aspects = (0..<count).map { _ in shapes[roll(shapes.count)] }
+        let clips = Set((0..<count).filter { _ in roll(5) == 0 })
+        for phone in phones {
+            let pages = plan(
+                frames(aspects, video: clips), subject: [0.3, 0.7, 1][roll(3)], on: phone
+            )
+            #expect(pages.flatMap(\.frames).sorted() == Array(0..<count))
+            var shown: Set<Int> = []
+            for page in pages {
+                #expect(page.frames.count == page.shape.count)
+                #expect(page.frames.first == (0..<count).first { !shown.contains($0) })
+                #expect(page.frames == page.frames.sorted())
+                #expect(page.frames.allSatisfy { $0 <= page.frames[0] + PagePacker.reach })
+                #expect(page.shape == .full || clips.isDisjoint(with: page.frames))
+                shown.formUnion(page.frames)
+            }
+        }
     }
 
     @Test("A shape takes only pictures it can hold")
@@ -126,7 +168,7 @@ struct PagePackingTests {
         let hero = plan(
             frames(Array(repeating: 0.75, count: 6)), layout: .single, archetype: .heroShot
         )
-        #expect(hero == [PagePacker.Page(shape: .full, frames: 0..<1)])
+        #expect(hero == [PagePacker.Page(shape: .full, frames: [0])])
         let comparison = plan(frames([1.5, 1.5, 1.5]), archetype: .thenAndNow)
         #expect(comparison.map(\.shape) == [.full, .full, .full])
         checkOrder(comparison, 3)
@@ -144,14 +186,14 @@ struct PagePackingTests {
 
     @Test("A moment stays on one page where that costs no swipe")
     func moments() {
-        func pages(_ keys: [String?]) -> [Range<Int>] {
+        func pages(_ keys: [String?]) -> [[Int]] {
             plan(keys.map { FrameGeometry(aspect: 1.5, isVideo: false, momentKey: $0) }).map(\.frames)
         }
-        #expect(pages(["a", "a", "b", "b", "b"]) == [0..<2, 2..<5])
-        #expect(pages(["a", "a", "a", "b", "b"]) == [0..<3, 3..<5])
+        #expect(pages(["a", "a", "b", "b", "b"]) == [[0, 1], [2, 3, 4]])
+        #expect(pages(["a", "a", "a", "b", "b"]) == [[0, 1, 2], [3, 4]])
         // It never buys a page of its own.
-        #expect(pages(["a", "b", "b"]) == [0..<3])
-        #expect(pages([nil, nil, nil]) == [0..<3])
+        #expect(pages(["a", "b", "b"]) == [[0, 1, 2]])
+        #expect(pages([nil, nil, nil]) == [[0, 1, 2]])
     }
 
     @Test("Of two plans that cover the same but for a few points, the fuller page comes first")
@@ -160,10 +202,10 @@ struct PagePackingTests {
         func opening(oneAndTwo more: Double) -> Int? {
             PagePacker.plan(
                 frames([1, 1, 1]), layout: .carousel, archetype: .montage, on: .reference
-            ) { range, shape in
+            ) { places, shape in
                 switch shape {
                 case .full: 0.45
-                case .band: range.lowerBound == 0 ? 1 : 1 + more
+                case .band: places[0] == 0 ? 1 : 1 + more
                 case .stack, .lead: nil
                 }
             }.first?.frames.count
@@ -218,10 +260,7 @@ struct FeedPagePlannerTests {
                 assets[id].map { TemplateFrame(record: $0, signals: nil) }
             }
             #expect(pages.flatMap(\.assetIDs) == post(7).orderedAssetIDs)
-            var first = 0
             for page in pages {
-                #expect(page.firstFrameIndex == first)
-                first += page.assetIDs.count
                 #expect(page.composition.rects.count == page.assetIDs.count)
                 #expect(page.composition.crops.count == page.assetIDs.count)
             }

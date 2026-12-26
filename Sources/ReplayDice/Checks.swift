@@ -73,8 +73,12 @@ struct Checks {
         })
         let pages = FeedPagePlanner.pages(of: post, on: phone, assetsByID: assets) { frames[$0] }
         if pages.isEmpty { fail("post without a page", name) }
-        if pages.flatMap(\.assetIDs) != post.orderedAssetIDs {
+        let drawn = pages.flatMap(\.assetIDs)
+        if drawn.sorted() != post.orderedAssetIDs.sorted() {
             fail("pages lose a picture", "\(name): \(pages.map(\.assetIDs)) of \(post.orderedAssetIDs)")
+        }
+        if drawn.first != post.orderedAssetIDs.first {
+            fail("post opens on another picture", "\(name): \(pages.map(\.assetIDs)) of \(post.orderedAssetIDs)")
         }
         for page in pages {
             let (rects, crops) = (page.composition.rects, page.composition.crops)

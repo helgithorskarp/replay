@@ -44,7 +44,7 @@ struct ReadyPlanTests {
     private func page(_ ids: String...) -> PlannedPage {
         let shape = ids.count == 1 ? PageShape.full : .band
         return PlannedPage(
-            shape: shape, assetIDs: ids, firstFrameIndex: 0,
+            shape: shape, assetIDs: ids,
             composition: PageComposer.compose(
                 ids.map { _ in TemplateFrame(aspect: 4.0 / 3) }, shape: shape, on: screen
             ) ?? .unknown
