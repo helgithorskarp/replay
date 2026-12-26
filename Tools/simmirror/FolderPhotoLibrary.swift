@@ -178,6 +178,12 @@ final class PhotoLibraryAdapter: NSObject {
             .filter { $0.offset.isMultiple(of: 2) }.map(\.element.stableID))
     }()
 
+    /// `REPLAY_PREVIEWS=342` is a phone that has a small picture of everything that is
+    /// in iCloud, with this many pixels on its longer side.
+    nonisolated private static let previewSide: CGFloat? =
+        ProcessInfo.processInfo.environment["REPLAY_PREVIEWS"]
+            .flatMap(Double.init).map { CGFloat($0) }
+
     /// What a person would do to the library, from a file in the app's
     /// Documents folder that can change while the app runs:
     /// `{"hidden": [asset ids], "only": [asset ids], "today": [asset ids]}`.
@@ -372,18 +378,32 @@ final class PhotoLibraryAdapter: NSObject {
     nonisolated func warmHandles(_ ids: [String]) async {}
     func isFetching(_ assetID: String, size: CGSize) -> Bool { false }
 
+    /// Through the ladder of the shipping app, with a folder where PhotoKit would be.
     nonisolated func localCGImage(
         assetID: String, longestSide: CGFloat = 512, allowNetwork: Bool = false
     ) async -> CGImage? {
         if let pause = Self.readPause { try? await Task.sleep(for: pause) }
-        guard allowNetwork || !Self.inICloud.contains(assetID),
-              await Self.arrives(assetID) else { return nil }
-        return FolderReadings.named(Self.image(for: assetID, longestSide: longestSide), assetID)
+        // The whole picture is as large as the photograph, for all anybody can tell.
+        let picture = await PictureLadder(own: 0).climb(mayUseNetwork: allowNetwork) { way in
+            var side: CGFloat?
+            switch way {
+            case .local: side = Self.inICloud.contains(assetID) ? nil : longestSide
+            case .preview: side = Self.previewSide.map { min($0, longestSide) }
+            case .network: side = await Self.arrives(assetID) ? longestSide : nil
+            case .thumb, .small, .grid: break
+            }
+            return .init(
+                value: side.flatMap { Self.image(for: assetID, longestSide: $0) },
+                gaveUp: false
+            )
+        }
+        return FolderReadings.named(picture, assetID)
     }
     nonisolated func localHighResolutionCGImage(
         assetID: String, longestSide: CGFloat
     ) async -> CGImage? {
-        FolderReadings.named(Self.image(for: assetID, longestSide: longestSide), assetID)
+        guard !Self.inICloud.contains(assetID) else { return nil }
+        return FolderReadings.named(Self.image(for: assetID, longestSide: longestSide), assetID)
     }
     nonisolated func localDisplayImage(assetID: String, size: CGSize) async -> UIImage? {
         guard !Self.inICloud.contains(assetID) else { return nil }

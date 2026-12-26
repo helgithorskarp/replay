@@ -41,6 +41,10 @@ struct IndexCheckpoint: Codable, Hashable, Sendable {
     /// around them was arranged (`Surroundings`). The next run on a charger
     /// arranges all of it, and then they have been part of a whole feed.
     var arrangedInPartAssetIDs: Set<String>?
+    /// Which ways of asking for a picture the photographs that wait in iCloud were
+    /// asked for in. With a new one they are asked for once more, without the network
+    /// (`AppModel.askAgainOnThePhone`). Nil is before there was a second way.
+    var waysOfAsking: Int?
     /// One-shot stamp for `AppModel.restampCaptionsAsTimeAndPlace`, which words a
     /// stored queue again at load, from each post's own fact sheet. Nil reads as
     /// never run.
@@ -86,6 +90,9 @@ struct IndexCheckpoint: Codable, Hashable, Sendable {
         )
         arrangedInPartAssetIDs = try container.decodeIfPresent(
             Set<String>.self, forKey: .arrangedInPartAssetIDs
+        )
+        waysOfAsking = try container.decodeIfPresent(
+            Int.self, forKey: .waysOfAsking
         )
         timePlaceRestampVersion = try container.decodeIfPresent(
             Int.self, forKey: .timePlaceRestampVersion

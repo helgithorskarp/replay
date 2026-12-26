@@ -18,7 +18,7 @@ private struct UncheckedImage: @unchecked Sendable {
 }
 
 private struct UncheckedAsset: @unchecked Sendable {
-    let value: AVAsset?
+    let value: AVAsset
 }
 
 private final class OneShotGate: @unchecked Sendable {
@@ -333,9 +333,10 @@ final class PhotoLibraryAdapter: NSObject {
         }
     }
 
-    /// High-quality, downscaled local pixels for Vision. Offloaded iCloud data
-    /// produces nil and is recorded/degraded by the caller; network is never
-    /// enabled. Runs off the main actor: indexing must not contend with
+    /// The pixels Vision judges a photograph by, or the poster of a clip: out of
+    /// what is on this phone, asked for in every way there is (`PictureLadder`), and
+    /// from the reader's own iCloud only when the caller allows it. Nil is a picture
+    /// that has to wait. Runs off the main actor: indexing must not contend with
     /// scrolling for main-thread time.
     nonisolated func localCGImage(
         assetID: String,
@@ -343,56 +344,21 @@ final class PhotoLibraryAdapter: NSObject {
         allowNetwork: Bool = false
     ) async -> CGImage? {
         guard !Task.isCancelled, let asset = fetchAsset(id: assetID) else { return nil }
+        return await PictureLadder(own: max(asset.pixelWidth, asset.pixelHeight))
+            .climb(mayUseNetwork: allowNetwork) { way in
+                await answer(
+                    way, about: asset, size: Self.size(of: asset, longestSide: longestSide)
+                )
+            }
+    }
+
+    /// The photograph's own shape, this long at most.
+    nonisolated private static func size(of asset: PHAsset, longestSide: CGFloat) -> CGSize {
         let ratio = max(1, CGFloat(max(asset.pixelWidth, asset.pixelHeight)) / longestSide)
-        let size = CGSize(
+        return CGSize(
             width: max(1, CGFloat(asset.pixelWidth) / ratio),
             height: max(1, CGFloat(asset.pixelHeight) / ratio)
         )
-        // Each delivery path has its own counter, so a profile shows which one
-        // served the assets and what it cost.
-        let localStart = ContinuousClock.now
-        if let image = await requestSingleImage(asset: asset, targetSize: size)?.cgImage {
-            await StageProfiler.shared.record(
-                "fetch.local",
-                duration: localStart.duration(to: .now),
-                itemCount: 1
-            )
-            return image
-        }
-        // With "Optimize iPhone Storage" the original is not on disk, so a local
-        // thumbnail is tried next. Only when the caller allows it is the asset then
-        // fetched from the user's own iCloud. Feed rendering does not come through
-        // here.
-        let thumbStart = ContinuousClock.now
-        if let image = await requestSingleImage(
-            asset: asset,
-            targetSize: size,
-            deliveryMode: .fastFormat
-        )?.cgImage {
-            await StageProfiler.shared.record(
-                "fetch.thumb",
-                duration: thumbStart.duration(to: .now),
-                itemCount: 1
-            )
-            return image
-        }
-        if allowNetwork {
-            let networkStart = ContinuousClock.now
-            if let image = await requestSingleImage(
-                asset: asset,
-                targetSize: size,
-                deliveryMode: .highQualityFormat,
-                allowNetwork: true
-            )?.cgImage {
-                await StageProfiler.shared.record(
-                    "fetch.network",
-                    duration: networkStart.duration(to: .now),
-                    itemCount: 1
-                )
-                return image
-            }
-        }
-        return nil
     }
 
     /// The best rendering of an asset already on this phone, for reading text off
@@ -405,19 +371,10 @@ final class PhotoLibraryAdapter: NSObject {
         longestSide: CGFloat
     ) async -> CGImage? {
         guard let asset = fetchAsset(id: assetID) else { return nil }
-        let ratio = max(
-            1, CGFloat(max(asset.pixelWidth, asset.pixelHeight)) / longestSide
-        )
-        let size = CGSize(
-            width: max(1, CGFloat(asset.pixelWidth) / ratio),
-            height: max(1, CGFloat(asset.pixelHeight) / ratio)
-        )
         let start = ContinuousClock.now
-        guard let image = await requestSingleImage(
-            asset: asset,
-            targetSize: size,
-            deliveryMode: .highQualityFormat
-        )?.cgImage else { return nil }
+        guard let image = await answer(
+            .local, about: asset, size: Self.size(of: asset, longestSide: longestSide)
+        ).value else { return nil }
         // Its own counter, so the high-resolution text read can be priced apart
         // from the rest of indexing.
         await StageProfiler.shared.record(
@@ -440,16 +397,20 @@ final class PhotoLibraryAdapter: NSObject {
         options.deliveryMode = .fastFormat
         options.version = .current
 
-        return await withCheckedContinuation { continuation in
-            let gate = OneShotGate()
+        let manager = imageManager
+        return await LibraryRequest<UncheckedAsset>.ask(
+            patience: allowNetwork ? .seconds(60) : .seconds(10)
+        ) { hear in
             // PhotoKit invokes this handler on an arbitrary queue. Spelling
             // `@Sendable` prevents Swift 6 from inheriting this adapter's
             // MainActor isolation and trapping before the callback body runs.
-            imageManager.requestAVAsset(forVideo: asset, options: options) { @Sendable avAsset, _, _ in
-                guard gate.claim() else { return }
-                continuation.resume(returning: UncheckedAsset(value: avAsset))
+            let id = manager.requestAVAsset(
+                forVideo: asset, options: options
+            ) { @Sendable film, _, _ in
+                hear(.init(value: film.map(UncheckedAsset.init), isLast: true))
             }
-        }.value
+            return { manager.cancelImageRequest(id) }
+        }.value?.value
     }
 
     /// Both provenance facts from one `assetResources` call: the camera make
@@ -613,18 +574,18 @@ final class PhotoLibraryAdapter: NSObject {
         options.deliveryMode = .highQualityFormat
         options.version = .original
 
-        let delivered: UncheckedAsset = await withCheckedContinuation { continuation in
-            let gate = OneShotGate()
-            imageManager.requestAVAsset(
+        let manager = imageManager
+        let delivered = await LibraryRequest<UncheckedAsset>.ask(patience: .seconds(10)) { hear in
+            let id = manager.requestAVAsset(
                 forVideo: asset, options: options
-            ) { @Sendable avAsset, _, _ in
-                guard gate.claim() else { return }
-                continuation.resume(returning: UncheckedAsset(value: avAsset))
+            ) { @Sendable film, _, _ in
+                hear(.init(value: film.map(UncheckedAsset.init), isLast: true))
             }
+            return { manager.cancelImageRequest(id) }
         }
         // Not a file on disk: a composition or a rendered variant. We did not
         // read the original, so we know nothing about the original.
-        guard let urlAsset = delivered.value as? AVURLAsset else { return nil }
+        guard let urlAsset = delivered.value?.value as? AVURLAsset else { return nil }
         guard var items = try? await urlAsset.load(.metadata) else { return nil }
         // `AVAsset.metadata` is one format, the common one. An iPhone writes its
         // make into the QuickTime metadata keyspace, so every available format is
@@ -720,29 +681,56 @@ final class PhotoLibraryAdapter: NSObject {
     /// The finished picture as a page draws it, if it is on this iPhone.
     nonisolated func localDisplayImage(assetID: String, size: CGSize) async -> UIImage? {
         guard let asset = fetchAsset(id: assetID) else { return nil }
-        return await requestSingleImage(asset: asset, targetSize: size)
+        return await LibraryRequest<UncheckedImage>.ask(
+            patience: PictureWay.local.patience
+        ) { hear in
+            ask(.local, about: asset, size: size, hear) { UncheckedImage(value: $0) }
+        }.value?.value
     }
 
-    nonisolated private func requestSingleImage(
-        asset: PHAsset,
-        targetSize: CGSize,
-        deliveryMode: PHImageRequestOptionsDeliveryMode = .highQualityFormat,
-        allowNetwork: Bool = false
-    ) async -> UIImage? {
-        let options = offlineImageOptions(deliveryMode: deliveryMode)
-        options.isNetworkAccessAllowed = allowNetwork
-        return await withCheckedContinuation { continuation in
-            let gate = OneShotGate()
-            imageManager.requestImage(
-                for: asset,
-                targetSize: targetSize,
-                contentMode: .aspectFit,
-                options: options
-            ) { image, _ in
-                guard gate.claim() else { return }
-                continuation.resume(returning: UncheckedImage(value: image))
-            }
-        }.value
+    /// What PhotoKit has to say about a picture in one of the ways there are to ask,
+    /// up to its last word.
+    ///
+    /// - Parameter size: how large the picture is wanted. A `way` can ask for less.
+    nonisolated private func answer(
+        _ way: PictureWay, about asset: PHAsset, size: CGSize
+    ) async -> LibraryRequest<CGImage>.Outcome {
+        await LibraryRequest.largest(
+            patience: way.patience, of: max(asset.pixelWidth, asset.pixelHeight)
+        ) { hear in
+            ask(way, about: asset, size: size, hear) { $0.uprightCGImage }
+        }
+    }
+
+    /// Puts one question to PhotoKit, and returns how to take it back.
+    nonisolated private func ask<Value>(
+        _ way: PictureWay, about asset: PHAsset, size: CGSize,
+        _ hear: @escaping @Sendable (LibraryRequest<Value>.Answer) -> Void,
+        as value: @escaping @Sendable (UIImage) -> Value?
+    ) -> @Sendable () -> Void {
+        let wanted = max(size.width, size.height)
+        let scale = wanted > 0 ? way.side(of: wanted) / wanted : 1
+        let options = offlineImageOptions(deliveryMode: way.deliveryMode)
+        options.resizeMode = way.resizeMode
+        options.isNetworkAccessAllowed = way == .network
+        // Only this mode goes on after a picture that is not the best there is.
+        let goesOn = way.deliveryMode == .opportunistic
+        let manager = imageManager
+        let id = manager.requestImage(
+            for: asset,
+            targetSize: CGSize(width: size.width * scale, height: size.height * scale),
+            contentMode: .aspectFit,
+            options: options
+        ) { @Sendable image, info in
+            let isDegraded = (info?[PHImageResultIsDegradedKey] as? Bool) ?? false
+            let isCancelled = (info?[PHImageCancelledKey] as? Bool) ?? false
+            hear(.init(
+                value: image.flatMap(value),
+                isLast: !goesOn || !isDegraded || isCancelled
+                    || info?[PHImageErrorKey] != nil
+            ))
+        }
+        return { manager.cancelImageRequest(id) }
     }
 
     nonisolated private func offlineImageOptions(
@@ -820,6 +808,24 @@ extension PhotoLibraryAdapter: PHPhotoLibraryChangeObserver {
         DisplayImageCache.shared.purge()
         Task { @MainActor [weak self] in
             self?.changeHandler?(status)
+        }
+    }
+}
+
+private extension PictureWay {
+    var deliveryMode: PHImageRequestOptionsDeliveryMode {
+        switch self {
+        case .local, .network: .highQualityFormat
+        case .preview, .small: .opportunistic
+        case .thumb, .grid: .fastFormat
+        }
+    }
+
+    /// A small one is taken as it is kept, which may be larger than it was asked for.
+    var resizeMode: PHImageRequestOptionsResizeMode {
+        switch self {
+        case .small, .grid: .none
+        case .local, .preview, .thumb, .network: .fast
         }
     }
 }

@@ -21,7 +21,7 @@ extension AppModel {
             guard !Task.isCancelled else { return }
             libraryCheck = nil
             var isOwed = differs || libraryLooksEmpty || !feedIsWhole
-                || persisted.checkpoint.hasDeferredLibraryChange
+                || persisted.checkpoint.hasDeferredLibraryChange || knowsANewWayToAsk
             if !isOwed, hasDeferredFetchWork {
                 isOwed = Self.passMayFetch(
                     reason: .libraryChange,
@@ -232,6 +232,7 @@ extension AppModel {
             "queue": Double(persisted.feedState.queue.count),
         ]
         await FirstOpenTrace.shared.mark("catchup.done", values)
+        await tellHowPicturesCame()
         await savePersisted()
         await finishOldReadings(passGen: passGen)
     }

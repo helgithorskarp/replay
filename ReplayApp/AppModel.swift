@@ -931,6 +931,7 @@ final class AppModel {
             }
             noteMigrationRescore(.deferredRelease, count: released)
         }
+        noteMigrationRescore(.deferredRelease, count: askAgainOnThePhone())
         // The other failures are genuine I/O failures, probably transient, and are
         // retried below.
         let retryableFailureIDs = persisted.ioFailureReasons
@@ -1062,6 +1063,7 @@ final class AppModel {
             "stage.totals.complete",
             totals: await StageProfiler.shared.totalsSnapshot()
         )
+        await tellHowPicturesCame()
         // Behind the reader: the index is tens of megabytes on a large roll.
         // A process killed before this lands resumes from the journal with
         // everything scored, and only the tail to repeat.
@@ -1840,15 +1842,20 @@ final class AppModel {
                 // `ioFailureReasons` for a later retry. A local-only pass downloads no clip of
                 // any length. A clip holds one lane of the group, and its frames stay serial
                 // in `scoreVideo` because they share one `AVAssetImageGenerator`.
-                let allowNetwork = allowNetworkFetch && !isTooLongToFetch(record)
-                guard let asset = await photoLibrary.localAVAsset(
-                    assetID: assetID, allowNetwork: allowNetwork
-                ) else {
+                let isTooLong = isTooLongToFetch(record)
+                if let film = await photoLibrary.localAVAsset(
+                    assetID: assetID, allowNetwork: allowNetworkFetch && !isTooLong
+                ) {
+                    analysis = try await vision.scoreVideo(
+                        assetID: assetID, asset: film, isGlance: glancesAtClips
+                    )
+                } else if !isTooLong, let poster = await photoLibrary.localCGImage(
+                    assetID: assetID, allowNetwork: allowNetworkFetch
+                ) {
+                    analysis = try await vision.scorePoster(assetID: assetID, image: poster)
+                } else {
                     throw LocalMediaError.notAvailable
                 }
-                analysis = try await vision.scoreVideo(
-                    assetID: assetID, asset: asset, isGlance: glancesAtClips
-                )
             } else {
                 // Time this worker waits for pixels. Near zero means the pass is bound by
                 // compute; a large share means it is bound by downloads.

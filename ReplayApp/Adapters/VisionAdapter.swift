@@ -136,6 +136,19 @@ actor VisionAdapter {
         )
     }
 
+    /// A clip whose film is only in iCloud, judged by its poster. That is one moment
+    /// of it, and the rest is looked at before it is shown.
+    func scorePoster(assetID: String, image: CGImage) async throws -> VisionAnalysis {
+        let poster = try await scoreImage(assetID: assetID, image: image)
+        var signals = poster.signals
+        signals.isGlance = true
+        signals.videoFrames = []
+        return VisionAnalysis(
+            signals: signals, cropHint: poster.cropHint,
+            fullFeatureVector: poster.fullFeatureVector, plate: poster.plate
+        )
+    }
+
     /// The grey plate of a decoded frame. The Mac's tool for making a roll's
     /// plates reduces them the same way (`Plates.swift` in `ReplayIngest`).
     private static func plate(of image: CGImage) -> GreyPlate? {

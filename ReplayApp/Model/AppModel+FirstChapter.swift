@@ -208,6 +208,7 @@ extension AppModel {
                 "stage.totals.reveal",
                 totals: await StageProfiler.shared.totalsSnapshot()
             )
+            await tellHowPicturesCame()
             return .opened
         }
         while true {
