@@ -142,7 +142,7 @@ func cake(_ s: Settings) -> Scene {
     var scene = Scene()
     var d = Dice(111)
     let cream = scene.material(
-        Material(.cream, s.three("cream", V3(0.86, 0.80, 0.72)), rough: 0.45, shine: 0.03, bumps: 0.02, bump: 0.10))
+        Material(.cream, s.three("cream", V3(0.88, 0.83, 0.75)), rough: 0.45, shine: 0.03, through: 0.35, bumps: 0.03, bump: 0.035))
     let china = scene.material(Material(.plain, V3(0.75, 0.74, 0.72), rough: 0.12, shine: 0.045))
     let table = scene.material(Material(.wood, V3(0.20, 0.105, 0.05), rough: 0.36, shine: 0.045, bumps: 1))
     let berry = scene.material(
@@ -179,8 +179,8 @@ func cake(_ s: Settings) -> Scene {
     star.turned(
         (0...18).map { n -> V2 in
             let t = Float(n) / 18
-            return V2(0.0128 * pow(1 - t, 0.72) * (1 + 0.10 * sin(t * 15)) + 0.0002, 0.018 * t)
-        }, cream, sides: 60, swell: { turn, v in 1 + 0.17 * cos((turn + v * 0.10) * 2 * .pi * 6) })
+            return V2(0.0128 * pow(1 - t, 0.72) * (1 + 0.025 * sin(t * 15)) + 0.0002, 0.018 * t)
+        }, cream, sides: 60, swell: { turn, v in 1 + 0.105 * cos((turn + v * 0.16) * 2 * .pi * 7) })
     star.smooth()
     let one = scene.mesh(star)
     let stars = 22
