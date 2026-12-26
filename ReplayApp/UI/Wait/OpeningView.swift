@@ -139,6 +139,7 @@ struct OpeningView: View {
 }
 
 /// The number, what it counts, and one line under it that says what is going on.
+/// After the first photograph only that line, where the captions stand.
 private struct Readout: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     let opening: Opening
@@ -152,6 +153,31 @@ private struct Readout: View {
     }
 
     var body: some View {
+        Group {
+            if opening.hasShownOne {
+                now.standsAsTheOnlyLine()
+            } else {
+                count.standsOnTheEarth(floor: ReplayStyle.footCentre - 20)
+            }
+        }
+        .animation(ReplayStyle.reducedMotion, value: status)
+    }
+
+    private var now: some View {
+        Text(status)
+            .foregroundStyle(ReplayStyle.secondInk)
+            .id(status)
+            // One after the other: at large sizes two would stand in each other.
+            .transition(.asymmetric(
+                insertion: .opacity.animation(.easeOut(duration: 0.25).delay(0.12)),
+                removal: .opacity.animation(.easeOut(duration: 0.12))
+            ))
+            .font(ReplayStyle.body)
+            .dynamicTypeSize(...CaptionPlace.largest)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var count: some View {
         VStack(alignment: .leading, spacing: 0) {
             if let number = opening.number {
                 Text(number.formatted())
@@ -163,20 +189,11 @@ private struct Readout: View {
                 Text(opening.noun)
                     .foregroundStyle(ReplayStyle.ink)
             }
-            Text(status)
-                .foregroundStyle(ReplayStyle.secondInk)
-                .id(status)
-                // One after the other: at large sizes two would stand in each other.
-                .transition(.asymmetric(
-                    insertion: .opacity.animation(.easeOut(duration: 0.25).delay(0.12)),
-                    removal: .opacity.animation(.easeOut(duration: 0.12))
-                ))
+            now
         }
         .font(ReplayStyle.body)
         .dynamicTypeSize(...CaptionPlace.largest)
         .fixedSize(horizontal: false, vertical: true)
-        .animation(ReplayStyle.reducedMotion, value: status)
-        .standsOnTheEarth(floor: ReplayStyle.footCentre - 20)
     }
 }
 
@@ -270,6 +287,20 @@ struct TurnTheEarth: View {
         return drag.startLocation.x < ReplayStyle.margin
             ? drag.translation.width > 40
             : abs(speed.height) > max(500, 1.5 * abs(speed.width))
+    }
+}
+
+private extension View {
+    /// On the line of the captions, whose place it has. More than two lines grow
+    /// upwards from there and leave the line of the wait alone.
+    func standsAsTheOnlyLine() -> some View {
+        let line = ReplayStyle.footCentre
+        return alignmentGuide(.bottom) { @Sendable in
+            line + max($0.height / 2, $0.height - 20)
+        }
+        .padding(.horizontal, ReplayStyle.margin)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+        .allowsHitTesting(false)
     }
 }
 

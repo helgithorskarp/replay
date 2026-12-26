@@ -24,6 +24,9 @@ final class Opening {
     private(set) var isStatusShown = false
     /// The number and its words make room while a photograph is open.
     private(set) var isReadoutShown = false
+    /// A photograph has been open, and the number has had its time. From here on
+    /// only what is going on is said.
+    private(set) var hasShownOne = false
     /// How much of the line is full. It never goes back.
     private(set) var line = 0.0
     private(set) var isLineShown = false
@@ -140,6 +143,7 @@ final class Opening {
         number = nil
         places = nil
         isStatusShown = false
+        hasShownOne = false
         shown = []
         told = []
         lately = []
@@ -288,7 +292,7 @@ final class Opening {
         return left > 0 && left < 1.2 + IrisMove.opening + stand
     }
 
-    /// Nothing to show just now: the number stands again, over the whole earth.
+    /// Nothing to show just now: the words stand again, over the whole earth.
     /// Not for the moment the next photograph needs to be drawn.
     private func comeBack(_ model: AppModel) async {
         if !isReadoutShown, now - closedAt > 1.2 {
@@ -312,6 +316,7 @@ final class Opening {
         model.noteOnTheGlobe(picture.assetID)
         if let light = picture.light { lately.append(light) }
         setOpen(true, picture.id)
+        hasShownOne = true
         openedAt = now
         await rest(IrisMove.opening + 0.3, model)
         isEarthHidden = true
