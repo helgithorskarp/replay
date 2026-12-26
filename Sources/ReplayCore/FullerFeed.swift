@@ -81,6 +81,8 @@ extension FeedRanker {
         let taken: [(date: Date, id: String)]
         /// What the feed may show, by date.
         let moments: [(date: Date, id: String)]
+        /// Everything has been looked at, a clip in iCloud by its picture at least.
+        let everythingIsKnown: Bool
         /// Most clips a post may show say where or with what they were filmed, so one
         /// that says neither came from somewhere else.
         let clipsAreWitnessed: Bool
@@ -95,7 +97,8 @@ extension FeedRanker {
 
         init(
             context: RankingContext, assetsByID: [String: AssetRecord],
-            assetSubjectKeys: [String: String], alike: Double, posts: [[String]]
+            assetSubjectKeys: [String: String], alike: Double, posts: [[String]],
+            everythingIsKnown: Bool
         ) {
             let desk = EditorDesk(context: context, assetsByID: assetsByID)
             self.desk = desk
@@ -103,6 +106,7 @@ extension FeedRanker {
             self.assetSubjectKeys = assetSubjectKeys
             self.shapes = CaptureShapes(assets: context.assets)
             self.alike = alike
+            self.everythingIsKnown = everythingIsKnown
             // The editor's two bars, read off everything the feed shows. Its own come down
             // for a short feed and for the few posts that new photographs make, so that
             // those keep what they have. What is added to them is as good as anywhere.
@@ -317,10 +321,10 @@ extension FeedRanker {
             let id = asset.stableID
             guard let signal = desk.signals[id], desk.worth[id] != nil,
                   signal.aestheticScore >= 0.3 || isWorthWatching.contains(id),
-                  // One glance at a clip says too little to add it, and to read it would
-                  // keep somebody waiting who is about to see their first feed.
-                  !desk.isClip(id)
-                    || asset.duration >= shortestClip && !signal.videoFrames.isEmpty,
+                  // A clip that was only glanced at is looked at whole before it is shown,
+                  // and somebody who is about to see their first feed would wait for that.
+                  !desk.isClip(id) || asset.duration >= shortestClip
+                    && (everythingIsKnown || !signal.videoFrames.isEmpty),
                   !desk.isPanorama(id),
                   !isMadeOnAScreen(id, shapes: shapes, desk: desk)
             else { return false }
@@ -526,6 +530,11 @@ extension FeedRanker {
         context: RankingContext
     ) -> FullerFeed {
         var outcome = FullerFeed()
+        // Not before everything has been looked at does an occasion get a post that
+        // nobody told: the pictures still missing may be the ones that tell it. And a
+        // first feed opens when there is enough to choose from, which these are not.
+        let isComplete = context.telling != nil && context.evidenceFraction >= 1
+            && !context.isFirstChapter
         let posts = context.feedState.queue.map(\.orderedAssetIDs)
             + selected.map { prepared[$0].spec.orderedAssetIDs }
         guard !RuleSwitches.isDisabled("rank.fullerFeed"), !posts.isEmpty,
@@ -538,7 +547,7 @@ extension FeedRanker {
             alike: max(
                 looseBar ?? context.configuration.coherenceAttachDistance, leastAlike
             ),
-            posts: posts
+            posts: posts, everythingIsKnown: isComplete
         )
         let desk = left.desk
 
@@ -657,11 +666,6 @@ extension FeedRanker {
             }
         }
 
-        // Not before everything has been looked at does an occasion get a post that
-        // nobody told: the pictures still missing may be the ones that tell it. And a
-        // first feed opens when there is enough to choose from, which these are not.
-        let isComplete = context.telling != nil && context.evidenceFraction >= 1
-            && !context.isFirstChapter
         let judge = PostVerdict.Context(
             signals: context.signals, assets: context.assets,
             faceAreaBar: context.faceAreaBar, worthByID: context.worthByID

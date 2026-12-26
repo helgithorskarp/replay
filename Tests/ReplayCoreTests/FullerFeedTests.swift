@@ -217,12 +217,19 @@ struct FullerFeedTests {
         #expect(feed([told] + others, leaving: left).count == 22)
     }
 
+    /// Of a clip that is only in iCloud one picture was seen. It is fetched and looked at
+    /// whole before it is shown, and nobody waits for that before their first feed.
     @Test func aClipSomebodyOnlyGlancedAtWaits() {
-        func clip(glanced: Bool) -> Frame {
-            Frame(id: "clip", day: 0, minute: 30, axis: 8, clip: true, seen: 4, glanced: glanced)
+        func after(glanced: Bool, looked: Double = 1, first: Bool = false) -> [String] {
+            let clip = Frame(
+                id: "clip", day: 0, minute: 30, axis: 8, clip: true, seen: 4, glanced: glanced
+            )
+            return feed([told] + others, leaving: [clip], looked: looked, first: first)[0]
         }
-        #expect(feed([told], leaving: [clip(glanced: true)]) == [["a", "c"]])
-        #expect(feed([told], leaving: [clip(glanced: false)]) == [["a", "clip", "c"]])
+        #expect(after(glanced: true, first: true) == ["a", "c"])
+        #expect(after(glanced: true, looked: 0.6) == ["a", "c"])
+        #expect(after(glanced: true) == ["a", "clip", "c"])
+        #expect(after(glanced: false, looked: 0.6) == ["a", "clip", "c"])
     }
 
     // MARK: - Company for a picture that is alone
