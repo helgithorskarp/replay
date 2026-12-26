@@ -308,6 +308,18 @@ struct PlaceNamerTests {
         #expect(try opening(at: 37.8602) == nil)
     }
 
+    /// A walk in a park, and pictures that joined it without knowing where they were.
+    @Test func aGrownPostKeepsTheNameOfItsPark() throws {
+        let inside = Frame(latitude: 37.8485, longitude: -119.5571)
+        let (namer, assets) = try namer(
+            [Fixture.venue("Yosemite National Park", .park, 37.84835, -119.55696)],
+            [inside, inside, Frame(), Frame(), Frame()]
+        )
+        var inputs = sheet(place: nil)
+        namer.rename(&inputs, for: assets, founders: Array(assets.prefix(2)))
+        #expect(inputs.venueName == "Yosemite National Park")
+    }
+
     /// Most of the post has to have been there.
     @Test func aGroundNeedsMostOfThePost() throws {
         let inside = Frame(latitude: 52.9920, longitude: -1.8930)
@@ -477,6 +489,40 @@ struct PlaceNamerTests {
         // back puts the name back.
         namer.rename(&inputs, for: Array(assets.prefix(3)))
         #expect(inputs.venueName == "Alton Towers")
+    }
+
+    /// Pictures that do not know where they were join a post that has a name. They take
+    /// the majority away, and the name is as true as before.
+    @Test func aGrownPostKeepsItsName() throws {
+        let sea = Frame(latitude: 43.5513, longitude: 7.0127)
+        let valley = Frame(latitude: 43.8400, longitude: 6.7000)
+        let (namer, assets) = try namer([Fixture.cannes], [
+            sea, Frame(day: 40), Frame(day: 41), Frame(day: 42), valley,
+        ])
+        let founders = Array(assets.prefix(1)), grown = Array(assets.prefix(4))
+        var inputs = sheet(place: nil)
+        namer.rename(&inputs, for: grown)
+        #expect(inputs.placeName == nil)
+        namer.rename(&inputs, for: grown, founders: founders)
+        #expect(inputs.placeName == "Cannes")
+        // One that is known to be from somewhere else still takes it away.
+        namer.rename(&inputs, for: assets, founders: founders)
+        #expect(inputs.placeName == nil)
+    }
+
+    /// A picture from across town and two that do not know where they were: most of the
+    /// post still names the town, and the ground is asked of those who were there first.
+    @Test func aGrownPostKeepsTheNameOfItsGround() throws {
+        let match = Frame(latitude: 51.5558, longitude: -0.2796, labels: ["stadium"])
+        let (namer, assets) = try namer([
+            Fixture.london, Fixture.venue("Wembley Stadium", .stadium, 51.55584, -0.27958),
+        ], [match, match, Frame(latitude: 51.5750, longitude: -0.2796), Frame(), Frame()])
+        var inputs = sheet(place: nil)
+        namer.rename(&inputs, for: assets)
+        #expect(inputs.venueName == nil)
+        namer.rename(&inputs, for: assets, founders: Array(assets.prefix(2)))
+        #expect(inputs.venueName == "Wembley Stadium")
+        #expect(inputs.placeName == "London")
     }
 
     /// What the reader wrote, and what a sign in the picture says, are better

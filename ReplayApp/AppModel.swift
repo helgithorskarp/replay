@@ -2095,7 +2095,10 @@ final class AppModel {
         await loadPrints()
         await prepareForPipeline()
         var given = makePipelineInput()
-        if asWholeFeed { given.visionScoringComplete = true }
+        if asWholeFeed {
+            given.visionScoringComplete = true
+            given.isFirstChapter = true
+        }
         if !libraryIsRead { given.visionScoringComplete = false }
         if let base { given.feedState.queue = base }
         let whole = given

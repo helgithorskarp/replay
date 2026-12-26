@@ -255,12 +255,14 @@ if environment["REPLAY_SIM_FIRST_MINUTE"] != nil {
     let played = FirstMinute(
         assets: snap.assets, signals: snap.signals,
         configuration: configuration,
-        arrange: { signals, promised in
-            ReplayPipeline.run(input(
+        arrange: { signals, promised, stage in
+            var given = input(
                 signals: signals,
                 embeddings: fullEmbeddings.filter { signals[$0.key] != nil },
-                complete: true, calibration: nil, retained: promised
-            ))
+                complete: stage != .onTheWay, calibration: nil, retained: promised
+            )
+            given.isFirstChapter = stage == .firstChapter
+            return ReplayPipeline.run(given)
         },
         lookSeconds: seconds("LOOK", 0.27), wordSeconds: seconds("WORDS", 0.15),
         readerSeconds: seconds("READER", 0.2),

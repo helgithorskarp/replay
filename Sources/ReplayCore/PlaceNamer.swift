@@ -123,11 +123,18 @@ public final class PlaceNamer: @unchecked Sendable {
     // MARK: - The question
 
     public func name(for members: [AssetRecord]) -> Name {
-        let located = members.filter { Self.position(of: $0) != nil }
+        name(for: members, votedBy: members)
+    }
+
+    /// The voters choose a name, and it has to be true of every member.
+    private func name(
+        for members: [AssetRecord], votedBy voters: [AssetRecord]
+    ) -> Name {
+        let located = voters.filter { Self.position(of: $0) != nil }
         guard !located.isEmpty else { return Name() }
         return Name(
-            venue: venue(of: members, located: located),
-            town: town(of: members, located: located)
+            venue: venue(of: members, located: located, voters: voters.count),
+            town: town(of: members, located: located, voters: voters.count)
         )
     }
 
@@ -135,11 +142,22 @@ public final class PlaceNamer: @unchecked Sendable {
     ///
     /// The owner's pin and a sign read off the pixels outrank a gazetteer, and
     /// neither is this type's to re-derive: the caller settles those first.
-    func rename(_ inputs: inout CaptionInputs, for members: [AssetRecord]) {
+    ///
+    /// `founders` are the frames a grown post was named by. Pictures that joined them
+    /// and do not know where they were take the majority away, but not the name.
+    func rename(
+        _ inputs: inout CaptionInputs, for members: [AssetRecord],
+        founders: [AssetRecord] = []
+    ) {
         guard !RuleSwitches.isDisabled("caption.placeFollowsTheCut") else {
             return
         }
-        let answer = name(for: members)
+        var answer = name(for: members)
+        if !founders.isEmpty, answer.venue == nil || answer.town == nil {
+            let before = name(for: members, votedBy: founders)
+            answer.venue = answer.venue ?? before.venue
+            answer.town = answer.town ?? before.town
+        }
         inputs.venueName = answer.venue
         if inputs.placeWasRead { return }
         if let present = inputs.placeName, pinnedNames.contains(present) { return }
@@ -210,7 +228,7 @@ public final class PlaceNamer: @unchecked Sendable {
     /// park's vote. Landmarks crowd together, a column in a square in front of
     /// a gallery, so every one in reach is a candidate and the witness picks.
     private func venue(
-        of members: [AssetRecord], located: [AssetRecord]
+        of members: [AssetRecord], located: [AssetRecord], voters: Int
     ) -> String? {
         for isGround in [true, false] {
             var standing: [String: [Standing]] = [:]
@@ -227,7 +245,7 @@ public final class PlaceNamer: @unchecked Sendable {
             let candidates = standing
                 .filter {
                     $0.value.count * 2 > located.count
-                        && $0.value.count * 2 >= members.count
+                        && $0.value.count * 2 >= voters
                 }
                 .sorted {
                     let (lhs, rhs) = ($0.value, $1.value)
@@ -239,7 +257,7 @@ public final class PlaceNamer: @unchecked Sendable {
                     return near == far ? $0.key < $1.key : near < far
                 }
             if let named = candidates.first(where: { name, standing in
-                isWitnessed(name, standing: standing, members: members)
+                isWitnessed(name, standing: standing, members: members, voters: voters)
                     && isGroundOfAll(standing, members: members)
             }) {
                 return named.key
@@ -289,7 +307,8 @@ public final class PlaceNamer: @unchecked Sendable {
     private func isWitnessed(
         _ name: String,
         standing: [Standing],
-        members: [AssetRecord]
+        members: [AssetRecord],
+        voters: Int
     ) -> Bool {
         if RuleSwitches.isDisabled("gen.landmarkNeedsEvidence") { return true }
         if members.contains(where: { says(name, $0) }) { return true }
@@ -307,7 +326,7 @@ public final class PlaceNamer: @unchecked Sendable {
             let inOpenCountry = fixes.filter {
                 Self.position(of: $0.frame).map { !town(at: $0).isInATown } == true
             }
-            return inOpenCountry.count * 2 > members.count
+            return inOpenCountry.count * 2 > voters
         }
         let days = Set(members.compactMap(day(of:)))
         if looksLikeOne(ground, on: days) { return true }
@@ -386,7 +405,7 @@ public final class PlaceNamer: @unchecked Sendable {
     /// is every frame, located or not. Half is enough only for a town that beat
     /// the others, since a post split evenly between two was in neither.
     private func town(
-        of members: [AssetRecord], located: [AssetRecord]
+        of members: [AssetRecord], located: [AssetRecord], voters: Int
     ) -> String? {
         if isHome(located) { return nil }
         var votes: [String: Int] = [:]
@@ -398,7 +417,7 @@ public final class PlaceNamer: @unchecked Sendable {
         }
         guard let best = ranked.first else { return nil }
         if !RuleSwitches.isDisabled("caption.placeNameNeedsMemberMajority") {
-            guard best.value * 2 >= members.count,
+            guard best.value * 2 >= voters,
                   ranked.dropFirst().first.map({ $0.value < best.value }) != false
             else { return nil }
             if let city = cityOfTheCover(best.key, members: members) { return city }

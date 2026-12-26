@@ -17,6 +17,8 @@ extension FeedRanker {
         var seats = 0
         var pages = 0
         var pairs: Set<Int> = []
+        /// The pictures that gave up their seats and pages.
+        var gone: Set<String> = []
     }
 
     /// By how much another take has to lead the opener, and another picture the one
@@ -352,6 +354,7 @@ extension FeedRanker {
                 }
             }
             guard ids != spec.orderedAssetIDs else { continue }
+            outcome.gone.formUnion(Set(spec.orderedAssetIDs).subtracting(ids))
             show(ids, in: &prepared[index], assetsByID: assetsByID, context: context)
             reseat(
                 ids, at: index, prepared: &prepared, descriptors: &descriptors,

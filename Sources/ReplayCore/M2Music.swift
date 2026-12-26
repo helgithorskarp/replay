@@ -312,7 +312,7 @@ struct MusicStanding: Equatable, Sendable {
     }
 }
 
-private extension Array {
+extension Array {
     /// The first index whose element fulfils the condition, in an array where none
     /// before it does and all after it do.
     func partitioningIndex(where isBeyond: (Element) -> Bool) -> Int {

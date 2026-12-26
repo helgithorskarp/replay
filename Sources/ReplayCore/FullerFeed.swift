@@ -1,0 +1,846 @@
+import Foundation
+
+/// The feed tells more of the life it was given.
+///
+/// Every rule before this one chooses, and each is careful by itself. Together they
+/// ended a whole evening as four pictures with a dozen good ones left in the library,
+/// and an afternoon in a new city went untold because the week before was better. Here
+/// the finished feed looks once more at what it leaves behind: a post takes in more of
+/// its own occasion, and an occasion nobody told gets a post.
+///
+/// It only ever adds. No post goes or changes places with another, and none loses a
+/// picture or opens on a different one. And it adds nothing the editor finds plain:
+/// reviewers who did not know which pictures were new called most of those dull, and
+/// what was clearly above the editor's bar they minded no more than what had been there.
+/// A picture that an earlier look took out may be back, because its post did not run or
+/// had enough of it, unless a better one of the same occasion has its seat.
+extension FeedRanker {
+    struct FullerFeed {
+        var stills = 0
+        var clips = 0
+        var grown = 0
+        /// Posts about occasions nobody had told.
+        var told: [Int] = []
+    }
+
+    /// As many as a person swipes through before the next post has to be better.
+    private static let fullPost = 10
+    private static let clipsOfAPost = 8
+    /// How the id of a post that was told here begins, behind its occasion.
+    static let toldLast = ":told-last:"
+    /// One occasion is told at most this often.
+    private static let tellingsOfAnOccasion = 3
+    /// Single pictures are at most this share of the feed, or the share they had.
+    private static let singles = 0.4
+    /// One post in this many is about the animal of the house.
+    private static let postsPerPet = 15
+    /// Shorter than this a clip is a thumb on the wrong button.
+    private static let shortestClip: TimeInterval = 2.5
+    /// Pictures of one sitting, or of one thing in the same half hour.
+    private static let ofOneThing = 3
+    /// The least page a picture has to bring with it when it joins a post. Where it
+    /// brings less it only makes the others smaller.
+    private static let roomOfItsOwn = 0.2
+
+    /// What the feed leaves in the library, and what is asked of it.
+    private struct Leftovers {
+        let desk: EditorDesk
+        let context: RankingContext
+        let assetSubjectKeys: [String: String]
+        let shapes: CaptureShapes
+        /// Two pictures of this library nearer than this are about one thing.
+        let alike: Double
+        /// Clearly more than what the editor cuts out of a post: a third of the way to
+        /// what carries one.
+        let good: Double
+        /// What somebody stops for. A new post has at least one of these, or a clip that
+        /// is as far above other clips.
+        let clear: Double
+        /// What the feed's own photographs are worth by both probes: all but its very
+        /// weakest, most of them, and three in four. A feed without one has no word on
+        /// what the second probe alone may let in.
+        private(set) var least = -Double.infinity
+        private(set) var fair = Double.infinity
+        private(set) var strong = Double.infinity
+        /// The animals this library comes back to. One met on a walk is a picture of that
+        /// day like any other.
+        let companions: Set<String>
+        /// Most clips a post may show say where or with what they were filmed, so one
+        /// that says neither came from somewhere else.
+        let clipsAreWitnessed: Bool
+        /// Clips of a show, a game or a party.
+        private(set) var isOn: Set<String> = []
+        /// Those, and clips that cannot be anything saved or filmed off a screen.
+        private(set) var isSomewhere: Set<String> = []
+        /// Those, and clips somebody is in most of the way. A clip was judged by one
+        /// frame of it, and that one is dark, far away and full of other people's heads,
+        /// or the moment somebody turns round.
+        private(set) var isWorthWatching: Set<String> = []
+
+        init(
+            context: RankingContext, assetsByID: [String: AssetRecord],
+            assetSubjectKeys: [String: String], alike: Double, posts: [[String]]
+        ) {
+            let desk = EditorDesk(context: context, assetsByID: assetsByID)
+            self.desk = desk
+            self.context = context
+            self.assetSubjectKeys = assetSubjectKeys
+            self.shapes = CaptureShapes(assets: context.assets)
+            self.alike = alike
+            // The editor's two bars, read off everything the feed shows. Its own come down
+            // for a short feed and for the few posts that new photographs make, so that
+            // those keep what they have. What is added to them is as good as anywhere.
+            func point(_ share: Double, of values: [Double], atMost cap: Double) -> Double {
+                let sorted = values.sorted()
+                return sorted.isEmpty
+                    ? cap : min(cap, sorted[Int(share * Double(sorted.count - 1))])
+            }
+            let stills = posts.map { post in
+                post.filter { !desk.isClip($0) }.compactMap { desk.worth[$0] }
+            }
+            let plain = point(0.35, of: stills.flatMap { $0 }, atMost: 0.40)
+            let carrying = max(plain, point(0.40, of: stills.compactMap { $0.max() }, atMost: 0.52))
+            self.good = plain + (carrying - plain) / 3
+            self.clear = plain + (carrying - plain) / 2
+            var days: Set<Int> = []
+            var daysOf: [String: Set<Int>] = [:]
+            let hasPets = assetSubjectKeys.values.contains { RecurringSubjectBudget.pet($0) != nil }
+            for asset in context.assets where hasPets && context.signals[asset.stableID] != nil {
+                guard let day = PlaceIdentity.localDayIndex(
+                    for: asset, deviceTimeZone: context.deviceTimeZone
+                ) else { continue }
+                days.insert(day)
+                if let pet = assetSubjectKeys[asset.stableID].flatMap(RecurringSubjectBudget.pet) {
+                    daysOf[pet, default: []].insert(day)
+                }
+            }
+            self.companions = Set(daysOf.filter {
+                $0.value.count >= max(4, days.count / 50)
+            }.keys)
+            let clips = context.assets.filter {
+                $0.mediaType == .video && (
+                    context.offered.contains($0.stableID)
+                        || context.arrived.contains($0.stableID)
+                )
+            }
+            self.clipsAreWitnessed = clips.count(where: \.provenance.isWitnessed) * 2
+                > clips.count
+            for clip in clips {
+                // The junk probe knows a television that was filmed.
+                guard let signal = desk.signals[clip.stableID], junk(clip.stableID) <= 0.25
+                else { continue }
+                let moments = signal.videoFrames
+                func share(_ isSo: (VideoFrameSignal) -> Bool) -> Double {
+                    moments.isEmpty
+                        ? 0 : Double(moments.count(where: isSo)) / Double(moments.count)
+                }
+                let something = CoreDedupePolicy.isExperienceMoment(signal) || share {
+                    $0.sceneLabels.contains {
+                        $0.confidence >= 0.3
+                            && SceneWords.experience.contains($0.label.lowercased())
+                    }
+                } >= 0.25
+                let somebody = share {
+                    $0.faceRects.contains { $0.width * $0.height >= desk.faceBar }
+                } >= 0.75
+                let isSure = junk(clip.stableID) <= 0.08
+                if something { isOn.insert(clip.stableID) }
+                if something || isSure { isSomewhere.insert(clip.stableID) }
+                if something || isSure || somebody { isWorthWatching.insert(clip.stableID) }
+            }
+            let worth = Set(posts.joined()).filter { !desk.isClip($0) && desk.worth[$0] != nil }
+                .map(merit).sorted()
+            if !worth.isEmpty {
+                least = worth[Int(0.03 * Double(worth.count))]
+                fair = worth[Int(0.15 * Double(worth.count))]
+                strong = worth[Int(0.25 * Double(worth.count))]
+            }
+        }
+
+        /// What speaks for a picture and nothing against it, as the two probes say it
+        /// together. Neither knows by itself: a sharp picture of a shelf is interesting,
+        /// and a dull wall is no junk.
+        func merit(_ id: String) -> Double {
+            /// Surer than one in fifty is not worth more.
+            func odds(_ chance: Double) -> Double {
+                let chance = min(max(chance, 0.02), 0.98)
+                return log(chance / (1 - chance))
+            }
+            return 0.48 * odds(desk.worth[id] ?? 0) - 0.42 * odds(junk(id))
+        }
+
+        func date(_ id: String) -> Date {
+            desk.assetsByID[id]?.creationDate ?? .distantPast
+        }
+
+        /// How sure the junk probe is that this came off a screen or shows nothing,
+        /// going by the picture alone.
+        func junk(_ id: String) -> Double {
+            guard let asset = desk.assetsByID[id], let signal = desk.signals[id]
+            else { return 1 }
+            return desk.configuration.junkProbe?.probabilityWithoutTheHeader(
+                embedding: signal.featureVector,
+                scalars: JunkProbe.assetScalars(asset: asset, signal: signal)
+            ) ?? 1
+        }
+
+        func isOfAShow(_ id: String) -> Bool {
+            isOn.contains(id) || desk.signals[id].map(CoreDedupePolicy.isExperienceMoment) ?? false
+        }
+
+        /// Whose picture it is has marked it. That needs no judge.
+        func isLoved(_ id: String) -> Bool {
+            desk.assetsByID[id]?.isFavorite == true
+        }
+
+        /// Worth having in the feed. What the first probe finds interesting only has to be
+        /// better than the feed's weakest. What it finds plain, a dark street or somebody
+        /// seen from behind, is welcome when both are sure enough.
+        func isWelcome(_ id: String) -> Bool {
+            if isWorthWatching.contains(id) || isLoved(id) { return true }
+            guard !desk.isDoubted(id) else { return false }
+            return merit(id) >= (desk.isFiller(id, bar: good) ? fair : least)
+        }
+
+        /// A picture to open a new post on, or to join one that was finished without it.
+        func isStrong(_ id: String) -> Bool {
+            guard isWelcome(id), !desk.isClip(id), !desk.isInTheLens(id) else { return false }
+            return isLoved(id) || merit(id) >= strong || !desk.isFiller(id, bar: good)
+        }
+
+        /// Whether one of these pictures is reason enough for a post.
+        func hasAReason(_ ids: [String]) -> Bool {
+            ids.contains {
+                desk.appeal($0) >= (desk.isClip($0) ? clear - 0.18 : clear)
+            }
+        }
+
+        /// Nothing of a camera came with it: somebody sent it, or it was saved. What its
+        /// clock says is when that was.
+        func hasArrived(_ id: String) -> Bool {
+            if context.arrived.contains(id) { return true }
+            guard let asset = desk.assetsByID[id], !asset.provenance.isWitnessed
+            else { return false }
+            return desk.isClip(id) ? clipsAreWitnessed : asset.provenance.headerProvenAbsent
+        }
+
+        /// Nobody here took it. Such pictures join a post and never make one.
+        func isFromElsewhere(_ id: String) -> Bool {
+            context.arrived.contains(id) || isUnwitnessed(id, shapes: shapes, desk: desk)
+        }
+
+        /// The best three together, which is what an occasion is judged by.
+        func best(of ids: [String]) -> Double {
+            ids.map(desk.appeal).sorted(by: >).prefix(3).reduce(0, +)
+        }
+
+        /// A picture that is a post by itself: people, something going on, or a view. One
+        /// face, one table and one wall are not, unless the picture is a good one.
+        func carriesAPost(_ id: String) -> Bool {
+            guard isStrong(id), hasAReason([id]), !isFromElsewhere(id),
+                  let signal = desk.signals[id]
+            else { return false }
+            let isSure = merit(id) >= strong
+            guard isSure || junk(id) <= 0.25 else { return false }
+            func shows(_ names: Set<String>, _ bar: Double) -> Bool {
+                signal.sceneLabels.contains {
+                    $0.confidence >= bar && names.contains($0.label.lowercased())
+                }
+            }
+            return desk.presence(id) >= 1.5 || CoreDedupePolicy.isExperienceMoment(signal)
+                || shows(["child", "baby"], 0.6)
+                || isSure && desk.presence(id) == 0 && shows(["people"], 0.6)
+                || shows(["outdoor"], 0.7) && (isSure || desk.appeal(id) >= good + 0.04)
+                || desk.appeal(id) >= loneLeftoverBar
+        }
+
+        /// Whether nothing speaks against it: it is the owner's own, and what a camera saw.
+        func isFit(_ asset: AssetRecord) -> Bool {
+            let id = asset.stableID
+            guard let signal = desk.signals[id], desk.worth[id] != nil,
+                  signal.aestheticScore >= 0.3 || isWorthWatching.contains(id),
+                  // One glance at a clip says too little to add it, and to read it would
+                  // keep somebody waiting who is about to see their first feed.
+                  !desk.isClip(id)
+                    || asset.duration >= shortestClip && !signal.videoFrames.isEmpty,
+                  !desk.isPanorama(id),
+                  !isMadeOnAScreen(id, shapes: shapes, desk: desk)
+            else { return false }
+            let junk = junk(id)
+            // What a friend sent, and what an app saved as large as the screen, look like
+            // any saved picture to everything but the probe. It tells them apart when it
+            // is sure.
+            if hasArrived(id) || desk.isMadeOnAScreen(id), junk > 0.05 { return false }
+            if cameInWithClutter(id, shapes: shapes, desk: desk) { return false }
+            // Lines of letters are also a name on a shirt, a monument and the labels of
+            // a buffet.
+            return asset.provenance.isWitnessed && junk <= 0.25
+                || PostCandidateGenerator.coverIsClean(
+                    asset, signal: signal, configuration: context.configuration
+                )
+        }
+
+        func isCompanion(_ id: String) -> Bool {
+            assetSubjectKeys[id].flatMap(RecurringSubjectBudget.pet)
+                .map(companions.contains) ?? false
+        }
+
+        func isAboutCompanion(_ spec: PostSpec) -> Bool {
+            spec.orderedAssetIDs.count(where: isCompanion) * 2 > spec.orderedAssetIDs.count
+        }
+
+        /// How different two pictures look, in units of what this library calls alike,
+        /// and how long after one another they were taken.
+        func between(_ id: String, _ other: String) -> (look: Double, time: TimeInterval) {
+            let look = ReplayMath.vectorDistance(
+                desk.signals[id]?.featureVector ?? [],
+                desk.signals[other]?.featureVector ?? []
+            ) ?? .infinity
+            return (
+                look / max(alike, 0.01),
+                hasArrived(id) && hasArrived(other)
+                    ? oneThing : abs(date(id).timeIntervalSince(date(other)))
+            )
+        }
+
+        /// The same thing once more: the same scene whenever it was taken, minutes apart
+        /// anything like it, or one clip that was saved twice.
+        func isSecondLook(_ id: String, at other: String, inFilm: Bool = false) -> Bool {
+            let (look, time) = between(id, other)
+            let sitting = PostCandidateGenerator.sittingChainGap
+            if time <= 2 * sitting, desk.isClip(id), desk.isClip(other),
+               let one = desk.assetsByID[id], let two = desk.assetsByID[other],
+               abs(one.duration - two.duration) < 0.05 { return true }
+            if !inFilm, time > sitting / 6,
+               isWorthWatching.contains(id), isWorthWatching.contains(other) {
+                return look <= 0.5
+            }
+            return look <= (time <= sitting / 6 ? 1 : time <= oneThing ? 0.85 : 0.72)
+        }
+
+        /// The feed has this already, or its scene, whenever that was.
+        func isKnown(_ id: String, among shown: Set<String>) -> Bool {
+            shown.contains {
+                isSecondLook(id, at: $0) || SameShot.isSame(id, $0, in: context.sameShot)
+            }
+        }
+
+        /// How much of a post is about this already: one stage from five seats.
+        func alreadyTold(_ id: String, in post: [String]) -> Int {
+            post.count {
+                let (look, time) = between(id, $0)
+                return look <= 1.15 && time <= oneThing
+            }
+        }
+
+        /// Stills of one sitting, a chain of pictures minutes apart.
+        func sitting(of id: String, among others: [String]) -> Int {
+            let times = (others.filter { !desk.isClip($0) } + [id]).map(date).sorted()
+            let own = date(id)
+            var chain: [Date] = []
+            for time in times {
+                if let last = chain.last,
+                   time.timeIntervalSince(last) > PostCandidateGenerator.sittingChainGap {
+                    if chain.contains(own) { break }
+                    chain = []
+                }
+                chain.append(time)
+            }
+            return chain.count
+        }
+
+        /// Takes one after another out of the pool while each shows something new, the
+        /// best first and the stills before the clips. `others` are the pictures of the
+        /// same occasion that other posts show.
+        func choose(
+            from pool: [String], joining start: [String], beside others: [String],
+            shown: Set<String>, asFilm: Bool = false
+        ) -> [String] {
+            var post = start
+            func fits(_ id: String) -> Bool {
+                (desk.isClip(id) || hasArrived(id) || sitting(of: id, among: post) <= ofOneThing)
+                    && alreadyTold(id, in: post) < ofOneThing
+                    && !(post + others).contains { isSecondLook(id, at: $0, inFilm: asFilm) }
+                    && !shown.contains { SameShot.isSame(id, $0, in: context.sameShot) }
+            }
+            let best = pool.sorted(by: isBetter)
+            for id in best.filter({ !desk.isClip($0) }) + best.filter(desk.isClip)
+            where post.count < fullPost && fits(id) {
+                guard !desk.isClip(id) || post.count(where: desk.isClip) < clipsOfAPost
+                else { break }
+                post.append(id)
+            }
+            return Array(post.dropFirst(start.count))
+        }
+
+        /// Clips as a post without a still. With nothing between them to rest on, each has
+        /// to look as different from the others as two photographs would.
+        func film(of pool: [String], beside others: [String], shown: Set<String>) -> [String] {
+            choose(
+                from: pool.filter { isSomewhere.contains($0) && !shown.contains($0) },
+                joining: [], beside: others, shown: shown, asFilm: true
+            )
+        }
+
+        /// Which of two is taken first. A photograph was looked at whole, and a clip was
+        /// judged by one frame of it, so there the junk probe has its say too.
+        func isBetter(_ one: String, _ other: String) -> Bool {
+            func value(_ id: String) -> Double {
+                desk.isClip(id) ? merit(id) : desk.appeal(id)
+            }
+            let a = value(one), b = value(other)
+            return a == b ? one < other : a > b
+        }
+    }
+
+    /// `gone` are pictures that gave their seat to a better one of their own occasion.
+    static func tellMore(
+        selected: inout [Int],
+        prepared: inout [PreparedPost],
+        descriptors: inout [StoryDescriptor],
+        candidateAssetSets: inout [Set<String>],
+        candidateRecipes: inout [String],
+        assetsByID: [String: AssetRecord],
+        assetSubjectKeys: [String: String],
+        looseBar: Double?,
+        gone: Set<String>,
+        pageLaw: PageLaw,
+        context: RankingContext
+    ) -> FullerFeed {
+        var outcome = FullerFeed()
+        let posts = context.feedState.queue.map(\.orderedAssetIDs)
+            + selected.map { prepared[$0].spec.orderedAssetIDs }
+        guard !RuleSwitches.isDisabled("rank.fullerFeed"), !posts.isEmpty,
+              !context.worthByID.isEmpty, !context.offered.isEmpty
+        else { return outcome }
+        let left = Leftovers(
+            context: context,
+            assetsByID: context.hidden.reduce(into: assetsByID) { $0[$1.stableID] = $1 },
+            assetSubjectKeys: assetSubjectKeys,
+            alike: looseBar ?? context.configuration.coherenceAttachDistance, posts: posts
+        )
+        let desk = left.desk
+
+        // What the reader hid counts as told: it does not come back in another post, and
+        // neither does what looks like it.
+        let choices = context.feedState.readerChoices
+        let hidden = Set(choices.hidden.flatMap(\.assetIDs))
+        var shown = Set(posts.joined()).union(hidden)
+        var told: [String: [String]] = [:]
+        for id in shown {
+            if let event = context.eventOfAsset[id] { told[event, default: []].append(id) }
+        }
+        /// Occasions the reader put away, whole or by their pictures.
+        let closed = hidden.isEmpty ? [] : occasions(of: hidden, left: left)
+        func show(_ ids: [String]) {
+            shown.formUnion(ids)
+            for id in ids {
+                if let event = context.eventOfAsset[id] { told[event, default: []].append(id) }
+            }
+        }
+        func pictures(of event: String, except own: [String] = []) -> [String] {
+            (told[event] ?? []).filter { !own.contains($0) }
+        }
+        var pools: [String: [String]] = [:]
+        var pets: [String: [String]] = [:]
+        for asset in context.assets
+        where context.offered.contains(asset.stableID)
+            || context.arrived.contains(asset.stableID) {
+            let id = asset.stableID
+            guard !shown.contains(id), !gone.contains(id),
+                  let event = context.eventOfAsset[id],
+                  left.isWelcome(id), left.isFit(asset),
+                  !hidden.contains(where: { left.isSecondLook(id, at: $0) })
+            else { continue }
+            if left.isCompanion(id) { pets[event, default: []].append(id) }
+            else { pools[event, default: []].append(id) }
+        }
+
+        /// The post with these pictures too, in the order they were taken, behind the
+        /// picture it opens on.
+        func grown(_ index: Int, by more: [String]) -> PostSpec {
+            var spec = prepared[index].spec
+            for id in more {
+                let at = spec.orderedAssetIDs.indices.dropFirst()
+                    .first { left.date(spec.orderedAssetIDs[$0]) > left.date(id) }
+                spec.orderedAssetIDs.insert(id, at: at ?? spec.orderedAssetIDs.endIndex)
+                guard desk.isClip(id), let asset = assetsByID[id] else { continue }
+                spec.videoTrims[id] = PostCandidateGenerator
+                    .bestVideoTrim(for: asset, signal: context.signals[id])
+            }
+            if !more.isEmpty, spec.archetype == .heroShot { spec.archetype = .montage }
+            return spec
+        }
+        /// The pictures a grown post had before.
+        var founders: [Int: [String]] = [:]
+        func grow(_ index: Int, by more: [String]) {
+            let own = founders[index] ?? prepared[index].spec.orderedAssetIDs
+            if founders[index] == nil { outcome.grown += 1 }
+            founders[index] = own
+            prepared[index].spec = grown(index, by: more)
+            prepared[index].candidate.archetype = prepared[index].spec.archetype
+            show(more)
+            outcome.clips += more.count(where: desk.isClip)
+            outcome.stills += more.count { !desk.isClip($0) }
+            reseat(
+                prepared[index].spec.orderedAssetIDs, at: index,
+                prepared: &prepared, descriptors: &descriptors,
+                candidateAssetSets: &candidateAssetSets,
+                candidateRecipes: &candidateRecipes,
+                assetsByID: assetsByID, context: context, founders: own
+            )
+        }
+
+        var tellings: [String: Int] = [:]
+        for post in posts {
+            for event in Set(post.compactMap { context.eventOfAsset[$0] }) {
+                tellings[event, default: 0] += 1
+            }
+        }
+        /// The posts that tell an occasion and may take in more of it. A page of what a
+        /// season left over is about no occasion, and more of it is only a longer page.
+        var hosts: [String: [Int]] = [:]
+        for index in selected {
+            let spec = prepared[index].spec
+            // A post with a heart stays the one that was given it, with what it had taken
+            // in by then.
+            if let loved = choices.loved.first(where: { $0.post.tellsTheSameStory(as: spec) }) {
+                let before = loved.post.orderedAssetIDs
+                let more = before.filter {
+                    !shown.contains($0)
+                        && (context.offered.contains($0) || context.arrived.contains($0))
+                }
+                if !more.isEmpty, Set(spec.orderedAssetIDs).isSubset(of: before) {
+                    grow(index, by: more)
+                }
+                continue
+            }
+            // Nothing it takes in may save a post that repeats what was hidden.
+            guard !choices.mostlyRepeatsAHiddenStory(spec.orderedAssetIDs),
+                  spec.archetype != .thenAndNow,
+                  RankingPolicy.occasionScaleLenses.contains(spec.provenance.lens),
+                  !["subject:", "-kind", "residue"].contains(
+                      where: spec.provenance.clusterID.contains
+                  )
+            else { continue }
+            for event in Set(spec.orderedAssetIDs.compactMap { context.eventOfAsset[$0] }) {
+                hosts[event, default: []].append(index)
+            }
+        }
+
+        // Not before everything has been looked at does an occasion get a post that
+        // nobody told: the pictures still missing may be the ones that tell it. And a
+        // first feed opens when there is enough to choose from, which these are not.
+        let isComplete = context.telling != nil && context.evidenceFraction >= 1
+            && !context.isFirstChapter
+        let judge = PostVerdict.Context(
+            signals: context.signals, assets: context.assets,
+            faceAreaBar: context.faceAreaBar, worthByID: context.worthByID
+        )
+        /// A feed has an end.
+        let free = context.configuration.maximumFeedPosts - posts.count
+        var new: [(index: Int, value: Double)] = []
+        /// The new posts of an occasion.
+        var born: [String: [Int]] = [:]
+        /// Makes a post of these, the best of them first and the others as they came.
+        func tell(_ event: String, _ whole: [String]) {
+            guard new.count < free, !closed.contains(event), left.hasAReason(whole),
+                  !whole.allSatisfy(left.isFromElsewhere)
+            else { return }
+            let stills = whole.filter { !desk.isClip($0) }
+            let openers = stills.isEmpty ? whole : stills.filter(left.isStrong)
+            guard let opener = openingFrame(of: openers, desk: desk),
+                  let post = context.telling?(event, [opener] + whole.filter { $0 != opener }.sorted {
+                      left.date($0) == left.date($1) ? $0 < $1 : left.date($0) < left.date($1)
+                  })
+            else { return }
+            switch PostVerdict.assess(
+                post: post, signals: context.signals, context: judge,
+                configuration: context.configuration
+            ) {
+            case .publish, .decline(check: "singleMomentPost"),
+                 .trim(dropping: _, check: "singleMomentPost"):
+                add(post, to: event)
+            case .decline: return
+            case .trim(let dropping, _):
+                // What is left is another post, and has to be one by itself.
+                let kept = whole.filter { !dropping.contains($0) }
+                if kept.count > 1, kept.count < whole.count { tell(event, kept) }
+            }
+        }
+        func add(_ post: PreparedPost, to event: String) {
+            let ids = post.spec.orderedAssetIDs
+            show(ids)
+            born[event, default: []].append(prepared.count)
+            tellings[event, default: 0] += 1
+            new.append((prepared.count, left.best(of: ids)))
+            prepared.append(post)
+            descriptors.append(storyDescriptor(
+                assetIDs: ids, lens: post.candidate.lens,
+                assetsByID: assetsByID, signals: context.signals
+            ))
+            candidateAssetSets.append(Set(ids))
+            candidateRecipes.append(recipeSignature(ids))
+        }
+        if isComplete {
+            // A post that was told here once and was given a heart is that post again.
+            for loved in choices.loved.map(\.post)
+            where new.count < free && loved.provenance.clusterID.contains(toldLast)
+                && loved.orderedAssetIDs.allSatisfy({
+                    context.offered.contains($0) && !shown.contains($0)
+                }) {
+                if let event = context.eventOfAsset[loved.orderedAssetIDs[0]],
+                   let post = context.telling?(event, loved.orderedAssetIDs) {
+                    add(post, to: event)
+                }
+            }
+            for (event, pool) in stretches(of: pools, left: left, told: told)
+            where tellings[event] ?? 0 < tellingsOfAnOccasion {
+                var whole = left.choose(
+                    from: pool, joining: [], beside: pictures(of: event), shown: shown
+                )
+                if whole.allSatisfy(desk.isClip) {
+                    whole = left.film(of: pool, beside: pictures(of: event), shown: shown)
+                }
+                if isWorthTelling(whole, left: left) { tell(event, whole) }
+            }
+        }
+
+        /// Posts take in more of their own occasion. Each picture goes to the telling it
+        /// was taken in the middle of, as long as that one has room. What a new post left
+        /// over it left for a reason, and no other post is about it.
+        func takeIn(_ isWanted: (String) -> Bool, where isHome: (PostSpec) -> Bool) {
+            var joining: [Int: [String]] = [:]
+            for (event, pool) in pools {
+                let homes = (hosts[event] ?? []).filter {
+                    let spec = prepared[$0].spec
+                    return spec.orderedAssetIDs.count < fullPost && isHome(spec)
+                }
+                for id in pool where !homes.isEmpty && !shown.contains(id) && isWanted(id) {
+                    func away(_ index: Int) -> TimeInterval {
+                        prepared[index].spec.orderedAssetIDs.map {
+                            abs(left.date($0).timeIntervalSince(left.date(id)))
+                        }.min() ?? .infinity
+                    }
+                    var home: (index: Int, away: TimeInterval)?
+                    for host in homes {
+                        let away = away(host)
+                        if away < home?.away ?? (isComplete ? .infinity : 2 * oneThing) {
+                            home = (host, away)
+                        }
+                    }
+                    guard let home, !(born[event] ?? []).contains(where: { away($0) < home.away })
+                    else { continue }
+                    joining[home.index, default: []].append(id)
+                }
+            }
+            for index in selected {
+                guard let pool = joining[index] else { continue }
+                let own = prepared[index].spec.orderedAssetIDs
+                let events = Set(own.compactMap { context.eventOfAsset[$0] })
+                var more = left.choose(
+                    from: pool, joining: own,
+                    beside: events.flatMap { pictures(of: $0, except: own) }, shown: shown
+                )
+                let before = room(prepared[index].spec)
+                while !more.isEmpty,
+                      room(grown(index, by: more)) - before < roomOfItsOwn * Double(more.count) {
+                    more.removeLast()
+                }
+                if !more.isEmpty { grow(index, by: more) }
+            }
+        }
+        func room(_ spec: PostSpec) -> Double {
+            pageLaw.pages(of: spec).reduce(0) { $0 + $1.composition.fill }
+        }
+        takeIn(
+            { left.isStrong($0) || left.isWorthWatching.contains($0) || left.isLoved($0) },
+            where: { _ in true }
+        )
+
+        // The clips of a show that no post has room for are a post of their own, or go
+        // to another telling of the show.
+        if isComplete {
+            for (event, pool) in pools.sorted(by: { $0.key < $1.key })
+            where tellings[event] ?? 0 < tellingsOfAnOccasion {
+                let film = left.film(of: pool, beside: pictures(of: event), shown: shown)
+                if film.count >= ofOneThing { tell(event, film) }
+            }
+        }
+        takeIn({ left.isOn.contains($0) }, where: { $0.orderedAssetIDs.contains(where: left.isOfAShow) })
+
+        // Of an occasion that has one picture to stop for, that one is enough, as long
+        // as the feed stays one of stories and has not shown the scene before.
+        if isComplete {
+            let feed = context.feedState.queue + (selected + new.map(\.index)).map { prepared[$0].spec }
+            let lone = Double(feed.count { $0.orderedAssetIDs.count == 1 })
+            let before = Double(max(1, feed.count - new.count))
+            let share = max(singles, lone / before)
+            var seats = share < 1
+                ? Int((share * Double(feed.count) - lone) / (1 - share)) : .max
+            let candidates = pools.flatMap { event, pool in
+                told[event] == nil
+                    ? pool.filter(left.carriesAPost).map { (event: event, id: $0) } : []
+            }.sorted { left.isBetter($0.id, $1.id) }
+            for (event, id) in candidates
+            where seats > 0 && told[event] == nil && !left.isKnown(id, among: shown) {
+                let count = new.count
+                tell(event, [id])
+                seats -= new.count - count
+            }
+        }
+
+        // The animal of the house is photographed every week, each picture a good one and
+        // most of them the same one. Its posts begin with what looks least like the
+        // pictures of it that the feed shows.
+        if isComplete, !pets.isEmpty {
+            let feed = context.feedState.queue + (selected + new.map(\.index)).map { prepared[$0].spec }
+            var seats = feed.count / postsPerPet - feed.count(where: left.isAboutCompanion)
+            pets = pets.filter { told[$0.key] == nil }
+            var known: [String] = []
+            /// How far each picture that is left is from the nearest one known.
+            var nearest: [String: Double] = [:]
+            func know(_ ids: [String]) {
+                known += ids
+                for id in pets.values.joined() {
+                    nearest[id] = ids.reduce(nearest[id] ?? 2) { min($0, left.between(id, $1).look) }
+                }
+            }
+            if seats > 0 { know(shown.filter(left.isCompanion)) }
+            while seats > 0 {
+                var next: (event: String, news: Double)?
+                for (event, pool) in pets.sorted(by: { $0.key < $1.key }) {
+                    let news = pool.map { (nearest[$0] ?? 2) + 0.5 * desk.appeal($0) }.max() ?? 0
+                    if news > next?.news ?? 0 { next = (event, news) }
+                }
+                guard let next, let pool = pets.removeValue(forKey: next.event) else { break }
+                let whole = left.choose(
+                    from: pool, joining: [], beside: known, shown: shown
+                )
+                let count = new.count
+                tell(next.event, whole)
+                for post in new[count...] {
+                    seats -= 1
+                    know(prepared[post.index].spec.orderedAssetIDs.filter(left.isCompanion))
+                }
+            }
+        }
+        outcome.told = new.sorted {
+            $0.value == $1.value ? $0.index < $1.index : $0.value > $1.value
+        }.map(\.index)
+        weave(
+            outcome.told, into: &selected,
+            prepared: prepared, assetsByID: assetsByID, context: context,
+            isAboutCompanion: left.isAboutCompanion
+        )
+        return outcome
+    }
+
+    /// The occasions these pictures belong to. The library no longer counts what the
+    /// reader hid to any, so there the hour it was taken says which.
+    private static func occasions(of ids: Set<String>, left: Leftovers) -> Set<String> {
+        let events = left.context.eventOfAsset
+        var known = Set(ids.compactMap { events[$0] })
+        let strays = ids.filter { events[$0] == nil && left.desk.assetsByID[$0] != nil }.map(left.date)
+        guard !strays.isEmpty else { return known }
+        for asset in left.context.assets {
+            guard let event = events[asset.stableID], !known.contains(event) else { continue }
+            let date = left.date(asset.stableID)
+            if strays.contains(where: { abs($0.timeIntervalSince(date)) <= oneThing }) {
+                known.insert(event)
+            }
+        }
+        return known
+    }
+
+    /// The occasions nobody told, and the evening of a day whose morning was: what is
+    /// left an hour or more from every picture its day shows. The best of them come first.
+    private static func stretches(
+        of pools: [String: [String]], left: Leftovers, told: [String: [String]]
+    ) -> [(event: String, pictures: [String])] {
+        pools.sorted { $0.key < $1.key }.flatMap { event, pool -> [(String, [String])] in
+            guard let told = told[event]?.map(left.date) else { return [(event, pool)] }
+            var stretches: [[String]] = []
+            for id in pool.sorted(by: { (left.date($0), $0) < (left.date($1), $1) })
+            where told.allSatisfy({ abs($0.timeIntervalSince(left.date(id))) > 2 * oneThing }) {
+                if let last = stretches.last?.last,
+                   left.date(id).timeIntervalSince(left.date(last)) <= 2 * oneThing {
+                    stretches[stretches.count - 1].append(id)
+                } else {
+                    stretches.append([id])
+                }
+            }
+            return stretches.map { (event, $0) }
+        }
+        .map { (event: $0.0, pictures: $0.1, value: left.best(of: $0.1)) }
+        .sorted {
+            $0.value == $1.value
+                ? ($0.event, $0.pictures[0]) < ($1.event, $1.pictures[0]) : $0.value > $1.value
+        }
+        .map { ($0.event, $0.pictures) }
+    }
+
+    /// Whether these few pictures are something that happened. Food on a table, a wall
+    /// and a tool are pictures too, and four of them are still not an outing.
+    private static func isWorthTelling(_ ids: [String], left: Leftovers) -> Bool {
+        let telling = ids.count { id in
+            guard let signal = left.desk.signals[id] else { return false }
+            return left.desk.hasLife(id)
+                || PostCandidateGenerator.namesSomethingToLookAt(signal)
+                || signal.sceneLabels.contains {
+                    $0.confidence >= 0.5 && SceneWords.nature.contains($0.label.lowercased())
+                }
+        }
+        return ids.count > 1 && telling * 2 >= ids.count
+    }
+
+    /// Spreads new posts over the feed behind its first screenful, the best of them
+    /// first, each away from other posts of the same day. What was there keeps its order,
+    /// and the last post stays the last.
+    private static func weave(
+        _ new: [Int], into selected: inout [Int],
+        prepared: [PreparedPost], assetsByID: [String: AssetRecord], context: RankingContext,
+        isAboutCompanion: (PostSpec) -> Bool
+    ) {
+        guard !new.isEmpty else { return }
+        let window = max(1, context.configuration.occasionSpacingPositions)
+        /// One or two posts have no last word to keep.
+        let ending = selected.count > 2 ? 1 : 0
+        let head = min(
+            selected.count - ending, max(0, window - context.feedState.queue.count)
+        )
+        let tail = selected.count - head
+        let daysOf = Dictionary(uniqueKeysWithValues: Set(selected + new).map { index in
+            (index, Set(prepared[index].spec.orderedAssetIDs.compactMap {
+                assetsByID[$0].flatMap {
+                    PlaceIdentity.localDayIndex(for: $0, deviceTimeZone: context.deviceTimeZone)
+                }
+            }))
+        })
+        func days(_ index: Int) -> Set<Int> { daysOf[index] ?? [] }
+        /// How much a post at this place would repeat what is around it.
+        func crowding(_ index: Int, at place: Int) -> Int {
+            let own = days(index)
+            let isPet = isAboutCompanion(prepared[index].spec)
+            var sum = 0
+            for near in max(0, place - window)..<min(selected.count, place + window) {
+                let steps = near < place ? place - near : near - place + 1
+                let other = prepared[selected[near]].spec
+                if !own.isDisjoint(with: days(selected[near])) { sum += window - steps + 2 }
+                if steps <= 2, other.headline == prepared[index].spec.headline { sum += 2 }
+                if steps <= 5, isPet, isAboutCompanion(other) { sum += 4 }
+            }
+            return sum
+        }
+        for (turn, index) in new.enumerated() {
+            let last = selected.count - ending
+            let ideal = min(last, head + turn + (turn + 1) * tail / (new.count + 1))
+            let places = (max(head, ideal - 4)...min(last, ideal + 4)).sorted {
+                abs($0 - ideal) == abs($1 - ideal) ? $0 < $1 : abs($0 - ideal) < abs($1 - ideal)
+            }
+            let quietest = places.map { ($0, crowding(index, at: $0)) }
+                .min { $0.1 < $1.1 }?.0
+            selected.insert(index, at: quietest ?? ideal)
+        }
+    }
+}

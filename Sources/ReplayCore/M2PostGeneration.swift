@@ -3841,7 +3841,48 @@ public enum PostCandidateGenerator {
         } else {
             selected = ordered
         }
+        return candidate(
+            showing: selected, cluster: cluster, archetype: archetype,
+            variant: variant, seed: seed, context: context
+        )
+    }
 
+    /// One occasion with the pictures the last look chose for it, in their order. Asked
+    /// for by the ranker, which knows what the finished feed leaves out and has no
+    /// places, zones or labels to describe it with.
+    static func telling(
+        of event: CaptureEvent, with ids: [String], context: PostGenerationContext
+    ) -> PostCandidate? {
+        let chosen = ids.compactMap { context.assetsByID[$0] }
+        guard !chosen.isEmpty, chosen.count == ids.count else { return nil }
+        // Too small for a page of its own, it still has room beside others.
+        if chosen.count == 1,
+           failsLonePostGeometry(chosen[0], context: context, aspectArm: false) { return nil }
+        let cluster = ClusterCandidate(
+            id: "\(event.id)\(FeedRanker.toldLast)\(ids.min()?.prefix(8) ?? "")",
+            assetIDs: event.assetIDs,
+            lens: .outing,
+            confidence: 0.5,
+            features: ClusterFeatures(),
+            eventIDs: [event.id],
+            claimsOccasion: true
+        )
+        return candidate(
+            showing: chosen, cluster: cluster,
+            archetype: chosen.count == 1 ? .heroShot : .montage, variant: 0,
+            seed: ReplayMath.stableSeed(String(context.baseSeed), cluster.id),
+            context: context
+        )
+    }
+
+    private static func candidate(
+        showing selected: [AssetRecord],
+        cluster: ClusterCandidate,
+        archetype: PostArchetype,
+        variant: Int,
+        seed: UInt64,
+        context: PostGenerationContext
+    ) -> PostCandidate {
         let frame = frameKind(for: archetype)
         let cropHints = Dictionary(uniqueKeysWithValues: selected.map { asset in
             (

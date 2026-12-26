@@ -27,6 +27,9 @@ public struct ReplayPipelineInput: Sendable {
     /// it is true the streaming-readiness gate stands down so a permanently
     /// unscorable member can no longer hold a real trip hostage forever.
     public var visionScoringComplete: Bool
+    /// True for a first feed, arranged while the library is still being looked at. It
+    /// counts as complete, or nothing would be shown, and more is known a minute later.
+    public var isFirstChapter: Bool
     /// Pinned statistical population for every distribution-calibrated
     /// threshold (see `CalibrationPopulation`). nil computes the statistics
     /// from the live inputs — the historical behavior, and the right one
@@ -80,6 +83,7 @@ public struct ReplayPipelineInput: Sendable {
         sessions: [Session]? = nil,
         visionAssetBudget: Int? = nil,
         visionScoringComplete: Bool = false,
+        isFirstChapter: Bool = false,
         calibration: CalibrationPopulation? = nil,
         calibrationFrontloadAssetIDs: [String] = [],
         retainedQueueIsLocked: Bool = false,
@@ -112,6 +116,7 @@ public struct ReplayPipelineInput: Sendable {
         self.sessions = sessions
         self.visionAssetBudget = visionAssetBudget
         self.visionScoringComplete = visionScoringComplete
+        self.isFirstChapter = isFirstChapter
         self.calibration = calibration
         self.calibrationFrontloadAssetIDs = calibrationFrontloadAssetIDs
         self.retainedQueueIsLocked = retainedQueueIsLocked
@@ -267,7 +272,7 @@ public struct ReplayPipelineOutput: Sendable {
 /// whole and re-derived from the signals already on hand: it is re-ranked,
 /// not re-scanned.
 public enum PipelineRules {
-    public static let epoch = 8
+    public static let epoch = 9
 
     /// Whether this feed state's retained queue is about to be retired whole.
     ///
@@ -868,6 +873,10 @@ public enum ReplayPipeline {
             .union(unavailableAssetIDs)
             .union(workingFeedState.hiddenAssetIDs)
         let offered = Set(dedupe.availableAssetIDs).subtracting(barred)
+        let eventsByID = Dictionary(
+            events.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }
+        )
+        let tracks = input.musicTracks
         var rankingResult = FeedRanker.rank(
             prepared,
             context: RankingContext(
@@ -879,10 +888,11 @@ public enum ReplayPipeline {
                 deviceTimeZone: input.deviceTimeZone,
                 configuration: input.configuration,
                 seed: input.seed,
-                    evidenceFraction: input.visionScoringComplete
+                evidenceFraction: input.visionScoringComplete
                     ? 1
                     : Double(input.signals.count)
                         / Double(max(1, input.assets.count)),
+                isFirstChapter: input.isFirstChapter,
                 feedIsFinished: input.retainedQueueIsFinished,
                 // The same places generation used, handed over rather than
                 // rebuilt: ranking's re-cut passes have to re-derive a place
@@ -907,10 +917,32 @@ public enum ReplayPipeline {
                 looks: generationContext.looks,
                 sameShot: sameShot,
                 offered: offered,
+                arrived: Set(dedupe.downloadSessionAssetIDs)
+                    .intersection(dedupe.availableAssetIDs)
+                    .subtracting(dedupe.unsureAssetIDs)
+                    .subtracting(unavailableAssetIDs)
+                    .subtracting(workingFeedState.hiddenAssetIDs),
+                hidden: input.assets.filter {
+                    workingFeedState.hiddenAssetIDs.contains($0.stableID)
+                },
                 takes: offered.union(
                     dedupe.siblingsByKeptID.values.joined()
                         .filter { !barred.contains($0) }
-                )
+                ),
+                telling: { event, pictures in
+                    guard let event = eventsByID[event],
+                          let candidate = PostCandidateGenerator.telling(
+                              of: event, with: pictures, context: generationContext
+                          ),
+                          let post = try? PostMaterializer.prepare(
+                              candidate: candidate, tracks: tracks
+                          ),
+                          !alreadyQueued.contains(post.spec.id),
+                          !hiddenPostIDs.contains(post.spec.id),
+                          !hiddenStories.mostlyRepeatsAHiddenStory(pictures)
+                    else { return nil }
+                    return post
+                }
             )
         )
         // Asked again of the finished posts: ranking may trim a candidate, and

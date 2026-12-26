@@ -98,6 +98,9 @@ public struct RankingContext: Sendable {
     /// partial pass, and a full cap of early retellings would leave no room for what
     /// is scored later.
     public var evidenceFraction: Double
+    /// This is a first feed, and most of the library has not been looked at yet. See
+    /// `ReplayPipelineInput.isFirstChapter`.
+    public var isFirstChapter: Bool
     /// The queue in `feedState` is a finished feed, and what is ranked here may only
     /// join it.
     public var feedIsFinished: Bool
@@ -136,10 +139,21 @@ public struct RankingContext: Sendable {
     /// where they came from. Empty when the caller offers none, and then a post only
     /// ever shows what it was drawn with.
     public var offered: Set<String>
+    /// Pictures that passed the walls and were all saved in one go, with no camera of
+    /// this library among them: what a friend sent, or what somebody collected. Their
+    /// clock says when they were saved.
+    public var arrived: Set<String>
+    /// What the reader never wants to see again. It is in no other list here, and what
+    /// looks like it is known by it.
+    public var hidden: [AssetRecord]
     /// Every picture that passed the walls, with the ones that only lost to
     /// another take of the same shot. A finished post may change to one of
     /// these and never gains one.
     public var takes: Set<String>
+    /// Makes the post that tells one capture event with these pictures, words and music
+    /// included. Generation answers it, because it holds the places and the zones. Nil
+    /// when the caller offers none, and then an occasion no candidate told stays untold.
+    public var telling: (@Sendable (_ event: String, _ pictures: [String]) -> PreparedPost?)?
 
     public init(
         assets: [AssetRecord],
@@ -151,6 +165,7 @@ public struct RankingContext: Sendable {
         configuration: TuningConfiguration = .default,
         seed: UInt64 = 0,
         evidenceFraction: Double = 1,
+        isFirstChapter: Bool = false,
         feedIsFinished: Bool = false,
         placeIdentity: PlaceIdentity = .empty,
         placeNamer: PlaceNamer? = nil,
@@ -161,10 +176,16 @@ public struct RankingContext: Sendable {
         looks: [Double] = [],
         sameShot: SameShot.Context? = nil,
         offered: Set<String> = [],
-        takes: Set<String> = []
+        arrived: Set<String> = [],
+        hidden: [AssetRecord] = [],
+        takes: Set<String> = [],
+        telling: (@Sendable (_ event: String, _ pictures: [String]) -> PreparedPost?)? = nil
     ) {
         self.offered = offered
+        self.arrived = arrived
+        self.hidden = hidden
         self.takes = takes
+        self.telling = telling
         self.sameShot = sameShot ?? SameShot.Context(
             assets: Dictionary(
                 assets.map { ($0.stableID, $0) }, uniquingKeysWith: { first, _ in first }
@@ -189,6 +210,7 @@ public struct RankingContext: Sendable {
         self.configuration = configuration
         self.seed = seed
         self.evidenceFraction = evidenceFraction
+        self.isFirstChapter = isFirstChapter
         self.feedIsFinished = feedIsFinished
         self.placeIdentity = placeIdentity
     }
@@ -1830,6 +1852,21 @@ public enum FeedRanker {
             rejectionReasons[prepared[index].candidate.id, default: []]
                 .insert("editor-nothing-left-to-stop-for")
         }
+        let fuller = tellMore(
+            selected: &selected, prepared: &prepared, descriptors: &descriptors,
+            candidateAssetSets: &candidateAssetSets, candidateRecipes: &candidateRecipes,
+            assetsByID: assetsByID, assetSubjectKeys: assetSubjectKeys,
+            looseBar: attachBar, gone: best.gone, pageLaw: pageLaw, context: context
+        )
+        // They did not compete for a place, so there is no score to report.
+        base += fuller.told.map { RankedValue(index: $0, total: 0, components: [:]) }
+        if fuller.grown + fuller.told.count > 0 {
+            warnings.append(
+                "fuller: \(fuller.grown) posts took in \(fuller.stills) more pictures and "
+                    + "\(fuller.clips) more clips of their own occasions, and "
+                    + "\(fuller.told.count) occasions nobody told have a post."
+            )
+        }
         claimWhatIsShown(selected: selected, prepared: &prepared, context: context)
         if repeats.frames + repeats.withdrawn.count + repeats.sources
             + repeats.betterTakes.count > 0 {
@@ -1908,8 +1945,11 @@ public enum FeedRanker {
             dynamicByIndex: dynamicByIndex,
             rejectionReasons: rejectionReasons,
             warnings: warnings,
-            mintedIndices: coherence.mintedIndices,
-            arrangedOpening: storefront, unaskedTakes: repeats.unasked,
+            mintedIndices: coherence.mintedIndices + fuller.told,
+            // One or two posts have no storefront, and what puts short posts first there
+            // must not turn them round because one has grown.
+            arrangedOpening: max(storefront, fuller.grown + fuller.told.count),
+            unaskedTakes: repeats.unasked,
             fullerTakes: repeats.fuller,
             worth: context.worths(of: selected.flatMap { prepared[$0].spec.orderedAssetIDs })
         )
@@ -2905,7 +2945,8 @@ public enum FeedRanker {
     static func refreshCaptionAfterTrim(
         _ prepared: inout PreparedPost,
         assetsByID: [String: AssetRecord],
-        context: RankingContext
+        context: RankingContext,
+        founders: [String] = []
     ) {
         let kept = prepared.spec.orderedAssetIDs.compactMap { assetsByID[$0] }
         guard !kept.isEmpty else { return }
@@ -2995,7 +3036,9 @@ public enum FeedRanker {
             inputs.placeWasRead = reading.placeName != nil
         }
         // The venue name is also a claim about the frames, so ask them again.
-        context.placeNamer?.rename(&inputs, for: kept)
+        context.placeNamer?.rename(
+            &inputs, for: kept, founders: founders.compactMap { assetsByID[$0] }
+        )
         restamp(&prepared, from: inputs)
     }
 
@@ -6775,8 +6818,7 @@ public enum FeedRanker {
                 // A fallback that keeps rank order and drops one rule. The occasion and
                 // subject terms go first and the pixel term is kept: a second telling of an
                 // afternoon is better than a second copy of a photograph.
-                if lookBar > 0,
-                   !RuleSwitches.isDisabled("rank.openerSpacingFallback") {
+                if lookBar > 0 {
                     pick = pending.indices.prefix(horizon).first {
                         lookSpaced(pending[$0], slotsLeft: slotsLeft)
                             && placeable(pending[$0])

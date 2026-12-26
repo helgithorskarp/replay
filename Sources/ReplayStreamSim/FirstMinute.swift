@@ -25,9 +25,11 @@ struct FirstMinute {
     var assets: [AssetRecord]
     var signals: [String: VisionSignals]
     var configuration: TuningConfiguration
+    /// How much of the library an arrangement knows.
+    enum Stage { case firstChapter, onTheWay, wholeLibrary }
     /// Arranges a feed from what is known, around the posts that are promised.
     var arrange: (
-        _ signals: [String: VisionSignals], _ promised: [PostSpec]
+        _ signals: [String: VisionSignals], _ promised: [PostSpec], _ stage: Stage
     ) -> ReplayPipelineOutput
     var lookSeconds: Double
     var wordSeconds: Double
@@ -172,7 +174,11 @@ struct FirstMinute {
             days.arrangeAgain()
             held = nil
             let took = arrangingSeconds(looked: known.count) * (isOpen ? 1.5 : 1)
-            let output = self.arrange(known, promised)
+            let isAll = line.isEmpty && known.count == asked.count
+            let output = self.arrange(
+                known, promised,
+                !isOpen ? .firstChapter : isAll ? .wholeLibrary : .onTheWay
+            )
             making = Making(
                 ready: now + took, looked: known.count,
                 posts: output.state.queue, startedAt: now,
@@ -349,7 +355,8 @@ struct FirstMinute {
                         making?.ready = now + arrangingSeconds(looked: made.looked)
                         if isHappier {
                             let again = self.arrange(
-                                known.filter { made.known.contains($0.key) }, []
+                                known.filter { made.known.contains($0.key) }, [],
+                                .firstChapter
                             )
                             let posts = WaitStories.holdingBack(
                                 again.state.queue, told: told

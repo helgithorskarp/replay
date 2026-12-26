@@ -1,0 +1,776 @@
+import Foundation
+import Testing
+
+@testable import ReplayCore
+
+/// The finished feed looks once more at what it leaves behind. It may add, and it may
+/// never take away.
+@Suite("A fuller feed")
+struct FullerFeedTests {
+
+    private struct Frame {
+        var id: String
+        /// The occasion it belongs to, a day each.
+        var day: Int
+        var minute = 0.0
+        /// Two frames look alike when they stand on the same axis.
+        var axis: Int
+        /// How far from that axis, 0 for the very same picture.
+        var turned = 0.0
+        var worth = 0.5
+        var score = 0.6
+        var junk = 0.0
+        var faces = 1
+        var labels: [SceneLabel] = []
+        var clip = false
+        var seconds = 8.0
+        /// In how many of the four moments looked at in a clip somebody is seen.
+        var seen = 0
+        /// Only one moment of the clip was looked at.
+        var glanced = false
+        var header: Bool? = true
+        var place = true
+        var size = (3024, 4032)
+        var favourite = false
+    }
+
+    private let start = Date(timeIntervalSince1970: 1_700_000_000)
+    /// What this library calls alike.
+    private let alike = 0.8
+
+    /// The pictures of every post, first to last, after the pass has run over `posts`
+    /// in a library that also holds `left`.
+    private func feed(
+        _ posts: [[Frame]], leaving left: [Frame], looked: Double = 1,
+        first: Bool = false, pets: Set<String> = [], arrived: Set<String> = [],
+        choices: ReaderChoices = ReaderChoices(), gone: Set<String> = [],
+        limit: Int? = nil, lens: LensType = .day,
+        banished: [Frame] = [], pageless: Set<String> = []
+    ) -> [[String]] {
+        var assets: [AssetRecord] = []
+        var hidden: [AssetRecord] = []
+        var signals: [String: VisionSignals] = [:]
+        var worth: [String: Double] = [:]
+        var events: [String: String] = [:]
+        for f in posts.flatMap({ $0 }) + left + banished {
+            let asset = AssetRecord(
+                stableID: f.id,
+                creationDate: start.addingTimeInterval(
+                    Double(f.day) * 86_400 + f.minute * 60
+                ),
+                coordinate: f.place ? Coordinate(latitude: 10, longitude: 10) : nil,
+                mediaType: f.clip ? .video : .photo, duration: f.clip ? f.seconds : 0,
+                pixelWidth: f.size.0, pixelHeight: f.size.1,
+                isFavorite: f.favourite, hasCameraMetadata: f.header
+            )
+            var vector = [Double](repeating: 0, count: 64)
+            vector[f.axis] = cos(f.turned)
+            vector[f.axis + 1] = sin(f.turned)
+            vector[63] = f.junk
+            signals[f.id] = VisionSignals(
+                assetID: f.id, aestheticScore: f.score,
+                faceRects: (0..<f.faces).map {
+                    NormalizedRect(x: 0.1 + 0.2 * Double($0), y: 0.3, width: 0.15, height: 0.15)
+                },
+                sceneLabels: f.labels, featureVector: vector,
+                videoFrames: !f.clip || f.glanced ? [] : (0..<4).map { moment in
+                    VideoFrameSignal(
+                        time: Double(moment), aestheticScore: 0.6, isUtility: false,
+                        faceRects: moment < f.seen
+                            ? [NormalizedRect(x: 0.4, y: 0.3, width: 0.15, height: 0.15)] : []
+                    )
+                }
+            )
+            if banished.contains(where: { $0.id == f.id }) {
+                hidden.append(asset)
+                continue
+            }
+            assets.append(asset)
+            worth[f.id] = f.worth
+            events[f.id] = "day-\(f.day)"
+        }
+        var configuration = TuningConfiguration.default
+        var weights = [Double](repeating: 0, count: 64 + 11)
+        weights[63] = 10
+        configuration.junkProbe = JunkProbe(weights: weights, bias: -3)
+        if let limit { configuration.maximumFeedPosts = limit }
+        let byID = Dictionary(uniqueKeysWithValues: assets.map { ($0.stableID, $0) })
+        var state = FeedState()
+        state.readerChoices = choices
+        let context = RankingContext(
+            assets: assets, signals: signals, clusters: [], feedState: state,
+            referenceDate: start.addingTimeInterval(86_400 * 400),
+            deviceTimeZone: .gmt, configuration: configuration,
+            evidenceFraction: looked, isFirstChapter: first, eventOfAsset: events, worthByID: worth,
+            offered: Set(byID.keys).subtracting(arrived), arrived: arrived, hidden: hidden,
+            telling: { event, ids in
+                pageless.isSuperset(of: ids)
+                    ? nil : Self.post(event, ids, at: byID[ids[0]]?.creationDate)
+            }
+        )
+        var prepared = posts.enumerated().map { number, frames in
+            Self.post(
+                "p\(number)", frames.map(\.id), at: byID[frames[0].id]?.creationDate, lens: lens
+            )
+        }
+        var selected = Array(prepared.indices)
+        var descriptors = prepared.map {
+            FeedRanker.storyDescriptor(
+                assetIDs: $0.spec.orderedAssetIDs, lens: .day,
+                assetsByID: byID, signals: signals
+            )
+        }
+        var sets = prepared.map { Set($0.spec.orderedAssetIDs) }
+        var recipes = prepared.map { $0.spec.orderedAssetIDs.joined() }
+        _ = FeedRanker.tellMore(
+            selected: &selected, prepared: &prepared, descriptors: &descriptors,
+            candidateAssetSets: &sets, candidateRecipes: &recipes,
+            assetsByID: byID,
+            assetSubjectKeys: Dictionary(uniqueKeysWithValues: pets.map { ($0, "dog") }),
+            looseBar: alike, gone: gone,
+            pageLaw: PageLaw(assetsByID: byID, signals: signals), context: context
+        )
+        return selected.map { prepared[$0].spec.orderedAssetIDs }
+    }
+
+    private static func post(
+        _ name: String, _ ids: [String], at date: Date?, lens: LensType = .day
+    ) -> PreparedPost {
+        let date = date ?? Date(timeIntervalSince1970: 1_700_000_000)
+        let inputs = CaptionInputs(
+            startDate: date, endDate: date, season: .autumn, assetCount: ids.count
+        )
+        return PreparedPost(
+            candidate: PostCandidate(
+                id: name, clusterID: name, lens: .day, archetype: .montage,
+                orderedAssetIDs: ids, cropHints: [:], captionInputs: inputs,
+                musicMood: MusicMoodVector(energy: 0.5, valence: 0.5, warmth: 0.5, night: 0),
+                cohesionScore: 0.8, noveltySeed: 1
+            ),
+            spec: PostSpec(
+                id: "post:\(name)", archetype: .montage, orderedAssetIDs: ids,
+                cropRects: [:], headline: name, subhead: name, trackID: "t", seed: 1,
+                provenance: PostProvenance(lens: lens, clusterID: name, candidateID: name),
+                cohesionScore: 0.8, captionInputs: inputs
+            ),
+            musicMatch: MusicMatch(
+                track: MusicTrack(
+                    id: "t", filename: "t.m4a", moodTags: [], bpm: 100,
+                    energy: 0.5, valence: 0.5, loopable: true, license: "CC0"
+                ),
+                distance: 0, topMatches: []
+            )
+        )
+    }
+
+    /// A post of the first day: somebody at noon and somebody an hour later.
+    private let told = [
+        Frame(id: "a", day: 0, axis: 0), Frame(id: "c", day: 0, minute: 60, axis: 4),
+    ]
+    /// Twenty-one posts of two pictures, so that single ones have room. None of them
+    /// shows what axis 56 does and beyond.
+    private var pairs: [[Frame]] {
+        [told] + (1...20).map { day in
+            [Frame(id: "o\(day)", day: day * 3, axis: 2 * (day % 28)),
+             Frame(id: "q\(day)", day: day * 3, minute: 40, axis: 2 * ((day + 9) % 28))]
+        }
+    }
+    /// Twenty more posts, each of a day of its own.
+    private var others: [[Frame]] {
+        (1...20).map { [Frame(id: "o\($0)", day: $0 * 3, axis: 2 * ($0 % 28))] }
+    }
+
+    // MARK: - A first feed
+
+    /// The door counts the posts a first feed is chosen from. A post nobody told is none
+    /// of those, and with it the feed opened on fewer photographs.
+    @Test func aFirstFeedGetsFullerPostsAndNoNewOnes() {
+        let left = [
+            Frame(id: "b", day: 0, minute: 30, axis: 8),
+            Frame(id: "x", day: 100, axis: 12, worth: 0.7, faces: 2),
+            Frame(id: "y", day: 100, minute: 20, axis: 16, worth: 0.7, faces: 2),
+        ]
+        let before = feed([told] + others, leaving: left, first: true)
+        #expect(before[0] == ["a", "b", "c"])
+        #expect(before.count == 21)
+        #expect(feed([told] + others, leaving: left).count == 22)
+    }
+
+    @Test func aClipSomebodyOnlyGlancedAtWaits() {
+        func clip(glanced: Bool) -> Frame {
+            Frame(id: "clip", day: 0, minute: 30, axis: 8, clip: true, seen: 4, glanced: glanced)
+        }
+        #expect(feed([told], leaving: [clip(glanced: true)]) == [["a", "c"]])
+        #expect(feed([told], leaving: [clip(glanced: false)]) == [["a", "clip", "c"]])
+    }
+
+    // MARK: - More of the same occasion
+
+    @Test func aPostTakesInWhatItsOccasionLeftBehind() {
+        let after = feed([told], leaving: [
+            Frame(id: "b", day: 0, minute: 30, axis: 8, size: (4032, 3024)),
+            Frame(id: "early", day: 0, minute: -20, axis: 12, size: (4032, 3024)),
+        ])
+        // In the order it happened, and still opening on the picture it opened on.
+        #expect(after == [["a", "early", "b", "c"]])
+    }
+
+    @Test func nothingJoinsThatShowsTheSameAgain() {
+        let after = feed([told], leaving: [
+            Frame(id: "again", day: 0, minute: 0.2, axis: 0, turned: 0.3),
+            Frame(id: "hoursLater", day: 0, minute: 100, axis: 4, turned: 0.3),
+        ])
+        #expect(after == [["a", "c"]])
+    }
+
+    /// Minutes apart two pictures of one scene are one picture. Later in the day the
+    /// same garden is worth a second look.
+    @Test func theSameSceneLaterMayLookALittleAlike() {
+        let turned = 2 * asin(alike * 0.8 / 2)
+        #expect(feed([told], leaving: [
+            Frame(id: "soon", day: 0, minute: 1, axis: 0, turned: turned)
+        ]) == [["a", "c"]])
+        #expect(feed([told], leaving: [
+            Frame(id: "later", day: 0, minute: 31, axis: 0, turned: turned)
+        ]) == [["a", "later", "c"]])
+    }
+
+    @Test func junkAndDullPicturesStayOut() {
+        #expect(feed([told], leaving: [
+            Frame(id: "junk", day: 0, minute: 30, axis: 8, junk: 1),
+            Frame(id: "dull", day: 0, minute: 40, axis: 12, worth: 0.42),
+        ]) == [["a", "c"]])
+    }
+
+    /// A street at night, or friends seen from behind: plain to one probe, and the other
+    /// is as sure as it can be that nobody saved or photographed a screen.
+    @Test func aPlainPictureIsWelcomeWhenBothAreSureOfIt() {
+        #expect(feed([told], leaving: [
+            Frame(id: "street", day: 0, minute: 30, axis: 8, worth: 0.40, junk: -0.3),
+            Frame(id: "shelf", day: 0, minute: 40, axis: 12, worth: 0.40),
+        ]) == [["a", "street", "c"]])
+    }
+
+    /// Interesting, and worse than anything the feed shows.
+    @Test func whatIsWorseThanTheWeakestStaysOut() {
+        #expect(feed([told], leaving: [
+            Frame(id: "poster", day: 0, minute: 30, axis: 8, worth: 0.5, junk: 0.2)
+        ]) == [["a", "c"]])
+    }
+
+    @Test func threePicturesOfOneThingAreEnough() {
+        // Ten more of one stage, each a little further on.
+        let stage = (0..<10).map {
+            Frame(
+                id: "stage\($0)", day: 0, minute: 5 + 2 * Double($0), axis: 8,
+                turned: Double($0) * 2 * asin(alike * 1.05 / 2) / 9
+            )
+        }
+        let after = feed([told], leaving: stage)
+        #expect(after[0].filter { $0.hasPrefix("stage") }.count <= 3)
+        #expect(after[0].first == "a")
+    }
+
+    @Test func aPostStaysShortEnoughToSwipe() {
+        let more = (0..<25).map {
+            Frame(id: "m\($0)", day: 0, minute: 10 * Double($0) - 100, axis: 2 * $0 + 6)
+        }
+        #expect(feed([told], leaving: more)[0].count == 10)
+    }
+
+    @Test func aClipFromElsewhereHasToBeSurelyNoJunk() {
+        let clips = (0..<3).map {
+            Frame(id: "clip\($0)", day: 0, minute: 10 + 15 * Double($0), axis: 8 + 2 * $0, clip: true)
+        }
+        let after = feed([told], leaving: clips + [
+            Frame(
+                id: "saved", day: 0, minute: 20, axis: 20, junk: 0.1, clip: true,
+                header: nil, place: false
+            ),
+            Frame(
+                id: "sent", day: 0, minute: 32.5, axis: 26, junk: -0.2, clip: true,
+                header: nil, place: false
+            ),
+            Frame(id: "slip", day: 0, minute: 25, axis: 22, clip: true, seconds: 1),
+        ])
+        #expect(Set(after[0]) == ["a", "c", "clip0", "clip1", "clip2", "sent"])
+    }
+
+    /// The one frame of a show that was looked at says little for the evening. The same
+    /// crowd filmed off a television says nothing.
+    @Test func whatHappenedOnFilmNeedsNoGoodFrame() {
+        let crowd = [SceneLabel("concert", confidence: 0.8)]
+        let after = feed([told], leaving: [
+            Frame(id: "song", day: 0, minute: 20, axis: 8, worth: 0.2, labels: crowd, clip: true),
+            Frame(
+                id: "television", day: 0, minute: 40, axis: 12, worth: 0.2, junk: 0.3,
+                labels: crowd, clip: true
+            ),
+            Frame(id: "walk", day: 0, minute: 80, axis: 16, worth: 0.2, junk: 0.1, clip: true),
+        ])
+        #expect(after == [["a", "song", "c"]])
+    }
+
+    /// A clip somebody is in from beginning to end is about them, whatever its one best
+    /// frame looks like.
+    @Test func aClipAboutSomebodyNeedsNoGoodFrameEither() {
+        #expect(feed([told], leaving: [
+            Frame(id: "friend", day: 0, minute: 20, axis: 8, worth: 0.2, junk: 0.1, faces: 0, clip: true, seen: 3),
+            Frame(id: "passer-by", day: 0, minute: 40, axis: 12, worth: 0.2, junk: 0.1, faces: 0, clip: true, seen: 1),
+        ]) == [["a", "friend", "c"]])
+    }
+
+    /// A slide with nobody on it. Nothing on a screen looks like that.
+    @Test func aClipThatIsSurelySomewhereNeedsNobodyInIt() {
+        #expect(feed([told], leaving: [
+            Frame(id: "slide", day: 0, minute: 20, axis: 8, worth: 0.2, faces: 0, clip: true)
+        ]) == [["a", "slide", "c"]])
+    }
+
+    /// A friend's photograph lost its header in a chat, like everything that is saved
+    /// from one. Only when the probe is sure does it count as theirs.
+    @Test func aFriendsPhotographIsWelcome() {
+        func from(_ name: String, junk: Double) -> Frame {
+            Frame(id: name, day: 0, minute: 30, axis: 8, junk: junk, header: false, place: false, size: (1200, 1600))
+        }
+        let own = (0..<20).map { Frame(id: "own\($0)", day: 200 + $0, axis: 2 * $0, worth: 0.1) }
+        #expect(feed([told], leaving: own + [from("friend", junk: 0)]).first == ["a", "friend", "c"])
+        #expect(feed([told], leaving: own + [from("poster", junk: 0.1)]).first == ["a", "c"])
+    }
+
+    /// Apps save their pictures as large as the screen, and some of them are an evening.
+    @Test func aPictureAsLargeAsTheScreenHasToBeSurelyNoJunk() {
+        func saved(junk: Double) -> Frame {
+            Frame(id: "x", day: 0, minute: 30, axis: 8, junk: junk, header: false, size: (1242, 2208))
+        }
+        #expect(feed([told], leaving: [saved(junk: 0)]).first == ["a", "x", "c"])
+        #expect(feed([told], leaving: [saved(junk: 0.1)]).first == ["a", "c"])
+    }
+
+    /// Two pictures that have a page each would share one with it.
+    /// Five things a friend saw, saved in the same minute, and one the probe doubts. The
+    /// minute is that of the saving, so they are no three pictures of one moment.
+    @Test func whatAFriendSentInOneGoJoinsWhenItIsSurelyNoJunk() {
+        func sent(_ id: String, axis: Int, junk: Double = -0.2) -> Frame {
+            Frame(
+                id: id, day: 0, minute: 60, axis: axis, junk: junk,
+                header: false, place: false, size: (1170, 1560)
+            )
+        }
+        let own = [sent("one", axis: 20), sent("two", axis: 24)]
+        let left = [
+            sent("three", axis: 28), sent("four", axis: 32), sent("five", axis: 36),
+            sent("odd", axis: 40, junk: 0.1),
+        ]
+        #expect(Set(feed([own], leaving: left)[0]) == ["one", "two", "three", "four", "five"])
+    }
+
+    /// The walls hold back what was saved in one go. It may join a post, and is never one
+    /// by itself.
+    @Test func whatTheWallsHeldBackMayOnlyJoin() {
+        func saved(_ id: String, day: Int) -> Frame {
+            Frame(id: id, day: day, minute: 30, axis: 40, worth: 0.7, junk: -0.2, faces: 3, header: nil)
+        }
+        let after = feed(
+            [told] + (1...20).map { day in
+                [Frame(id: "o\(day)", day: day * 3, axis: 2 * (day % 28)),
+                 Frame(id: "q\(day)", day: day * 3, minute: 40, axis: 2 * ((day + 9) % 28))]
+            },
+            leaving: [saved("joins", day: 0), saved("alone", day: 100)],
+            arrived: ["joins", "alone"]
+        )
+        #expect(after[0] == ["a", "joins", "c"])
+        #expect(!after.joined().contains("alone"))
+    }
+
+    @Test func aPostNeedsAPictureSomebodyStopsFor() {
+        let own = [
+            Frame(id: "a", day: 0, axis: 0, worth: 0.6),
+            Frame(id: "c", day: 0, minute: 60, axis: 4, worth: 0.44),
+        ]
+        let plain = [
+            Frame(id: "x", day: 3, axis: 20, worth: 0.45),
+            Frame(id: "y", day: 3, minute: 20, axis: 24, worth: 0.45),
+        ]
+        let good = Frame(id: "z", day: 3, minute: 40, axis: 28, worth: 0.49)
+        #expect(feed([own], leaving: plain) == [["a", "c"]])
+        #expect(feed([own], leaving: plain + [good]) == [["a", "c"], ["z", "x", "y"]])
+    }
+
+    @Test func whatOnlyMakesTheOthersSmallerStaysOut() {
+        let three = told + [Frame(id: "e", day: 0, minute: 90, axis: 8)]
+        #expect(feed([three], leaving: [
+            Frame(id: "one", day: 0, minute: 30, axis: 12)
+        ]) == [["a", "c", "e"]])
+    }
+
+    /// Two files of one length minutes apart are one clip, saved twice.
+    /// Whoever filmed it has marked it.
+    @Test func aFavouriteClipNeedsNoJudgeEither() {
+        var clip = Frame(id: "clip", day: 0, minute: 30, axis: 8, junk: 0.1, faces: 0, clip: true)
+        #expect(feed([told], leaving: [clip]) == [["a", "c"]])
+        clip.favourite = true
+        #expect(feed([told], leaving: [clip]) == [["a", "clip", "c"]])
+    }
+
+    @Test func aClipThatWasSavedTwiceComesOnce() {
+        let after = feed([told], leaving: [
+            Frame(id: "clip", day: 0, minute: 20, axis: 8, clip: true, seconds: 37.3),
+            Frame(id: "again", day: 0, minute: 24, axis: 12, clip: true, seconds: 37.3),
+            Frame(id: "other", day: 0, minute: 28, axis: 16, clip: true, seconds: 12),
+        ])
+        #expect(after[0].filter { ["clip", "again"].contains($0) }.count == 1)
+        #expect(after[0].contains("other"))
+    }
+
+    @Test func whatWasHiddenDoesNotComeBackInAnotherPost() {
+        let gone = Self.post("gone", ["b", "z"], at: start).spec
+        let hidden = ReaderChoices(hidden: [HiddenChoice(post: gone, hiddenAt: start, isStory: true)])
+        #expect(feed([told], leaving: [Frame(id: "b", day: 0, minute: 30, axis: 8)], choices: hidden) == [["a", "c"]])
+    }
+
+    @Test func aPostWithAHeartStaysAsItIs() {
+        let loved = ReaderChoices(loved: [LovedPost(post: Self.post("p0", ["a", "c"], at: start).spec, lovedAt: start)])
+        #expect(feed([told], leaving: [Frame(id: "b", day: 0, minute: 30, axis: 8)], choices: loved) == [["a", "c"]])
+    }
+
+    /// The heart was given to the post as it was then, and feeds are made again.
+    @Test func aPostWithAHeartKeepsWhatItHadTakenIn() {
+        let loved = ReaderChoices(loved: [LovedPost(post: Self.post("p0", ["a", "b", "c"], at: start).spec, lovedAt: start)])
+        #expect(feed([told], leaving: [
+            Frame(id: "b", day: 0, minute: 30, axis: 8), Frame(id: "d", day: 0, minute: 40, axis: 12),
+        ], choices: loved) == [["a", "b", "c"]])
+    }
+
+    /// The same occasion was told differently since. The heart does not make one post of
+    /// the two.
+    @Test func aHeartDoesNotJoinTwoTellings() {
+        let loved = ReaderChoices(loved: [LovedPost(post: Self.post("p0", ["a", "b"], at: start).spec, lovedAt: start)])
+        #expect(feed([told], leaving: [Frame(id: "b", day: 0, minute: 30, axis: 8)], choices: loved) == [["a", "c"]])
+    }
+
+    /// A post that was told here and was given a heart is told again as it was.
+    @Test func aToldPostWithAHeartComesBackWhole() {
+        let post = Self.post("day-100\(FeedRanker.toldLast)x", ["y", "x"], at: start).spec
+        let more = untold + [Frame(id: "z", day: 100, minute: 40, axis: 52, worth: 0.9, faces: 2)]
+        #expect(!feed(pairs, leaving: more).contains(["y", "x"]))
+        #expect(feed(pairs, leaving: more, choices: ReaderChoices(loved: [LovedPost(post: post, lovedAt: start)])).contains(["y", "x"]))
+    }
+
+    /// Half of the post is a story the reader put away. It goes, and nothing that it takes
+    /// in keeps it.
+    @Test func aPostOfAHiddenStoryTakesInNothing() {
+        let gone = Self.post("gone", ["a", "z"], at: start).spec
+        let hidden = ReaderChoices(hidden: [HiddenChoice(post: gone, hiddenAt: start, isStory: true)])
+        #expect(feed([told], leaving: [Frame(id: "b", day: 0, minute: 30, axis: 8)], choices: hidden) == [["a", "c"]])
+    }
+
+    /// Pictures the reader never wants to see again are not in the library any more. What
+    /// looks like them stays away, and what is left of their occasion makes no post.
+    @Test func whatLooksLikeABanishedPictureStaysAwayToo() {
+        func feed(_ posts: [[Frame]], leaving left: [Frame], without: Frame) -> [[String]] {
+            let choice = HiddenChoice(post: Self.post("gone", [without.id], at: start).spec, hiddenAt: start, isStory: false)
+            return self.feed(posts, leaving: left, choices: ReaderChoices(hidden: [choice]), banished: [without])
+        }
+        let twin = Frame(id: "twin", day: 0, minute: 30, axis: 8, turned: 0.75)
+        #expect(feed([told], leaving: [twin], without: Frame(id: "z", day: 0, minute: 90, axis: 8)) == [["a", "twin", "c"]])
+        #expect(feed([told], leaving: [twin], without: Frame(id: "z", day: 0, minute: 29.8, axis: 8)) == [["a", "c"]])
+        let two = Frame(id: "two", day: 100, axis: 56, faces: 2)
+        #expect(feed(pairs, leaving: [two], without: Frame(id: "z", day: 103, axis: 60)).contains(["two"]))
+        #expect(!feed(pairs, leaving: [two], without: Frame(id: "z", day: 103, axis: 56, turned: 0.3)).joined().contains("two"))
+        #expect(!feed(pairs, leaving: [two], without: Frame(id: "z", day: 100, minute: 20, axis: 60)).joined().contains("two"))
+    }
+
+    @Test func whatLooksLikeAHiddenPictureStaysAwayToo() {
+        func hiding(_ id: String) -> ReaderChoices {
+            ReaderChoices(hidden: [
+                HiddenChoice(post: Self.post("gone", [id], at: start).spec, hiddenAt: start, isStory: true)
+            ])
+        }
+        let twin = Frame(id: "twin", day: 0, minute: 30, axis: 8, turned: 0.4)
+        #expect(feed([told], leaving: [twin]) == [["a", "twin", "c"]])
+        #expect(feed([told], leaving: [twin, Frame(id: "z", day: 0, minute: 28, axis: 8)], choices: hiding("z")) == [["a", "c"]])
+        // An evening that was put away with its post does not get another one.
+        let evening = untold + [Frame(id: "late", day: 100, minute: 300, axis: 48)]
+        #expect(feed([told] + others, leaving: evening).count == 22)
+        #expect(feed([told] + others, leaving: evening, choices: hiding("late")).count == 21)
+    }
+
+    @Test func whatGaveItsSeatToABetterOneStaysOut() {
+        #expect(feed([told], leaving: [Frame(id: "b", day: 0, minute: 30, axis: 8)], gone: ["b"]) == [["a", "c"]])
+    }
+
+    /// What a season left over is about no occasion.
+    @Test func aPageOfASeasonDoesNotGrow() {
+        #expect(feed([told], leaving: [Frame(id: "b", day: 0, minute: 30, axis: 8)], lens: .season) == [["a", "c"]])
+    }
+
+    /// Without a photograph in the feed there is nothing to hold a plain one against.
+    @Test func aFeedOfClipsTakesInGoodPicturesOnly() {
+        let film = [
+            Frame(id: "a", day: 0, axis: 0, clip: true, seen: 4),
+            Frame(id: "c", day: 0, minute: 60, axis: 4, clip: true, seen: 4),
+        ]
+        #expect(feed([film], leaving: [
+            Frame(id: "dull", day: 0, minute: 20, axis: 12, worth: 0.42, junk: -0.3),
+            Frame(id: "b", day: 0, minute: 30, axis: 8, worth: 0.6),
+        ]) == [["a", "b", "c"]])
+    }
+
+    // MARK: - An occasion nobody told
+
+    private let untold = [
+        Frame(id: "x", day: 100, axis: 40, worth: 0.6),
+        Frame(id: "y", day: 100, minute: 30, axis: 44, worth: 0.6),
+    ]
+
+    @Test func anOccasionNobodyToldGetsAPost() {
+        let before = [told] + others
+        let after = feed(before, leaving: untold)
+        let place = after.firstIndex { Set($0) == ["x", "y"] }
+        // Behind the first screenful, and not the last word either.
+        #expect(place.map { $0 >= 12 && $0 < after.count - 1 } == true)
+        var rest = after
+        if let place { rest.remove(at: place) }
+        #expect(rest == before.map { $0.map(\.id) })
+    }
+
+    /// It has to open on a photograph somebody would stop at.
+    @Test func anOccasionWithoutAGoodPictureStaysUntold() {
+        let plain = [
+            Frame(id: "x", day: 100, axis: 40, worth: 0.42),
+            Frame(id: "y", day: 100, minute: 30, axis: 44, worth: 0.42),
+        ]
+        #expect(feed([told] + others, leaving: plain).count == 21)
+        let film = [
+            Frame(id: "x", day: 100, axis: 40, worth: 0.6, junk: 0.1, clip: true),
+            Frame(id: "y", day: 100, minute: 30, axis: 44, worth: 0.6, junk: 0.1, clip: true),
+        ]
+        #expect(feed([told] + others, leaving: film).count == 21)
+    }
+
+    /// Two friends are a post by themselves, and one plain face is not.
+    @Test func onePictureTellsAnOccasionWhenItIsMoreThanAFace() {
+        let two = Frame(id: "two", day: 100, axis: 56, worth: 0.5, faces: 2)
+        let one = Frame(id: "one", day: 103, axis: 58, worth: 0.5, faces: 1)
+        let after = feed(pairs, leaving: [two, one])
+        #expect(after.contains(["two"]))
+        #expect(!after.joined().contains("one"))
+    }
+
+    /// Whoever took it has marked it, which is more than a judge can say.
+    @Test func aFavouriteNeedsNoJudge() {
+        var one = Frame(id: "one", day: 100, axis: 56, worth: 0.3)
+        #expect(!feed(pairs, leaving: [one]).joined().contains("one"))
+        one.favourite = true
+        #expect(feed(pairs, leaving: [one]).contains(["one"]))
+    }
+
+    /// The best picture of a day is too small for a page. The next best is not.
+    @Test func theNextBestTellsADayWhoseBestCannot() {
+        let day = [
+            Frame(id: "tiny", day: 100, axis: 56, worth: 0.8, faces: 2),
+            Frame(id: "large", day: 100, minute: 1, axis: 56, turned: 0.3, worth: 0.6, faces: 2),
+        ]
+        #expect(feed(pairs, leaving: day).contains(["tiny"]))
+        #expect(feed(pairs, leaving: day, pageless: ["tiny"]).contains(["large"]))
+    }
+
+    /// Two pictures minutes apart are no less of a story when one of them could stand alone.
+    @Test func aGoodPairIsToldLikeAFairOne() {
+        for worth in [0.5, 0.9] {
+            let pair = [
+                Frame(id: "one", day: 100, axis: 56, worth: worth, faces: 2),
+                Frame(id: "two", day: 100, minute: 2, axis: 58, worth: worth, faces: 3),
+            ]
+            #expect(feed(pairs, leaving: pair).contains { Set($0) == ["one", "two"] })
+        }
+    }
+
+    /// What was saved in one go joins a post, and two of it are still nobody's day. Nor are
+    /// they when the final judge takes away what was the owner's own.
+    @Test func savedPicturesAreNoPostAmongThemselves() {
+        let saved = [
+            Frame(id: "s1", day: 100, axis: 56, worth: 0.7, junk: -0.2, faces: 3, header: nil),
+            Frame(id: "s2", day: 100, minute: 20, axis: 60, worth: 0.7, junk: -0.2, faces: 3, header: nil),
+        ]
+        let blurred = Frame(id: "clip", day: 100, minute: 40, axis: 58, score: 0.02, faces: 0, clip: true)
+        #expect(feed(pairs, leaving: saved).count == 22)
+        #expect(feed(pairs, leaving: saved, arrived: ["s1", "s2"]).count == 21)
+        #expect(feed(pairs, leaving: saved + [blurred], arrived: ["s1", "s2"]).count == 21)
+    }
+
+    /// The view from the same window a month later.
+    @Test func aSceneTheFeedHasIsNoPostByItself() {
+        let before = Frame(id: "before", day: 100, axis: 56, worth: 0.5, faces: 2)
+        let again = Frame(id: "again", day: 130, axis: 56, turned: 0.5, worth: 0.5, faces: 2)
+        #expect(feed(pairs, leaving: [again]).contains(["again"]))
+        #expect(!feed(pairs + [[before]], leaving: [again]).joined().contains("again"))
+        // Told a moment ago counts as well.
+        #expect(feed(pairs, leaving: [before, again]).count == 22)
+    }
+
+    /// A press photograph is always good to look at, so how good it is says nothing.
+    @Test func aSavedPictureIsNoPostByItself() {
+        let camera = (0..<100).map {
+            Frame(id: "r\($0)", day: 200 + $0, axis: 2 * ($0 % 28), worth: 0.1)
+        }
+        func saved(_ faces: Int) -> Frame {
+            Frame(id: "saved", day: 100, axis: 56, worth: 0.9, junk: -0.3, faces: faces, header: false, place: false, size: (1000, 2400))
+        }
+        #expect(!feed(pairs, leaving: camera + [saved(1)]).joined().contains("saved"))
+        #expect(feed(pairs, leaving: camera + [saved(3)]).contains(["saved"]))
+    }
+
+    /// The editor lowers its bars for a short feed, so that it keeps what it has. What
+    /// is added to one has to be as good as in a long one.
+    @Test func aShortFeedIsNotFilledUp() {
+        #expect(feed([told], leaving: [
+            Frame(id: "x", day: 100, axis: 40, worth: 0.36, junk: -0.3),
+            Frame(id: "y", day: 100, minute: 30, axis: 44, worth: 0.36, junk: -0.3),
+        ]).count == 1)
+    }
+
+    @Test func aShortFeedKeepsItsLastWord() {
+        let after = feed([told] + others.prefix(3), leaving: untold)
+        #expect(after.count == 5)
+        #expect(after.first == ["a", "c"])
+        #expect(after.last == ["o3"])
+    }
+
+    /// The feed has a length, and the best of what nobody told comes first.
+    @Test func aFullFeedTakesInTheBestAndNoMore() {
+        let better = [
+            Frame(id: "z", day: 103, axis: 48, worth: 0.8),
+            Frame(id: "w", day: 103, minute: 30, axis: 52, worth: 0.8),
+        ]
+        let before = [told] + others
+        #expect(feed(before, leaving: untold + better, limit: 21).count == 21)
+        let after = feed(before, leaving: untold + better, limit: 22)
+        #expect(after.count == 22)
+        #expect(after.contains { Set($0) == ["z", "w"] })
+        #expect(feed(before, leaving: untold + better, limit: 40).count == 23)
+    }
+
+    /// An empty feed has nothing to say about what would be good enough for it.
+    @Test func nothingIsAddedToNothing() {
+        #expect(feed([], leaving: untold).isEmpty)
+    }
+
+    @Test func aTinyPictureHasRoomBesideOthersAndNoPageToItself() {
+        func asset(_ id: String, _ long: Int) -> AssetRecord {
+            AssetRecord(
+                stableID: id, creationDate: start, coordinate: nil, mediaType: .photo,
+                duration: 0, pixelWidth: long * 3 / 4, pixelHeight: long
+            )
+        }
+        let assets = (0..<30).map { asset("big\($0)", 4032) } + [asset("tiny", 640)]
+        let context = PostGenerationContext(
+            assets: assets,
+            signals: Dictionary(uniqueKeysWithValues: assets.map {
+                ($0.stableID, VisionSignals(assetID: $0.stableID, aestheticScore: 0.6))
+            }),
+            configuration: .default
+        )
+        let event = CaptureEvent(
+            id: "day", assetIDs: assets.map(\.stableID), startDate: start, endDate: start,
+            localDayKey: "2023-11-14"
+        )
+        func told(_ ids: [String]) -> Bool {
+            PostCandidateGenerator.telling(of: event, with: ids, context: context) != nil
+        }
+        #expect(told(["big0"]))
+        #expect(!told(["tiny"]))
+        #expect(told(["big0", "tiny"]))
+    }
+
+    /// The feed is one of stories. Where half of it is single pictures already, none is
+    /// added.
+    @Test func singlePicturesDoNotTakeOver() {
+        let after = feed([told] + others, leaving: (0..<9).map {
+            Frame(id: "two\($0)", day: 100 + $0, axis: 40 + 2 * $0, worth: 0.5, faces: 2)
+        })
+        #expect(after.count == 21)
+    }
+
+    /// An evening of songs: the post that has room takes them, and what it has no room
+    /// for is a post of its own.
+    @Test func theClipsOfAShowAreAPostOfTheirOwn() {
+        let crowd = [SceneLabel("concert", confidence: 0.8)]
+        let full = (0..<10).map {
+            Frame(id: "f\($0)", day: 0, minute: 12 * Double($0), axis: 2 * $0, labels: crowd)
+        }
+        let songs = (0..<12).map {
+            Frame(
+                id: "s\($0)", day: 0, minute: 12 * Double($0) + 4, axis: 30 + 2 * $0,
+                worth: $0 == 5 ? 0.3 : 0.2, labels: crowd, clip: true
+            )
+        }
+        let after = feed([full] + others, leaving: songs)
+        let film = after.filter { $0.contains { $0.hasPrefix("s") } }
+        #expect(film.count == 1)
+        #expect(film.first?.count == 8)
+        #expect(after.first == full.map(\.id))
+    }
+
+    /// Four clips from one seat are one clip, and one clip is no post.
+    @Test func clipsThatLookAlikeAreNoFilm() {
+        let crowd = [SceneLabel("concert", confidence: 0.8)]
+        let songs = (0..<4).map {
+            Frame(
+                id: "s\($0)", day: 100, minute: 5 * Double($0), axis: 30,
+                turned: Double($0) * 2 * asin(alike * 0.8 / 2) / 3,
+                worth: 0.2, labels: crowd, clip: true
+            )
+        }
+        #expect(feed([told] + others, leaving: songs).count == 21)
+    }
+
+    /// What has not been looked at yet may be the picture that tells it.
+    @Test func nobodyIsToldBeforeEverythingWasLookedAt() {
+        #expect(feed([told] + others, leaving: untold, looked: 0.6).count == 21)
+    }
+
+    @Test func aTableAndAWallAreNotAnOuting() {
+        let things = (0..<4).map {
+            Frame(id: "t\($0)", day: 100, minute: 20 * Double($0), axis: 40 + 2 * $0, worth: 0.6, faces: 0)
+        }
+        #expect(feed([told] + others, leaving: things).count == 21)
+    }
+
+    /// The animal of the house is photographed every week. One post in fifteen is about
+    /// it, and it is the picture that looks least like the others.
+    @Test func thePetHasAShareOfItsOwn() {
+        let dog = (0..<6).map {
+            Frame(id: "dog\($0)", day: 100 + 7 * $0, axis: $0 == 4 ? 50 : 40, turned: 0.01 * Double($0), worth: 0.7, faces: 0)
+        }
+        let known = [Frame(id: "sofa", day: 130, axis: 40, worth: 0.7), Frame(id: "sofa2", day: 130, minute: 50, axis: 44, worth: 0.7)]
+        let after = feed([told] + others + [known], leaving: dog, pets: Set(dog.map(\.id) + ["sofa"]))
+        #expect(after.count == 23)
+        #expect(after.contains(["dog4"]))
+    }
+
+    @Test func anAnimalMetOnTheWayIsAPictureLikeAnyOther() {
+        #expect(feed([told] + others, leaving: untold, pets: ["x"]).count == 22)
+    }
+
+    /// The morning was told and the evening was not.
+    @Test func theEveningOfAToldDayIsAnOccasionToo() {
+        let evening = [
+            Frame(id: "e1", day: 0, minute: 500, axis: 40, worth: 0.6),
+            Frame(id: "e2", day: 0, minute: 530, axis: 44, worth: 0.6),
+        ]
+        let after = feed([told] + others, leaving: evening)
+        #expect(after.contains { Set($0) == ["e1", "e2"] })
+        #expect(after[0] == ["a", "c"])
+    }
+
+    /// Four of one minute: the evening shows three, and the morning is not about it.
+    @Test func whatAnEveningLeavesOverIsNoMorning() {
+        let after = feed([told] + others, leaving: (0..<4).map {
+            Frame(id: "e\($0)", day: 0, minute: 500 + Double($0), axis: 40 + 4 * $0, worth: 0.6)
+        })
+        #expect(after[0] == ["a", "c"])
+        #expect(after.joined().count { $0.hasPrefix("e") } == 3)
+    }
+}

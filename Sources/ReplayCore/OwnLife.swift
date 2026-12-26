@@ -21,9 +21,14 @@ struct CaptureShapes: Sendable {
     private let withoutCamera: [Double]
     /// Stills as tall and narrow as a phone's screen that no camera wrote.
     let offAScreen: [AssetRecord]
+    /// Stills in which somebody looked for a camera's name and found none, by date.
+    private let unsigned: [AssetRecord]
 
     init(assets: [AssetRecord]) {
         offAScreen = assets.filter(Self.isOffAScreen)
+        unsigned = assets.map(\.asFound)
+            .filter { $0.mediaType == .photo && $0.provenance.headerProvenAbsent }
+            .sorted { $0.creationDate < $1.creationDate }
         var stills: [Double] = []
         var everything: [Double] = []
         var withoutCamera: [Double] = []
@@ -46,6 +51,12 @@ struct CaptureShapes: Sendable {
         self.stills = stills.sorted()
         self.everything = everything.sorted()
         self.withoutCamera = withoutCamera.sorted()
+    }
+
+    func unsigned(within span: TimeInterval, of date: Date) -> ArraySlice<AssetRecord> {
+        let first = unsigned.partitioningIndex { $0.creationDate >= date - span }
+        let end = unsigned.partitioningIndex { $0.creationDate > date + span }
+        return unsigned[first..<end]
     }
 
     /// As tall as a phone's screen and narrow like one, though no camera wrote it and
@@ -166,7 +177,7 @@ extension FeedRanker {
                ((alone || worth(ids) < middle)
                 && ids.allSatisfy { isUnwitnessed($0, shapes: shapes, desk: desk) })
                 || !alone && ids.allSatisfy({
-                    cameInWithClutter($0, shapes: shapes, desk: desk, context: context)
+                    cameInWithClutter($0, shapes: shapes, desk: desk)
                 }) {
                 outcome.unwitnessedPosts += 1
                 gone.insert(index)
@@ -227,18 +238,14 @@ extension FeedRanker {
     /// format, and some of its pictures look like a beach at night and claim a
     /// camera; the one that gave itself away speaks for the rest. Several have to
     /// agree: one cropped photograph may well share its shape with a joke.
-    private static func cameInWithClutter(
-        _ id: String, shapes: CaptureShapes, desk: EditorDesk, context: RankingContext
+    static func cameInWithClutter(
+        _ id: String, shapes: CaptureShapes, desk: EditorDesk
     ) -> Bool {
         guard let asset = desk.assetsByID[id], asset.mediaType == .photo,
               shapes.isForeign(asset), let probe = desk.configuration.junkProbe
         else { return false }
-        return context.assets.contains {
-            let other = $0.asFound
-            guard other.stableID != id, other.mediaType == .photo,
-                  abs(other.creationDate.timeIntervalSince(asset.creationDate)) <= sameHours,
-                  other.provenance.headerProvenAbsent,
-                  CaptureShapes.isSameFormat(asset, other),
+        return shapes.unsigned(within: sameHours, of: asset.creationDate).contains { other in
+            guard other.stableID != id, CaptureShapes.isSameFormat(asset, other),
                   let signal = desk.signals[other.stableID],
                   let junk = probe.probability(
                     embedding: signal.featureVector,
@@ -322,7 +329,8 @@ extension FeedRanker {
         return worth < (known ? junk : min(junk, 0.5))
     }
 
-    /// Gives a finished post a smaller set of its own frames.
+    /// Gives a finished post a smaller set of its own frames, or, with `founders` as
+    /// those it had, a larger one.
     static func reseat(
         _ order: [String], at index: Int,
         prepared: inout [PreparedPost],
@@ -330,7 +338,8 @@ extension FeedRanker {
         candidateAssetSets: inout [Set<String>],
         candidateRecipes: inout [String],
         assetsByID: [String: AssetRecord],
-        context: RankingContext
+        context: RankingContext,
+        founders: [String] = []
     ) {
         let kept = Set(order)
         prepared[index].spec.orderedAssetIDs = order
@@ -345,7 +354,8 @@ extension FeedRanker {
             assetsByID: assetsByID, signals: context.signals
         )
         refreshCaptionAfterTrim(
-            &prepared[index], assetsByID: assetsByID, context: context
+            &prepared[index], assetsByID: assetsByID, context: context,
+            founders: founders
         )
     }
 }
