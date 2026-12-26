@@ -27,8 +27,8 @@ when the app is created.
 
 | Name | Why |
 | --- | --- |
-| Replay: Camera Roll Feed | Says exactly what it is. The first choice. |
-| Replay: Your Photos, as a Feed | The clearest sentence, a little long. |
+| Replay: Your Life in Posts | Says what sets it apart: it makes the posts for you. The first choice. |
+| Replay: Camera Roll Feed | Clear, but others show a camera roll as a feed, photo by photo, and one is called nearly that. |
 | Replay Photo Memories | Easiest to find by searching, least distinct. |
 
 The name under the icon stays "Replay".
@@ -36,26 +36,27 @@ The name under the icon stays "Replay".
 ## Subtitle
 
 <!-- limit 30 -->
-> Your camera roll as a feed
+> Made from your camera roll
 
 ## Promotional text
 
 <!-- limit 170 -->
-> Your best days, one swipe at a time. Replay turns the photos already on your iPhone into a full-screen feed of memories. No account and nothing uploaded.
+> A hundred photos of one morning, three worth posting. Replay finds them and makes the post. Your camera roll becomes a feed of your own life. Nothing is uploaded.
 
 ## Description
 
 <!-- limit 4000 -->
-> Thousands of photos, and you never look at them. Replay goes through your camera roll and turns it into a feed made only of your own life.
+> You took a hundred photos that morning. Three of them are worth a post, and you will never go and look for them. Replay does.
 >
-> Swipe up for the next memory. Swipe sideways for the rest of that day. A weekend away, a dinner, a year of the same walk: photos that belong together come together, with the place and the date.
+> It goes through your camera roll, puts the photos that belong together into one post, keeps the best of them and leaves out the rest: the screenshots, the receipts and the nine that look the same. A weekend away, a dinner, a year of the same walk, each with its place and its date. What comes out is a feed made only of your own life.
+>
+> Swipe up for the next memory. Swipe sideways for the rest of that day.
 >
 > MADE FOR LOOKING
 > • Full screen, one memory at a time
 > • Every photo as you took it, with no filters
 > • Videos play where they belong, with their own sound when you tap
 > • Quiet music picked to suit each memory, or your own songs
-> • Screenshots, receipts and near-duplicates are left out
 >
 > YOURS ALONE
 > • Everything happens on your iPhone
@@ -82,7 +83,7 @@ Words already in the name and subtitle count on their own, so they are not
 repeated here.
 
 <!-- limit 100 -->
-> memories,album,gallery,slideshow,diary,journal,throwback,flashback,on this day,travel,family,private
+> memories,feed,album,gallery,slideshow,diary,journal,throwback,flashback,travel,family,private
 
 ## Category
 
