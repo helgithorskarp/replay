@@ -7,7 +7,7 @@ import ReplayCore
 struct NewPhotographs {
     let assets: [AssetRecord]
     let signals: [String: VisionSignals]
-    let embeddings: [String: [Float]]
+    let embeddings: [String: FeaturePrint]
     let plates: [String: GreyPlate]
     let configuration: TuningConfiguration
     let deviceTimeZone: TimeZone

@@ -8,7 +8,7 @@ public struct ReplayPipelineInput: Sendable {
     /// `VisionSignals.featureVector` in every distance computation (cohesion,
     /// dedupe, event discontinuity). Assets without an entry keep the compact
     /// fallback, so partially filled sidecars degrade gracefully.
-    public var fullEmbeddings: [String: [Float]]
+    public var fullEmbeddings: [String: FeaturePrint]
     /// The frames themselves, small and grey, for `SameShot`. A frame without
     /// one is judged by its clock and its print.
     public var plates: [String: GreyPlate]
@@ -68,7 +68,7 @@ public struct ReplayPipelineInput: Sendable {
     public init(
         assets: [AssetRecord],
         signals: [String: VisionSignals],
-        fullEmbeddings: [String: [Float]] = [:],
+        fullEmbeddings: [String: FeaturePrint] = [:],
         plates: [String: GreyPlate] = [:],
         referenceDate: Date = Date(),
         deviceTimeZone: TimeZone = .current,
@@ -126,9 +126,8 @@ public struct ReplayPipelineInput: Sendable {
         guard !fullEmbeddings.isEmpty else { return signals }
         var resolved = signals
         for (assetID, vector) in fullEmbeddings {
-            guard var signal = resolved[assetID], !vector.isEmpty else { continue }
-            signal.featureVector = vector.map(Double.init)
-            resolved[assetID] = signal
+            guard !vector.isEmpty else { continue }
+            resolved[assetID]?.look = .whole(vector)
         }
         return resolved
     }

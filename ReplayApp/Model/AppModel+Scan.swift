@@ -194,7 +194,7 @@ extension AppModel {
             persisted.cropHints[assetID] = result.cropHint
             persisted.ioFailureReasons.removeValue(forKey: assetID)
             if !result.fullFeatureVector.isEmpty {
-                fullEmbeddings[assetID] = result.fullFeatureVector
+                fullEmbeddings[assetID] = FeaturePrint(result.fullFeatureVector)
                 try? await persistence.appendEmbedding(
                     assetID: assetID, vector: result.fullFeatureVector
                 )

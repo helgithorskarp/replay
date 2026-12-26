@@ -422,7 +422,7 @@ actor AppPersistence {
     /// the file did not open this launch, and only the reader can tell which. See
     /// `ScanStateGuard.vectorsToReadAgain`.
     struct EmbeddingSidecar: Sendable {
-        var vectors: [String: [Float]] = [:]
+        var vectors: [String: FeaturePrint] = [:]
         var couldNotBeRead = false
     }
 
@@ -439,13 +439,7 @@ actor AppPersistence {
             return EmbeddingSidecar(couldNotBeRead: true)
         }
         if let only { records = records.filter { only.contains($0.key) } }
-        return EmbeddingSidecar(vectors: records.mapValues { payload in
-            payload.withUnsafeBytes { bytes in
-                (0..<bytes.count / 2).map {
-                    Float(bytes.loadUnaligned(fromByteOffset: $0 * 2, as: Float16.self))
-                }
-            }
-        })
+        return EmbeddingSidecar(vectors: records.mapValues(FeaturePrint.init(halves:)))
     }
 
     func appendEmbedding(assetID: String, vector: [Float]) throws {

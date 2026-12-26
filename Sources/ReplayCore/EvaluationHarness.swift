@@ -574,7 +574,7 @@ public struct EvaluationHarness: Sendable {
     public func evaluate(
         snapshot: IndexSnapshot,
         name: String = "index snapshot",
-        fullEmbeddings: [String: [Float]] = [:],
+        fullEmbeddings: [String: FeaturePrint] = [:],
         plates: [String: GreyPlate] = [:]
     ) throws -> EvaluationReport {
         let knownJunk = Set(snapshot.decisions.compactMap { decision -> String? in

@@ -37,7 +37,7 @@ enum Strangeness: Int {
 struct RandomLibrary {
     var assets: [AssetRecord] = []
     var signals: [String: VisionSignals] = [:]
-    var embeddings: [String: [Float]] = [:]
+    var embeddings: [String: FeaturePrint] = [:]
     var deviceTimeZone: TimeZone = .gmt
     var now = Date(timeIntervalSince1970: 1_780_000_000)
     var strangeness = Strangeness.plain
@@ -186,7 +186,7 @@ struct LibraryMaker {
                 }
                 library.signals[record.stableID] = seen
                 if hasSidecar, !ownLong.isEmpty, dice.chance(0.97) {
-                    library.embeddings[record.stableID] = shifted(ownLong, by: 0.02).map(Float.init)
+                    library.embeddings[record.stableID] = FeaturePrint(shifted(ownLong, by: 0.02).map(Float.init))
                 }
             }
             date += pace * dice.between(0.2, 2)

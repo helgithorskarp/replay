@@ -149,7 +149,7 @@ let deviceTimeZone = ShippedInputs.deviceTimeZone(environment: environment)
 let resolvedConfiguration = configuration
 func input(
     signals: [String: VisionSignals],
-    embeddings: [String: [Float]],
+    embeddings: [String: FeaturePrint],
     complete: Bool,
     calibration: CalibrationPopulation?,
     retained: [PostSpec] = [],

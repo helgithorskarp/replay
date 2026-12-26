@@ -47,7 +47,10 @@ struct SidecarFile {
             intactLength = 0
             return [:]
         }
-        guard let data = try? Data(contentsOf: url) else {
+        // Mapped, so that a hundred thousand records are the file's memory and not
+        // the app's. Nothing below `intactLength` is ever written again, and a file
+        // that is replaced or removed stays as it was for whoever is reading it.
+        guard let data = try? Data(contentsOf: url, options: .alwaysMapped) else {
             intactLength = nil
             return nil
         }

@@ -63,7 +63,7 @@ def main():
     if not os.path.exists(os.path.join(library, 'index.json')):
         sys.exit(f'{library}/index.json is missing')
 
-    swapped = ['PhotoLibraryAdapter.swift', 'VisionAdapter.swift']
+    swapped = ['PhotoLibraryAdapter.swift', 'VisionAdapter.swift', 'MainThreadWatch.swift']
     # The Qwen folder is git-ignored and nothing reads it, but a checkout that
     # still has it on disk would copy 2.9 GB into every mirror.
     sync(f'{ROOT}/ReplayApp', f'{out}/ReplayApp',
@@ -79,6 +79,8 @@ def main():
     adapter = open(f'{HERE}/FolderPhotoLibrary.swift').read()
     write(f'{out}/ReplayApp/Adapters/PhotoLibraryAdapter.swift',
           adapter.replace('__REPLAY_LIBRARY__', library))
+    write(f'{out}/ReplayApp/Debug/MainThreadWatch.swift',
+          open(f'{HERE}/MainThreadWatch.swift').read())
 
     vision = open(f'{ROOT}/ReplayApp/Adapters/VisionAdapter.swift').read()
     opening = '        let raw = try await analyze(image)\n'

@@ -239,7 +239,7 @@ final class AppModel {
     /// Full feature prints keyed by asset ID, kept out of the observable JSON
     /// state. The pipeline uses them in place of the compact 64-d vectors wherever
     /// they exist.
-    @ObservationIgnored var fullEmbeddings: [String: [Float]] = [:]
+    @ObservationIgnored var fullEmbeddings: [String: FeaturePrint] = [:]
     /// The vectors' file was there and did not open this launch, which is not
     /// the same as holding nothing. See `ScanStateGuard.vectorsToReadAgain`.
     @ObservationIgnored var embeddingsCouldNotBeRead = false

@@ -64,7 +64,7 @@ final class PersistenceTests: XCTestCase {
         XCTAssertEqual(try size(of: vectorsURL), whole, "and the file did not grow")
 
         let read = await AppPersistence(root: root).loadEmbeddings()
-        XCTAssertEqual(read.vectors["photo-39"], vector("photo-39"))
+        XCTAssertEqual(read.vectors["photo-39"], FeaturePrint(vector("photo-39")))
     }
 
     /// A phone that already carries the damage: good records behind a torn one.

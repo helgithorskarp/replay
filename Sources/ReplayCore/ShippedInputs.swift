@@ -137,35 +137,9 @@ public enum ShippedInputs {
     /// Format, as a device pull writes it and `replay-ingest` re-writes it:
     /// uint16 id length, id bytes, uint16 dimension, then that many float16
     /// values, repeated to the end of the file.
-    public static func embeddingSidecar(data: Data) -> [String: [Float]] {
-        var vectors: [String: [Float]] = [:]
-        var offset = 0
-        func readUInt16() -> Int? {
-            guard offset + 2 <= data.count else { return nil }
-            let value = Int(data[offset]) | (Int(data[offset + 1]) << 8)
-            offset += 2
-            return value
-        }
-        while offset < data.count {
-            guard let idLength = readUInt16(),
-                  offset + idLength <= data.count,
-                  let id = String(
-                    data: data.subdata(in: offset..<(offset + idLength)),
-                    encoding: .utf8
-                  ) else { break }
-            offset += idLength
-            guard let dimension = readUInt16(),
-                  offset + dimension * 2 <= data.count else { break }
-            let vectorData = data.subdata(in: offset..<(offset + dimension * 2))
-            offset += dimension * 2
-            var vector = [Float](repeating: 0, count: dimension)
-            vectorData.withUnsafeBytes { bytes in
-                let halves = bytes.bindMemory(to: Float16.self)
-                for index in 0..<dimension { vector[index] = Float(halves[index]) }
-            }
-            vectors[id] = vector
-        }
-        return vectors
+    public static func embeddingSidecar(data: Data) -> [String: FeaturePrint] {
+        SidecarRecords.read(data, unit: MemoryLayout<Float16>.size)
+            .payloads.mapValues(FeaturePrint.init(halves:))
     }
 
     /// Where a snapshot's sidecar lives, in the order the loop writes them:
@@ -184,11 +158,11 @@ public enum ShippedInputs {
     /// space, which is a fact worth printing rather than inferring.
     public static func embeddingSidecar(
         besides snapshot: URL
-    ) -> Loaded<[String: [Float]]> {
+    ) -> Loaded<[String: FeaturePrint]> {
         let candidates = embeddingSidecarCandidates(besides: snapshot)
         guard let url = candidates.first(where: {
             FileManager.default.fileExists(atPath: $0.path)
-        }), let data = try? Data(contentsOf: url) else {
+        }), let data = try? Data(contentsOf: url, options: .alwaysMapped) else {
             return Loaded(
                 value: [:],
                 banner: "sidecar: none beside \(snapshot.lastPathComponent) — "
@@ -224,7 +198,7 @@ public enum ShippedInputs {
         let found = [GreyPlate.sidecarName, "\(stem).plates.bin"]
             .map { folder.appendingPathComponent($0) }
             .first { FileManager.default.fileExists(atPath: $0.path) }
-        guard let found, let data = try? Data(contentsOf: found) else {
+        guard let found, let data = try? Data(contentsOf: found, options: .alwaysMapped) else {
             return Loaded(
                 value: [:],
                 banner: "plates: none for \(snapshot.lastPathComponent) — "

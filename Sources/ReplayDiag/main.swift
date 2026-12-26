@@ -48,59 +48,12 @@ let (snap, measured) = {
 }()
 print(measured)
 
-// A pulled embeddings sidecar beside the snapshot (embeddings-v1.bin, or
-// <snapshot-stem>-embeddings.bin) puts diag in the same embedding space the
-// device runs in — without it, distances come from the 64-d compact fallback
-// and every threshold conclusion is about the wrong geometry.
-let sidecarCandidates = [
-    url.deletingLastPathComponent().appendingPathComponent("embeddings-v1.bin"),
-    url.deletingPathExtension().appendingPathExtension("embeddings.bin"),
-]
-var fullEmbeddings: [String: [Float]] = [:]
-if let sidecarURL = sidecarCandidates.first(where: {
-    FileManager.default.fileExists(atPath: $0.path)
-}), let data = try? Data(contentsOf: sidecarURL) {
-    var offset = 0
-    func readUInt16() -> Int? {
-        guard offset + 2 <= data.count else { return nil }
-        let value = Int(data[offset]) | (Int(data[offset + 1]) << 8)
-        offset += 2
-        return value
-    }
-    while offset < data.count {
-        guard let idLength = readUInt16(),
-              offset + idLength <= data.count,
-              let id = String(
-                data: data.subdata(in: offset..<(offset + idLength)),
-                encoding: .utf8
-              ) else { break }
-        offset += idLength
-        guard let dimension = readUInt16(),
-              offset + dimension * 2 <= data.count else { break }
-        let vectorData = data.subdata(in: offset..<(offset + dimension * 2))
-        offset += dimension * 2
-        var vector = [Float](repeating: 0, count: dimension)
-        vectorData.withUnsafeBytes { bytes in
-            let halves = bytes.bindMemory(to: Float16.self)
-            for index in 0..<dimension {
-                vector[index] = Float(halves[index])
-            }
-        }
-        fullEmbeddings[id] = vector
-    }
-    print("sidecar: \(fullEmbeddings.count) full embeddings from \(sidecarURL.lastPathComponent)")
-    let sample = Array(fullEmbeddings.values.prefix(5))
-    for vector in sample {
-        let norm = (vector.reduce(0) { $0 + Double($1) * Double($1) }).squareRoot()
-        print("  norm \(String(format: "%.4f", norm)) dim \(vector.count) head \(vector.prefix(4).map { String(format: "%.3f", $0) })")
-    }
-    if sample.count >= 2 {
-        let d = zip(sample[0], sample[1]).reduce(0.0) { $0 + Double($1.0 - $1.1) * Double($1.0 - $1.1) }.squareRoot()
-        print("  sample pair distance \(String(format: "%.4f", d))")
-    }
-} else {
-    print("sidecar: none found — running on compact 64-d vectors")
-}
+// A pulled embeddings sidecar beside the snapshot puts diag in the same embedding
+// space the device runs in — without it, distances come from the 64-d compact
+// fallback and every threshold conclusion is about the wrong geometry.
+let sidecar = ShippedInputs.embeddingSidecar(besides: url)
+let fullEmbeddings = sidecar.value ?? [:]
+print(sidecar.banner)
 let plateSidecar = ShippedInputs.plateSidecar(besides: url)
 let plates = plateSidecar.value ?? [:]
 print(plateSidecar.banner)

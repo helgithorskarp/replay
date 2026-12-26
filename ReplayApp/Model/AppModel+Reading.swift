@@ -370,7 +370,7 @@ extension AppModel {
             persisted.signals[id] = ReadBeforeShow.keepingWords(of: glance, in: whole.signals)
             persisted.cropHints[id] = whole.cropHint
             persisted.checkpoint.scoredAssetIDs.insert(id)
-            fullEmbeddings[id] = whole.fullFeatureVector
+            fullEmbeddings[id] = FeaturePrint(whole.fullFeatureVector)
             try? await persistence.appendEmbedding(
                 assetID: id, vector: whole.fullFeatureVector
             )

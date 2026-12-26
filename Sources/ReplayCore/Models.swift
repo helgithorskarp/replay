@@ -280,7 +280,13 @@ public struct VisionSignals: Codable, Hashable, Sendable {
     public var faceRects: [NormalizedRect]
     public var sceneLabels: [SceneLabel]
     /// A normalized synthetic or Vision-derived vector used only for distance.
-    public var featureVector: [Double]
+    public var featureVector: [Double] {
+        get { look.values }
+        set { look = .short(newValue) }
+    }
+    /// Its whole print from the file beside the index stands in for the short one
+    /// while a feed is made.
+    var look: Look
     public var videoFrames: [VideoFrameSignal]
     /// Bounding-box statistics from Vision text detection: geometry only, to tell a
     /// small real-world sign from a screen, document or text-heavy meme.
@@ -333,6 +339,14 @@ public struct VisionSignals: Codable, Hashable, Sendable {
     /// it is shown, or behind the reader.
     public var isGlance: Bool?
 
+    private enum CodingKeys: String, CodingKey {
+        case assetID, aestheticScore, isUtility, faceRects, sceneLabels
+        case look = "featureVector"
+        case videoFrames, textRegionCount, textRegionCoverage, recognizedText
+        case textReadLongestSide, meanLinearRGB, framing, faceQuality, expression
+        case isGlance
+    }
+
     /// A field added here must never cost a user their library's signals.
     ///
     /// Recomputing them means running Vision over every asset again. A non-optional
@@ -354,9 +368,9 @@ public struct VisionSignals: Codable, Hashable, Sendable {
         sceneLabels = try container.decodeIfPresent(
             [SceneLabel].self, forKey: .sceneLabels
         ) ?? []
-        featureVector = try container.decodeIfPresent(
-            [Double].self, forKey: .featureVector
-        ) ?? []
+        look = try container.decodeIfPresent(
+            Look.self, forKey: .look
+        ) ?? .short([])
         videoFrames = try container.decodeIfPresent(
             [VideoFrameSignal].self, forKey: .videoFrames
         ) ?? []
@@ -408,7 +422,7 @@ public struct VisionSignals: Codable, Hashable, Sendable {
         self.isUtility = isUtility
         self.faceRects = faceRects.filter(\.isFinite)
         self.sceneLabels = Array(sceneLabels.sorted { $0.confidence > $1.confidence }.prefix(10))
-        self.featureVector = featureVector.ifFinite
+        look = .short(featureVector.ifFinite)
         self.videoFrames = videoFrames
         self.textRegionCount = textRegionCount.map { max(0, $0) }
         self.textRegionCoverage = textRegionCoverage.map {

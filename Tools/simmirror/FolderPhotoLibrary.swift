@@ -48,7 +48,7 @@ enum FolderReadings {
     /// The full prints a phone keeps beside its index. On the compact ones in the
     /// index itself nothing can tell how good a photograph is, and a first open
     /// would choose its posts without knowing.
-    private static let prints: [String: [Float]] = {
+    private static let prints: [String: FeaturePrint] = {
         let kept = file.deletingLastPathComponent().appendingPathComponent("embeddings-v1.bin")
         guard let data = try? Data(contentsOf: kept) else { return [:] }
         return ShippedInputs.embeddingSidecar(data: data)
@@ -64,7 +64,7 @@ enum FolderReadings {
         }
         return VisionAnalysis(
             signals: signals, cropHint: hint,
-            fullFeatureVector: prints[assetID] ?? signals.featureVector.map(Float.init),
+            fullFeatureVector: prints[assetID]?.values.map(Float.init) ?? signals.featureVector.map(Float.init),
             plate: plate
         )
     }
@@ -190,6 +190,11 @@ final class PhotoLibraryAdapter: NSObject {
         let fetch = script?.fetch
         if fetch == "slow" { try? await Task.sleep(for: .seconds(2)) }
         return fetch != "fails"
+    }
+
+    override init() {
+        super.init()
+        MainThreadWatch.begin()
     }
 
     private var pending: Set<UUID> = []

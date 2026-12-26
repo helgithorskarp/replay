@@ -14,6 +14,9 @@ public enum SidecarRecords {
     /// write the system cut short, and it has to be cut off before the next
     /// append: the reader stops at a torn record, so everything written behind
     /// one would be lost without a word.
+    ///
+    /// The payloads are windows into `data`, not copies: over a mapped file they
+    /// cost nothing until they are looked at.
     public static func read(
         _ data: Data, unit: Int = 1
     ) -> (payloads: [String: Data], intact: Int, records: Int) {
@@ -38,7 +41,7 @@ public enum SidecarRecords {
                 guard let count = length(), count > 0,
                       at + count * unit <= bytes.count
                 else { return }
-                payloads[id] = Data(bytes[at..<(at + count * unit)])
+                payloads[id] = data[(data.startIndex + at)..<(data.startIndex + at + count * unit)]
                 at += count * unit
                 intact = at
                 records += 1
