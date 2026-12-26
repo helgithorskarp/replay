@@ -8,8 +8,9 @@ import Vision
 /// The Mac tools build this same file (`Sources/ReplayIngest` links to it), so
 /// the pages they draw are the pages the phone draws.
 enum FramingReader {
-    /// `nil` when any part of it could not be measured: a crop that knows only
-    /// half of what is in the picture could cut through the other half.
+    /// `nil` when nobody can say where the faces are or what draws the eye: a crop
+    /// that does not know that could cut through it. What else is missing costs the
+    /// page one thing it knows, and not its size.
     nonisolated static func read(_ image: CGImage) -> PhotoFraming? {
         let faces = VNDetectFaceRectanglesRequest()
         let people = VNDetectHumanRectanglesRequest()
@@ -18,13 +19,11 @@ enum FramingReader {
         let words = VNDetectTextRectanglesRequest()
         let attention = VNGenerateAttentionBasedSaliencyImageRequest()
         let objects = VNGenerateObjectnessBasedSaliencyImageRequest()
-        let handler = VNImageRequestHandler(cgImage: image, options: [:])
-        guard (try? handler.perform([
-            faces, people, animals, words, attention, objects,
-        ])) != nil,
-            let looked = attention.results?.first.flatMap(pull),
-            let stood = objects.results?.first.flatMap(pull),
-            let light = light(of: image) else { return nil }
+        ask([faces, people, animals, words, attention, objects], about: image)
+        let gaze = attention.results?.first.flatMap(pull)
+        let mass = objects.results?.first.flatMap(pull)
+        guard faces.results != nil, let looked = gaze ?? mass, let stood = mass ?? gaze,
+              let light = light(of: image) else { return nil }
         return PhotoFraming(
             faces: boxes(faces.results, atLeast: 0.5),
             people: boxes(people.results, atLeast: 0.6),
@@ -36,6 +35,18 @@ enum FramingReader {
             objectRows: PhotoFraming.profile(stood.rows),
             light: light
         )
+    }
+
+    /// All at once, which shares the work. One that an iPhone cannot answer takes the
+    /// others down with it, and then each is asked alone. Without the first there is
+    /// nothing to measure, and the rest need not be asked.
+    nonisolated private static func ask(_ requests: [VNRequest], about image: CGImage) {
+        let handler = VNImageRequestHandler(cgImage: image, options: [:])
+        guard (try? handler.perform(requests)) == nil else { return }
+        for request in requests where request.results == nil {
+            try? handler.perform([request])
+            if requests.first?.results == nil { return }
+        }
     }
 
     /// Vision counts from the bottom, the page from the top.
