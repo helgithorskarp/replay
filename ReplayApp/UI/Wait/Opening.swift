@@ -64,6 +64,8 @@ final class Opening {
     @ObservationIgnored private var preparedAt = -Double.infinity
     /// Everything has been looked at since then.
     @ObservationIgnored private var finishingSince: TimeInterval?
+    /// The line has been on its last fifth since then, which is a little sooner.
+    @ObservationIgnored private var lineFinishingSince: TimeInterval?
 
     // MARK: Before the wait
 
@@ -139,6 +141,7 @@ final class Opening {
         lately = []
         next = nil
         finishingSince = nil
+        lineFinishingSince = nil
         pages = nil
         isLanding = false
         isLanded = false
@@ -436,12 +439,13 @@ final class Opening {
     }
 
     private func fillTheLine(_ model: AppModel) {
+        finishingSince = model.isFinishingWait ? finishingSince ?? now : nil
         let looked = model.indexingProgress ?? 0
         // Between the last photograph and the finishing the model arranges what
         // it has seen, and to the reader that is finishing too.
         let isFinishing = model.isFinishingWait || looked >= 0.98
-        finishingSince = isFinishing ? finishingSince ?? now : nil
-        let part = Self.line(looked: looked, finishing: finishingSince.map { now - $0 })
+        lineFinishingSince = isFinishing ? lineFinishingSince ?? now : nil
+        let part = Self.line(looked: looked, finishing: lineFinishingSince.map { now - $0 })
         // A step that can be seen, not one for every frame.
         guard part >= line + 0.002 else { return }
         line = part
