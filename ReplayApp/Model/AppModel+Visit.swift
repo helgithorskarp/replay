@@ -218,8 +218,12 @@ extension AppModel {
         let count = libraryLooksEmpty ? 0 : persisted.assets.count
         let isLimited = photoAuthorization == .limited
         if count == 0 { return isLimited ? .nothingChosen : .noPhotos }
-        // A download that failed is still a photograph nobody has looked at.
-        let unread = unavailableAssetIDs.count
+        // A download that failed is still a photograph nobody has looked at. One that
+        // is on the phone and could not be looked at waits for nothing in iCloud.
+        let unread = persisted.ioFailureReasons.count {
+            persisted.signals[$0.key] == nil
+                && $0.value != Self.failedLookReason && $0.value != Self.failedReadingReason
+        }
         if unread > 0 { return .inICloud(most: unread * 2 >= count) }
         if !persisted.feedState.readerChoices.hidden.isEmpty
             || !persisted.feedState.hiddenAssetIDs.isEmpty { return .allHidden }

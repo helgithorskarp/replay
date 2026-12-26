@@ -362,7 +362,7 @@ extension AppModel {
             // them.
             persisted.signals.removeValue(forKey: id)
             persisted.cropHints.removeValue(forKey: id)
-            persisted.ioFailureReasons[id] = "could-not-be-read"
+            persisted.ioFailureReasons[id] = Self.failedReadingReason
             lesson = .refused
         }
         notePassHeartbeat()

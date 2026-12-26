@@ -475,6 +475,12 @@ final class ComingBackTests: XCTestCase {
         }
         model.replacePersistedStateForTesting(state)
         XCTAssertEqual(model.emptyFeed, .inICloud(most: false))
+        // All of it is on the phone, and looking at it or reading it went wrong.
+        state.ioFailureReasons = [
+            "a": AppModel.failedLookReason, "b": AppModel.failedReadingReason,
+        ]
+        model.replacePersistedStateForTesting(state)
+        XCTAssertEqual(model.emptyFeed, .nothingUsable(3))
     }
 
     /// Half a library in iCloud is not a feed made from all of it.

@@ -149,6 +149,8 @@ final class AppModel {
     nonisolated static let deferredFetchReason = "deferred-until-wifi-and-power"
     /// The photograph is on the phone and looking at it went wrong.
     nonisolated static let failedLookReason = "could-not-be-looked-at"
+    /// It is on the phone, and nobody could read the words in it.
+    nonisolated static let failedReadingReason = "could-not-be-read"
 
     /// Whether this pass may fetch pixels from iCloud. Never on a first pass: the
     /// first feed is built from what is already on the phone. See
