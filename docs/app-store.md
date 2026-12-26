@@ -71,7 +71,7 @@ The name under the icon stays "Replay".
 >
 > Replay works with all your photos or only the ones you pick. It never changes or deletes anything in your library.
 >
-> Needs an iPhone with iOS 26. The first look through a large library takes a few minutes. Photos kept only in iCloud are downloaded by Apple’s photo library as you reach them.
+> Needs an iPhone with iOS 26. The first look through a large library takes a few minutes. Photos kept only in iCloud are downloaded by Apple’s photo library: over Wi-Fi to join your feed, and as you reach them.
 
 If the unlock is switched on, add as the second paragraph:
 
