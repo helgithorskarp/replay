@@ -293,7 +293,8 @@ final class GlobeModel {
     // MARK: Two halves that become one
 
     private var joinsAt: TimeInterval?
-    static let halvesHold = 0.25
+    /// It is there after a fifth of a second and stands for a quarter.
+    static let halvesHold = 0.45
     static let halvesClose = 0.65
 
     /// The earth as the icon, and then whole.

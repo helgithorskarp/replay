@@ -108,25 +108,32 @@ struct GlobeShaderTests {
         #expect(picture.light(around: Int(middle.x), Int(middle.y)) < rim(130, -4))
     }
 
-    @Test("Apart it is the icon: a sixth of the width down, a sixth up")
+    @Test("Apart it is the icon: cream, a sixth of the width down, a sixth up")
     func halves() throws {
-        let whole = try draw(moment()), apart = try draw(moment(halves: 1))
-        let step = Int((Self.radius / 3).rounded())
-        let middle = (x: whole.width / 2, y: whole.height / 2)
-        for y in stride(from: -200, through: 200, by: 40) {
-            for x in [40, 160] {
-                #expect(abs(
-                    apart.light(around: middle.x - x, middle.y + y + step)
-                        - whole.light(around: middle.x - x, middle.y + y)
-                ) < 0.02)
-                #expect(abs(
-                    apart.light(around: middle.x + x, middle.y + y - step)
-                        - whole.light(around: middle.x + x, middle.y + y)
-                ) < 0.02)
-            }
+        let apart = try draw(moment(halves: 1))
+        let step = Int((Self.radius / 3).rounded()), radius = Int(Self.radius)
+        let middle = (x: apart.width / 2, y: apart.height / 2)
+        for (side, shift) in [(-40, step), (40, -step)] {
+            let x = middle.x + side, y = middle.y + shift
+            let top = apart[x, y - radius + 12], foot = apart[x, y + radius - 12]
+            #expect(top.x > 0.98 && top.y > 0.96 && top.z > 0.9)
+            #expect(foot.x > 0.98 && foot.y > 0.84 && foot.y < 0.9 && foot.z < 0.75)
+            // It ends where the icon does, and nothing is around it.
+            #expect(apart.light(x, y - radius - 8) == 0)
+            #expect(apart.light(x, y + radius + 8) == 0)
         }
-        // Nothing around it while it stands apart.
-        #expect(apart.light(around: middle.x - Int(Self.radius * 0.98), middle.y - 260) == 0)
+    }
+
+    @Test("While the halves close night falls, and the upper left is the last to go")
+    func dusk() throws {
+        let night = try draw(moment()), evening = try draw(moment(halves: 0.04))
+        let far = Int(Self.radius * 0.6), middle = (x: night.width / 2, y: night.height / 2)
+        let last = evening[middle.x - far, middle.y - far]
+        #expect(last.x > 0.5 && last.x > last.z * 1.3)
+        #expect(abs(
+            evening.light(around: middle.x + far, middle.y + far)
+                - night.light(around: middle.x + far, middle.y + far)
+        ) < 0.02)
     }
 
     @Test("A light is a warm point of a few points, from far and from close by")

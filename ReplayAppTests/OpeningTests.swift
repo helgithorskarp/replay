@@ -213,9 +213,9 @@ struct OpeningTests {
         var clock = 100.0
         globe.clock = { clock }
         globe.joinHalves()
-        _ = film(globe, seconds: 0.2, clock: &clock)
+        _ = film(globe, seconds: GlobeModel.halvesHold - 0.05, clock: &clock)
         #expect(globe.halves == 1)
-        _ = film(globe, seconds: 0.65, clock: &clock)
+        _ = film(globe, seconds: GlobeModel.halvesClose, clock: &clock)
         #expect(globe.halves < 0.05)
         _ = film(globe, seconds: 1, clock: &clock)
         #expect(globe.halves == 0)

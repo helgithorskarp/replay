@@ -51,6 +51,7 @@ final class GlobePainter: Sendable {
         var glowGrowth: Float
         var apart: Float
         var point: Float
+        var icon: Float
     }
 
     init?(dotsAt url: URL? = Bundle.main.url(forResource: "GlobeDots", withExtension: "bin")) {
@@ -179,7 +180,8 @@ final class GlobePainter: Sendable {
             dotSize: far * .pi / 180 * 0.60 * pow(closer, 0.55),
             core: 3.4 * scale * pow(closer, 0.15), coreGrowth: 1.8 * scale,
             glow: 16 * scale * pow(closer, 0.4), glowGrowth: 20 * scale * pow(closer, 0.4),
-            apart: near, point: scale
+            // It is dark before the halves have quite met.
+            apart: near, point: scale, icon: moment.halves.squareRoot()
         )
     }
 

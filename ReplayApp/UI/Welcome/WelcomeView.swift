@@ -9,6 +9,7 @@ struct WelcomeView: View {
     let opening: Opening
 
     @State private var hasAppeared = false
+    @State private var isEarthWhole = false
     @State private var isAsking = false
     /// From the bottom of the glass to the top of the button.
     @State private var askHeight = ReplayStyle.pageButtonFloor + ReplayStyle.pageButton
@@ -31,6 +32,7 @@ struct WelcomeView: View {
             try? await Task.sleep(for: .seconds(0.3))
             withAnimation(.smooth(duration: 0.4)) { hasAppeared = true }
             await isWhole
+            withAnimation(.easeOut(duration: 0.4)) { isEarthWhole = true }
         }
     }
 
@@ -39,7 +41,9 @@ struct WelcomeView: View {
     private var pitch: some View {
         PageWords(
             title: "Your life, as a feed",
-            detail: "Replay turns your camera roll into posts."
+            detail: "Replay turns your camera roll into posts.",
+            // It would be a shadow on the cream of the icon.
+            isOverNight: isEarthWhole || typeSize.isAccessibilitySize
         ) {
             Color.black.frame(height: askHeight).padding(.horizontal, -ReplayStyle.margin)
         }

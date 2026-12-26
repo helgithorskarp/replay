@@ -142,6 +142,8 @@ struct PageWords<Foot: View>: View {
     let title: String
     let detail: String
     var spoken: String?
+    /// Whether the earth goes out behind the words.
+    var isOverNight = true
     /// Reaches down to the edge of the glass.
     @ViewBuilder let foot: Foot
 
@@ -168,7 +170,7 @@ struct PageWords<Foot: View>: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, ReplayStyle.margin)
-                    .background(alignment: .bottom) { night }
+                    .background(alignment: .bottom) { night.opacity(isOverNight ? 1 : 0) }
                     // At rest nothing of them stands where they go out.
                     .padding(.vertical, Self.edge)
                     .frame(minHeight: space.size.height, alignment: .bottom)

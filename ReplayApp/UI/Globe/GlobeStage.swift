@@ -24,7 +24,8 @@ struct GlobeStage: View {
     var body: some View {
         GlobeMetalView(model: model, resting: resting, still: still || savesPower)
             .opacity(shown ? 1 : 0)
-            .animation(.easeOut(duration: 0.6), value: shown)
+            // As the icon it is simply there. Cream that fades up is a grey plate.
+            .animation(.easeOut(duration: model.halves == 1 ? 0.2 : 0.6), value: shown)
             .allowsHitTesting(false)
             .onReceive(
                 NotificationCenter.default

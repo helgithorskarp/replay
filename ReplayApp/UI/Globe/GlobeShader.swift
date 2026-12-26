@@ -32,6 +32,7 @@ struct Frame {
     float    glowGrowth;
     float    apart;      // pixels for one radius, on the ground in front
     float    point;      // pixels in a point
+    float    icon;       // 1 as the icon, 0 as the earth by night
 };
 
 // Where the light comes from, on the screen: the upper left.
@@ -48,6 +49,16 @@ static float inFrame(float y, float height) {
 static float side(float2 direction, float from, float to) {
     float l = length(direction);
     return l < 1e-5 ? 0.0 : smoothstep(from, to, dot(direction / l, lightSide));
+}
+
+// How much of the icon is left on a place of the ground. Night falls over it
+// from the lower right, and the side the light comes from is the last to go.
+static float dusk(float3 at, float icon) {
+    if (icon <= 0.0) return 0.0;
+    const float soft = 0.30;
+    float lit = 0.5 + 0.5 * dot(at, normalize(float3(-0.62, 0.70, 0.35)));
+    float front = mix(1.0 + soft, -soft, icon);
+    return smoothstep(front - soft, front + soft, lit);
 }
 
 // The ground.
@@ -83,6 +94,14 @@ fragment float4 globe_ground_fragment(
     float edge = (1.0 - h) / width / f.point;
     earth += float3(0.180, 0.206, 0.250) * air * air * exp(-edge * edge * 0.8);
 
+    // The cream of the icon, lighter at the top. Its red is the last to go, as
+    // in every evening.
+    float icon = dusk(hit, f.icon);
+    float3 cream = hit.y > 0.0
+        ? mix(float3(1.0, 0.937, 0.839), float3(1.0, 0.980, 0.941), hit.y)
+        : mix(float3(1.0, 0.937, 0.839), float3(1.0, 0.860, 0.690), -hit.y);
+    earth = earth * (1.0 - icon) + cream * pow(float3(icon), float3(0.80, 1.50, 2.30));
+
     // The light around it, which has gone before the stage ends.
     float away = max(h - 1.0, 0.0);
     float gone = 1.0 - smoothstep(0.0, 0.80, away);
@@ -90,7 +109,8 @@ fragment float4 globe_ground_fragment(
         * (0.62 * exp(-away * 11.0) + 0.38 * exp(-away * 2.4))
         * mix(0.16, 1.0, side(ray.xy, -0.9, 0.95)) * f.halo;
 
-    float3 color = mix(around, earth, disc) * inFrame(position.y, f.stage.y) * f.alpha;
+    float3 color = mix(around, earth, disc) * f.alpha
+        * mix(inFrame(position.y, f.stage.y), 1.0, icon * disc);
     // A little fixed noise, less than one step of the screen, so that no
     // step shows in the dark.
     float grain = fract(52.9829189 * fract(dot(floor(position.xy), float2(0.06711056, 0.00583715))));
@@ -140,7 +160,8 @@ vertex Sprite globe_land_vertex(
     out.pointSize = out.size;
 
     float day = saturate(dot(normal, normalize(float3(-0.42, 0.52, 0.74))));
-    float strength = smoothstep(0.03, 0.42, facing) * (0.36 + 0.64 * day);
+    float strength = smoothstep(0.03, 0.42, facing) * (0.36 + 0.64 * day)
+        * (1.0 - dusk(normal, f.icon));
     float y = (1.0 - out.position.y / out.position.w) * 0.5 * f.stage.y + f.shift;
     out.color = float4(0.420, 0.460, 0.545, strength * inFrame(y, f.stage.y) * f.alpha);
     return out;
