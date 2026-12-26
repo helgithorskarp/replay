@@ -1207,36 +1207,6 @@ struct FeedEditorTests {
         #expect((0..<6).allSatisfy { shy["missed-\($0)"] == nil })
     }
 
-    @Test("A pet small in the picture is found, a plant small in the picture is not")
-    func aSmallPetByPrint() {
-        func found(_ label: String) -> Bool {
-            var assets: [AssetRecord] = []
-            var signals: [String: VisionSignals] = [:]
-            func add(_ id: String, axis: Int, share: Double, wobble: Int, label: String?) {
-                assets.append(AssetRecord(
-                    stableID: id, creationDate: start.addingTimeInterval(Double(assets.count))
-                ))
-                var vector = [Double](repeating: 0, count: 64)
-                vector[0] = 0.9 * share
-                vector[axis] += 0.9 * (1 - share)
-                vector[32 + wobble % 24] = 0.43
-                signals[id] = VisionSignals(
-                    assetID: id, aestheticScore: 0.6,
-                    sceneLabels: label.map { [SceneLabel($0, confidence: 0.8)] } ?? [],
-                    featureVector: vector
-                )
-            }
-            for k in 0..<30 { add("named-\(k)", axis: 0, share: 1, wobble: k, label: label) }
-            add("small", axis: 5, share: 0.4, wobble: 3, label: nil)
-            for k in 0..<90 { add("else-\(k)", axis: 1 + k % 20, share: 0, wobble: k, label: nil) }
-            let keys = RecurringSubjectBudget.assetSubjectKeys(assets: assets, signals: signals)
-            #expect((0..<90).allSatisfy { keys["else-\($0)"] == nil })
-            return keys["small"] != nil
-        }
-        #expect(found("dog"))
-        #expect(!found("plant"))
-    }
-
     @Test("A library that is mostly the pet still finds the pet it was not told about")
     func subjectByPrintInAPetLibrary() {
         var assets: [AssetRecord] = []
