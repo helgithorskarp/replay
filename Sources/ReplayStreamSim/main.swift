@@ -246,7 +246,11 @@ if environment["REPLAY_SIM_FIRST_MINUTE"] != nil {
                 complete: true, calibration: nil, retained: promised
             ))
         },
-        lookSeconds: seconds("LOOK", 0.27), wordSeconds: seconds("WORDS", 0.38),
+        lookSeconds: seconds("LOOK", 0.27), wordSeconds: seconds("WORDS", 0.15),
+        readerSeconds: seconds("READER", 0.2),
+        readingLanes: Int(seconds(
+            "LANES", Double(DeviceFeedDefaults.readingWidthWhileLooking)
+        )),
         pageSeconds: seconds("PAGE", 3), door: door, drag: seconds("DRAG", 1),
         framesAtFirst: Int(seconds("FRAMES", Double(OpeningScanPlan.framesAtFirst)))
     ).play()

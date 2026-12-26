@@ -5,7 +5,9 @@ import ReplayCore
 ///
 ///   REPLAY_SIM_FIRST_MINUTE=1    play it and stop. Everything below is optional.
 ///   REPLAY_SIM_LOOK=0.27         seconds a lane needs for one look
-///   REPLAY_SIM_WORDS=0.38        seconds a lane needs to read one picture
+///   REPLAY_SIM_WORDS=0.15        seconds a lane needs to load a picture and measure it
+///   REPLAY_SIM_READER=0.2        and the text reader, which takes one picture at a time
+///   REPLAY_SIM_LANES=1           lanes that read while photographs are looked at
 ///   REPLAY_SIM_PAGE=3            seconds the reader gives each post
 ///   REPLAY_SIM_DRAG=1            how much slower the lanes are beside an arrangement
 ///   REPLAY_SIM_FEED=<path>       writes the feed the reader was given, for
@@ -27,6 +29,10 @@ struct FirstMinute {
     ) -> ReplayPipelineOutput
     var lookSeconds: Double
     var wordSeconds: Double
+    /// The text reader lets in one picture at a time, whichever lane it comes from.
+    var readerSeconds: Double
+    /// How many lanes read while photographs are still looked at.
+    var readingLanes: Int
     var pageSeconds: Double
     var door = OpeningDoor.standard
     var drag = 1.0
@@ -97,6 +103,7 @@ struct FirstMinute {
         var rest: [String] = []
         var insideAsked = Set<String>()
 
+        var readerIsFree = 0.0
         var lanes: [(until: Double, job: Job)?] = Array(
             repeating: nil, count: DeviceFeedDefaults.visionScoringWidth
         )
@@ -210,8 +217,9 @@ struct FirstMinute {
             if !isOpen, let made = making, made.ready <= now, !made.isRead {
                 if stories.isEmpty {
                     stories = WaitStories.tellable(made.posts)
+                    let ahead = Double(min(stories.count, WaitStories.kept))
                     storyAt = stories.isEmpty ? .infinity
-                        : now + wordSeconds * Double(min(stories.count, WaitStories.kept))
+                        : now + wordSeconds + readerSeconds * ahead
                 }
                 making?.posts = WaitStories.holdingBack(made.posts, told: told)
                 if made.posts.count > WaitStories.kept * 2 {
@@ -350,7 +358,8 @@ struct FirstMinute {
             }
             let width = isOpen ? DeviceFeedDefaults.visionScoringWidthSettled : lanes.count
             let isClose = isOpen && cleared(queue) - reader <= 8
-            let readers = isOpen ? (isClose ? width : 1) : isFinishing ? width : width / 2
+            let readers = isOpen ? (isClose ? width : 1)
+                : isFinishing ? width : min(width, readingLanes)
             while !isOpen || isResumed {
                 let busy = lanes.compactMap { $0 }
                 guard busy.count < width, let lane = lanes.firstIndex(where: { $0 == nil })
@@ -377,9 +386,14 @@ struct FirstMinute {
                     ? (wordSeconds + lookSeconds) * looks : wordSeconds
                 }
                 let isBesideOne = making.map { $0.ready > now } ?? false
-                lanes[lane] = (
-                    now + took * (isOpen ? 1.5 : 1) * (isBesideOne ? drag : 1), job
-                )
+                let slower = (isOpen ? 1.5 : 1) * (isBesideOne ? drag : 1)
+                var done = now + took * slower
+                if case .words(let id) = job {
+                    done = max(done, readerIsFree) + readerSeconds * slower
+                        * (isClip(id) ? looks : 1)
+                    readerIsFree = done
+                }
+                lanes[lane] = (done, job)
             }
 
             var next = min(turnsAt > now ? turnsAt : .infinity, resumesAt > now ? resumesAt : .infinity)

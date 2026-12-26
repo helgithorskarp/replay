@@ -108,10 +108,9 @@ extension AppModel {
             guard !unread.isEmpty || !unasked.isEmpty else { break }
             let lesson = await read(
                 unread, smilesIn: unasked,
-                // Half of the lanes while photographs are looked at beside it.
                 width: {
                     isLookingAtChapter && !waitIsFinishing
-                        ? max(1, scoringWidth / 2) : scoringWidth
+                        ? DeviceFeedDefaults.readingWidthWhileLooking : scoringWidth
                 },
                 isOutdated: isOutdated, passGen: passGen
             )

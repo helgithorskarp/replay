@@ -50,11 +50,18 @@ public enum DeviceFeedDefaults {
     /// How many assets the Vision scoring pass has in flight at once while the
     /// user is still on the loading screen.
     ///
-    /// The app and `LibraryIngest` share this width. Each concurrent OCR call runs
-    /// slower than alone, so the speed gain flattens at about four, which is also
+    /// The app and `LibraryIngest` share this width. Each look runs slower beside
+    /// others than alone, so the speed gain flattens at about four, which is also
     /// what the memory budget affords: decoded pixels in flight are bounded at
     /// `visionScoringWidth + prefetch`, and a 512 px image is 1 to 3 MB.
     public static let visionScoringWidth: Int = 4
+
+    /// How many of those read while the others still look at photographs.
+    ///
+    /// The text reader takes one picture at a time, so a second would mostly stand
+    /// in line. Looking with it instead opened the first feed of five libraries up
+    /// to fifteen seconds sooner, on the same number of posts.
+    public static let readingWidthWhileLooking: Int = 1
 
     /// The same knob once the reader is inside the feed.
     ///
