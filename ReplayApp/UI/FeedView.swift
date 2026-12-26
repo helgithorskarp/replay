@@ -1159,9 +1159,11 @@ struct FeedPagerView: UIViewRepresentable {
         }
 
         /// A hand on the glass ends whatever this coordinator had in flight:
-        /// UIKit stops the animation without ever reporting that it arrived.
+        /// UIKit stops the animation without ever reporting that it arrived. A
+        /// journey that was asked for and has not begun ends the same way.
         func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
             pendingScrollTargetID = nil
+            if let parent { lastRecall = parent.recall }
             supersededBindingID = nil
             parent?.look.messages.dropHints()
             foot?.finishHeart()
