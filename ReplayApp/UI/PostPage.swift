@@ -80,7 +80,9 @@ struct PostPage: View {
     private func tapped(at _: CGPoint) {
         guard pager.isStill() else { return }
         guard visibleVideoAssetID != nil else {
-            if pager.kind == .feed { look.toggleTop() }
+            guard pager.kind == .feed else { return }
+            if !look.showsTop { FeedLesson.learnt(FeedLesson.hasBroughtTheTopKey) }
+            look.toggleTop()
             return
         }
         model.toggleClipSound()

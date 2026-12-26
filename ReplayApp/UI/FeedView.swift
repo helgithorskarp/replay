@@ -249,7 +249,7 @@ struct FeedView: View {
             case .hidden: model.undoHide()
             case .almostFull: settingsPresented = true
             case .kept: showLoved(true)
-            case .song, .sound, .hold, .swipe: break
+            case .song, .sound, .hold, .swipe, .top: break
             }
         }
         .onChange(of: model.songHeard) { look.messages.hears($1) }
@@ -481,6 +481,7 @@ struct FeedPagerView: UIViewRepresentable {
             guard anew || index != frontIndex else { return }
             if !anew, let frontIndex {
                 if index < frontIndex {
+                    if !parent.look.showsTop { FeedLesson.learnt(FeedLesson.hasBroughtTheTopKey) }
                     parent.look.showTop()
                 } else if scrollIsInMotion, parent.kind == .feed {
                     // Over the loved posts it is the way out, and stays.

@@ -4,7 +4,7 @@ import SwiftUI
 /// the caption's place for a few seconds and gives it back, and there is never
 /// more than one.
 enum FeedMessage: Int, Comparable {
-    case hidden, almostFull, kept, song, sound, hold, swipe
+    case hidden, almostFull, kept, song, sound, hold, swipe, top
 
     static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
 
@@ -18,6 +18,7 @@ enum FeedMessage: Int, Comparable {
         case .sound: "Tap for sound"
         case .hold: "Hold to see all of it"
         case .swipe: "Swipe up"
+        case .top: "Tap for sound and menu"
         }
     }
 
@@ -28,7 +29,7 @@ enum FeedMessage: Int, Comparable {
         case .hidden: "Undo"
         case .almostFull: "Details"
         case .kept: "Show"
-        case .song, .sound, .hold, .swipe: nil
+        case .song, .sound, .hold, .swipe, .top: nil
         }
     }
 
@@ -37,7 +38,7 @@ enum FeedMessage: Int, Comparable {
         case .song: "music.note"
         case .sound: "speaker.slash.fill"
         case .swipe: "chevron.up"
-        case .hidden, .almostFull, .kept, .hold: nil
+        case .hidden, .almostFull, .kept, .hold, .top: nil
         }
     }
 
@@ -48,6 +49,7 @@ enum FeedMessage: Int, Comparable {
         case .almostFull, .kept, .swipe: .seconds(5)
         case .sound: .seconds(2)
         case .song, .hold: .seconds(3)
+        case .top: .seconds(4)
         }
     }
 }

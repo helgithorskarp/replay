@@ -67,7 +67,7 @@ final class FeedMessagesTests: XCTestCase {
 
     /// Only what can be pressed takes a finger away from the photograph.
     func testAHintHasNoButton() {
-        for message in [FeedMessage.song, .sound, .hold, .swipe] { XCTAssertNil(message.action) }
+        for message in [FeedMessage.song, .sound, .hold, .swipe, .top] { XCTAssertNil(message.action) }
         for message in [FeedMessage.hidden, .almostFull, .kept] {
             XCTAssertNotNil(message.action)
         }
@@ -80,7 +80,7 @@ final class FeedMessagesTests: XCTestCase {
         let song = song(
             "A song with a very long name of its own", by: "And everybody who plays on it"
         )
-        for message in [FeedMessage.hidden, .almostFull, .kept, .song, .sound, .hold, .swipe] {
+        for message in [FeedMessage.hidden, .almostFull, .kept, .song, .sound, .hold, .swipe, .top] {
             let host = UIHostingController(
                 rootView: FeedMessageCapsule(message: message, song: song)
                     .dynamicTypeSize(.large)
@@ -229,9 +229,12 @@ final class FeedMessagesTests: XCTestCase {
         XCTAssertEqual(next(0, [[whole], [whole]], at: 2, [up]), .sideways)
         XCTAssertNil(next(1, [[whole], [whole]], at: 2, [up]), "they are already going sideways")
         XCTAssertNil(next(0, [[whole]], at: 2, [up]))
-        XCTAssertNil(next(0, [[cut]], at: 5, [up, sideways]), "not before the sixth post")
+        let top = FeedLesson.hasBroughtTheTopKey, hold = FeedLesson.hasHeldKey
+        XCTAssertNil(next(0, [[cut]], at: 5, [up, sideways, top]), "not before the sixth post")
         XCTAssertEqual(next(0, [[cut]], at: 6, [up, sideways]), .hold)
-        XCTAssertNil(next(0, [[cut]], at: 6, [up, sideways, FeedLesson.hasHeldKey]))
+        XCTAssertNil(next(0, [[cut]], at: 6, [up, sideways, hold, top]))
+        XCTAssertNil(next(0, [[whole]], at: 3, [up, sideways]))
+        XCTAssertEqual(next(0, [[whole]], at: 4, [up, sideways]), .top)
     }
 
     func testOnlyAPictureThatIsCutIsWorthHolding() {

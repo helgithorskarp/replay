@@ -15,15 +15,18 @@ struct FeedLesson: ViewModifier {
     static let hasTurnedAPageKey = "replay.hasTurnedAPage"
     static let hasTurnedSidewaysKey = "replay.hasTurnedSideways"
     static let hasHeldKey = "replay.hasHeld"
+    static let hasBroughtTheTopKey = "replay.hasBroughtTheTop"
 
     private static func knows(_ key: String) -> Bool { UserDefaults.standard.bool(forKey: key) }
-    private static func learnt(_ key: String) { UserDefaults.standard.set(true, forKey: key) }
+    static func learnt(_ key: String) { UserDefaults.standard.set(true, forKey: key) }
 
     let post: PostSpec
     let position: Int
     let page: Int
     let isActive: Bool
     let pager: PagerState
+    /// One thing on a post, and this post has said its own.
+    @State private var hasSpoken = false
 
     private struct Moment: Equatable {
         let page: Int
@@ -40,6 +43,9 @@ struct FeedLesson: ViewModifier {
             .onChange(of: look.isHolding) { _, isHolding in
                 if isActive, isHolding { Self.learnt(Self.hasHeldKey) }
             }
+            .onChange(of: look.messages.current) { _, message in
+                if isActive, message != nil { hasSpoken = true }
+            }
     }
 
     private func teach() async {
@@ -47,10 +53,20 @@ struct FeedLesson: ViewModifier {
         // is noted a moment after the page that they turned to is here.
         let arrived = ContinuousClock.now
         guard await look.rest(for: .seconds(2), since: arrived) else { return }
-        let pages = model.plannedPages(for: post).map { $0.pictures(on: model.devicePage) }
+        let planned = model.plannedPages(for: post)
+        let pages = planned.map { $0.pictures(on: model.devicePage) }
+        // On a clip a tap is about its sound.
+        let isClip = planned.indices.contains(page) && planned[page].clip {
+            model.assetRecord(for: $0)?.mediaType == .video
+        } != nil
         let lesson = Self.next(on: page, of: pages, at: position) { key in
+            switch key {
             // Without movement there is nothing to show.
-            Self.knows(key) || (reduceMotion && key == Self.hasTurnedSidewaysKey)
+            case Self.hasTurnedSidewaysKey: Self.knows(key) || reduceMotion
+            case Self.hasBroughtTheTopKey:
+                Self.knows(key) || hasSpoken || isClip || look.showsTop
+            default: Self.knows(key)
+            }
         }
         switch lesson {
         case .up:
@@ -58,12 +74,23 @@ struct FeedLesson: ViewModifier {
         case .sideways:
             _ = await pager.nudge(.horizontal)
             if !Task.isCancelled { Self.learnt(Self.hasTurnedSidewaysKey) }
+            hasSpoken = true
         case .hold:
             guard await look.rest(for: .seconds(4), since: arrived) else { return }
             Self.learnt(Self.hasHeldKey)
             look.messages.say(.hold)
             defer { look.messages.withdraw(.hold) }
             try? await Task.sleep(for: .seconds(5))
+        case .top:
+            guard await look.rest(for: .seconds(2.5), since: arrived), !look.showsTop
+            else { return }
+            Self.learnt(Self.hasBroughtTheTopKey)
+            look.messages.say(.top)
+            defer { look.messages.withdraw(.top) }
+            // Until the top is there, or the words have been read.
+            while look.messages.current == .top, !look.showsTop, !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(100))
+            }
         case nil:
             break
         }
@@ -84,7 +111,7 @@ struct FeedLesson: ViewModifier {
         }
     }
 
-    enum Lesson { case up, sideways, hold }
+    enum Lesson { case up, sideways, hold, top }
 
     /// The one thing worth showing on this page to somebody who knows this much.
     static func next(
@@ -92,9 +119,9 @@ struct FeedLesson: ViewModifier {
     ) -> Lesson? {
         if !knows(hasTurnedAPageKey) { return .up }
         if pages.count > 1, page == 0, !knows(hasTurnedSidewaysKey) { return .sideways }
-        guard position >= 6, !knows(hasHeldKey), pages.indices.contains(page),
-              hidesPartOfItself(pages[page]) else { return nil }
-        return .hold
+        if position >= 6, !knows(hasHeldKey), pages.indices.contains(page),
+           hidesPartOfItself(pages[page]) { return .hold }
+        return position >= 4 && !knows(hasBroughtTheTopKey) ? .top : nil
     }
 
     /// A picture alone on its page with more than a tenth of it cut away.
