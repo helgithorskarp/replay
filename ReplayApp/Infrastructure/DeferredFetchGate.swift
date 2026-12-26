@@ -2,13 +2,13 @@ import Foundation
 import Network
 import UIKit
 
-/// The one place that may say "download the user's photos from their iCloud
-/// now".
+/// The one place that knows whether photographs may come down from the reader's own
+/// iCloud now.
 ///
-/// The first indexing pass reads only what is on the phone. What is left over
-/// is fetched only on a network that is neither expensive nor constrained, and
-/// on external power: a small thumbnail of an evicted photo costs a download
-/// of the full master, and PhotoKit has no flag for either condition.
+/// It never happens on a network that is expensive or constrained. Behind a finished
+/// feed it takes a phone that can spare it as well (`AppModel.mayFetch`): a thousand
+/// photographs are hundreds of megabytes and many minutes of work, and PhotoKit has no
+/// flag for either condition.
 ///
 /// It only refuses. `NWPathMonitor` reports an interface the system already
 /// knows about and nothing here connects anywhere, which is why
@@ -18,9 +18,23 @@ final class DeferredFetchGate {
     static let shared = DeferredFetchGate()
 
     struct Reading: Equatable, Sendable {
+        /// Wi-Fi or a cable, and Low Data Mode is off.
         var hasUnmeteredNetwork: Bool
         var hasExternalPower: Bool
+        /// More than a fifth is left. False when the phone does not say.
+        var hasEnoughBattery = false
+        var isSavingPower = false
+        var isHot = false
+
+        /// Off the charger, while somebody is using it.
+        var canSpareIt: Bool { hasEnoughBattery && !isSavingPower && !isHot }
     }
+
+    /// Called when a reading says something else than the last one.
+    var onChange: (@MainActor () -> Void)?
+    /// Goes up with every change.
+    private(set) var changes = 0
+    private var lastTold: Reading?
 
     private let monitor = NWPathMonitor()
     private let queue = DispatchQueue(label: "is.replay.app.path-monitor")
@@ -31,7 +45,7 @@ final class DeferredFetchGate {
     #if DEBUG
     /// What a test, or the simulator, says instead: a simulator has the network of the
     /// Mac and no battery.
-    var pretended: Reading?
+    var pretended: Reading? { didSet { tellIfItChanged() } }
     #endif
 
     private init() {}
@@ -43,6 +57,18 @@ final class DeferredFetchGate {
         guard !started else { return }
         started = true
         UIDevice.current.isBatteryMonitoringEnabled = true
+        for name in [
+            UIDevice.batteryStateDidChangeNotification,
+            UIDevice.batteryLevelDidChangeNotification,
+            .NSProcessInfoPowerStateDidChange,
+            ProcessInfo.thermalStateDidChangeNotification,
+        ] {
+            NotificationCenter.default.addObserver(
+                forName: name, object: nil, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.tellIfItChanged() }
+            }
+        }
         monitor.pathUpdateHandler = { [weak self] path in
             let unmetered = path.status == .satisfied
                 && !path.isExpensive
@@ -59,6 +85,15 @@ final class DeferredFetchGate {
         let resuming = waiters
         waiters.removeAll()
         for waiter in resuming.values { waiter.resume() }
+        tellIfItChanged()
+    }
+
+    private func tellIfItChanged() {
+        let reading = lastKnownReading
+        guard reading != lastTold else { return }
+        lastTold = reading
+        changes += 1
+        onChange?()
     }
 
     /// Suspends until the monitor's first callback or `timeout`, whichever
@@ -103,8 +138,27 @@ final class DeferredFetchGate {
         #endif
         return Reading(
             hasUnmeteredNetwork: pathIsUnmetered ?? false,
-            hasExternalPower: Self.isOnExternalPower
+            hasExternalPower: Self.isOnExternalPower,
+            hasEnoughBattery: UIDevice.current.batteryLevel > 0.2,
+            isSavingPower: ProcessInfo.processInfo.isLowPowerModeEnabled,
+            isHot: ProcessInfo.processInfo.isHot
         )
+    }
+
+    /// The bytes that came in over Wi-Fi since the phone was started, whoever asked for
+    /// them, or nil. PhotoKit does not say what a photograph weighed that it fetched.
+    nonisolated static var receivedOverWiFi: UInt32? {
+        var first: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&first) == 0 else { return nil }
+        defer { freeifaddrs(first) }
+        for interface in sequence(first: first, next: { $0?.pointee.ifa_next }) {
+            guard let known = interface?.pointee, String(cString: known.ifa_name) == "en0",
+                  known.ifa_addr?.pointee.sa_family == UInt8(AF_LINK),
+                  let numbers = known.ifa_data?.assumingMemoryBound(to: if_data.self)
+            else { continue }
+            return numbers.pointee.ifi_ibytes
+        }
+        return nil
     }
 
     private static var isOnExternalPower: Bool {

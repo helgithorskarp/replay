@@ -107,9 +107,9 @@ final class BackgroundIndexing {
         }
 
         let request = BGProcessingTaskRequest(identifier: Self.identifier)
-        // Scoring and the deferred downloads are long, and `DeferredFetchGate`
-        // refuses the network off external power anyway, so a window granted on
-        // battery could not do the work.
+        // Scoring and the deferred downloads are long, and with nobody there the
+        // network is refused off external power anyway (`AppModel.mayFetch`), so a
+        // window granted on battery could not do the work.
         request.requiresExternalPower = wanted.requiresExternalPower
         request.requiresNetworkConnectivity = wanted.requiresNetworkConnectivity
         request.earliestBeginDate = .now.addingTimeInterval(wanted.earliestBeginDelay)

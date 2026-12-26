@@ -449,9 +449,8 @@ extension AppModel {
                 lesson = .learned
             }
         } else if result.isAway {
-            // It is as good as it was, and nobody can show it now. Behind the lock
-            // screen iCloud answers nobody, which is not its fault.
-            letItWait(id, wasAsked: result.fetch == .failed && !isLeftAlone)
+            // It is as good as it was, and nobody can show it now.
+            letItWait(id, wasAsked: result.fetch == .failed && !wasJustAsleep)
             lesson = .refused
         } else if isLeftAlone {
             // Perhaps the system took its means away. It stays unread, and is not

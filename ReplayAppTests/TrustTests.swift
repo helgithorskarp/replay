@@ -181,45 +181,77 @@ final class TrustTests: XCTestCase {
 
     // MARK: Downloads
 
+    private typealias Reading = DeferredFetchGate.Reading
+    /// In a hand at home, half full.
+    private static let atHome = Reading(
+        hasUnmeteredNetwork: true, hasExternalPower: false, hasEnoughBattery: true
+    )
+    private static let onTheCharger = Reading(hasUnmeteredNetwork: true, hasExternalPower: true)
+
+    private func may(
+        _ reason: IndexReason, waiting: Int = 3, finished: Bool = true,
+        isOpen: Bool = true, _ reading: Reading
+    ) -> Bool {
+        AppModel.passMayFetch(
+            reason: reason, waiting: waiting, hasFinishedAPass: finished,
+            isOpen: isOpen, reading: reading
+        )
+    }
+
     func testOnlyAFinishedFeedOnWiFiDownloads() {
-        func may(
-            _ reason: IndexReason, waiting: Int = 3, finished: Bool = true,
-            wifi: Bool = true, power: Bool = true
-        ) -> Bool {
-            AppModel.passMayFetch(
-                reason: reason, waiting: waiting, hasFinishedAPass: finished,
-                reading: .init(hasUnmeteredNetwork: wifi, hasExternalPower: power)
-            )
-        }
         for reason in [IndexReason.initial, .libraryChange, .background, .manual,
                        .exclusionsChanged, .fetchWaiting] {
-            XCTAssertTrue(may(reason))
-            XCTAssertFalse(may(reason, finished: false), "the first pass stays on the phone")
-            XCTAssertFalse(may(reason, wifi: false), "never on a metered network")
-            XCTAssertFalse(may(reason, waiting: 0))
+            for reading in [Self.atHome, Self.onTheCharger] {
+                XCTAssertTrue(may(reason, reading))
+                XCTAssertFalse(may(reason, finished: false, reading), "the first pass stays on the phone")
+                XCTAssertFalse(may(reason, waiting: 0, reading))
+                var mobile = reading
+                mobile.hasUnmeteredNetwork = false
+                XCTAssertFalse(may(reason, mobile), "never on a metered network")
+            }
         }
-        XCTAssertTrue(may(.fetchWaiting, power: false), "a tap stands in for the charger")
-        XCTAssertFalse(may(.background, power: false))
-        XCTAssertFalse(may(.libraryChange, power: false))
+    }
+
+    /// Off the charger it is done in front of somebody, by a phone that can spare it.
+    func testThePhoneInAHandIsSpared() {
+        XCTAssertFalse(may(.libraryChange, isOpen: false, Self.atHome))
+        XCTAssertTrue(may(.background, isOpen: false, Self.onTheCharger))
+        for spoil: (inout Reading) -> Void in [
+            { $0.hasEnoughBattery = false }, { $0.isSavingPower = true }, { $0.isHot = true },
+        ] {
+            var reading = Self.atHome
+            spoil(&reading)
+            XCTAssertFalse(may(.libraryChange, reading))
+            XCTAssertTrue(may(.fetchWaiting, reading), "somebody asked for it")
+            reading.hasExternalPower = true
+            XCTAssertTrue(may(.libraryChange, reading), "the charger makes up for it")
+        }
     }
 
     @MainActor
     func testADownloadStopsWhenWiFiGoesAway() {
         let model = AppModel(photoLibrary: PhotoLibraryAdapter())
-        let wifi = DeferredFetchGate.Reading(hasUnmeteredNetwork: true, hasExternalPower: true)
-        let mobile = DeferredFetchGate.Reading(hasUnmeteredNetwork: false, hasExternalPower: true)
-        XCTAssertFalse(model.mayStillFetch(wifi), "nobody allowed it")
+        var mobile = Self.onTheCharger
+        mobile.hasUnmeteredNetwork = false
+        XCTAssertFalse(model.mayStillFetch(Self.onTheCharger, isOpen: true), "nobody allowed it")
         model.indexingAllowsNetworkFetch = true
-        XCTAssertTrue(model.mayStillFetch(wifi))
-        XCTAssertFalse(model.mayStillFetch(mobile))
-        XCTAssertFalse(model.mayStillFetch(wifi), "the rest waits for the next pass")
+        XCTAssertTrue(model.mayStillFetch(Self.onTheCharger, isOpen: true))
+        XCTAssertFalse(model.mayStillFetch(mobile, isOpen: true))
+        XCTAssertFalse(
+            model.mayStillFetch(Self.onTheCharger, isOpen: true), "the rest waits for the next pass"
+        )
+        XCTAssertFalse(model.indexingAllowsNetworkFetch)
+    }
 
-        let unplugged = DeferredFetchGate.Reading(hasUnmeteredNetwork: true, hasExternalPower: false)
-        model.indexingAllowsNetworkFetch = true
-        model.passRunningReason = .fetchWaiting
-        XCTAssertTrue(model.mayStillFetch(unplugged), "it was asked for")
-        model.passRunningReason = .libraryChange
-        XCTAssertFalse(model.mayStillFetch(unplugged), "only while the iPhone charges")
+    @MainActor
+    func testADownloadStopsWhenTheReaderLeaves() {
+        let model = AppModel(photoLibrary: PhotoLibraryAdapter())
+        for (reason, goesOn) in [(IndexReason.libraryChange, false), (.fetchWaiting, true)] {
+            model.indexingAllowsNetworkFetch = true
+            model.passRunningReason = reason
+            XCTAssertTrue(model.mayStillFetch(Self.atHome, isOpen: true))
+            XCTAssertEqual(model.mayStillFetch(Self.atHome, isOpen: false), goesOn)
+        }
     }
 
     // MARK: Start over

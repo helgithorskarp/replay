@@ -198,11 +198,13 @@ final class PhotoLibraryAdapter: NSObject {
     /// far apart as they were. `access` is what the reader has decided in the
     /// system's Settings meanwhile, in the words of `REPLAY_ACCESS`. `fetch` is how
     /// iCloud answers: `fails`, or `slow` for two seconds a photograph. `network` is
-    /// `wifi` or `none`, in place of the network of the Mac.
+    /// `wifi` or `none`, in place of the network of the Mac, and `battery` is `low` or
+    /// `charging`.
     private struct Script: Decodable {
         var access: String?
         var fetch: String?
         var network: String?
+        var battery: String?
         var hidden: Set<String>?
         var only: Set<String>?
         var today: Set<String>?
@@ -256,13 +258,17 @@ final class PhotoLibraryAdapter: NSObject {
     /// `REPLAY_NETWORK=wifi|none` is the network in place of the one of the Mac. The
     /// script can change it.
     nonisolated private static let network = ProcessInfo.processInfo.environment["REPLAY_NETWORK"]
+    /// `REPLAY_BATTERY=low|charging`, or `battery` in the script. Half full otherwise.
+    nonisolated private static let battery = ProcessInfo.processInfo.environment["REPLAY_BATTERY"]
 
     private static func pretendTheNetwork() {
         // A unit test says for itself which network it has.
         guard NSClassFromString("XCTestCase") == nil,
               let network = script?.network ?? network else { return }
+        let battery = script?.battery ?? battery
         let reading = DeferredFetchGate.Reading(
-            hasUnmeteredNetwork: network == "wifi", hasExternalPower: false
+            hasUnmeteredNetwork: network == "wifi", hasExternalPower: battery == "charging",
+            hasEnoughBattery: battery != "low"
         )
         if DeferredFetchGate.shared.pretended != reading {
             DeferredFetchGate.shared.pretended = reading

@@ -20,16 +20,11 @@ extension AppModel {
             else { return }
             guard !Task.isCancelled else { return }
             libraryCheck = nil
+            libraryHasNews = differs
             var isOwed = differs || libraryLooksEmpty || !feedIsWhole
                 || persisted.checkpoint.hasDeferredLibraryChange || knowsANewWayToAsk
             if !isOwed, hasDeferredFetchWork {
-                let reading = await DeferredFetchGate.shared.reading()
-                isOwed = someCanBeRead(over: reading) || Self.passMayFetch(
-                    reason: .libraryChange,
-                    waiting: deferredAssetCount,
-                    hasFinishedAPass: true,
-                    reading: reading
-                )
+                isOwed = someMayBeFetched(await DeferredFetchGate.shared.reading())
             }
             guard isOwed else { return }
             launchIndex(reason: .libraryChange)
@@ -181,7 +176,7 @@ extension AppModel {
     private static let firstRound = 96
     /// Below this an empty feed says it is looking, in a line; from here on the
     /// wait is long enough to be shown as one.
-    private static let worthAWaitScreen = 24
+    static let worthAWaitScreen = 24
 
     /// The pass behind a finished feed. `isOwed` says an earlier one read
     /// photographs whose posts never got in.
@@ -210,13 +205,18 @@ extension AppModel {
             && persisted.checkpoint.arrangedInPartAssetIDs?.isEmpty == false
         let owed = persisted.checkpoint.unrankedAssetIDs?.count ?? 0
         if !pending.isEmpty || isOwed || owed > 0 || asked || owesTheWhole {
+            // What comes out of iCloud takes a while, and nobody who has a feed is told
+            // to wait for it.
+            let away = inICloud
+            let here = pending.count { !away.contains($0.stableID) }
             if posts.isEmpty, pending.count + owed >= Self.worthAWaitScreen {
                 phase = .indexing
             } else {
-                isLookingAtPhotos = !pending.isEmpty || owed > 0
+                isLookingAtPhotos = here > 0 || posts.isEmpty && pending.count + owed > 0
             }
             guard await read(
-                pending, startingIDs: startingIDs, inFull: inFull, passGen: passGen
+                pending, onThePhone: here, startingIDs: startingIDs, inFull: inFull,
+                passGen: passGen
             ) else { return }
             if deferredAssetCount < waitingInCloud, deferredDraftIsLive {
                 await redraftUnread(passGen: passGen)
@@ -259,28 +259,39 @@ extension AppModel {
         persisted.checkpoint.lastCompletedAt != nil && pendingIndexReason != nil
     }
 
-    /// Unread photographs worth reading, newest first. The whole library is gone through
-    /// for them, beside the thread that scrolls the feed.
+    /// Unread photographs worth reading, in the order of `FetchOrder`. The whole library
+    /// is gone through for them, beside the thread that scrolls the feed.
     private func photographsToRead() async -> [AssetRecord] {
         let assets = persisted.assets
         let looked = persisted.checkpoint.scoredAssetIDs
         let exclusions = MetadataExclusions(feedState: persisted.feedState)
         let configuration = Self.pipelineConfiguration
+        let waiting = inICloud
+        let told = persisted.feedState.queue.map { post in
+            post.orderedAssetIDs.compactMap { assetsByStableID[$0]?.creationDate }
+        }
         return await Task.detached(priority: .userInitiated) {
-            MetadataPrefilter.run(
-                assets: assets, exclusions: exclusions, configuration: configuration
-            ).includedAssets
-                .filter { !looked.contains($0.stableID) }
-                .sorted {
-                    ($0.creationDate, $0.stableID) > ($1.creationDate, $1.stableID)
-                }
+            FetchOrder.sorted(
+                MetadataPrefilter.run(
+                    assets: assets, exclusions: exclusions, configuration: configuration
+                ).includedAssets.filter { !looked.contains($0.stableID) },
+                waiting: waiting, told: told
+            )
         }.value
+    }
+
+    /// Those that nobody could get before, as far as is known because of that.
+    private var inICloud: Set<String> {
+        askedForBefore.union(persisted.ioFailureReasons.keys)
     }
 
     /// Reads them two at a time and ranks what they make. False when the pass
     /// was abandoned; what it read is kept and the next one carries on.
+    ///
+    /// - Parameter here: so many at the front do not have to come out of iCloud first.
     private func read(
-        _ pending: [AssetRecord], startingIDs: Set<String>, inFull: Bool, passGen: Int
+        _ pending: [AssetRecord], onThePhone here: Int, startingIDs: Set<String>,
+        inFull: Bool, passGen: Int
     ) async -> Bool {
         var nextRound = Self.firstRound
         let newAssetIDs = Set(pending.map(\.stableID))
@@ -295,8 +306,11 @@ extension AppModel {
             at: LookLine(pending.map(\.stableID)), readsHeaders: true, passGen: passGen
         ) { count in
             noteLooked(done: count, of: pending.count)
-            guard count == nextRound, count < pending.count else { return nil }
-            nextRound *= 4
+            // Somebody has just taken a photograph, and the others can take an hour.
+            if libraryHasNews, count > here { return .atBoundary }
+            guard count == nextRound || count == here, count < pending.count
+            else { return nil }
+            if count == nextRound { nextRound *= 4 }
             applyCameraMetadataUpdates(&stagedCameraHeaders)
             return await putIn(
                 newAssetIDs, startingIDs: startingIDs,

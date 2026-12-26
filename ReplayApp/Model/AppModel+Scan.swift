@@ -120,6 +120,7 @@ extension AppModel {
 
             /// Non-nil means the scan stops here.
             @MainActor func commit(_ result: ScoredAsset) async -> PassInterruption? {
+                var result = result
                 if Task.isCancelled || passGen != passGeneration { return .atBoundary }
                 if result.wasCancelled { return .workerCancelled }
                 // What goes wrong while nobody is there may be the system taking its
@@ -140,8 +141,11 @@ extension AppModel {
                     stagedOrigins[result.assetID] = origin
                 }
                 // Every one that was waiting has kept its reason until now.
-                if result.failureReason == Self.failedFetchReason {
-                    if assetsByStableID[result.assetID].map(Self.isTooLongToFetch) != true {
+                if result.failureReason == Self.failedFetchReason,
+                   assetsByStableID[result.assetID].map(Self.isTooLongToFetch) != true {
+                    if wasJustAsleep || !mayStillFetch() {
+                        result.failureReason = Self.deferredFetchReason
+                    } else {
                         noteFetch(of: result.assetID, came: false)
                     }
                 } else if result.signals != nil,

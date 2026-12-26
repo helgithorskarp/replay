@@ -9,10 +9,10 @@ import XCTest
 /// page they are on.
 final class ReachTests: XCTestCase {
     private static let home = DeferredFetchGate.Reading(
-        hasUnmeteredNetwork: true, hasExternalPower: false
+        hasUnmeteredNetwork: true, hasExternalPower: false, hasEnoughBattery: true
     )
     private static let underground = DeferredFetchGate.Reading(
-        hasUnmeteredNetwork: false, hasExternalPower: false
+        hasUnmeteredNetwork: false, hasExternalPower: false, hasEnoughBattery: true
     )
 
     override func tearDown() async throws {
@@ -241,6 +241,148 @@ final class ReachTests: XCTestCase {
         // One far down is no match for the best of the feed.
         XCTAssertEqual(order(here: [9, 10]), Array(0..<12))
         XCTAssertEqual(order(here: Set(0..<12)), Array(0..<12))
+    }
+
+    // MARK: The rest comes by itself
+
+    /// A finished feed of one photograph, and one that nobody has looked at.
+    @MainActor
+    private func makeWaitingModel() -> AppModel {
+        let model = makeModel(["here"], copies: [], cloud: Cloud())
+        model.persisted.ioFailureReasons["away"] = AppModel.deferredFetchReason
+        return model
+    }
+
+    /// Whether a pass begins. It is called off before it does anything.
+    @MainActor
+    private func fetches(_ model: AppModel) -> Bool {
+        model.photoAuthorization = .authorized
+        model.fetchWhatWaits()
+        defer {
+            model.photoAuthorization = .denied
+            model.passLaunchInFlight = nil
+        }
+        return model.passLaunchInFlight == .libraryChange
+    }
+
+    @MainActor
+    func testWhatWaitsIsFetchedOnceForEveryChange() {
+        DeferredFetchGate.shared.pretended = Self.home
+        let model = makeWaitingModel()
+        XCTAssertTrue(fetches(model))
+
+        model.askedICloudAtChange = DeferredFetchGate.shared.changes
+        XCTAssertFalse(fetches(model), "that pass has asked, and asking again changes nothing")
+        DeferredFetchGate.shared.pretended = Self.underground
+        XCTAssertFalse(fetches(model), "there is no network")
+        DeferredFetchGate.shared.pretended = Self.home
+        XCTAssertTrue(fetches(model), "it has come back")
+    }
+
+    @MainActor
+    func testNothingIsFetchedByItselfThatNobodyWaitsFor() {
+        DeferredFetchGate.shared.pretended = Self.home
+        XCTAssertFalse(fetches(makeModel(["here"], copies: [], cloud: Cloud())), "nothing waits")
+
+        let unfinished = makeWaitingModel()
+        unfinished.persisted.checkpoint.lastCompletedAt = nil
+        XCTAssertFalse(fetches(unfinished), "the first feed comes first")
+
+        var low = Self.home
+        low.hasEnoughBattery = false
+        DeferredFetchGate.shared.pretended = low
+        let tired = makeWaitingModel()
+        XCTAssertFalse(fetches(tired))
+        // Nobody has looked at that one. This one was judged, and only its words are
+        // missing, which is a single picture.
+        tired.persisted.signals["away"] = VisionSignals(
+            assetID: "away", aestheticScore: 0.5, featureVector: [1]
+        )
+        XCTAssertTrue(fetches(tired))
+    }
+
+    /// A phone that kept nothing has a finished feed without a post. When the photographs
+    /// come it is a first feed, and whoever has one keeps it.
+    @MainActor
+    func testALibraryThatWasAllInICloudBeginsAgain() {
+        let ids = (0..<AppModel.worthAWaitScreen).map { "away-\($0)" }
+        let empty = makeModel([], copies: [], cloud: Cloud())
+        let reader = makeWaitingModel()
+        for model in [empty, reader] {
+            for id in ids {
+                model.persisted.checkpoint.scoredAssetIDs.insert(id)
+                model.persisted.ioFailureReasons[id] = AppModel.deferredFetchReason
+            }
+            model.beginAgainIfNothingWasHere()
+        }
+        XCTAssertTrue(empty.isMakingFirstChapter)
+        XCTAssertEqual(empty.deferredAssetCount, 0)
+        XCTAssertEqual(empty.persisted.checkpoint.scoredAssetIDs, [])
+        XCTAssertFalse(reader.isMakingFirstChapter)
+    }
+
+    @MainActor
+    func testTheGateSaysWhenSomethingChanges() {
+        let gate = DeferredFetchGate.shared
+        let before = gate.onChange
+        defer { gate.onChange = before }
+        gate.pretended = Self.home
+        var told = 0
+        gate.onChange = { told += 1 }
+        gate.pretended = Self.home
+        XCTAssertEqual(told, 0)
+        gate.pretended = Self.underground
+        XCTAssertEqual(told, 1)
+        XCTAssertFalse(gate.lastKnownReading.hasUnmeteredNetwork)
+    }
+
+    /// The app was asleep in another app's shadow, and every answer is late.
+    @MainActor
+    func testNobodyIsBlamedForAnAnswerThatCameWhileTheAppWasAsleep() {
+        let model = makeWaitingModel()
+        model.setSceneActive(true)
+        XCTAssertFalse(model.wasJustAsleep)
+        model.setSceneActive(false)
+        XCTAssertTrue(model.wasJustAsleep)
+        model.setSceneActive(true)
+        XCTAssertFalse(model.wasJustAsleep, "a glance at Control Center")
+        model.setSceneActive(false)
+        model.leftAt = .now - .seconds(300)
+        model.setSceneActive(true)
+        XCTAssertTrue(model.wasJustAsleep)
+        model.wokeUpAt = .now - .seconds(90)
+        XCTAssertFalse(model.wasJustAsleep)
+    }
+
+    func testWhatTheFeedTellsOfComesFirst() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "UTC"))
+        func day(_ number: Int, hour: Int = 12) -> Date {
+            Date(timeIntervalSince1970: Double(number * 86_400 + hour * 3_600))
+        }
+        func photograph(_ id: String, _ number: Int, hour: Int = 12) -> AssetRecord {
+            AssetRecord(stableID: id, creationDate: day(number, hour: hour), pixelWidth: 1, pixelHeight: 1)
+        }
+        let pending = [
+            photograph("new", 900), photograph("older", 880),
+            photograph("trip-between", 102), photograph("trip-morning", 100, hour: 1),
+            photograph("birthday", 465), photograph("between-birthdays", 300),
+            photograph("oldest", 10), photograph("taken-just-now", 901),
+        ]
+        let order = FetchOrder.sorted(
+            pending, waiting: Set(pending.map(\.stableID)).subtracting(["taken-just-now"]),
+            // A trip with a day nobody took anything on, and the same party in two years.
+            told: [[day(100), day(103)], [day(465), day(830)]], calendar: calendar
+        )
+        XCTAssertEqual(order.map(\.stableID), [
+            "taken-just-now",
+            "birthday", "trip-between", "trip-morning",
+            "new", "older", "between-birthdays", "oldest",
+        ])
+        XCTAssertEqual(
+            FetchOrder.sorted(pending, waiting: [], told: [], calendar: calendar).first?.stableID,
+            "taken-just-now", "with nothing in iCloud it is simply the newest first"
+        )
     }
 }
 #endif

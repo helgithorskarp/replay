@@ -50,9 +50,16 @@ extension AppModel {
         return again
     }
 
-    /// Which ways brought how many pictures, and how large they were.
+    /// Which ways brought how many pictures, how large they were, and how many
+    /// megabytes came over Wi-Fi meanwhile, for whatever reason.
     func tellHowPicturesCame() async {
-        guard let line = PictureWays.shared.newLine() else { return }
+        guard var line = PictureWays.shared.newLine() else { return }
+        let received = DeferredFetchGate.receivedOverWiFi
+        // It starts at zero again after four gigabytes.
+        if let received, let before = receivedWhenTold {
+            line["wifi.mb"] = Double(received &- before) / 1_000_000
+        }
+        receivedWhenTold = received
         await FirstOpenTrace.shared.mark("pictures.came", line)
     }
 
@@ -165,9 +172,11 @@ extension AppModel {
                 isHopeless ? Self.failedFetchReason : Self.deferredFetchReason
             return
         }
+        persisted.ioFailureReasons[id] = Self.failedFetchReason
+        // A film is large, and that one does not come says nothing about the others.
+        guard assetsByStableID[id]?.mediaType != .video else { return }
         fetchesToRead.note(came: false)
         didNotComeInARow.append(id)
-        persisted.ioFailureReasons[id] = Self.failedFetchReason
         guard fetchesToRead.connectionIsDead else { return }
         // It was the connection, and not these photographs.
         for id in didNotComeInARow {

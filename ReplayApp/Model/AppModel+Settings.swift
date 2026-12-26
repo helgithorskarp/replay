@@ -67,8 +67,7 @@ extension AppModel {
         return videos > 0 ? counted(videos, "video") : counted(photos, "photo")
     }
 
-    /// Photos and videos whose pixels are only in iCloud. They join the feed
-    /// on Wi-Fi while the phone charges, or when the reader asks.
+    /// What comes of asking for photos and videos that are only in iCloud.
     enum FetchAnswer: Equatable {
         case started
         case needsWiFi
@@ -81,65 +80,6 @@ extension AppModel {
         guard reading.hasUnmeteredNetwork else { return .needsWiFi }
         launchIndex(reason: .fetchWaiting)
         return .started
-    }
-
-    /// What was asked for once and did not come waits like the rest when somebody
-    /// asks again. Without it their tap found nothing waiting, asked for nothing,
-    /// and only the second one did.
-    func waitAgainForWhatDidNotCome() {
-        for (id, reason) in persisted.ioFailureReasons
-        where reason == Self.failedFetchReason && needsWords(id)
-            && assetsByStableID[id].map(Self.isTooLongToFetch) != true {
-            persisted.ioFailureReasons[id] = Self.deferredFetchReason
-        }
-    }
-
-    /// One download that fails is that photograph's fault. This many in a row, and
-    /// it is the connection: Wi-Fi without internet, or iCloud not answering.
-    nonisolated static let failedFetchesInARow = 8
-
-    /// Whether a photograph that was waiting in iCloud came.
-    ///
-    /// Asking on would take hours and use up every photograph's one try, after
-    /// which nobody asks for them again. Those that have not been asked for go on
-    /// waiting for the next pass.
-    ///
-    /// One that did not come the last time either says nothing: a file that is
-    /// damaged never comes, and a handful of those would stop every pass before
-    /// it reached the others.
-    func noteFetch(of id: String, came: Bool) {
-        if !came, askedForBefore.contains(id) { return }
-        fetchesFailedInARow = came ? 0 : fetchesFailedInARow + 1
-        if fetchesFailedInARow >= Self.failedFetchesInARow { indexingAllowsNetworkFetch = false }
-    }
-
-    /// Whether a pass may download from the reader's own iCloud. Never the
-    /// first one, never on a metered network, and only on a charger unless
-    /// somebody asked for it by hand.
-    nonisolated static func passMayFetch(
-        reason: IndexReason,
-        waiting: Int,
-        hasFinishedAPass: Bool,
-        reading: DeferredFetchGate.Reading
-    ) -> Bool {
-        guard waiting > 0, hasFinishedAPass, reading.hasUnmeteredNetwork else {
-            return false
-        }
-        return reading.hasExternalPower || reason == .manual || reason == .fetchWaiting
-    }
-
-    /// Whether the running pass may go on downloading. Wi-Fi can go away in the
-    /// middle of one, and so can the charger, which Settings promises to wait for
-    /// unless somebody asked. What was left then waits for the next pass: a permission
-    /// that came back halfway would count the photos skipped meanwhile as broken.
-    func mayStillFetch(
-        _ reading: DeferredFetchGate.Reading = DeferredFetchGate.shared.lastKnownReading
-    ) -> Bool {
-        let wasAsked = passRunningReason == .manual || passRunningReason == .fetchWaiting
-        if !reading.hasUnmeteredNetwork || !(reading.hasExternalPower || wasAsked) {
-            indexingAllowsNetworkFetch = false
-        }
-        return indexingAllowsNetworkFetch
     }
 
     /// Why the feed could not be opened, in words. The system's own sentence

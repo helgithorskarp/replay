@@ -1,0 +1,181 @@
+import ReplayCore
+import UIKit
+
+/// Photographs nobody has looked at yet, because the phone has no picture of them at
+/// all. They come down from the reader's own iCloud behind a finished feed.
+///
+/// What comes is a small picture, as large as the judge wants it, and of a clip its
+/// poster. The larger one is only fetched for what a post is made of
+/// (`AppModel+Reach`).
+extension AppModel {
+    // MARK: May it
+
+    /// Whether a pass may download from the reader's own iCloud. Never the first one,
+    /// and never on a metered network.
+    nonisolated static func passMayFetch(
+        reason: IndexReason,
+        waiting: Int,
+        hasFinishedAPass: Bool,
+        isOpen: Bool,
+        reading: DeferredFetchGate.Reading
+    ) -> Bool {
+        waiting > 0 && hasFinishedAPass
+            && mayFetch(reason: reason, isOpen: isOpen, reading: reading)
+    }
+
+    /// By itself only on a charger, or while Replay is open on a phone that can spare
+    /// it. Somebody who asks for it has decided that for themselves, but never which
+    /// network it is.
+    nonisolated static func mayFetch(
+        reason: IndexReason?, isOpen: Bool, reading: DeferredFetchGate.Reading
+    ) -> Bool {
+        guard reading.hasUnmeteredNetwork else { return false }
+        return reason == .manual || reason == .fetchWaiting
+            || reading.hasExternalPower || (isOpen && reading.canSpareIt)
+    }
+
+    /// Whether the running pass may go on downloading. Any of it can end in the middle
+    /// of one: Wi-Fi, the charger, the battery, or the reader leaves. What was left then
+    /// waits for the next pass: a permission that came back halfway would count the
+    /// photos skipped meanwhile as broken.
+    func mayStillFetch(
+        _ reading: DeferredFetchGate.Reading = DeferredFetchGate.shared.lastKnownReading,
+        isOpen: Bool? = nil
+    ) -> Bool {
+        if indexingAllowsNetworkFetch, !Self.mayFetch(
+            reason: passRunningReason, isOpen: isOpen ?? self.isOpen, reading: reading
+        ) {
+            indexingAllowsNetworkFetch = false
+        }
+        return indexingAllowsNetworkFetch
+    }
+
+    /// On screen, or under a message that covers it for a moment.
+    var isOpen: Bool { UIApplication.shared.applicationState != .background }
+
+    // MARK: By itself
+
+    /// Fetches what waits as soon as the phone can spare it: after a pass that was not
+    /// allowed to, and when Wi-Fi comes, the phone is charged or has cooled down.
+    ///
+    /// Once for every such change. What still waits after a pass that did ask iCloud was
+    /// not given out, and asking again at once would go on for as long as the app is
+    /// open.
+    func fetchWhatWaits() {
+        guard isOpen, persisted.checkpoint.lastCompletedAt != nil,
+              photoAuthorization == .authorized || photoAuthorization == .limited,
+              !isIndexing, passLaunchInFlight == nil, hasDeferredFetchWork,
+              askedICloudAtChange != DeferredFetchGate.shared.changes,
+              someMayBeFetched(DeferredFetchGate.shared.lastKnownReading)
+        else { return }
+        launchIndex(reason: .libraryChange)
+    }
+
+    /// None of the library was on the phone, and now it may come. That is a first feed
+    /// like any other, so it is made like one: of the best days there are, and not of the
+    /// newest photographs.
+    func beginAgainIfNothingWasHere() {
+        guard persisted.feedState.queue.isEmpty,
+              deferredAssetCount >= Self.worthAWaitScreen else { return }
+        persisted.checkpoint.lastCompletedAt = nil
+        persisted.feedState.streamingReveal = nil
+        hasStableFirstFeed = false
+        putBackWhatNobodyLookedAt()
+    }
+
+    /// Whether a pass that nobody asked for would bring some of what waits.
+    func someMayBeFetched(_ reading: DeferredFetchGate.Reading) -> Bool {
+        someCanBeRead(over: reading) || Self.passMayFetch(
+            reason: .libraryChange,
+            waiting: deferredAssetCount,
+            hasFinishedAPass: persisted.checkpoint.lastCompletedAt != nil,
+            isOpen: isOpen,
+            reading: reading
+        )
+    }
+
+    // MARK: What did not come
+
+    /// One download that fails is that photograph's fault. This many in a row, and
+    /// it is the connection: Wi-Fi without internet, or iCloud not answering.
+    nonisolated static let failedFetchesInARow = 8
+
+    /// Whether a photograph that was waiting in iCloud came.
+    ///
+    /// Asking on would take hours and use up every photograph's one try, after
+    /// which nobody asks for them again. Those that have not been asked for go on
+    /// waiting for the next pass.
+    ///
+    /// One that did not come the last time either says nothing: a file that is
+    /// damaged never comes, and a handful of those would stop every pass before
+    /// it reached the others.
+    func noteFetch(of id: String, came: Bool) {
+        if !came, askedForBefore.contains(id) { return }
+        fetchesFailedInARow = came ? 0 : fetchesFailedInARow + 1
+        if fetchesFailedInARow >= Self.failedFetchesInARow { indexingAllowsNetworkFetch = false }
+    }
+
+    /// Behind the lock screen iCloud answers nobody, and when the app wakes up all the
+    /// answers are late at once. That is no photograph's fault, and it says nothing about
+    /// the connection.
+    var wasJustAsleep: Bool {
+        isLeftAlone || wokeUpAt.map { ContinuousClock.now - $0 < .seconds(60) } ?? false
+    }
+
+    /// What was asked for once and did not come waits like the rest when somebody
+    /// asks again. Without it their tap found nothing waiting, asked for nothing,
+    /// and only the second one did.
+    func waitAgainForWhatDidNotCome() {
+        for (id, reason) in persisted.ioFailureReasons
+        where reason == Self.failedFetchReason && needsWords(id)
+            && assetsByStableID[id].map(Self.isTooLongToFetch) != true {
+            persisted.ioFailureReasons[id] = Self.deferredFetchReason
+        }
+    }
+}
+
+/// In which order photographs come down. There can be thousands, and the reader may have
+/// closed the app before the last one.
+enum FetchOrder {
+    /// Days of one post that are this close belong together, and so do those between
+    /// them: a trip has days without a photograph.
+    static let daysOfOneOccasion = 3
+
+    /// Those that are on the phone, then what was taken on the days the feed already
+    /// tells of, then everything else. The newest first each time.
+    ///
+    /// - Parameter told: for every post, when its photographs were taken.
+    static func sorted(
+        _ pending: [AssetRecord], waiting: Set<String>, told: [[Date]],
+        calendar: Calendar = .current
+    ) -> [AssetRecord] {
+        let days = waiting.isEmpty ? [] : days(of: told, calendar: calendar)
+        func turn(_ record: AssetRecord) -> Int {
+            guard waiting.contains(record.stableID) else { return 0 }
+            return days.contains(calendar.startOfDay(for: record.creationDate)) ? 1 : 2
+        }
+        return pending.map { (turn($0), $0) }.sorted {
+            if $0.0 != $1.0 { return $0.0 < $1.0 }
+            return ($0.1.creationDate, $0.1.stableID) > ($1.1.creationDate, $1.1.stableID)
+        }.map(\.1)
+    }
+
+    private static func days(of told: [[Date]], calendar: Calendar) -> Set<Date> {
+        var all: Set<Date> = []
+        for post in told {
+            var last: Date?
+            for day in Set(post.map { calendar.startOfDay(for: $0) }).sorted() {
+                all.insert(day)
+                if let last, let apart = calendar.dateComponents([.day], from: last, to: day).day,
+                   apart <= daysOfOneOccasion {
+                    for step in 1..<max(1, apart) {
+                        calendar.date(byAdding: .day, value: step, to: last)
+                            .map { _ = all.insert(calendar.startOfDay(for: $0)) }
+                    }
+                }
+                last = day
+            }
+        }
+        return all
+    }
+}

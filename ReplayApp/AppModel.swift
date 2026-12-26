@@ -165,6 +165,15 @@ final class AppModel {
     @ObservationIgnored var fetchesFailedInARow = 0
     /// Those that were asked for in an earlier pass and did not come.
     @ObservationIgnored var askedForBefore: Set<String> = []
+    /// Which change of the network or the battery had come when the last pass began, if
+    /// that pass could ask iCloud. See `fetchWhatWaits`.
+    @ObservationIgnored var askedICloudAtChange: Int?
+    /// When the app came back from being away. See `wasJustAsleep`.
+    @ObservationIgnored var wokeUpAt: ContinuousClock.Instant?
+    /// See `tellHowPicturesCame`.
+    @ObservationIgnored var receivedWhenTold = DeferredFetchGate.receivedOverWiFi
+    /// Photographs have come or gone since the running pass read the library.
+    @ObservationIgnored var libraryHasNews = false
     /// See `mayFetchToRead`.
     @ObservationIgnored var fetchesToRead = FetchesToRead()
     /// Those asked for to be read that did not come, since the last one that did.
@@ -690,6 +699,7 @@ final class AppModel {
         // that wants the network is not refused merely because nothing had
         // asked the system about the path yet.
         DeferredFetchGate.shared.start()
+        DeferredFetchGate.shared.onChange = { [weak self] in self?.fetchWhatWaits() }
         // Not awaited: what was bought is remembered, and the feed must not wait
         // for the App Store's records to be read.
         if let purchases { Task { await purchases.start() } }
@@ -840,12 +850,9 @@ final class AppModel {
             $0.value == Self.failedFetchReason
         }.keys)
         if reason == .manual || reason == .fetchWaiting { waitAgainForWhatDidNotCome() }
-        // Whether this pass may use the network is decided once, here. It needs all of:
-        // a complete first pass, deferred work to do, and an unmetered network with
-        // either external power or a pass the reader asked for. Asking by hand waives
-        // the charger, never the Wi-Fi: it is consent to spend battery, not a data
-        // plan. A `.background` window is checked too, because conditions can change
-        // after the scheduler admitted it.
+        // Whether this pass may use the network is decided once, here, and can only be
+        // taken back later (`mayStillFetch`). A `.background` window is checked too,
+        // because conditions can change after the scheduler admitted it.
         //
         // Pictures to read words off are another matter (`mayFetchToRead`). They go by
         // what was heard last, so every pass waits here until something was.
@@ -854,8 +861,13 @@ final class AppModel {
             reason: reason,
             waiting: deferredAssetCount,
             hasFinishedAPass: persisted.checkpoint.lastCompletedAt != nil,
+            isOpen: isOpen,
             reading: reading
         )
+        let asksICloud = indexingAllowsNetworkFetch
+            || persisted.checkpoint.lastCompletedAt != nil && someCanBeRead(over: reading)
+        askedICloudAtChange = asksICloud ? DeferredFetchGate.shared.changes : nil
+        if indexingAllowsNetworkFetch { beginAgainIfNothingWasHere() }
         // A finished feed stays up, whatever asked for this pass. New work is read
         // behind it and slipped in (`catchUp`); only an unfinished feed goes on being
         // built here.
@@ -874,6 +886,8 @@ final class AppModel {
                 if let pendingIndexReason {
                     self.pendingIndexReason = nil
                     launchIndex(reason: pendingIndexReason)
+                } else if !Task.isCancelled {
+                    fetchWhatWaits()
                 }
                 letGoOfPrints()
             }
@@ -977,6 +991,7 @@ final class AppModel {
             noteMigrationRescore(.ioRetryTrickle, count: retried)
         }
         await reconcile(with: assets)
+        libraryHasNews = false
         // Scored photos with no stored vector are read again once, so that grouping
         // and dedupe have real feature prints. A failure lands in `ioFailureReasons`,
         // so this cannot loop, and a file that would not open asks for nothing.
@@ -1119,6 +1134,7 @@ final class AppModel {
             visitIsOpen = true
             let away = leftAt.map { ContinuousClock.now - $0 } ?? .zero
             leftAt = nil
+            if away > .seconds(5) { wokeUpAt = .now }
             // A pass that slept while the app was away has not been silent,
             // and the watchdog must not take it for a hung one.
             // One that worked on meanwhile gets no credit into the future.
@@ -1477,6 +1493,7 @@ final class AppModel {
         embeddingsCouldNotBeRead = false
         plates.removeAll()
         goneWhileReading.removeAll()
+        askedICloudAtChange = nil
         hasStableFirstFeed = false
         visionPassAttemptedAll = false
         calibrationSampleIDs = []
@@ -1777,7 +1794,7 @@ final class AppModel {
         let cropHint: CropHint?
         let fullFeatureVector: [Float]
         let plate: GreyPlate?
-        let failureReason: String?
+        var failureReason: String?
         /// Vision came back cancelled rather than failed.
         let wasCancelled: Bool
         let hasCameraMake: Bool?
@@ -1852,20 +1869,17 @@ final class AppModel {
             let analysis: VisionAnalysis
             let isCopy: Bool
             if record.mediaType == .video {
-                // A long video can outweigh every other fetch of a pass, so past the duration
-                // cap it is scored only from local bytes; otherwise it lands in
-                // `ioFailureReasons` for a later retry. A local-only pass downloads no clip of
-                // any length. A clip holds one lane of the group, and its frames stay serial
-                // in `scoreVideo` because they share one `AVAssetImageGenerator`.
-                let isTooLong = isTooLongToFetch(record)
-                if let film = await photoLibrary.localAVAsset(
-                    assetID: assetID, allowNetwork: allowNetworkFetch && !isTooLong
-                ) {
+                // No film is downloaded to be judged: its poster will do, and one film can
+                // outweigh a hundred photographs. One that is too long will never be
+                // downloaded, so no post is made of it. A clip holds one lane of the
+                // group, and its frames stay serial in `scoreVideo` because they share one
+                // `AVAssetImageGenerator`.
+                if let film = await photoLibrary.localAVAsset(assetID: assetID) {
                     analysis = try await vision.scoreVideo(
                         assetID: assetID, asset: film, isGlance: glancesAtClips
                     )
                     isCopy = false
-                } else if !isTooLong, !leavesCopies,
+                } else if !isTooLongToFetch(record), !leavesCopies,
                           let poster = await photoLibrary.pictureToJudge(
                     assetID: assetID, allowNetwork: allowNetworkFetch
                 ) {
