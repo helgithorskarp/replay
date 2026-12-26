@@ -147,6 +147,8 @@ final class AppModel {
     /// failed, and is retried a few at a time on any pass. A deferred asset is
     /// retried only by a pass that may use the network (`DeferredFetchGate`).
     nonisolated static let deferredFetchReason = "deferred-until-wifi-and-power"
+    /// It was asked for over Wi-Fi and did not come.
+    nonisolated static let failedFetchReason = "local-bytes-unavailable-offline"
     /// The photograph is on the phone and looking at it went wrong.
     nonisolated static let failedLookReason = "could-not-be-looked-at"
     /// It is on the phone, and nobody could read the words in it.
@@ -156,6 +158,8 @@ final class AppModel {
     /// first feed is built from what is already on the phone. See
     /// `DeferredFetchGate`.
     @ObservationIgnored var indexingAllowsNetworkFetch = false
+    /// Downloads of this pass that failed one after the other. See `noteFetch`.
+    @ObservationIgnored var fetchesFailedInARow = 0
     /// Only the tests put in another one.
     @ObservationIgnored var vision = VisionAdapter()
     @ObservationIgnored let exporter = ExportService()
@@ -816,6 +820,8 @@ final class AppModel {
         if persisted.checkpoint.lastCompletedAt == nil {
             persisted.checkpoint.hasDeferredLibraryChange = false
         }
+        if reason == .manual || reason == .fetchWaiting { waitAgainForWhatDidNotCome() }
+        fetchesFailedInARow = 0
         // Whether this pass may use the network is decided once, here. It needs all of:
         // a complete first pass, deferred work to do, and an unmetered network with
         // either external power or a pass the reader asked for. Asking by hand waives
@@ -1761,6 +1767,11 @@ final class AppModel {
         record.hasCameraMetadata == nil
     }
 
+    /// A clip this long is never downloaded, so it says nothing about the connection.
+    nonisolated static func isTooLongToFetch(_ record: AssetRecord) -> Bool {
+        record.mediaType == .video && record.duration > videoNetworkFetchMaximumDuration
+    }
+
     nonisolated static func scoreAsset(
         sequence: Int,
         record: AssetRecord,
@@ -1814,8 +1825,7 @@ final class AppModel {
                 // `ioFailureReasons` for a later retry. A local-only pass downloads no clip of
                 // any length. A clip holds one lane of the group, and its frames stay serial
                 // in `scoreVideo` because they share one `AVAssetImageGenerator`.
-                let allowNetwork = allowNetworkFetch
-                    && record.duration <= videoNetworkFetchMaximumDuration
+                let allowNetwork = allowNetworkFetch && !isTooLongToFetch(record)
                 guard let asset = await photoLibrary.localAVAsset(
                     assetID: assetID, allowNetwork: allowNetwork
                 ) else {
@@ -1860,7 +1870,7 @@ final class AppModel {
         } catch LocalMediaError.notAvailable {
             return outcome(
                 failureReason: allowNetworkFetch
-                    ? "local-bytes-unavailable-offline"
+                    ? failedFetchReason
                     : deferredFetchReason,
                 visionDuration: visionStart.duration(to: .now)
             )

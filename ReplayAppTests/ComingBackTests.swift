@@ -469,7 +469,7 @@ final class ComingBackTests: XCTestCase {
         model.replacePersistedStateForTesting(state)
         XCTAssertEqual(model.emptyFeed, .inICloud(most: true))
         // Tried over Wi-Fi and still not here: nobody has looked at it yet.
-        state.ioFailureReasons["a"] = "local-bytes-unavailable-offline"
+        state.ioFailureReasons["a"] = AppModel.failedFetchReason
         state.assets += ["b", "c"].map {
             AssetRecord(stableID: $0, creationDate: .now)
         }
@@ -481,6 +481,49 @@ final class ComingBackTests: XCTestCase {
         ]
         model.replacePersistedStateForTesting(state)
         XCTAssertEqual(model.emptyFeed, .nothingUsable(3))
+    }
+
+    /// The index outlives the photographs, in case they come back. What Settings says
+    /// is about the ones there are.
+    @MainActor
+    func testSettingsDoesNotCountPhotographsThatAreGone() {
+        let model = finishedModel(posts: 2)
+        XCTAssertEqual(model.feedSummary, "2 posts from 8 photos")
+        model.libraryLooksEmpty = true
+        XCTAssertEqual(model.feedSummary, "0 posts from 0 photos")
+    }
+
+    /// Wi-Fi without internet. Every photograph asked for uses up its one try, and
+    /// nobody asks again for those that failed, so not all of them are asked for.
+    @MainActor
+    func testADeadConnectionIsNotEveryPhotographsFault() {
+        let model = finishedModel(posts: 0)
+        model.indexingAllowsNetworkFetch = true
+        for _ in 1..<AppModel.failedFetchesInARow { model.noteFetch(came: false) }
+        XCTAssertTrue(model.indexingAllowsNetworkFetch)
+        // One that came says that the connection is there.
+        model.noteFetch(came: true)
+        for _ in 1..<AppModel.failedFetchesInARow { model.noteFetch(came: false) }
+        XCTAssertTrue(model.indexingAllowsNetworkFetch)
+        model.noteFetch(came: false)
+        XCTAssertFalse(model.indexingAllowsNetworkFetch)
+    }
+
+    /// "Fetch over Wi-Fi", when it was tapped once before and nothing came.
+    @MainActor
+    func testAskingAgainAsksForWhatDidNotComeTheFirstTime() {
+        let model = finishedModel(posts: 1, photosEach: 1)
+        var state = model.persisted
+        state.assets.append(AssetRecord(stableID: "away", creationDate: .now))
+        state.ioFailureReasons = [
+            "away": AppModel.failedFetchReason,
+            // Seen before, so nothing of it is missing.
+            "asset-0-0": AppModel.failedFetchReason,
+        ]
+        model.replacePersistedStateForTesting(state)
+        XCTAssertEqual(model.deferredAssetCount, 0)
+        model.waitAgainForWhatDidNotCome()
+        XCTAssertEqual(model.deferredAssetCount, 1)
     }
 
     /// Half a library in iCloud is not a feed made from all of it.

@@ -78,6 +78,30 @@ extension AppModel {
         return .started
     }
 
+    /// What was asked for once and did not come waits like the rest when somebody
+    /// asks again. Without it their tap found nothing waiting, asked for nothing,
+    /// and only the second one did.
+    func waitAgainForWhatDidNotCome() {
+        for (id, reason) in persisted.ioFailureReasons
+        where reason == Self.failedFetchReason && persisted.signals[id] == nil {
+            persisted.ioFailureReasons[id] = Self.deferredFetchReason
+        }
+    }
+
+    /// One download that fails is that photograph's fault. This many in a row, and
+    /// it is the connection: Wi-Fi without internet, or iCloud not answering.
+    nonisolated static let failedFetchesInARow = 8
+
+    /// Whether a photograph that was waiting in iCloud came.
+    ///
+    /// Asking on would take hours and use up every photograph's one try, after
+    /// which nobody asks for them again. Those that have not been asked for go on
+    /// waiting for the next pass.
+    func noteFetch(came: Bool) {
+        fetchesFailedInARow = came ? 0 : fetchesFailedInARow + 1
+        if fetchesFailedInARow >= Self.failedFetchesInARow { indexingAllowsNetworkFetch = false }
+    }
+
     /// Whether a pass may download from the reader's own iCloud. Never the
     /// first one, never on a metered network, and only on a charger unless
     /// somebody asked for it by hand.
