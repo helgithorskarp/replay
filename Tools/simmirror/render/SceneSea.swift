@@ -518,7 +518,7 @@ func pier(_ s: Settings, _ cache: URL) -> Scene {
             }
         }
         let stone = scene.material(
-            Material(.mountain, V3(0.13, 0.115, 0.10), bumps: 0.035, bump: 1, glow: V3(9000, 100, 5)))
+            Material(.mountain, V3(0.26, 0.225, 0.19), bumps: 0.035, bump: 1, glow: V3(9000, 100, 5)))
         scene.put(land.tiles(material: stone, at: V3(q[0], 0, q[1])))
         let y = land.at(0, 0) - 1
         let h = q[2]
