@@ -242,7 +242,7 @@ struct OpeningTests {
         OpeningPicture(id: "post-\(id)", assetID: "\(id)", gladness: gladness, light: light)
     }
 
-    @Test func theGladdestComesFirstAndNoLightTwiceInARow() {
+    @Test func theGladdestComesFirstNoLightTwiceInARowAndNoneAtAllLast() {
         let pictures = [
             picture(0, 0.5, light: 0), picture(1, 0.9, light: 1),
             picture(2, 0.6, light: 2), picture(3, 0.9, light: 1),
@@ -254,7 +254,81 @@ struct OpeningTests {
             shown.insert(next.assetID)
             if let light = next.light { lately.append(light) }
         }
-        #expect(order == ["1", "4", "2", "0", "3"])
+        #expect(order == ["1", "2", "0", "3", "4"])
+    }
+
+    private func post(_ id: Int, _ assets: [Int]) -> PostSpec {
+        PostSpec(
+            id: "post-\(id)", archetype: .photoDump, orderedAssetIDs: assets.map(String.init),
+            cropRects: [:], headline: "Lisbon", subhead: "A day", trackID: "track", seed: 1,
+            provenance: PostProvenance(lens: .hero, clusterID: "c", candidateID: "c"),
+            cohesionScore: 1
+        )
+    }
+
+    /// Thirty posts of one photograph each, and what the phone has read of them.
+    private func waiting(_ records: [AssetRecord], read: Set<Int>) -> AppModel {
+        let model = AppModel(photoLibrary: PhotoLibraryAdapter())
+        var state = PersistedReplayState()
+        state.assets = records
+        for record in records {
+            var signals = VisionSignals(
+                assetID: record.stableID, aestheticScore: 0.5,
+                sceneLabels: [SceneLabel("beach", confidence: 0.9)]
+            )
+            if read.contains(Int(record.stableID) ?? -1) {
+                signals.textReadLongestSide = 1_024
+                signals.framing = PhotoFraming()
+            }
+            state.signals[record.stableID] = signals
+        }
+        model.replacePersistedStateForTesting(state)
+        model.phase = .indexing
+        return model
+    }
+
+    /// A photograph that does not know where it was taken opens out of the light of
+    /// the one of its post that was taken nearest to it in time.
+    @Test func aPhotographWithoutAPlaceOpensWhereItsPostWas() {
+        let records = [
+            record(0, days: 0, at: lisbon), record(1, days: 1), record(2, days: 1.2, at: paris),
+            record(3, days: 9, at: kyoto), record(4, days: 1),
+        ]
+        let model = waiting(records, read: [1, 4])
+        let globe = GlobeModel()
+        globe.show(LibrarySurvey(records: records))
+        func light(_ pictures: [String], in post: PostSpec) -> Double? {
+            model.light(of: pictures, in: post, on: globe).map { globe.clusters[$0].latitude }
+        }
+        #expect(light(["1"], in: post(0, [0, 1, 2, 3])) == paris.latitude)
+        #expect(light(["1", "3"], in: post(0, [0, 1, 2, 3])) == kyoto.latitude, "its page knows")
+        #expect(light(["4"], in: post(1, [4])) == nil)
+        model.waitStories = [post(0, [0, 1, 2, 3]), post(1, [4])]
+        #expect(model.openingPictures(on: globe).map { $0.light == nil } == [false, true])
+    }
+
+    /// Nobody knows where: then it is nobody's light either, wherever the earth
+    /// was looking.
+    @Test func withoutAPlaceTheEarthTurnsToTheDark() {
+        let globe = GlobeModel()
+        var clock = 100.0
+        globe.clock = { clock }
+        globe.show(LibrarySurvey(records: [
+            record(0, days: 0, at: lisbon), record(1, days: 1, at: paris), record(2, days: 2, at: kyoto),
+        ]))
+        for from in [lisbon, paris, kyoto] {
+            globe.fly(toLatitude: from.latitude, longitude: from.longitude, duration: 1)
+            _ = film(globe, seconds: 1.1, clock: &clock)
+            #expect(globe.flyToTheDark(duration: 1) == 1)
+            _ = film(globe, seconds: 1.1, clock: &clock)
+            #expect(globe.phase == .onStation && globe.distance == GlobeModel.overviewDistance)
+            let middle = GlobePainter.place(latitude: globe.viewLatitude, longitude: globe.spinLongitude)
+            let near = globe.clusters.map {
+                simd_dot(middle, GlobePainter.place(latitude: $0.latitude, longitude: $0.longitude))
+            }.max() ?? 1
+            #expect(near < cos(15 * .pi / 180))
+        }
+        #expect(globe.flyToTheDark(duration: 1) < 0.5, "it is there already")
     }
 
     // MARK: The landing

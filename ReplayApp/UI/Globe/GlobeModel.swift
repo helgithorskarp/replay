@@ -214,8 +214,47 @@ final class GlobeModel {
         )
     }
 
+    /// Out to the whole earth, turned no further than it takes to have no light in
+    /// the middle, and still: a photograph without a place opens there.
+    ///
+    /// - Returns: how long it takes, which is a moment when it stands there already.
+    func flyToTheDark(duration: TimeInterval) -> TimeInterval {
+        let spot = darkSpot()
+        let isThere = distance > Self.overviewDistance - 0.5
+            && abs(spot.latitude - viewLatitude) < 1 && abs(spot.longitude - spinLongitude) < 1
+        let seconds = isThere ? min(0.3, duration) : duration
+        begin(
+            to: SIMD4(spot.latitude, spot.longitude, Self.overviewDistance, 0),
+            duration: seconds, landsOnStation: true, backsOff: false
+        )
+        return seconds
+    }
+
+    /// The nearest place to look at that is well away from every light, or the
+    /// darkest there is.
+    private func darkSpot() -> (latitude: Double, longitude: Double) {
+        let lights = clusters.map {
+            GlobePainter.place(latitude: $0.latitude, longitude: $0.longitude)
+        }
+        let latitude = min(40, max(-40, viewLatitude))
+        var darkest = (latitude: latitude, longitude: spinLongitude), least = Float(2)
+        for turn in stride(from: 0.0, through: 180, by: 4) {
+            for longitude in [spinLongitude - turn, spinLongitude + turn] {
+                for latitude in [latitude, latitude - 20, latitude + 20] where abs(latitude) <= 40 {
+                    let here = GlobePainter.place(latitude: latitude, longitude: longitude)
+                    let near = lights.map { simd_dot($0, here) }.max() ?? -1
+                    if near < Self.dark { return (latitude, longitude) }
+                    if near < least { (darkest, least) = ((latitude, longitude), near) }
+                }
+            }
+        }
+        return darkest
+    }
+    /// Sixteen degrees from the next light, as a cosine.
+    private static let dark = Float(cos(16 * Double.pi / 180))
+
     private func begin(
-        to: SIMD4<Double>, duration: TimeInterval, landsOnStation: Bool
+        to: SIMD4<Double>, duration: TimeInterval, landsOnStation: Bool, backsOff: Bool = true
     ) {
         letGoAt = nil
         spinLongitude = Self.near(spinLongitude, to: to[Camera.longitude])
@@ -225,7 +264,7 @@ final class GlobeModel {
         flight = Flight(
             from: camera, to: to, start: clock(),
             duration: max(duration, 0.01),
-            lift: landsOnStation ? min(1.6, max(0, away - 45) / 60) : 0,
+            lift: landsOnStation && backsOff ? min(1.6, max(0, away - 45) / 60) : 0,
             landsOnStation: landsOnStation
         )
         phase = .flying

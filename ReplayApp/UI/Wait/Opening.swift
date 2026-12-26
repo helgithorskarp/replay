@@ -268,7 +268,10 @@ final class Opening {
         guard let post = model.openingPost(of: picture),
               let page = model.plannedPages(for: post).first
         else { return }
-        shown.append(Shown(id: picture.id, page: page, caption: post.caption()))
+        var caption = post.caption()
+        // It stands over no light, so it names no place either.
+        if picture.light == nil { caption.place = nil }
+        shown.append(Shown(id: picture.id, page: page, caption: caption))
         next = picture
         preparedAt = now
     }
@@ -329,14 +332,9 @@ final class Opening {
             return true
         }
         guard let light, globe.clusters.indices.contains(light) else {
-            // No place: it opens from the middle of the whole earth.
-            guard globe.distance < GlobeModel.overviewDistance - 0.5 else {
-                await rest(0.5, model)
-                return !globe.isTurned
-            }
-            globe.flyToOverview(duration: seconds)
-            await rest(seconds, model)
-            return !globe.isTurned
+            // No place: it opens from the whole earth, and out of nobody's light.
+            await rest(globe.flyToTheDark(duration: seconds), model)
+            return globe.phase != .touring
         }
         let place = globe.clusters[light]
         globe.fly(toLatitude: place.latitude, longitude: place.longitude, duration: seconds)
@@ -393,7 +391,9 @@ final class Opening {
 
         let first = model.posts.first
         let pages = first.map { model.plannedPages(for: $0) } ?? []
-        let light = pages.first?.assetIDs.lazy.compactMap { model.light(of: $0, on: self.globe) }.first
+        let light = first.flatMap {
+            model.light(of: pages.first?.assetIDs ?? [], in: $0, on: globe)
+        }
         if isCalm {
             await pause(IrisMove.fading)
         } else if let light, globe.clusters.indices.contains(light) {
@@ -405,12 +405,8 @@ final class Opening {
             await pause(flight - 0.2)
             globe.flare(nearLatitude: place.latitude, longitude: place.longitude)
             await pause(0.2)
-        } else if globe.distance < GlobeModel.overviewDistance - 0.5 {
-            let flight = Landing.flight(after: now - ready)
-            globe.flyToOverview(duration: flight)
-            await pause(flight)
         } else {
-            await pause(0.3)
+            await pause(globe.flyToTheDark(duration: Landing.flight(after: now - ready)))
         }
         while !model.isFirstPageDrawn, now - ready < Landing.latest, !Task.isCancelled {
             await pause(0.016)
