@@ -230,12 +230,13 @@ func shore(_ s: Settings) -> Scene {
 func pool(_ s: Settings) -> Scene {
     var scene = Scene()
     let tile = scene.material(Material(.tiles, V3(0.20, 0.52, 0.60), rough: 0.24, shine: 0.04, bumps: 0.20))
-    let stone = scene.material(Material(.tiles, V3(0.78, 0.71, 0.60), rough: 0.08, shine: 0.02, bumps: 0.62))
-    let edge = scene.material(Material(.plain, V3(0.74, 0.70, 0.62), rough: 0.6, bumps: 0.1, bump: 0.1))
     let sea = scene.material(Material(.water))
     let w: Float = 3.4
     let l: Float = 7.0
     let d: Float = 1.5
+    let stone = scene.material(Material(.paving, V3(0.66, 0.565, 0.44), bumps: 0.92, bump: 0.60, glow: V3(w, l, 0)))
+    let edge = scene.material(Material(.paving, V3(0.70, 0.62, 0.50), bumps: 0.60, bump: 0.60, glow: V3(w, l, 0)))
+    let wet = scene.material(Material(.paving, V3(0.66, 0.565, 0.44), bumps: 0.92, bump: 0.60, glow: V3(w, l, 1)))
     var m = Mesh()
     m.pane(V3(-w, -d, l), V3(w, -d, l), V3(w, -d, -l), V3(-w, -d, -l), tile, uv: (.zero, V2(w * 2, l * 2)))
     m.pane(V3(-w, -d, l), V3(-w, -d, -l), V3(-w, 0.1, -l), V3(-w, 0.1, l), tile, uv: (.zero, V2(l * 2, d + 0.1)))
@@ -261,50 +262,117 @@ func pool(_ s: Settings) -> Scene {
     top.pane(V3(-w, 0, l), V3(w, 0, l), V3(w, 0, -l), V3(-w, 0, -l), sea)
     scene.put(top, casts: false)
     scene.waves = movingWaves("pool", s, at: 0)
-    // A ring to float in, white with a coloured band.
+    // A ring to float in, with a seam, a valve and drops of water on it.
     let white = scene.material(Material(.plain, V3(0.85, 0.83, 0.80), rough: 0.25, shine: 0.04, through: 0.25))
-    let pink = scene.material(Material(.plain, V3(0.85, 0.24, 0.20), rough: 0.25, shine: 0.04, through: 0.25))
-    for q in (s.values["rings"] as? [[NSNumber]] ?? [[-0.6, 1.2]]).map({ $0.map(\.floatValue) }) {
-        var ring = Mesh()
-        let n = 96
-        let line = (0...n).map { k -> V3 in
-            let a = Float(k) / Float(n) * 2 * .pi
-            return V3(cos(a) * 0.42, 0.06, sin(a) * 0.42)
-        }
-        for k in 0..<8 {
-            let part = Array(line[(k * 12)...(k * 12 + 12)])
-            ring.tube(part, part.map { _ in 0.155 }, k % 2 == 0 ? white : pink, sides: 24)
-        }
-        scene.put(ring, place(V3(q[0], 0, q[1]), turn: 0.4))
+    let red = scene.material(Material(.plain, V3(0.85, 0.24, 0.20), rough: 0.25, shine: 0.04, through: 0.25))
+    let drop = scene.material(Material(.plain, V3(0.62, 0.42, 0.40), rough: 0.04, shine: 0.05))
+    var ring = solid(
+        from: V3(-0.62, -0.13, -0.62), to: V3(0.62, 0.25, 0.62), cell: 0.0105,
+        material: { Int((atan2($0.z, $0.x) / (.pi / 4) + 8).rounded(.down)) % 2 == 0 ? white : red }
+    ) { p in
+        let a = atan2(p.z, p.x)
+        let r = simd_length(V2(p.x, p.z))
+        // The skin is pulled in at the seams, and creased where it is bent the most.
+        let crease = 0.0040 * sin(a * 58 + 3 * Noise.one(a * 5, 2, 8)) * simd_smoothstep(0.40, 0.28, r)
+        let seam = 0.0045 * exp(-pow((r - 0.42) / 0.006, 2)) + 0.0035 * exp(-pow((r - 0.268) / 0.010, 2))
+        return simd_length(V2(r - 0.42, p.y - 0.06)) - 0.155 + crease + seam
     }
-    // Two loungers and what lies on them.
-    let wood_ = scene.material(Material(.plain, V3(0.36, 0.22, 0.11), rough: 0.6, bumps: 0.1, bump: 0.2))
-    let linen = scene.material(Material(.plain, V3(0.80, 0.77, 0.70), bumps: 0.4, bump: 0.10))
-    let towel = scene.material(Material(.plain, V3(0.10, 0.30, 0.42), bumps: 0.12, bump: 0.25))
-    for (n, z) in ([-2.2, 0.1] as [Float]).enumerated() {
-        var b = Mesh()
-        b.box(V3(0, 0.12, 0), V3(2.0, 0.34, 0.72), wood_)
-        b.add(
-            solid(from: V3(-0.1, 0.3, -0.1), to: V3(2.1, 0.6, 0.85), cell: 0.03, material: { _ in linen }) { p in
-                Shape.box(p - V3(1, 0.40, 0.36), V3(0.98, 0.07, 0.34), 0.05) + 0.008
-                    * Noise.one(p.x * 3, p.z * 3, n)
-            })
-        b.add(
-            solid(
-                from: V3(1.4, 0.4, 0), to: V3(2.05, 0.7, 0.75), cell: 0.025,
-                material: { _ in n == 0 ? towel : linen }
-            ) { p in Shape.box(p - V3(1.75, 0.53, 0.36), V3(0.20, 0.08, 0.28), 0.07) })
-        if n == 1 {
-            b.add(
-                solid(from: V3(0.1, 0.4, -0.1), to: V3(0.9, 0.6, 0.85), cell: 0.025, material: { _ in towel }) {
-                    p in
-                    Shape.box(p - V3(0.5, 0.485, 0.36), V3(0.28, 0.022, 0.37), 0.02) + 0.006
-                        * Noise.one(p.x * 7, p.z * 7, 4)
-                })
+    var valve = Mesh()
+    valve.turned([V2(0.013, 0), V2(0.013, 0.016), V2(0.010, 0.020), V2(0.0001, 0.020)], white, sides: 20)
+    ring.add(valve, place(V3(0.35, 0.200, 0.20)))
+    var dice = Dice(4)
+    for _ in 0..<130 {
+        let a = dice(0, 2 * .pi)
+        let up = dice(0.15, .pi - 0.15)
+        let size = 0.0022 + 0.0050 * pow(dice.one(), 3)
+        let out = 0.42 + cos(up) * 0.1555
+        ring.ball(V3(cos(a) * out, 0.06 + sin(up) * 0.1555, sin(a) * out), V3(size, size * 0.8, size), drop, sides: 10)
+    }
+    for q in (s.values["rings"] as? [[NSNumber]] ?? [[-0.6, 1.2]]).map({ $0.map(\.floatValue) }) {
+        // It drifts, turns and rocks a little.
+        func afloat(_ t: Float) -> simd_float4x4 {
+            place(
+                V3(q[0] + 0.055 * t, 0.012 * sin(t * 1.7), q[1] - 0.075 * t), turn: 0.4 + 0.11 * t,
+                lean: 0.022 + 0.014 * sin(t * 1.3), leanTo: t * 0.5)
         }
-        scene.put(b, place(V3(w + 1.0, 0, z), turn: 0.03 * Float(n * 2 - 1)))
+        scene.put(ring, afloat(0))
+        scene.moving.append((scene.things.count - 1, afloat))
+    }
+    // Left on the stones: sandals, a towel, and the marks of wet feet from the water to the towel.
+    if let q = s.list("sandals") {
+        let sole = scene.material(Material(.plain, V3(0.34, 0.20, 0.10), rough: 0.8, bumps: 0.004, bump: 0.3))
+        let rim = scene.material(Material(.plain, V3(0.055, 0.045, 0.04), rough: 0.7))
+        for side in [Float(-1), 1] {
+            var one = solid(
+                from: V3(-0.08, -0.005, -0.17), to: V3(0.08, 0.04, 0.17), cell: 0.0035,
+                material: { $0.y > 0.021 ? sole : rim }
+            ) { p in
+                let edge = footprint(V2(p.x * side, p.z), long: 0.27, wide: 0.100)
+                return Shape.join(edge * 0.8, abs(p.y - 0.012 - 0.006 * p.z / 0.13) - 0.012, 0.004)
+            }
+            let toe = V3(0.012 * side, 0.024, -0.082)
+            for x in [Float(-0.043), 0.043] {
+                let line = (0...10).map { n -> V3 in
+                    let t = Float(n) / 10
+                    return toe + (V3(x, 0.022, 0.035) - toe) * t + V3(0, 0.034 * sin(.pi * pow(t, 0.75)), 0)
+                }
+                one.tube(line, line.map { _ in 0.0055 }, rim, sides: 10)
+            }
+            scene.put(one, place(V3(q[0] + side * 0.075, 0.12, q[1] + side * 0.035), turn: q[2] + side * 0.13))
+        }
+    }
+    if let q = s.list("towel") {
+        let cloth = scene.material(Material(.plain, V3(0.80, 0.77, 0.70), rough: 0.95, bumps: 0.006, bump: 0.5))
+        let band = scene.material(Material(.plain, V3(0.09, 0.22, 0.34), rough: 0.95, bumps: 0.006, bump: 0.5))
+        scene.put(
+            solid(
+                from: V3(-0.50, -0.02, -0.92), to: V3(0.50, 0.10, 0.92), cell: 0.0125,
+                material: { abs(fmod($0.z + 0.94, 0.235) - 0.117) < 0.058 ? band : cloth }
+            ) { p in
+                let fold = 0.020 * max(0, Noise.layers(p.x * 2.4 + 0.8 * p.z, p.z * 1.6, 3, 9)) + 0.004
+                let bend = V2(p.x + 0.018 * Noise.one(p.z * 2.3, 1, 3), p.z + 0.02 * Noise.one(p.x * 2.6, 5, 4))
+                let e = max(abs(bend.x) - 0.42, abs(bend.y) - 0.82)
+                return max(e * 0.8, abs(p.y - fold) - 0.009) * 0.8
+            }, place(V3(q[0], 0.128, q[1]), turn: q[2]))
+    }
+    let way = (s.values["wetFeet"] as? [[NSNumber]] ?? []).map { V2($0[0].floatValue, $0[1].floatValue) }
+    for (n, step) in (way.count > 1 ? steps(along: way, pace: 0.62, seed: 5) : []).enumerated() {
+        let turn = atan2(-step.way.x, -step.way.y)
+        let mark = place(V3(step.at.x, 0.1225, step.at.y), turn: turn, size: V3(n % 2 == 0 ? 1 : -1, 1, 1))
+        scene.put(sole(wet), mark, casts: false)
     }
     return scene
+}
+
+/// How far a point is outside the outline of a foot that is `long` and `wide`, toes towards -y.
+func footprint(_ p: V2, long: Float, wide: Float) -> Float {
+    let heel = simd_length(p - V2(-0.004, long * 0.30)) - wide * 0.34
+    let ball = simd_length((p - V2(0.004, -long * 0.22)) / V2(1, 1.25)) - wide * 0.47
+    let waist = Shape.box(V3(p.x - 0.008, p.y - long * 0.05, 0), V3(wide * 0.20, long * 0.22, 1), 0.02)
+    return Shape.join(Shape.join(heel, waist, 0.018), ball, 0.022)
+}
+
+/// The mark of a wet, bare foot: heel, outer edge, ball and five toes.
+func sole(_ material: Int) -> Mesh {
+    var m = Mesh()
+    func spot(_ x: Float, _ z: Float, _ wide: Float, _ long: Float, _ turn: Float = 0) {
+        let line = (0..<28).map { n -> V3 in
+            let a = Float(n) / 28 * 2 * .pi
+            let r = 1 + 0.07 * Noise.one(a * 1.3, x * 40, 3)
+            let q = V2(cos(a) * wide * r, sin(a) * long * r)
+            return V3(x + q.x * cos(turn) - q.y * sin(turn), 0, z + q.x * sin(turn) + q.y * cos(turn))
+        }
+        let middle = m.point(V3(x, 0, z), V3(0, 1, 0))
+        let rim = line.map { m.point($0, V3(0, 1, 0)) }
+        for n in 0..<28 { m.triangle(middle, rim[(n + 1) % 28], rim[n], material) }
+    }
+    spot(0, 0.092, 0.029, 0.034)
+    spot(0.020, 0.030, 0.014, 0.060, 0.08)
+    spot(0.002, -0.052, 0.042, 0.034, -0.15)
+    for (x, z, r) in [(-0.030, -0.108, 0.013), (-0.006, -0.112, 0.0085), (0.012, -0.106, 0.008), (0.027, -0.096, 0.0075), (0.040, -0.083, 0.007)] as [(Float, Float, Float)] {
+        spot(x, z, r, r * 1.15)
+    }
+    return m
 }
 
 func pier(_ s: Settings, _ cache: URL) -> Scene {

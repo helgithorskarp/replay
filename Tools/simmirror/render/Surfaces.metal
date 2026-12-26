@@ -16,7 +16,7 @@ struct Light { float4 at; float4 colour; float4 across; float4 along; }; // ball
 
 enum Kind : uint {
     PLAIN = 0, MOUNTAIN, SNOW, SAND, WATER, LEAF, BARK, PLANK, FABRIC, FACADE, ASPHALT, SEABED,
-    TILES, GLASS, WOOD, LITTER, TUFF, FLAME, STREAK, PANE, FOAMSHORE, CREAM, GRASS, SKIN, COFFEE, CANDLE, WET
+    TILES, GLASS, WOOD, LITTER, TUFF, FLAME, STREAK, PANE, FOAMSHORE, CREAM, GRASS, SKIN, COFFEE, CANDLE, WET, PAVING
 };
 
 struct Surface {
@@ -212,9 +212,14 @@ inline void tuff(thread Surface& s, constant Material& m, float dist) {
     float2 bend = p.xz + 9 * noise(p / 31);
     float track = 1 - ramp(abs(noise(float3(bend / 170, 2)) + 0.12f), 0.006f, 0.013f);
     grass = mix(grass, float3(0.50f, 0.42f, 0.31f), track * 0.8f);
-    float some = saturate(0.45f + 0.70f * moist);
-    float3 small = bushes(p.xz, 3.1f, some * 0.8f), big = bushes(p.xz + 40, 8.5f, some * 0.55f);
-    float3 bush = (big.z > small.z ? big : small) * (1 - track) * flat_ * m.more.y;
+    // Small fields between the paths: ploughed, fallow, green, each with its furrows and a rough edge.
+    float3 plot = cells((bend + 14 * noise(p / 44)) / 58);
+    float edge = ramp(plot.y - plot.x, 0.03f, 0.09f);
+    float3 crop = plot.z < 0.35f ? float3(0.30f, 0.21f, 0.13f) : (plot.z < 0.7f ? float3(0.44f, 0.36f, 0.21f) : float3(0.17f, 0.19f, 0.075f));
+    float a = plot.z * 40, furrow = sin((cos(a) * bend.x + sin(a) * bend.y) * 3.6f);
+    crop *= 1 + 0.13f * furrow * near + 0.25f * fine.x;
+    grass = mix(grass, crop, edge * 0.75f * (1 - track) * ramp(plot.z * 7 - floor(plot.z * 7), 0.25f, 0.35f));
+    float3 bush = bushes(p.xz, 2.3f, saturate(0.35f + 0.70f * moist) * 0.6f) * (1 - track) * flat_ * m.more.y * 0.6f;
     float3 leaves = mix(float3(0.075f, 0.082f, 0.036f), float3(0.14f, 0.125f, 0.06f), noise(p / 2.7f) * 0.5f + 0.5f);
     s.colour = mix(mix(stone, grass, flat_ * m.more.y), leaves, bush.z);
     s.n = bumped(s.n, broad.yzw * 0.42f + fine.yzw * 0.40f * near, m.more.w);
@@ -251,6 +256,35 @@ inline void tiles(thread Surface& s, constant Material& m, float2 uv) {
     s.colour = mix(mix(m.colour.rgb, float3(0.62f), 0.7f), colour, joint);
     s.n = normalize(s.n + (h - 0.5f) * 0.03f * joint);
     s.rough = mix(0.9f, m.more.z > 0.4f ? 0.55f : 0.18f, joint);
+}
+
+/// Slabs of sandstone around a pool, `m.more.zw` in size, laid in rows. It is wet along the water, whose
+/// half sizes are in `m.glow.xy`, and all over where `m.glow.z` is one: that is what a wet foot leaves.
+inline void paving(thread Surface& s, constant Material& m) {
+    float2 p = s.p.xz, slab = m.more.zw;
+    float row = floor(p.y / slab.y);
+    p.x += hash1(float3(row, 1, 2)) * slab.x;
+    float2 i = float2(floor(p.x / slab.x), row), w = (p / slab - i) * slab;
+    float2 d = min(w, slab - w);
+    float chipped = 0.0022f * noise(s.p * 21) + 0.0014f * noise(s.p * 70);
+    float joint = ramp(min(d.x, d.y) + chipped, 0.0030f, 0.0065f);
+    float3 h = hash3(float3(i, 3));
+    float turn = h.z > 0.5f ? 1.0f : 0.25f;
+    float4 vein = layered(float3(p.x * 1.3f * turn + h.x * 40, h.y * 9, p.y * 7 / turn), 5, 0.6f);
+    float4 fine = layered(s.p * 60, 3, 0.7f);
+    float cloudy = noise(s.p * 0.55f + 3) + 0.5f * noise(s.p * 1.7f);
+    float3 stone = m.colour.rgb * (0.82f + 0.26f * h.x) * mix(float3(1.03f, 0.99f, 0.92f), float3(0.98f, 1.0f, 1.03f), h.y);
+    stone *= 1 + 0.17f * vein.x + 0.07f * fine.x - 0.09f * ramp(cloudy, 0.1f, 0.8f);
+    float pit = ramp(noise(float3(p.x * 34, h.x * 9, p.y * 85)), 0.52f, 0.68f) * ramp(vein.x, -0.1f, 0.4f);
+    stone *= 1 - 0.42f * pit;
+    float out = max(abs(s.p.x) - m.glow.x, abs(s.p.z) - m.glow.y);
+    float splash = 0.36f + 0.42f * noise(s.p * 0.9f) + 0.20f * noise(s.p * 3.1f) + 0.05f * noise(s.p * 14);
+    float wet = max(1 - ramp(out, splash - 0.05f, splash + 0.03f), m.glow.z) * (0.80f + 0.2f * ramp(cloudy, -0.6f, 0.2f));
+    s.colour = mix(float3(0.30f, 0.27f, 0.23f) * (1 + 0.3f * fine.x), stone, joint) * mix(1.0f, 0.56f, wet);
+    s.n = bumped(s.n, fine.yzw * 0.10f * (1 - 0.8f * wet) + vein.yzw * 0.02f, 1);
+    s.n = normalize(s.n + (h - 0.5f) * 0.018f);
+    s.rough = mix(0.75f, 0.16f, wet * joint);
+    s.shine = 0.03f;
 }
 
 inline void asphalt(thread Surface& s, constant Material& m) {

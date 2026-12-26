@@ -98,7 +98,7 @@ func balloons(_ s: Settings, _ cache: URL) -> Scene {
     scene.ground = { land.at($0, $1) }
     var dice = Dice(seed)
     // Chimneys: cones that the rain left standing under a harder cap, in families along the slopes.
-    let chimney = scene.material(Material(.tuff, V3(0.60, 0.48, 0.37), through: 0.0, bump: 1.0))
+    let chimney = scene.material(Material(.tuff, V3(0.43, 0.34, 0.26), through: 0.0, bump: 1.0))
     let cap = scene.material(Material(.tuff, V3(0.30, 0.22, 0.17), through: 0.0, bump: 1.0))
     let shapes = (0..<7).map { k -> Int in
         var d = Dice(100 + k)
@@ -138,6 +138,32 @@ func balloons(_ s: Settings, _ cache: URL) -> Scene {
                     lean: dice(0, 0.05), leanTo: dice(0, 6)),
                 seed: Int(dice(0, 999)))
         }
+    }
+    // Bushes and small trees on the flat ground, thicker along the dry streams.
+    let leaves = scene.material(Material(.plain, V3(0.085, 0.095, 0.040), rough: 0.9, through: 0.15, bumps: 0.5, bump: 0.9))
+    let dry = scene.material(Material(.plain, V3(0.17, 0.145, 0.075), rough: 0.9, through: 0.15, bumps: 0.4, bump: 0.9))
+    let shrubs = (0..<8).map { k -> Int in
+        let tall: Float = k < 5 ? 0.85 : 1.45  // the last three are trees
+        return scene.mesh(
+            solid(
+                from: V3(-1.7, -0.3, -1.7), to: V3(1.7, 1.7 * tall + 0.6, 1.7), cell: 0.115,
+                material: { _ in k % 3 == 1 ? dry : leaves }
+            ) { p in
+                let q = p / V3(1, tall, 1)
+                let crumbs = 0.42 * Noise.layers(p.x * 1.7 + p.y, p.z * 1.7 - p.y + Float(k) * 7, 4, k, weaker: 0.7)
+                return (simd_length(q - V3(0, 0.55, 0)) - (k < 5 ? 0.95 : 1.05 - 0.25 * q.y) + crumbs) * 0.6
+            })
+    }
+    let field = s.list("bushes") ?? [-1150, 0, 1100, 26_000]
+    for _ in 0..<Int(field[3]) {
+        let x = field[0] + dice(-1, 1) * field[2]
+        let z = field[1] + dice(-1, 1) * field[2]
+        let some = 0.5 + 0.9 * Noise.layers(x / 90, z / 90, 4, 33) + 0.5 * Noise.one(x / 14, z / 14, 34)
+        guard dice.one() < some, land.normal(x, z).y > 0.90 else { continue }
+        let k = dice(0.45, 1.25)
+        scene.put(
+            shrubs[dice.one() < 0.88 ? Int(dice(0, 4.99)) : 5 + Int(dice(0, 2.99))],
+            place(V3(x, land.at(x, z) - 0.15, z), turn: dice(0, 6), size: V3(k, k * dice(0.8, 1.2), k)))
     }
     let cloth = scene.material(
         Material(.fabric, V3(0.95, 0.95, 0.95), glow: V3(1, 0.55, 0.22) * s.number("burn", 6)))

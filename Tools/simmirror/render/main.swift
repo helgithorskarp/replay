@@ -209,6 +209,11 @@ func main() throws {
                     {
                         try renderer.pour(moving, into: stage)
                     }
+                    if !scene.moving.isEmpty {
+                        var things = scene.things
+                        for one in scene.moving { things[one.thing].place = one.at(second) }
+                        try renderer.arrange(things, on: stage)
+                    }
                     _ = try take(second)
                     for i in 0..<(w * h) { kept[i] = kept[i] * linger + new[i] }
                     if n < 0 { continue }

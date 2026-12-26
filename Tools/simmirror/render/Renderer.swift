@@ -27,7 +27,7 @@ enum Flag {
 enum Kind: UInt32 {
     case plain = 0
     case mountain, snow, sand, water, leaf, bark, plank, fabric, facade, asphalt, seabed, tiles, glass, wood, litter
-    case tuff, flame, streak, pane, foamShore, cream, grass, skin, coffee, candle, wet
+    case tuff, flame, streak, pane, foamShore, cream, grass, skin, coffee, candle, wet, paving
 }
 struct Material {
     var colour: V4, more: V4, glow: V4, kind: SIMD4<UInt32>
@@ -70,6 +70,8 @@ struct Scene {
     var materials: [Material] = []
     var lamps: [Lamp] = []
     var waves: Waves?
+    /// Things that move in a clip: which, and where they are at a second.
+    var moving: [(thing: Int, at: (Float) -> simd_float4x4)] = []
     /// Heights to stand on.
     var ground: ((Float, Float) -> Float)?
 
@@ -233,6 +235,7 @@ final class Renderer {
         var waves: MTLTexture!, caustics: MTLTexture!
         var residents: MTLResidencySet!
         var lampCount = 0
+        fileprivate var trees: [MTLAccelerationStructure] = [], firstPoint: [Int] = [], firstIndex: [Int] = []
     }
 
     func stage(_ scene: Scene) throws -> Stage {
@@ -330,17 +333,36 @@ final class Renderer {
             if load > 90_000 { flush() }
         }
         flush()
-        // Instances: what the tree needs, and what the shaders need.
-        let list = buffer(scene.things.count * MemoryLayout<MTLAccelerationStructureInstanceDescriptor>.stride)
+        (s.trees, s.firstPoint, s.firstIndex) = (trees, firstPoint, firstIndex)
+        try arrange(scene.things, on: s)
+        s.materials = buffer(scene.materials.count * MemoryLayout<Material>.stride)
+        scene.materials.withUnsafeBytes {
+            s.materials.contents().copyMemory(from: $0.baseAddress!, byteCount: $0.count)
+        }
+        s.lamps = buffer(scene.lamps.count * MemoryLayout<Lamp>.stride)
+        s.lampCount = scene.lamps.count
+        scene.lamps.withUnsafeBytes {
+            if $0.count > 0 { s.lamps.contents().copyMemory(from: $0.baseAddress!, byteCount: $0.count) }
+        }
+        try pour(scene.waves, into: s)
+        return s
+    }
+
+    /// Every thing in its place: what the tree needs, and what the shaders need.
+    func arrange(_ things: [Scene.Thing], on s: Stage) throws {
+        let list = device.makeBuffer(
+            length: max(things.count, 1) * MemoryLayout<MTLAccelerationStructureInstanceDescriptor>.stride,
+            options: .storageModeShared)!
         let d = list.contents().bindMemory(
-            to: MTLAccelerationStructureInstanceDescriptor.self, capacity: scene.things.count)
+            to: MTLAccelerationStructureInstanceDescriptor.self, capacity: things.count)
         struct Mine {
             var x, y, z, at, tint: V4
             var first: SIMD4<UInt32>
         }
-        s.instances = buffer(scene.things.count * MemoryLayout<Mine>.stride)
-        let mine = s.instances.contents().bindMemory(to: Mine.self, capacity: scene.things.count)
-        for (n, t) in scene.things.enumerated() {
+        s.instances = device.makeBuffer(
+            length: max(things.count, 1) * MemoryLayout<Mine>.stride, options: .storageModeShared)!
+        let mine = s.instances.contents().bindMemory(to: Mine.self, capacity: things.count)
+        for (n, t) in things.enumerated() {
             let c = t.place.columns
             var one = MTLAccelerationStructureInstanceDescriptor()
             one.accelerationStructureIndex = UInt32(t.mesh)
@@ -355,39 +377,31 @@ final class Renderer {
             mine[n] = Mine(
                 x: c.0, y: c.1, z: c.2, at: c.3, tint: t.tint,
                 first: SIMD4(
-                    UInt32(firstIndex[t.mesh]), UInt32(firstPoint[t.mesh]), UInt32(firstIndex[t.mesh] / 3), t.seed))
+                    UInt32(s.firstIndex[t.mesh]), UInt32(s.firstPoint[t.mesh]), UInt32(s.firstIndex[t.mesh] / 3),
+                    t.seed))
         }
         let top = MTLInstanceAccelerationStructureDescriptor()
-        top.instancedAccelerationStructures = trees
-        top.instanceCount = scene.things.count
+        top.instancedAccelerationStructures = s.trees
+        top.instanceCount = things.count
         top.instanceDescriptorBuffer = list
         let sizes = device.accelerationStructureSizes(descriptor: top)
-        s.tree = device.makeAccelerationStructure(size: sizes.accelerationStructureSize)!
-        let last = queue.makeCommandBuffer()!
-        let e = last.makeAccelerationStructureCommandEncoder()!
-        s.residents.addAllocation(s.tree)
-        s.residents.commit()
-        last.useResidencySet(s.residents)
+        if s.tree == nil {
+            s.tree = device.makeAccelerationStructure(size: sizes.accelerationStructureSize)!
+            s.residents.addAllocation(s.tree)
+            s.residents.commit()
+        }
+        let work = queue.makeCommandBuffer()!
+        let e = work.makeAccelerationStructureCommandEncoder()!
+        work.useResidencySet(s.residents)
         e.build(
             accelerationStructure: s.tree, descriptor: top,
             scratchBuffer: device.makeBuffer(
                 length: max(sizes.buildScratchBufferSize, 16), options: .storageModePrivate)!,
             scratchBufferOffset: 0)
         e.endEncoding()
-        last.commit()
-        last.waitUntilCompleted()
-        if let error = last.error { throw error }
-        s.materials = buffer(scene.materials.count * MemoryLayout<Material>.stride)
-        scene.materials.withUnsafeBytes {
-            s.materials.contents().copyMemory(from: $0.baseAddress!, byteCount: $0.count)
-        }
-        s.lamps = buffer(scene.lamps.count * MemoryLayout<Lamp>.stride)
-        s.lampCount = scene.lamps.count
-        scene.lamps.withUnsafeBytes {
-            if $0.count > 0 { s.lamps.contents().copyMemory(from: $0.baseAddress!, byteCount: $0.count) }
-        }
-        try pour(scene.waves, into: s)
-        return s
+        work.commit()
+        work.waitUntilCompleted()
+        if let error = work.error { throw error }
     }
 
     func pour(_ waves: Waves?, into s: Stage) throws {

@@ -374,6 +374,7 @@ inline Meeting meet(float3 from, float3 dir, uint mask, thread const World& w, c
     case SEABED: seabed(s, what); break;
     case FOAMSHORE: beach(s, what, uv.x); break;
     case TILES: tiles(s, what, uv); break;
+    case PAVING: paving(s, what); break;
     case WOOD: wood(s, what, s.p); break;
     case LITTER: litter(s, what); break;
     case TUFF: tuff(s, what, dist); break;
