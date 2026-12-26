@@ -47,13 +47,13 @@ public enum RuleSwitches {
     ///
     /// The rule budget rests on this count: adding a switch requires retiring one.
     public static let knownNames: Set<String> = [
-        // editor (15): one question, "would anybody stop on this photograph", asked
+        // editor (16): one question, "would anybody stop on this photograph", asked
         // wherever a frame earns or loses its place: which frames a story draws, what
         // a post keeps, what it opens on, whether it runs, and what the reader meets
         // first.
         "interest.scenery",
         "rank.bestTakesTheSeat", "rank.editor", "rank.editorCollections", "rank.editorOpener",
-        "rank.editorLooksAgain", "rank.editorRepeats", "rank.editorWithdraws", "rank.interestQuality",
+        "rank.fromTheStands", "rank.editorLooksAgain", "rank.editorRepeats", "rank.editorWithdraws", "rank.interestQuality",
         "rank.lonePictureCarries", "rank.plainPageGoes", "rank.plainPictureOpens", "rank.scrapsGo",
         "rank.storefront", "rank.subjectByPrint",
         // assembly (8)
@@ -110,7 +110,7 @@ public enum RuleSwitches {
         "provenance.cameraHeaderPrior", "provenance.lostHeaders",
         // own life (2): which posts and pictures are not the reader's own.
         "rank.ownLifeFrames", "rank.ownLifePosts",
-        // rank (63): `foldFindsRoom` answers one question, "has the target room for
+        // rank (62): `foldFindsRoom` answers one question, "has the target room for
         // these frames?", including the archetype refusal.
         "rank.absorbAcrossOccasions", "rank.absorbStranded",
         "rank.aggregateLensHonesty", "rank.aliveClipsWinSeats",
@@ -137,8 +137,7 @@ public enum RuleSwitches {
         "rank.nearDuplicateMedia", "rank.occasionAlreadyTold",
         "rank.occasionClaimSpan", "rank.openerGuard",
         "rank.openerGuardClusterSpacing", "rank.openerQualityFirst",
-        "rank.openerSpacing", "rank.openerSpacingAfford",
-        "rank.openerSpacingFallback", "rank.openingPrefersPeople",
+        "rank.openerSpacing", "rank.openerSpacingFallback", "rank.openingPrefersPeople",
         "rank.recurringSubjectBudget", "rank.sameShotSweep", "rank.semanticEventCooldown",
         "rank.budgetByPrint", "rank.petShare", "rank.refusedStepAside",
         "rank.sequenceBySubject",

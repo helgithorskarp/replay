@@ -665,6 +665,8 @@ struct FeedEditorTests {
         /// How sure the junk probe of these tests is, from 0 to 1 by way of 0.5.
         var junk = 0.0
         var label: String?
+        /// What the classifier said, where more than one word matters.
+        var labels: [String: Double] = [:]
         var latitude: Double?
         /// A sweep of the camera, three times as wide as it is high.
         var sweep = false
@@ -702,6 +704,8 @@ struct FeedEditorTests {
             ))
             signals[f.id] = VisionSignals(
                 assetID: f.id, aestheticScore: f.look, faceRects: f.faces,
+                sceneLabels: f.labels.sorted { $0.key < $1.key }
+                    .map { SceneLabel($0.key, confidence: $0.value) },
                 featureVector: f.vector
             )
             worth[f.id] = f.worth
@@ -1021,6 +1025,30 @@ struct FeedEditorTests {
         #expect(stays(1, loved: true))
         // The probe has to be surer than the interest head, and by a margin.
         #expect(stays(0.58))
+    }
+
+    @Test("People down on a field are nobody's, seen from a seat far above them")
+    func fromTheStands() {
+        func left(
+            _ more: [String: Double] = [:], adult: Double = 0.9,
+            faces: [NormalizedRect] = [], loved: Bool = false, beside: [Frame] = []
+        ) -> [String]? {
+            edited(beside + (0..<2).map {
+                Frame(id: "players-\($0)", second: Double($0 + 2) * 1_800, worth: 0.75,
+                      axis: 4 + $0 * 4, faces: faces, loved: loved,
+                      labels: ["people": 0.9, "adult": adult, "grass": 0.9, "outdoor": 0.9]
+                          .merging(more) { $1 })
+            }).ids
+        }
+        let both = ["players-0", "players-1"]
+        #expect(left() == nil)
+        #expect(left(["sky": 0.8]) == both, "a picnic, with a sky behind it")
+        #expect(left(["structure": 0.7]) == both, "the whole ground, with its stands")
+        #expect(left(["child": 0.9], adult: 0.5) == both, "their own child's match")
+        #expect(left(faces: [Self.face]) == both, "somebody near")
+        #expect(left(loved: true) == both)
+        let dinner = Frame(id: "dinner", second: 0, worth: 0.8, axis: 0, faces: [Self.face])
+        #expect(left(beside: [dinner]) == ["dinner"])
     }
 
     @Test("A picture with nobody in it needs more to be a post by itself")
