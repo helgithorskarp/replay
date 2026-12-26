@@ -272,7 +272,6 @@ func mediaNoun(photos: Int, videos: Int) -> String {
 
 /// What "Never show" says, with the true number and the true noun.
 struct NeverShowWording: Equatable {
-    /// The menu itself has room for "Never show again"; this is what it means.
     let menuTitle: String
     let question: String
     let explanation: String
@@ -281,7 +280,7 @@ struct NeverShowWording: Equatable {
         let count = photos + videos
         let noun = mediaNoun(photos: photos, videos: videos)
         let these = count == 1 ? "this" : "these"
-        menuTitle = "Never show \(these) \(noun) again"
+        menuTitle = "Never show \(these) \(noun)"
         question = count == 1
             ? "Never show this \(noun)?"
             : "Never show these \(count) \(noun)?"

@@ -3,6 +3,7 @@ import SwiftUI
 /// The app itself, at the top of the feed: its name, its sound and its menu.
 /// Pinned above the pager, and gone while somebody reads; see `FeedLook`.
 struct FeedHeader: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let isMuted: Bool
     let toggleMuted: () -> Void
     /// The song that is playing, if one is.
@@ -17,7 +18,6 @@ struct FeedHeader: View {
 
     struct StoryActions {
         let anotherSong: () -> Void
-        /// The full name of the photographs, for VoiceOver.
         let neverShowTitle: String
         let hide: () -> Void
         let neverShow: () -> Void
@@ -38,17 +38,18 @@ struct FeedHeader: View {
             Button("Settings", systemImage: "gearshape", action: showSettings)
             if let story {
                 Divider()
+                Button("Hide this post", systemImage: "eye.slash", action: story.hide)
+                // Nothing is lost, and it asks first, so it is not red.
+                Button(story.neverShowTitle, systemImage: "nosign", action: story.neverShow)
                 if let song {
+                    Divider()
                     Button(action: story.anotherSong) {
                         Text("Another song")
-                        Text(song.title)
+                        // The largest words have no room for a second line each.
+                        if !typeSize.isAccessibilitySize { Text(song.title) }
                         Image(systemName: "music.note")
                     }
                 }
-                Button("Hide this post", systemImage: "eye.slash", action: story.hide)
-                // Nothing is lost, and it asks first, so it is not red.
-                Button("Never show again", systemImage: "nosign", action: story.neverShow)
-                    .accessibilityLabel(story.neverShowTitle)
             }
         } label: {
             ControlSign(systemImage: "ellipsis")
