@@ -180,7 +180,7 @@ final class ComingBackTests: XCTestCase {
     // MARK: Deleted photographs
 
     @MainActor
-    func testDeletedPhotographsLeaveAndThePageOnScreenWaits() {
+    func testDeletedPhotographsLeaveAndThePageOnScreenWaits() async {
         let model = finishedModel()
         model.didShowPost(id: "post-1")
         var remaining = model.persisted.assets
@@ -190,7 +190,7 @@ final class ComingBackTests: XCTestCase {
                 || ($0.stableID.hasPrefix("asset-1") && $0.stableID != "asset-1-0")
                 || ($0.stableID.hasPrefix("asset-2") && $0.stableID != "asset-2-0")
         }
-        model.reconcile(with: remaining)
+        await model.reconcile(with: remaining)
         model.publishPersistedState()
         XCTAssertEqual(
             ids(model), ["post-0", "post-1", "post-3", "post-4", "post-5"]
@@ -204,10 +204,31 @@ final class ComingBackTests: XCTestCase {
         XCTAssertEqual(ids(model), ["post-0", "post-3", "post-4", "post-5"])
     }
 
+    /// The list is compared beside the main thread. What a file tells meanwhile, and
+    /// what others told before, is still known when the new list is in.
+    @MainActor
+    func testWhatAFileToldOutlivesANewListOfTheLibrary() async {
+        let model = finishedModel()
+        let list = model.persisted.assets
+        var before = ["asset-0-0": false]
+        model.applyCameraMetadataUpdates(&before)
+        let comparing = Task { await model.reconcile(with: list) }
+        await Task.yield()
+        var meanwhile = ["asset-1-0": true]
+        model.applyCameraMetadataUpdates(&meanwhile)
+        await comparing.value
+        XCTAssertEqual(model.assetsByStableID["asset-0-0"]?.hasCameraMetadata, false)
+        XCTAssertEqual(model.assetsByStableID["asset-1-0"]?.hasCameraMetadata, true)
+        XCTAssertEqual(
+            model.persisted.assets.first { $0.stableID == "asset-1-0" }?.hasCameraMetadata,
+            true
+        )
+    }
+
     /// The first pass goes on with the list it began with, which still has
     /// what was deleted meanwhile.
     @MainActor
-    func testAPhotographDeletedDuringTheFirstPassLeavesAtOnce() {
+    func testAPhotographDeletedDuringTheFirstPassLeavesAtOnce() async {
         let model = finishedModel()
         model.didShowPost(id: "post-1")
         model.takeOut(["asset-0-2", "asset-1-1", "asset-2-0", "asset-2-1", "asset-2-2"])
@@ -229,7 +250,7 @@ final class ComingBackTests: XCTestCase {
         )
 
         // The next list is the truth again, also for one that was put back.
-        model.reconcile(with: model.persisted.assets)
+        await model.reconcile(with: model.persisted.assets)
         XCTAssertTrue(model.unavailableAssetIDs.isEmpty)
     }
 

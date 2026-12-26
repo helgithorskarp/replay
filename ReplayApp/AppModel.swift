@@ -222,6 +222,8 @@ final class AppModel {
     #endif
     /// O(1) lookups for per-render asset metadata.
     @ObservationIgnored var assetsByStableID: [String: AssetRecord] = [:]
+    /// Moves when a photograph's own file told something its record did not know.
+    @ObservationIgnored private var timesFilesWereHeard = 0
     /// True once the reader has been let into the feed. From then on the visible
     /// queue is append-only: reruns may add posts and hard exclusions may remove
     /// them, but there are no more provisional wholesale rebuilds.
@@ -963,20 +965,24 @@ final class AppModel {
             }
             noteMigrationRescore(.ioRetryTrickle, count: retried)
         }
-        reconcile(with: assets)
+        await reconcile(with: assets)
         // Scored photos with no stored vector are read again once, so that grouping
         // and dedupe have real feature prints. A failure lands in `ioFailureReasons`,
         // so this cannot loop, and a file that would not open asks for nothing.
-        let missingVectorIDs = ScanStateGuard.vectorsToReadAgain(
-            scored: persisted.signals.keys,
-            hasVector: { fullEmbeddings[$0] != nil },
-            // Or Vision looked and had no print to give, and will not next time.
-            hasFailed: {
-                persisted.ioFailureReasons[$0] != nil
-                    || persisted.signals[$0]?.featureVector.isEmpty == true
-            },
-            sidecarCouldNotBeRead: embeddingsCouldNotBeRead
-        )
+        let missingVectorIDs = await Task.detached { [
+            signals = persisted.signals, failed = persisted.ioFailureReasons,
+            fullEmbeddings, embeddingsCouldNotBeRead
+        ] in
+            ScanStateGuard.vectorsToReadAgain(
+                scored: signals.keys,
+                hasVector: { fullEmbeddings[$0] != nil },
+                // Or Vision looked and had no print to give, and will not next time.
+                hasFailed: {
+                    failed[$0] != nil || signals[$0]?.featureVector.isEmpty == true
+                },
+                sidecarCouldNotBeRead: embeddingsCouldNotBeRead
+            )
+        }.value
         if !missingVectorIDs.isEmpty {
             let rescored = persisted.checkpoint.scoredAssetIDs
                 .intersection(missingVectorIDs).count
@@ -1917,70 +1923,84 @@ final class AppModel {
 
     func applyCameraMetadataUpdates(_ updates: inout [String: Bool]) {
         guard !updates.isEmpty || !stagedOrigins.isEmpty else { return }
-        persisted.assets = persisted.assets.map { record in
-            let header = updates[record.stableID]
-            let origin = stagedOrigins[record.stableID]
-            guard header != nil || origin != nil else { return record }
-            var record = record
-            if let header { record.hasCameraMetadata = header }
-            if let origin { record.sourceHints.insert(origin) }
-            return record
+        timesFilesWereHeard += 1
+        // Only the ones there is news of: this runs under the reader's thumb, and
+        // building the list and its index again takes longer the more there are.
+        for at in persisted.assets.indices {
+            let id = persisted.assets[at].stableID
+            let header = updates[id]
+            let origin = stagedOrigins[id]
+            guard header != nil || origin != nil else { continue }
+            if let header { persisted.assets[at].hasCameraMetadata = header }
+            if let origin { persisted.assets[at].sourceHints.insert(origin) }
+            assetsByStableID[id] = persisted.assets[at]
         }
-        rebuildAssetIndex()
         updates.removeAll()
         stagedOrigins.removeAll()
     }
 
-    func reconcile(with assets: [AssetRecord]) {
-        let currentIDs = Set(assets.map(\.stableID))
+    func reconcile(with assets: [AssetRecord]) async {
         goneWhileReading.removeAll()
-        // `hasCameraMetadata` is earned per asset by reading the original's
-        // EXIF head — PhotoKit's metadata fetch cannot know it, so a fresh
-        // fetch must not erase what previous passes determined.
-        let knownCameraMetadata: [String: Bool] = persisted.assets
-            .reduce(into: [:]) { partial, record in
-                if let value = record.hasCameraMetadata {
-                    partial[record.stableID] = value
-                }
-            }
-        // Same rule for the origins (saved from the web, made by Replay): they
-        // are earned by reading the file, so a fresh fetch knows nothing about
-        // them and must not erase what previous passes determined.
-        let knownOrigins: [String: Set<SourceHint>] = persisted.assets
-            .reduce(into: [:]) { partial, record in
-                let earned = record.sourceHints
-                    .intersection([.savedFromWeb, .madeByReplay])
-                if !earned.isEmpty { partial[record.stableID] = earned }
-            }
-        persisted.assets = assets.map { record in
-            let carriesHeader = record.hasCameraMetadata == nil
-                && knownCameraMetadata[record.stableID] != nil
-            let origins = knownOrigins[record.stableID] ?? []
-            guard carriesHeader || !origins.isEmpty else { return record }
-            var record = record
-            if carriesHeader {
-                record.hasCameraMetadata = knownCameraMetadata[record.stableID]
-            }
-            record.sourceHints.formUnion(origins)
-            return record
+        // Beside the thread that also scrolls: with a hundred thousand photographs a
+        // finger felt it at every return to the app.
+        let known = assetsByStableID, told = timesFilesWereHeard
+        let wipes = timesWiped
+        var (records, index) = await Task.detached(priority: .userInitiated) {
+            Self.keeping(known, in: assets)
+        }.value
+        // Start over must not be handed back what it has just cleared.
+        guard wipes == timesWiped else { return }
+        if told != timesFilesWereHeard {
+            (records, index) = Self.keeping(assetsByStableID, in: assets)
         }
-        rebuildAssetIndex()
+        let before = (persisted.assets, assetsByStableID)
+        persisted.assets = records
+        assetsByStableID = index
+        // Letting go of the old list takes as long as making the new one.
+        Task.detached { withExtendedLifetime((before, known)) {} }
         // One at a time: nearly always none are gone, and a filter would build
         // every table again to say so.
-        for id in persisted.signals.keys.filter({ !currentIDs.contains($0) }) {
+        for id in persisted.signals.keys.filter({ !index.keys.contains($0) }) {
             persisted.signals.removeValue(forKey: id)
         }
-        for id in persisted.cropHints.keys.filter({ !currentIDs.contains($0) }) {
+        for id in persisted.cropHints.keys.filter({ !index.keys.contains($0) }) {
             persisted.cropHints.removeValue(forKey: id)
         }
-        for id in persisted.ioFailureReasons.keys.filter({ !currentIDs.contains($0) }) {
+        for id in persisted.ioFailureReasons.keys.filter({ !index.keys.contains($0) }) {
             persisted.ioFailureReasons.removeValue(forKey: id)
         }
-        persisted.checkpoint.scoredAssetIDs.formIntersection(currentIDs)
+        for id in persisted.checkpoint.scoredAssetIDs.filter({ !index.keys.contains($0) }) {
+            persisted.checkpoint.scoredAssetIDs.remove(id)
+        }
         // Never-show choices outlive limited-library visibility. If access is
         // later broadened, a previously hidden identifier must stay hidden.
         trimDeletedPhotographs()
         enforceHardExclusions()
+    }
+
+    /// The list as the library gives it now, with what was earned by reading a
+    /// file: whether a camera made it, that it came off the web, that Replay made it.
+    /// PhotoKit's metadata knows none of that, so a fresh fetch must not erase it.
+    nonisolated private static func keeping(
+        _ known: [String: AssetRecord], in assets: [AssetRecord]
+    ) -> ([AssetRecord], [String: AssetRecord]) {
+        var records = assets
+        var index: [String: AssetRecord] = [:]
+        index.reserveCapacity(records.count)
+        for at in records.indices {
+            let id = records[at].stableID
+            if let earlier = known[id] {
+                if records[at].hasCameraMetadata == nil {
+                    records[at].hasCameraMetadata = earlier.hasCameraMetadata
+                }
+                for origin in [SourceHint.savedFromWeb, .madeByReplay]
+                where earlier.sourceHints.contains(origin) {
+                    records[at].sourceHints.insert(origin)
+                }
+            }
+            index[id] = records[at]
+        }
+        return (records, index)
     }
 
     /// `asWholeFeed` arranges what has been looked at as if that were the whole
@@ -2004,12 +2024,20 @@ final class AppModel {
         if asWholeFeed { given.visionScoringComplete = true }
         if !libraryIsRead { given.visionScoringComplete = false }
         if let base { given.feedState.queue = base }
-        if let part {
-            given.assets = given.assets.filter { part.contains($0.stableID) }
-            given.signals = given.signals.filter { part.contains($0.key) }
-        }
-        if let known { given.signals = given.signals.filter { known.contains($0.key) } }
-        let input = given
+        let whole = given
+        let input = part == nil && known == nil ? whole : await Task.detached(
+            priority: .userInitiated
+        ) {
+            var given = whole
+            if let part {
+                given.assets = given.assets.filter { part.contains($0.stableID) }
+                given.signals = given.signals.filter { part.contains($0.key) }
+            }
+            if let known {
+                given.signals = given.signals.filter { known.contains($0.key) }
+            }
+            return given
+        }.value
         // The pipeline empties the retained queue when the rules epoch changes, so
         // that is traced. Read from the input, because the streaming path substitutes a
         // ranking base, and asked through `PipelineRules.retiresQueue`, the same test
