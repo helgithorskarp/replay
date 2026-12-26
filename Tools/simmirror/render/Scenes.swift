@@ -96,6 +96,26 @@ func foreground(_ land: inout Land, at centre: V2, size: Float, cells: Int, _ mo
     return near
 }
 
+/// A square of the same ground in finer squares, to take the place of the coarse ones: it ends where they do,
+/// so nothing shows at the seam. `inside` says which are to be left out.
+func inlay(_ land: Land, around at: V2, tiles many: Int, finer: Int) -> (
+    part: Land, centre: V2, inside: (Float, Float) -> Bool
+) {
+    let tile = land.step * 64
+    let half = land.size / 2
+    let last = Float((land.n - 1) / 64 - many)
+    func corner(_ x: Float) -> Float {
+        simd_clamp(((x + half) / tile - Float(many) / 2).rounded(), 0, last) * tile - half
+    }
+    let low = V2(corner(at.x), corner(at.y))
+    let wide = Float(many) * tile
+    let centre = low + wide / 2
+    return (
+        Land(n: many * 64 * finer + 1, size: wide) { land.smoothAt($0 + centre.x, $1 + centre.y) }, centre,
+        { $0 > low.x && $0 < low.x + wide && $1 > low.y && $1 < low.y + wide }
+    )
+}
+
 /// One footstep: where, which way, how deep the foot went in.
 struct Step { var at: V2, way: V2, deep: Float }
 
@@ -129,7 +149,7 @@ func pressed(_ x: Float, _ z: Float, _ step: Step, long: Float, wide: Float) -> 
     let edge = 0.13 * Noise.layers(x * 9, z * 9, 2, 17)
     let d = simd_length(V2(u, v)) + edge
     guard d < 3 else { return 0 }
-    let hole = 1 / (1 + exp((d - 1) * 6.5)) * (1 + 0.22 * u)
+    let hole = 1 / (1 + exp((d - 1) * 5)) * (1 + 0.22 * u)
     return step.deep * (0.24 * exp(-pow((d - 1.55) / 0.36, 2)) - hole)
 }
 

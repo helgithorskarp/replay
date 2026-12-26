@@ -59,7 +59,8 @@ inline void mountain(thread Surface& s, constant Material& m, float dist) {
     s.rough = mix(0.9f, 0.7f, snow);
 }
 
-inline void sand(thread Surface& s, constant Material& m, float dist, float3 wind) {
+/// `pixel` is how wide a pixel is there: what is smaller than that cannot be seen and would only flicker.
+inline void sand(thread Surface& s, constant Material& m, float dist, float pixel, float3 wind) {
     float3 p = s.p;
     // The wind draws lines across itself; on the steep side the sand only slides.
     float lee = ramp(s.n.y, 0.80f, 0.88f);
@@ -67,12 +68,16 @@ inline void sand(thread Surface& s, constant Material& m, float dist, float3 win
     float along = dot(p.xz, across) + 0.42f * noise(p * 0.30f) + 0.035f * noise(p * 1.7f);
     float side = dot(p.xz, float2(-across.y, across.x));
     float wave = 0.125f * m.more.z, a = along / wave * 2 * PI + 1.3f * noise(float3(side * 0.9f, along * 0.5f, 1));
-    float fade = exp(-dist / (26 * m.more.z));
+    float fade = exp(-square(pixel / (0.30f * wave))) * (0.35f + 0.65f * exp(-dist / 60));
+    fade *= 0.55f + 0.45f * ramp(noise(p / 9.0f), -0.5f, 0.2f);
     float ripple = cos(a) + 0.35f * cos(2 * a + 0.8f);
     float3 slope = float3(across.x, 0, across.y) * ripple * 0.30f * lee * fade * m.more.w;
-    float4 broad = layered(p / 13, 4);
+    float4 broad = layered(p / 13, 5, 0.55f);
     float4 grain = noised(p * 90);
-    slope += broad.yzw * 0.022f + grain.yzw * 0.10f * exp(-dist / 7);
+    // Longer, flatter waves lie under the ripples and still show from further off.
+    float b = dot(p.xz, across) / 1.9f + 1.6f * noise(float3(side * 0.13f, along * 0.07f, 4)) + 0.5f * noise(p * 0.35f);
+    slope += float3(across.x, 0, across.y) * cos(b * 2 * PI) * 0.045f * lee * exp(-square(pixel / 0.6f));
+    slope += broad.yzw * 0.030f + grain.yzw * 0.10f * exp(-dist / 7);
     s.n = bumped(s.n, slope, 1);
     s.colour = m.colour.rgb * (1 + 0.05f * broad.x + 0.12f * grain.x * exp(-dist / 7)
                                - 0.07f * fade * lee * sin(a));

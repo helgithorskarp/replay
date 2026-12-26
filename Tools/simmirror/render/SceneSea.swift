@@ -324,17 +324,10 @@ func pier(_ s: Settings, _ cache: URL) -> Scene {
     }
     let middle = V3(0, 0, s.number("middle", -100))
     // Right before the camera the squares are small enough not to be seen.
-    let tile = near.step * 64
     let around = s.list("near") ?? [0, 0]
-    let corner = V2(
-        ((around[0] + 150) / tile - 2).rounded(), ((around[1] - middle.z + 150) / tile - 2).rounded()) * tile - 150
-    let inside = { (x: Float, z: Float) in
-        x > corner.x && x < corner.x + 4 * tile && z > corner.y && z < corner.y + 4 * tile
-    }
-    let centre = corner + 2 * tile
-    let close = Land(n: 1281, size: 4 * tile) { x, z in near.smoothAt(x + centre.x, z + centre.y) }
-    scene.put(near.tiles(material: sea, at: middle, wanted: { !inside($0, $1) }), casts: false)
-    scene.put(close.tiles(material: sea, at: middle + V3(centre.x, 0, centre.y)), casts: false)
+    let close = inlay(near, around: V2(around[0], around[1] - middle.z), tiles: 4, finer: 5)
+    scene.put(near.tiles(material: sea, at: middle, wanted: { !close.inside($0, $1) }), casts: false)
+    scene.put(close.part.tiles(material: sea, at: middle + V3(close.centre.x, 0, close.centre.y)), casts: false)
     var m = Mesh()
     let f: Float = 60_000
     let a = middle.z - 149.9

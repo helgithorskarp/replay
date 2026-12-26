@@ -345,6 +345,7 @@ func person(
         }
     ) { point in
         var p = point / s
+        if longHair { p.x *= 1.10 }
         if still {
             p.x += 0.045 * exp(-pow((p.y - 0.98) / 0.30, 2)) - 0.020 * simd_smoothstep(1.35, 1.7, p.y)
             p.y += 0.10 * p.x * exp(-pow((p.y - 1.36) / 0.12, 2))

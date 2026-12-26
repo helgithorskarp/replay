@@ -359,7 +359,7 @@ inline Meeting meet(float3 from, float3 dir, uint mask, thread const World& w, c
         break;
     case MOUNTAIN: mountain(s, what, dist); break;
     case SNOW: snow(s, what, dist); break;
-    case SAND: sand(s, what, dist, f.extra[0].xyz); break;
+    case SAND: sand(s, what, dist, dist * 2 * length(f.up.xyz) / f.size.y, f.extra[0].xyz); break;
     case LEAF: {
         float tone = hash1(float3(hit.primitive_id / 2, seed, 1));
         s.colour *= thing.tint.rgb * (0.7f + 0.6f * tone);

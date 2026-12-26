@@ -37,16 +37,20 @@ func dunes(_ s: Settings, _ cache: URL) -> Scene {
         var near = foreground(&coarse, at: V2(q[0], q[1]), size: size, cells: s.whole("cells", 1537)) { x, z in
             uneven * Noise.layers(x / 6, z / 6, 3, 9) + 0.12
         }
-        let foot = (deep: Float(0.075), long: Float(0.19), wide: Float(0.105))
-        var whole = near
-        tread(&whole, around: V2(q[0], q[1]), walked, deep: foot.deep, long: foot.long, wide: foot.wide)
+        let foot = (deep: Float(0.036), long: Float(0.20), wide: Float(0.115))
+        let middle = V2(q[0], q[1])
+        var left: (Float, Float) -> Bool = { _, _ in true }
         if let c = s.list("close") {  // the last few metres, fine enough for the edge of a footprint
-            var close = foreground(&near, at: V2(c[0] - q[0], c[1] - q[1]), size: c[2], cells: 1601) { _, _ in 0 }
-            tread(&close, around: V2(c[0], c[1]), walked, deep: foot.deep, long: foot.long, wide: foot.wide)
-            scene.put(close.tiles(material: sand, at: V3(c[0], 0, c[1])))
+            var close = inlay(near, around: V2(c[0], c[1]) - middle, tiles: Int(c[2]), finer: 3)
+            let at = middle + close.centre
+            tread(&close.part, around: at, walked, deep: foot.deep, long: foot.long, wide: foot.wide)
+            scene.put(close.part.tiles(material: sand, at: V3(at.x, 0, at.y)))
+            let inside = close.inside
+            left = { !inside($0, $1) }
         }
-        tread(&near, around: V2(q[0], q[1]), walked, deep: foot.deep, long: foot.long, wide: foot.wide)
-        scene.put(near.tiles(material: sand, at: V3(q[0], 0, q[1])))
+        tread(&near, around: middle, walked, deep: foot.deep, long: foot.long, wide: foot.wide)
+        let whole = near
+        scene.put(near.tiles(material: sand, at: V3(q[0], 0, q[1]), wanted: left))
         ground = { x, z in
             max(abs(x - q[0]), abs(z - q[1])) < size * 0.44 ? whole.at(x - q[0], z - q[1]) : land.at(x, z)
         }
