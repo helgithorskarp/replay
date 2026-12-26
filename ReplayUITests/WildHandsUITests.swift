@@ -193,6 +193,17 @@ final class WildHandsUITests: XCTestCase {
         if things.count(where: { $0.type == .sheet }) > 1 { wrong.append("two sheets") }
         if isCovered(things) { return wrong }
         let screen = CGRect(x: 0, y: 0, width: width, height: height)
+        // A tap on the words has closed the photograph into its light on the earth.
+        // There is one way back, and nothing to love or to share meanwhile.
+        let ways = things.count { $0.isButton && $0.label == "Back to the photo" }
+        if ways > 0 {
+            if ways > 1 { wrong.append("\(ways) earths") }
+            let left = things.filter {
+                $0.isButton && ["Love", "Remove from Loved", "Share"].contains($0.label)
+            }
+            if !left.isEmpty { wrong.append("\(left.map(\.label)) over the earth") }
+            return wrong
+        }
         // The feed was there before the first burst, and no hand can take it away.
         let all = things.filter { $0.id.hasPrefix("feed-page-") && $0.frame.height > screen.height * 0.8 }
         let pages = all.filter { abs($0.frame.midY - screen.midY) < screen.height / 2 - 2 }
