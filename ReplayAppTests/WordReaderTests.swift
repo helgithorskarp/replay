@@ -6,11 +6,13 @@ import XCTest
 final class WordReaderTests: XCTestCase {
     private let picture = VisionAdapter.blankPicture()!
 
-    /// What the two readers say, and how often the careful one was asked.
+    /// What the readers say, and how often the careful one was asked.
     private actor Readers {
         var careful: [String]?
         var quick: [String]?
         private(set) var asked = 0
+        /// Asked in the way that a stuck careful reader holds up.
+        private(set) var askedBehindIt = 0
 
         init(careful: [String]?, quick: [String]?) {
             self.careful = careful
@@ -20,8 +22,9 @@ final class WordReaderTests: XCTestCase {
         func speakAgain(_ words: [String]) { careful = words }
 
         /// nil is a reader that neither answers nor fails, whatever it is told.
-        func answer(_ reader: WordReader.Reader) async -> [RecognizedTextLine] {
+        func answer(_ reader: TextReader) async -> [RecognizedTextLine] {
             if reader == .careful { asked += 1 }
+            if reader == .quick { askedBehindIt += 1 }
             guard let words = reader == .careful ? careful : quick else {
                 await Task.detached { try? await Task.sleep(for: .seconds(600)) }.value
                 return []
@@ -49,6 +52,10 @@ final class WordReaderTests: XCTestCase {
         let asked = await readers.asked
         XCTAssertEqual(asked, 1)
         XCTAssertLessThan(start.duration(to: .now), .seconds(30))
+        // Vision lets in one picture at a time. Behind one that never comes out, the
+        // quick reader would be as silent as the careful one.
+        let askedBehindIt = await readers.askedBehindIt
+        XCTAssertEqual(askedBehindIt, 0)
     }
 
     func testASilentReaderIsAskedAgainLater() async throws {
@@ -61,8 +68,6 @@ final class WordReaderTests: XCTestCase {
         XCTAssertEqual(words?.map(\.text), ["Harbour Street"])
     }
 
-    /// A reader that is silent keeps its thread. Asked by as many pictures at once
-    /// as a phone has threads for tasks, it would stop every task of the app.
     func testPicturesAtOnceAskASilentReaderOnce() async {
         let readers = Readers(careful: nil, quick: ["harbour"])
         let reader = reader(readers)
@@ -107,24 +112,51 @@ final class WordReaderTests: XCTestCase {
     /// Black on black loads nothing.
     func testThereAreWordsInThePictureThatLoadsTheReader() async throws {
         let picture = try XCTUnwrap(VisionAdapter.pictureOfWords())
-        guard let words = try? await QuickReader.words(in: picture)
+        guard let words = try? await TextReader.careful.words(in: picture)
         else { throw XCTSkip("Vision reads nothing on this simulator") }
         XCTAssertFalse(words.isEmpty)
     }
 
-    /// Asked for real, many at once: more readers than the shared pool has threads
-    /// must not keep each other waiting for good.
-    func testManyQuickReadersAtOnceAllAnswer() async {
-        let picture = picture
+    /// Asked for real, in waves: that is how two careful readers met, built and taken
+    /// apart in the same moment, and the app was gone. And more at once than the pool
+    /// of all tasks has threads, which must not keep each other waiting for good.
+    func testManyReadersAtOnceAllAnswer() async throws {
+        let picture = try XCTUnwrap(VisionAdapter.pictureOfWords())
         let all = expectation(description: "every reader came back")
         Task {
-            await withTaskGroup(of: Void.self) { group in
-                for _ in 0..<40 {
-                    group.addTask { _ = try? await QuickReader.words(in: picture) }
+            for reader in [TextReader.careful, .quick, .apart] {
+                for _ in 0..<2 {
+                    await withTaskGroup(of: Void.self) { group in
+                        for _ in 0..<12 {
+                            group.addTask { _ = try? await reader.words(in: picture) }
+                        }
+                    }
                 }
             }
             all.fulfill()
         }
-        await fulfillment(of: [all], timeout: 120)
+        await fulfillment(of: [all], timeout: 180)
+    }
+
+    /// The careful reader is at work on many pictures, and the one that stands in for
+    /// it does not wait for them.
+    func testTheReaderApartDoesNotWaitForTheCarefulOne() async throws {
+        let picture = try XCTUnwrap(VisionAdapter.pictureOfWords())
+        guard (try? await TextReader.careful.words(in: picture)) != nil,
+              (try? await TextReader.apart.words(in: picture)) != nil
+        else { throw XCTSkip("Vision reads nothing on this simulator") }
+        let queue = Task {
+            await withTaskGroup(of: Void.self) { group in
+                for _ in 0..<12 {
+                    group.addTask { _ = try? await TextReader.careful.words(in: picture) }
+                }
+            }
+            return ContinuousClock.now
+        }
+        try await Task.sleep(for: .milliseconds(100))
+        _ = try? await TextReader.apart.words(in: picture)
+        let came = ContinuousClock.now
+        let lastCareful = await queue.value
+        XCTAssertLessThan(came, lastCareful)
     }
 }

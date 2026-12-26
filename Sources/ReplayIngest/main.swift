@@ -247,56 +247,18 @@ enum Ingest {
         return values.map { Float($0 / norm) }
     }
 
-    /// One definition of "which readings are worth keeping", the same one
-    /// `VisionAdapter.lines(from:)` applies on the phone. The numbers live in
-    /// `RecognizedTextReadings` so the two worlds cannot drift apart the way
-    /// the seed and the timezone did.
-    static func lines(
-        from observations: [RecognizedTextObservation]
-    ) -> [RecognizedTextLine] {
-        var lines: [RecognizedTextLine] = []
-        for observation in observations.prefix(
-            RecognizedTextReadings.maximumLinesPerFrame
-        ) {
-            guard let candidate = observation.topCandidates(1).first else { continue }
-            let text = candidate.string
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            guard text.count >= RecognizedTextReadings.minimumCharacters,
-                  Double(candidate.confidence)
-                    >= RecognizedTextReadings.minimumConfidence else { continue }
-            lines.append(
-                RecognizedTextLine(
-                    text: text, confidence: Double(candidate.confidence)
-                )
-            )
-        }
-        return lines
-    }
-
     static func analyze(_ image: CGImage) async throws -> (VisionSignals, [Float]) {
         // One handler, one batched perform — mirrors the app's VisionAdapter
         // (bit-identical outputs, ~3x: requests run concurrently inside the
         // handler instead of re-ingesting the image five times).
         let handler = ImageRequestHandler(image)
 
-        // The harness reads the text too, or `RecognizedTextGate` could not be
-        // measured on any library that did not come off a phone.
-        //
-        // `DetectTextRectangles` above is geometry and answers "is this a screen";
-        // `RecognizeText` is what a frame says. Configured as on the device
-        // (`.accurate`, language correction on, default revision), because a
-        // different Mac reading would be a different pipeline.
-        var recognizeText = RecognizeTextRequest()
-        recognizeText.recognitionLevel = .accurate
-        recognizeText.usesLanguageCorrection = true
-
         let (
             aesthetics,
             faces,
             classifications,
             featurePrint,
-            textObservations,
-            recognized
+            textObservations
         ) = try await handler.perform(
                 CalculateImageAestheticsScoresRequest(),
                 DetectFaceCaptureQualityRequest(),
@@ -305,8 +267,7 @@ enum Ingest {
                 // version number Apple owns, and every fitted distance and every
                 // `JunkProbe` coefficient in this project lives in this exact space.
                 GenerateImageFeaturePrintRequest(.revision2),
-                DetectTextRectanglesRequest(),
-                recognizeText
+                DetectTextRectanglesRequest()
             )
 
         let labels = classifications
@@ -320,9 +281,12 @@ enum Ingest {
             }
         )
         let values = featurePrintValues(featurePrint)
-        var readings = lines(from: recognized)
+        // The harness reads the text too, with the app's own readers, or
+        // `RecognizedTextGate` could not be measured on any library that did not come
+        // off a phone.
+        var readings = try await TextReader.careful.words(in: image)
         // The second pair of eyes for papers, as in the app's `WordReader`.
-        if let quick = try? await QuickReader.words(in: image),
+        if let quick = try? await TextReader.quick.words(in: image),
            PersonalDocument.isWritten(in: quick) { readings += quick }
         let boxes = faces.map {
             ReplayCore.NormalizedRect(

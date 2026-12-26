@@ -1,0 +1,1 @@
+../../ReplayApp/Adapters/TextReader.swift

@@ -1,7 +1,6 @@
 import CoreGraphics
 import Foundation
 import ReplayCore
-import Vision
 
 /// The words in a picture, from two readers, and never waited for without end.
 ///
@@ -12,8 +11,7 @@ import Vision
 /// On some phones a reader neither answers nor fails. One picture waits for it, and
 /// the ones after that do without. Later one of them asks again.
 actor WordReader {
-    enum Reader { case careful, quick }
-    typealias Ask = @Sendable (CGImage, Reader) async throws -> [RecognizedTextLine]
+    typealias Ask = @Sendable (CGImage, TextReader) async throws -> [RecognizedTextLine]
 
     struct Patience {
         /// The first answer includes loading the model, which takes seconds.
@@ -30,7 +28,7 @@ actor WordReader {
         /// One picture is waiting for its first answer.
         var isAwaited = false
         var leftAloneUntil: ContinuousClock.Instant?
-        /// Questions it has not come back from. Each keeps a thread.
+        /// Questions it has not come back from.
         var open = 0
     }
 
@@ -38,9 +36,14 @@ actor WordReader {
 
     private let ask: Ask
     private let patience: Patience
-    private var memories: [Reader: Memory] = [.careful: Memory(), .quick: Memory()]
+    private var memories: [TextReader: Memory] = [
+        .careful: Memory(), .quick: Memory(), .apart: Memory(),
+    ]
 
-    init(patience: Patience = Patience(), ask: @escaping Ask = WordReader.vision) {
+    init(
+        patience: Patience = Patience(),
+        ask: @escaping Ask = { try await $1.words(in: $0) }
+    ) {
         self.patience = patience
         self.ask = ask
     }
@@ -48,7 +51,7 @@ actor WordReader {
     /// nil when neither would read it.
     func words(in image: CGImage) async -> [RecognizedTextLine]? {
         let careful = await words(in: image, from: .careful)
-        let quick = await words(in: image, from: .quick)
+        let quick = await words(in: image, from: careful == nil ? .apart : .quick)
         guard !Task.isCancelled else { return nil }
         if let quick, PersonalDocument.isWritten(in: quick) {
             return (careful ?? []) + quick
@@ -59,12 +62,10 @@ actor WordReader {
     }
 
     private func words(
-        in image: CGImage, from reader: Reader
+        in image: CGImage, from reader: TextReader
     ) async -> [RecognizedTextLine]? {
         // Until it has answered once, one picture asks and the others see what comes
-        // of it. Each that asks keeps a thread of the pool all tasks share, and as
-        // many silent questions as it has threads would stop the whole app, the clock
-        // that ends the waiting among it.
+        // of it.
         while let memory = memories[reader], memory.isAwaited,
               memory.leftAloneUntil == nil, !Task.isCancelled {
             try? await Task.sleep(for: .milliseconds(20))
@@ -86,7 +87,7 @@ actor WordReader {
     }
 
     /// How long this picture waits for the reader, or nil when it does not ask.
-    private func limit(for reader: Reader) -> Duration? {
+    private func limit(for reader: TextReader) -> Duration? {
         guard var memory = memories[reader] else { return nil }
         let now = ContinuousClock.now
         if let until = memory.leftAloneUntil {
@@ -106,7 +107,7 @@ actor WordReader {
 
     /// nil when the question was called off.
     private func answer(
-        of reader: Reader, about image: CGImage, within limit: Duration
+        of reader: TextReader, about image: CGImage, within limit: Duration
     ) async -> Answer? {
         let (answers, first) = AsyncStream.makeStream(of: Answer.self)
         memories[reader]?.open += 1
@@ -130,44 +131,5 @@ actor WordReader {
         }
         for await answer in answers { return answer }
         return nil
-    }
-
-    static let vision: Ask = { image, reader in
-        switch reader {
-        case .careful:
-            var request = RecognizeTextRequest()
-            request.recognitionLevel = .accurate
-            request.usesLanguageCorrection = true
-            return lines(from: try await ImageRequestHandler(image).perform(request))
-        case .quick:
-            return try await QuickReader.words(in: image)
-        }
-    }
-
-    /// Which readings are worth keeping.
-    private static func lines(
-        from observations: [RecognizedTextObservation]
-    ) -> [RecognizedTextLine] {
-        var lines: [RecognizedTextLine] = []
-        // The rest of a longer page is not stored. The Mac ingest reads the same
-        // constant.
-        for observation in observations.prefix(RecognizedTextReadings.maximumLinesPerFrame) {
-            guard let candidate = observation.topCandidates(1).first else {
-                continue
-            }
-            let text = candidate.string
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            // Below half confidence the string is not evidence of anything
-            // even as corroboration, and storing it only grows the checkpoint.
-            guard text.count >= RecognizedTextReadings.minimumCharacters,
-                  Double(candidate.confidence)
-                    >= RecognizedTextReadings.minimumConfidence else { continue }
-            lines.append(
-                RecognizedTextLine(
-                    text: text, confidence: Double(candidate.confidence)
-                )
-            )
-        }
-        return lines
     }
 }

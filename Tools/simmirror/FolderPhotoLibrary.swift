@@ -78,7 +78,7 @@ enum FolderReadings {
         if silent == "both" || (silent == "careful" && reader == .careful) {
             await Task.detached { try? await Task.sleep(for: .seconds(3_600)) }.value
         }
-        return try await WordReader.vision(image, reader)
+        return try await reader.words(in: image)
     }
 }
 

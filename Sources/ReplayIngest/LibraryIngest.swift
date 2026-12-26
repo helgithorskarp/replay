@@ -92,7 +92,7 @@ enum LibraryIngest {
     /// Bumped whenever the analysis changes shape. A stale cache silently
     /// mixing two analyses would be worse than no cache.
     ///
-    /// 3: `RecognizeTextRequest` is part of the batch. An older cached analysis
+    /// 3: the words are read. An older cached analysis
     /// has `recognizedText == nil`, meaning nobody asked, not that the frame
     /// says nothing, so the two must not mix.
     static let analysisVersion = 3
