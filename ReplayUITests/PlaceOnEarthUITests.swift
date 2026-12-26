@@ -190,6 +190,23 @@ final class PlaceOnEarthUITests: XCTestCase {
         assertBack(at: before)
     }
 
+    func testThePostIsHiddenMeanwhile() throws {
+        launch()
+        let before = try goAway()
+        back.tap()
+        assertBack(at: before)
+        app.bringTheTop()
+        XCTAssertTrue(isAway(words))
+        app.buttons["Menu"].firstMatch.tap()
+        app.buttons["Hide this post"].firstMatch.tap()
+        XCTAssertTrue(share.waitForExistence(timeout: 4), "the feed is simply there")
+        XCTAssertFalse(back.exists)
+        XCTAssertNotEqual(page, before)
+        app.buttons["Undo"].firstMatch
+            .coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        assertBack(at: before)
+    }
+
     func testAtTheLargestText() throws {
         launch([
             "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
