@@ -880,6 +880,9 @@ public enum CoreDedupePolicy {
             }
         }
 
+        let offAPage = RuleSwitches.isDisabled("wall.savedImage")
+            ? [] : PageSizes.saved(among: sortedAssets)
+
         var dispositions: [String: AssetDisposition] = [:]
         // Frames the probe convicted with nothing to corroborate it, reported for audit.
         // Post assembly recomputes the verdict with the same pure function.
@@ -905,6 +908,11 @@ public enum CoreDedupePolicy {
             if !RuleSwitches.isDisabled("wall.personalDocument"),
                PersonalDocument.isPresent(in: signal) {
                 dispositions[asset.stableID] = .junk(reason: .semanticUtility)
+                continue
+            }
+            // So is this: a stranger's portrait looks as much like a memory as a friend's.
+            if offAPage.contains(asset.stableID) {
+                dispositions[asset.stableID] = .junk(reason: .savedImage)
                 continue
             }
             // Provenance tiers the condemnation bar as faces tier the rescue bar: a frame

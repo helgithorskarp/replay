@@ -239,7 +239,7 @@ public enum OpeningScanPlan {
         }
 
         private static func isFromAScreen(_ asset: AssetRecord) -> Bool {
-            asset.isScreenshot
+            asset.isScreenshot || PageSizes.isOne(asset)
                 || !asset.sourceHints.isDisjoint(with: [.screenRecording, .savedFromWeb])
         }
 
