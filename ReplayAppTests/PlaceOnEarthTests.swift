@@ -74,6 +74,21 @@ struct PlaceOnEarthTests {
         #expect(words(lost) == "2 photos")
     }
 
+    @Test("What was taken in the next town is not said to be from this one")
+    func nextTown() throws {
+        let here = [record("a", Self.lisbon), record("b", Self.lisbon)]
+        func words(with other: [AssetRecord]) throws -> String {
+            try #require(PlaceLight(
+                of: "a", among: here + other, isWhole: true, isTown: true
+            )).words
+        }
+        #expect(try words(with: []) == "2 photos, \(SpokenDate.day(Self.day))")
+        #expect(
+            try words(with: [record("c", Self.sintra)])
+                == "3 photos nearby, \(SpokenDate.day(Self.day))"
+        )
+    }
+
     @Test("Here is what the light stands for, without what the reader has hidden")
     func here() async throws {
         let records = [

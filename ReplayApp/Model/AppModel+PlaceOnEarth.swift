@@ -1,5 +1,6 @@
 import Foundation
 import ReplayCore
+import simd
 
 /// The light a post stands in on the earth, and what else the reader has from
 /// there. "There" is what the light is: about half an hour's drive around it.
@@ -14,8 +15,12 @@ struct PlaceLight: Sendable {
     /// "214 photos and videos, 2019 to 2025".
     let words: String
 
-    /// `photograph` is one of `records`. A town is as large as its light; the
-    /// name of a stadium is not, and then the words say so.
+    /// In radii of the earth: about five kilometres, which is a town.
+    private static let town: Float = 0.0008
+
+    /// `photograph` is one of `records`. The light reaches further than most names
+    /// do, and then the words say so: its photographs are only called the town's
+    /// when all of them were taken there and none from there is in another light.
     init?(
         of photograph: String, among records: [AssetRecord], isWhole: Bool, isTown: Bool
     ) {
@@ -34,8 +39,13 @@ struct PlaceLight: Sendable {
         longitude = Double(atan2(light.place.x, light.place.z)) * 180 / .pi
         survey.places = [.init(latitude: latitude, longitude: longitude, weight: 1)]
         self.survey = survey
+        let here = survey.lights[index]
+        let inTown = survey.lights.indices.filter {
+            simd_distance(survey.lights[$0], here) <= Self.town
+        }
         words = Self.words(
-            for: light.photographs.map { located[$0] }, isWhole: isWhole, isTown: isTown
+            for: light.photographs.map { located[$0] }, isWhole: isWhole,
+            isTown: isTown && inTown == light.photographs
         )
     }
 
