@@ -30,7 +30,7 @@ Built by Helgi Þór Skarphéðinsson. A personal iOS project, in active develop
 
 While Replay reads your library, the lights of an earth at night show where your photos were taken, and photos open out of them until the feed opens the same way. The last page is that earth again, with the places in your feed lit. Tap the place name on any post and its photo closes into its own light there. Tap once more and it opens again.
 
-A heart and a share button stay at the foot of the screen. From four loved posts on, Loved is a wall of first pictures, and each grows into its post. Ask for sound and the feed plays music that fits it. The song says its name for a moment, and "Another song" is in the menu.
+A heart and a share button stay at the foot of the screen. From four loved posts on, Loved is a wall of first pictures, and each grows into its post. Every post plays a song that fits it, and the next one always plays another. The speaker at the top or the silent switch turns it off. The song says its name for a moment, and "Another song" is in the menu.
 
 A photo is shared as its original and a page exactly as it looks. Neither says where it was taken.
 
