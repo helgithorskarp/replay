@@ -44,6 +44,26 @@ public struct OpeningDoor: Sendable {
 
     public static let standard = OpeningDoor()
 
+    /// The door for a phone that has been looking at this many photographs a second.
+    ///
+    /// Half as quick as the phone above, one was past the first of its steps with
+    /// half the photographs, and waited for up to two minutes for a choice that
+    /// hardly bettered the first eight. It settles for less from here on, twenty
+    /// seconds earlier and as long as that takes.
+    ///
+    /// - Parameter pace: nil before anybody can say.
+    public static func forAPhone(looking pace: Double?) -> OpeningDoor {
+        var door = standard
+        if let pace, pace < slowPace, !RuleSwitches.isDisabled("opening.slowPhone") {
+            door.lessChoiceAfter = [40, 50, 60, 70]
+        }
+        return door
+    }
+
+    /// Between a phone that needs a quarter of a second for a look, which is ten a
+    /// second with everything else it does, and one that needs half of one.
+    static let slowPace = 8.0
+
     /// The posts there have to be to choose the promised ones from, for somebody
     /// who has waited this long.
     public func wanted(after waited: TimeInterval) -> Int {

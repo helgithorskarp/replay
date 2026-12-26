@@ -228,13 +228,20 @@ if environment["REPLAY_SIM_FIRST_MINUTE"] != nil {
     func seconds(_ name: String, _ usual: Double) -> Double {
         environment["REPLAY_SIM_\(name)"].flatMap(Double.init) ?? usual
     }
-    var door = OpeningDoor.standard
-    door.firstArrangement = Int(seconds("FIRST", Double(door.firstArrangement)))
-    door.choice = Int(seconds("CHOICE", Double(door.choice)))
-    door.patience = seconds("PATIENCE", door.patience)
-    // Empty for a phone that waits for its choice however long it takes.
-    if let less = environment["REPLAY_SIM_LESS"] {
-        door.lessChoiceAfter = less.split(separator: ",").compactMap { Double($0) }
+    // Any of these in place of the door the app would choose. LESS is empty for a
+    // phone that waits for its choice however long it takes.
+    var door: OpeningDoor?
+    if ["FIRST", "CHOICE", "PATIENCE", "LESS"].contains(where: {
+        environment["REPLAY_SIM_\($0)"] != nil
+    }) {
+        var other = OpeningDoor.standard
+        other.firstArrangement = Int(seconds("FIRST", Double(other.firstArrangement)))
+        other.choice = Int(seconds("CHOICE", Double(other.choice)))
+        other.patience = seconds("PATIENCE", other.patience)
+        if let less = environment["REPLAY_SIM_LESS"] {
+            other.lessChoiceAfter = less.split(separator: ",").compactMap { Double($0) }
+        }
+        door = other
     }
     let played = FirstMinute(
         assets: snap.assets, signals: snap.signals,

@@ -34,7 +34,8 @@ struct FirstMinute {
     /// How many lanes read while photographs are still looked at.
     var readingLanes: Int
     var pageSeconds: Double
-    var door = OpeningDoor.standard
+    /// Nil for the one the app would choose for a phone of this pace.
+    var fixedDoor: OpeningDoor?
     var drag = 1.0
     var framesAtFirst = OpeningScanPlan.framesAtFirst
 
@@ -129,6 +130,12 @@ struct FirstMinute {
         var stuckSince: Double?
         var lookedBefore = 0
         var nextRerun = PassRerunSchedule.first
+
+        var door: OpeningDoor {
+            fixedDoor ?? .forAPhone(
+                looking: now > 1 ? Double(known.count) / now : nil
+            )
+        }
 
         func cleared(_ posts: [PostSpec]) -> Int {
             posts.firstIndex { !$0.orderedAssetIDs.allSatisfy(words.contains) } ?? posts.count

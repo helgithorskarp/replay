@@ -74,7 +74,7 @@ public enum RuleSwitches {
         // post in or out, so no score depends on it.
         "feed.endsWhileGood", "feed.visitOrder",
         // opening (1): when a first feed opens. It touches no feed that is up.
-        "opening.wholeDays",
+        "opening.slowPhone", "opening.wholeDays",
         // gen (34): `kindPartitionDrawFloor` and `kindWholePartitionPacing` are seams
         // on the kind-split redesign, exempt from the budget. They retire with it.
         "gen.bagsAreYourOwnFilm",

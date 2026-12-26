@@ -72,6 +72,24 @@ struct OpeningDoorTests {
         #expect(door.nextStep(after: door.limit) == nil)
     }
 
+    @Test("A slow phone settles for less while a quick one still looks")
+    func slowPhones() {
+        let quick = OpeningDoor.forAPhone(looking: 11)
+        let slow = OpeningDoor.forAPhone(looking: 5)
+        for waited in stride(from: 0.0, to: 120, by: 5) {
+            #expect(quick.wanted(after: waited) == door.wanted(after: waited))
+            #expect(slow.wanted(after: waited) <= quick.wanted(after: waited))
+        }
+        // About what such a phone has made after fifty seconds.
+        func opens(_ door: OpeningDoor) -> Bool {
+            door.stands(posts: 24, looked: 260, waited: 50, nothingIsLeft: false)
+        }
+        #expect(opens(slow))
+        #expect(!opens(quick))
+        // Nobody knows yet how quick it is.
+        #expect(OpeningDoor.forAPhone(looking: nil).lessChoiceAfter == door.lessChoiceAfter)
+    }
+
     @Test("Time spent somewhere else is not time waited")
     func theClockStandsStillWhileTheAppDoes() {
         var clock = OpeningClock(at: 100)

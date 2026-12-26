@@ -91,6 +91,9 @@ extension AppModel {
         /// The last arrangement when it was read and did not stand. Time alone can
         /// make it do (`OpeningDoor.lessChoiceAfter`), and it is not made again.
         var held: ReplayPipelineOutput?
+        /// Photographs looked at in a second, once anybody can say.
+        var pace: Double?
+        var rules: OpeningDoor { .forAPhone(looking: pace) }
         var waited: TimeInterval {
             clock.waited(at: ProcessInfo.processInfo.systemUptime)
         }
@@ -121,9 +124,10 @@ extension AppModel {
             let known = persisted.signals.count
             let waited = door.waited
             let took = waited - waitedBefore
-            let enough = min(plan.readable, OpeningDoor.standard.enoughToOpen(
+            door.pace = took > 1 ? Double(known - already) / took : nil
+            let enough = min(plan.readable, door.rules.enoughToOpen(
                 posts: door.posts, arranged: door.arranged, looked: known,
-                pace: took > 1 ? Double(known - already) / took : nil, waited: waited
+                pace: door.pace, waited: waited
             ))
             noteLooked(
                 done: known, of: enough,
@@ -144,7 +148,6 @@ extension AppModel {
         _ door: DoorToOpen, on scan: ChapterScan, line: LookLine,
         plan: ChapterPlan, passGen: Int
     ) async -> DoorOutcome {
-        let rules = OpeningDoor.standard
         // Enough has been looked at since the last arrangement, or there is no more
         // to come and what it came to may do.
         func anotherIsDue() -> Bool {
@@ -155,16 +158,16 @@ extension AppModel {
                     || door.days.areLookedAt(persisted.checkpoint.scoredAssetIDs)
             }
             let known = persisted.signals.count
-            return known >= rules.nextArrangement(
+            return known >= door.rules.nextArrangement(
                 after: door.arranged, posts: door.posts, waited: door.waited
-            ) || scan.hasEnded && known > max(door.arranged, rules.firstArrangement)
+            ) || scan.hasEnded && known > max(door.arranged, door.rules.firstArrangement)
         }
         // What the heat has settled is not taken back when the phone has cooled.
         var isEnoughForTheHeat = false
         // Whether the last arrangement may open the feed once it has been read.
         func stands(nothingIsLeft: Bool) -> Bool {
             let isStandingStill = isCoolingDown || isEnoughForTheHeat
-            guard rules.stands(
+            guard door.rules.stands(
                 posts: door.posts, looked: door.arranged, waited: door.waited,
                 nothingIsLeft: nothingIsLeft, isStandingStill: isStandingStill
             ) else { return false }
