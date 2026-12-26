@@ -5,7 +5,7 @@ import SwiftUI
 
 /// Draws a picture in its place: the whole of it at the size its window asks
 /// for, slid so that the window lies in its box, and cut off at the box. The
-/// feed, the intro and the loading screen draw every picture with this.
+/// feed and the loading screen draw every picture with this.
 struct PlacedPicture<Pixels: View>: View {
     let place: PicturePlace
     /// The size of the page it stands on.
@@ -247,21 +247,6 @@ struct PicturePlace: Equatable {
             ),
             size: size
         )
-    }
-}
-
-/// A clip with a player of its own: the intro's.
-struct ClipView: UIViewRepresentable {
-    let player: AVPlayer
-
-    func makeUIView(context: Context) -> PlayerLayerView {
-        let view = PlayerLayerView()
-        view.player = player
-        return view
-    }
-
-    func updateUIView(_ view: PlayerLayerView, context: Context) {
-        view.player = player
     }
 }
 

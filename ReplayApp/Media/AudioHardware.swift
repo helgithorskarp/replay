@@ -116,13 +116,10 @@ protocol ClipScreen: AnyObject {
 @MainActor
 final class ClipSoundtrack {
     let player: AVPlayer
-    /// What the source is played at when it is fully up.
-    let ceiling: Float
     private var observation: NSKeyValueObservation?
 
-    init(player: AVPlayer, ceiling: Float = 1) {
+    init(player: AVPlayer) {
         self.player = player
-        self.ceiling = ceiling
         player.volume = 0
         observation = player.observe(\.currentItem?.tracks, options: [.initial]) {
             [weak self] _, _ in
@@ -133,7 +130,7 @@ final class ClipSoundtrack {
     var gain: Float = 0 {
         didSet {
             guard gain != oldValue else { return }
-            player.volume = gain * ceiling
+            player.volume = gain
             if (gain > 0) != (oldValue > 0) { apply() }
         }
     }

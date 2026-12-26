@@ -3,10 +3,8 @@ import XCTest
 /// Sound, by touch. The speaker's label is what these read, because it says what
 /// is really heard.
 ///
-/// All need a prepared app, and skip without one. The intro needs an app that
-/// has no photo access yet: a fresh simulator, or the mirror (`Tools/simmirror`),
-/// which honours REPLAY_ACCESS. The feed needs a finished feed whose first post
-/// opens on a clip with sound, and TEST_RUNNER_REPLAY_CLIP_FIRST=1 to say so.
+/// All need a prepared app, and skip without one: a finished feed whose first
+/// post opens on a clip with sound, and TEST_RUNNER_REPLAY_CLIP_FIRST=1 to say so.
 final class SoundUITests: XCTestCase {
     private var app: XCUIApplication!
 
@@ -30,57 +28,6 @@ final class SoundUITests: XCTestCase {
         shot.name = name
         shot.lifetime = .keepAlways
         add(shot)
-    }
-
-    func testTheIntroStartsSilentAndTheSpeakerFollowsTheClip() throws {
-        app.launchEnvironment["REPLAY_ACCESS"] = "ask"
-        app.launch()
-        try XCTSkipUnless(
-            speaker("Unmute Replay").waitForExistence(timeout: 60),
-            "the intro is not on screen"
-        )
-        keep("1 silent")
-        photograph.tap()
-        XCTAssertTrue(speaker("Mute Replay").waitForExistence(timeout: 10))
-        keep("2 heard")
-
-        photograph.tap()
-        XCTAssertTrue(speaker("Unmute Replay").waitForExistence(timeout: 10))
-
-        speaker("Unmute Replay").tap()
-        XCTAssertTrue(speaker("Mute Replay").waitForExistence(timeout: 10))
-        keep("3 speaker")
-    }
-
-    /// Turned on in the intro, the feed arrives with sound. Turned off again
-    /// there, it arrives muted.
-    func testTheIntrosChoiceCarriesIntoTheFeed() throws {
-        try XCTSkipUnless(
-            ProcessInfo.processInfo.environment["REPLAY_CLIP_FIRST"] == "1",
-            "needs a feed that opens on a clip"
-        )
-        app.launchEnvironment["REPLAY_ACCESS"] = "ask"
-        for (taps, label) in [(1, "Mute Replay"), (2, "Unmute Replay")] {
-            app.launch()
-            XCTAssertTrue(speaker("Unmute Replay").waitForExistence(timeout: 60))
-            for tap in 1...taps {
-                photograph.tap()
-                XCTAssertTrue(
-                    speaker(tap == 1 ? "Mute Replay" : "Unmute Replay")
-                        .waitForExistence(timeout: 10)
-                )
-            }
-            app.buttons.matching(
-                NSPredicate(format: "label IN {'Pick photos', 'Make my feed'}")
-            ).firstMatch.tap()
-            XCTAssertTrue(
-                app.otherElements["feed-page-0"].waitForExistence(timeout: 90)
-            )
-            sleep(2)
-            keep("7 feed after \(taps)")
-            XCTAssertTrue(speaker(label).exists)
-            app.terminate()
-        }
     }
 
     func testAMutedFeedIsHeardOnlyWhereItIsTapped() throws {

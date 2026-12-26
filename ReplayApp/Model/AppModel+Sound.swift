@@ -27,7 +27,4 @@ extension AppModel {
     /// A tap on a clip. It can unmute Replay, and a second tap can put that
     /// back.
     func toggleClipSound() { playback.toggleClipSound() }
-
-    /// The intro's speaker and its clips.
-    func toggleSampleSound() { playback.toggleSampleSound() }
 }

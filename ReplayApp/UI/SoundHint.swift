@@ -1,8 +1,7 @@
 import SwiftUI
 
 /// Decides when a silent clip says "Tap for sound": a moment after it has
-/// started, three times in all, and never again once a tap was heard. The feed
-/// and the intro both ask here, so the three are three in all.
+/// started, three times in all, and never again once a tap was heard.
 struct SoundHint: ViewModifier {
     /// The clip playing in front of the reader, or `nil`.
     let clipID: String?

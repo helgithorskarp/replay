@@ -6,14 +6,10 @@ decide.
 
 ## In what order
 
-1. Settle the last section. The intro stops a release if it keeps its sample
-   pictures; the rest can be answered while filling in the form.
+1. Read the last section. All of it can be answered while filling in the form.
 2. In App Store Connect, create the app: iOS, English, bundle id
    `is.replay.app`. The SKU is private and can be `replay`.
-3. In Xcode, choose Any iOS Device, then Product, Archive. The checkout decides
-   which intro the app has. A clone of the public repository opens on the turning
-   globe, which needs nobody's consent. The private checkout has the pictures and
-   clips of three sample memories and opens on those.
+3. In Xcode, choose Any iOS Device, then Product, Archive.
 4. Run `Tools/audit-offline.sh` on the app inside the archive
    (`Replay.xcarchive/Products/Applications/Replay.app`).
 5. Distribute it to TestFlight first and try it on a phone; the list for that is
@@ -142,9 +138,6 @@ Expected result: 4+.
 | Medical or wellness topics | No |
 | Contests, gambling, loot boxes | No |
 
-Sample memories in the intro have to show nothing from the list either. The globe
-does not.
-
 ## Other declarations
 
 - **Encryption:** none beyond Apple's own. `ITSAppUsesNonExemptEncryption` is
@@ -154,8 +147,7 @@ does not.
   under CC BY 4.0, map data from Natural Earth in the public domain. All are
   credited in Settings, Credits and licences. The two files of weights
   (`InterestHead`, `JunkProbe`) were made for Replay and hold numbers, no
-  pictures. Sample memories in the intro are not covered until they are settled
-  below; the globe is.
+  pictures. The app brings no photographs and no videos of its own.
 - **Sign-in:** none, so no demo account.
 - **Licence agreement:** Apple's standard one, which the Terms in the app name too.
 - **Made for Kids:** no.
@@ -171,10 +163,9 @@ does not.
 
 > Replay builds a feed out of the photos on the phone, so on a phone with an empty library there is nothing to show. Please use a device with at least 200 photos and videos taken by its own camera over several months. Screenshots and saved pictures are left out on purpose.
 >
-> 1. Open the app and swipe through the three sample pages.
-> 2. Tap "Make my feed" and allow access to photos. Limited access works too; picking 50 or more photos gives a better result.
-> 3. The app reads the library, with a count and the time left. This takes a few minutes on a large library. Please keep the app open.
-> 4. Swipe up for the next post and sideways for more of the same post. Double tap keeps a post. The menu at the top right holds Loved, Settings, another song and the two ways to hide. It leaves while you read; tap a photo to bring it back.
+> 1. Open the app, tap "Make my feed" and allow access to photos. Limited access works too; picking 50 or more photos gives a better result.
+> 2. The app reads the library, with a count and the time left. This takes a few minutes on a large library. Please keep the app open.
+> 3. Swipe up for the next post and sideways for more of the same post. Double tap keeps a post. The menu at the top right holds Loved, Settings, another song and the two ways to hide. It leaves while you read; tap a photo to bring it back.
 >
 > There is no account and no server. The app works in Airplane Mode. Its only network use is Apple's photo library fetching photos that are kept in iCloud.
 >
@@ -270,15 +261,6 @@ a local App Store that charges nothing.
 
 ## Only the owner can decide
 
-- **Which intro.** The globe can be released as it is. The three points below
-  are for the sample memories only.
-- **The people in the intro.** The sample pages show people who can be
-  recognised, some of them many at a time. Each has to agree to be in an app
-  that anybody can download, or the pictures have to change.
-- **The concert clip in the intro.** It shows a performance and carries its
-  sound. Both belong to somebody else. Replace it, or remove its sound and ask
-  about the pictures.
-- **Marks of a school or a venue in the intro**, for the same reason.
 - **Support address.** App Store Connect needs a support web page where people
   can reach you, and App Review wants a way to do that in the app as well. Both
   are the project's page for questions, which the Contact row in Settings opens:

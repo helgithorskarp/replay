@@ -64,9 +64,9 @@ final class ClipLayoutTests: XCTestCase {
     /// show, and showing it moves nothing.
     @MainActor
     func testTheClipAppearsWithItsFirstFrameAndMovesNothing() async throws {
-        let url = try XCTUnwrap(
-            Bundle.main.url(forResource: "IntroLoop", withExtension: "m4v")
-        )
+        let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).mov")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try await ShareExportTests.makeClip(at: url)
         let scene = try XCTUnwrap(
             UIApplication.shared.connectedScenes.first as? UIWindowScene
         )

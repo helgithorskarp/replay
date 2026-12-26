@@ -1,56 +1,50 @@
-import AVFoundation
-import ReplayCore
 import SwiftUI
 
 /// What stands in front of the earth until somebody lets Replay see their photos:
 /// a few words and one button.
-///
-/// A build that carries sample posts shows them first, filling the glass and
-/// under the feed's own gesture, and the last swipe uncovers the earth. Without
-/// them the welcome is that last page.
 struct WelcomeView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     let opening: Opening
-    /// The sample posts fill the glass, and nobody sees the earth behind them.
-    @Binding var isEarthCovered: Bool
 
     @State private var hasAppeared = false
     @State private var isAsking = false
-    @State private var hasSwiped = false
-    @State private var page = 0
     /// From the bottom of the glass to the top of the button.
     @State private var askHeight = ReplayStyle.pageButtonFloor + ReplayStyle.pageButton
-
-    private let posts = SamplePost.all
 
     var body: some View {
         RoomReader { glass in
             ZStack(alignment: .bottom) {
-                if posts.isEmpty {
-                    pitch("Your life, as a feed", below: "Replay turns your camera roll into posts.")
-                        .frame(width: glass.size.width, height: glass.size.height)
-                } else {
-                    samples(on: glass.size)
-                }
+                pitch.frame(width: glass.size.width, height: glass.size.height)
                 ask
-                if !posts.isEmpty { speaker }
             }
         }
         .ignoresSafeArea()
         .opacity(hasAppeared && !isAsking ? 1 : 0)
         .allowsHitTesting(!isAsking)
         .task {
-            isEarthCovered = !posts.isEmpty
             opening.waitAsTheIcon(calm: reduceMotion)
-            // With nothing in front of it the earth comes first, then the words.
-            if posts.isEmpty {
-                await opening.appear()
-                await opening.arriveAsTheIcon()
-            }
+            await opening.appear()
+            // The words come while the earth is still closing.
+            async let isWhole: Void = opening.arriveAsTheIcon()
+            try? await Task.sleep(for: .seconds(0.3))
             withAnimation(.smooth(duration: 0.4)) { hasAppeared = true }
+            await isWhole
         }
+    }
+
+    /// The words over the button. Too many for the glass at the largest sizes, and
+    /// then they scroll.
+    private var pitch: some View {
+        PageWords(
+            title: "Your life, as a feed",
+            detail: "Replay turns your camera roll into posts."
+        ) {
+            Color.black.frame(height: askHeight).padding(.horizontal, -ReplayStyle.margin)
+        }
+        // Without this the earth behind could not be turned.
+        .allowsHitTesting(typeSize.isAccessibilitySize)
     }
 
     // MARK: The question
@@ -68,13 +62,13 @@ struct WelcomeView: View {
         .padding(.bottom, ReplayStyle.pageButtonFloor - ReplayStyle.button)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { askHeight = $0 }
         .padding(.horizontal, ReplayStyle.margin)
-        // Past this size the words would cover the photographs they are about.
+        // Past this size nothing would be left of the earth.
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
 
     private var smallPrint: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("Everything stays on this iPhone.")
+            Text("No account, no uploads. All on this iPhone.")
             Text("Full access makes the best feed.")
         }
         .font(ReplayStyle.small)
@@ -85,134 +79,13 @@ struct WelcomeView: View {
     /// Only the words leave. The system asks its question over a calm earth.
     private func askForPhotos() {
         guard !isAsking else { return }
-        isEarthCovered = false
-        withAnimation(.easeOut(duration: posts.isEmpty ? 0.25 : 0.5)) { isAsking = true }
+        withAnimation(.easeOut(duration: 0.25)) { isAsking = true }
         Task {
-            if posts.isEmpty {
-                try? await Task.sleep(for: .seconds(0.25))
-            } else {
-                await opening.arriveAsTheIcon()
-            }
+            try? await Task.sleep(for: .seconds(0.25))
             await model.requestPhotoPermission()
             // Still nothing to go on with, so the words stand again.
             guard model.phase == .needsPermission else { return }
             withAnimation(ReplayStyle.reducedMotion) { isAsking = false }
         }
-    }
-
-    // MARK: The words
-
-    /// The words over the button. Too many for the glass at the largest sizes, and
-    /// then they scroll.
-    private func pitch(_ title: String, below: String) -> some View {
-        PageWords(title: title, detail: below) {
-            Color.black.frame(height: askHeight).padding(.horizontal, -ReplayStyle.margin)
-        }
-        // Without this the earth behind could not be turned.
-        .allowsHitTesting(typeSize.isAccessibilitySize)
-    }
-
-    private func headline(_ title: String) -> some View {
-        Text(title)
-            .font(ReplayStyle.title)
-            .tracking(ReplayStyle.titleTracking)
-            .foregroundStyle(ReplayStyle.ink)
-            .fixedSize(horizontal: false, vertical: true)
-            .accessibilityAddTraits(.isHeader)
-    }
-
-    // MARK: The samples
-
-    private func samples(on size: CGSize) -> some View {
-        ScrollView(.vertical) {
-            VStack(spacing: 0) {
-                ForEach(posts) { post in
-                    SamplePage(
-                        post: post, size: size, floor: askHeight,
-                        isFirst: post.id == 0, isActive: page == post.id
-                    )
-                    .overlay(alignment: .bottomLeading) {
-                        if post.id == 0 { opener }
-                    }
-                }
-                // Nothing in it but words: what is seen through it is the earth.
-                pitch("Now do yours", below: "Replay turns your camera roll into posts like these.")
-                    .frame(width: size.width, height: size.height)
-            }
-            .scrollTargetLayout()
-        }
-        .scrollTargetBehavior(.paging)
-        .scrollIndicators(.hidden)
-        .onScrollGeometryChange(for: CGFloat.self) { @Sendable in
-            $0.contentOffset.y
-        } action: { _, now in
-            // The page and not the offset: a swipe draws nothing anew.
-            if size.height > 0 {
-                let front = Int((now / size.height).rounded())
-                if front != page { page = front }
-            }
-            if now > 24, !hasSwiped {
-                withAnimation(ReplayStyle.reducedMotion) { hasSwiped = true }
-            }
-            let last = size.height * CGFloat(posts.count)
-            let isCovered = now <= last - size.height + 1
-            if isCovered != isEarthCovered, !isAsking { isEarthCovered = isCovered }
-            if now >= last - 1 { Task { await opening.arriveAsTheIcon() } }
-        }
-    }
-
-    /// All that stands on the first page, and a chevron that is gone for good
-    /// after the first swipe.
-    private var opener: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Image(systemName: "chevron.up")
-                .font(ReplayStyle.capsuleGlyph)
-                .foregroundStyle(ReplayStyle.ink)
-                .phaseAnimator([CGFloat(1.5), -1.5]) { @Sendable [reduceMotion] chevron, offset in
-                    chevron.offset(y: reduceMotion ? 0 : offset)
-                } animation: { @Sendable [reduceMotion] _ in
-                    reduceMotion ? nil : .easeInOut(duration: 1.1)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.bottom, 12)
-                .opacity(hasSwiped ? 0 : 1)
-                .accessibilityHidden(true)
-            headline("Your life, as a feed")
-        }
-        .padding(.horizontal, ReplayStyle.margin)
-        .padding(.bottom, askHeight + ReplayStyle.pageWordsGap)
-        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-        // The thumb rests here, and a swipe that starts on words turns the page
-        // like any other.
-        .allowsHitTesting(false)
-    }
-
-    /// The sound of the samples, where the feed has its own. Gone on the page
-    /// that has nothing to hear.
-    private var speaker: some View {
-        let isHeard = model.playback.areSamplesHeard
-        let label = isHeard ? "Mute Replay" : "Unmute Replay"
-        let symbol = isHeard ? "speaker.wave.2.fill" : "speaker.slash.fill"
-        return GlassEffectContainer {
-            if page < posts.count {
-                Button(action: model.toggleSampleSound) {
-                    Image(systemName: symbol)
-                        .font(ReplayStyle.capsuleGlyph)
-                        .foregroundStyle(ReplayStyle.ink)
-                        .contentTransition(.symbolEffect(.replace))
-                        .frame(width: ReplayStyle.button, height: ReplayStyle.button)
-                        .contentShape(.circle)
-                }
-                .buttonStyle(.plain)
-                .controlGlass(in: .circle)
-                .glassEffectTransition(.materialize)
-                .accessibilityLabel(label)
-                .accessibilityShowsLargeContentViewer { Label(label, systemImage: symbol) }
-            }
-        }
-        .animation(ReplayStyle.reducedMotion, value: page < posts.count)
-        .padding(.top, ReplayStyle.headerTop)
-        .padding(.trailing, ReplayStyle.margin)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
     }
 }

@@ -297,21 +297,22 @@ final class PlaybackSoundTests: XCTestCase {
 
     /// A silent clip must not count as this app playing audio.
     func testASilentClipHasItsSoundtrackSwitchedOff() async throws {
-        let url = try XCTUnwrap(
-            Bundle.main.url(forResource: "IntroLoop", withExtension: "m4v")
-        )
+        let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).mov")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try await ShareExportTests.makeClip(at: url)
         let playback = makeController()
         let player = AVPlayer(url: url)
-        await playback.addSample(player, id: "sample", ceiling: 0.35)
-        playback.showSample("sample")
+        // It is two seconds long, and this goes on for longer.
+        player.actionAtItemEnd = .none
+        await playback.putClipForTesting(player, id: "clip")
         try await until { self.soundtracks(of: player) == [false] }
         XCTAssertNotEqual(player.timeControlStatus, .paused)
         XCTAssertEqual(player.volume, 0)
 
-        playback.toggleSampleSound()
+        playback.toggleClipSound()
         try await until { self.soundtracks(of: player) == [true] }
         await wait(700)
-        XCTAssertEqual(player.volume, 0.35, accuracy: 0.001)
+        XCTAssertEqual(player.volume, 1, accuracy: 0.001)
 
         playback.setMuted(true)
         XCTAssertEqual(player.volume, 0)
@@ -319,20 +320,19 @@ final class PlaybackSoundTests: XCTestCase {
         XCTAssertNotEqual(player.timeControlStatus, .paused, "silent, still moving")
         playback.holdClip(true)
         XCTAssertEqual(player.timeControlStatus, .paused)
-        playback.removeSample("sample")
     }
 
     /// A page that comes back must not show the player it left with.
     func testALayerFollowsItsClipFromPlayerToPlayer() async {
         let playback = makeController()
         let screen = PlayerLayerView()
-        playback.show("sample", on: screen)
+        playback.show("clip", on: screen)
         XCTAssertNil(screen.player)
         for _ in 0..<2 {
             let player = AVPlayer()
-            await playback.addSample(player, id: "sample", ceiling: 1)
+            await playback.putClipForTesting(player, id: "clip")
             XCTAssertIdentical(screen.player, player)
-            playback.removeSample("sample")
+            playback.dropClipForTesting("clip")
             XCTAssertNil(screen.player, "a discarded player is let go")
         }
     }

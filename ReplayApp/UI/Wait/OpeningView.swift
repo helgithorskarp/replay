@@ -7,8 +7,6 @@ struct OpeningView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let opening: Opening
-    /// Something else fills the glass, and the earth spends nothing.
-    let isCovered: Bool
 
     /// The middle of the earth, where every light that is flown to ends up.
     private let centre = UnitPoint(x: 0.5, y: GlobeStage.drop + GlobeStage.band / 2)
@@ -85,7 +83,7 @@ struct OpeningView: View {
             Color.black
             GlobeStage(
                 model: opening.globe, shown: opening.isEarthShown,
-                resting: isCovered || opening.isEarthHidden || opening.isLanded,
+                resting: opening.isEarthHidden || opening.isLanded,
                 still: reduceMotion
             )
             .standsAsTheEarth(on: size)

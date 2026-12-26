@@ -12,7 +12,6 @@ struct ReplayRootView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.displayScale) private var displayScale
     @State private var opening = Opening()
-    @State private var isEarthCovered = false
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -34,7 +33,7 @@ struct ReplayRootView: View {
                 .allowsHitTesting(!model.isArriving || opening.isLanded)
                 .accessibilityHidden(model.isArriving)
             if isOpening {
-                OpeningView(opening: opening, isCovered: isEarthCovered)
+                OpeningView(opening: opening)
                     .transition(.asymmetric(insertion: .identity, removal: .opacity))
             }
             words
@@ -112,7 +111,7 @@ struct ReplayRootView: View {
     @ViewBuilder
     private var words: some View {
         switch model.phase {
-        case .needsPermission: WelcomeView(opening: opening, isEarthCovered: $isEarthCovered)
+        case .needsPermission: WelcomeView(opening: opening)
         case .permissionDenied: PermissionDeniedView()
         case let .failed(message): FailureView(message: message)
         default: EmptyView()

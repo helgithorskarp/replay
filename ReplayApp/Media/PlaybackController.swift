@@ -26,7 +26,6 @@ final class PlaybackController {
     private(set) var clipHasSound = false
     /// The clip on screen stands still until it is tapped.
     private(set) var isClipWaiting = false
-    private(set) var areSamplesHeard = false
     /// The song that is playing, for the feed to name.
     private(set) var songHeard: URL?
 
@@ -60,9 +59,6 @@ final class PlaybackController {
     /// The clips the current page asked for. Any other goes once it is silent.
     @ObservationIgnored private var keptClipIDs: Set<String> = []
     @ObservationIgnored private var videoEndObserverTokens: [String: NSObjectProtocol] = [:]
-    /// Clips that belong to the intro rather than to the photo library. Its
-    /// view makes the players; what is heard of them is still decided here.
-    @ObservationIgnored private var samples: Set<String> = []
     @ObservationIgnored private var videoPreparationTask: Task<Void, Never>?
 
     typealias SongOpener = @MainActor (URL, TimeInterval) async -> (any SongPlaying)?
@@ -105,11 +101,6 @@ final class PlaybackController {
     /// A finger resting on the clip stops it; lifting the finger lets it go on.
     func holdClip(_ isHeld: Bool) {
         change { $0.holdClip(isHeld) }
-    }
-
-    /// The intro's speaker and its clips are one switch.
-    func toggleSampleSound() {
-        change { $0.toggleSamples() }
     }
 
     // MARK: - The page
@@ -223,10 +214,8 @@ final class PlaybackController {
             $0.interrupt()
             $0.interruptionEnded(mayResume: true)
         }
-        for id in clips.keys where !samples.contains(id) { removeClip(id) }
-        if current.map(samples.contains) != true {
-            prepareVideos(currentAssetID: current, nextAssetID: next)
-        }
+        for id in clips.keys { removeClip(id) }
+        prepareVideos(currentAssetID: current, nextAssetID: next)
     }
 
     // MARK: - The one mixer
@@ -290,7 +279,6 @@ final class PlaybackController {
         if isClipHeard != desk.isClipHeard { isClipHeard = desk.isClipHeard }
         if clipHasSound != desk.clipHasSound { clipHasSound = desk.clipHasSound }
         if isClipWaiting != desk.isClipWaiting { isClipWaiting = desk.isClipWaiting }
-        if areSamplesHeard != desk.areSamplesHeard { areSamplesHeard = desk.areSamplesHeard }
         if songHeard != desk.songHeard { songHeard = desk.songHeard }
     }
 
@@ -344,38 +332,27 @@ final class PlaybackController {
                 if clip.player.timeControlStatus == .paused { clip.player.play() }
             } else {
                 if clip.player.timeControlStatus != .paused { clip.player.pause() }
-                if !keptClipIDs.contains(id), !samples.contains(id) {
+                if !keptClipIDs.contains(id) {
                     removeClip(id)
                 }
             }
         }
     }
 
-    // MARK: - The intro's clips
+    // MARK: - The clip on screen
 
-    func addSample(_ player: AVPlayer, id: String, ceiling: Float) async {
+    #if DEBUG
+    /// A clip that a test made, where one from the photo library would be.
+    func putClipForTesting(_ player: AVPlayer, id: String) async {
         await session.prepareForSilentPlayback()
-        guard !Task.isCancelled else { return }
-        samples.insert(id)
-        clips[id] = ClipSoundtrack(player: player, ceiling: ceiling)
+        keptClipIDs = [id]
+        clips[id] = ClipSoundtrack(player: player)
         change { $0.clipLoaded(id, hasSound: true) }
-    }
-
-    func removeSample(_ id: String) {
-        samples.remove(id)
-        if activeVideoAssetID == id { activeVideoAssetID = nil }
-        removeClip(id)
-        change { if $0.clipID == id { $0.showClip(nil) } }
-    }
-
-    func showSample(_ id: String) {
         showClip(id)
     }
 
-    /// The page turned away from this clip, unless another is already showing.
-    func hideSample(_ id: String) {
-        if activeVideoAssetID == id { showClip(nil) }
-    }
+    func dropClipForTesting(_ id: String) { removeClip(id) }
+    #endif
 
     private func showClip(_ id: String?) {
         activeVideoAssetID = id
@@ -406,7 +383,7 @@ final class PlaybackController {
         // A clip that is still audible is given its short fade first; the
         // mixer lets it go when the fade is done.
         let staleIDs = clips.keys.filter {
-            !desired.contains($0) && !samples.contains($0) && !hasVoice(.clip($0))
+            !desired.contains($0) && !hasVoice(.clip($0))
         }
         for id in staleIDs {
             removeClip(id)

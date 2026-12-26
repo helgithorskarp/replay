@@ -144,9 +144,6 @@ struct SoundDesk {
         clipID.flatMap { clipSoundtracks[$0] } ?? false
     }
 
-    /// The intro has no music, so there its clips' sound is all there is.
-    var areSamplesHeard: Bool { !isSpeakerOff && wantsClipSound && !isClipWaiting }
-
     private var song: URL? {
         playingSong.flatMap { unplayableSongs.contains($0) ? nil : $0 }
     }
@@ -406,19 +403,6 @@ struct SoundDesk {
             choices = before.choices
         }
         beforeClipTap = nil
-    }
-
-    /// The intro has one switch: its speaker and its clips say the same thing,
-    /// and off means off in the feed too.
-    mutating func toggleSamples() {
-        if areSamplesHeard {
-            wantsClipSound = false
-            mute()
-        } else {
-            isClipWaiting = false
-            turnOn()
-            wantsClipSound = true
-        }
     }
 
     // MARK: The world
