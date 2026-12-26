@@ -23,7 +23,7 @@ struct PermissionDeniedView: View {
         // open Settings. The whole way there is right in both cases.
         return .init(
             title: "Replay needs your photos",
-            detail: "In Settings, open Apps, Replay, Photos, then choose Full or Limited Access.",
+            detail: "In Settings, open Apps, Replay, Photos, then choose Full or Limited Access.\nEverything stays on this iPhone.",
             action: .init("Open Settings") {
                 guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
                 openURL(url)

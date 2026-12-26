@@ -2,9 +2,6 @@ import SwiftUI
 
 /// What the reader took out of the feed, and the way back for each of it.
 struct HiddenListView: View {
-    /// More than this at once is asked about first.
-    private static let many = 5
-
     @Environment(AppModel.self) private var model
     @State private var isAsking = false
 
@@ -33,15 +30,13 @@ struct HiddenListView: View {
         .toolbar {
             if items.count > 1 {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Show all") {
-                        if items.count > Self.many { isAsking = true } else { showAll() }
-                    }
+                    Button("Unhide all") { isAsking = true }
                 }
             }
         }
-        .alert("Show all \(items.count.formatted()) again?", isPresented: $isAsking) {
+        .alert("Unhide all \(items.count.formatted())?", isPresented: $isAsking) {
             Button("Cancel", role: .cancel) {}
-            Button("Show all") { showAll() }
+            Button("Unhide all") { showAll() }
         } message: {
             Text("They go back into your feed.")
         }
@@ -72,13 +67,13 @@ private struct HiddenRow: View {
                 words
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Button("Show", action: leave)
+            Button("Unhide", action: leave)
                 .font(ReplayStyle.body.weight(.semibold))
                 .buttonStyle(.bordered)
                 .buttonBorderShape(.capsule)
                 .fixedSize()
                 .frame(minHeight: ReplayStyle.button)
-                .accessibilityLabel("Show again, \(first)")
+                .accessibilityLabel("Unhide \(first)")
         }
         .padding(.vertical, 2)
         .opacity(isLeaving ? 0 : 1)

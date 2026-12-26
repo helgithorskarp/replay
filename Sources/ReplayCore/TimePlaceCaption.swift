@@ -138,9 +138,8 @@ public enum TimePlaceCaption {
             }
             let text: String
             if startYear != endYear {
-                // The year once, after the last day. Said twice the line is
-                // 308 points wide with its frame count, and it has 301.
-                text = range(shortMonthName)
+                // The year once, after the last day.
+                text = fitted(range)
             } else if startMonth == endMonth {
                 let month = monthName(startMonth)
                 text = dayFirst
@@ -198,8 +197,9 @@ public enum TimePlaceCaption {
         if !plainDates, last / 100 - first / 100 == 1,
            days <= newYearSpanLongest {
             return Rung(
-                text: "\(shortMonthName(first % 100)) \(first / 100) to "
-                    + "\(shortMonthName(last % 100)) \(last / 100)",
+                text: fitted {
+                    "\($0(first % 100)) \(first / 100) to \($0(last % 100)) \(last / 100)"
+                },
                 family: "date-months"
             )
         }
@@ -213,9 +213,9 @@ public enum TimePlaceCaption {
     /// About half a year, both ends counted.
     static let newYearSpanLongest = 200
 
-    /// The longest line naming two months in full that fits. The date shares a
-    /// line with the frame count, which has 301 points on a 393 point phone.
-    static let twoMonthLineLongest = 23
+    /// The longest line naming two months in full that fits beside the heart on
+    /// the narrowest phone.
+    static let twoMonthLineLongest = 30
 
     /// Two months in full while the line has room for them, short when not.
     private static func fitted(_ line: ((Int) -> String) -> String) -> String {

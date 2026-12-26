@@ -93,15 +93,15 @@ struct TimePlaceCaptionTests {
         #expect(written.copy.family == "date-days")
     }
 
-    /// A range across a new year stays short and says the year once.
-    @Test func aRangeAcrossANewYearIsShortAndSaysTheYearOnce() {
+    /// A range across a new year says the year once.
+    @Test func aRangeAcrossANewYearSaysTheYearOnce() {
         let written = TimePlaceCaption.write(
             inputs: inputs(
                 year: 2025, month: 12, day: 30, spanDays: 4,
                 months: [202512, 202601]
             )
         )
-        #expect(written.copy.headline == "Dec 30 to Jan 2, 2026")
+        #expect(written.copy.headline == "December 30 to January 2, 2026")
     }
 
     /// A member outside the two printed months would make the range false, so the wider
@@ -116,8 +116,8 @@ struct TimePlaceCaptionTests {
         #expect(written.copy.headline == "April to June 2025")
     }
 
-    /// The frame count shares the line, so two long month names are abbreviated.
-    @Test func twoLongMonthsAreSaidShort() {
+    /// Months are said in full, and short only where the line would be too long.
+    @Test func onlyTheLongestLineSaysItsMonthsShort() {
         #expect(
             TimePlaceCaption.write(
                 inputs: inputs(
@@ -130,7 +130,7 @@ struct TimePlaceCaptionTests {
                 inputs: inputs(
                     month: 9, spanDays: 80, months: [202409, 202410, 202411]
                 )
-            ).copy.headline == "Sep to Nov 2024"
+            ).copy.headline == "September to November 2024"
         )
     }
 
@@ -142,7 +142,7 @@ struct TimePlaceCaptionTests {
                 months: [202312, 202401]
             )
         )
-        #expect(winter.copy.headline == "Dec 2023 to Jan 2024")
+        #expect(winter.copy.headline == "December 2023 to January 2024")
         #expect(winter.copy.family == "date-months")
         let year = TimePlaceCaption.write(
             inputs: inputs(

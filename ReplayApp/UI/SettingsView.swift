@@ -251,7 +251,7 @@ private struct PapersSection: View {
             NavigationLink("Privacy policy") { LegalTextView(document: .privacy) }
             NavigationLink("Credits and licences") { CreditsView() }
             if let contact = AppLinks.contact {
-                Link(destination: contact) { OutwardLabel("Contact") }
+                Link(destination: contact) { OutwardLabel("Contact", to: AppLinks.contactPlace) }
             }
             #if DEBUG
             // Five taps open the inspector. A release build has neither.
@@ -285,13 +285,24 @@ private struct PapersSection: View {
 
 /// The words of a row that leaves the app.
 struct OutwardLabel: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let words: String
+    let place: String?
 
-    init(_ words: String) { self.words = words }
+    init(_ words: String, to place: String? = nil) {
+        self.words = words
+        self.place = place
+    }
 
     var body: some View {
         HStack(spacing: 8) {
-            Text(words).frame(maxWidth: .infinity, alignment: .leading)
+            // Two words of this size do not stand side by side.
+            let row = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout(spacing: 8))
+            row {
+                Text(words).frame(maxWidth: .infinity, alignment: .leading)
+                if let place { Text(place).quietOnGlass().minimumScaleFactor(0.5).lineLimit(1) }
+            }
             Image(systemName: "arrow.up.right")
                 .font(ReplayStyle.smallStrong)
                 .quietOnGlass()

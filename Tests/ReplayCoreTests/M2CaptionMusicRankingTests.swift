@@ -61,7 +61,7 @@ struct M2CaptionMusicRankingTests {
         inputs.memberLocalYearMonths = [202312, 202401]
         let written = TimePlaceCaption.write(inputs: inputs)
         // Local December 31 to January 2: three days say which days.
-        #expect(written.copy.headline == "Dec 31 to Jan 2, 2024")
+        #expect(written.copy.headline == "December 31 to January 2, 2024")
         #expect(written.copy.subhead.isEmpty)
         #expect(written.namesNothing)
     }
@@ -84,7 +84,7 @@ struct M2CaptionMusicRankingTests {
         )
         inputs.memberLocalYearMonths = [202312, 202401]
         let written = TimePlaceCaption.write(inputs: inputs)
-        #expect(written.copy.headline == "Dec 31 to Jan 1, 2024")
+        #expect(written.copy.headline == "December 31 to January 1, 2024")
         #expect(!written.copy.headline.contains("frame"))
         #expect(written.copy.subhead.isEmpty)
     }

@@ -124,7 +124,9 @@ final class SettingsUITests: XCTestCase {
         ).firstMatch
         reach(row)
         row.tap()
-        let buttons = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Show again'"))
+        let buttons = app.buttons.matching(
+            NSPredicate(format: "label BEGINSWITH 'Unhide ' AND label != 'Unhide all'")
+        )
         XCTAssertTrue(buttons.firstMatch.waitForExistence(timeout: 5))
         sleep(2)
         shoot("hidden")

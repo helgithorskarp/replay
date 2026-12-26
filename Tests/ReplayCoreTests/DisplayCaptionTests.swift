@@ -65,8 +65,8 @@ struct DisplayCaptionTests {
     @Test(arguments: [
         (4, 2, 4, 3, 2024, "2 to 3 April 2024", "April 2 to 3, 2024"),
         (5, 30, 6, 2, 2024, "30 May to 2 June 2024", "May 30 to June 2, 2024"),
-        (9, 28, 10, 2, 2024, "28 Sep to 2 Oct 2024", "Sep 28 to Oct 2, 2024"),
-        (12, 30, 1, 2, 2025, "30 Dec to 2 Jan 2025", "Dec 30 to Jan 2, 2025"),
+        (9, 28, 10, 2, 2024, "28 September to 2 October 2024", "Sep 28 to Oct 2, 2024"),
+        (12, 30, 1, 2, 2025, "30 December to 2 January 2025", "December 30 to January 2, 2025"),
     ])
     func aFewDaysFollowTheRegionToo(
         month: Int, day: Int, lastMonth: Int, lastDay: Int, lastYear: Int,

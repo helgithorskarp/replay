@@ -16,6 +16,10 @@ enum AppLinks {
     )
 
     static var contact: URL? { mail(to: supportAddress) ?? web(supportAddress) }
+    /// Where the Contact row leads, for whoever wants to know before a tap.
+    static var contactPlace: String? {
+        contact.map { $0.scheme == "mailto" ? supportAddress : $0.host() ?? "" }
+    }
     static var privacyPolicy: URL? { web(privacyPolicyAddress) }
 
     static func mail(to address: String) -> URL? {

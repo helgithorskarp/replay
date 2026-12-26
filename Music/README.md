@@ -10,12 +10,12 @@ Settings, Credits and licences.
 | Track | Artist | From | Licence | Source | File |
 | --- | --- | --- | --- | --- | --- |
 | Sugar and Coffee | Loyalty Freak Music | LOFI AMBIENT SONGS ! | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [page](https://archive.org/details/lofi-ambient-songs) | `lofi-sugar-coffee.m4a` |
-| I'm Glad You Are Here With Me | Loyalty Freak Music | LOFI AMBIENT SONGS ! | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [page](https://archive.org/details/lofi-ambient-songs) | `lofi-glad-you-here.m4a` |
+| I’m Glad You Are Here With Me | Loyalty Freak Music | LOFI AMBIENT SONGS ! | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [page](https://archive.org/details/lofi-ambient-songs) | `lofi-glad-you-here.m4a` |
 | Aeroplane | Loyalty Freak Music | LOFI AMBIENT SONGS ! | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [page](https://archive.org/details/lofi-ambient-songs) | `lofi-aeroplane.m4a` |
 | Dancing in the Street | Loyalty Freak Music | LOFI AMBIENT SONGS ! | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [page](https://archive.org/details/lofi-ambient-songs) | `lofi-dancing-street.m4a` |
 | This Pain Is Soft but Here | Loyalty Freak Music | LOFI AMBIENT SONGS ! | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [page](https://archive.org/details/lofi-ambient-songs) | `lofi-soft-pain.m4a` |
-| Crying Those Tears I've Kept So Long | Loyalty Freak Music | LOFI AMBIENT SONGS ! | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [page](https://archive.org/details/lofi-ambient-songs) | `lofi-kept-so-long.m4a` |
-| Where I'm High | Loyalty Freak Music | CHILL FOR REAL ! | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [page](https://archive.org/details/loyalty-freak-music-chill-for-real) | `chill-where-im-high.m4a` |
+| Crying Those Tears I’ve Kept So Long | Loyalty Freak Music | LOFI AMBIENT SONGS ! | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [page](https://archive.org/details/lofi-ambient-songs) | `lofi-kept-so-long.m4a` |
+| Where I’m High | Loyalty Freak Music | CHILL FOR REAL ! | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [page](https://archive.org/details/loyalty-freak-music-chill-for-real) | `chill-where-im-high.m4a` |
 | Happy Sadie | Loyalty Freak Music | CHILL FOR REAL ! | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [page](https://archive.org/details/loyalty-freak-music-chill-for-real) | `chill-happy-sadie.m4a` |
 | Soft as a Dry Pillow | Loyalty Freak Music | CHILL FOR REAL ! | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [page](https://archive.org/details/loyalty-freak-music-chill-for-real) | `chill-dry-pillow.m4a` |
 | Vroom Vroom Heart Heart | Loyalty Freak Music | CHILL FOR REAL ! | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [page](https://archive.org/details/loyalty-freak-music-chill-for-real) | `chill-vroom-heart.m4a` |
