@@ -275,6 +275,36 @@ struct OwnLifeTests {
         #expect(!left { $0.header = true })
     }
 
+    @Test("A picture that came off a screen goes with the clutter saved beside it")
+    func savedInOneGo() {
+        let own = Frame(id: "mine", day: 0.1, worth: 0.8)
+        func left(
+            _ size: (Int, Int) = (1_512, 2_688), header: Bool? = false,
+            beside: (Int, Int) = (1_122, 2_208), junk: Double = 0.6, minutes: Double = 1,
+            words: String = "", outing: Bool = false
+        ) -> Bool {
+            let portrait = Frame(
+                id: "portrait", worth: 0.7, axis: 3, size: size, header: header, faces: 1
+            )
+            let chat = Frame(
+                id: "chat", day: minutes / 1_440, worth: 0.4, axis: 5, size: beside,
+                header: false, junk: junk, words: words
+            )
+            let view = Frame(
+                id: "view", day: outing ? 2 / 1_440 : 0.4, worth: 0.6, axis: 7,
+                size: (3_024, 4_032), header: false
+            )
+            return kept([("day:a", [own, portrait])], beside: [chat, view])[0] == ["mine"]
+        }
+        #expect(left())
+        #expect(!left(minutes: 9), "another evening's clutter")
+        #expect(!left(junk: 0.2, words: "what a night"), "a friend's picture with a line on it")
+        #expect(!left((1_536, 2_048)), "a friend's photograph, sent through a chat")
+        #expect(!left(header: true), "their own camera")
+        #expect(!left(beside: (1_200, 1_600)), "an advert that was sent")
+        #expect(!left(outing: true), "a friend's pictures of one outing, all sent at once")
+    }
+
     @Test("Two looks at one moment do not leave the feed with the picture beside them")
     func oneMomentIsLeft() {
         let minute = 1.0 / 1_440

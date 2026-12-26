@@ -19,8 +19,11 @@ struct CaptureShapes: Sendable {
     private let stills: [Double]
     private let everything: [Double]
     private let withoutCamera: [Double]
+    /// Stills with a phone's screen for their long side that no camera wrote.
+    let offAScreen: [AssetRecord]
 
     init(assets: [AssetRecord]) {
+        offAScreen = assets.filter(Self.isOffAScreen)
         var stills: [Double] = []
         var everything: [Double] = []
         var withoutCamera: [Double] = []
@@ -43,6 +46,15 @@ struct CaptureShapes: Sendable {
         self.stills = stills.sorted()
         self.everything = everything.sorted()
         self.withoutCamera = withoutCamera.sorted()
+    }
+
+    /// As tall as a phone's screen, though no camera wrote it and nobody pressed the
+    /// two buttons of a screenshot. Apps save their pages and their pictures so.
+    static func isOffAScreen(_ asset: AssetRecord) -> Bool {
+        asset.mediaType == .photo && !asset.isScreenshot
+            && asset.provenance.headerProvenAbsent
+            && FeedRanker.EditorDesk.phoneScreenHeights
+                .contains(max(asset.pixelWidth, asset.pixelHeight))
     }
 
     /// Of one shape and one size, give or take a line of pixels.
@@ -233,6 +245,40 @@ extension FeedRanker {
         }
     }
 
+    /// An app hands out its pictures by the handful: the steps of a collage, the
+    /// pages of one chat. Two faces pasted on nothing look like a portrait, and an
+    /// app's arrow over a photograph is not a word. The picture saved in the same few
+    /// minutes gives them away: it came off a screen as well, and it is clutter more
+    /// than it is worth seeing. By itself such a picture may be a friend's photograph,
+    /// and a line typed across the one beside it says nothing about it. Where a good
+    /// photograph from anywhere else falls in those minutes too, something was going on
+    /// and not only an app.
+    private static func cameOffAScreen(
+        _ id: String, shapes: CaptureShapes, desk: EditorDesk
+    ) -> Bool {
+        guard let asset = desk.assetsByID[id], CaptureShapes.isOffAScreen(asset),
+              let probe = desk.configuration.junkProbe else { return false }
+        func isFromThoseMinutes(_ other: AssetRecord) -> Bool {
+            other.stableID != id
+                && abs(other.creationDate.timeIntervalSince(asset.creationDate))
+                    <= PostCandidateGenerator.sittingChainGap
+        }
+        func isClutter(_ other: AssetRecord) -> Bool? {
+            guard let signal = desk.signals[other.stableID],
+                  let junk = probe.probability(
+                    embedding: signal.featureVector,
+                    scalars: JunkProbe.assetScalars(asset: other, signal: signal)
+                  )
+            else { return nil }
+            return junk >= max(0.5, desk.worth[other.stableID] ?? 0)
+        }
+        return shapes.offAScreen.contains { isFromThoseMinutes($0) && isClutter($0) == true }
+            && !desk.assetsByID.values.contains {
+                $0.mediaType == .photo && !$0.isScreenshot && isFromThoseMinutes($0)
+                    && !CaptureShapes.isOffAScreen($0) && isClutter($0) == false
+            }
+    }
+
     /// A still that was put together on a screen: a chat, a forwarded story
     /// with words across it, faces pasted on another picture. The junk probe
     /// has to think so more strongly than the interest head thinks it worth
@@ -245,6 +291,7 @@ extension FeedRanker {
         _ id: String, shapes: CaptureShapes, desk: EditorDesk
     ) -> Bool {
         if desk.isMadeOnAScreen(id), desk.readsWords(id) { return true }
+        if cameOffAScreen(id, shapes: shapes, desk: desk) { return true }
         guard let asset = desk.assetsByID[id], let signal = desk.signals[id],
               asset.mediaType == .photo, !asset.provenance.attestsCapture,
               shapes.isForeignStill(asset),

@@ -229,6 +229,8 @@ extension FeedRanker {
             [1_260, 2_736], [1_284, 2_778], [1_290, 2_796], [1_320, 2_868],
         ]
 
+        static let phoneScreenHeights = Set(phoneScreens.compactMap(\.last))
+
         /// The order in which frames deserve the front of a post. A plain
         /// photograph goes before one an app has drawn on, unless that is much
         /// the better picture: the first post of a feed opened on a line typed
