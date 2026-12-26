@@ -482,7 +482,8 @@ struct FeedPagerView: UIViewRepresentable {
             if !anew, let frontIndex {
                 if index < frontIndex {
                     parent.look.showTop()
-                } else if scrollIsInMotion {
+                } else if scrollIsInMotion, parent.kind == .feed {
+                    // Over the loved posts it is the way out, and stays.
                     parent.look.leaveTop()
                 }
             }

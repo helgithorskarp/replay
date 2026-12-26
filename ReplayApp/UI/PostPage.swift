@@ -75,10 +75,14 @@ struct PostPage: View {
     }
 
     /// On a clip a tap is about its sound, and the speaker comes back for a
-    /// moment to show what happened. On a photograph it is about the top.
+    /// moment to show what happened. On a photograph it is about the top, which
+    /// stands over every loved post.
     private func tapped(at _: CGPoint) {
         guard pager.isStill() else { return }
-        guard visibleVideoAssetID != nil else { return look.toggleTop() }
+        guard visibleVideoAssetID != nil else {
+            if pager.kind == .feed { look.toggleTop() }
+            return
+        }
         model.toggleClipSound()
         clipTaps += 1
         look.glanceAtTop()
