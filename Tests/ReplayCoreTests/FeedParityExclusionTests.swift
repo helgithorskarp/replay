@@ -128,6 +128,32 @@ struct FeedParityExclusionTests {
         })
     }
 
+    /// An update can know better what a picture is. What it condemns leaves the feed that
+    /// somebody already has, and everything else keeps its place.
+    @Test
+    func aFinishedFeedGivesUpAPictureOffAPageAndNothingElse() {
+        var (assets, signals) = library(days: 24)
+        let first = ReplayPipeline.run(input(assets: assets, signals: signals))
+        let posts = first.state.queue
+        #expect(posts.count > 5)
+        let offAPage = Set(posts[posts.count / 2].orderedAssetIDs)
+        for at in assets.indices where offAPage.contains(assets[at].stableID) {
+            assets[at].coordinate = nil
+            assets[at].hasCameraMetadata = false
+            assets[at].pixelWidth = 1_200
+            assets[at].pixelHeight = 900
+        }
+
+        let second = ReplayPipeline.run(input(
+            assets: assets, signals: signals, feedState: first.state,
+            locked: true, finished: true
+        ))
+        let had = Set(posts.map(\.id))
+        let kept = posts.filter { offAPage.isDisjoint(with: $0.orderedAssetIDs) }.map(\.id)
+        #expect(second.state.queue.map(\.id).filter(had.contains) == kept)
+        #expect(second.state.queue.allSatisfy { offAPage.isDisjoint(with: $0.orderedAssetIDs) })
+    }
+
     /// Hiding a post costs only that post: the ranker fills the slot.
     @Test
     func hidingAPostBackfillsItsSlotRatherThanLeavingAHole() {
