@@ -21,6 +21,12 @@ struct PageBox: Hashable, Sendable {
         max(0, min(right, other.right) - max(x, other.x))
             * max(0, min(foot, other.foot) - max(y, other.y))
     }
+
+    /// Whether this runs across a good part of another and does not only touch it.
+    func crosses(_ other: PageBox) -> Bool {
+        min(right, other.right) - max(x, other.x) >= 0.25 * other.width
+            && min(foot, other.foot) - max(y, other.y) >= 0.06 * other.height
+    }
 }
 
 /// The page of one phone, in points.
@@ -68,8 +74,10 @@ public struct PageSize: Hashable, Sendable {
     public var strip: Double { isShort ? 22 : 48 }
 
     /// Where a block of this height starts: in the middle of the glass, or, when
-    /// no more than the strip is missing, on its lower edge.
+    /// no more than the strip is missing, on its lower edge. One as high as all
+    /// the glass above the words, or that without the strip, ends above them.
     public func top(ofBlock block: Double) -> Double {
+        for start in [0, strip] where abs(start + block - roomBottom) < 0.01 { return start }
         let free = max(0, height - block)
         return free <= strip + 1e-6 ? free : free / 2
     }

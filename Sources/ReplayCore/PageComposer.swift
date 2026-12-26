@@ -29,8 +29,10 @@ public struct PageComposition: Hashable, Sendable {
 /// Where every picture of a page stands, and which part of it is shown.
 ///
 /// The photograph is the page. A picture alone is drawn as large as its
-/// subject allows: it fills the phone, or else the room above the caption, and
-/// stands whole when both would lose something that matters.
+/// subject allows: it fills the phone, or all of it above the words, from its
+/// upper edge or from under the clock, or the room between the words and as much
+/// ground at the top, and stands whole when all of these would lose something
+/// that matters.
 /// Several run from edge to edge with a hairline between them, and fill the
 /// phone when each can give up the same small share.
 public enum PageComposer {
@@ -38,8 +40,10 @@ public enum PageComposer {
     public static let hairline = 2.0
 
     /// The least of the pull a picture keeps. Read off some four hundred
-    /// pages: under this, a part of what the picture is of is gone.
+    /// pages: under this, a part of what the picture is of is gone. A little
+    /// less will do where it takes away the empty band above the picture.
     static let keptAlone = 0.85
+    static let keptAboveTheWords = 0.82
     static let keptInARow = 0.80
     /// The shapes a picture wider than tall may grow to when even the room is
     /// too narrow for it, the largest first.
@@ -47,8 +51,8 @@ public enum PageComposer {
     /// How much taller than their own height pictures that share a page may be
     /// drawn when they do not reach the edges of the phone or of the room.
     static let taller = [1.3, 1.2, 1.1]
-    /// How much of a picture a thin frame of ground is worth: beside one alone,
-    /// and above rows that all but fill the phone.
+    /// How much of a picture a thin frame of ground is worth: above or beside one
+    /// alone, and above rows that all but fill the phone.
     static let trimAlone = 0.11
     static let trimInARow = 0.08
     /// A crop does not draw a picture with more than this many screen pixels
@@ -94,30 +98,40 @@ public enum PageComposer {
     }
 
     private static func alone(_ frame: TemplateFrame, on page: PageSize) -> PageComposition {
-        func fitted(_ name: String, _ shape: Double) -> PageComposition? {
-            guard let window = CropWindow.solve(frame, aspect: shape, keeping: keptAlone),
-                  isSharp(frame, window.rect, width: page.width) else { return nil }
+        func drawn(
+            _ name: String, _ shape: Double, _ window: CropWindow.Solved?
+        ) -> PageComposition? {
+            guard let window, isSharp(frame, window.rect, width: page.width) else { return nil }
             return PageComposition(
                 name, [centred(aspect: shape, on: page)], [window.rect], on: page
             )
         }
+        func fitted(_ name: String, _ shape: Double) -> PageComposition? {
+            drawn(name, shape, CropWindow.solve(frame, aspect: shape, keeping: keptAlone))
+        }
+        func isClearOfTheCamera(_ composition: PageComposition) -> Bool {
+            faces(under: page.island, atLeast: 0.5, composition, [frame], on: page) == 0
+        }
         let filled = fitted("fills", page.aspect)
         if let filled, facesUnderWords(filled, [frame], on: page) == 0,
-           faces(under: page.island, atLeast: 0.5, filled, [frame], on: page) == 0 {
+           isClearOfTheCamera(filled) {
             return filled
+        }
+        // All of the glass above the words, which then have their own ground, or
+        // that but for the strip under the clock.
+        for (name, height) in [
+            ("top", page.roomBottom), ("top-nearly", page.roomBottom - page.strip),
+        ] {
+            let shape = page.width / height
+            let window = CropWindow.solve(frame, aspect: shape, keeping: keptAboveTheWords)
+                ?? CropWindow.trimmed(frame, aspect: shape, by: trimAlone)
+            if let page = drawn(name, shape, window), isClearOfTheCamera(page) { return page }
         }
         if frame.aspect < PageMetrics.panorama {
             let room = page.width / page.roomHeight
             // Where the words would stand on a face, or the camera on one the
             // picture is of, the room keeps them off it.
             if let page = fitted("room", room) ?? filled { return page }
-            // Whole it would leave a thin strip of ground at both sides.
-            if frame.aspect < room,
-               let window = CropWindow.trimmed(frame, aspect: room, by: trimAlone) {
-                return PageComposition(
-                    "room", [centred(aspect: room, on: page)], [window.rect], on: page
-                )
-            }
             for shape in grown where shape > room && shape < frame.aspect {
                 if let page = fitted("grown", shape) { return page }
             }
@@ -159,28 +173,37 @@ public enum PageComposer {
 
     /// The strongest picture across the page and the other two side by side
     /// below it, or above it: two such pages in a row are each other's mirror,
-    /// and else the words decide, which should not stand on a face.
+    /// and else the words decide, which may not stand on a face.
     private static func lead(
         _ frames: [TemplateFrame], on page: PageSize, after previous: PageComposition?
     ) -> PageComposition? {
-        var ways = [false, true]
-        if let previous, previous.name.hasPrefix("lead") {
-            let large = previous.rects.max { $0.width < $1.width }
-            ways = [large?.y == previous.rects.map(\.y).min()]
+        guard let previous, previous.name.hasPrefix("lead") else {
+            return lead(frames, below: [false, true], on: page)
         }
+        let large = previous.rects.max { $0.width < $1.width }
+        let wasOnTop = large?.y == previous.rects.map(\.y).min()
+        // Twice the same page is better than words across a smile.
+        return lead(frames, below: [wasOnTop], on: page)
+            ?? lead(frames, below: [!wasOnTop], on: page)
+    }
+
+    private static func lead(
+        _ frames: [TemplateFrame], below ways: [Bool], on page: PageSize
+    ) -> PageComposition? {
         let strongest = frames.map(\.leads).max() ?? 0
         let leaders = frames.indices.sorted {
             let one = frames[$0].leads, other = frames[$1].leads
             return one == other ? $0 < $1 : one > other
         }.filter { frames[$0].leads >= strongest - nearlyAsStrong }
+        // No page at all when the words would stand on a face in every one.
         let pages = leaders.compactMap { leader -> PageComposition? in
             let others = frames.indices.filter { $0 != leader }
             let half = page.width - hairline
             let pair = frames[others[0]].aspect + frames[others[1]].aspect
-            let first = half * frames[others[0]].aspect / pair
+            let first = half * frames[others[0]].aspect / pair, second = half - first
             let large = page.width / frames[leader].aspect, small = half / pair
             return grow(frames, "lead", large + small, gaps: 1, on: page) { factor in
-                ways.map { below in
+                func boxes(below: Bool, turned: Bool) -> [PageBox] {
                     let high = large * factor, low = small * factor
                     let top = page.top(ofBlock: high + low + hairline)
                     let y = below ? top : top + high + hairline
@@ -188,23 +211,30 @@ public enum PageComposer {
                     boxes[leader] = PageBox(
                         x: 0, y: below ? top + low + hairline : top, width: page.width, height: high
                     )
-                    boxes[others[0]] = PageBox(x: 0, y: y, width: first, height: low)
+                    boxes[others[0]] = PageBox(
+                        x: turned ? second + hairline : 0, y: y, width: first, height: low
+                    )
                     boxes[others[1]] = PageBox(
-                        x: first + hairline, y: y, width: half - first, height: low
+                        x: turned ? 0 : first + hairline, y: y, width: second, height: low
                     )
                     return boxes
                 }
+                // The two change sides only where that keeps something off a face.
+                return ways.map { boxes(below: $0, turned: false) }
+                    + ways.map { boxes(below: $0, turned: true) }
             }
-        }
+        }.filter { facesUnderWords($0, frames, on: page) == 0 }
         return pages.first { $0.name == "lead" } ?? pages.first { $0.name == "lead-nearly" }
             ?? pages.first
     }
 
     /// The largest page these pictures make together: they fill the phone, or
     /// all of it but a strip under the clock, or reach under all of the words,
-    /// or fill the room, or grow as far as they can within it, or stand whole.
+    /// or down to them, or fill the room, or grow as far as they can within it,
+    /// or stand whole.
     /// Every one gives up the same share, and no edge runs through the words.
-    /// Nil when they would have to shrink.
+    /// Where these would stand on a face a smaller page is taken that keeps them
+    /// off it, if there is one. Nil when the pictures would have to shrink.
     ///
     /// `boxes` gives the ways to arrange them when each is drawn this many
     /// times its own height; of those the one with the fewest faces under words
@@ -217,11 +247,16 @@ public enum PageComposer {
         let between = hairline * Double(gaps)
         let filling = (page.height - between) / natural
         let nearly = (page.height - page.strip - between) / natural
-        let edges = [page.coveringHeight, page.roomHeight].map { ($0 - between) / natural }
+        let edges = [
+            page.coveringHeight, page.roomBottom, page.roomBottom - page.strip, page.roomHeight,
+        ].map { ($0 - between) / natural }
         let steps = ([nearly] + edges + taller + [1]).sorted(by: >).filter {
             $0 >= 1 && $0 < filling && page.isClear(natural * $0 + between)
         }
+        var best: (written: Int, page: PageComposition)?
         for factor in [filling] + steps where factor < 1.5 {
+            // Words that stood on a face at a larger size need ground of their own.
+            if best != nil, natural * factor + between > page.roomBottom + 0.01 { continue }
             let ways = boxes(factor)
             var crops: [NormalizedRect] = []
             for (frame, box) in zip(frames, ways[0]) {
@@ -243,9 +278,13 @@ public enum PageComposer {
                      .filter { $0 > 0.05 }.reduce(0, +),
                  faces(under: [page.wordmark, page.menu], $0, frames, on: page))
             }
-            return pages[hidden.indices.min { hidden[$0] < hidden[$1] } ?? 0]
+            let clearest = hidden.indices.min { hidden[$0] < hidden[$1] } ?? 0
+            if hidden[clearest].0 < best?.written ?? .max {
+                best = (hidden[clearest].0, pages[clearest])
+            }
+            if best?.written == 0 { break }
         }
-        return nil
+        return best?.page
     }
 
     /// Every order of so many rows, their own first.
@@ -281,23 +320,41 @@ public enum PageComposer {
         faces(under: [page.caption, page.marks, page.capsule], composition, frames, on: page)
     }
 
-    /// How many faces that matter have a good part of themselves in these boxes,
-    /// or only those at least this large beside the largest.
+    /// How many faces that matter these boxes stand on, or only those at least
+    /// this large beside the largest: a good part of the face lies in them, or
+    /// they run across its eyes, its nose or its mouth. Of a face as wide as
+    /// half the page the caption covers a tenth, and that can be the smile.
     static func faces(
         under words: [PageBox], atLeast share: Double = 0,
         _ composition: PageComposition, _ frames: [TemplateFrame], on page: PageSize
     ) -> Int {
-        covered(by: words, atLeast: share, composition, frames, on: page)
-            .count { $0 > 0.15 }
+        drawnFaces(composition, frames, atLeast: share, on: page).count { face in
+            let features = PageBox(
+                x: face.x + 0.15 * face.width, y: face.y + 0.2 * face.height,
+                width: 0.7 * face.width, height: 0.7 * face.height
+            )
+            return words.map(face.shared).reduce(0, +) > 0.15 * face.area
+                || words.contains { $0.crosses(features) }
+        }
     }
 
     /// How much of every face that matters these boxes cover, or only of what
     /// lies from the eyes down: hair and forehead may give way. A face that the
     /// edge of its photograph cuts has nothing left to give.
     private static func covered(
-        by words: [PageBox], atLeast share: Double = 0, fromTheEyes: Bool = false,
+        by words: [PageBox], fromTheEyes: Bool = false,
         _ composition: PageComposition, _ frames: [TemplateFrame], on page: PageSize
     ) -> [Double] {
+        drawnFaces(composition, frames, fromTheEyes: fromTheEyes, on: page).map { face in
+            words.map(face.shared).reduce(0, +) / face.area
+        }
+    }
+
+    /// Where the faces that matter lie on the page, in points.
+    private static func drawnFaces(
+        _ composition: PageComposition, _ frames: [TemplateFrame],
+        atLeast share: Double = 0, fromTheEyes: Bool = false, on page: PageSize
+    ) -> [PageBox] {
         frames.indices.flatMap { index in
             let rect = composition.rects[index], crop = composition.crops[index]
             let across = rect.width * page.width / crop.width
@@ -306,12 +363,11 @@ public enum PageComposer {
             let largest = faces.map { $0.width * $0.height }.max() ?? 0
             return faces.filter { $0.width * $0.height >= share * largest }.map { face in
                 let brow = fromTheEyes && face.y > 0.03 ? face.height / 4 : 0
-                let box = PageBox(
+                return PageBox(
                     x: rect.x * page.width + (face.x - crop.x) * across,
                     y: rect.y * page.height + (face.y + brow - crop.y) * down,
                     width: face.width * across, height: (face.height - brow) * down
                 )
-                return words.map(box.shared).reduce(0, +) / box.area
             }
         }
     }
