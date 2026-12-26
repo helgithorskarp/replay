@@ -8,6 +8,8 @@ import ReplayCore
 ///   REPLAY_SIM_WORDS=0.15        seconds a lane needs to load a picture and measure it
 ///   REPLAY_SIM_READER=0.2        and the text reader, which takes one picture at a time
 ///   REPLAY_SIM_LANES=1           lanes that read while photographs are looked at
+///   REPLAY_SIM_SMILE=0.12        seconds a lane needs to see who smiles
+///   REPLAY_SIM_SMILES=8          of how many posts it is asked before the feed opens
 ///   REPLAY_SIM_PAGE=3            seconds the reader gives each post
 ///   REPLAY_SIM_DRAG=1            how much slower the lanes are beside an arrangement
 ///   REPLAY_SIM_FEED=<path>       writes the feed the reader was given, for
@@ -33,6 +35,9 @@ struct FirstMinute {
     var readerSeconds: Double
     /// How many lanes read while photographs are still looked at.
     var readingLanes: Int
+    var smileSeconds: Double
+    /// Of how many posts somebody looks who smiles in the other takes.
+    var smilingPosts: Int
     var pageSeconds: Double
     /// Nil for the one the app would choose for a phone of this pace.
     var fixedDoor: OpeningDoor?
@@ -46,6 +51,10 @@ struct FirstMinute {
         var arrangements = 0
         /// Photographs the globe showed.
         var told = 0
+        /// Photographs in which somebody looked who smiles, and how many posts show
+        /// another one for it.
+        var smiles = 0
+        var happier = 0
         /// How long it said "Finishing your feed".
         var finishing = 0.0
         var opening: [PostSpec] = []
@@ -63,7 +72,7 @@ struct FirstMinute {
     /// A flight, a photograph and the light falling to its date.
     private static let storySeconds = 8.7
 
-    private enum Job { case look(String), inside(String), words(String) }
+    private enum Job { case look(String), inside(String), words(String), smile(String) }
 
     /// An arrangement on its way to the reader: made, then read, then shown.
     private struct Making {
@@ -74,6 +83,8 @@ struct FirstMinute {
         var isRead = false
         /// Arranged once more when reading its opening taught something.
         var isNamed = false
+        /// By a photograph it shows: its other takes and itself, unasked.
+        var takes: [String: [String]]
         /// What it was made of, and what is missing of the days it opens with.
         var known: Set<String>
         /// The posts it was arranged around.
@@ -100,6 +111,8 @@ struct FirstMinute {
         var words = Set<String>()
         var wordsAsked = Set<String>()
         var toRead: [String] = []
+        var smiled = Set<String>()
+        var toAsk: [String] = []
         // The library behind the chapter.
         var rest: [String] = []
         var insideAsked = Set<String>()
@@ -150,13 +163,24 @@ struct FirstMinute {
             days.arrangeAgain()
             held = nil
             let took = arrangingSeconds(looked: known.count) * (isOpen ? 1.5 : 1)
+            let output = self.arrange(known, promised)
             making = Making(
                 ready: now + took, looked: known.count,
-                posts: self.arrange(known, promised).state.queue, startedAt: now,
+                posts: output.state.queue, startedAt: now,
+                takes: output.rankingResult.unaskedTakes ?? [:],
                 known: Set(known.keys), promised: Set(promised.map(\.id))
             )
             arrangedPosts = making?.posts.count ?? 0
             arrangedAt = known.count
+        }
+        /// The other takes of what the first posts show.
+        func takes(of made: Making) -> [String: [String]] {
+            let shown = Set(made.posts.prefix(smilingPosts).flatMap(\.orderedAssetIDs))
+            return made.takes.filter { shown.contains($0.key) }
+        }
+        func look(at id: String, _ signal: VisionSignals?) {
+            known[id] = signal
+            if !smiled.contains(id) { known[id]?.expression = nil }
         }
         func open(on made: Making) {
             isOpen = true
@@ -192,15 +216,19 @@ struct FirstMinute {
                 lanes[lane] = nil
                 switch busy.job {
                 case .look(let id):
-                    known[id] = isClip(id) ? signals[id].map(Self.glance) : signals[id]
+                    look(at: id, isClip(id) ? signals[id].map(Self.glance) : signals[id])
                     if isClip(id) { glanced.insert(id) }
                     order.append(id)
                 case .inside(let id):
-                    known[id] = signals[id]
+                    look(at: id, signals[id])
                     glanced.remove(id)
                 case .words(let id):
                     words.insert(id)
-                    if glanced.remove(id) != nil { known[id] = signals[id] }
+                    if glanced.remove(id) != nil { look(at: id, signals[id]) }
+                case .smile(let id):
+                    smiled.insert(id)
+                    known[id]?.expression = signals[id]?.expression
+                    outcome.smiles += 1
                 }
             }
             if isOpen, line.isEmpty {
@@ -243,6 +271,8 @@ struct FirstMinute {
                         making?.isRead = true
                         making?.isNamed = cleared(made.posts) >= opening.count
                         read(opening)
+                        toAsk = Set(takes(of: made).values.joined())
+                            .subtracting(smiled).sorted()
                         let more = OpeningDays.rest(
                             of: made.posts, assets: readable, known: made.known
                         )
@@ -261,10 +291,32 @@ struct FirstMinute {
                         outcome.finishing = now
                         line = []
                     }
-                    if cleared(made.posts) >= opening.count, making?.isNamed == false {
+                    let isAsked = takes(of: made).values.joined()
+                        .allSatisfy(smiled.contains)
+                    let isRead = cleared(made.posts) >= opening.count && isAsked
+                    let isHappier = isRead && takes(of: made).contains { shown, others in
+                        guard let mine = known[shown]?.expression else { return false }
+                        return others.contains {
+                            known[$0]?.expression?.maySpeak(against: mine) == true
+                        }
+                    }
+                    if isRead, making?.isNamed == false || isHappier {
                         making?.isNamed = true
                         making?.ready = now + arrangingSeconds(looked: made.looked)
-                    } else if cleared(made.posts) >= opening.count {
+                        if isHappier {
+                            let again = self.arrange(
+                                known.filter { made.known.contains($0.key) }, []
+                            )
+                            let posts = WaitStories.holdingBack(
+                                again.state.queue, told: told
+                            )
+                            outcome.happier = zip(made.posts, posts).prefix(8)
+                                .count { $0.orderedAssetIDs != $1.orderedAssetIDs }
+                            making?.posts = posts
+                            making?.takes = [:]
+                            read(posts.prefix(DeviceFeedDefaults.openingPosts))
+                        }
+                    } else if isRead {
                         // Not the copy from before it was read: that one does not know
                         // yet what is missing of its days.
                         held = making
@@ -338,6 +390,7 @@ struct FirstMinute {
             if !isOpen, !isFinishing, let made = making, made.isRead, isDue {
                 wordsAsked.subtract(toRead)
                 toRead = []
+                toAsk = []
                 making = nil
             }
             if making == nil {
@@ -371,10 +424,16 @@ struct FirstMinute {
                 let busy = lanes.compactMap { $0 }
                 guard busy.count < width, let lane = lanes.firstIndex(where: { $0 == nil })
                 else { break }
-                let reading = busy.count { if case .words = $0.job { true } else { false } }
+                let reading = busy.count {
+                    switch $0.job {
+                    case .words, .smile: true
+                    case .look, .inside: false
+                    }
+                }
                 var job: Job?
-                if !toRead.isEmpty, reading < readers || line.isEmpty {
-                    job = .words(toRead.removeFirst())
+                if !toRead.isEmpty || !toAsk.isEmpty, reading < readers || line.isEmpty {
+                    job = toRead.isEmpty
+                        ? .smile(toAsk.removeFirst()) : .words(toRead.removeFirst())
                 }
                 while job == nil, !line.isEmpty {
                     let id = line.removeFirst()
@@ -391,6 +450,7 @@ struct FirstMinute {
                 case .inside: lookSeconds * looks
                 case .words(let id): isClip(id)
                     ? (wordSeconds + lookSeconds) * looks : wordSeconds
+                case .smile: smileSeconds
                 }
                 let isBesideOne = making.map { $0.ready > now } ?? false
                 let slower = (isOpen ? 1.5 : 1) * (isBesideOne ? drag : 1)

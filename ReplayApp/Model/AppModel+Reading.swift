@@ -99,9 +99,9 @@ extension AppModel {
             }
             let coming = output.state.queue.filter { !settled.contains($0.id) }
             let unread = unread(in: coming, through: depth)
-            // Who smiles is not asked while somebody waits for their first feed.
-            let takes = isMakingFirstChapter ? [:]
-                : unaskedTakes(of: coming.prefix(max(0, depth)), in: output)
+            // Also while somebody waits for their first feed: it costs them a second or
+            // two, and what they see first is the take where people laugh.
+            let takes = unaskedTakes(of: coming.prefix(max(0, depth)), in: output)
             // One that nobody could look at is left for the next rebuild.
             let unasked = Set(takes.values.joined()).subtracting(asked)
             asked.formUnion(unasked)

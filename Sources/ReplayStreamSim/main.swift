@@ -258,6 +258,8 @@ if environment["REPLAY_SIM_FIRST_MINUTE"] != nil {
         readingLanes: Int(seconds(
             "LANES", Double(DeviceFeedDefaults.readingWidthWhileLooking)
         )),
+        smileSeconds: seconds("SMILE", 0.12),
+        smilingPosts: Int(seconds("SMILES", Double(DeviceFeedDefaults.openingPosts))),
         pageSeconds: seconds("PAGE", 3),
         fixedDoor: door, drag: seconds("DRAG", 1),
         framesAtFirst: Int(seconds("FRAMES", Double(OpeningScanPlan.framesAtFirst)))
@@ -265,10 +267,10 @@ if environment["REPLAY_SIM_FIRST_MINUTE"] != nil {
     print(String(
         format: "first minute: opens after %.1f s on %d posts made of %d photographs"
             + " (%d looked at, %d arrangements, %.1f s of it finishing);"
-            + " %d told on the globe; %d posts read",
+            + " %d told on the globe; %d posts read; %d asked who smiles, %d posts happier",
         played.openedAt, played.opening.count, played.looked, played.looksSpent,
         played.arrangements, played.finishing, played.told,
-        played.pages.count
+        played.pages.count, played.smiles, played.happier
     ))
     for wait in played.waits {
         print(String(format: "  post %d kept the reader waiting %.1f s", wait.post + 1, wait.seconds))
