@@ -20,13 +20,13 @@ extension AppModel {
     /// "937 of 2,614 photos and videos", and nil once Replay is done with them.
     var libraryRead: String? {
         guard !firstPassComplete, !indexedAssets.isEmpty else { return nil }
-        let read = min(scoredAssetCount, indexedAssets.count)
-        return "\(read.formatted()) of \(librarySays(indexedAssets.count))"
+        return "\(photosLookedAt.formatted()) of \(librarySays(indexedAssets.count))"
     }
 
     var photosLookedAt: Int {
+        let all = indexedAssets.count
         // Nobody has looked at the ones whose pixels are still in iCloud.
-        firstPassComplete ? indexedAssets.count - deferredAssetCount : scoredAssetCount
+        return max(0, (firstPassComplete ? all : min(scoredAssetCount, all)) - deferredAssetCount)
     }
 
     /// "2,614 photos and videos", with the noun this library deserves.
@@ -42,6 +42,24 @@ extension AppModel {
         }
         let kinds = libraryKinds(of: waiting)
         return Self.counted(deferredAssetCount, photos: kinds.photos, videos: kinds.videos)
+    }
+
+    /// "1,109 photos are only in iCloud", and when that will change.
+    var whenTheRestJoins: String {
+        let isOne = deferredAssetCount == 1
+        let when = joinByThemselves
+            ? "by \(isOne ? "itself" : "themselves") when you’re on Wi‑Fi"
+            : "on Wi‑Fi while your iPhone charges, or when you ask"
+        return "\(waitingInICloud) \(isOne ? "is" : "are") only in iCloud. "
+            + "\(isOne ? "It joins" : "They join") your feed \(when)."
+    }
+
+    /// The last line of the feed. One photograph in ten is worth a word there; fewer
+    /// are missed by nobody.
+    var whatIsStillToCome: String {
+        deferredAssetCount > 0 && deferredAssetCount * 10 >= indexedAssets.count
+            ? "The rest are still in iCloud and join on their own."
+            : "New ones join on their own."
     }
 
     private func libraryKinds(of assets: [AssetRecord]) -> (photos: Bool, videos: Bool) {

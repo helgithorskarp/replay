@@ -243,6 +243,45 @@ final class ReachTests: XCTestCase {
         XCTAssertEqual(order(here: Set(0..<12)), Array(0..<12))
     }
 
+    // MARK: What is said
+
+    @MainActor
+    func testWhatIsSaidAboutTheRestIsTrueNow() {
+        let model = makeModel((0..<20).map(String.init), copies: [], cloud: Cloud())
+        XCTAssertEqual(model.whatIsStillToCome, "New ones join on their own.")
+
+        DeferredFetchGate.shared.pretended = Self.underground
+        model.persisted.ioFailureReasons["0"] = AppModel.deferredFetchReason
+        XCTAssertEqual(
+            model.whenTheRestJoins,
+            "1 photo is only in iCloud. It joins your feed by itself when you’re on Wi‑Fi."
+        )
+        XCTAssertEqual(model.whatIsStillToCome, "New ones join on their own.", "nobody misses one")
+
+        var low = Self.home
+        low.isSavingPower = true
+        DeferredFetchGate.shared.pretended = low
+        model.persisted.ioFailureReasons["1"] = AppModel.deferredFetchReason
+        XCTAssertEqual(
+            model.whenTheRestJoins,
+            "2 photos are only in iCloud. They join your feed on Wi‑Fi while your iPhone charges, or when you ask."
+        )
+        XCTAssertEqual(
+            model.whatIsStillToCome, "The rest are still in iCloud and join on their own."
+        )
+    }
+
+    /// Those with no picture on the phone were asked for and are done with, but nobody
+    /// has read them.
+    @MainActor
+    func testWhatWaitsIsNotCountedAsReadWhileTheFeedIsMade() {
+        let model = makeModel(["a", "b", "c"], copies: [], cloud: Cloud())
+        model.persisted.checkpoint.lastCompletedAt = nil
+        model.persisted.ioFailureReasons["c"] = AppModel.deferredFetchReason
+        model.publishPersistedState()
+        XCTAssertEqual(model.libraryRead, "2 of 3 photos")
+    }
+
     // MARK: The rest comes by itself
 
     /// A finished feed of one photograph, and one that nobody has looked at.

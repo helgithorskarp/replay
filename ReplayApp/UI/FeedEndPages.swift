@@ -31,7 +31,7 @@ struct FinPageView: View {
         guard model.photoAuthorization == .limited else {
             return .init(
                 title: "Your life, so far",
-                detail: "\(model.feedSummary).\nNew ones join on their own.",
+                detail: "\(model.feedSummary).\n\(model.whatIsStillToCome)",
                 other: backToTop,
                 share: { model.shareTheEarth() }
             )
@@ -124,7 +124,7 @@ struct EmptyFeedView: View {
                 title: most ? "Your photos are in iCloud" : "Some of your photos are in iCloud",
                 detail: found + (hasWiFi
                     ? "Replay can fetch \(them) over Wi‑Fi to build your feed. This can take a while."
-                    : "Connect to Wi‑Fi and Replay can fetch \(them) to build your feed."),
+                    : "Connect to Wi‑Fi and Replay \(model.joinByThemselves ? "will" : "can") fetch \(them) to build your feed."),
                 action: hasWiFi
                     ? .init("Fetch over Wi‑Fi") { Task { await model.fetchWaitingPhotos() } }
                     : nil,

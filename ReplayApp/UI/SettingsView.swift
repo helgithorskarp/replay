@@ -160,8 +160,7 @@ private struct PhotosSection: View {
 
     private var sentence: String {
         if needsWiFi { return "Connect to Wi‑Fi with Low Data Mode off, then try again." }
-        let isOne = waiting == 1
-        return "\(model.waitingInICloud) \(isOne ? "is" : "are") only in iCloud. \(isOne ? "It joins" : "They join") your feed on Wi‑Fi while your iPhone charges, or when you ask."
+        return model.whenTheRestJoins
     }
 }
 

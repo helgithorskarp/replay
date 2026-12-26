@@ -94,6 +94,13 @@ extension AppModel {
         )
     }
 
+    /// Whether they come as soon as there is Wi-Fi. A phone that has little battery left,
+    /// or saves it, waits for the charger.
+    var joinByThemselves: Bool {
+        let reading = DeferredFetchGate.shared.lastKnownReading
+        return reading.hasExternalPower || reading.canSpareIt
+    }
+
     // MARK: What did not come
 
     /// One download that fails is that photograph's fault. This many in a row, and
