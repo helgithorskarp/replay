@@ -32,6 +32,8 @@ struct FullerFeedTests {
         var place = true
         var size = (3024, 4032)
         var favourite = false
+        /// Its people stand close by, and not from head to foot.
+        var near = true
     }
 
     private let start = Date(timeIntervalSince1970: 1_700_000_000)
@@ -70,7 +72,10 @@ struct FullerFeedTests {
             signals[f.id] = VisionSignals(
                 assetID: f.id, aestheticScore: f.score,
                 faceRects: (0..<f.faces).map {
-                    NormalizedRect(x: 0.1 + 0.2 * Double($0), y: 0.3, width: 0.15, height: 0.15)
+                    NormalizedRect(
+                        x: 0.1 + 0.2 * Double($0), y: 0.3,
+                        width: f.near ? 0.15 : 0.06, height: f.near ? 0.15 : 0.06
+                    )
                 },
                 sceneLabels: f.labels, featureVector: vector,
                 videoFrames: !f.clip || f.glanced ? [] : (0..<4).map { moment in
@@ -101,7 +106,8 @@ struct FullerFeedTests {
             assets: assets, signals: signals, clusters: [], feedState: state,
             referenceDate: start.addingTimeInterval(86_400 * 400),
             deviceTimeZone: .gmt, configuration: configuration,
-            evidenceFraction: looked, isFirstChapter: first, eventOfAsset: events, worthByID: worth,
+            evidenceFraction: looked, isFirstChapter: first, faceAreaBar: 0.003,
+            eventOfAsset: events, worthByID: worth,
             offered: Set(byID.keys).subtracting(arrived), arrived: arrived, hidden: hidden,
             telling: { event, ids in
                 pageless.isSuperset(of: ids)
@@ -559,6 +565,31 @@ struct FullerFeedTests {
     }
 
     /// Whoever took it has marked it, which is more than a judge can say.
+    /// A small bird in a big hedge.
+    @Test func whatSomebodyTookAgainAndAgainIsAPost() {
+        func count(
+            takes: Int, worth: Double = 0.42, others: Double? = nil, score: Double = 0.6,
+            junk: Double = 0, faces: Int = 0, apart: Double = 1
+        ) -> Int {
+            let hedge = (0..<takes).map {
+                Frame(
+                    id: "h\($0)", day: 100, minute: Double($0) * apart, axis: 56,
+                    turned: Double($0) * 0.05, worth: $0 == 0 ? worth : others ?? worth,
+                    score: score, junk: junk, faces: faces
+                )
+            }
+            return feed(pairs, leaving: hedge).count - pairs.count
+        }
+        #expect(count(takes: 4) == 1)
+        #expect(count(takes: 4, others: 0.36) == 1, "one take was liked")
+        #expect(count(takes: 4, faces: 1) == 0, "a face, which a judge can see")
+        #expect(count(takes: 4, score: 0.5) == 0, "a blur")
+        #expect(count(takes: 3) == 0)
+        #expect(count(takes: 4, worth: 0.38) == 0, "a wall")
+        #expect(count(takes: 4, junk: 0.3) == 0, "a label")
+        #expect(count(takes: 4, apart: 20) == 0, "one now and then")
+    }
+
     @Test func aFavouriteNeedsNoJudge() {
         var one = Frame(id: "one", day: 100, axis: 56, worth: 0.3)
         #expect(!feed(pairs, leaving: [one]).joined().contains("one"))
@@ -591,13 +622,43 @@ struct FullerFeedTests {
     /// they when the final judge takes away what was the owner's own.
     @Test func savedPicturesAreNoPostAmongThemselves() {
         let saved = [
-            Frame(id: "s1", day: 100, axis: 56, worth: 0.7, junk: -0.2, faces: 3, header: nil),
-            Frame(id: "s2", day: 100, minute: 20, axis: 60, worth: 0.7, junk: -0.2, faces: 3, header: nil),
+            Frame(id: "s1", day: 100, axis: 56, worth: 0.7, junk: -0.2, faces: 3, header: nil, size: (1080, 1350)),
+            Frame(id: "s2", day: 100, minute: 20, axis: 60, worth: 0.7, junk: -0.2, faces: 3, header: nil, size: (1080, 1350)),
         ]
         let blurred = Frame(id: "clip", day: 100, minute: 40, axis: 58, score: 0.02, faces: 0, clip: true)
         #expect(feed(pairs, leaving: saved).count == 22)
         #expect(feed(pairs, leaving: saved, arrived: ["s1", "s2"]).count == 21)
         #expect(feed(pairs, leaving: saved + [blurred], arrived: ["s1", "s2"]).count == 21)
+    }
+
+    /// Friends photograph a day too. What they send has the shape of a phone's
+    /// photograph, shows somebody, and has nothing of a saved picture.
+    @Test func whatFriendsSentIsADayTheyHad() {
+        let camera = (0..<100).map {
+            Frame(id: "r\($0)", day: 200 + $0, axis: 2 * ($0 % 28), worth: 0.1)
+        }
+        func sent(
+            _ id: String = "sent", minute: Double = 0, axis: Int = 56, turned: Double = 0,
+            junk: Double = -0.2, faces: Int = 2, near: Bool = true,
+            size: (Int, Int) = (1200, 1600)
+        ) -> Frame {
+            Frame(
+                id: id, day: 100, minute: minute, axis: axis, turned: turned, worth: 0.7,
+                junk: junk, faces: faces, header: false, place: false, size: size, near: near
+            )
+        }
+        func isTold(_ frames: Frame...) -> Bool {
+            let ids = Set(frames.map(\.id))
+            return feed(pairs, leaving: camera + frames, arrived: ids).contains { Set($0) == ids }
+        }
+        #expect(isTold(sent()))
+        #expect(isTold(sent("one"), sent("two", minute: 20, axis: 60)))
+        #expect(isTold(sent(near: false, size: (1152, 2048))), "from head to foot")
+        #expect(!isTold(sent(faces: 0)))
+        #expect(!isTold(sent(junk: 0.1)))
+        #expect(!isTold(sent(size: (1080, 1350))), "off a page")
+        #expect(!isTold(sent(size: (2048, 1152))), "out of a newspaper")
+        #expect(!isTold(sent(axis: 0, turned: 0.3)), "a scene the feed has")
     }
 
     /// The view from the same window a month later.
@@ -685,12 +746,22 @@ struct FullerFeedTests {
     }
 
     /// The feed is one of stories. Where half of it is single pictures already, none is
-    /// added.
+    /// added, unless the whole feed is a short one.
     @Test func singlePicturesDoNotTakeOver() {
-        let after = feed([told] + others, leaving: (0..<9).map {
-            Frame(id: "two\($0)", day: 100 + $0, axis: 40 + 2 * $0, worth: 0.5, faces: 2)
-        })
-        #expect(after.count == 21)
+        let more = (0..<9).map {
+            Frame(id: "two\($0)", day: 200 + $0, axis: 42 + 2 * $0, worth: 0.5, faces: 2)
+        }
+        let long = [told] + others + others.enumerated().map { number, post in
+            post.map {
+                var again = $0
+                again.id += "'"
+                again.day += 100
+                again.turned = 0.2 + 0.01 * Double(number)
+                return again
+            }
+        }
+        #expect(feed(long, leaving: more).count == long.count)
+        #expect(feed([told] + others, leaving: more).count == 21 + more.count)
     }
 
     /// An evening of songs: the post that has room takes them, and what it has no room
