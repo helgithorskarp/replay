@@ -223,13 +223,16 @@ struct PageButton: ButtonStyle {
 
     /// Beyond this a button would be two lines, and the words need the room more.
     static let largestText = DynamicTypeSize.accessibility3
+    /// How much smaller than that the words may get to fit: down to their ordinary
+    /// size and no further. A price is never cut short.
+    static let smallest: CGFloat = 0.45
 
     func makeBody(configuration: Configuration) -> some View {
         let label = configuration.label
             .font(ReplayStyle.buttonLabel)
             .foregroundStyle(isGlass ? ReplayStyle.ink : .black)
             .lineLimit(1)
-            .minimumScaleFactor(0.7)
+            .minimumScaleFactor(Self.smallest)
             .dynamicTypeSize(...Self.largestText)
             .padding(.vertical, 6)
             .padding(.horizontal, ReplayStyle.margin)

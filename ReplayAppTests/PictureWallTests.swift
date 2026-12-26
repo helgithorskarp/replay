@@ -134,6 +134,29 @@ final class PictureWallTests: XCTestCase {
         XCTAssertLessThan(start.duration(to: .now) / 500, .milliseconds(1))
     }
 
+    // MARK: The button under it
+
+    /// On the smallest phone at the largest text the price was the part that did
+    /// not fit.
+    func testAPriceIsWholeOnTheButtonInEveryCurrency() {
+        let ordinary = UIFont.preferredFont(
+            forTextStyle: .headline, compatibleWith: .init(preferredContentSizeCategory: .large)
+        )
+        let largest = UIFont.preferredFont(
+            forTextStyle: .headline,
+            compatibleWith: .init(preferredContentSizeCategory: .accessibilityExtraLarge)
+        )
+        XCTAssertGreaterThan(largest.pointSize * PageButton.smallest, ordinary.pointSize)
+        for price in ["$4.99", "US$4.99", "4,99 €", "1 290,00 kr.", "Rp 79.000", "TRY 199,99"] {
+            let words = NSAttributedString(
+                string: "Open everything for \(price)", attributes: [.font: largest]
+            )
+            XCTAssertLessThan(
+                words.size().width * PageButton.smallest, 375 - 4 * ReplayStyle.margin, price
+            )
+        }
+    }
+
     // MARK: The wall that fills its room
 
     func testWaitingPostsFillTheirRoomToTheLastPoint() {
