@@ -46,12 +46,6 @@ enum SceneWords {
         "volcano", "water", "water_body", "waterfall", "waterways", "wetland",
     ]
 
-    /// Something stands behind the people: the picture was taken from among them and
-    /// not from a seat above a field.
-    static let horizon: Set<String> = nature
-        .subtracting(["grass", "land", "outdoor"])
-        .union(["animal", "building", "foliage", "structure"])
-
     /// Any sign at all that a camera was pointed at the world.
     static let anyScene: Set<String> = nature.union(experience).union([
         "adult", "animal", "baby", "building", "canine", "child", "cityscape",

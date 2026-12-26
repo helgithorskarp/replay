@@ -292,53 +292,6 @@ struct KindPartitionContractTests {
         kpExpectNoScramble(feed)
     }
 
-    /// The editor never read the whole telling. What it doubts stays behind when that
-    /// telling comes back, and with nothing else left to show the half stands.
-    @Test(.enabled(if: KindPartitionContractTests.contractOn))
-    func theWholeTellingBringsNothingBackThatTheEditorDoubts() throws {
-        let world = kpWorld()
-        func told(fromTheStands: [String]) throws -> [[String]] {
-            var prepared = try PostMaterializer.prepare(
-                candidates: [
-                    kpCandidate(
-                        "day:kind0", cluster: "day:2024-03-04:story-ch0-kind0",
-                        assets: Array(world.assets[0..<4])
-                    ),
-                    kpCandidate(
-                        "day:kind1", cluster: "day:2024-03-04:story-ch0-kind1",
-                        assets: Array(world.assets[4..<8])
-                    ),
-                    kpCandidate(
-                        "day:parent", cluster: "day:2024-03-04:story-ch0",
-                        assets: world.assets
-                    ),
-                ],
-                tracks: [kpTrack()]
-            )
-            var context = world.context(FeedState())
-            for id in fromTheStands {
-                context.signals[id]?.sceneLabels = ["people", "adult", "grass"].map {
-                    SceneLabel($0, confidence: 0.9)
-                }
-            }
-            // The other kind was sent away.
-            var selected = [0]
-            _ = FeedRanker.resolveKindPartitions(
-                partitions: KindPartitionLedger(prepared: prepared),
-                selected: &selected, prepared: &prepared,
-                assetsByID: Dictionary(
-                    uniqueKeysWithValues: world.assets.map { ($0.stableID, $0) }
-                ),
-                context: context
-            )
-            return selected.map { prepared[$0].spec.orderedAssetIDs.sorted() }
-        }
-        let all = (0..<8).map { "f\($0)" }
-        #expect(try told(fromTheStands: []) == [all])
-        #expect(try told(fromTheStands: ["f5"]) == [all.filter { $0 != "f5" }])
-        #expect(try told(fromTheStands: Array(all.dropFirst())) == [Array(all[0..<4])])
-    }
-
     /// None: a rival spends two frames of each four-frame kind, leaving both under the
     /// shrunken-story floor, while the eight-frame parent shrinks to four and still stands.
     @Test(.enabled(if: KindPartitionContractTests.contractOn))

@@ -3284,11 +3284,9 @@ public enum FeedRanker {
     /// runs after everything that can delete or re-cut a post. A group missing a
     /// kind gives the earliest survivor's slot to its parent: a move, not a delete.
     ///
-    /// The parent is trimmed to frames the feed does not show elsewhere, and to those
-    /// the editor does not doubt: it never read this telling, and a kind it sent away
-    /// for them must not come back with it. If the parent cannot stand after that, the
-    /// resolve is cancelled and the half stays.
-    static func resolveKindPartitions(
+    /// The parent is trimmed to frames the feed does not show elsewhere. If it
+    /// cannot stand after that, the resolve is cancelled and the half stays.
+    private static func resolveKindPartitions(
         partitions: KindPartitionLedger,
         selected: inout [Int],
         prepared: inout [PreparedPost],
@@ -3298,7 +3296,6 @@ public enum FeedRanker {
         var outcome = KindPartitionOutcome()
         guard !partitions.isEmpty else { return outcome }
         let floor = max(2, context.configuration.minimumShrunkenStoryAssets)
-        let desk = EditorDesk(context: context, assetsByID: assetsByID)
         var positionOf: [Int: Int] = [:]
         for (position, index) in selected.enumerated() { positionOf[index] = position }
 
@@ -3354,7 +3351,7 @@ public enum FeedRanker {
                 shownElsewhere.formUnion(prepared[index].spec.orderedAssetIDs)
             }
             let kept = prepared[parent].spec.orderedAssetIDs.filter {
-                !shownElsewhere.contains($0) && !desk.isDoubted($0)
+                !shownElsewhere.contains($0)
             }
             guard kept.count >= floor else {
                 outcome.cancelledForCoverage += 1
@@ -6729,12 +6726,16 @@ public enum FeedRanker {
         func lookSpaced(_ index: Int, slotsLeft: Int) -> Bool {
             guard lookBar > 0 else { return true }
             // `afford` applies as it does to subjects: a gap the library cannot pay lands
-            // its residue as adjacent pairs at the end.
-            let want = afford(
-                occasionSpacing,
-                remainingWithKey: lookKeys[index].flatMap { pendingByLook[$0] } ?? 0,
-                slotsLeft: slotsLeft
-            )
+            // its residue as adjacent pairs at the end. `rank.openerSpacingAfford` makes
+            // the gap flat, for comparison.
+            let want = RuleSwitches.isDisabled("rank.openerSpacingAfford")
+                ? occasionSpacing
+                : afford(
+                    occasionSpacing,
+                    remainingWithKey: lookKeys[index]
+                        .flatMap { pendingByLook[$0] } ?? 0,
+                    slotsLeft: slotsLeft
+                )
             let page = pageVectors[index] ?? []
             let start = max(0, placedPages.count - want)
             guard start < placedPages.count, !page.isEmpty else { return true }

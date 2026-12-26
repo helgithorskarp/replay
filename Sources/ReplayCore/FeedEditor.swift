@@ -165,11 +165,8 @@ extension FeedRanker {
         /// is that it is worth seeing, with the question of a camera's name
         /// left out. A photographed television has a camera's name, and faces,
         /// and is still a television: read by eye, three in four of these were
-        /// nothing to stop for in either of two people's libraries. A picture from
-        /// the stands is doubted in the same way: it has people in it, and they are
-        /// nobody's.
+        /// nothing to stop for in either of two people's libraries.
         func isDoubted(_ id: String) -> Bool {
-            if isFromTheStands(id) { return true }
             guard !RuleSwitches.isDisabled("rank.scrapsGo"),
                   let asset = assetsByID[id], !asset.isFavorite,
                   let signal = signals[id],
@@ -179,27 +176,6 @@ extension FeedRanker {
                   )
             else { return false }
             return junk >= max(0.5, (worth[id] ?? 0) + EditorOverrides.double("DOUBT", 0.15))
-        }
-
-        /// People down on a field, taken from a seat far above them: grown-ups, no face
-        /// even half as large as faces are here, and nothing behind them but grass.
-        /// Somebody's own family on a lawn has a sky, a tree or a house behind it, and
-        /// the view of the whole ground has its stands. The classifier says `people`,
-        /// and the interest head likes people, but nobody could say who these are.
-        func isFromTheStands(_ id: String) -> Bool {
-            guard !RuleSwitches.isDisabled("rank.fromTheStands"),
-                  let asset = assetsByID[id], !asset.isFavorite, asset.mediaType != .video,
-                  let signal = signals[id] else { return false }
-            var sure: [String: Double] = [:]
-            for label in signal.sceneLabels where label.confidence >= 0.3 {
-                if SceneWords.horizon.contains(label.label) { return false }
-                sure[label.label] = max(label.confidence, sure[label.label] ?? 0)
-            }
-            let grownUp = sure["adult"] ?? 0
-            return (sure["people"] ?? 0) >= 0.5 && (sure["grass"] ?? 0) >= 0.4
-                && grownUp >= 0.4
-                && !["baby", "child", "teen"].contains { (sure[$0] ?? 0) >= grownUp }
-                && !signal.faceRects.contains { $0.width * $0.height >= medianFace / 2 }
         }
 
         /// Whether a page of this is a wasted swipe. A plain picture with
