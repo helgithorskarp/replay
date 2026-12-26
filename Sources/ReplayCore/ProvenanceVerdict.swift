@@ -228,11 +228,13 @@ extension AssetRecord {
         return copy
     }
 
-    /// This record as if nobody had looked for a header.
-    var withHeaderUnread: AssetRecord {
+    /// This record as if nobody had looked for a header, with what is thought of it.
+    func withHeaderUnread(
+        _ likelihood: Double = JunkProbe.headerWithheldValue
+    ) -> AssetRecord {
         var copy = self
         copy.hasCameraMetadata = nil
-        copy.cameraHeaderLikelihood = JunkProbe.headerWithheldValue
+        copy.cameraHeaderLikelihood = likelihood
         return copy
     }
 }

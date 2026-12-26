@@ -5,7 +5,7 @@ import Foundation
 /// A picture without a header was usually sent or saved, because a camera signs
 /// what it takes. That is evidence only where the reader's own pictures keep their
 /// headers, and some libraries lose them: they came out of an app, off an old
-/// phone or from a scanner. Two things show it.
+/// phone or from a scanner. Three things show it.
 ///
 /// * The unsigned pictures look like the library's own. One is exactly as large as
 ///   the pictures its cameras sign, so that something on the way dropped the
@@ -15,6 +15,11 @@ import Foundation
 ///   of loose ends and the collections of a pet, where nobody looks at one picture
 ///   by itself, keep the doubt (`AssetRecord.asFound`). Where hardly any are like
 ///   that, a missing header means what it always means, for the few as well.
+/// * They are the phone before this one: photograph after photograph of one size, on
+///   many days, each as large as a camera writes them, from a time in which hardly
+///   anything else is signed. A camera took those whatever became of their headers,
+///   and nobody keeps a doubt. What a messenger or a page leaves behind is smaller,
+///   and lies among signed pictures.
 /// * Next to nothing in the library is signed. There is no camera to compare with,
 ///   and nobody keeps a doubt.
 ///
@@ -33,6 +38,11 @@ struct LostHeaders: Sendable {
     static let minimumOfOneSize = 3
     /// Twice as tall as wide is a screen, four to three a photograph.
     static let tallestPhotograph = 1.6
+    /// A phone somebody carried about was used on many days, and the smallest sensors of
+    /// the last fifteen years have five million points. A camera inside an app writes a
+    /// size of its own too, but a smaller one, and few people take it out so often.
+    static let daysOfAPhone = 20
+    static let smallestSensor = 5_000_000
 
     private struct Size: Hashable {
         let long, short: Int
@@ -43,6 +53,8 @@ struct LostHeaders: Sendable {
     }
 
     private let signedSizes: Set<Size>
+    /// The sizes of phones whose name was lost altogether.
+    private let formerSizes: Set<Size>
     private var ownGoUnsigned = false
     private var nothingIsSigned = false
 
@@ -61,12 +73,34 @@ struct LostHeaders: Sendable {
         signedSizes = Set(sizes.filter { Double($0.value) >= bar }.keys)
 
         let unsigned = assets.filter(Self.isUnsigned)
+        formerSizes = Self.sizesOfFormerPhones(in: assets, unsigned: unsigned)
         ownGoUnsigned = !unsigned.isEmpty
             && Double(unsigned.filter(looksLikeTheirOwn).count)
                 >= Self.goodPart * Double(unsigned.count)
         nothingIsSigned = ForeignWitness.trueRateLowerBound(
             attested: unsigned.count, probed: signed + unsigned.count
         ) > Self.hardlyAnySigned
+    }
+
+    private static func sizesOfFormerPhones(
+        in assets: [AssetRecord], unsigned: [AssetRecord]
+    ) -> Set<Size> {
+        var taken: [Size: [Date]] = [:]
+        for asset in unsigned where isShapedLikeAPhotograph(asset)
+            && asset.pixelWidth * asset.pixelHeight >= smallestSensor {
+            taken[Size(asset), default: []].append(asset.creationDate)
+        }
+        guard !taken.isEmpty else { return [] }
+        // What is drawn on a tablet has the size of its screen.
+        let screens = Set(assets.filter(\.isScreenshot).map(Size.init))
+        let signed = assets.filter(\.provenance.attestsCapture).map(\.creationDate)
+        return Set(taken.filter { size, dates in
+            guard !screens.contains(size), let first = dates.min(), let last = dates.max()
+            else { return false }
+            let days = Set(dates.map { Int($0.timeIntervalSince1970 / 86_400) })
+            return days.count >= daysOfAPhone
+                && signed.count { $0 >= first && $0 <= last } < dates.count
+        }.keys)
     }
 
     private static func isUnsigned(_ asset: AssetRecord) -> Bool {
@@ -80,18 +114,23 @@ struct LostHeaders: Sendable {
     }
 
     private func looksLikeTheirOwn(_ asset: AssetRecord) -> Bool {
-        signedSizes.contains(Size(asset))
+        signedSizes.contains(Size(asset)) || formerSizes.contains(Size(asset))
             || asset.provenance.hasCaptureCoordinate
             && Self.isShapedLikeAPhotograph(asset)
     }
 
     /// The records with the headers that say nothing put in question.
     func applied(to assets: [AssetRecord]) -> [AssetRecord] {
-        guard ownGoUnsigned || nothingIsSigned else { return assets }
+        guard ownGoUnsigned || nothingIsSigned || !formerSizes.isEmpty else {
+            return assets
+        }
         return assets.map { asset in
             guard Self.isUnsigned(asset) else { return asset }
+            if formerSizes.contains(Size(asset)) {
+                return asset.withHeaderUnread(CameraHeaderPrior.witnessed)
+            }
             if nothingIsSigned, Self.isShapedLikeAPhotograph(asset) {
-                return asset.withHeaderUnread
+                return asset.withHeaderUnread()
             }
             guard ownGoUnsigned, looksLikeTheirOwn(asset) else { return asset }
             var copy = asset

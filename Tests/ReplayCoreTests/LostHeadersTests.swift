@@ -13,15 +13,16 @@ struct LostHeadersTests {
 
     private func pictures(
         _ name: String, _ count: Int, size: (Int, Int) = camera, header: Bool? = true,
-        place: Bool = false, media: MediaType = .photo, hints: Set<SourceHint> = []
+        place: Bool = false, media: MediaType = .photo, hints: Set<SourceHint> = [],
+        since: Int = 0, screen: Bool = false
     ) -> [AssetRecord] {
         (0..<count).map {
             AssetRecord(
                 stableID: "\(name)-\($0)",
-                creationDate: Self.start.addingTimeInterval(Double($0) * 86_400),
+                creationDate: Self.start.addingTimeInterval(Double(since + $0) * 86_400),
                 coordinate: place ? Coordinate(latitude: 10, longitude: 10) : nil,
                 mediaType: media, pixelWidth: size.0, pixelHeight: size.1,
-                sourceHints: hints, hasCameraMetadata: header
+                isScreenshot: screen, sourceHints: hints, hasCameraMetadata: header
             )
         }
     }
@@ -59,6 +60,27 @@ struct LostHeadersTests {
         let lost = pictures("lost", 12, size: (1600, 1200), header: false, place: true)
         let story = pictures("story", 8, size: (1242, 2208), header: false, place: true)
         #expect(accused(signed, lost, story) == ["story"])
+    }
+
+    @Test("The phone before this one lost its name, and its photographs are theirs")
+    func thePhoneBeforeThisOne() {
+        let android = (2448, 3264)
+        let former = pictures("former", 60, size: android, header: false)
+        let signed = pictures("signed", 60, since: 70)
+        let sent = pictures("sent", 50, size: (1440, 1080), header: false)
+        #expect(accused(signed, former, sent) == ["sent"])
+        #expect(accused(signed, former, sent, asFound: true) == ["sent"])
+        // A week of somebody else's camera is no phone of theirs, and what comes in
+        // beside their own photographs all the time is what others send.
+        let borrowed = pictures("borrowed", 7, size: android, header: false)
+        #expect(accused(signed, borrowed) == ["borrowed"])
+        let large = pictures("large", 40, size: android, header: false, since: 80)
+        #expect(accused(signed, large) == ["large"])
+        // Drawings are as large as the tablet's screen.
+        let tablet = (2048, 2732)
+        let drawn = pictures("drawn", 60, size: tablet, header: false)
+        let screens = pictures("screen", 3, size: tablet, header: nil, screen: true)
+        #expect(accused(signed, drawn, screens) == ["drawn"])
     }
 
     @Test("Where headers are kept, the few without one stay accused")
