@@ -192,6 +192,8 @@ struct BestSeatsTests {
         others[3].faces = 2
         others[4].clip = true
         for other in others { #expect(told([three], left: [other]).ids == ["three"]) }
+        let view = Frame(id: "view", minute: 0, worth: 0.80, axis: 0)
+        #expect(told([view], left: [table]).ids == ["view"])
     }
 
     @Test("A fourth picture of one sitting takes the place of one of the three")

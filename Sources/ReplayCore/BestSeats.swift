@@ -224,8 +224,10 @@ extension FeedRanker {
                 return pageLaw.pages(of: drawn).map(\.assetIDs)
             }
             // Three friends side by side, and minutes earlier the whole table. Only the
-            // first had a post, because no second telling of an occasion may run.
+            // first had a post, because no second telling of an occasion may run. A view
+            // nobody stands in keeps its page to itself.
             if ids.count == 1, let one = ids.first, !desk.isClip(one),
+               SameShot.mainFaces(context.signals[one]) > 0,
                let other = pool.first(where: { id in
                    !desk.isClip(id) && !desk.isInTheLens(id) && desk.appeal(id) >= postBar
                        && SameShot.mainFaces(context.signals[id])
