@@ -63,6 +63,9 @@ final class PlaceOnEarthUITests: XCTestCase {
         launch()
         let before = try goAway()
         XCTAssertFalse(share.exists, "there is nothing to share")
+        // A listener hears the place and what they have from there as one.
+        let spoken = NSPredicate(format: "label MATCHES %@", ".+, [0-9,.]+ (photo|video).*")
+        XCTAssertTrue(app.staticTexts.matching(spoken).firstMatch.waitForExistence(timeout: 2))
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).tap()
         assertBack(at: before)
         for isUp in [true, false] {

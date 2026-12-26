@@ -194,6 +194,7 @@ private struct EarthOverTheFeed: View {
                     count: visit.stage == .opening || !visit.hasTheWords ? nil : visit.words
                 )
                 .allowsHitTesting(false)
+                .accessibilityElement(children: .combine)
                 .accessibilityFocused($isOnTheWords)
             }
         }
