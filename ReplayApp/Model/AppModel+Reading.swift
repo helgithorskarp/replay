@@ -398,7 +398,7 @@ extension AppModel {
         let hasCameraMake: Bool?
         let origin: SourceHint?
         /// Nobody was allowed to read it now, which says nothing about it.
-        var wasRefused = false
+        let wasRefused: Bool
     }
 
     /// Enough pixels for a sign across a street and for the strip at the foot
@@ -430,13 +430,16 @@ extension AppModel {
         async let framing = asked.framing ? measure(image) : nil
         var words: (lines: [RecognizedTextLine], longestSide: Double)?
         var whole: VisionAnalysis?
+        var wasRefused = false
         if !asked.words {
             // Only measured.
         } else if isClip {
             if let clip = await library.localAVAsset(assetID: id, allowNetwork: false) {
-                (whole, words) = await vision.read(
-                    clip, assetID: id, looksAgain: asked.rest
-                )
+                do {
+                    (whole, words) = try await vision.read(
+                        clip, assetID: id, looksAgain: asked.rest
+                    )
+                } catch { wasRefused = true }
             }
         } else if let image, let lines = await vision.readWords(in: image) {
             words = (lines, Double(max(image.width, image.height)))
@@ -446,11 +449,13 @@ extension AppModel {
         await StageProfiler.shared.record(
             "app.text-read", duration: start.duration(to: .now), itemCount: 1
         )
+        if asked.words, words == nil, !wasRefused {
+            wasRefused = await vision.isRefusedInBackground(whenReading: true)
+        }
         return ReadPhotograph(
             assetID: id, asked: asked, words: words, whole: whole, framing: measured,
             hasCameraMake: probe.0, origin: probe.1,
-            wasRefused: asked.words && words == nil
-                ? await vision.isRefusedInBackground() : false
+            wasRefused: wasRefused
         )
     }
 

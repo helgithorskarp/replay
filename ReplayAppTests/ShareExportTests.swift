@@ -722,7 +722,9 @@ private extension ShareExportTests {
         let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
         return try XCTUnwrap(image.dataProvider?.data) as Data
     }
+}
 
+extension ShareExportTests {
     /// Two seconds of picture and tone, with a location in the file's own
     /// metadata, in the older atom, and on a timed track.
     static func makeClip(at url: URL, caption: String? = nil) async throws {

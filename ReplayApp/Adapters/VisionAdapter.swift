@@ -8,6 +8,8 @@ import Vision
 
 enum VisionAdapterError: Error {
     case noVideoFrames
+    /// iOS took the decoder away because the app left the screen.
+    case interrupted
 }
 
 struct VisionAnalysis: Sendable {
@@ -26,20 +28,25 @@ actor VisionAdapter {
     private let featureDimensions = 64
     private let reader: WordReader
     private let isInBackground: @Sendable () async -> Bool
-    private let refusal: (@Sendable () -> any Error)?
+    private let refusal: @Sendable () throws -> Void
+    private let decode: Decode
+    typealias Decode = @Sendable (AVAssetImageGenerator, CMTime) async throws
+        -> (image: CGImage, actualTime: CMTime)
 
-    /// - Parameter isInBackground, refusal: for the tests. A phone that may not use
-    ///   Vision now, and what Vision says then.
+    /// - Parameter isInBackground, refusal, decode: for the tests. A phone that may
+    ///   not use Vision now, and what Vision or the decoder says then.
     init(
         reader: WordReader = WordReader(),
         isInBackground: @escaping @Sendable () async -> Bool = {
             await MainActor.run { UIApplication.shared.applicationState == .background }
         },
-        refusal: (@Sendable () -> any Error)? = nil
+        refusal: @escaping @Sendable () throws -> Void = {},
+        decode: @escaping Decode = { try await $0.image(at: $1) }
     ) {
         self.reader = reader
         self.isInBackground = isInBackground
         self.refusal = refusal
+        self.decode = decode
     }
 
     /// Asks every request about a blank picture, once. The first use of a model
@@ -51,17 +58,26 @@ actor VisionAdapter {
         _ = await readWords(in: Self.pictureOfWords() ?? blank)
     }
 
+    /// Whether this error says nothing about the photograph that was looked at.
+    func isRefusal(_ error: any Error) async -> Bool {
+        switch error {
+        case VisionAdapterError.interrupted: true
+        case is VisionAdapterError, is LocalMediaError: false
+        default: await isRefusedInBackground()
+        }
+    }
+
     /// Whether Vision fails because the app is not on screen: iOS can keep it from
     /// the chips it works on. Then it fails for a blank picture as well, and has
     /// said nothing about the photograph it was asked about.
-    func isRefusedInBackground() async -> Bool {
+    ///
+    /// - Parameter whenReading: whether reading a word fails as well. The readers
+    ///   can be kept from their work alone.
+    func isRefusedInBackground(whenReading: Bool = false) async -> Bool {
         guard await isInBackground(), let blank = Self.blankPicture() else { return false }
-        do {
-            _ = try await analyze(blank)
-            return false
-        } catch {
-            return true
-        }
+        if (try? await analyze(blank)) == nil { return true }
+        guard whenReading, let words = Self.pictureOfWords() else { return false }
+        return await reader.words(in: words) == nil
     }
 
     nonisolated static func pictureOfWords() -> CGImage? {
@@ -152,8 +168,11 @@ actor VisionAdapter {
     /// `nil` (nobody could read it) keeps the photograph out of the feed, and an
     /// empty answer does not.
     func readWords(in image: CGImage) async -> [RecognizedTextLine]? {
-        if let words = await reader.words(in: image) { return words }
-        if Task.isCancelled { return nil }
+        // Twice, see `analyze`.
+        for _ in 0..<2 {
+            if let words = await reader.words(in: image) { return words }
+            if Task.isCancelled { return nil }
+        }
         #if targetEnvironment(simulator)
         // The text model does not run on some of them, and a feed that waited for
         // it would never open.
@@ -165,25 +184,34 @@ actor VisionAdapter {
 
     /// Reads a clip that is about to be shown, and first looks at the whole of it
     /// where only a moment was looked at before. No words when either could not be
-    /// done: then nobody knows enough about it to show it.
+    /// done: then nobody knows enough about it to show it. Throws only when it was
+    /// interrupted.
     func read(
         _ clip: AVAsset, assetID: String, looksAgain: Bool
-    ) async -> (VisionAnalysis?, (lines: [RecognizedTextLine], longestSide: Double)?) {
-        guard looksAgain else { return (nil, await readWords(in: clip)) }
-        guard let whole = try? await scoreVideo(assetID: assetID, asset: clip)
-        else { return (nil, nil) }
-        return (whole, await readWords(in: clip))
+    ) async throws -> (VisionAnalysis?, (lines: [RecognizedTextLine], longestSide: Double)?) {
+        guard looksAgain else { return (nil, try await readWords(in: clip)) }
+        let whole: VisionAnalysis
+        do {
+            whole = try await scoreVideo(assetID: assetID, asset: clip)
+        } catch VisionAdapterError.interrupted {
+            throw VisionAdapterError.interrupted
+        } catch {
+            return (nil, nil)
+        }
+        return (whole, try await readWords(in: clip))
     }
 
     /// The words in a clip: every moment the scan looked at, folded together,
     /// because the same sign read twice is worth more than one read once.
-    func readWords(in asset: AVAsset) async -> (lines: [RecognizedTextLine], longestSide: Double)? {
+    func readWords(
+        in asset: AVAsset
+    ) async throws -> (lines: [RecognizedTextLine], longestSide: Double)? {
         guard let times = try? await Self.sampleTimes(of: asset) else { return nil }
         let generator = Self.frameGenerator(for: asset, longestSide: 1_024)
         var readings: [[RecognizedTextLine]] = []
         var longestSide = 0.0
         for time in times {
-            guard let (image, _) = try? await generator.image(at: time) else { continue }
+            guard let (image, _) = try await moment(time, of: generator) else { continue }
             guard let lines = await readWords(in: image) else { return nil }
             readings.append(lines)
             longestSide = max(longestSide, Double(max(image.width, image.height)))
@@ -210,6 +238,23 @@ actor VisionAdapter {
         return (0..<count).map {
             CMTime(seconds: min(seconds - 0.001, Double($0) * step), preferredTimescale: 600)
         }
+    }
+
+    /// One picture of a clip, or nil where it has none. A clip is not judged by the
+    /// moments that were left when iOS took the decoder away.
+    private func moment(
+        _ time: CMTime, of generator: AVAssetImageGenerator
+    ) async throws -> (image: CGImage, actualTime: CMTime)? {
+        // Twice, see `analyze`.
+        for _ in 0..<2 {
+            do {
+                return try await decode(generator, time)
+            } catch {
+                guard (error as? AVError)?.code == .operationInterrupted else { return nil }
+                if await isInBackground() { throw VisionAdapterError.interrupted }
+            }
+        }
+        return nil
     }
 
     private static func frameGenerator(
@@ -240,7 +285,8 @@ actor VisionAdapter {
         frames.reserveCapacity(times.count)
         for time in times {
             try Task.checkCancellation()
-            guard let (image, actualTime) = try? await generator.image(at: time) else { continue }
+            guard let (image, actualTime) = try await moment(time, of: generator)
+            else { continue }
             let analysis = try await analyze(image)
             frames.append((image, CMTimeGetSeconds(actualTime), analysis))
         }
@@ -304,8 +350,20 @@ actor VisionAdapter {
         let textRegionCoverage: Double?
     }
 
+    /// Asks a second time before it gives up. What iOS refused while the app was off
+    /// the screen can come back as an error when somebody has opened it again, and
+    /// then nothing else shows that it was not the picture's fault.
     private func analyze(_ image: CGImage) async throws -> RawVisionAnalysis {
-        if let refusal { throw refusal() }
+        do {
+            return try await analyzeOnce(image)
+        } catch {
+            try Task.checkCancellation()
+            return try await analyzeOnce(image)
+        }
+    }
+
+    private func analyzeOnce(_ image: CGImage) async throws -> RawVisionAnalysis {
+        try refusal()
         #if targetEnvironment(simulator)
         // On some simulators Vision's learned models cannot run and throw for
         // every image. Stand-ins made from pixel statistics keep the scan and the

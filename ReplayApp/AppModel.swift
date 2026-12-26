@@ -154,7 +154,8 @@ final class AppModel {
     /// first feed is built from what is already on the phone. See
     /// `DeferredFetchGate`.
     @ObservationIgnored var indexingAllowsNetworkFetch = false
-    @ObservationIgnored let vision = VisionAdapter()
+    /// Only the tests put in another one.
+    @ObservationIgnored var vision = VisionAdapter()
     @ObservationIgnored let exporter = ExportService()
     @ObservationIgnored var shareTask: Task<Void, Never>?
     /// The earth behind the last pages of the feed.
@@ -2641,7 +2642,7 @@ final class AppModel {
     }
 }
 
-private enum LocalMediaError: Error {
+enum LocalMediaError: Error {
     case notAvailable
 }
 
