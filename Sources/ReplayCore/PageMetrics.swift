@@ -62,9 +62,15 @@ public struct PageSize: Hashable, Sendable {
     public var roomTop: Double { height - roomBottom }
     public var roomHeight: Double { max(1, roomBottom - roomTop) }
 
-    /// Where a block of this height starts: in the middle of the glass.
+    /// The strip that may stay free above pictures which all but fill the
+    /// glass. Its lower edge lies under the clock and above the wordmark.
+    public var strip: Double { isShort ? 22 : 48 }
+
+    /// Where a block of this height starts: in the middle of the glass, or, when
+    /// no more than the strip is missing, on its lower edge.
     public func top(ofBlock block: Double) -> Double {
-        max(0, (height - block) / 2)
+        let free = max(0, height - block)
+        return free <= strip + 1e-6 ? free : free / 2
     }
 
     /// The least height at which a block lies under all of the words. Between

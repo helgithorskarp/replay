@@ -47,6 +47,10 @@ public enum PageComposer {
     /// How much taller than their own height pictures that share a page may be
     /// drawn when they do not reach the edges of the phone or of the room.
     static let taller = [1.3, 1.2, 1.1]
+    /// How much of a picture a thin frame of ground is worth: beside one alone,
+    /// and above rows that all but fill the phone.
+    static let trimAlone = 0.11
+    static let trimInARow = 0.08
     /// A crop does not draw a picture with more than this many screen pixels
     /// for one of its own, on a screen of three to the point. One that takes
     /// less than a tenth off the sides enlarges it by no more than that.
@@ -85,6 +89,13 @@ public enum PageComposer {
             let room = page.width / page.roomHeight
             // Where the words would stand on a face, the room keeps them off it.
             if let page = fitted("room", room) ?? filled { return page }
+            // Whole it would leave a thin strip of ground at both sides.
+            if frame.aspect < room,
+               let window = CropWindow.trimmed(frame, aspect: room, by: trimAlone) {
+                return PageComposition(
+                    "room", [centred(aspect: room, on: page)], [window.rect], on: page
+                )
+            }
             for shape in grown where shape > room && shape < frame.aspect {
                 if let page = fitted("grown", shape) { return page }
             }
@@ -163,13 +174,15 @@ public enum PageComposer {
                 }
             }
         }
-        return pages.first { $0.name == "lead" } ?? pages.first
+        return pages.first { $0.name == "lead" } ?? pages.first { $0.name == "lead-nearly" }
+            ?? pages.first
     }
 
     /// The largest page these pictures make together: they fill the phone, or
-    /// reach under all of the words, or fill the room, or grow as far as they
-    /// can within it, or stand whole. Every one gives up the same share, and no
-    /// edge runs through the words. Nil when they would have to shrink.
+    /// all of it but a strip under the clock, or reach under all of the words,
+    /// or fill the room, or grow as far as they can within it, or stand whole.
+    /// Every one gives up the same share, and no edge runs through the words.
+    /// Nil when they would have to shrink.
     ///
     /// `boxes` gives the ways to arrange them when each is drawn this many
     /// times its own height; of those the one with the fewest faces under words
@@ -180,21 +193,25 @@ public enum PageComposer {
     ) -> PageComposition? {
         let between = hairline * Double(gaps)
         let filling = (page.height - between) / natural
+        let nearly = (page.height - page.strip - between) / natural
         let edges = [page.coveringHeight, page.roomHeight].map { ($0 - between) / natural }
-        let steps = (edges + taller + [1]).sorted(by: >).filter {
+        let steps = ([nearly] + edges + taller + [1]).sorted(by: >).filter {
             $0 >= 1 && $0 < filling && page.isClear(natural * $0 + between)
         }
         for factor in [filling] + steps where factor < 1.5 {
             let ways = boxes(factor)
             var crops: [NormalizedRect] = []
             for (frame, box) in zip(frames, ways[0]) {
-                guard let window = CropWindow.solve(
-                    frame, aspect: box.width / box.height, keeping: keptInARow
-                ), isSharp(frame, window.rect, width: box.width) else { break }
+                let shape = box.width / box.height
+                guard let window = CropWindow.solve(frame, aspect: shape, keeping: keptInARow)
+                    ?? (factor == nearly
+                        ? CropWindow.trimmed(frame, aspect: shape, by: trimInARow) : nil),
+                    isSharp(frame, window.rect, width: box.width) else { break }
                 crops.append(window.rect)
             }
             guard crops.count == frames.count else { continue }
-            let suffix = factor == filling ? "" : factor > 1 ? "-grown" : "-whole"
+            let suffix = factor == filling ? "" : factor == nearly ? "-nearly"
+                : factor > 1 ? "-grown" : "-whole"
             let pages = ways.map { PageComposition(name + suffix, $0, crops, on: page) }
             let hidden = pages.map { facesUnderWords($0, frames, on: page) }
             return pages[hidden.indices.min { hidden[$0] < hidden[$1] } ?? 0]

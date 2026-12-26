@@ -38,8 +38,23 @@ public enum CropWindow {
         return solve(frame, framing, aspect: aspect, keeping: 0)
     }
 
+    /// The window that takes a few per cent off so that no thin frame of ground
+    /// stays around a page. A hand or a foot at the edge may give way to that. A
+    /// face, the top of a head and a line of letters may not. Of a clip nobody
+    /// looked at, the faces the scan found are known.
+    public static func trimmed(
+        _ frame: TemplateFrame, aspect: Double, by most: Double
+    ) -> Solved? {
+        let kept = min(aspect / frame.aspect, frame.aspect / aspect)
+        guard kept >= 1 - most,
+              let framing = frame.framing ?? (frame.isVideo ? PhotoFraming() : nil)
+        else { return nil }
+        return solve(frame, framing, aspect: aspect, keeping: 0, isTrim: true)
+    }
+
     private static func solve(
-        _ frame: TemplateFrame, _ framing: PhotoFraming?, aspect: Double, keeping least: Double
+        _ frame: TemplateFrame, _ framing: PhotoFraming?, aspect: Double, keeping least: Double,
+        isTrim: Bool = false
     ) -> Solved? {
         let sideways = aspect < frame.aspect
         let keep = sideways ? aspect / frame.aspect : frame.aspect / aspect
@@ -54,7 +69,7 @@ public enum CropWindow {
             return isSliver ? Solved(rect: window(at: (1 - keep) / 2), pull: 1) : nil
         }
 
-        let held = musts(of: frame, framing, sideways: sideways)
+        let held = musts(of: frame, framing, sideways: sideways, isTrim: isTrim)
         let first = held.map(\.lowerBound).min() ?? 1
         let last = held.map(\.upperBound).max() ?? 0
         var low = max(0, last - keep), high = min(1 - keep, first)
@@ -107,7 +122,7 @@ public enum CropWindow {
     /// What has to stay in, along the axis that is cropped, with the room it
     /// needs to look comfortable there.
     private static func musts(
-        of frame: TemplateFrame, _ framing: PhotoFraming, sideways: Bool
+        of frame: TemplateFrame, _ framing: PhotoFraming, sideways: Bool, isTrim: Bool
     ) -> [ClosedRange<Double>] {
         func span(
             _ box: NormalizedRect, before: Double, after: Double
@@ -121,6 +136,10 @@ public enum CropWindow {
         // Hair and chin belong to a face.
         var held = facesThatMatter(faces).map {
             sideways ? span($0, before: 0.2, after: 0.2) : span($0, before: 0.35, after: 0.15)
+        }
+        if isTrim {
+            let heads = framing.people + framing.animals.filter { area($0) > 0.01 }
+            return sideways ? held : held + heads.map { span($0, before: 0, after: -1) }
         }
         let tallest = framing.people.map(\.height).max() ?? 0
         held += framing.people.filter {
