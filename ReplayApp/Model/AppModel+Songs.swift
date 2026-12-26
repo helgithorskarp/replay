@@ -17,11 +17,26 @@ extension AppModel {
            let song = library.song(id: chosen) {
             return song
         }
-        let given = library.personalTrack(forTrackID: post.trackID, seed: post.seed)?.id
-            ?? post.trackID
+        if let own = ownSong(for: post, in: library) { return library.song(id: own) }
+        let given = post.trackID
         let unwanted = unwantedSongs
         guard unwanted.contains(given) else { return library.song(id: given) }
         return library.another(than: given, avoiding: unwanted) ?? library.song(id: given)
+    }
+
+    /// The songs the reader brought are dealt over the whole feed. A post keeps the
+    /// one it got while the app is open, however the feed grows around it.
+    private func ownSong(for post: PostSpec, in library: MusicLibrary) -> String? {
+        let own = library.personalTracks.map(\.id)
+        guard !own.isEmpty else { return nil }
+        let unwanted = unwantedSongs
+        let wanted = own.filter { !unwanted.contains($0) }
+        let songs = wanted.isEmpty ? own : wanted
+        if let dealt = dealtSongs[post.id], songs.contains(dealt) { return dealt }
+        var feed = persisted.feedState.queue.map(\.id)
+        if !feed.contains(post.id) { feed.append(post.id) }
+        dealtSongs = MusicSequencePlanner.deal(songs, over: feed, keeping: dealtSongs)
+        return dealtSongs[post.id]
     }
 
     /// The song of this post is not what the reader wants to hear with it. The next

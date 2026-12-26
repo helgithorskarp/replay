@@ -210,20 +210,4 @@ struct MusicLibrary: Sendable {
             .first { $0 != id && !avoided.contains($0) }
             .flatMap { song(id: $0) }
     }
-
-    /// The pick from the user's own songs for a post, the same on every scroll and
-    /// relaunch. It follows the bundled track the sequence planner chose, so it
-    /// inherits its spacing and neighbouring posts get different songs, which a
-    /// plain seed modulo would not ensure. Nothing on disk says what a dropped-in
-    /// file sounds like, so there is no mood matching.
-    func personalTrack(forTrackID trackID: String, seed: UInt64) -> PersonalMusicTrack? {
-        guard !personalTracks.isEmpty else { return nil }
-        let key = trackID.isEmpty ? "seed:\(seed)" : trackID
-        var hash: UInt64 = 14_695_981_039_346_656_037
-        for byte in key.utf8 {
-            hash ^= UInt64(byte)
-            hash &*= 1_099_511_628_211
-        }
-        return personalTracks[Int(hash % UInt64(personalTracks.count))]
-    }
 }

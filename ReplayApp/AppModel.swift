@@ -88,6 +88,8 @@ final class AppModel {
     @ObservationIgnored var waitSaidFinishing = false
     /// What the first posts of the latest arrangement show.
     @ObservationIgnored var openingPhotographs: [String] = []
+    /// Which of the reader's own songs each post plays. Never saved.
+    @ObservationIgnored var dealtSongs: [String: String] = [:]
     /// The scan waits for a dangerously hot phone to cool.
     @ObservationIgnored var isCoolingDown = false
     @ObservationIgnored var waitResumedUntil: ContinuousClock.Instant?
@@ -1459,6 +1461,7 @@ final class AppModel {
         refillTask?.cancel()
         refillIsOwed = false
         justHidden = nil
+        dealtSongs = [:]
         lovedShelf = nil
         pendingReaderSave?.cancel()
         pendingReaderSave = nil

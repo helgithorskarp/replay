@@ -43,6 +43,32 @@ final class SongOfAPostTests: XCTestCase {
         return model
     }
 
+    /// Their own songs, once they are there, are the only ones that play.
+    @MainActor
+    func testOwnSongsGoRoundTheWholeFeed() throws {
+        let model = try model(posts: 24)
+        let own = (0..<6).map { index in
+            PersonalMusicTrack(
+                id: "personal:\(index).mp3", url: URL(filePath: "/songs/\(index).mp3"),
+                displayName: "Song \(index)"
+            )
+        }
+        model.musicLibrary?.personalTracks = own
+        let heard = model.posts.compactMap { model.song(for: $0)?.id }
+        XCTAssertEqual(heard.count, 24)
+        XCTAssertEqual(Set(heard), Set(own.map(\.id)))
+        for (place, song) in heard.enumerated() {
+            XCTAssertFalse(heard[max(0, place - 3)..<place].contains(song), "at \(place)")
+        }
+        // A song that is gone is replaced, and the other posts keep theirs.
+        model.musicLibrary?.personalTracks = Array(own.dropLast())
+        let after = model.posts.compactMap { model.song(for: $0)?.id }
+        for (before, now) in zip(heard, after) where before != own[5].id {
+            XCTAssertEqual(before, now)
+        }
+        XCTAssertFalse(after.contains(own[5].id))
+    }
+
     @MainActor
     func testAPostPlaysTheSongItWasGiven() throws {
         let model = try model()

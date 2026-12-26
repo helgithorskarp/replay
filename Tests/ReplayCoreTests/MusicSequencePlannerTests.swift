@@ -4,6 +4,46 @@ import Testing
 
 @Suite
 struct MusicSequencePlannerTests {
+    /// The reader's own songs: none again soon, and every one of them heard.
+    @Test(arguments: [2, 3, 5, 14, 30])
+    func ownSongsGoRoundTheFeed(count: Int) {
+        let songs = (0..<count).map { "personal:Song \($0).mp3" }
+        let posts = (0..<130).map { "post:\($0):story" }
+        let dealt = MusicSequencePlanner.deal(songs, over: posts)
+        let heard = posts.compactMap { dealt[$0] }
+        #expect(heard.count == posts.count)
+        #expect(Set(heard) == Set(songs))
+        for (place, song) in heard.enumerated() {
+            #expect(!heard[max(0, place - count / 2)..<place].contains(song))
+        }
+    }
+
+    @Test
+    func aPostThatSlipsInLeavesTheOthersTheirSongs() {
+        let songs = (0..<14).map { "personal:Song \($0).mp3" }
+        let posts = (0..<130).map { "post:\($0):story" }
+        let dealt = MusicSequencePlanner.deal(songs, over: posts)
+        var grown = posts
+        grown.insert("post:new", at: 40)
+        grown.append("post:last")
+        // While the app is open no song changes.
+        let kept = MusicSequencePlanner.deal(songs, over: grown, keeping: dealt)
+        #expect(posts.allSatisfy { kept[$0] == dealt[$0] })
+        #expect(kept["post:new"] != nil)
+        #expect(kept["post:new"] != dealt[posts[39]])
+        #expect(kept["post:new"] != dealt[posts[40]])
+        // The next time it is opened few do.
+        let again = MusicSequencePlanner.deal(songs, over: grown)
+        #expect(posts.count { again[$0] != dealt[$0] } < posts.count / 3)
+    }
+
+    @Test
+    func oneOwnSongPlaysEverywhereAndNoSongNowhere() {
+        let one = MusicSequencePlanner.deal(["only"], over: ["a", "b", "c"])
+        #expect(one == ["a": "only", "b": "only", "c": "only"])
+        #expect(MusicSequencePlanner.deal([], over: ["a"]).isEmpty)
+    }
+
     @Test
     func assignmentIsDeterministicAndEnforcesThreePostCooldown() throws {
         let tracks = (0..<9).map {

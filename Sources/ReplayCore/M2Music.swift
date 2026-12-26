@@ -468,6 +468,41 @@ public enum MusicSequencePlanner {
         return nearest.map { tracks[$0] }
     }
 
+    /// The reader's own songs, one for every post in the order of the feed. Nobody
+    /// knows how they sound, but a song that comes again at once is noticed, and so is
+    /// one that never comes. None is heard twice within half as many posts as there are
+    /// songs. Each post leans towards the same songs whatever stands beside it, so a
+    /// post that slips in changes few of the others.
+    public static func deal(
+        _ songs: [String],
+        over posts: [String],
+        keeping dealt: [String: String] = [:]
+    ) -> [String: String] {
+        let known = Set(songs)
+        let apart = songs.count / 2
+        var given = posts.map { post in
+            dealt[post].flatMap { known.contains($0) ? $0 : nil }
+        }
+        func heard(within reach: Int, of place: Int) -> Set<String> {
+            let around = max(0, place - reach)..<min(posts.count, place + reach + 1)
+            return Set(given[around].compactMap(\.self))
+        }
+        for place in posts.indices where given[place] == nil {
+            let liked = songs
+                .map { (seed: ReplayMath.stableSeed(posts[place], $0), song: $0) }
+                .sorted { ($0.seed, $0.song) < ($1.seed, $1.song) }
+                .map(\.song)
+            let near = heard(within: apart, of: place)
+            let beside = heard(within: 1, of: place)
+            given[place] = liked.first { !near.contains($0) }
+                ?? liked.first { !beside.contains($0) }
+                ?? liked.first
+        }
+        var result = dealt.filter { known.contains($0.value) }
+        for (post, song) in zip(posts, given) { result[post] = song }
+        return result
+    }
+
     private static func adjustedScore(
         _ item: (track: MusicTrack, distance: Double),
         post: PostSpec,
