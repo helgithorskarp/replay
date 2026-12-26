@@ -5,7 +5,14 @@
 
 # Replay
 
-Your camera roll holds years of days you never look at again. Replay turns them into a feed: full-screen posts, one memory at a time, made from the photos and videos already on your iPhone.
+You took a hundred photos that morning, and three of them are worth a post. Replay finds those three, puts what belongs together into one post, and turns your camera roll into a full-screen feed of your own life, entirely on your iPhone.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/replay-still.png">
+    <img src="docs/replay.webp" width="300" alt="Replay on an iPhone: the first photo opens out of its light on an earth at night, posts go by, and a tap on a place name closes a photo into its light">
+  </picture>
+</p>
 
 ![Five screens of Replay: the globe while the library is read, three posts, and the last page](docs/screens.png)
 
