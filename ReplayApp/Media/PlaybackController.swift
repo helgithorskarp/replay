@@ -114,6 +114,9 @@ final class PlaybackController {
 
     // MARK: - The page
 
+    /// The song the page on screen asked for, whether or not it can be heard now.
+    var songWanted: URL? { desk.wantedSong }
+
     /// The page has turned. Its song starts once the page has rested.
     func transitionMusic(to url: URL?) {
         change { $0.showSong(url) }

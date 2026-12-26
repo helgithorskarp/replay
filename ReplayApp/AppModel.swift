@@ -72,6 +72,7 @@ final class AppModel {
         didSet {
             if phase == .indexing, oldValue != .indexing { beginWait() }
             if phase == .ready || phase == .indexing { ensurePassAlive() }
+            if phase == .permissionDenied { playback.transitionMusic(to: nil) }
         }
     }
     var photoAuthorization: PHAuthorizationStatus = .notDetermined

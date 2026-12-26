@@ -113,7 +113,7 @@ struct SoundDesk {
     /// The clip on screen has not been asked to play yet.
     private(set) var isClipWaiting = false
 
-    private var wantedSong: URL?
+    private(set) var wantedSong: URL?
     private var playingSong: URL?
     private var restLeft: Float?
     private var unplayableSongs: Set<URL> = []

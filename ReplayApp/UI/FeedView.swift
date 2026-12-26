@@ -109,6 +109,13 @@ struct FeedView: View {
                 Color.black
                 if posts.isEmpty || model.phase == .emptyLibrary {
                     EmptyFeedView(showSettings: { settingsPresented = true })
+                        .onAppear {
+                            // The song belonged to a post, and there is no speaker
+                            // here to turn it off with.
+                            model.playback.transitionMusic(to: nil)
+                            // Undo shows the same post, and it has to begin again.
+                            lastActivatedPostID = nil
+                        }
                 } else {
                     FeedPagerView(
                         posts: posts,
@@ -198,14 +205,6 @@ struct FeedView: View {
                     .accessibilityHidden(lovedPresented)
                 }
 
-                // The post that was hidden may have been the only one there
-                // was, and then there is no pager to say so.
-                if posts.isEmpty, model.justHidden != nil {
-                    FeedMessageCapsule(message: .hidden, act: model.undoHide)
-                        .standsAsCaption()
-                        .transition(.opacity)
-                }
-
                 if let shelf = model.lovedShelf {
                     LovedFeedView(
                         posts: shelf,
@@ -258,6 +257,11 @@ struct FeedView: View {
             programmaticVisiblePostID = requested
             visiblePostID = requested
             recall += 1
+            // Undo can be quicker than the pager is gone, which then never appears
+            // anew and would leave the only post without its song.
+            if lastActivatedPostID == nil {
+                activatePost(requested, previousID: nil, activation: .automatic)
+            }
             model.clearVisiblePostRequest()
         }
         .sheet(isPresented: $settingsPresented) {

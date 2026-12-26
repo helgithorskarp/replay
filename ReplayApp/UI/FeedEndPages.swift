@@ -68,11 +68,17 @@ struct EmptyFeedView: View {
             .task(id: model.emptyFeed) { await followWiFi() }
     }
 
+    /// The post that was just hidden was the only one. Its message would stand on
+    /// the button of this page, so the way back is the second choice under it.
+    private var undo: MessageScreen.Action? {
+        model.justHidden == nil ? nil : .init("Undo") { model.undoHide() }
+    }
+
     private var words: MessageScreen.Words? {
         let settings = MessageScreen.Action("Settings") { showSettings() }
         switch model.emptyFeed {
         case .looking:
-            return .looking()
+            return .looking(other: undo)
         case .nothingChosen:
             return .init(
                 title: "No photos picked yet",
@@ -97,7 +103,8 @@ struct EmptyFeedView: View {
             return .init(
                 title: "Every post is hidden",
                 detail: "You can show them again in Settings, under Hidden photos and posts.",
-                action: settings
+                action: settings,
+                other: undo
             )
         case let .nothingUsable(count):
             return .init(
