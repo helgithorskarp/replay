@@ -541,9 +541,11 @@ struct FeedPagerView: UIViewRepresentable {
         }
 
         /// The foot's buttons, for a finger that is not turning the page: a
-        /// heart given while the photographs move could go to the wrong one.
+        /// heart given while the photographs move could go to the wrong one, and
+        /// share stands where the way back from the earth was a moment ago.
         private func isAButton(at point: CGPoint) -> Bool {
-            guard let collectionView, let parent, !parent.look.isClear, isStill
+            guard let collectionView, let parent, !parent.look.isClear,
+                  parent.look.visit == nil, isStill
             else { return false }
             let page = collectionView.bounds.size
             let line = page.height - ReplayStyle.footCentre, size = ReplayStyle.capsule

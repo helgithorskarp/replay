@@ -100,7 +100,14 @@ final class FeedLook {
 
     @ObservationIgnored private var touchedAt = ContinuousClock.now
 
-    func touched() { touchedAt = .now }
+    /// The last finger came while the photograph was still opening out of its
+    /// light. A tap is only known to be one when that is over.
+    @ObservationIgnored private(set) var wasTouchedEarly = false
+
+    func touched() {
+        touchedAt = .now
+        wasTouchedEarly = visit != nil
+    }
 
     /// Returns when nobody has touched the feed for this long and nothing else
     /// is being said. False when the page has gone meanwhile.

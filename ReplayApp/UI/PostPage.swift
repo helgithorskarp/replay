@@ -79,9 +79,10 @@ struct PostPage: View {
 
     /// On a clip a tap is about its sound, and the speaker comes back for a
     /// moment to show what happened. On a photograph it is about the top, which
-    /// stands over every loved post.
+    /// stands over every loved post. The second of two taps on the earth is about
+    /// neither.
     private func tapped(at _: CGPoint) {
-        guard pager.isStill(), !look.isAway else { return }
+        guard pager.isStill(), !look.isAway, !look.wasTouchedEarly else { return }
         guard visibleVideoAssetID != nil else {
             guard pager.kind == .feed else { return }
             if !look.showsTop { FeedLesson.learnt(FeedLesson.hasBroughtTheTopKey) }

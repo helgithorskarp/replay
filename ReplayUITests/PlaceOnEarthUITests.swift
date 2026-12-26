@@ -51,6 +51,14 @@ final class PlaceOnEarthUITests: XCTestCase {
         throw XCTSkip("no such post with a known place among the first")
     }
 
+    /// As a hand does it: `doubleTap` is over before anything has moved.
+    private func pressTwice(at point: CGPoint) {
+        var hand = Fingers()
+        hand.tap(point.x, point.y)
+        hand.tap(point.x, point.y, after: 0.15)
+        hand.play()
+    }
+
     private func assertBack(at before: String, _ line: UInt = #line) {
         XCTAssertTrue(share.waitForExistence(timeout: 4), "no photograph", line: line)
         XCTAssertTrue(back.waitForNonExistence(timeout: 2), line: line)
@@ -74,6 +82,25 @@ final class PlaceOnEarthUITests: XCTestCase {
         assertBack(at: before)
         XCTAssertEqual(share.frame.midY, line, accuracy: 0.5, "on the line of the words")
         XCTAssertTrue(app.buttons["Menu"].firstMatch.waitForNonExistence(timeout: 2))
+    }
+
+    /// The photograph is back at once, and share stands where the button was: the
+    /// second press of an impatient finger is for neither.
+    func testTheSecondPressOfTheButtonDoesNothing() throws {
+        launch()
+        app.swipeUp()
+        sleep(1)
+        let before = try goAway()
+        pressTwice(at: CGPoint(x: back.frame.midX, y: back.frame.midY))
+        assertBack(at: before)
+        sleep(2)
+        XCTAssertTrue(share.isHittable, "nothing is being shared")
+        let menu = app.buttons["Menu"].firstMatch
+        XCTAssertFalse(menu.exists)
+        XCTAssertTrue(isAway(words))
+        pressTwice(at: CGPoint(x: app.frame.midX, y: app.frame.height * 0.4))
+        assertBack(at: before)
+        XCTAssertTrue(menu.waitForNonExistence(timeout: 2), "the top leaves with the earth")
     }
 
     /// Said once, after everything else, on the line of the date, and the words
