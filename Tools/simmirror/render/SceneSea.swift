@@ -311,19 +311,30 @@ func pier(_ s: Settings, _ cache: URL) -> Scene {
     var scene = Scene()
     let sea = scene.material(Material(.water))
     let board = scene.material(
-        Material(.plain, V3(0.19, 0.145, 0.105), rough: 0.7, shine: 0.03, bumps: 0.03, bump: 0.045))
+        Material(.wood, V3(0.21, 0.165, 0.125), rough: 0.62, shine: 0.03, bumps: 0.150 / 0.14))
     let post = scene.material(Material(.plain, V3(0.10, 0.075, 0.055), bumps: 0.12, bump: 0.5))
     let size: Float = 60
     let waves = Waves(
         size: size, wind: s.number("wind", 5), towards: 1.9, height: s.number("ripples", 0.16), seed: 14)
     scene.waves = waves
-    // Waves with a shape near the camera, painted ones beyond.
-    let near = Land(n: 1025, size: 300) { x, z in
+    // Waves with a shape around the camera, painted ones beyond.
+    let near = Land(n: 1537, size: 300) { x, z in
         let far = max(abs(x), abs(z)) / 150
-        return waves.height(x, z, size: size) * (1 - simd_smoothstep(0.7, 1, far))
+        return waves.height(x, z, size: size) * (1 - simd_smoothstep(0.35, 1, far))
     }
     let middle = V3(0, 0, s.number("middle", -100))
-    scene.put(near.tiles(material: sea, at: middle), casts: false)
+    // Right before the camera the squares are small enough not to be seen.
+    let tile = near.step * 64
+    let around = s.list("near") ?? [0, 0]
+    let corner = V2(
+        ((around[0] + 150) / tile - 2).rounded(), ((around[1] - middle.z + 150) / tile - 2).rounded()) * tile - 150
+    let inside = { (x: Float, z: Float) in
+        x > corner.x && x < corner.x + 4 * tile && z > corner.y && z < corner.y + 4 * tile
+    }
+    let centre = corner + 2 * tile
+    let close = Land(n: 1281, size: 4 * tile) { x, z in near.smoothAt(x + centre.x, z + centre.y) }
+    scene.put(near.tiles(material: sea, at: middle, wanted: { !inside($0, $1) }), casts: false)
+    scene.put(close.tiles(material: sea, at: middle + V3(centre.x, 0, centre.y)), casts: false)
     var m = Mesh()
     let f: Float = 60_000
     let a = middle.z - 149.9
@@ -390,6 +401,7 @@ func pier(_ s: Settings, _ cache: URL) -> Scene {
             "skerry", seed: 51, width: 900, top: 60, steep: 1.3, cut: 0.30, fine: 1025, cache: cache
         ) { x, z in max(0, 1 - 2.6 * simd_length(V2(x, z * 1.3))) + 0.02 }
         var land = rock
+        land.soften(1)
         let top = land.h.max()!
         let foot = land.h.min()! + 9
         for j in 0..<land.n {
@@ -443,11 +455,12 @@ func pier(_ s: Settings, _ cache: URL) -> Scene {
             glow: s.number("home", 1.2), paint: V3(0.70, 0.68, 0.63), snowy: false)
     }
     let dark = scene.material(Material(.plain, V3(0.025, 0.025, 0.03)))
-    for one in s.values["people"] as? [[NSNumber]] ?? [] {
+    for (n, one) in (s.values["people"] as? [[NSNumber]] ?? []).enumerated() {
         let q = one.map(\.floatValue)
         scene.put(
             person(
-                height: q[3], stride: 0.08, arms: 0.05, coatMaterial: dark, legMaterial: dark, skinMaterial: dark),
+                height: q[3], stride: 0.2, arms: 0.12, pose: q.count > 4 ? Pose(rawValue: Int(q[4]))! : .stands,
+                longHair: n % 2 == 1, coatMaterial: dark, legMaterial: dark, skinMaterial: dark),
             place(V3(q[0], 1.7, q[1]), turn: q[2]))
     }
     return scene

@@ -184,8 +184,8 @@ func fireworks(_ s: Settings, _ cache: URL) -> Scene {
             let p = one.map(\.floatValue)
             scene.put(
                 person(
-                    height: p[3], stride: 0.04, arms: 0.03, coat: n % 3 != 1, hood: n % 4 == 3, coatMaterial: dark,
-                    legMaterial: dark, skinMaterial: dark), place(V3(p[0], q[1] - 0.02, p[1]), turn: p[2]))
+                    height: p[3], coat: n % 3 != 1, pose: Pose(rawValue: p.count > 4 ? Int(p[4]) : 1) ?? .stands,
+                    longHair: n % 2 == 1, coatMaterial: dark, legMaterial: dark, skinMaterial: dark), place(V3(p[0], q[1] - 0.02, p[1]), turn: p[2]))
         }
     }
     return scene

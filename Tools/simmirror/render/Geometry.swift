@@ -322,51 +322,81 @@ func solid(from low: V3, to high: V3, cell: Float, material: (V3) -> Int, _ shap
 }
 
 /// Somebody, seen from far away or against the light.
+enum Pose: Int { case walks = 0, stands, takesPicture, leans }
+
 func person(
     height: Float = 1.74, stride: Float = 0.25, arms: Float = 0.2, pack: Bool = false, coat: Bool = true,
-    hood: Bool = false, coatMaterial: Int, legMaterial: Int, skinMaterial: Int
+    hood: Bool = false, pose: Pose = .walks, longHair: Bool = false, coatMaterial: Int, legMaterial: Int,
+    skinMaterial: Int
 ) -> Mesh {
     let s = height / 1.75
     let hip = V3(0, 0.92, 0)
     let neck = V3(0, 1.45, 0.02)
-    let feet = [V3(0.10, 0.05, stride), V3(-0.10, 0.05, -stride)]
+    // Whoever stands puts the weight on one leg.
+    let still = pose != .walks
+    let feet =
+        still ? [V3(0.11, 0.05, 0.10), V3(-0.075, 0.05, -0.03)] : [V3(0.09, 0.05, stride), V3(-0.09, 0.05, -stride)]
     return solid(
-        from: V3(-0.55, -0.05, -0.75) * s, to: V3(0.55, 1.85, 0.75) * s, cell: 0.017 * s,
+        from: V3(-0.60, -0.05, -0.75) * s, to: V3(0.60, 1.90, 0.75) * s, cell: 0.015 * s,
         material: { p in
             let q = p / s
-            return q.y > 1.50
-                ? (hood ? coatMaterial : skinMaterial) : (q.y > (coat ? 0.70 : 0.95) ? coatMaterial : legMaterial)
+            if q.y > 1.50 && !(pose == .takesPicture && q.z > 0.16) { return hood || q.y > 1.675 ? coatMaterial : skinMaterial }
+            return q.y > (coat ? 0.78 : 0.95) || (abs(q.x) > 0.17 && q.y > 0.6) ? coatMaterial : legMaterial
         }
     ) { point in
-        let p = point / s
-        var d = Shape.pill(p, hip + V3(0, 0.06, 0), neck - V3(0, 0.14, 0), 0.155, 0.165)
-        d = Shape.join(d, Shape.pill(p, V3(-0.125, 1.375, 0), V3(0.125, 1.385, 0), 0.072, 0.072), 0.13)
-        d = Shape.join(d, Shape.pill(p, neck - V3(0, 0.05, 0), neck + V3(0, 0.1, 0.01), 0.058, 0.055), 0.05)
-        let head = p - V3(0, 1.63, 0.035)
-        d = Shape.join(d, simd_length(head / V3(0.082, 0.115, 0.098)) * 0.09 - 0.09, hood ? 0.09 : 0.03)
+        var p = point / s
+        if still {
+            p.x += 0.045 * exp(-pow((p.y - 0.98) / 0.30, 2)) - 0.020 * simd_smoothstep(1.35, 1.7, p.y)
+            p.y += 0.10 * p.x * exp(-pow((p.y - 1.36) / 0.12, 2))
+        }
+        p.z -= 0.035 * simd_smoothstep(1.1, 1.6, p.y) + (pose == .leans ? 0.20 * simd_smoothstep(0.9, 1.6, p.y) : 0)
+        let waist = 0.125 + 0.018 * simd_smoothstep(0.95, 1.35, p.y)
+        var d = Shape.pill(p, hip + V3(0, 0.04, 0), neck - V3(0, 0.17, 0), waist, 0.150)
+        d = Shape.join(d, Shape.pill(p, V3(-0.120, 1.372, 0), V3(0.120, 1.372, 0), 0.062, 0.062), 0.11)
+        d = Shape.join(d, Shape.pill(p, neck - V3(0, 0.05, 0), neck + V3(0, 0.1, 0.01), 0.062, 0.048), 0.05)
+        let head = p - V3(0, 1.625, 0.04)
+        d = Shape.join(d, simd_length(head / V3(0.080, 0.108, 0.096)) * 0.085 - 0.085, hood ? 0.07 : 0.015)
+        if hood {
+            d = Shape.join(d, Shape.pill(p, V3(0, 1.645, 0.02), V3(0, 1.53, -0.03), 0.098, 0.080), 0.06)
+        } else {  // a woollen hat, or hair
+            d = Shape.join(d, max(simd_length((p - V3(0, 1.675, 0.03)) / V3(0.092, 0.088, 0.104)) - 1, (1.655 - p.y) * 8) * 0.09, 0.015)
+            if longHair { d = Shape.join(d, Shape.pill(p, V3(0, 1.63, -0.02), V3(0, 1.40, -0.075), 0.085, 0.060), 0.03) }
+        }
         if coat {
             d = Shape.join(
                 d,
-                max(Shape.pill(p, V3(0, 0.62, 0), V3(0, 1.1, 0), 0.215, 0.15), 0.69 + 0.012 * sin(p.x * 30) - p.y),
+                max(Shape.pill(p, V3(0, 0.74, 0), V3(0, 1.1, 0), 0.178, 0.150), 0.775 + 0.010 * sin(p.x * 30) - p.y),
                 0.05)
         }
         for (n, foot) in feet.enumerated() {
             let side: Float = n == 0 ? 1 : -1
-            let knee = V3(0.10 * side, 0.50, foot.z * 0.55 + 0.05)
-            d = Shape.join(d, Shape.pill(p, V3(0.085 * side, 0.90, 0), knee, 0.088, 0.062), 0.05)
-            d = Shape.join(d, Shape.pill(p, knee, foot + V3(0, 0.04, -0.02), 0.060, 0.045), 0.02)
-            d = Shape.join(d, Shape.pill(p, foot, foot + V3(0, -0.01, 0.15), 0.045, 0.038), 0.03)
-            let shoulder = V3(0.172 * side, 1.365, 0)
+            let knee = V3((still ? 0.085 : 0.09) * side, 0.50, foot.z * 0.55 + (still && n == 1 ? 0.0 : 0.05))
+            d = Shape.join(d, Shape.pill(p, V3(0.075 * side, 0.88, 0), knee, 0.092, 0.070), 0.05)
+            d = Shape.join(d, Shape.pill(p, knee, foot + V3(0, 0.07, -0.02), 0.069, 0.060), 0.02)
+            d = Shape.join(d, Shape.pill(p, foot, foot + V3(0.02 * side, -0.008, 0.16), 0.056, 0.047), 0.03)
+            let shoulder = V3(0.165 * side, 1.355, 0)
             let swing = -side * arms
-            let rests = arms < 0.08  // hands in the pockets
-            let elbow = shoulder + V3((rests ? 0.085 : 0.045) * side, -0.27, swing * 0.35 - 0.05)
-            let hand = elbow + (rests ? V3(-0.07 * side, -0.19, 0.12) : V3(-0.01 * side, -0.23, swing * 0.5 + 0.07))
-            d = Shape.join(d, Shape.pill(p, shoulder, elbow, 0.062, 0.055), 0.06)
-            d = Shape.join(d, Shape.pill(p, elbow, hand, 0.054, 0.042), 0.03)
+            var elbow = shoulder + V3(0.045 * side, -0.27, swing * 0.35 - 0.05)
+            var hand = elbow + V3(-0.01 * side, -0.23, swing * 0.5 + 0.07)
+            switch pose {
+            case .stands:  // hands in the pockets
+                elbow = shoulder + V3(0.070 * side, -0.27, -0.05)
+                hand = elbow + V3(-0.075 * side, -0.17, 0.12)
+            case .takesPicture:
+                elbow = shoulder + V3(0.055 * side, -0.17, 0.17)
+                hand = V3(0.055 * side, 1.545, 0.36)
+            case .leans:
+                elbow = shoulder + V3(0.06 * side, -0.20, 0.16)
+                hand = V3(0.05 * side, 1.10, 0.40)
+            case .walks: break
+            }
+            d = Shape.join(d, Shape.pill(p, shoulder, elbow, 0.060, 0.054), 0.05)
+            d = Shape.join(d, Shape.pill(p, elbow, hand, 0.052, 0.040), 0.03)
         }
-        if pack { d = Shape.join(d, Shape.box(p - V3(0, 1.20, -0.24), V3(0.15, 0.25, 0.10), 0.06), 0.03) }
+        if pose == .takesPicture { d = min(d, Shape.box(p - V3(0, 1.575, 0.385), V3(0.078, 0.040, 0.006), 0.004)) }
+        if pack { d = Shape.join(d, Shape.box(p - V3(0, 1.17, -0.235), V3(0.140, 0.23, 0.085), 0.06), 0.03) }
         // Cloth hangs in folds.
-        if p.y < 1.48 { d += 0.007 * Noise.layers(p.x * 9 + p.y * 4, p.z * 9 - p.y * 3, 3, 77) }
+        if p.y < 1.48 { d += 0.006 * Noise.layers(p.x * 9 + p.y * 4, p.z * 9 - p.y * 3, 3, 77) }
         return d * 0.85 * s
     }
 }

@@ -427,6 +427,12 @@ inline Meeting meet(float3 from, float3 dir, uint mask, thread const World& w, c
     case WATER: {
         float4 wave = wavesAt(s.p.xz, w, f);
         float3 surface = normalize(float3(-wave.y, 1, -wave.z));
+        if (f.extra[1].z > 0) {
+            // Far away only the sides of the waves that face us can be seen, and the wind lies on them in streaks.
+            float gusts = noise(float3(s.p.xz / float2(140, 60), 3)) + 0.7f * noise(float3(s.p.xz / float2(900, 300), 5));
+            float lean = f.extra[1].z * ramp(dist, 25, 230) * (1 + 0.55f * gusts);
+            surface = normalize(surface - float3(dir.x, 0, dir.z) * lean);
+        }
         s.n = normalize(surface + (n - float3(0, 1, 0)));
         s.colour = f.waterColour.rgb;
         s.rough = f.water.w;

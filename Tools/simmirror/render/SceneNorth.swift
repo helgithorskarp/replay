@@ -254,7 +254,7 @@ func north(_ s: Settings, _ cache: URL) -> Scene {
         let y = q.count > 4 ? q[4] : whole.at(q[0], q[1])
         scene.put(
             person(
-                height: q[3], stride: 0.06, arms: 0.02, hood: n % 2 == 0, coatMaterial: dark, legMaterial: dark,
+                height: q[3], hood: n % 2 == 0, pose: .stands, coatMaterial: dark, legMaterial: dark,
                 skinMaterial: dark), place(V3(q[0], y - 0.02, q[1]), turn: q[2]))
     }
     return scene
