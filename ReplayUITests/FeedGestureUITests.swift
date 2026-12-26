@@ -306,6 +306,24 @@ final class FeedGestureUITests: XCTestCase {
         assertSettledPage(1, "and the feed still pages")
     }
 
+    /// The name is back half way through a swipe down, and a quick thumb is on it
+    /// before the page has landed. Then it goes to the top all the same.
+    func testReplayPressedBeforeThePageHasLanded() {
+        let name = app.buttons["Replay, back to the top"].frame
+        let (width, height) = (app.frame.width, app.frame.height)
+        for step in 1...3 {
+            app.swipeUp(velocity: .fast)
+            assertSettledPage(step)
+        }
+        var hands = Fingers()
+        hands.drag(from: (width / 2, height * 0.3), to: (width / 2, height * 0.75), for: 0.12)
+        hands.tap(name.minX + 30, name.midY, after: 0.1)
+        hands.play()
+        assertSettledPage(0, "pressed while the page was still on its way")
+        app.swipeUp()
+        assertSettledPage(1, "and the feed still pages")
+    }
+
     /// There on the first post, gone with the first swipe on, back with a tap or
     /// a swipe the other way.
     func testTheTopComesAndGoes() {

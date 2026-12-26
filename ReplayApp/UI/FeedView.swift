@@ -462,6 +462,8 @@ struct FeedPagerView: UIViewRepresentable {
         /// resumed post. Later commands, such as "Back to the top", animate.
         private var hasPlacedInitialPage = false
         private var lastRecall = 0
+        /// The app has asked for a page and has not been taken there yet.
+        private var isOwedACommand: Bool { parent.map { $0.recall != lastRecall } ?? false }
         private var lookGestures: FeedLookGestures?
         /// Further than this, a command crossfades instead of flying past
         /// every photograph in between.
@@ -974,9 +976,12 @@ struct FeedPagerView: UIViewRepresentable {
             guard let collectionView, let parent, hasLaidOut else { return }
             let height = collectionView.bounds.height
             guard height > 0 else { return }
+            // A button pressed while the page was still on its way is answered
+            // when it has landed. See `settle`.
+            if isOwedACommand, scrollIsInMotion { return }
             let superseded = supersededBindingID
             supersededBindingID = nil
-            let isRecalled = parent.recall != lastRecall
+            let isRecalled = isOwedACommand
             lastRecall = parent.recall
             guard let targetID = parent.visiblePostID,
                   let index = pageIDs.firstIndex(of: targetID)
@@ -1000,7 +1005,7 @@ struct FeedPagerView: UIViewRepresentable {
             guard isRecalled || targetID != superseded else { return }
             // Never fight a live touch: the settle handler reports where the
             // user actually lands and the binding follows.
-            guard !readerOwnsScroll else { return }
+            guard isRecalled || !readerOwnsScroll else { return }
             let distance = abs(index - offsetPage(height: height, in: collectionView))
             let isNear = distance <= Self.longestJourney
                 && !UIAccessibility.isReduceMotionEnabled
@@ -1185,7 +1190,13 @@ struct FeedPagerView: UIViewRepresentable {
             // moment: the reader has landed, and the page they landed on is the
             // anchor the new shape is hung on. Every exit from here is a
             // landing, including the ones that find nothing to record.
-            defer { applyDeferredUpdateIfNeeded() }
+            // Whatever they asked for meanwhile comes after it, and the page they
+            // land on does not take its place in the binding.
+            let isOwed = isOwedACommand
+            defer {
+                applyDeferredUpdateIfNeeded()
+                if isOwed, isOwedACommand { followExternalCommand() }
+            }
             let height = scrollView.bounds.height
             guard height > 0, !pages.isEmpty else { return }
             let index = max(
@@ -1205,7 +1216,7 @@ struct FeedPagerView: UIViewRepresentable {
                 parent?.model.cancelShare(unlessShowing: id)
                 activeState.activePostID = id
                 lastKnownID = id
-                if parent?.visiblePostID != id {
+                if !isOwed, parent?.visiblePostID != id {
                     supersededBindingID = parent?.visiblePostID
                     parent?.visiblePostID = id
                 }
