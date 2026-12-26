@@ -1371,9 +1371,9 @@ extension FeedRanker {
         let placed = Set(order).union(behind)
         var left = selected.indices.filter { !placed.contains($0) }
         var arranged = order
-        // One or two that found no place between them do not come after the last post.
+        // One or two that found no place between them do not come after the last posts.
         if !left.isEmpty, left.count < 4, order.count > window {
-            arranged.insert(contentsOf: left, at: order.count - 1)
+            arranged.insert(contentsOf: left, at: order.count - 2)
             left = []
         }
         selected = (arranged + left).map { selected[$0] }
@@ -1473,48 +1473,63 @@ extension FeedRanker {
 
     /// The end of a feed that is arranged to the last post.
     ///
-    /// What found no place, since the last screenful tells the same day, goes in
-    /// above it, as far down as it stands clear of that day. Then the strongest of
-    /// the last third with somebody in it closes the feed, people together before
-    /// somebody alone: strongest first would end it on the plainest picture there is.
+    /// The strongest of the second half with somebody in it closes the feed, people
+    /// together before somebody alone, and the strongest of the others stands before
+    /// it: strongest first would end on the two plainest pictures there are, and by the
+    /// last third a long feed has few good ones left to choose from. What found no
+    /// place, since the last screenful tells the same day, goes in above them, as far
+    /// down as it stands clear of that day.
     private static func finish(
         _ chosen: inout [Int], _ left: [Int], cards: [StorefrontCard],
         window: Int, lookBar: Double
     ) {
-        /// Nothing in a screenful tells one day, or shows one picture, twice.
-        func keepsApart(_ order: [Int], around place: Int) -> Bool {
-            let first = max(0, place - window), last = min(order.count - 1, place + window)
-            guard first < last else { return true }
-            return (first..<last).allSatisfy { at in
-                order[(at + 1)...min(last, at + window)].allSatisfy { next in
-                    let a = cards[order[at]], b = cards[next]
-                    return a.days.isDisjoint(with: b.days)
-                        && a.events.isDisjoint(with: b.events)
-                        && (ReplayMath.vectorDistance(a.cover, b.cover) ?? .infinity)
-                            >= lookBar
+        /// No post in a screenful of this place tells its day, or shows its picture.
+        func standsClear(_ place: Int, in order: [Int]) -> Bool {
+            let post = cards[order[place]]
+            return (max(0, place - window)...min(order.count - 1, place + window))
+                .allSatisfy { at in
+                    let other = cards[order[at]]
+                    return at == place || (post.days.isDisjoint(with: other.days)
+                        && post.events.isDisjoint(with: other.events)
+                        && (ReplayMath.vectorDistance(post.cover, other.cover) ?? .infinity)
+                            >= lookBar)
                 }
+        }
+        /// Moves one post down to where `behind` others follow it. Those it passes
+        /// close up by a place. If that brought two of one day too near each other, they
+        /// were a place short of it before, and a feed of two screenfuls, where that is
+        /// so of every day, had no end at all.
+        func close(with index: Int, behind: Int) -> Bool {
+            var order = chosen.filter { $0 != index }
+            let place = order.count - behind
+            order.insert(index, at: place)
+            guard standsClear(place, in: order) else { return false }
+            chosen = order
+            return true
+        }
+        // Nothing leaves the first screenful for the end. A pet is this far down because
+        // it was seen often enough by now, and a clip shows nobody until it plays.
+        let closers = chosen.dropFirst(max(window, chosen.count / 2))
+            .filter { index in
+                !cards[index].clip
+                    && cards[index].subjects.allSatisfy { RecurringSubjectBudget.pet($0) == nil }
+            }
+            .sorted { cards[$0].appeal > cards[$1].appeal }
+        let people = closers.filter { cards[$0].peopled }
+        let last = (people.filter { cards[$0].together }
+            + people.filter { !cards[$0].together })
+            .first { close(with: $0, behind: 0) }
+        if let last {
+            _ = closers.first {
+                $0 != last && cards[$0].subjects.isDisjoint(with: cards[last].subjects)
+                    && close(with: $0, behind: 1)
             }
         }
         for index in left {
-            for place in stride(from: chosen.count - 1, to: window, by: -1) {
+            for place in stride(from: chosen.count - 2, to: window, by: -1) {
                 var order = chosen
                 order.insert(index, at: place)
-                if keepsApart(order, around: place) { chosen = order; break }
-            }
-        }
-        guard chosen.count > window else { return }
-        let closers = chosen.indices.suffix(max(window, chosen.count / 3))
-            .filter { cards[chosen[$0]].peopled && !cards[chosen[$0]].clip }
-            .sorted {
-                let a = cards[chosen[$0]], b = cards[chosen[$1]]
-                return a.together == b.together ? a.appeal > b.appeal : a.together
-            }
-        for place in closers {
-            var order = chosen
-            order.append(order.remove(at: place))
-            if keepsApart(order, around: place), keepsApart(order, around: order.count - 1) {
-                chosen = order
-                return
+                if standsClear(place, in: order) { chosen = order; break }
             }
         }
     }

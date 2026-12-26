@@ -107,11 +107,11 @@ struct FeedEditorTests {
     @Test("The last post is a good one, and a day the end has told goes in further up")
     func anEnding() {
         let cards = (0..<45).map {
-            card(0.90 - Double($0) / 100, day: "\($0)", peopled: $0 != 30, look: $0)
+            card(0.90 - Double($0) / 100, day: "\($0)", peopled: $0 != 22, look: $0)
         }
-        // The strongest of the last third with somebody in it.
+        // The strongest of the second half with somebody in it.
         let met = order(cards, slots: 45)
-        #expect(met.last == 31, "\(met)")
+        #expect(met.last == 23, "\(met)")
         #expect(met.sorted() == Array(0..<45))
         // Only a part of a feed has no ending.
         #expect(order(cards, slots: 40).last == 39)
@@ -211,7 +211,7 @@ struct FeedEditorTests {
     @Test("Posts that go leave the others where they were and take no part in the end")
     func theEndAfterTheCut() {
         let cards = (0..<45).map {
-            card(0.90 - Double($0) / 100, day: "\($0)", peopled: $0 != 28, look: $0)
+            card(0.90 - Double($0) / 100, day: "\($0)", peopled: $0 != 20, look: $0)
         }
         let met = FeedRanker.storefrontOrder(
             cards, after: [], slots: 45, window: 12, lookBar: 0.55,
@@ -219,7 +219,7 @@ struct FeedEditorTests {
         )
         #expect(met.sorted() == Array(0..<41), "\(met)")
         #expect(Array(met.prefix(12)) == Array(order(cards, slots: 45).prefix(12)))
-        #expect(met.last == 29, "\(met)")
+        #expect(met.last == 21, "\(met)")
         // What earned a place in front of the last third keeps it.
         #expect(FeedRanker.storefrontOrder(
             cards, after: [], slots: 45, window: 12, lookBar: 0.55,
@@ -232,6 +232,47 @@ struct FeedEditorTests {
             friends, after: [], slots: 45, window: 12, lookBar: 0.55,
             without: Set(41..<45)
         ).last == 33)
+    }
+
+    @Test("The post before the farewell is a strong one too, and about something else")
+    func thePostBeforeTheLast() {
+        var cards = (0..<40).map {
+            card(0.90 - Double($0) / 100, day: "\($0)", look: $0)
+        }
+        #expect(order(cards, slots: 40).suffix(2) == [21, 20])
+        cards[20].subjects = ["baby"]
+        cards[21].subjects = ["baby"]
+        #expect(order(cards, slots: 40).suffix(2) == [22, 20])
+        // A clip shows nobody until it plays.
+        cards[22].clip = true
+        #expect(order(cards, slots: 40).suffix(2) == [23, 20])
+    }
+
+    @Test("A pet that waited its turn to the end does not end the feed")
+    func thePetIsNotTheFarewell() {
+        let cards = (0..<60).map {
+            $0 < 10
+                ? card(0.80, day: "\($0)", peopled: false, subject: "dog", look: $0)
+                : card(0.90 - Double($0) / 400, day: "\($0)", look: $0)
+        }
+        let met = order(cards, slots: 60)
+        #expect(met.suffix(20).contains { $0 < 10 }, "\(met)")
+        #expect(met.suffix(2).allSatisfy { $0 >= 10 }, "\(met)")
+    }
+
+    @Test("A short feed ends well although its days come round again")
+    func theEndOfAShortFeed() {
+        // Each of the first days is told once more, as soon as a screenful has passed.
+        let cards = (0..<25).map {
+            card(0.90 - Double($0) / 100, day: "\($0 % 13)", look: $0)
+        }
+        #expect(order(cards, slots: 25) == Array(0..<25).filter { ![12, 13].contains($0) }
+            + [13, 12])
+        // What a reader is shown first is not kept for the end.
+        let few = (0..<14).map {
+            card(0.90 - Double($0) / 100, day: "\($0)", look: $0)
+        }
+        #expect(Array(order(few, slots: 14).prefix(12)) == Array(0..<12))
     }
 
     @Test("Between equals the opening changes place, subject and shape")
