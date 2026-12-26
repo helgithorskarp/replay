@@ -8,8 +8,8 @@ import Foundation
 /// looks at a finished post once more, beside everything its occasions left over.
 ///
 /// No post grows, and nothing is taken from another post. A picture comes in only
-/// when it is clearly better, by the reading that decides what a post opens on, and
-/// never as a second look at one that stays.
+/// when it is clearly better, by the reading that decides what a post opens on. A
+/// second look at one that stays only ever takes the seat of a face in the lens.
 extension FeedRanker {
     struct BestSeats {
         var covers = 0
@@ -228,7 +228,11 @@ extension FeedRanker {
                     guard changes > 0 else { break }
                     let when = date(id)
                     let like = ids.filter { isSecondLook(id, at: $0) }
-                    guard like.count <= 1, like.first != ids[0] else { continue }
+                    // Two people again before the view the post opens on, and another
+                    // two: better than one face pressed into the lens.
+                    let besideTheCover = like == [ids[0]] && desk.presence(id) >= 1.5
+                    guard like.count <= 1, like.first != ids[0] || besideTheCover
+                    else { continue }
                     // Variety stays: no more than half the pictures, or two, are of as
                     // many people.
                     let company = desk.presence(id) > 0 ? ids.filter {
@@ -245,7 +249,8 @@ extension FeedRanker {
                         >= context.configuration.maximumFramesPerSceneGroup
                     let events = Dictionary(grouping: ids) { context.eventOfAsset[$0] }
                     let event = context.eventOfAsset[id]
-                    let leaver = (like.isEmpty ? Array(ids.dropFirst()) : like)
+                    let leaver = (like.isEmpty ? Array(ids.dropFirst())
+                        : besideTheCover ? ids.dropFirst().filter(desk.isInTheLens) : like)
                         .filter { old in
                             guard !isFull || (old != ids[0] && taken.contains(old))
                             else { return false }

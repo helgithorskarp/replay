@@ -17,6 +17,8 @@ struct BestSeatsTests {
         var label: String?
         var latitude: Double? = 38.70
         var clip = false
+        /// How wide and high each face is, of the whole picture.
+        var side = 0.25
 
         var vector: [Double] {
             var vector = [Double](repeating: 0, count: 64)
@@ -31,8 +33,10 @@ struct BestSeatsTests {
     /// One post, the pictures its day left over, and a library around them large
     /// enough to have bars of its own. Left over and not offered means that a wall
     /// turned them away.
+    ///
+    /// - Parameter usual: how large faces are in the rest of the library.
     private func told(
-        _ post: [Frame], left: [Frame] = [], offered: Bool = true
+        _ post: [Frame], left: [Frame] = [], offered: Bool = true, usual: Double = 0.25
     ) -> (ids: [String], outcome: FeedRanker.BestSeats) {
         var assets: [AssetRecord] = []
         var signals: [String: VisionSignals] = [:]
@@ -47,7 +51,9 @@ struct BestSeatsTests {
             signals[f.id] = VisionSignals(
                 assetID: f.id, aestheticScore: 0.6,
                 faceRects: (0..<f.faces).map {
-                    NormalizedRect(x: 0.05 + Double($0) * 0.3, y: 0.3, width: 0.25, height: 0.25)
+                    NormalizedRect(
+                        x: 0.05 + Double($0) * 0.3, y: 0.3, width: f.side, height: f.side
+                    )
                 },
                 sceneLabels: [SceneLabel(f.label ?? "outdoor", confidence: 0.8)],
                 featureVector: f.vector
@@ -60,7 +66,7 @@ struct BestSeatsTests {
             let worth = 0.5 + Double(k % 10) / 25
             add(Frame(
                 id: "other-\(k)", minute: minute, worth: worth,
-                axis: 20 + k % 40, tilt: Double(k) * 0.03, faces: k % 2
+                axis: 20 + k % 40, tilt: Double(k) * 0.03, faces: k % 2, side: usual
             ))
         }
         let byID = Dictionary(uniqueKeysWithValues: assets.map { ($0.stableID, $0) })
@@ -153,6 +159,22 @@ struct BestSeatsTests {
             id: "again", minute: 60, worth: 0.84, axis: 0, tilt: 0.3, faces: 2
         )
         #expect(told(walk, left: [again]).ids == walk.map(\.id))
+    }
+
+    @Test("A face pressed into the lens gives its seat to two people before the same view")
+    func theLensGivesWay() {
+        // On other pages faces are a tenth of the picture across, here nearly all of it.
+        var day = walk
+        day[2] = Frame(id: "nose", minute: 80, worth: 0.60, axis: 6, faces: 1, side: 0.9)
+        let others = Frame(
+            id: "the others", minute: 2, worth: 0.80, axis: 0, tilt: 0.5, faces: 2
+        )
+        #expect(told(day, left: [others], usual: 0.1).ids == ["couple", "the others", "river"])
+        // Only the face in the lens gives way to that, no view.
+        #expect(told(walk, left: [others], usual: 0.1).ids == walk.map(\.id))
+        var alone = others
+        alone.faces = 1
+        #expect(told(day, left: [alone], usual: 0.1).ids == day.map(\.id))
     }
 
     @Test("A fourth picture of one sitting takes the place of one of the three")
