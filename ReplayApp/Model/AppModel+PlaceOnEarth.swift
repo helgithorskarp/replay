@@ -55,7 +55,7 @@ struct PlaceLight: Sendable {
         let videos = records.count { $0.mediaType == .video }
         let count = AppModel.counted(photos: records.count - videos, videos: videos)
             + (isTown ? "" : " nearby")
-        guard isWhole else { return "\(count) so far" }
+        guard isWhole else { return count }
         let inOrder = records.sorted { $0.creationDate < $1.creationDate }
         guard let first = inOrder.first, let last = inOrder.last,
               !records.contains(where: { MetadataPrefilter.isNoDate($0.creationDate) })

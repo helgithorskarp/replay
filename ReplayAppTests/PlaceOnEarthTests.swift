@@ -67,7 +67,7 @@ struct PlaceOnEarthTests {
     @Test("What is not certain is not said")
     func careful() {
         let often = [record("a", Self.lisbon), record("b", Self.lisbon, daysLater: 800)]
-        #expect(words(often, isWhole: false) == "2 photos so far")
+        #expect(words(often, isWhole: false) == "2 photos", "no years while more can come")
         #expect(words(often, isTown: false) == "2 photos nearby, 2023 to 2026")
         var lost = often
         lost[0].creationDate = Date(timeIntervalSince1970: 0)
@@ -109,14 +109,14 @@ struct PlaceOnEarthTests {
         #expect(light.survey.places.count == 1)
     }
 
-    @Test("While the library is still being read the number is only what is known so far")
+    @Test("While the library is still being read it says no years")
     func reading() async throws {
         let one = post(["a"])
         let model = model([record("a", Self.lisbon)], [one]) {
             $0.checkpoint.lastCompletedAt = nil
         }
         let light = try #require(await model.placeLight(of: one))
-        #expect(light.words == "1 photo nearby so far")
+        #expect(light.words == "1 photo nearby")
     }
 
     // MARK: Who can
