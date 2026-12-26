@@ -129,6 +129,22 @@ final class KeptAndHiddenTests: XCTestCase {
         model.undoHide()
         let isBack = try await plays(track.url)
         XCTAssertTrue(isBack, "with its song")
+
+        // With Loved open over it the song is Loved's, until that is empty too.
+        let loved = post("loved", ["3"])
+        let other = try XCTUnwrap(model.musicLibrary.flatMap { all in
+            all.tracks.last.flatMap { all.song(id: $0.id) }
+        })
+        model.persisted.preferences.otherSongs["loved"] = [other.id]
+        model.lovedShelf = [loved]
+        let lovedPlays = try await plays(other.url)
+        XCTAssertTrue(lovedPlays)
+        model.hide(post: only, undoLifetime: .seconds(60))
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertEqual(model.playback.songWanted, other.url)
+        model.lovedShelf = []
+        let nothingLoved = try await plays(nil)
+        XCTAssertTrue(nothingLoved)
     }
 
     /// The tests run inside the installed app, beside a real feed.

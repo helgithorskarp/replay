@@ -111,8 +111,9 @@ struct FeedView: View {
                     EmptyFeedView(showSettings: { settingsPresented = true })
                         .onAppear {
                             // The song belonged to a post, and there is no speaker
-                            // here to turn it off with.
-                            model.playback.transitionMusic(to: nil)
+                            // here to turn it off with. With Loved open over it,
+                            // the song is Loved's.
+                            if !lovedPresented { model.playback.transitionMusic(to: nil) }
                             // Undo shows the same post, and it has to begin again.
                             lastActivatedPostID = nil
                         }
@@ -309,8 +310,11 @@ struct FeedView: View {
         withAnimation(ReplayStyle.reducedMotion) {
             model.lovedShelf = isShown ? model.lovedPosts : nil
         }
-        if !isShown, let currentPost {
-            model.playback.transitionMusic(to: model.song(for: currentPost)?.url)
+        if !isShown {
+            // The feed can have lost its last post meanwhile, and then there is
+            // nothing under Loved for a song to belong to.
+            let post = model.phase == .emptyLibrary ? nil : currentPost
+            model.playback.transitionMusic(to: post.flatMap { model.song(for: $0)?.url })
         }
     }
 

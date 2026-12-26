@@ -36,6 +36,7 @@ struct LovedFeedView: View {
                     // A double tap is how VoiceOver presses anything at all.
                     spokenDetail: "Love a post to keep it here."
                 )
+                .onAppear { model.playback.transitionMusic(to: nil) }
                 WallHeader(close: close).pinnedAsHeader()
             } else if isWall {
                 LovedWall(
