@@ -980,15 +980,16 @@ final class AppModel {
         } else if !retryableFailureIDs.isEmpty {
             // Offline failures are retried a bounded batch per pass: a download that
             // failed once heals without a manual rebuild, and many evicted originals
-            // cannot flood the network on every library change.
+            // cannot flood the network on every library change. Any of them can be in
+            // it, or two dozen files that never open would keep the others waiting.
             var retried = 0
             // One that is on the phone asks nothing of the network, and what went
             // wrong with it may have been the moment.
             let onThePhone = retryableFailureIDs.filter {
                 persisted.ioFailureReasons[$0] == Self.failedLookReason
             }
-            for assetID in retryableFailureIDs.sorted().prefix(24)
-                + onThePhone.sorted().prefix(240) {
+            for assetID in retryableFailureIDs.shuffled().prefix(24)
+                + onThePhone.shuffled().prefix(240) {
                 persisted.ioFailureReasons.removeValue(forKey: assetID)
                 if persisted.signals[assetID] != nil {
                     if isCatchUp, needsWords(assetID) { owe([assetID]) }
