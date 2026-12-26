@@ -876,8 +876,8 @@ extension FeedRanker {
     /// something that is gone. Two or more are still the event they were let
     /// through as.
     static func withdrawLeftAlone(
-        selected: inout [Int], approved: [Int: [String]], postBar: Double,
-        prepared: [PreparedPost], assetsByID: [String: AssetRecord],
+        selected: inout [Int], approved: [Int: [String]], takes: [String: String],
+        postBar: Double, prepared: [PreparedPost], assetsByID: [String: AssetRecord],
         context: RankingContext
     ) -> [Int] {
         guard postBar > 0, !RuleSwitches.isDisabled("rank.editorLooksAgain")
@@ -889,7 +889,9 @@ extension FeedRanker {
                   spec.orderedAssetIDs.count == 1, let only = spec.orderedAssetIDs.first,
                   assetsByID[only]?.isFavorite != true, let worth = context.worthByID[only]
             else { return false }
-            return worth < bar(for: spec, postBar: postBar, desk: desk)
+            // The take in which they laugh came for the sake of the post, not to end it.
+            let given = takes[only].flatMap { context.worthByID[$0] } ?? 0
+            return max(worth, given) < bar(for: spec, postBar: postBar, desk: desk)
         }
         let leaving = Set(gone)
         selected.removeAll { leaving.contains($0) }

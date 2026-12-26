@@ -324,6 +324,10 @@ public struct VisionSignals: Codable, Hashable, Sendable {
     /// then no take is called the better one on account of its faces.
     public var faceQuality: Double?
 
+    /// Who smiles in it. Asked only of takes a finished feed chooses between, so
+    /// `nil` means nobody asked, and nothing is chosen by it.
+    public var expression: FaceExpression?
+
     /// True for a clip of which one moment was looked at, while somebody was
     /// waiting for their first feed. It still has its other moments coming: before
     /// it is shown, or behind the reader.
@@ -376,6 +380,9 @@ public struct VisionSignals: Codable, Hashable, Sendable {
         )
         faceQuality = try container.decodeIfPresent(
             Double.self, forKey: .faceQuality
+        )
+        expression = try container.decodeIfPresent(
+            FaceExpression.self, forKey: .expression
         )
         isGlance = try container.decodeIfPresent(Bool.self, forKey: .isGlance)
     }

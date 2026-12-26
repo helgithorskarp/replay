@@ -5,16 +5,16 @@ import ImageIO
 import ReplayCore
 import Vision
 
-/// What a crop of each picture may not lose, and how well the people in it came
-/// out, for pictures on this disk:
+/// What a crop of each picture may not lose, how well the people in it came out
+/// and who of them smiles, for pictures on this disk:
 ///
 ///     replay-ingest --framings <snapshot.json> <out-folder> <frames-folder>...
 ///
 /// The phone measures a photograph when it is about to be shown; here every
 /// picture that has a frame is measured, by the same code and at the same size,
-/// and lands in `<out-folder>/<stem>.framings.json` and `<stem>.faces.json`,
-/// which every harness reads beside the snapshot or through `REPLAY_FRAMINGS`
-/// and `REPLAY_FACES`.
+/// and lands in `<out-folder>/<stem>.framings.json`, `<stem>.faces.json` and
+/// `<stem>.expressions.json`, which every harness reads beside the snapshot or
+/// through `REPLAY_FRAMINGS` and `REPLAY_FACES`.
 ///
 /// A file iCloud has evicted is counted and never opened.
 enum Framings {
@@ -40,8 +40,17 @@ enum Framings {
         let knownFaces = (try? Data(contentsOf: outFaces)).flatMap {
             try? JSONDecoder().decode([String: Double].self, from: $0)
         }
-        let waiting = ids.filter { known[$0] == nil || knownFaces == nil }
-        let found = Found(known, faces: knownFaces ?? [:])
+        let outSmiles = paths[1].appendingPathComponent(
+            "\(stem)\(ShippedInputs.expressionsSuffix)"
+        )
+        let knownSmiles = (try? Data(contentsOf: outSmiles)).flatMap {
+            try? JSONDecoder().decode([String: FaceExpression].self, from: $0)
+        } ?? [:]
+        let waiting = ids.filter {
+            known[$0] == nil || knownFaces == nil
+                || knownFaces?[$0] != nil && knownSmiles[$0] == nil
+        }
+        let found = Found(known, faces: knownFaces ?? [:], smiles: knownSmiles)
         let queue = OperationQueue()
         queue.maxConcurrentOperationCount = 4
         for id in waiting {
@@ -53,8 +62,11 @@ enum Framings {
                         .first { FileManager.default.fileExists(atPath: $0.path) }
                     guard let picture, !Plates.isEvicted(picture),
                           let image = decoded(picture) else { return }
-                    if let quality = faceQuality(of: image) {
+                    if let quality = knownFaces?[id] ?? faceQuality(of: image) {
                         found.keep(quality, for: id)
+                        found.keep(
+                            ExpressionReader.read(image) ?? FaceExpression(faces: 0), for: id
+                        )
                     }
                     guard known[id] == nil,
                           let framing = FramingReader.read(image) else { return }
@@ -68,6 +80,7 @@ enum Framings {
         do {
             try encoder.encode(found.all).write(to: out, options: .atomic)
             try encoder.encode(found.allFaces).write(to: outFaces, options: .atomic)
+            try encoder.encode(found.allSmiles).write(to: outSmiles, options: .atomic)
         } catch {
             print("could not write \(out.path): \(error.localizedDescription)")
             exit(1)
@@ -101,9 +114,14 @@ enum Framings {
         private let lock = NSLock()
         private var framings: [String: PhotoFraming]
         private var faces: [String: Double]
-        init(_ known: [String: PhotoFraming], faces: [String: Double]) {
+        private var smiles: [String: FaceExpression]
+        init(
+            _ known: [String: PhotoFraming], faces: [String: Double],
+            smiles: [String: FaceExpression]
+        ) {
             framings = known
             self.faces = faces
+            self.smiles = smiles
         }
         func keep(_ framing: PhotoFraming, for id: String) {
             lock.withLock { framings[id] = framing }
@@ -111,6 +129,10 @@ enum Framings {
         func keep(_ quality: Double, for id: String) {
             lock.withLock { faces[id] = quality }
         }
+        func keep(_ expression: FaceExpression, for id: String) {
+            lock.withLock { smiles[id] = expression }
+        }
+        var allSmiles: [String: FaceExpression] { lock.withLock { smiles } }
         var all: [String: PhotoFraming] { lock.withLock { framings } }
         var allFaces: [String: Double] { lock.withLock { faces } }
     }

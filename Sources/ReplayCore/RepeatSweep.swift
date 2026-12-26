@@ -13,8 +13,11 @@ extension FeedRanker {
         var withdrawn: [Int] = []
         /// Copies whose place their own source took.
         var sources = 0
-        /// Pictures whose place a better take of the same shot took.
-        var betterTakes = 0
+        /// By a better take of the same shot, the picture whose place it took.
+        var betterTakes: [String: String] = [:]
+        /// By the picture shown: it and its takes, when somebody still has to look who
+        /// smiles in one of them.
+        var unasked: [String: [String]] = [:]
     }
 
     static func takeDownRepeats(
@@ -30,8 +33,9 @@ extension FeedRanker {
         outcome.sources = showSources(
             of: selected, prepared: &prepared, assetsByID: assetsByID, context: context
         )
-        outcome.betterTakes = showBetterTakes(
-            of: selected, prepared: &prepared, assetsByID: assetsByID, context: context
+        showBetterTakes(
+            of: selected, prepared: &prepared, assetsByID: assetsByID, context: context,
+            outcome: &outcome
         )
         let queue = context.feedState.queue
         let tellings = queue.map {
@@ -73,7 +77,6 @@ extension FeedRanker {
         assetsByID: [String: AssetRecord],
         context: RankingContext
     ) -> Int {
-        guard !RuleSwitches.isDisabled("rank.copyGivesWayToSource") else { return 0 }
         let shot = context.sameShot
         var up = Set(context.feedState.queue.flatMap(\.orderedAssetIDs))
         for index in selected { up.formUnion(prepared[index].spec.orderedAssetIDs) }
@@ -128,9 +131,10 @@ extension FeedRanker {
         of selected: [Int],
         prepared: inout [PreparedPost],
         assetsByID: [String: AssetRecord],
-        context: RankingContext
-    ) -> Int {
-        guard !context.takes.isEmpty else { return 0 }
+        context: RankingContext,
+        outcome: inout RepeatSweep
+    ) {
+        guard !context.takes.isEmpty else { return }
         let window = PostCandidateGenerator.sittingChainGap
         func minute(_ asset: AssetRecord) -> Int {
             Int((asset.creationDate.timeIntervalSinceReferenceDate / window).rounded(.down))
@@ -143,31 +147,36 @@ extension FeedRanker {
             guard let at = assetsByID[id].map(minute) else { continue }
             for neighbour in (at - 1)...(at + 1) { near[neighbour] = [] }
         }
-        guard !near.isEmpty else { return 0 }
+        guard !near.isEmpty else { return }
         for asset in context.assets
         where context.signals[asset.stableID]?.faceQuality != nil
             && context.takes.contains(asset.stableID) {
             near[minute(asset)]?.append(asset.stableID)
         }
-        var swapped = 0
+        let shot = context.sameShot
         for index in selected {
             var better: [String: String] = [:]
             for id in prepared[index].spec.orderedAssetIDs {
                 guard let at = assetsByID[id].map(minute) else { continue }
                 let others = ((at - 1)...(at + 1)).flatMap { near[$0] ?? [] }
                     .filter { !up.contains($0) }
-                if let take = SameShot.betterTake(
-                    of: id, among: others, in: context.sameShot, worth: context.worthByID
-                ) {
+                let rivals = SameShot.rivals(of: id, among: others, in: shot)
+                let unasked = rivals.isEmpty ? [] : ([id] + rivals).filter {
+                    context.signals[$0]?.expression == nil
+                }
+                let take = SameShot.betterTake(
+                    of: id, among: rivals, in: shot, worth: context.worthByID
+                )
+                if !unasked.isEmpty { outcome.unasked[take ?? id] = unasked }
+                if let take {
                     better[id] = take
+                    outcome.betterTakes[take] = id
                     up.insert(take)
                 }
             }
             guard !better.isEmpty else { continue }
-            swapped += better.count
             exchange(better, in: &prepared[index], assetsByID: assetsByID, context: context)
         }
-        return swapped
     }
 
     /// Puts other pictures in the places of these, with their own crop and trim.

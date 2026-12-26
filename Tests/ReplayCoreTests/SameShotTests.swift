@@ -841,6 +841,10 @@ struct Roll {
         signals[id]!.featureVector = Self.print(seed, off: off)
     }
 
+    mutating func smile(_ id: String, _ expression: FaceExpression) {
+        signals[id]!.expression = expression
+    }
+
     mutating func replacePlate(of id: String, with plate: GreyPlate) {
         plates[id] = plate
     }

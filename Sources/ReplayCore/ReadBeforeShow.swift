@@ -44,6 +44,7 @@ public enum ReadBeforeShow {
         guard let before else { return signals }
         var signals = signals
         signals.framing = signals.framing ?? before.framing
+        signals.expression = signals.expression ?? before.expression
         if before.textReadLongestSide != nil, signals.textReadLongestSide == nil {
             signals.recognizedText = before.recognizedText
             signals.textReadLongestSide = before.textReadLongestSide

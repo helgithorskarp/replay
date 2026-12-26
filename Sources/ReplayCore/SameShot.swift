@@ -237,7 +237,7 @@ public enum SameShot {
             && (abs(all.0 - all.1) != 1 || mainFaces(a) != mainFaces(b))
     }
 
-    private static func mainFaces(_ signal: VisionSignals?) -> Int {
+    static func mainFaces(_ signal: VisionSignals?) -> Int {
         let edges = (signal?.faceRects ?? []).map { ($0.width * $0.height).squareRoot() }
         let bar = (edges.max() ?? 0) * mainFace
         return edges.count { $0 >= bar }
@@ -268,39 +268,71 @@ public enum SameShot {
                 > 2 * max(right.pixelWidth, right.pixelHeight)
     }
 
-    /// Of the other takes of a shot, the one in which the same people clearly
-    /// came out better. Everybody has several pictures of one moment and shows
-    /// the one where nobody looks away.
-    ///
-    /// What the faces gain has to outweigh what the whole picture loses (`worth`,
-    /// what the feed would give each of them): a laugh spoils a face, by this
-    /// measure, and makes the picture. A picture with an animal in it is left
-    /// alone: the person behind the dog is not what it is of.
-    static func betterTake(
-        of id: String, among others: [String], in context: Context,
-        worth: [String: Double] = [:]
-    ) -> String? {
+    /// The other takes of a shot that could stand in its place: a photograph of the
+    /// same people in the same moment. A picture with an animal in it has none, for
+    /// the person behind the dog is not what it is of.
+    static func rivals(
+        of id: String, among others: [String], in context: Context
+    ) -> [String] {
         guard let asset = context.assets[id], asset.mediaType != .video,
               !asset.isFavorite, let signal = context.signals[id],
-              let quality = signal.faceQuality, !showsAnAnimal(signal)
-        else { return nil }
-        let best = others.compactMap { other -> (id: String, quality: Double)? in
+              signal.faceQuality != nil, !showsAnAnimal(signal)
+        else { return [] }
+        return others.filter { other in
             guard other != id, let take = context.assets[other],
                   take.mediaType != .video,
-                  let its = context.signals[other], let better = its.faceQuality,
-                  better >= quality + FaceQuality.clearlyBetter,
-                  better - quality > (worth[id] ?? 0) - (worth[other] ?? 0),
+                  let its = context.signals[other], its.faceQuality != nil,
                   !isNewCast(signal, its), mainFaces(signal) == mainFaces(its),
                   !showsAnAnimal(its),
                   // The small copy a friend sent back is not the better take.
                   max(take.pixelWidth, take.pixelHeight) * 2
-                      >= max(asset.pixelWidth, asset.pixelHeight),
-                  isSame(asset, take, in: context)
-            else { return nil }
-            return (other, better)
+                      >= max(asset.pixelWidth, asset.pixelHeight)
+            else { return false }
+            return isSame(asset, take, in: context)
         }
-        return best.max {
-            $0.quality == $1.quality ? $0.id > $1.id : $0.quality < $1.quality
+    }
+
+    /// What a smile may cost of the whole picture, in the units of `worth`. From one
+    /// second to the next `worth` wavers by half of this.
+    static let smileIsWorth = 0.1
+
+    /// Of the other takes of a shot, the one in which the same people clearly
+    /// came out better. Everybody has several pictures of one moment and shows
+    /// the one where they laugh and nobody looks away.
+    ///
+    /// A smile decides, where one was seen (`FaceExpression`). Otherwise the faces
+    /// do, and what they gain has to outweigh what the whole picture loses
+    /// (`worth`, what the feed would give each of them).
+    ///
+    /// - Parameter rivals: from `rivals(of:among:in:)`.
+    static func betterTake(
+        of id: String, among rivals: [String], in context: Context,
+        worth: [String: Double] = [:]
+    ) -> String? {
+        guard let signal = context.signals[id], let quality = signal.faceQuality
+        else { return nil }
+        let smiles = !RuleSwitches.isDisabled("rank.happierTake")
+        let better = rivals.compactMap { other -> (id: String, mood: Int, sum: Double)? in
+            guard let its = context.signals[other], let faces = its.faceQuality
+            else { return nil }
+            let gain = faces - quality
+            let loss = (worth[id] ?? 0) - (worth[other] ?? 0)
+            if smiles, let mine = signal.expression, let theirs = its.expression,
+               mine.isComparable(to: theirs) {
+                guard !mine.isHappier(than: theirs) else { return nil }
+                // As happy, no worse a picture, and somebody looks this way again.
+                let looksHere = theirs.mood == mine.mood && theirs.away < mine.away
+                    && gain >= 0 && its.aestheticScore >= signal.aestheticScore
+                if theirs.isHappier(than: mine) || looksHere {
+                    guard loss <= smileIsWorth else { return nil }
+                    return (other, theirs.mood - mine.mood, gain - loss)
+                }
+            }
+            guard gain >= FaceQuality.clearlyBetter, gain > loss else { return nil }
+            return (other, 0, gain - loss)
+        }
+        return better.max {
+            ($0.mood, $0.sum, $1.id) < ($1.mood, $1.sum, $0.id)
         }?.id
     }
 

@@ -926,10 +926,10 @@ struct FeedEditorTests {
             0: ["plain", "x"], 1: ["good", "x"], 2: ["loved", "x"], 3: ["clip", "x"],
             4: ["early"], 5: ["half-a", "half-b", "x"],
         ]
-        func left(postBar: Double) -> [Int] {
+        func left(postBar: Double, takes: [String: String] = [:]) -> [Int] {
             var selected = Array(prepared.indices)
             let gone = FeedRanker.withdrawLeftAlone(
-                selected: &selected, approved: approved, postBar: postBar,
+                selected: &selected, approved: approved, takes: takes, postBar: postBar,
                 prepared: prepared,
                 assetsByID: Dictionary(uniqueKeysWithValues: assets.map { ($0.stableID, $0) }),
                 context: RankingContext(
@@ -942,6 +942,8 @@ struct FeedEditorTests {
         // The plain one goes, and the clip that would do inside a story: alone it needs more.
         // What the reader loved stays.
         #expect(left(postBar: 0.52) == [1, 2, 4, 5])
+        // Unless it is the better take of a picture that would have stayed.
+        #expect(left(postBar: 0.52, takes: ["plain": "good"]) == [0, 1, 2, 4, 5])
         // Without a bar there was no first look, so there is no second one.
         #expect(left(postBar: 0) == Array(prepared.indices))
     }

@@ -251,6 +251,10 @@ public struct RankingResult: Codable, Hashable, Sendable {
     /// zero when it did not run, and then `OpenerGuard` still owes the opening
     /// its two repairs; when it did run, both would only undo it.
     public var arrangedOpening: Int?
+    /// By a picture shown: it and its other takes, while nobody has looked who smiles
+    /// in one of them (`VisionSignals.expression`). Known, the next arrangement shows
+    /// the happiest.
+    public var unaskedTakes: [String: [String]]?
 
     public init(
         posts: [PostSpec],
@@ -259,7 +263,8 @@ public struct RankingResult: Codable, Hashable, Sendable {
         selectionLog: [RankingSelection],
         constraintWarnings: [String] = [],
         mintedCandidates: [PostCandidate]? = nil,
-        arrangedOpening: Int? = nil
+        arrangedOpening: Int? = nil,
+        unaskedTakes: [String: [String]]? = nil
     ) {
         self.posts = posts
         self.selectedCandidateIDs = selectedCandidateIDs
@@ -268,6 +273,7 @@ public struct RankingResult: Codable, Hashable, Sendable {
         self.constraintWarnings = constraintWarnings
         self.mintedCandidates = mintedCandidates
         self.arrangedOpening = arrangedOpening
+        self.unaskedTakes = unaskedTakes
     }
 
     public func explanation(for candidateID: String) -> RankingBreakdown? {
@@ -1785,21 +1791,21 @@ public enum FeedRanker {
                 .insert("same-shot-already-shown")
         }
         for index in withdrawLeftAlone(
-            selected: &selected, approved: approved, postBar: edit.postBar,
-            prepared: prepared, assetsByID: assetsByID, context: context
+            selected: &selected, approved: approved, takes: repeats.betterTakes,
+            postBar: edit.postBar, prepared: prepared, assetsByID: assetsByID, context: context
         ) {
             rejectionReasons[prepared[index].candidate.id, default: []]
                 .insert("editor-nothing-left-to-stop-for")
         }
         claimWhatIsShown(selected: selected, prepared: &prepared, context: context)
         if repeats.frames + repeats.withdrawn.count + repeats.sources
-            + repeats.betterTakes > 0 {
+            + repeats.betterTakes.count > 0 {
             warnings.append(
                 "same shot: the last look took \(repeats.frames) repeated "
                     + "frames out of posts and \(repeats.withdrawn.count) posts "
                     + "that showed nothing else; \(repeats.sources) copies gave "
                     + "their place to the file they were made from and "
-                    + "\(repeats.betterTakes) pictures to a take in which the "
+                    + "\(repeats.betterTakes.count) pictures to a take in which the "
                     + "people came out better."
             )
         }
@@ -1870,7 +1876,7 @@ public enum FeedRanker {
             rejectionReasons: rejectionReasons,
             warnings: warnings,
             mintedIndices: coherence.mintedIndices,
-            arrangedOpening: storefront
+            arrangedOpening: storefront, unaskedTakes: repeats.unasked
         )
     }
 
@@ -8017,7 +8023,7 @@ public enum FeedRanker {
         rejectionReasons: [String: Set<String>],
         warnings: [String],
         mintedIndices: [Int] = [],
-        arrangedOpening: Int = 0
+        arrangedOpening: Int = 0, unaskedTakes: [String: [String]] = [:]
     ) -> RankingResult {
         let baseByIndex = Dictionary(uniqueKeysWithValues: base.map { ($0.index, $0) })
         let selectedSet = Set(selected)
@@ -8061,7 +8067,8 @@ public enum FeedRanker {
             mintedCandidates: published.isEmpty
                 ? nil
                 : published.map { prepared[$0].candidate },
-            arrangedOpening: arrangedOpening
+            arrangedOpening: arrangedOpening,
+            unaskedTakes: unaskedTakes.isEmpty ? nil : unaskedTakes
         )
     }
 

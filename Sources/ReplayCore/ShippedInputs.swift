@@ -241,10 +241,12 @@ public enum ShippedInputs {
     }
 
     public static let facesSuffix = ".faces.json"
+    public static let expressionsSuffix = ".expressions.json"
 
-    /// `VisionSignals.faceQuality` for a snapshot taken before the phone
-    /// measured it: `<stem>.faces.json` beside the snapshot, or in the folder
-    /// `REPLAY_FACES` names. `Tools/loop/framings.sh` makes it with the framings.
+    /// `VisionSignals.faceQuality` and `.expression` for a snapshot taken before the
+    /// phone measured them: `<stem>.faces.json` and `<stem>.expressions.json` beside
+    /// the snapshot, or in the folder `REPLAY_FACES` names. `Tools/loop/framings.sh`
+    /// makes them with the framings.
     public static func faced(
         _ signals: [String: VisionSignals],
         besides snapshot: URL,
@@ -261,13 +263,22 @@ public enum ShippedInputs {
         for (id, quality) in read where signals[id]?.faceQuality == nil {
             signals[id]?.faceQuality = quality
         }
+        let expressions = (try? Data(
+            contentsOf: folder.appendingPathComponent(stem + expressionsSuffix)
+        )).flatMap {
+            try? JSONDecoder().decode([String: FaceExpression].self, from: $0)
+        } ?? [:]
+        for (id, expression) in expressions where signals[id]?.expression == nil {
+            signals[id]?.expression = expression
+        }
         let known = signals.values.count { $0.faceQuality != nil }
         return Loaded(
             value: signals,
             banner: known == 0
                 ? "faces: not measured for \(snapshot.lastPathComponent) — "
                     + "no take is preferred for the people in it"
-                : "faces: measured in \(known) pictures",
+                : "faces: measured in \(known) pictures, smiles in "
+                    + "\(signals.values.count { $0.expression != nil })",
             isShipped: known > 0
         )
     }

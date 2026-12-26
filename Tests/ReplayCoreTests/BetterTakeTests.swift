@@ -6,9 +6,16 @@ import Testing
 /// looks away.
 @Suite("The better take")
 struct BetterTakeTests {
-    private func take(_ id: String, of roll: Roll) -> String? {
-        SameShot.betterTake(
-            of: id, among: roll.assets.map(\.stableID), in: roll.context
+    private func take(
+        _ id: String, of roll: Roll, worth: [String: Double] = [:]
+    ) -> String? {
+        let context = roll.context
+        return SameShot.betterTake(
+            of: id,
+            among: SameShot.rivals(
+                of: id, among: roll.assets.map(\.stableID), in: context
+            ),
+            in: context, worth: worth
         )
     }
 
@@ -36,13 +43,108 @@ struct BetterTakeTests {
         var roll = Roll()
         roll.add("laughs", at: 0, print: 1, faces: 1, quality: 0.40)
         roll.add("poses", at: 3, print: 1, off: 0.2, faces: 1, quality: 0.50)
-        func take(worth: [String: Double]) -> String? {
-            SameShot.betterTake(
-                of: "laughs", among: ["poses"], in: roll.context, worth: worth
+        #expect(take("laughs", of: roll, worth: ["laughs": 0.85, "poses": 0.70]) == nil)
+        #expect(take("laughs", of: roll, worth: ["laughs": 0.85, "poses": 0.80]) == "poses")
+    }
+
+    @Test("Where a smile was seen it decides, and not the face held still")
+    func theOneWhoLaughs() {
+        var roll = Roll()
+        roll.add("blank", at: 0, print: 1, faces: 2, quality: 0.58)
+        roll.add("smiles", at: 6, print: 1, off: 0.2, faces: 2, quality: 0.55)
+        roll.add("laughs", at: 8, print: 1, off: 0.2, faces: 2, quality: 0.49)
+        roll.add("sharper", at: 9, print: 1, off: 0.2, faces: 2, quality: 0.70)
+        roll.smile("blank", FaceExpression(faces: 2, smiling: 1))
+        #expect(take("blank", of: roll) == "sharper")
+        roll.smile("smiles", FaceExpression(faces: 2, smiling: 2))
+        roll.smile("laughs", FaceExpression(faces: 2, smiling: 2, laughing: 1))
+        roll.smile("sharper", FaceExpression(faces: 2, smiling: 0))
+        #expect(take("blank", of: roll) == "laughs")
+        #expect(take("smiles", of: roll) == "laughs")
+        #expect(take("laughs", of: roll) == nil)
+        // Not at any price.
+        #expect(take(
+            "blank", of: roll, worth: ["blank": 0.8, "laughs": 0.6, "smiles": 0.75]
+        ) == "smiles")
+    }
+
+    @Test("A smile does not count while somebody else turns away for it, a laugh does")
+    func theOtherTurnsAway() {
+        var roll = Roll()
+        roll.add("shown", at: 0, print: 1, faces: 2, quality: 0.50)
+        roll.add("then", at: 2, print: 1, off: 0.2, faces: 2, quality: 0.50)
+        roll.smile("shown", FaceExpression(faces: 2, smiling: 1))
+        roll.smile("then", FaceExpression(faces: 2, smiling: 2, away: 1))
+        #expect(take("shown", of: roll) == nil)
+        roll.smile("then", FaceExpression(faces: 2, smiling: 2, laughing: 1, away: 1))
+        #expect(take("shown", of: roll) == "then")
+    }
+
+    @Test("Eyes shut lose to open ones, and a laugh with shut eyes to nothing")
+    func shutEyes() {
+        var roll = Roll()
+        roll.add("blinks", at: 0, print: 1, faces: 1, quality: 0.50)
+        roll.add("looks", at: 2, print: 1, off: 0.2, faces: 1, quality: 0.48)
+        roll.smile("blinks", FaceExpression(faces: 1, shut: 1))
+        roll.smile("looks", FaceExpression(faces: 1))
+        #expect(take("blinks", of: roll) == "looks")
+        roll.smile("blinks", FaceExpression(faces: 1, smiling: 1, laughing: 1))
+        #expect(take("blinks", of: roll) == nil)
+    }
+
+    @Test("Somebody turned away gives way to a take that is no worse a picture")
+    func turnedAway() {
+        var roll = Roll()
+        roll.add("away", at: 0, print: 1, faces: 2, aesthetic: 0.80, quality: 0.50)
+        roll.add("here", at: 2, print: 1, off: 0.2, faces: 2, aesthetic: 0.83, quality: 0.52)
+        roll.smile("away", FaceExpression(faces: 2, smiling: 1, away: 1))
+        roll.smile("here", FaceExpression(faces: 2, smiling: 1))
+        #expect(take("away", of: roll) == "here")
+        #expect(take("away", of: roll, worth: ["away": 0.70, "here": 0.65]) == "here")
+        #expect(take("away", of: roll, worth: ["away": 0.7, "here": 0.5]) == nil)
+        #expect(take("here", of: roll) == nil)
+    }
+
+    @Test("The feed says of which takes it does not know who smiles")
+    func whoIsAsked() throws {
+        var roll = Roll()
+        roll.add("lunch", at: 0, print: 1, faces: 2, quality: 0.50)
+        roll.add("lunch, laughing", at: 5, print: 1, off: 0.2, faces: 2, quality: 0.48)
+        roll.add("lunch, alone", at: 9, print: 1, off: 0.2, faces: 1, quality: 0.48)
+        roll.add("boat", at: 3_000, print: 2, faces: 1, quality: 0.50)
+        let tellings = [("day", ["lunch", "boat"])]
+        let takes: Set = ["lunch", "lunch, laughing", "lunch, alone", "boat"]
+        let first = try roll.rank(tellings, takes: takes)
+        #expect(first.posts.map(\.orderedAssetIDs) == [["lunch", "boat"]])
+        #expect(first.unaskedTakes == ["lunch": ["lunch", "lunch, laughing"]])
+        roll.smile("lunch", FaceExpression(faces: 2))
+        roll.smile("lunch, laughing", FaceExpression(faces: 2, smiling: 2, laughing: 1))
+        let then = try roll.rank(tellings, takes: takes)
+        #expect(then.posts.map(\.orderedAssetIDs) == [["lunch, laughing", "boat"]])
+        #expect(then.unaskedTakes == nil)
+    }
+
+    @Test("Who a picture is of, and what they do")
+    func counted() {
+        func face(
+            _ side: Double, smiles: Bool? = false, shut: Bool = false, open: Double = 0.1,
+            turned: Double = 0
+        ) -> FaceExpression.Face {
+            FaceExpression.Face(
+                box: NormalizedRect(x: 0.1, y: 0.1, width: side, height: side),
+                smiles: smiles, isShut: shut, mouthOpen: open, turned: turned
             )
         }
-        #expect(take(worth: ["laughs": 0.85, "poses": 0.70]) == nil)
-        #expect(take(worth: ["laughs": 0.85, "poses": 0.80]) == "poses")
+        #expect(FaceExpression.of([]) == FaceExpression(faces: 0))
+        #expect(FaceExpression.of([face(0.03, smiles: true)]).faces == 0)
+        // Whoever stands far behind them does not count.
+        #expect(FaceExpression.of([
+            face(0.2, smiles: true, open: 0.9), face(0.18, smiles: true, shut: true),
+            face(0.17, shut: true), face(0.16, open: 0.9, turned: -0.7),
+            face(0.05, smiles: true),
+        ]) == FaceExpression(faces: 4, smiling: 2, laughing: 1, shut: 1, away: 1))
+        // Nothing is said of a picture in which one of them could not be judged.
+        #expect(FaceExpression.of([face(0.2, smiles: true), face(0.2, smiles: nil)]).faces == 0)
     }
 
     @Test("Other people, another place or another evening are another picture")
