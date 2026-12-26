@@ -161,6 +161,8 @@ final class AppModel {
     @ObservationIgnored var indexingAllowsNetworkFetch = false
     /// Downloads of this pass that failed one after the other. See `noteFetch`.
     @ObservationIgnored var fetchesFailedInARow = 0
+    /// Those that were asked for in an earlier pass and did not come.
+    @ObservationIgnored var askedForBefore: Set<String> = []
     /// Only the tests put in another one.
     @ObservationIgnored var vision = VisionAdapter()
     @ObservationIgnored let exporter = ExportService()
@@ -821,8 +823,11 @@ final class AppModel {
         if persisted.checkpoint.lastCompletedAt == nil {
             persisted.checkpoint.hasDeferredLibraryChange = false
         }
-        if reason == .manual || reason == .fetchWaiting { waitAgainForWhatDidNotCome() }
         fetchesFailedInARow = 0
+        askedForBefore = Set(persisted.ioFailureReasons.filter {
+            $0.value == Self.failedFetchReason
+        }.keys)
+        if reason == .manual || reason == .fetchWaiting { waitAgainForWhatDidNotCome() }
         // Whether this pass may use the network is decided once, here. It needs all of:
         // a complete first pass, deferred work to do, and an unmetered network with
         // either external power or a pass the reader asked for. Asking by hand waives

@@ -97,7 +97,12 @@ extension AppModel {
     /// Asking on would take hours and use up every photograph's one try, after
     /// which nobody asks for them again. Those that have not been asked for go on
     /// waiting for the next pass.
-    func noteFetch(came: Bool) {
+    ///
+    /// One that did not come the last time either says nothing: a file that is
+    /// damaged never comes, and a handful of those would stop every pass before
+    /// it reached the others.
+    func noteFetch(of id: String, came: Bool) {
+        if !came, askedForBefore.contains(id) { return }
         fetchesFailedInARow = came ? 0 : fetchesFailedInARow + 1
         if fetchesFailedInARow >= Self.failedFetchesInARow { indexingAllowsNetworkFetch = false }
     }

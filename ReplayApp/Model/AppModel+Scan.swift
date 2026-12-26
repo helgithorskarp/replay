@@ -128,11 +128,11 @@ extension AppModel {
                 // Every one that was waiting has kept its reason until now.
                 if result.failureReason == Self.failedFetchReason {
                     if assetsByStableID[result.assetID].map(Self.isTooLongToFetch) != true {
-                        noteFetch(came: false)
+                        noteFetch(of: result.assetID, came: false)
                     }
                 } else if result.signals != nil,
                           persisted.ioFailureReasons[result.assetID] == Self.deferredFetchReason {
-                    noteFetch(came: true)
+                    noteFetch(of: result.assetID, came: true)
                 }
                 await keep(result, cameraMetadataUpdates: stagedCameraHeaders)
                 // The first, and every 64: enough to see the rate, and whether it falls as

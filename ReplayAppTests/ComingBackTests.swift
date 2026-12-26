@@ -499,13 +499,18 @@ final class ComingBackTests: XCTestCase {
     func testADeadConnectionIsNotEveryPhotographsFault() {
         let model = finishedModel(posts: 0)
         model.indexingAllowsNetworkFetch = true
-        for _ in 1..<AppModel.failedFetchesInARow { model.noteFetch(came: false) }
+        let few = (1..<AppModel.failedFetchesInARow).map { "few-\($0)" }
+        for id in few { model.noteFetch(of: id, came: false) }
         XCTAssertTrue(model.indexingAllowsNetworkFetch)
         // One that came says that the connection is there.
-        model.noteFetch(came: true)
-        for _ in 1..<AppModel.failedFetchesInARow { model.noteFetch(came: false) }
+        model.noteFetch(of: "came", came: true)
+        for id in few { model.noteFetch(of: id, came: false) }
         XCTAssertTrue(model.indexingAllowsNetworkFetch)
-        model.noteFetch(came: false)
+        // Damaged files never come, and must not stand in the way of the others.
+        model.askedForBefore = ["damaged"]
+        for _ in few { model.noteFetch(of: "damaged", came: false) }
+        XCTAssertTrue(model.indexingAllowsNetworkFetch)
+        model.noteFetch(of: "another", came: false)
         XCTAssertFalse(model.indexingAllowsNetworkFetch)
     }
 
