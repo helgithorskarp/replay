@@ -44,7 +44,6 @@ struct FirstMinute {
         var opening: [PostSpec] = []
         var chapter: [String] = []
         var waits: [(post: Int, seconds: Double)] = []
-        var readerAtEnd = 0
         var pages: [PostSpec] = []
     }
 

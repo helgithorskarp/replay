@@ -282,12 +282,6 @@ final class AppModel {
     /// When the app was last left; nil while somebody is looking at it.
     @ObservationIgnored var leftAt: ContinuousClock.Instant?
 
-    /// When the reader last ran out of feed: reached the loading card, or turned
-    /// to within a few posts of the tail. The scoring loop's rerun scheduler reads
-    /// it, so that the next rerun comes soon.
-    @ObservationIgnored var readerStarvedAt = Date.distantPast
-    @ObservationIgnored var lastRerunStartedAt = Date.distantPast
-
     // `persisted` stays ignored so thousands of per-asset Vision writes do not
     // invalidate SwiftUI. View-facing projections explicitly read this token,
     // which is advanced only when a coherent state is ready to publish.
@@ -1484,13 +1478,11 @@ final class AppModel {
         case automatic
     }
 
-    /// The reader reached the loading card: the feed has run out under them. Asks
-    /// for a rerun and marks the trace.
+    /// The reader reached the page behind the last post.
     func didReachFeedTail() {
         noteAPageWasTurned()
         readerIsAtTheEnd = true
         guard !firstPassComplete else { return }
-        readerStarvedAt = Date()
         Task { await FirstOpenTrace.shared.mark("reader.tail", [
             "posts": Double(posts.count),
         ]) }
@@ -1507,13 +1499,6 @@ final class AppModel {
         let posts = self.posts
         guard let index = posts.firstIndex(where: { $0.id == id })
         else { return }
-        // Within a handful of posts of the tail, the reader is about to
-        // starve, so a rerun is wanted now, not at the next scheduled
-        // backoff point.
-        if activation == .readerTurn, index + 6 >= posts.count,
-           !firstPassComplete {
-            readerStarvedAt = Date()
-        }
         // A page turn writes the small file. It changes nothing in the index.
         let indexNeededSaving = indexNeedsSaving
         for assetID in posts[index].orderedAssetIDs {

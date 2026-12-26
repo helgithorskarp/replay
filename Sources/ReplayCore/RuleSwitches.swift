@@ -110,7 +110,7 @@ public enum RuleSwitches {
         "provenance.cameraHeaderPrior", "provenance.lostHeaders",
         // own life (2): which posts and pictures are not the reader's own.
         "rank.ownLifeFrames", "rank.ownLifePosts",
-        // rank (62): `foldFindsRoom` answers one question, "has the target room for
+        // rank (63): `foldFindsRoom` answers one question, "has the target room for
         // these frames?", including the archetype refusal.
         "rank.absorbAcrossOccasions", "rank.absorbStranded",
         "rank.aggregateLensHonesty", "rank.aliveClipsWinSeats",
