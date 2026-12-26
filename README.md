@@ -22,7 +22,7 @@ Built by Helgi Þór Skarphéðinsson. A personal iOS project, in active develop
 
 ## How it works
 
-1. **It looks.** Apple's Vision framework reads each photo on the device: faces, sharpness, what is in it, and a print of how it looks.
+1. **It looks.** Apple's Vision framework reads each photo on the device: faces, how good a picture it is, what is in it, and a print of how it looks.
 2. **It leaves things out.** Screenshots, saved memes, receipts, papers and bank cards are kept out of the feed.
 3. **It finds the days.** Photos that belong together by time, place and look become one post: an evening, a trip, a birthday, the dog growing up.
 4. **It chooses.** Of almost equal frames it prefers the one where people laugh. Each post opens on its best photo and is laid out for the photos it actually has.
