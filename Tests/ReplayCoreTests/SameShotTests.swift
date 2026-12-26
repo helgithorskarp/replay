@@ -208,6 +208,21 @@ struct SameShotTests {
         #expect(!SameShot.outranks("forwarded", "source", in: context))
     }
 
+    @Test("What a friend sent the day after is the same picture with its edges cut")
+    func thePrintAloneKnowsWhatWasSent() {
+        var roll = Roll()
+        roll.add("mine", at: 0, print: 1, faces: 5, camera: true)
+        roll.add("theirs", at: 44_000, print: 1, off: 0.2, faces: 5, camera: false)
+        roll.add("next evening", at: 90_000, print: 1, off: 0.36, faces: 5, camera: false)
+        roll.add("more of us", at: 130_000, print: 1, off: 0.2, faces: 9, camera: false)
+        let context = roll.context
+        #expect(SameShot.isSame("mine", "theirs", in: context))
+        #expect(SameShot.Shown(["mine"], in: context).shows("theirs"))
+        #expect(!SameShot.isSame("mine", "next evening", in: context))
+        #expect(!SameShot.isSame("mine", "more of us", in: context))
+        #expect(!SameShot.Shown(["mine"], in: context).shows("more of us"))
+    }
+
     @Test("Two pages of one app are not copies, nor are two presses a camera dated")
     func whatLinesUpAndIsNoCopy() {
         var roll = Roll()

@@ -8,7 +8,7 @@ import Foundation
 /// back. Every part of the package asks `isSame`, so what one refuses another
 /// does not let in.
 ///
-/// Five witnesses, any of which is enough:
+/// Six witnesses, any of which is enough:
 ///
 /// * **the clock** — about a second apart, unless the prints have nothing to do
 ///   with each other. A turned head moves a print a long way, and the reader
@@ -20,8 +20,11 @@ import Foundation
 /// * **print, plates and nobody in it** — a dog asleep on a sofa is the same
 ///   picture ten minutes later. With people in it, it is not: the prints of
 ///   two boys in one shirt are as close as two of one boy;
-/// * **the plates** — the pixels themselves line up. The only witness that
-///   knows a file saved again with a new date.
+/// * **the plates** — the pixels themselves line up, which they do when a file
+///   was saved again with a new date;
+/// * **the print of a file that was sent** — closer to another than any two pictures
+///   a feed shows, with the same people in it. What a friend sent the day after has
+///   its edges cut, and its pixels do not line up.
 ///
 /// A frame no witness can judge is never called a repeat.
 public enum SameShot {
@@ -56,6 +59,10 @@ public enum SameShot {
     static let copyFrame: Float = 0.75
     /// How far apart the prints of two files of one picture may be.
     static let copyPrintDistance = 0.60
+    /// How far apart the print of a file no camera wrote may be from that of the picture
+    /// it is a copy of, whenever the two were dated. Of all the pairs six libraries show
+    /// in their feeds none is closer than .35.
+    static let samePrint = 0.30
 
     /// Everything the question needs, so a caller holding two ids can ask it.
     public struct Context: Sendable {
@@ -112,6 +119,7 @@ public enum SameShot {
         guard gap <= PostCandidateGenerator.sittingChainGap else {
             return isStillThere(a, b, after: gap, in: context)
                 || isCopy(left, right, in: context)
+                || hasSamePrint(left, right, in: context)
         }
         guard a != b else { return true }
         let one = context.signals[a], two = context.signals[b]
@@ -143,6 +151,17 @@ public enum SameShot {
         // too, and is another picture.
         return isCopy(match) || ((quick || !newCast) && match.fine >= takeDetail)
             || (gap <= sceneWindow && !newCast && isOneScene(match))
+    }
+
+    private static func hasSamePrint(
+        _ a: AssetRecord, _ b: AssetRecord, in context: Context
+    ) -> Bool {
+        guard a.provenance.headerProvenAbsent || b.provenance.headerProvenAbsent,
+              let one = context.signals[a.stableID],
+              let two = context.signals[b.stableID],
+              one.look.isWithin(samePrint * samePrint, of: two.look)
+        else { return false }
+        return !isNewCast(one, two)
     }
 
     private static func isStillThere(
@@ -435,6 +454,7 @@ public enum SameShot {
         let context: Context
         private var ids: Set<String> = []
         private var sittings: [Int: [AssetRecord]] = [:]
+        private var frames: [AssetRecord] = []
         /// What a camera is not known to have written: the only frames that
         /// can be copies of one it did.
         private var loose: [AssetRecord] = []
@@ -449,6 +469,7 @@ public enum SameShot {
             guard let asset = context.assets[id], ids.insert(id).inserted
             else { return }
             sittings[Self.sitting(asset), default: []].append(asset)
+            frames.append(asset)
             guard context.plates[id] != nil else { return }
             all.append(asset)
             if !context.fromCamera.contains(id) { loose.append(asset) }
@@ -460,7 +481,9 @@ public enum SameShot {
         func twins(of id: String) -> [String] {
             guard let asset = context.assets[id] else { return [] }
             let at = Self.sitting(asset)
-            var found: Set<String> = []
+            var found = Set(frames.filter {
+                $0.stableID != id && hasSamePrint(asset, $0, in: context)
+            }.map(\.stableID))
             for other in context.fromCamera.contains(id) ? loose : all
             where other.stableID != id && isCopy(asset, other, in: context) {
                 found.insert(other.stableID)

@@ -77,7 +77,7 @@ struct FeaturePrintTests {
             return FeedRanker.libraryFrames(context: RankingContext(
                 assets: assets, signals: signals, clusters: [],
                 referenceDate: start, configuration: TuningConfiguration()
-            ))
+            )).all
         }
         let closed = frames(opened: false)
         #expect(closed.count == assets.count)

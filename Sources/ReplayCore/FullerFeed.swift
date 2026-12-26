@@ -417,7 +417,10 @@ extension FeedRanker {
             context: context,
             assetsByID: context.hidden.reduce(into: assetsByID) { $0[$1.stableID] = $1 },
             assetSubjectKeys: assetSubjectKeys,
-            alike: looseBar ?? context.configuration.coherenceAttachDistance, posts: posts
+            alike: max(
+                looseBar ?? context.configuration.coherenceAttachDistance, leastAlike
+            ),
+            posts: posts
         )
         let desk = left.desk
 
@@ -608,13 +611,15 @@ extension FeedRanker {
 
         /// Posts take in more of their own occasion. Each picture goes to the telling it
         /// was taken in the middle of, as long as that one has room. What a new post left
-        /// over it left for a reason, and no other post is about it.
-        func takeIn(_ isWanted: (String) -> Bool, where isHome: (PostSpec) -> Bool) {
+        /// over it left for a reason, and no other post is about it, unless both are about
+        /// one show.
+        func takeIn(_ isWanted: (String) -> Bool, ofAShow: Bool = false) {
             var joining: [Int: [String]] = [:]
             for (event, pool) in pools {
                 let homes = (hosts[event] ?? []).filter {
                     let spec = prepared[$0].spec
-                    return spec.orderedAssetIDs.count < fullPost && isHome(spec)
+                    return spec.orderedAssetIDs.count < fullPost
+                        && (!ofAShow || spec.orderedAssetIDs.contains(where: left.isOfAShow))
                 }
                 for id in pool where !homes.isEmpty && !shown.contains(id) && isWanted(id) {
                     func away(_ index: Int) -> TimeInterval {
@@ -629,7 +634,8 @@ extension FeedRanker {
                             home = (host, away)
                         }
                     }
-                    guard let home, !(born[event] ?? []).contains(where: { away($0) < home.away })
+                    guard let home,
+                          ofAShow || !(born[event] ?? []).contains(where: { away($0) < home.away })
                     else { continue }
                     joining[home.index, default: []].append(id)
                 }
@@ -653,10 +659,7 @@ extension FeedRanker {
         func room(_ spec: PostSpec) -> Double {
             pageLaw.pages(of: spec).reduce(0) { $0 + $1.composition.fill }
         }
-        takeIn(
-            { left.isStrong($0) || left.isWorthWatching.contains($0) || left.isLoved($0) },
-            where: { _ in true }
-        )
+        takeIn { left.isStrong($0) || left.isWorthWatching.contains($0) || left.isLoved($0) }
 
         // The clips of a show that no post has room for are a post of their own, or go
         // to another telling of the show.
@@ -667,7 +670,7 @@ extension FeedRanker {
                 if film.count >= ofOneThing { tell(event, film) }
             }
         }
-        takeIn({ left.isOn.contains($0) }, where: { $0.orderedAssetIDs.contains(where: left.isOfAShow) })
+        takeIn({ left.isOn.contains($0) }, ofAShow: true)
 
         // Of an occasion that has one picture to stop for, that one is enough, as long
         // as the feed stays one of stories and has not shown the scene before.

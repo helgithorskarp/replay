@@ -26,6 +26,46 @@ struct CoherenceRollBarTests {
         #expect(measured > 0.1)
     }
 
+    /// Two captures of one app's screen are nearly one picture. In a library full of them
+    /// the photographs still say what is alike.
+    @Test
+    func aLibraryFullOfScreensIsMeasuredByItsPhotographs() throws {
+        func bar(screens: Int) -> Double? {
+            var assets: [AssetRecord] = []
+            var signals: [String: VisionSignals] = [:]
+            var state: UInt64 = 7
+            func number() -> Double {
+                state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+                return Double(state >> 33) / Double(1 << 31) - 0.5
+            }
+            for at in 0..<(160 + screens) {
+                let asset = AssetRecord(
+                    stableID: "a\(at)",
+                    creationDate: rbDate(2024, 1, 1).addingTimeInterval(Double(at) * 90_000),
+                    mediaType: .photo, pixelWidth: 1_170, pixelHeight: 2_532,
+                    isScreenshot: at >= 160
+                )
+                let look = (0..<64).map { at >= 160 ? ($0 == 0 ? 1.0 : 0) : number() }
+                let length = sqrt(look.reduce(0) { $0 + $1 * $1 })
+                assets.append(asset)
+                signals[asset.stableID] = VisionSignals(
+                    assetID: asset.stableID, aestheticScore: 0,
+                    featureVector: look.map { $0 / length }
+                )
+            }
+            var configuration = TuningConfiguration.default
+            configuration.coherenceAttachRarity = 0.01
+            configuration.coherenceAttachDistance = 0.9
+            return FeedRanker.measuredAttachBar(context: RankingContext(
+                assets: assets, signals: signals, clusters: [],
+                referenceDate: rbDate(2026, 1, 1), configuration: configuration
+            ))
+        }
+        let photographs = try #require(bar(screens: 0))
+        #expect(photographs > 0.1)
+        #expect(bar(screens: 320) == photographs)
+    }
+
     /// A tighter rarity must never return a looser distance.
     @Test
     func aTighterRarityNeverReturnsALooserBar() {

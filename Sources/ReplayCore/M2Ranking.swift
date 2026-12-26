@@ -4811,25 +4811,31 @@ public enum FeedRanker {
 
     /// The subject clause's distance, measured off this library. Nil when the
     /// library cannot say, and the constant stands.
-    private static func measuredAttachBar(context: RankingContext) -> Double? {
+    static func measuredAttachBar(context: RankingContext) -> Double? {
         guard !RuleSwitches.isDisabled("rank.coherenceBarFromRoll") else { return nil }
         let rarity = context.configuration.coherenceAttachRarity
         guard rarity > 0 else { return nil }
-        return PostCoherence.attachDistanceBar(
-            frames: libraryFrames(context: context),
-            rarity: rarity,
-            replacing: context.configuration.coherenceAttachDistance
-        )
+        let frames = libraryFrames(context: context)
+        // Two screens of one app are nearly one picture. In a library full of them one
+        // pair in a hundred is two of those, and measured off them no two photographs
+        // are alike any more. So the photographs are asked by themselves as well.
+        return [frames.all, frames.photographs].compactMap {
+            PostCoherence.attachDistanceBar(
+                frames: $0, rarity: rarity,
+                replacing: context.configuration.coherenceAttachDistance
+            )
+        }.max()
     }
 
     /// Every scored frame in the library, as the relation reads them. Not just the
     /// feed's: sampling from the ranker's posts would let the feed's shape set the
-    /// bars that decide the feed's shape.
+    /// bars that decide the feed's shape. And those of them that are no screenshots.
     static func libraryFrames(
         context: RankingContext
-    ) -> [PostCoherence.Frame] {
+    ) -> (all: [PostCoherence.Frame], photographs: [PostCoherence.Frame]) {
         var frames: [PostCoherence.Frame] = []
         frames.reserveCapacity(context.signals.count)
+        var photographs: [PostCoherence.Frame] = []
         for asset in context.assets {
             // Not opened up: a few of them are compared, and all of them at once would
             // be half a gigabyte in a library of a hundred thousand.
@@ -4850,8 +4856,9 @@ public enum FeedRanker {
                     eventKey: context.eventOfAsset[asset.stableID] ?? ""
                 )
             )
+            if !asset.isScreenshot { photographs.append(frames[frames.count - 1]) }
         }
-        return frames
+        return (frames, photographs)
     }
 
     private static func mergeThinMonthTellings(

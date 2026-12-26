@@ -1102,6 +1102,12 @@ extension FeedRanker {
 
     struct RepeatBars { let strict: Double; let loose: Double; let usual: Int }
 
+    /// The lowest loose bar any library has given. One that gives less is full of
+    /// something else: the same screen over and over, or every picture in many copies.
+    /// Whether two pictures are the same one again does not depend on how many more of
+    /// them there are.
+    static let leastAlike = 0.70
+
     /// How alike two frames of this library have to be before a reader calls
     /// them one picture. Strict is the distance almost no two unrelated frames
     /// come within; loose is the roll's own "these belong together". The price
@@ -1111,21 +1117,22 @@ extension FeedRanker {
     /// A library of a hundred photographs has too few pairs to have an opinion
     /// about its own tail, and it repeats itself as much as any other. It
     /// borrows the most careful reading any library so far has given, so it
-    /// is trimmed the least, never not at all.
+    /// is trimmed the least, never not at all. So does one that gives a lower one; see
+    /// `leastAlike`.
     static func repeatBars(
         selected: [Int], prepared: [PreparedPost],
         looseBar: Double?, context: RankingContext
     ) -> RepeatBars? {
-        let frames = libraryFrames(context: context)
+        let frames = libraryFrames(context: context).all
         let pairs = Double(frames.count) * Double(frames.count - 1) / 2
         guard pairs > 0 else { return nil }
         let rarity = min(
             context.configuration.coherenceAttachRarity, max(0.001, 101 / pairs)
         )
-        let strict = PostCoherence.attachDistanceBar(
+        let strict = max(0.56, PostCoherence.attachDistanceBar(
             frames: frames, rarity: rarity, samplePairs: 100_000
-        ) ?? 0.56
-        let loose = looseBar ?? max(strict, 0.71)
+        ) ?? 0)
+        let loose = looseBar.map { max($0, leastAlike) } ?? max(strict, 0.71)
         let lengths = selected
             .map { prepared[$0].spec.orderedAssetIDs.count }
             .filter { $0 > 1 }.sorted()

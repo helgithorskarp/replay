@@ -45,7 +45,7 @@ struct FullerFeedTests {
         first: Bool = false, pets: Set<String> = [], arrived: Set<String> = [],
         choices: ReaderChoices = ReaderChoices(), gone: Set<String> = [],
         limit: Int? = nil, lens: LensType = .day,
-        banished: [Frame] = [], pageless: Set<String> = []
+        banished: [Frame] = [], pageless: Set<String> = [], loose: Double? = nil
     ) -> [[String]] {
         var assets: [AssetRecord] = []
         var hidden: [AssetRecord] = []
@@ -127,7 +127,7 @@ struct FullerFeedTests {
             candidateAssetSets: &sets, candidateRecipes: &recipes,
             assetsByID: byID,
             assetSubjectKeys: Dictionary(uniqueKeysWithValues: pets.map { ($0, "dog") }),
-            looseBar: alike, gone: gone,
+            looseBar: loose ?? alike, gone: gone,
             pageLaw: PageLaw(assetsByID: byID, signals: signals), context: context
         )
         return selected.map { prepared[$0].spec.orderedAssetIDs }
@@ -711,6 +711,38 @@ struct FullerFeedTests {
         #expect(film.count == 1)
         #expect(film.first?.count == 8)
         #expect(after.first == full.map(\.id))
+    }
+
+    /// Three songs are a film. A fourth that looks like the first is not lost for it: the
+    /// other telling of the show has photographs between its clips.
+    @Test func whatAFilmLeavesOverGoesToTheOtherTellingOfTheShow() {
+        let crowd = [SceneLabel("concert", confidence: 0.8)]
+        let gate = [
+            Frame(id: "gate", day: 100, axis: 44, worth: 0.7, labels: crowd),
+            Frame(id: "row", day: 100, minute: 8, axis: 48, worth: 0.7, labels: crowd),
+        ]
+        let songs = (0..<4).map {
+            Frame(
+                id: "s\($0)", day: 100, minute: 500 + 10 * Double($0), axis: 30 + 4 * ($0 % 3),
+                turned: $0 == 3 ? 2 * asin(alike * 0.65 / 2) : 0,
+                worth: $0 == 1 ? 0.3 : 0.2, labels: crowd, clip: true
+            )
+        }
+        let after = feed([told] + others + [gate], leaving: songs).map(Set.init)
+        #expect(after.contains(["s0", "s1", "s2"]))
+        #expect(after.contains(["gate", "row", "s3"]))
+    }
+
+    /// A library of the same screen over and over calls nothing alike. Two takes of one
+    /// moment are two takes there as well.
+    @Test func twoTakesAreTwoTakesInEveryLibrary() {
+        let again = Frame(
+            id: "again", day: 0, minute: 0.4, axis: 0, turned: 2 * asin(0.65 / 2), worth: 0.9
+        )
+        let other = Frame(id: "other", day: 0, minute: 20, axis: 40, worth: 0.9)
+        let after = feed([told] + others, leaving: [again, other], loose: 0.2).flatMap { $0 }
+        #expect(after.contains("other"))
+        #expect(!after.contains("again"))
     }
 
     /// Four clips from one seat are one clip, and one clip is no post.
