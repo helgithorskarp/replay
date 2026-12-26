@@ -395,6 +395,15 @@ final class PersistenceTests: XCTestCase {
         }
         XCTAssertEqual(try isLeftOut(vectorsURL), true)
         XCTAssertEqual(try isLeftOut(readerURL), false)
+        XCTAssertEqual(try isLeftOut(root.appending(path: "reader-v1.spare")), true)
+    }
+
+    /// On a full iPhone the choices are written into room that was kept for them.
+    func testRoomIsKeptForTheChoicesWhileThereIsPlenty() async throws {
+        let persistence = AppPersistence(root: root)
+        try await persistence.saveReader(ReaderPart(of: stateWithChoices()))
+        let written = try size(of: readerURL)
+        XCTAssertGreaterThan(try size(of: root.appending(path: "reader-v1.spare")), 2 * written)
     }
 
     func testStartingOverLeavesNothing() async throws {

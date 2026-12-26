@@ -34,4 +34,14 @@ public enum StorageFloor {
         guard let availableBytes else { return true }
         return availableBytes >= requirementBytes(payloadBytes: payloadBytes)
     }
+
+    /// What is left alone for the reader's own small file. A volume refuses
+    /// writes while it still counts a few megabytes as free, so it is far more
+    /// than the file needs.
+    public static let keptForTheReader: Int64 = 16_000_000
+
+    /// Whether something that can be made again may be written, `bytes` long.
+    public static func leavesRoomForTheReader(writing bytes: Int, freeBytes: Int64) -> Bool {
+        freeBytes - Int64(max(0, bytes)) >= keptForTheReader
+    }
 }

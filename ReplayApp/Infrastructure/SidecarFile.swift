@@ -102,6 +102,7 @@ struct SidecarFile {
         guard var end = intactLength else {
             throw CocoaError(.fileReadNoPermission)
         }
+        try requireRoomForTheReader(besides: waiting.count, at: url)
         if !fileManager.fileExists(atPath: url.path) {
             // Taken away since it was read. Its old length would be filled with
             // zeros, and nothing behind zeros can be read.
@@ -172,6 +173,17 @@ struct WriteBatch {
     func isDue(_ waiting: Int) -> Bool { waiting >= due }
     mutating func failed(with waiting: Int) { due = max(size, 2 * waiting) }
     mutating func landed() { due = size }
+}
+
+/// Refuses a write of something the phone can make again when it would take the
+/// last of the room: a heart has to fit in there. The app writes these all the
+/// time while it reads a library, so it would be the one to fill the phone up.
+func requireRoomForTheReader(besides bytes: Int, at url: URL) throws {
+    var disk = statfs()
+    guard statfs(url.deletingLastPathComponent().path, &disk) == 0 else { return }
+    guard StorageFloor.leavesRoomForTheReader(
+        writing: bytes, freeBytes: Int64(disk.f_bavail) * Int64(disk.f_bsize)
+    ) else { throw POSIXError(.ENOSPC) }
 }
 
 /// Marks a file the phone can make again, so it takes no room in anybody's

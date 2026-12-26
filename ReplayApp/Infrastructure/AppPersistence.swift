@@ -551,6 +551,8 @@ actor AppPersistence {
         }
         #endif
         try ensureDirectory(visionJournalURL.deletingLastPathComponent())
+        // Asked before the work, which on a full iPhone grows with every photograph.
+        try requireRoomForTheReader(besides: 0, at: visionJournalURL)
         var batch = Data()
         for delta in visionJournalBuffer {
             batch.append(try encoder.encode(delta))
