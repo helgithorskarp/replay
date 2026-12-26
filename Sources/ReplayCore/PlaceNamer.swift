@@ -37,6 +37,9 @@ public final class PlaceNamer: @unchecked Sendable {
         var assetID: String
         var coordinate: Coordinate
         var date: Date
+        var day: Int
+        /// The picture's two sides in pixels, the shorter one first.
+        var shape: [Int]
     }
 
     /// One frame on one ground.
@@ -104,7 +107,7 @@ public final class PlaceNamer: @unchecked Sendable {
             fixesOfDay[day, default: []].append(
                 Fix(
                     assetID: asset.stableID, coordinate: coordinate,
-                    date: asset.creationDate
+                    date: asset.creationDate, day: day, shape: Self.shape(of: asset)
                 )
             )
             if let first = firstDay[coordinate] {
@@ -124,11 +127,42 @@ public final class PlaceNamer: @unchecked Sendable {
 
     public func name(for members: [AssetRecord]) -> Name {
         let located = members.filter { Self.position(of: $0) != nil }
-        guard !located.isEmpty else { return Name() }
+        let placed = members.map(placedByItsNeighbours)
         return Name(
             venue: venue(of: members, located: located),
-            town: town(of: members, located: located)
+            town: town(
+                of: placed, located: placed.filter { Self.position(of: $0) != nil }
+            )
         )
+    }
+
+    /// A picture that does not know where it was, taken between two that do, by the
+    /// same camera, on one day and in one town, was taken in that town.
+    ///
+    /// Asked of pictures whose position was hidden first, neighbours of the same camera
+    /// were never wrong, and neighbours of another one time in ten: a picture somebody
+    /// sent was taken where they were. One that came without its camera's facts has the
+    /// date of the day it was saved, and is not asked at all.
+    ///
+    /// The town only. Whether it stood on the same ground, nobody knows.
+    private func placedByItsNeighbours(_ frame: AssetRecord) -> AssetRecord {
+        guard Self.position(of: frame) == nil, !frame.provenance.headerProvenAbsent,
+              !RuleSwitches.isDisabled("caption.townBetweenTwo")
+        else { return frame }
+        let next = place(of: frame.creationDate)
+        guard fixes.indices.contains(next - 1), fixes.indices.contains(next)
+        else { return frame }
+        let (before, after) = (fixes[next - 1], fixes[next])
+        let shape = Self.shape(of: frame)
+        guard before.day == after.day, before.shape == shape || after.shape == shape,
+              let town = settledTown(at: before.coordinate, on: before.day),
+              town == settledTown(at: after.coordinate, on: after.day)
+        else { return frame }
+        var placed = frame
+        placed.coordinate = frame.creationDate.timeIntervalSince(before.date)
+            <= after.date.timeIntervalSince(frame.creationDate)
+            ? before.coordinate : after.coordinate
+        return placed
     }
 
     /// The same question, for a post whose frames have just changed.
@@ -184,20 +218,26 @@ public final class PlaceNamer: @unchecked Sendable {
     private func nearestFix(
         to moment: Date, within limit: TimeInterval
     ) -> Coordinate? {
+        func gap(_ fix: Fix) -> TimeInterval {
+            abs(fix.date.timeIntervalSince(moment))
+        }
+        let next = place(of: moment)
+        return [next - 1, next]
+            .filter(fixes.indices.contains)
+            .map { fixes[$0] }
+            .filter { gap($0) <= limit }
+            .min { gap($0) < gap($1) }?.coordinate
+    }
+
+    /// How many of the fixes were taken before this moment.
+    private func place(of moment: Date) -> Int {
         var low = 0
         var high = fixes.count
         while low < high {
             let middle = (low + high) / 2
             if fixes[middle].date < moment { low = middle + 1 } else { high = middle }
         }
-        func gap(_ fix: Fix) -> TimeInterval {
-            abs(fix.date.timeIntervalSince(moment))
-        }
-        return [low - 1, low]
-            .filter(fixes.indices.contains)
-            .map { fixes[$0] }
-            .filter { gap($0) <= limit }
-            .min { gap($0) < gap($1) }?.coordinate
+        return low
     }
 
     // MARK: - The ground
@@ -421,11 +461,12 @@ public final class PlaceNamer: @unchecked Sendable {
     /// next door and clear of the argument. A frame from across the city says
     /// where the trip went and not whose streets these are.
     private func settledTown(of frame: AssetRecord) -> String? {
-        guard let position = Self.position(of: frame) else { return nil }
+        Self.position(of: frame).flatMap { settledTown(at: $0, on: day(of: frame)) }
+    }
+
+    private func settledTown(at position: Coordinate, on day: Int?) -> String? {
         let answer = town(at: position)
-        guard !answer.rivals.isEmpty, let day = day(of: frame) else {
-            return answer.name
-        }
+        guard !answer.rivals.isEmpty, let day else { return answer.name }
         let key = SpotOnADay(coordinate: position, day: day)
         if let known = lock.withLock({ settledTowns[key] }) { return known }
         var votes: [String: Int] = [:]
@@ -512,6 +553,10 @@ public final class PlaceNamer: @unchecked Sendable {
 
     private func day(of asset: AssetRecord) -> Int? {
         PlaceIdentity.localDayIndex(for: asset, deviceTimeZone: deviceTimeZone)
+    }
+
+    private static func shape(of asset: AssetRecord) -> [Int] {
+        [asset.pixelWidth, asset.pixelHeight].sorted()
     }
 
     private static func position(of asset: AssetRecord) -> Coordinate? {

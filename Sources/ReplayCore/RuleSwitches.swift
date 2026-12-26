@@ -67,7 +67,7 @@ public enum RuleSwitches {
         // vote, how `PlaceIdentity` relates places, and how dates are worded.
         "caption.datesSayTheirDays", "caption.placeFollowsTheCut",
         "caption.placeNameNeedsMemberMajority", "caption.placeRelation",
-        "caption.townByPull", "caption.townNextDoor",
+        "caption.townBetweenTwo", "caption.townNextDoor",
         // dedupe (2)
         "dedupe.fileCopies", "dedupe.videoCopies",
         // feed (2): where the feed ends, and the order of a new visit, which moves no
