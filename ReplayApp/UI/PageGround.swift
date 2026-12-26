@@ -8,6 +8,9 @@ extension EnvironmentValues {
     /// The name in the caption over this page. A long one takes two lines, and
     /// the shade has to reach as far up as it does.
     @Entry var captionPlace: String?
+    /// The name of the app and the clock stand over this page for as long as it
+    /// is there. In the feed they come and go; see `FeedLook`.
+    @Entry var topStands = false
 }
 
 /// How much higher than two 13pt lines the caption reaches at the reader's own
@@ -80,6 +83,7 @@ extension PageShade {
 /// of the full ones.
 struct PageShades: View {
     @Environment(FeedLook.self) private var look: FeedLook?
+    @Environment(\.topStands) private var topStands
     var shade = PageShade.full
     /// How far above its place in the feed the caption stands. The welcome lifts
     /// it clear of its button.
@@ -88,8 +92,9 @@ struct PageShades: View {
 
     var body: some View {
         // Belongs to the name of the app and the buttons beside it, and is
-        // there as long as they are.
-        let hasTop = look?.showsTop == true
+        // there as long as they are. The name already stands over the first post
+        // while that is uncovered.
+        let hasTop = topStands || look.map { $0.showsTop || $0.isArriving } == true
         RoomReader { page in
             // Each hangs from its own edge and neither takes any room: on a small
             // phone at the largest text the two together are taller than the page.
@@ -111,6 +116,7 @@ struct PageShades: View {
                         )
                         .opacity(hasTop ? 0 : 1)
                         .animation(look?.pace, value: hasTop)
+                        .clearsForLooking()
                     }
                 }
                 .overlay(alignment: .bottom) {
@@ -122,6 +128,7 @@ struct PageShades: View {
                         ),
                         strength: shade.bottom, from: .bottom, to: .top
                     )
+                    .clearsForLooking()
                 }
         }
         .clipped()

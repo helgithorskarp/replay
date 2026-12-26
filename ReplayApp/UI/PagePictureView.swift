@@ -29,7 +29,6 @@ struct PlacedPicture<Pixels: View>: View {
             PageShades(shade: shade, captionLift: captionLift)
                 .frame(width: page.width, height: page.height)
                 .offset(x: -place.window.minX, y: -place.window.minY)
-                .clearsForLooking()
         }
         .frame(
             width: place.window.width, height: place.window.height, alignment: .topLeading

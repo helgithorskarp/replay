@@ -9,6 +9,7 @@ struct PageBox: Hashable, Sendable {
 
     var right: Double { x + width }
     var foot: Double { y + height }
+    var middle: Double { y + height / 2 }
     var area: Double { width * height }
 
     func inset(by dx: Double, _ dy: Double) -> PageBox {
@@ -95,6 +96,13 @@ public struct PageSize: Hashable, Sendable {
             x: left, y: wordmarkCentre - PageMetrics.button / 2,
             width: width - PageMetrics.margin - left, height: PageMetrics.button
         )
+    }
+    /// The clock and the signs across from it, beside the camera or, on a phone
+    /// with a home button, in the one line above the page.
+    var status: [PageBox] {
+        guard !isShort else { return [PageBox(x: 0, y: 0, width: width, height: 20)] }
+        let ear = (width - 126) / 2
+        return [ear / 2, width - ear / 2].map { PageBox(x: $0 - 38, y: 14, width: 76, height: 37) }
     }
     /// The speaker and the menu.
     var menu: PageBox {

@@ -48,6 +48,7 @@ struct OpeningView: View {
                 Iris(role: .window, isOpen: picture.isOpen, centre: centre, fades: reduceMotion) {
                     PageView(page: picture.page)
                         .environment(\.captionPlace, picture.caption.place)
+                        .environment(\.topStands, true)
                         .environment(model)
                 }
                 FeedPostCopy(place: picture.caption.place, date: picture.caption.date)

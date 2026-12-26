@@ -42,8 +42,12 @@ struct PageGroundTests {
 
     @Test("the shade is as strong as the light under the words, and no more")
     func theShadeFollowsTheLight() {
-        // None at all where white words read by themselves.
-        for light: UInt8 in [0, 60, 102] { #expect(shade(.made(0.46, light: light)) == .none) }
+        // None at all in the night, and where words stand on anything brighter
+        // never less than a lamp smaller than what was measured asks for.
+        for light: UInt8 in [0, 30] { #expect(shade(.made(0.46, light: light)) == .none) }
+        for light: UInt8 in [31, 60, 102] {
+            #expect(shade(.made(0.46, light: light)) == PageShade(top: 0, bottom: 0.55))
+        }
         let white = shade(.made(0.46, light: 255))
         #expect(white.bottom > 0.95 && white.top > 0.95)
         var last = 0.0
@@ -67,6 +71,20 @@ struct PageGroundTests {
         #expect(clip.top == white.top && clip.bottom == white.bottom)
         // What moves shows a long rise as a veil.
         #expect(clip.reach == PageMetrics.nearReach && white.reach > PageMetrics.nearReach)
+    }
+
+    @Test("a light under the clock or the signs across from it asks for the shade too", arguments: phones)
+    func theClockCounts(phone: PageSize) {
+        for column in [0, PhotoFraming.lightColumns - 1] {
+            var frame = TemplateFrame.made(phone.aspect, light: 0)
+            // Beside the wordmark and not under it.
+            frame.framing?.light[column] = 255
+            let shade = PageShade.needed(
+                by: PageComposition(name: "", rects: [.full], crops: [.full]),
+                frames: [frame], on: phone
+            )
+            #expect(shade.top > 0.9 && shade.bottom == 0)
+        }
     }
 
     @Test("only the part of a picture that lies under the words counts")

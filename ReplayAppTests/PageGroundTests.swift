@@ -97,21 +97,36 @@ final class PageGroundTests: XCTestCase {
     }
 
     /// Nothing darkens the top of a photograph once the name of the app and its
-    /// buttons have left it, nor where they never stood.
+    /// buttons have left it, nor where they never stood. Over the pictures of the
+    /// wait they always stand, and over the first post from its first moment on,
+    /// so that nothing up there changes when the feed takes over.
     @MainActor
     func testTheShadeAtTheTopLeavesWithTheWordsThere() async throws {
         let look = FeedLook()
-        func top(_ look: FeedLook?) async throws -> Double {
+        func shades(
+            _ look: FeedLook?, stands: Bool = false
+        ) async throws -> (top: Double, foot: Double) {
             let page = try await PageSnapshot.of(
                 ZStack {
                     Color.white
                     PageShades()
                 }
-                .environment(look),
+                .environment(look)
+                .environment(\.topStands, stands),
                 size: Self.screens[0]
             )
-            return Self.light(page.colour(x: 40, y: 8))
+            return (Self.light(page.colour(x: 40, y: 8)), Self.light(page.colour(x: 40, y: 890)))
         }
+        func top(_ look: FeedLook?) async throws -> Double { try await shades(look).top }
+        let waiting = try await shades(nil, stands: true)
+        look.isArriving = true
+        let arriving = try await shades(look)
+        XCTAssertEqual(arriving.top, waiting.top, accuracy: 0.004)
+        XCTAssertGreaterThan(arriving.foot, 0.98)
+        look.isArriving = false
+        let there = try await shades(look)
+        XCTAssertEqual(there.top, waiting.top, accuracy: 0.004)
+        XCTAssertEqual(there.foot, waiting.foot, accuracy: 0.004)
         let before = try await top(look)
         XCTAssertLessThan(before, 0.4)
         look.leaveTop()

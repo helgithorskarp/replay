@@ -38,6 +38,8 @@ struct UnlockPageView: View {
         VStack(spacing: 0) {
             RoomReader { room in
                 WaitingWall(posts: waiting, room: room.size)
+                    .overlay(PageShades(shade: PageShade(top: 1, bottom: 0)))
+                    .environment(\.topStands, true)
             }
             words
                 .padding(.vertical, ReplayStyle.pageWordsGap)

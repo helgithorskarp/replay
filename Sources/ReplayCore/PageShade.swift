@@ -18,26 +18,36 @@ public struct PageShade: Hashable, Sendable {
     public static let full = PageShade(top: 1, bottom: 1)
     public static let none = PageShade(top: 0, bottom: 0)
 
+    /// The least shade under a caption on a picture, and the light up to which
+    /// there is none. The light was measured in cells larger than a lamp.
+    static let leastUnderWords = 0.55
+    static let night = 0.12
+
     /// Read off the light of the pictures where the words stand. A picture
     /// whose light was never measured is taken for a white one, and so is a
     /// clip, which moves.
     static func needed(
         by composition: PageComposition, frames: [TemplateFrame], on page: PageSize
     ) -> PageShade {
-        // None where white type reads by itself, and from there on as much as
-        // keeps the picture behind it that dark. The caption needs 4.5 to 1,
-        // the wordmark, which is large type, 3 to 1.
-        func strength(under words: PageBox, brightest most: Double, at y: Double) -> Double {
-            guard let light = brightest(
-                in: words.inset(by: -8, -12), composition, frames, page
-            ), light > most else { return 0 }
+        func light(under box: PageBox) -> Double {
+            brightest(in: box.inset(by: -8, -12), composition, frames, page) ?? 0
+        }
+        // As much as keeps the picture that dark behind the words. The caption
+        // needs 4.5 to 1, the wordmark and the clock, which are large type, 3 to 1.
+        func strength(_ light: Double, brightest most: Double, at y: Double) -> Double {
+            guard light > most else { return 0 }
             // A little darker than has to be: a spot smaller than a letter is
             // brighter than the patch it was measured in.
             return min(1, (1 - 0.95 * most / light) / PageMetrics.scrimAlpha(at: y, on: page))
         }
+        let top = ([page.wordmark] + page.status).map {
+            strength(light(under: $0), brightest: 0.5, at: $0.middle)
+        }
+        let caption = light(under: page.caption)
         return PageShade(
-            top: strength(under: page.wordmark, brightest: 0.5, at: page.wordmarkCentre),
-            bottom: strength(under: page.caption, brightest: 0.4, at: page.captionTop),
+            top: top.max() ?? 0,
+            bottom: caption < night ? 0
+                : max(leastUnderWords, strength(caption, brightest: 0.4, at: page.captionTop)),
             // What moves would show a long rise as a veil.
             reach: frames.contains(where: \.isVideo) ? PageMetrics.nearReach : nil
         )
