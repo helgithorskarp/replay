@@ -4959,10 +4959,17 @@ public enum FeedRanker {
         // Rung 2: the subject most of the post shows.
         func subjectKey(_ position: Int) -> String? {
             let post = prepared[selected[position]]
-            return RecurringSubjectBudget.majorityKey(
+            let subject = RecurringSubjectBudget.majorityKey(
                 clusterID: post.spec.provenance.clusterID,
                 assetIDs: post.spec.orderedAssetIDs,
                 signals: context.signals
+            )
+            return isLooseEnd(position, about: subject) ? subject : nil
+        }
+        func isLooseEnd(_ position: Int, about subject: String? = nil) -> Bool {
+            isBaggedBySight(
+                pictures: Set(prepared[selected[position]].spec.orderedAssetIDs).count,
+                subject: subject
             )
         }
         var groups: [[Int]] = []
@@ -4990,6 +4997,7 @@ public enum FeedRanker {
         }
         // Rung 3: the look. Two posts link when their closest frames are that alike;
         // an average over a post's frames would measure nothing anybody sees.
+        remaining.removeAll { !isLooseEnd($0) }
         if attachBar > 0, remaining.count >= 2 {
             let vectors = remaining.map { position in
                 assets(position).compactMap {
@@ -5035,6 +5043,15 @@ public enum FeedRanker {
             }
         }
         return groups
+    }
+
+    /// Whether what a post shows may bind it to another day, when no place does.
+    ///
+    /// One picture is a loose end. Two already tell a day, and two days are two things,
+    /// however alike the light and the table in them. Only a pet is the same one
+    /// everywhere.
+    static func isBaggedBySight(pictures: Int, subject: String?) -> Bool {
+        pictures < 2 || subject.flatMap(RecurringSubjectBudget.pet) != nil
     }
 
     /// Fold `otherPositions`' media into the post at `basePosition` and rewrite
