@@ -149,21 +149,38 @@ private struct PhotosSection: View {
     }
 
     /// The feed is made anew at once, and stands behind this sheet.
+    ///
+    /// A picker by itself writes the choice on one line, and cuts it at the largest text.
     private func yearRow(_ years: [Date]) -> some View {
-        Picker("Photos since", selection: Binding(
-            get: { model.firstYear },
-            set: { year in
-                guard year != model.firstYear else { return }
-                done()
-                model.begin(with: year)
+        Menu {
+            Picker("Photos since", selection: Binding(
+                get: { model.firstYear },
+                set: { year in
+                    guard year != model.firstYear else { return }
+                    done()
+                    model.begin(with: year)
+                }
+            )) {
+                Text("The beginning").tag(Date?.none)
+                ForEach(years, id: \.self) { year in
+                    Text(year, format: .dateTime.year()).tag(Date?.some(year))
+                }
             }
-        )) {
-            Text("The beginning").tag(Date?.none)
-            ForEach(years, id: \.self) { year in
-                Text(year, format: .dateTime.year()).tag(Date?.some(year))
+        } label: {
+            LabeledContent("Photos since") {
+                HStack(spacing: 4) {
+                    Text(model.firstYear?.formatted(.dateTime.year()) ?? "The beginning")
+                    Image(systemName: "chevron.up.chevron.down")
+                        .imageScale(.small)
+                        .accessibilityHidden(true)
+                }
+                .quietOnGlass()
             }
+            // The words of a menu are centred otherwise.
+            .multilineTextAlignment(.leading)
+            .contentShape(Rectangle())
         }
-        .tint(ReplayStyle.quietInk)
+        .foregroundStyle(ReplayStyle.ink)
     }
 
     @ViewBuilder private var fetchRow: some View {
