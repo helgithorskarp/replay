@@ -14,6 +14,10 @@ and pictures that are there already are kept: delete one from `<folder>/made`
 to have it made again. Anywhere else, or with `--drawn`, simple landscapes are
 drawn in their place.
 
+`--takes=24` adds that many weaker takes of every photograph, a few seconds from
+the good one, because a real camera roll is full of them. The feed stays the same;
+only the app has something to choose from.
+
 Needs numpy and Pillow, and swiftc for the renderer.
 """
 import datetime
@@ -25,10 +29,11 @@ import shutil
 import subprocess
 import sys
 import uuid
+from concurrent.futures import ProcessPoolExecutor
 from zoneinfo import ZoneInfo
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageEnhance, ImageFilter
 
 import drawn
 
@@ -119,7 +124,60 @@ def signals_of(look, labels, vector):
     }
 
 
-def main(folder, only_drawn):
+def save_take(job):
+    """The same view a moment earlier or later: the hand has moved a little."""
+    source, target, seed = job
+    rng = random.Random(seed)
+    with Image.open(source) as picture:
+        width, height = picture.size
+        kept = rng.uniform(0.90, 0.97)
+        left, top = (width * (1 - kept) * rng.random(), height * (1 - kept) * rng.random())
+        take = picture.convert("RGB").crop((
+            round(left), round(top), round(left + width * kept), round(top + height * kept)
+        ))
+        scale = 1_200 / min(take.size)
+        take = take.resize((round(take.width * scale), round(take.height * scale)), Image.LANCZOS)
+    take = ImageEnhance.Brightness(take).enhance(rng.uniform(0.88, 1.06))
+    if rng.random() < 0.3:
+        take = take.filter(ImageFilter.GaussianBlur(rng.uniform(1.2, 3.0)))
+    take.save(target, quality=80)
+
+
+def add_takes(count, frames, assets, signals, crops, interest):
+    """Gives every photograph `count` weaker neighbours in time."""
+    jobs, towards = [], interest[0][:PRINT_LENGTH]
+    towards = towards / np.linalg.norm(towards)
+    for number, asset in enumerate([a for a in assets if a["mediaType"] == "photo"]):
+        best = signals[asset["stableID"]]
+        vector = np.array(best["featureVector"])
+        for take in range(count):
+            seed = 100_000 + number * 1_000 + take
+            rng, noise = random.Random(seed), np.random.default_rng(seed)
+            name = str(uuid.UUID(int=rng.getrandbits(128))).upper()
+            identifier = name + "/L0/001"
+            moved = vector + noise.normal(0, 1, len(vector)) * 0.12 / np.sqrt(len(vector))
+            moved = moved - towards * 0.06
+            moved = moved / np.linalg.norm(moved)
+            # One burst: some a moment before the good one and most after it.
+            seconds = rng.choice([-1, 1, 1]) * rng.uniform(0.6, 9)
+            assets.append({
+                **asset, "stableID": identifier,
+                "creationDate": asset["creationDate"] + round(seconds * 1_000),
+            })
+            signals[identifier] = {
+                **best, "assetID": identifier,
+                "aestheticScore": round(best["aestheticScore"] - rng.uniform(0.08, 0.35), 3),
+                "featureVector": [round(float(value), 5) for value in moved],
+            }
+            crops[identifier] = crops[asset["stableID"]]
+            source = os.path.join(frames, asset["stableID"].split("/")[0] + ".jpg")
+            jobs.append((source, os.path.join(frames, name + ".jpg"), seed))
+    missing = [job for job in jobs if not os.path.exists(job[1])]
+    with ProcessPoolExecutor() as pool:
+        list(pool.map(save_take, missing, chunksize=8))
+
+
+def main(folder, only_drawn, takes):
     folder = os.path.abspath(folder)
     frames = os.path.join(folder, "frames")
     os.makedirs(frames, exist_ok=True)
@@ -181,6 +239,8 @@ def main(folder, only_drawn):
                 "saliencyPointX": across, "saliencyPointY": down,
             }
             number += 1
+    if takes:
+        add_takes(takes, frames, assets, signals, crops, interest)
     with open(os.path.join(folder, "index.json"), "w") as file:
         json.dump({
             "schemaVersion": 1, "exportedAt": max(a["creationDate"] for a in assets),
@@ -190,7 +250,8 @@ def main(folder, only_drawn):
 
 
 if __name__ == "__main__":
-    words = [word for word in sys.argv[1:] if word != "--drawn"]
-    if len(words) != 1:
+    words = [word for word in sys.argv[1:] if not word.startswith("--")]
+    options = dict(word[2:].partition("=")[::2] for word in sys.argv[1:] if word.startswith("--"))
+    if len(words) != 1 or not set(options) <= {"drawn", "takes"}:
         sys.exit(__doc__)
-    main(words[0], "--drawn" in sys.argv)
+    main(words[0], "drawn" in options, int(options.get("takes") or 0))
