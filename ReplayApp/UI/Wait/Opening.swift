@@ -70,6 +70,9 @@ final class Opening {
     /// Puts the earth on the stage, the reader's own part of the world in front.
     /// Nothing that stands on it or turns it begins before it can be drawn.
     func appear() async {
+        // A post opened out of this earth once, and left the hole it came through.
+        // Whoever starts over or takes the photographs away sees the earth again.
+        if !isLanding { isLanded = false }
         if globe.globeAlpha == 0 {
             globe.faceTheReader()
             globe.globeAlpha = 1
