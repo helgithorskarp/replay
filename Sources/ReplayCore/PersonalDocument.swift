@@ -82,21 +82,33 @@ public enum PersonalDocument {
         }
     }
 
-    /// A payment-card number: fifteen or sixteen digits and nothing else that
-    /// satisfy the Luhn checksum every issuer uses. One arbitrary number in
-    /// ten passes, which is why the length and the bareness are part of it.
+    /// A payment-card number: its digits and nothing else that satisfy the Luhn
+    /// checksum every issuer uses. One arbitrary number in ten passes, which is
+    /// why the length and the bareness are part of it.
     static func isPaymentCard(_ text: String) -> Bool {
         guard text.allSatisfy({ $0.isASCII && $0.isNumber || " -".contains($0) })
         else { return false }
         let digits = text.compactMap(\.wholeNumberValue)
-        guard (15...16).contains(digits.count), (3...6).contains(digits[0])
-        else { return false }
+        guard isLikeAnIssuers(digits) else { return false }
         let sum = digits.reversed().enumerated().reduce(0) { sum, item in
             guard item.offset % 2 == 1 else { return sum + item.element }
             let doubled = item.element * 2
             return sum + (doubled > 9 ? doubled - 9 : doubled)
         }
         return sum % 10 == 0
+    }
+
+    /// The lengths and first digits that cards have.
+    private static func isLikeAnIssuers(_ digits: [Int]) -> Bool {
+        let isUsual = (15...16).contains(digits.count) && (3...6).contains(digits[0])
+        guard !isUsual, !RuleSwitches.isDisabled("wall.misreadPapers") else { return isUsual }
+        let first = digits.prefix(4).reduce(0) { $0 * 10 + $1 }
+        return switch digits.count {
+        case 16: (2_221...2_720).contains(first)
+        case 14: (3_000...3_059).contains(first) || [36, 38, 39].contains(first / 100)
+        case 19: first / 1_000 == 4 || first / 100 == 62
+        default: false
+        }
     }
 
     /// A strip some of whose characters were misread. One in five may be wrong.
@@ -126,35 +138,40 @@ public enum PersonalDocument {
     }
 
     /// Four groups of four, or four, six and five, most of them digits. Nothing
-    /// else is written like that, so it need not pass the checksum, which one
-    /// misread digit breaks.
+    /// else is written like that but four years on a wall or a cup, so it need not
+    /// pass the checksum, which one misread digit breaks.
     static func isGroupedLikeACard(_ text: String) -> Bool {
-        let groups = Self.groups(of: text)
-        return cardShapes.contains(groups.map(\.count))
+        let groups = text.split { " -".contains($0) }
+        return [[4, 4, 4, 4], [4, 6, 5]].contains(groups.map(\.count))
             && groups.joined().allSatisfy {
                 $0.isASCII && ($0.isLetter || $0.isNumber)
             }
             && groups.joined().count(where: \.isNumber) >= 10
+            && !groups.allSatisfy { Int($0).map((1_800...2_100).contains) ?? false }
     }
 
-    /// A card's number over several lines. Each may be anything by itself, so
-    /// together they have to pass the checksum.
+    /// A card's number over several lines, or with other words in its line. Each
+    /// piece may be anything by itself, so together they have to pass the checksum.
     static func holdsACardInPieces(_ lines: [RecognizedTextLine]) -> Bool {
-        let groups = lines.map(\.text).filter {
+        let written = lines.map { line in
+            line.text.split { !($0.isLetter || $0.isNumber) }
+        }
+        // Between the pieces of a number over several lines stand other lines.
+        let alone = lines.map(\.text).filter {
             $0.allSatisfy { $0.isASCII && $0.isNumber || " -".contains($0) }
-        }.flatMap { Self.groups(of: $0) }
-        return cardShapes.contains { shape in
-            groups.indices.contains { start in
-                let piece = groups[start...].prefix(shape.count)
-                return piece.map(\.count) == shape
-                    && isPaymentCard(piece.joined())
+        }.flatMap { $0.split { " -".contains($0) } }
+        return (written + [alone]).contains { groups in
+            cardShapes.contains { shape in
+                groups.indices.contains { start in
+                    let piece = groups[start...].prefix(shape.count)
+                    return piece.map(\.count) == shape
+                        && isPaymentCard(piece.joined())
+                }
             }
         }
     }
 
-    private static let cardShapes = [[4, 4, 4, 4], [4, 6, 5]]
-
-    private static func groups(of text: String) -> [Substring] {
-        text.split { " -".contains($0) }
-    }
+    private static let cardShapes = [
+        [4, 4, 4, 4], [4, 6, 5], [4, 6, 4], [4, 4, 4, 4, 3], [6, 13], [15], [16],
+    ]
 }

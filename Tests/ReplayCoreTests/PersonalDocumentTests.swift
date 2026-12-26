@@ -82,6 +82,15 @@ struct PersonalDocumentTests {
         // card lies on its side.
         ["4111", "1111", "1111", "1111"],
         ["EXAMPLE BANK", "4111 1111", "1111", "12/29", "1111", "A CARDHOLDER"],
+        // With other words in the same line, as on the back of a new card.
+        ["4111 1111 1111 1111 12/29"],
+        ["CARD NO: 4111-1111-1111-1111"],
+        ["No.4111111111111111 CVC 123"],
+        ["VALID THRU 12/29", "3782 822463 10005 AMEX"],
+        // Published test numbers of issuers that write theirs in another way.
+        ["2223003122003222"],
+        ["3056 930902 5904"],
+        ["6205500000000000004"],
     ])
     func misreadCard(lines: [String]) {
         #expect(PersonalDocument.isPresent(in: Self.signal(text: lines)))
@@ -93,6 +102,10 @@ struct PersonalDocumentTests {
         ["GATE 12", "10:45"],
         ["354 555 0199 0000"],
         ["2019", "2020", "2021", "2022"],
+        // The years of four titles, over a stand or on a cup.
+        ["1934 1938 1982 2006"],
+        ["WINNERS 1958 1962 1970 1994 2002"],
+        ["9 780306 406157"],
         ["www.example.com/summer/festival/tickets/2024"],
         ["1234 5678 9012"]
     ])
