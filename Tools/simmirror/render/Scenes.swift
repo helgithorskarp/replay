@@ -41,8 +41,7 @@ func highland(
     _ name: String, seed: Int, width: Float, top: Float, steep: Float, cut: Float, fine: Int, cache: URL,
     shape: @escaping (Float, Float) -> Float
 ) -> Land {
-    Land.kept("\(name)-\(seed)-\(Int(width))-\(Int(top))-\(Int(steep * 100))-\(Int(cut * 1e6))-\(fine)", in: cache)
-    {
+    Land.kept("\(name)-\(seed)-\(Int(width))-\(Int(top))-\(Int(steep * 100))-\(Int(cut * 1e6))-\(fine)", in: cache) {
         func rise(_ x: Float, _ z: Float) -> Float { max(0.02, shape(x / width, z / width)) * top / 60 }
         var land = Land(n: 257, size: width) { x, z in
             top * 0.30 * max(0, 0.5 + Noise.layers(x / width * 5, z / width * 5, 6, seed))
@@ -74,8 +73,7 @@ func highland(
 }
 
 /// A finer piece of ground around the camera, laid over the land and sunk into it at the rim.
-func foreground(_ land: inout Land, at centre: V2, size: Float, cells: Int, _ more: (Float, Float) -> Float) -> Land
-{
+func foreground(_ land: inout Land, at centre: V2, size: Float, cells: Int, _ more: (Float, Float) -> Float) -> Land {
     let old = land
     let near = Land(n: cells, size: size) { x, z in
         let far = max(abs(x), abs(z)) / (size / 2)

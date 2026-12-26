@@ -142,7 +142,9 @@ func cake(_ s: Settings) -> Scene {
     var scene = Scene()
     var d = Dice(111)
     let cream = scene.material(
-        Material(.cream, s.three("cream", V3(0.88, 0.83, 0.75)), rough: 0.45, shine: 0.03, through: 0.35, bumps: 0.03, bump: 0.035))
+        Material(
+            .cream, s.three("cream", V3(0.88, 0.83, 0.75)), rough: 0.45, shine: 0.03, through: 0.35, bumps: 0.03,
+            bump: 0.035))
     let china = scene.material(Material(.plain, V3(0.75, 0.74, 0.72), rough: 0.12, shine: 0.045))
     let table = scene.material(Material(.wood, V3(0.20, 0.105, 0.05), rough: 0.36, shine: 0.045, bumps: 1))
     let berry = scene.material(
@@ -264,7 +266,8 @@ func cake(_ s: Settings) -> Scene {
         if lit {
             let high = d(0.021, 0.036)
             scene.put(
-                flame(fire, high: high, wide: d(0.0046, 0.0058), seed: k + 40, draught: V2(0.0035, 0.0012)), place(p + tip + V3(0.0003, 0.0022, 0)),
+                flame(fire, high: high, wide: d(0.0046, 0.0058), seed: k + 40, draught: V2(0.0035, 0.0012)),
+                place(p + tip + V3(0.0003, 0.0022, 0)),
                 casts: false)
             scene.lamps.append(Lamp(ball: p + tip + V3(0, 0.013, 0), 0.0045, V3(1, 0.50, 0.17) * 0.0085))
         }
@@ -365,7 +368,9 @@ func sparkler(_ s: Settings) -> Scene {
     for k in 0..<14 {
         let near = Float(k) / 14
         let hot = scene.material(
-            Material(.plain, V3(0.05, 0.03, 0.02), glow: V3(1, 0.30 - 0.18 * near, 0.06 * (1 - near)) * s.number("bright", 60) * 0.6 * exp(-4.5 * near)))
+            Material(
+                .plain, V3(0.05, 0.03, 0.02),
+                glow: V3(1, 0.30 - 0.18 * near, 0.06 * (1 - near)) * s.number("bright", 60) * 0.6 * exp(-4.5 * near)))
         var bit = Mesh()
         bit.tube(
             [tip + (foot - tip) * (0.010 + 0.19 * near), tip + (foot - tip) * (0.010 + 0.19 * (near + 0.075))],

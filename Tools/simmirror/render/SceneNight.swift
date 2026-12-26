@@ -180,7 +180,8 @@ func fireworks(_ s: Settings, _ cache: URL) -> Scene {
     }
     // The edge of the water where people stand, and the rail they lean on.
     let dark = scene.material(Material(.plain, V3(0.03, 0.03, 0.035), rough: 0.7, shine: 0.03))
-    let stone = scene.material(Material(.plain, V3(0.16, 0.15, 0.14), rough: 0.30, shine: 0.05, bumps: 0.35, bump: 0.10))
+    let stone = scene.material(
+        Material(.plain, V3(0.16, 0.15, 0.14), rough: 0.30, shine: 0.05, bumps: 0.35, bump: 0.10))
     if let q = s.list("quay") {  // z, height
         var b = Mesh()
         b.box(V3(-60, -4, q[0]), V3(60, q[1], q[0] + 40), stone)
@@ -198,7 +199,8 @@ func fireworks(_ s: Settings, _ cache: URL) -> Scene {
             scene.put(
                 person(
                     height: p[3], coat: n % 3 != 1, pose: Pose(rawValue: p.count > 4 ? Int(p[4]) : 1) ?? .stands,
-                    longHair: n % 2 == 1, coatMaterial: dark, legMaterial: dark, skinMaterial: dark), place(V3(p[0], q[1] - 0.02, p[1]), turn: p[2]))
+                    longHair: n % 2 == 1, coatMaterial: dark, legMaterial: dark, skinMaterial: dark),
+                place(V3(p[0], q[1] - 0.02, p[1]), turn: p[2]))
         }
     }
     return scene
@@ -341,7 +343,8 @@ func rain(_ s: Settings) -> Scene {
         let pick = d.one()
         let k = n % 3 == 0 ? (d.one() < 0.55 ? 3 : 7) : (pick < 0.62 ? Int(d(0, 2.99)) : Int(d(3, 7.99)))
         scene.put(
-            lights[k + 8 * Int(pow(d.one(), 1.5) * 2.99)], place(V3(x, y, z), size: V3(repeating: d(0.16, 0.38) * (-z / 90 + 0.35))), casts: false)
+            lights[k + 8 * Int(pow(d.one(), 1.5) * 2.99)],
+            place(V3(x, y, z), size: V3(repeating: d(0.16, 0.38) * (-z / 90 + 0.35))), casts: false)
     }
     let walls = scene.material(
         Material(.facade, bumps: 3.4, bump: 3.3, glow: V3(repeating: s.number("windows", 0.5))))
@@ -438,7 +441,9 @@ func wheel(_ s: Settings) -> Scene {
         for n in 0..<8 {
             let b = Float(n) / 8 * 2 * .pi
             let out = V3(cos(b), 0, sin(b))
-            c.tube([out * 1.05 + V3(0, -0.62, 0), out * 1.13 + V3(0, -0.10, 0), out * 1.09 + V3(0, 0.48, 0)], [0.05, 0.05, 0.05], cab, sides: 5)
+            c.tube(
+                [out * 1.05 + V3(0, -0.62, 0), out * 1.13 + V3(0, -0.10, 0), out * 1.09 + V3(0, 0.48, 0)],
+                [0.05, 0.05, 0.05], cab, sides: 5)
         }
         c.tube([V3(0, 0.95, 0), V3(0, 1.9, 0)], [0.09, 0.09], iron, sides: 6)
         m.add(c, place(p, turn: Float(k)))
@@ -479,7 +484,9 @@ func wheel(_ s: Settings) -> Scene {
             t.pane(p - V3(0, 0.4, 0), q - V3(0, 0.4, 0), q, p, mat)
         }
         t.box(V3(-w * 0.7, 0, -w * 0.7), V3(w * 0.7, 1.1, w * 0.7), stone)
-        for x in [-0.5, 0.45] as [Float] { t.ball(V3(x * w, d(2.0, 2.3), w * 0.5), V3(repeating: 0.10), white, sides: 8) }
+        for x in [-0.5, 0.45] as [Float] {
+            t.ball(V3(x * w, d(2.0, 2.3), w * 0.5), V3(repeating: 0.10), white, sides: 8)
+        }
         scene.put(t, place(V3(x, 2, z)))
         for k in 0..<7 {
             scene.put(bulbs[(n + k / 3) % 5], place(V3(x - w + Float(k) * w / 3, 4.45, z + w)), casts: false)

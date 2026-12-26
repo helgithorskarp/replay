@@ -125,7 +125,9 @@ func outrigger(_ scene: inout Scene, at p: V3, turn: Float, paint: V3, roof: V3)
     }
     m.box(V3(-0.30, 0.312, 2.02), V3(0.22, 0.330, 2.42), stripe)
     m.add(
-        person(height: 1.66, stride: 0.12, arms: 0.35, coat: false, pose: .stands, coatMaterial: shirt, legMaterial: skin, skinMaterial: skin),
+        person(
+            height: 1.66, stride: 0.12, arms: 0.35, coat: false, pose: .stands, coatMaterial: shirt, legMaterial: skin,
+            skinMaterial: skin),
         place(V3(0.02, 0.04, -3.45), turn: 0.35))
     var hat = Mesh()
     hat.turned([V2(0.25, 0), V2(0.21, 0.035), V2(0.11, 0.075), V2(0.095, 0.14), V2(0.0001, 0.155)], straw, sides: 40)
@@ -414,7 +416,10 @@ func sole(_ material: Int) -> Mesh {
     spot(0, 0.092, 0.029, 0.034)
     spot(0.013, 0.030, 0.020, 0.062, 0.08)
     spot(0.002, -0.052, 0.042, 0.034, -0.15)
-    for (x, z, r) in [(-0.030, -0.108, 0.013), (-0.006, -0.112, 0.0085), (0.012, -0.106, 0.008), (0.027, -0.096, 0.0075), (0.040, -0.083, 0.007)] as [(Float, Float, Float)] {
+    for (x, z, r) in [
+        (-0.030, -0.108, 0.013), (-0.006, -0.112, 0.0085), (0.012, -0.106, 0.008), (0.027, -0.096, 0.0075),
+        (0.040, -0.083, 0.007),
+    ] as [(Float, Float, Float)] {
         spot(x, z, r, r * 1.15)
     }
     return m

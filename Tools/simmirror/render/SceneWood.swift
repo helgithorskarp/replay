@@ -236,8 +236,8 @@ func lake(_ s: Settings, _ cache: URL) -> Scene {
     let sea = scene.material(Material(.water))
     let meadow = scene.material(
         Material(.mountain, V3(0.13, 0.12, 0.115), bumps: 0.3, bump: 0.8, glow: V3(9000, 500, 5), extra: 9000))
-    let hills = highland("lake", seed: 162, width: 8000, top: 900, steep: 0.75, cut: 0.09, fine: 1025, cache: cache)
-    { x, z in
+    let hills = highland("lake", seed: 162, width: 8000, top: 900, steep: 0.75, cut: 0.09, fine: 1025, cache: cache) {
+        x, z in
         let hole = simd_length(
             V2(x * 1.5, z + 0.02) + 0.03
                 * V2(Noise.layers(x * 9, z * 9, 3, 163), Noise.layers(x * 9, z * 9, 3, 164)))

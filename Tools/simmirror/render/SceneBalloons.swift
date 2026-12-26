@@ -140,7 +140,8 @@ func balloons(_ s: Settings, _ cache: URL) -> Scene {
         }
     }
     // Bushes and small trees on the flat ground, thicker along the dry streams.
-    let leaves = scene.material(Material(.plain, V3(0.085, 0.095, 0.040), rough: 0.9, through: 0.15, bumps: 0.5, bump: 0.9))
+    let leaves = scene.material(
+        Material(.plain, V3(0.085, 0.095, 0.040), rough: 0.9, through: 0.15, bumps: 0.5, bump: 0.9))
     let dry = scene.material(Material(.plain, V3(0.17, 0.145, 0.075), rough: 0.9, through: 0.15, bumps: 0.4, bump: 0.9))
     let shrubs = (0..<8).map { k -> Int in
         let tall: Float = k < 5 ? 0.85 : 1.45  // the last three are trees
@@ -191,7 +192,8 @@ func balloons(_ s: Settings, _ cache: URL) -> Scene {
     // Chosen ones first: x, height over the ground, z, name, whether its burner is on, metres it climbs a second.
     for q in s.values["chosen"] as? [[NSNumber]] ?? [] {
         let p = q.map(\.floatValue)
-        fly(V3(p[0], land.at(p[0], p[2]) + p[1], p[2]), Int(p[3]), burn: p.count > 4 ? p[4] : 0,
+        fly(
+            V3(p[0], land.at(p[0], p[2]) + p[1], p[2]), Int(p[3]), burn: p.count > 4 ? p[4] : 0,
             climb: p.count > 5 ? p[5] : 0.3)
     }
     var tries = 0

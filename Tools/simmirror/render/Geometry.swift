@@ -322,7 +322,10 @@ func solid(from low: V3, to high: V3, cell: Float, material: (V3) -> Int, _ shap
 }
 
 /// Somebody, seen from far away or against the light.
-enum Pose: Int { case walks = 0, stands, takesPicture, leans }
+enum Pose: Int {
+    case walks = 0
+    case stands, takesPicture, leans
+}
 
 func person(
     height: Float = 1.74, stride: Float = 0.25, arms: Float = 0.2, pack: Bool = false, coat: Bool = true,
@@ -340,7 +343,9 @@ func person(
         from: V3(-0.60, -0.05, -0.75) * s, to: V3(0.60, 1.90, 0.75) * s, cell: 0.015 * s,
         material: { p in
             let q = p / s
-            if q.y > 1.50 && !(pose == .takesPicture && q.z > 0.16) { return hood || q.y > 1.675 ? coatMaterial : skinMaterial }
+            if q.y > 1.50 && !(pose == .takesPicture && q.z > 0.16) {
+                return hood || q.y > 1.675 ? coatMaterial : skinMaterial
+            }
             return q.y > (coat ? 0.78 : 0.95) || (abs(q.x) > 0.17 && q.y > 0.6) ? coatMaterial : legMaterial
         }
     ) { point in
@@ -360,8 +365,12 @@ func person(
         if hood {
             d = Shape.join(d, Shape.pill(p, V3(0, 1.645, 0.02), V3(0, 1.53, -0.03), 0.098, 0.080), 0.06)
         } else {  // a woollen hat, or hair
-            d = Shape.join(d, max(simd_length((p - V3(0, 1.675, 0.03)) / V3(0.092, 0.088, 0.104)) - 1, (1.655 - p.y) * 8) * 0.09, 0.015)
-            if longHair { d = Shape.join(d, Shape.pill(p, V3(0, 1.63, -0.02), V3(0, 1.40, -0.075), 0.085, 0.060), 0.03) }
+            d = Shape.join(
+                d, max(simd_length((p - V3(0, 1.675, 0.03)) / V3(0.092, 0.088, 0.104)) - 1, (1.655 - p.y) * 8) * 0.09,
+                0.015)
+            if longHair {
+                d = Shape.join(d, Shape.pill(p, V3(0, 1.63, -0.02), V3(0, 1.40, -0.075), 0.085, 0.060), 0.03)
+            }
         }
         if coat {
             d = Shape.join(
