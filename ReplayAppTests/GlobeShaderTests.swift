@@ -260,7 +260,8 @@ struct GlobeLightsTests {
 @MainActor
 struct GlobeFramesTests {
     private func drawn(
-        still: Bool = false, for ticks: Int, prepare: (UIView) -> Void = { _ in }
+        still: Bool = false, for ticks: Int, withLightsAt lit: Int? = nil,
+        prepare: (UIView) -> Void = { _ in }
     ) async throws -> Int {
         let model = GlobeModel()
         model.globeAlpha = 1
@@ -281,10 +282,17 @@ struct GlobeFramesTests {
             try await Task.sleep(for: .milliseconds(20))
         }
         try #require(view.device != nil)
-        for _ in 0..<ticks {
+        for tick in 0..<ticks {
+            if tick == lit {
+                #expect(!model.isLit)
+                var sorted = GlobeLights([GlobePainter.place(latitude: 38.7, longitude: -9.1)])
+                sorted.showAll()
+                model.show(LibrarySurvey(), sorted: sorted)
+            }
             renderer.draw(in: view)
             try await Task.sleep(for: .milliseconds(20))
         }
+        #expect(model.isLit == (lit != nil))
         return renderer.framesDrawn
     }
 
@@ -299,5 +307,11 @@ struct GlobeFramesTests {
         #expect(try await drawn(for: 10) { $0.isHidden = true } == 1)
         #expect(try await drawn(for: 10) { $0.frame.origin.y = 300 } == 1)
         #expect(try await drawn(for: 10) { $0.frame.origin.y = 299 } >= 8, "a sliver of it shows")
+    }
+
+    @Test("Behind a photograph it has its lights as soon as they are known, and spends nothing after it")
+    func behind() async throws {
+        #expect(try await drawn(for: 10, withLightsAt: 5) { $0.isHidden = true } == 2)
+        #expect(try await drawn(for: 10, withLightsAt: 0) { $0.isHidden = true } == 1)
     }
 }

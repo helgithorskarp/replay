@@ -76,8 +76,10 @@ final class GlobeRenderer: NSObject, MTKViewDelegate {
 
     func draw(in view: MTKView) {
         guard let painter else { return }
-        // A page made ahead has its first picture ready, and no more than that.
-        guard framesDrawn == 0 || view.isInSight else {
+        // A page made ahead has its first picture ready, and no more than that. The
+        // earth behind a photograph has one when its lights are known.
+        let isLitNext = model.sorted != nil && !model.isLit
+        guard framesDrawn == 0 || isLitNext || view.isInSight else {
             lastDraw = 0
             return
         }
