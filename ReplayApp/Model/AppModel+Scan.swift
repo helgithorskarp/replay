@@ -51,24 +51,27 @@ extension AppModel {
     ///   header. Slow, so the wait does without (`rebuiltFeed` asks for the few that
     ///   matter).
     /// - Parameter glancesAtClips: whether one moment of a clip will do for now.
+    /// - Parameter leavesCopies: whether to pass over those that are only in iCloud as
+    ///   long as there is no network that brings what they would be shown with.
     /// - Parameter afterEach: called with the number looked at so far. It may
     ///   rebuild the feed, and may end the scan.
     func look(
         at line: LookLine,
         readsHeaders: Bool,
         glancesAtClips: Bool = false,
+        leavesCopies: Bool = false,
         passGen: Int,
         afterEach: (Int) async -> PassInterruption?
     ) async -> PassInterruption? {
         let library = photoLibrary
         let scorer = vision
-        var prefetched: [String: Task<CGImage?, Never>] = [:]
+        var prefetched: [String: Task<PictureLadder.Found?, Never>] = [:]
         @MainActor func prefetch(_ id: String) {
             for id in [id] + line.upcoming(scoringWidth + 7)
             where prefetched[id] == nil && assetsByStableID[id]?.mediaType != .video {
                 let network = mayStillFetch()
                 prefetched[id] = Task.detached(priority: .utility) {
-                    await library.localCGImage(assetID: id, allowNetwork: network)
+                    await library.pictureToJudge(assetID: id, allowNetwork: network)
                 }
             }
         }
@@ -99,13 +102,14 @@ extension AppModel {
                     let probes = Self.headerIsUnread(record)
                         && stagedCameraHeaders[id] == nil
                     let network = mayStillFetch()
+                    let leavesIt = leavesCopies && !mayFetchToRead
                     group.addTask {
                         await AppModel.scoreAsset(
                             sequence: sequence, record: record, prefetched: pixels,
                             photoLibrary: library, vision: scorer,
                             allowNetworkFetch: network,
                             probeProvenance: probes, readsHeader: readsHeaders,
-                            glancesAtClips: glancesAtClips
+                            glancesAtClips: glancesAtClips, leavesCopies: leavesIt
                         )
                     }
                     inFlight += 1
@@ -203,6 +207,7 @@ extension AppModel {
             )
             persisted.cropHints[assetID] = result.cropHint
             persisted.ioFailureReasons.removeValue(forKey: assetID)
+            noteLooked(at: assetID, isCopy: result.isCopy)
             if !result.fullFeatureVector.isEmpty {
                 fullEmbeddings[assetID] = FeaturePrint(result.fullFeatureVector)
                 try? await persistence.appendEmbedding(
@@ -256,6 +261,9 @@ extension AppModel {
     /// Beside it the posts ahead of them are read, and the feed is rebuilt now and
     /// then and only ever gets longer.
     func lookAtTheRest(passGen: Int) async -> PassInterruption? {
+        // Nobody waits any more. Where there is nothing to show they stay as they are,
+        // and that can be said at once.
+        if !posts.isEmpty { putBackWhatNobodyLookedAt() }
         let chapter = await chapterPlan(limit: chapterFrames)
         if await passShouldLeave(passGen: passGen, at: "plan") { return .atBoundary }
 
@@ -271,8 +279,10 @@ extension AppModel {
             return nil
         }
         if stop == nil {
+            // Of a clip whose film is in iCloud there is no more to see before it is
+            // chosen.
             let glanced = persisted.signals.values.filter { $0.isGlance == true }
-                .map(\.assetID).sorted()
+                .map(\.assetID).filter { !isCopy($0) }.sorted()
             persisted.checkpoint.scoredAssetIDs.subtract(glanced)
             stop = await look(
                 at: LookLine(glanced), readsHeaders: true, passGen: passGen

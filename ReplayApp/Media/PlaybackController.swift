@@ -394,10 +394,17 @@ final class PlaybackController {
         videoPreparationTask = Task { [weak self] in
             guard let self else { return }
             await session.prepareForSilentPlayback()
-            for id in [currentAssetID, nextAssetID].compactMap(\.self) {
+            let wanted = [currentAssetID, nextAssetID].compactMap(\.self)
+            // A clip that is only in iCloud is its poster until the film has come, and
+            // that comes over Wi-Fi only.
+            let isOnWiFi = DeferredFetchGate.shared.lastKnownReading.hasUnmeteredNetwork
+            let asked = wanted.map { ($0, false) } + (isOnWiFi ? wanted.map { ($0, true) } : [])
+            for (id, fetches) in asked {
                 if Task.isCancelled { return }
                 guard clips[id] == nil else { continue }
-                guard let asset = await photoLibrary.localAVAsset(assetID: id) else {
+                guard let asset = await photoLibrary.localAVAsset(
+                    assetID: id, allowNetwork: fetches
+                ) else {
                     // Only its poster is on this phone, and a poster is silent.
                     if Task.isCancelled { return }
                     change { $0.clipLoaded(id, hasSound: false) }

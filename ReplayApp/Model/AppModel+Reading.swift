@@ -5,7 +5,8 @@ import ReplayCore
 /// Reading and measuring the photographs that are about to be shown.
 ///
 /// The scan does neither: reading words costs more than all it does together,
-/// and both are needed for a few hundred photographs, not for the roll. So a
+/// and both are needed for a few hundred photographs, not for the roll, and only
+/// those are fetched from iCloud where they are not on the phone. So a
 /// post is read just before it joins the feed, and `posts` stops at the first
 /// photograph nobody has read (`ReadBeforeShow`) or measured. What a crop may not
 /// lose is measured on the same pixels at the same time (`FramingReader`), so a
@@ -64,6 +65,8 @@ extension AppModel {
     ///   before the first of them are read.
     /// - Parameter isOutdated: asked while they are read. True when it is better to
     ///   arrange again than to read on.
+    /// - Parameter isEnough: asked while they are read. True when nobody should wait for
+    ///   the others. They keep their places and are read later.
     /// - Returns: nil when it was outdated, or the pass was called off half way.
     func rebuiltFeed(
         readingThrough depth: Int,
@@ -74,7 +77,8 @@ extension AppModel {
         settled: Set<String> = [],
         passGen: Int,
         placing: (([PostSpec]) -> [PostSpec])? = nil,
-        isOutdated: () -> Bool = { false }
+        isOutdated: () -> Bool = { false },
+        isEnough: () -> Bool = { false }
     ) async -> ReplayPipelineOutput? {
         // What reading taught is put into the same feed. With the photographs that
         // were looked at meanwhile it would be another one, with an opening of its
@@ -93,9 +97,12 @@ extension AppModel {
             if let placing { output.state.queue = placing(output.state.queue) }
             return output
         }
+        // A feed that is still being made takes everything it can get.
+        if persisted.checkpoint.lastCompletedAt == nil { takeBackWhatWaited() }
         var promised = promisedPostIDs
         var output = await arranged()
         var asked: Set<String> = []
+        var depth = depth
         for round in 0..<4 {
             guard !Task.isCancelled, passGen == passGeneration else { return nil }
             output.state.queue.removeAll {
@@ -120,9 +127,13 @@ extension AppModel {
                     isLookingAtChapter && !waitIsFinishing
                         ? DeviceFeedDefaults.readingWidthWhileLooking : scoringWidth
                 },
-                isOutdated: isOutdated, passGen: passGen
+                isOutdated: { isOutdated() || isEnough() }, passGen: passGen
             )
             if isOutdated() { return nil }
+            if isEnough() {
+                depth = clearedDepth(of: output.state.queue, isNew: true)
+                break
+            }
             if lesson.isWorthArranging(inRound: round)
                 || !unasked.isEmpty && somebodyIsHappier(in: takes)
                 || FeedRanker.somethingFillsThePhone(
@@ -177,7 +188,7 @@ extension AppModel {
         }
     }
 
-    private func needsWords(_ id: String) -> Bool {
+    func needsWords(_ id: String) -> Bool {
         ReadBeforeShow.isOwed(persisted.signals[id])
     }
 
@@ -299,19 +310,39 @@ extension AppModel {
         let start = ContinuousClock.now
         let asked = Double(ids.count)
         Task { await FirstOpenTrace.shared.mark("reading.begun", ["photographs": asked]) }
-        var waiting = ids.compactMap { assetsByStableID[$0] }.makeIterator()
+        var waiting = ids.compactMap { assetsByStableID[$0] }[...]
+        var coming: [String: Task<ReadablePicture?, Never>] = [:]
         var lesson = Lesson.nothing
         var headers: [String: Bool] = [:]
         var lanes = 0, running = 0, count = 0
+        // Waiting for iCloud is no work, so several are on their way at once.
+        @MainActor func sendForTheNext() {
+            guard mayFetchToRead else { return }
+            let pictures = picturesToRead
+            for record in waiting.prefix(PicturesToRead.onTheirWay) {
+                let id = record.stableID
+                guard coming[id] == nil, record.mediaType != .video, onAPage.contains(id),
+                      isCopy(id), needsWords(id) else { continue }
+                coming[id] = Task.detached(priority: isUrgent ? .userInitiated : .utility) {
+                    await pictures.photograph(id, true)
+                }
+            }
+        }
+        defer { coming.values.forEach { $0.cancel() } }
         await withTaskGroup(of: ReadPhotograph.self) { group in
             @MainActor func dispatch() {
                 let wanted = width()
                 lanesReading += wanted - lanes
                 lanes = wanted
-                while running < lanes, !isOutdated(), let record = waiting.next() {
+                while running < lanes, !isOutdated(), let record = waiting.first {
+                    sendForTheNext()
+                    waiting.removeFirst()
                     let library = photoLibrary
+                    let pictures = picturesToRead
                     let reader = vision
+                    let mayFetch = mayFetchToRead
                     let id = record.stableID
+                    let onItsWay = coming.removeValue(forKey: id)
                     let isShown = onAPage.contains(id)
                     let asked = ReadPhotograph.Questions(
                         words: isShown && needsWords(id),
@@ -322,7 +353,10 @@ extension AppModel {
                     )
                     running += 1
                     group.addTask(priority: isUrgent ? .userInitiated : nil) {
-                        await Self.read(record, asked, library: library, vision: reader)
+                        await Self.read(
+                            record, asked, mayFetch: mayFetch, onItsWay: onItsWay,
+                            pictures: pictures, library: library, vision: reader
+                        )
                     }
                 }
             }
@@ -393,10 +427,11 @@ extension AppModel {
                 try? await persistence.appendPlate(assetID: id, plate: plate)
             }
         }
+        if result.fetch == .came { noteFetchedToRead() }
         if result.asked.framing {
             if let framing = result.framing {
                 persisted.signals[id]?.framing = framing
-            } else {
+            } else if !result.isAway {
                 unmeasurableAssetIDs.insert(id)
             }
         }
@@ -413,6 +448,11 @@ extension AppModel {
             } else if !words.lines.isEmpty, lesson == .nothing {
                 lesson = .learned
             }
+        } else if result.isAway {
+            // It is as good as it was, and nobody can show it now. Behind the lock
+            // screen iCloud answers nobody, which is not its fault.
+            letItWait(id, wasAsked: result.fetch == .failed && !isLeftAlone)
+            lesson = .refused
         } else if isLeftAlone {
             // Perhaps the system took its means away. It stays unread, and is not
             // shown before it was.
@@ -462,34 +502,50 @@ extension AppModel {
         let origin: SourceHint?
         /// Nobody was allowed to read it now, which says nothing about it.
         let wasRefused: Bool
-    }
+        /// What words could be read off is only in iCloud.
+        var isAway = false
+        /// What came of asking iCloud for it. Nil when it was not asked.
+        var fetch: Fetch?
 
-    /// Enough pixels for a sign across a street and for the strip at the foot
-    /// of a passport. Twice this reads little more and takes far longer.
-    nonisolated private static let readingLongestSide: CGFloat = 1_024
+        enum Fetch { case came, failed }
+    }
 
     nonisolated private static func read(
         _ record: AssetRecord,
         _ asked: ReadPhotograph.Questions,
+        mayFetch: Bool,
+        onItsWay: Task<ReadablePicture?, Never>?,
+        pictures: PicturesToRead,
         library: PhotoLibraryAdapter,
         vision: VisionAdapter
     ) async -> ReadPhotograph {
         let id = record.stableID
         let start = ContinuousClock.now
         let isClip = record.mediaType == .video
-        // The original when it is on the phone, else the copy that was looked
-        // at. A clip is measured on the poster that stands for it.
-        var image: CGImage?
+        // The original when it is on the phone. Else it is fetched to be read, and is
+        // only measured on the copy that was looked at. A clip is measured on the
+        // poster that stands for it.
+        var readable: ReadablePicture?
+        var fetch: ReadPhotograph.Fetch?
         if !isClip, asked.words || asked.framing {
-            image = await library.localHighResolutionCGImage(
-                assetID: id, longestSide: readingLongestSide
-            )
+            let asks = onItsWay != nil || mayFetch && asked.words
+            readable = if let onItsWay {
+                await withTaskCancellationHandler {
+                    await onItsWay.value
+                } onCancel: {
+                    onItsWay.cancel()
+                }
+            } else {
+                await pictures.photograph(id, asks)
+            }
+            if asks, readable == nil { fetch = .failed }
+            if readable?.wasFetched == true { fetch = .came }
         }
-        if image == nil, !isClip || asked.framing {
-            image = await library.localCGImage(
-                assetID: id, longestSide: isClip ? readingLongestSide : 512
-            )
-        }
+        var isAway = !isClip && asked.words && readable == nil
+        let needsCopy = readable == nil && !isAway && (!isClip || asked.framing)
+        let copy = needsCopy
+            ? await pictures.copy(id, isClip ? PicturesToRead.longestSide : 512) : nil
+        let image = readable?.image ?? copy
         let isHere = image != nil
         async let framing = asked.framing ? measure(image) : nil
         async let expression = asked.smile ? lookWhoSmiles(in: image) : nil
@@ -499,12 +555,23 @@ extension AppModel {
         if !asked.words {
             // Only measured.
         } else if isClip {
-            if let clip = await library.localAVAsset(assetID: id, allowNetwork: false) {
+            var film = await pictures.film(id, false)
+            if film == nil, mayFetch, !isTooLongToFetch(record) {
+                film = await pictures.film(id, true)
+                fetch = film == nil ? .failed : .came
+            }
+            isAway = film == nil
+            if let film {
                 do {
                     (whole, words) = try await vision.read(
-                        clip, assetID: id, looksAgain: asked.rest
+                        film, assetID: id, looksAgain: asked.rest
                     )
                 } catch { wasRefused = true }
+                // It comes while it is read, and can break off.
+                if fetch == .came, words == nil, !wasRefused {
+                    fetch = .failed
+                    isAway = true
+                }
             }
         } else if let image, let lines = await vision.readWords(in: image) {
             words = (lines, Double(max(image.width, image.height)))
@@ -524,7 +591,7 @@ extension AppModel {
         return ReadPhotograph(
             assetID: id, asked: asked, words: words, whole: whole, framing: measured,
             expression: smile, hasCameraMake: probe.0, origin: probe.1,
-            wasRefused: wasRefused
+            wasRefused: wasRefused, isAway: isAway, fetch: fetch
         )
     }
 

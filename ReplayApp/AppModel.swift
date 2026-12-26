@@ -165,8 +165,14 @@ final class AppModel {
     @ObservationIgnored var fetchesFailedInARow = 0
     /// Those that were asked for in an earlier pass and did not come.
     @ObservationIgnored var askedForBefore: Set<String> = []
+    /// See `mayFetchToRead`.
+    @ObservationIgnored var fetchesToRead = FetchesToRead()
+    /// Those asked for to be read that did not come, since the last one that did.
+    @ObservationIgnored var didNotComeInARow: [String] = []
     /// Only the tests put in another one.
     @ObservationIgnored var vision = VisionAdapter()
+    /// And here another photo library.
+    @ObservationIgnored lazy var picturesToRead = photoLibrary.picturesToRead
     @ObservationIgnored let exporter = ExportService()
     @ObservationIgnored var shareTask: Task<Void, Never>?
     /// The earth behind the last pages of the feed.
@@ -828,6 +834,8 @@ final class AppModel {
             persisted.checkpoint.hasDeferredLibraryChange = false
         }
         fetchesFailedInARow = 0
+        fetchesToRead = FetchesToRead()
+        didNotComeInARow = []
         askedForBefore = Set(persisted.ioFailureReasons.filter {
             $0.value == Self.failedFetchReason
         }.keys)
@@ -838,17 +846,16 @@ final class AppModel {
         // the charger, never the Wi-Fi: it is consent to spend battery, not a data
         // plan. A `.background` window is checked too, because conditions can change
         // after the scheduler admitted it.
-        if deferredAssetCount > 0, persisted.checkpoint.lastCompletedAt != nil {
-            let reading = await DeferredFetchGate.shared.reading()
-            indexingAllowsNetworkFetch = Self.passMayFetch(
-                reason: reason,
-                waiting: deferredAssetCount,
-                hasFinishedAPass: persisted.checkpoint.lastCompletedAt != nil,
-                reading: reading
-            )
-        } else {
-            indexingAllowsNetworkFetch = false
-        }
+        //
+        // Pictures to read words off are another matter (`mayFetchToRead`). They go by
+        // what was heard last, so every pass waits here until something was.
+        let reading = await DeferredFetchGate.shared.reading()
+        indexingAllowsNetworkFetch = Self.passMayFetch(
+            reason: reason,
+            waiting: deferredAssetCount,
+            hasFinishedAPass: persisted.checkpoint.lastCompletedAt != nil,
+            reading: reading
+        )
         // A finished feed stays up, whatever asked for this pass. New work is read
         // behind it and slipped in (`catchUp`); only an unfinished feed goes on being
         // built here.
@@ -961,8 +968,9 @@ final class AppModel {
             for assetID in retryableFailureIDs.sorted().prefix(24)
                 + onThePhone.sorted().prefix(240) {
                 persisted.ioFailureReasons.removeValue(forKey: assetID)
-                if persisted.signals[assetID] == nil,
-                   persisted.checkpoint.scoredAssetIDs.remove(assetID) != nil {
+                if persisted.signals[assetID] != nil {
+                    if isCatchUp, needsWords(assetID) { owe([assetID]) }
+                } else if persisted.checkpoint.scoredAssetIDs.remove(assetID) != nil {
                     retried += 1
                 }
             }
@@ -1053,6 +1061,7 @@ final class AppModel {
         // The last check before the completion stamp, which tells the rest of the app
         // that the first pass is over.
         if await passShouldLeave(passGen: passGen, at: "completion") { return }
+        rememberWhatWasLeftOut()
         completePass()
         await FirstOpenTrace.shared.mark("pass.complete", [
             "scored": Double(persisted.checkpoint.scoredAssetIDs.count),
@@ -1775,6 +1784,8 @@ final class AppModel {
         let origin: SourceHint?
         /// What this asset cost its own worker, for the fold to record.
         let visionDuration: Duration
+        /// Only a small copy of it is on the phone, or of a clip its poster.
+        var isCopy = false
     }
 
     /// Whether looking at this photograph should also find out if a camera
@@ -1792,13 +1803,14 @@ final class AppModel {
     nonisolated static func scoreAsset(
         sequence: Int,
         record: AssetRecord,
-        prefetched: Task<CGImage?, Never>?,
+        prefetched: Task<PictureLadder.Found?, Never>?,
         photoLibrary: PhotoLibraryAdapter,
         vision: VisionAdapter,
         allowNetworkFetch: Bool,
         probeProvenance: Bool,
         readsHeader: Bool = true,
-        glancesAtClips: Bool = false
+        glancesAtClips: Bool = false,
+        leavesCopies: Bool = false
     ) async -> ScoredAsset {
         let assetID = record.stableID
         var hasCameraMake: Bool?
@@ -1817,7 +1829,8 @@ final class AppModel {
             plate: GreyPlate? = nil,
             failureReason: String? = nil,
             wasCancelled: Bool = false,
-            visionDuration: Duration
+            visionDuration: Duration,
+            isCopy: Bool = false
         ) -> ScoredAsset {
             ScoredAsset(
                 sequence: sequence,
@@ -1830,12 +1843,14 @@ final class AppModel {
                 wasCancelled: wasCancelled,
                 hasCameraMake: hasCameraMake,
                 origin: origin,
-                visionDuration: visionDuration
+                visionDuration: visionDuration,
+                isCopy: isCopy
             )
         }
         let visionStart = ContinuousClock.now
         do {
             let analysis: VisionAnalysis
+            let isCopy: Bool
             if record.mediaType == .video {
                 // A long video can outweigh every other fetch of a pass, so past the duration
                 // cap it is scored only from local bytes; otherwise it lands in
@@ -1849,10 +1864,15 @@ final class AppModel {
                     analysis = try await vision.scoreVideo(
                         assetID: assetID, asset: film, isGlance: glancesAtClips
                     )
-                } else if !isTooLong, let poster = await photoLibrary.localCGImage(
+                    isCopy = false
+                } else if !isTooLong, !leavesCopies,
+                          let poster = await photoLibrary.pictureToJudge(
                     assetID: assetID, allowNetwork: allowNetworkFetch
                 ) {
-                    analysis = try await vision.scorePoster(assetID: assetID, image: poster)
+                    analysis = try await vision.scorePoster(
+                        assetID: assetID, image: poster.picture
+                    )
+                    isCopy = true
                 } else {
                     throw LocalMediaError.notAvailable
                 }
@@ -1860,13 +1880,12 @@ final class AppModel {
                 // Time this worker waits for pixels. Near zero means the pass is bound by
                 // compute; a large share means it is bound by downloads.
                 let fetchWaitStart = ContinuousClock.now
-                let fetched: CGImage?
+                let fetched: PictureLadder.Found?
                 if let prefetched {
                     fetched = await prefetched.value
                 } else {
-                    fetched = await photoLibrary.localCGImage(
-                        assetID: assetID,
-                        allowNetwork: allowNetworkFetch
+                    fetched = await photoLibrary.pictureToJudge(
+                        assetID: assetID, allowNetwork: allowNetworkFetch
                     )
                 }
                 await StageProfiler.shared.record(
@@ -1874,15 +1893,20 @@ final class AppModel {
                     duration: fetchWaitStart.duration(to: .now),
                     itemCount: 1
                 )
-                guard let fetched else { throw LocalMediaError.notAvailable }
-                analysis = try await vision.scoreImage(assetID: assetID, image: fetched)
+                guard let fetched, !(leavesCopies && fetched.isCopy)
+                else { throw LocalMediaError.notAvailable }
+                analysis = try await vision.scoreImage(
+                    assetID: assetID, image: fetched.picture
+                )
+                isCopy = fetched.isCopy
             }
             return outcome(
                 signals: analysis.signals,
                 cropHint: analysis.cropHint,
                 fullFeatureVector: analysis.fullFeatureVector,
                 plate: analysis.plate,
-                visionDuration: visionStart.duration(to: .now)
+                visionDuration: visionStart.duration(to: .now),
+                isCopy: isCopy
             )
         } catch is CancellationError {
             return outcome(
@@ -2196,7 +2220,7 @@ final class AppModel {
                 || (streamingFirstPass
                     && persisted.feedState.streamingReveal?.isOpen == true),
             retainedQueueIsFinished: !feedIsProvisional,
-            unavailableAssetIDs: unavailableAssetIDs,
+            unavailableAssetIDs: unavailableAssetIDs.union(outOfReachAssetIDs),
             placeNames: Self.placeNames,
             page: devicePage
         )

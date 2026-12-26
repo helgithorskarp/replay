@@ -338,11 +338,9 @@ final class PhotoLibraryAdapter: NSObject {
     /// from the reader's own iCloud only when the caller allows it. Nil is a picture
     /// that has to wait. Runs off the main actor: indexing must not contend with
     /// scrolling for main-thread time.
-    nonisolated func localCGImage(
-        assetID: String,
-        longestSide: CGFloat = 512,
-        allowNetwork: Bool = false
-    ) async -> CGImage? {
+    nonisolated func pictureToJudge(
+        assetID: String, longestSide: CGFloat = 512, allowNetwork: Bool
+    ) async -> PictureLadder.Found? {
         guard !Task.isCancelled, let asset = fetchAsset(id: assetID) else { return nil }
         return await PictureLadder(own: max(asset.pixelWidth, asset.pixelHeight))
             .climb(mayUseNetwork: allowNetwork) { way in
@@ -350,6 +348,15 @@ final class PhotoLibraryAdapter: NSObject {
                     way, about: asset, size: Self.size(of: asset, longestSide: longestSide)
                 )
             }
+    }
+
+    /// The same, for whoever does not mind if it is only a small copy.
+    nonisolated func localCGImage(
+        assetID: String, longestSide: CGFloat = 512
+    ) async -> CGImage? {
+        await pictureToJudge(
+            assetID: assetID, longestSide: longestSide, allowNetwork: false
+        )?.picture
     }
 
     /// The photograph's own shape, this long at most.
@@ -361,28 +368,35 @@ final class PhotoLibraryAdapter: NSObject {
         )
     }
 
-    /// The best rendering of an asset already on this phone, for reading text off
-    /// it. One high-quality request with no network and no thumbnail fallback: nil
-    /// means "ask again when the original is local", not "nothing written here",
-    /// and a cached thumbnail reads worse than what Vision already scored. PhotoKit
-    /// may hand back a smaller rendition, so the caller compares the size.
-    nonisolated func localHighResolutionCGImage(
-        assetID: String,
-        longestSide: CGFloat
-    ) async -> CGImage? {
+    /// A photograph as large as words are read off it: the one on this phone, or else
+    /// out of the reader's own iCloud when the caller allows it.
+    ///
+    /// Nil means "ask again when it can be had" and not "nothing is written here". The
+    /// small copy is never the answer.
+    nonisolated func readablePicture(
+        assetID: String, longestSide: CGFloat, allowNetwork: Bool
+    ) async -> ReadablePicture? {
         guard let asset = fetchAsset(id: assetID) else { return nil }
-        let start = ContinuousClock.now
-        guard let image = await answer(
-            .local, about: asset, size: Self.size(of: asset, longestSide: longestSide)
-        ).value else { return nil }
-        // Its own counter, so the high-resolution text read can be priced apart
-        // from the rest of indexing.
-        await StageProfiler.shared.record(
-            "fetch.text",
-            duration: start.duration(to: .now),
-            itemCount: 1
-        )
-        return image
+        for way in allowNetwork ? [PictureWay.local, .network] : [.local] {
+            let start = ContinuousClock.now
+            guard let image = await answer(
+                way, about: asset, size: Self.size(of: asset, longestSide: longestSide)
+            ).value, ReadablePicture.isEnough(
+                max(image.width, image.height),
+                of: max(asset.pixelWidth, asset.pixelHeight), wanted: longestSide
+            ) else {
+                if Task.isCancelled { return nil }
+                continue
+            }
+            // Counters of their own, so that reading can be priced apart from the rest
+            // of indexing, and what it fetches apart from what is here.
+            await StageProfiler.shared.record(
+                way == .local ? "fetch.text" : "fetch.text.network",
+                duration: start.duration(to: .now), itemCount: 1
+            )
+            return ReadablePicture(image: image, wasFetched: way == .network)
+        }
+        return nil
     }
 
     nonisolated func localAVAsset(
@@ -392,15 +406,20 @@ final class PhotoLibraryAdapter: NSObject {
         guard let asset = fetchAsset(id: assetID), asset.mediaType == .video else { return nil }
         let options = PHVideoRequestOptions()
         // Without the network an offloaded video cannot be scored. The caller says
-        // whether this request may download it.
+        // whether this request may download it. A film on the phone comes as it is,
+        // whatever is asked for. Out of iCloud this one has 720 lines, which is
+        // enough to read and to be watched, and the fast one only 360.
         options.isNetworkAccessAllowed = allowNetwork
-        options.deliveryMode = .fastFormat
+        options.deliveryMode = allowNetwork ? .mediumQualityFormat : .fastFormat
         options.version = .current
 
         let manager = imageManager
         return await LibraryRequest<UncheckedAsset>.ask(
-            patience: allowNetwork ? .seconds(60) : .seconds(10)
+            patience: .seconds(10), atMost: allowNetwork ? .seconds(60) : nil
         ) { hear in
+            if allowNetwork {
+                options.progressHandler = { @Sendable _, _, _, _ in hear(.isOnItsWay) }
+            }
             // PhotoKit invokes this handler on an arbitrary queue. Spelling
             // `@Sendable` prevents Swift 6 from inheriting this adapter's
             // MainActor isolation and trapping before the callback body runs.
@@ -619,6 +638,11 @@ final class PhotoLibraryAdapter: NSObject {
             }
             context.allowsNetwork = true
             context.candidateIndex = 0
+            Task {
+                await showTheCopy(in: context)
+                requestCandidate(in: context)
+            }
+            return
         }
 
         let candidateID = context.candidates[context.candidateIndex]
@@ -678,13 +702,36 @@ final class PhotoLibraryAdapter: NSObject {
         }
     }
 
+    /// The small copy the phone keeps of a photograph that is in iCloud, until a
+    /// better picture has come. On a train that may be never, and it is soft on a
+    /// whole page, but it is the photograph. PhotoKit does not offer it by itself: asked
+    /// for a page, it says that the photograph is in iCloud and nothing more.
+    private func showTheCopy(in context: ImageContext) async {
+        guard let copy = await displayImage(
+            .small, assetID: context.requestedAssetID, size: context.targetSize,
+            // Somebody is looking at the page, so it is there at once or not at all.
+            patience: .milliseconds(500)
+        ), imageContexts[context.token] === context else { return }
+        context.delivery(ImageDelivery(
+            requestedAssetID: context.requestedAssetID,
+            deliveredAssetID: context.requestedAssetID,
+            image: copy, isDegraded: true, usedSiblingFallback: false
+        ))
+    }
+
     /// The finished picture as a page draws it, if it is on this iPhone.
     nonisolated func localDisplayImage(assetID: String, size: CGSize) async -> UIImage? {
+        await displayImage(
+            .local, assetID: assetID, size: size, patience: PictureWay.local.patience
+        )
+    }
+
+    nonisolated private func displayImage(
+        _ way: PictureWay, assetID: String, size: CGSize, patience: Duration
+    ) async -> UIImage? {
         guard let asset = fetchAsset(id: assetID) else { return nil }
-        return await LibraryRequest<UncheckedImage>.ask(
-            patience: PictureWay.local.patience
-        ) { hear in
-            ask(.local, about: asset, size: size, hear) { UncheckedImage(value: $0) }
+        return await LibraryRequest<UncheckedImage>.ask(patience: patience) { hear in
+            ask(way, about: asset, size: size, hear) { UncheckedImage(value: $0) }
         }.value?.value
     }
 
@@ -696,7 +743,8 @@ final class PhotoLibraryAdapter: NSObject {
         _ way: PictureWay, about asset: PHAsset, size: CGSize
     ) async -> LibraryRequest<CGImage>.Outcome {
         await LibraryRequest.largest(
-            patience: way.patience, of: max(asset.pixelWidth, asset.pixelHeight)
+            patience: way.patience, atMost: way.atMost,
+            of: max(asset.pixelWidth, asset.pixelHeight)
         ) { hear in
             ask(way, about: asset, size: size, hear) { $0.uprightCGImage }
         }
@@ -713,6 +761,9 @@ final class PhotoLibraryAdapter: NSObject {
         let options = offlineImageOptions(deliveryMode: way.deliveryMode)
         options.resizeMode = way.resizeMode
         options.isNetworkAccessAllowed = way == .network
+        if way == .network {
+            options.progressHandler = { @Sendable _, _, _, _ in hear(.isOnItsWay) }
+        }
         // Only this mode goes on after a picture that is not the best there is.
         let goesOn = way.deliveryMode == .opportunistic
         let manager = imageManager

@@ -59,6 +59,7 @@ extension AppModel {
                 await savePersisted()
                 return nil
             case .needsMore:
+                rememberWhatWasLeftOut()
                 // Those that could not be looked at are replaced by the next best.
                 // With none of those, too much of it was nothing anybody would
                 // post, and it takes a longer chapter.
@@ -75,6 +76,11 @@ extension AppModel {
     }
 
     private enum DoorOutcome { case opened, stopped, nothingToShow, needsMore }
+
+    /// What the feed opens with can take minutes to come out of iCloud, and nobody waits
+    /// longer than this for it when there is something to begin with.
+    private static let patienceWithICloud: Duration = .seconds(8)
+    private static let postsToBeginWith = 3
 
     /// What the arrangements have come to so far.
     @MainActor
@@ -93,6 +99,8 @@ extension AppModel {
         var held: ReplayPipelineOutput?
         /// Photographs looked at in a second, once anybody can say.
         var pace: Double?
+        /// Since when only words are missing.
+        var isReadingSince: ContinuousClock.Instant?
         var rules: OpeningDoor { .forAPhone(looking: pace) }
         var waited: TimeInterval {
             clock.waited(at: ProcessInfo.processInfo.systemUptime)
@@ -119,7 +127,8 @@ extension AppModel {
         let failedBefore = persisted.ioFailureReasons.count
         let waitedBefore = door.waited
         scan.stop = await look(
-            at: line, readsHeaders: false, glancesAtClips: true, passGen: passGen
+            at: line, readsHeaders: false, glancesAtClips: true, leavesCopies: true,
+            passGen: passGen
         ) { count in
             let known = persisted.signals.count
             let waited = door.waited
@@ -174,12 +183,22 @@ extension AppModel {
             if waitIsFinishing || nothingIsLeft || isStandingStill { return true }
             return door.missing.map { door.days.mayOpen(missing: $0) } ?? false
         }
+        // The others are still on their way out of iCloud, and while somebody looks at
+        // these there is time for that.
+        func isEnoughToBeginWith(_ queue: [PostSpec]) -> Bool {
+            guard waitIsFinishing, let since = door.isReadingSince,
+                  ContinuousClock.now - since > Self.patienceWithICloud,
+                  !queue.prefix(DeviceFeedDefaults.openingPosts).allSatisfy(isOnThePhone)
+            else { return false }
+            return clearedDepth(of: queue, isNew: true) >= Self.postsToBeginWith
+        }
         // Whether what the feed would open with has been read, and nothing learned
         // since speaks against it.
         func isRead(_ output: ReplayPipelineOutput) -> Bool {
             let queue = output.state.queue
             return clearedDepth(of: queue, isNew: true)
                 >= min(DeviceFeedDefaults.openingPosts, queue.count)
+                || isEnoughToBeginWith(queue)
         }
         // From here on only words are missing, so every lane reads. If too much of
         // it is turned away, the next chapter takes up what was left.
@@ -187,6 +206,7 @@ extension AppModel {
             guard !waitIsFinishing, stands(nothingIsLeft: nothingIsLeft) else { return }
             waitIsFinishing = true
             isEnoughForTheHeat = isCoolingDown
+            door.isReadingSince = door.isReadingSince ?? .now
             line.close()
             updateWaitLine()
             Task { await FirstOpenTrace.shared.mark("wait.finishing") }
@@ -227,6 +247,7 @@ extension AppModel {
             if !anotherIsDue(), !nothingIsLeft { return .needsMore }
             let before = persisted.checkpoint.scoredAssetIDs
             var search: Task<Void, Never>?
+            var arrangement: [PostSpec] = []
             door.days.arrangeAgain()
             door.missing = nil
             door.held = nil
@@ -239,12 +260,14 @@ extension AppModel {
                 placing: { queue in
                     door.arranged = looked
                     door.posts = queue.count
-                    let placed = WaitStories.holdingBack(
-                        queue, told: self.photographsOnTheGlobe
+                    let placed = OpeningOnThePhone.placing(
+                        WaitStories.holdingBack(queue, told: self.photographsOnTheGlobe),
+                        isHere: self.isOnThePhone
                     )
                     self.openingPhotographs = placed
                         .prefix(DeviceFeedDefaults.openingPosts)
                         .flatMap(\.orderedAssetIDs)
+                    arrangement = placed
                     finishIfItStands(nothingIsLeft: nothingIsLeft)
                     self.updateWaitLine()
                     self.beginWaitStories(with: queue, passGen: passGen)
@@ -263,7 +286,8 @@ extension AppModel {
                 isOutdated: {
                     finishIfItStands(nothingIsLeft: nothingIsLeft)
                     return !waitIsFinishing && anotherIsDue()
-                }
+                },
+                isEnough: { isEnoughToBeginWith(arrangement) }
             ) else {
                 if Task.isCancelled || passGen != passGeneration { return .stopped }
                 continue
@@ -276,6 +300,7 @@ extension AppModel {
             await FirstOpenTrace.shared.mark("chapter.arranged", [
                 "looked": Double(looked), "posts": Double(queue.count),
                 "cleared": Double(clearedDepth(of: queue, isNew: true)),
+                "copies": Double(openingPhotographs.count(where: isCopy)),
                 "waited": door.waited,
             ])
             if waitIsFinishing, stands(nothingIsLeft: nothingIsLeft),

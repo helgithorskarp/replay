@@ -76,6 +76,24 @@ struct PictureLadderTests {
         #expect(takenBack.withLock { $0 } == 1)
     }
 
+    /// A large one can take longer to come down than anybody waits for a word.
+    @Test func whatIsOnItsWayIsWaitedFor() async {
+        let slow = Array(repeating: (100, Request.Answer.isOnItsWay), count: 8)
+        let heard = await Request.largest(
+            patience: .milliseconds(400), atMost: .seconds(20), of: 4_000,
+            library(slow + [(100, .init(value: picture(1_024), isLast: true))])
+        )
+        #expect(heard.value?.width == 1_024)
+
+        let never = Array(repeating: (20, Request.Answer.isOnItsWay), count: 400)
+        let began = ContinuousClock.now
+        let tried = await Request.largest(
+            patience: .seconds(5), atMost: .milliseconds(200), of: 4_000, library(never)
+        )
+        #expect(tried.gaveUp)
+        #expect(ContinuousClock.now - began < .seconds(4))
+    }
+
     /// A small one came and then nothing. It is worth what it is worth.
     @Test func whatCameBeforeTheSilenceIsHandedOver() async {
         let heard = await Request.largest(patience: .milliseconds(120), of: 4_000, library([
@@ -165,13 +183,25 @@ struct PictureLadderTests {
             asked.append(way)
             return .init(value: phone[way].map { picture($0) }, gaveUp: silent.contains(way))
         }
-        return (found, asked)
+        return (found?.picture, asked)
     }
 
     @Test func theOriginalOnThePhoneComesFirst() async {
         let result = await climb([.local: 512, .preview: 342, .network: 512], network: true)
         #expect(result.picture?.width == 512)
         #expect(result.asked == [.local])
+    }
+
+    /// What the phone keeps besides the photograph is a copy, however large it is.
+    @Test func whateverIsNotTheOriginalIsACopy() async {
+        for way in PictureWay.allCases {
+            let found = await PictureLadder(own: 4_032, ways: PictureWays())
+                .climb(mayUseNetwork: true) {
+                    .init(value: $0 == way ? picture(512) : nil, gaveUp: false)
+                }
+            #expect(found?.way == way)
+            #expect(found?.isCopy == (way != .local))
+        }
     }
 
     @Test func everyWayIsTriedBeforeTheNetwork() async {

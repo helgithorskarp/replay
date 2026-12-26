@@ -8,6 +8,7 @@ import ImageIO
 @preconcurrency import PhotosUI
 import ReplayCore
 import UIKit
+import os
 
 struct ImageDelivery: @unchecked Sendable {
     let requestedAssetID: String
@@ -144,7 +145,8 @@ final class PhotoLibraryAdapter: NSObject {
     /// `REPLAY_KIND=clips`, or several with commas: `screenshots`, `clips` and
     /// `oneday` keep only those, `unplaced` forgets every location, `icloud`
     /// leaves the pixels of all of them in iCloud, `halfcloud` of every other
-    /// one and `mostcloud` of nine in ten.
+    /// one, `mostcloud` of nine in ten and `oldcloud` of the older half, which is what
+    /// a phone does.
     nonisolated private static let kinds = Set(
         (ProcessInfo.processInfo.environment["REPLAY_KIND"] ?? "")
             .split(separator: ",").map(String.init)
@@ -173,6 +175,10 @@ final class PhotoLibraryAdapter: NSObject {
             return Set(allRecords.enumerated()
                 .filter { !$0.offset.isMultiple(of: 10) }.map(\.element.stableID))
         }
+        if kinds.contains("oldcloud") {
+            return Set(allRecords.sorted { $0.creationDate < $1.creationDate }
+                .prefix(allRecords.count / 2).map(\.stableID))
+        }
         guard kinds.contains("halfcloud") else { return [] }
         return Set(allRecords.enumerated()
             .filter { $0.offset.isMultiple(of: 2) }.map(\.element.stableID))
@@ -191,10 +197,12 @@ final class PhotoLibraryAdapter: NSObject {
     /// limited selection holds, and `today` moves photographs to this day, as
     /// far apart as they were. `access` is what the reader has decided in the
     /// system's Settings meanwhile, in the words of `REPLAY_ACCESS`. `fetch` is how
-    /// iCloud answers: `fails`, or `slow` for two seconds a photograph.
+    /// iCloud answers: `fails`, or `slow` for two seconds a photograph. `network` is
+    /// `wifi` or `none`, in place of the network of the Mac.
     private struct Script: Decodable {
         var access: String?
         var fetch: String?
+        var network: String?
         var hidden: Set<String>?
         var only: Set<String>?
         var today: Set<String>?
@@ -224,17 +232,47 @@ final class PhotoLibraryAdapter: NSObject {
         }
     }
 
+    /// What has come down stays on the phone for a while.
+    nonisolated private static let hasCome = OSAllocatedUnfairLock(initialState: Set<String>())
+
+    nonisolated private static func isAway(_ id: String) -> Bool {
+        inICloud.contains(id) && !hasCome.withLock { $0.contains(id) }
+    }
+
     /// Whether iCloud hands this one over, after as long as it takes.
     nonisolated private static func arrives(_ id: String) async -> Bool {
-        guard inICloud.contains(id) else { return true }
-        let fetch = script?.fetch
-        if fetch == "slow" { try? await Task.sleep(for: .seconds(2)) }
-        return fetch != "fails"
+        guard isAway(id) else { return true }
+        let script = script
+        guard (script?.network ?? network) != "none" else { return false }
+        try? await Task.sleep(for: script?.fetch == "slow" ? .seconds(2) : fetchPause)
+        guard script?.fetch != "fails" else { return false }
+        hasCome.withLock { _ = $0.insert(id) }
+        return true
+    }
+
+    /// `REPLAY_FETCH_MS=700` is how long iCloud takes over a photograph.
+    nonisolated private static let fetchPause: Duration =
+        .milliseconds(ProcessInfo.processInfo.environment["REPLAY_FETCH_MS"].flatMap(Int.init) ?? 0)
+    /// `REPLAY_NETWORK=wifi|none` is the network in place of the one of the Mac. The
+    /// script can change it.
+    nonisolated private static let network = ProcessInfo.processInfo.environment["REPLAY_NETWORK"]
+
+    private static func pretendTheNetwork() {
+        // A unit test says for itself which network it has.
+        guard NSClassFromString("XCTestCase") == nil,
+              let network = script?.network ?? network else { return }
+        let reading = DeferredFetchGate.Reading(
+            hasUnmeteredNetwork: network == "wifi", hasExternalPower: false
+        )
+        if DeferredFetchGate.shared.pretended != reading {
+            DeferredFetchGate.shared.pretended = reading
+        }
     }
 
     override init() {
         super.init()
         MainThreadWatch.begin()
+        Self.pretendTheNetwork()
     }
 
     private var pending: Set<UUID> = []
@@ -276,6 +314,7 @@ final class PhotoLibraryAdapter: NSObject {
             while let self {
                 try? await Task.sleep(for: .seconds(1))
                 let now = try? Data(contentsOf: Self.scriptFile)
+                Self.pretendTheNetwork()
                 if now != last { handler(self.authorizationStatus) }
                 last = now
             }
@@ -344,17 +383,30 @@ final class PhotoLibraryAdapter: NSObject {
         let longest = max(targetSize.width, targetSize.height)
         Task { [weak self] in
             if let pause = Self.drawPause { try? await Task.sleep(for: pause) }
-            let found = await Task.detached(priority: .userInitiated) {
-                () -> (String, UIImage)? in
-                for id in candidates {
-                    guard mayUseNetwork || !Self.inICloud.contains(id),
-                          await Self.arrives(id) else { continue }
+            @Sendable func find(_ ids: [String]) async -> (String, UIImage)? {
+                for id in ids where await Self.arrives(id) {
                     if let image = Self.image(for: id, longestSide: longest) {
                         return (id, UIImage(cgImage: image))
                     }
                 }
                 return nil
+            }
+            var found = await Task.detached(priority: .userInitiated) {
+                await find(candidates.filter { !Self.isAway($0) })
             }.value
+            if found == nil, mayUseNetwork {
+                if let side = Self.previewSide, self?.pending.contains(token) == true,
+                   let copy = Self.image(for: assetID, longestSide: min(side, longest)) {
+                    delivery(ImageDelivery(
+                        requestedAssetID: assetID, deliveredAssetID: assetID,
+                        image: UIImage(cgImage: copy), isDegraded: true,
+                        usedSiblingFallback: false
+                    ))
+                }
+                found = await Task.detached(priority: .userInitiated) {
+                    await find(candidates)
+                }.value
+            }
             guard let self, self.pending.remove(token) != nil else { return }
             guard let (id, image) = found else { return unavailable() }
             DisplayImageCache.shared.insert(
@@ -379,15 +431,15 @@ final class PhotoLibraryAdapter: NSObject {
     func isFetching(_ assetID: String, size: CGSize) -> Bool { false }
 
     /// Through the ladder of the shipping app, with a folder where PhotoKit would be.
-    nonisolated func localCGImage(
-        assetID: String, longestSide: CGFloat = 512, allowNetwork: Bool = false
-    ) async -> CGImage? {
+    nonisolated func pictureToJudge(
+        assetID: String, longestSide: CGFloat = 512, allowNetwork: Bool
+    ) async -> PictureLadder.Found? {
         if let pause = Self.readPause { try? await Task.sleep(for: pause) }
         // The whole picture is as large as the photograph, for all anybody can tell.
-        let picture = await PictureLadder(own: 0).climb(mayUseNetwork: allowNetwork) { way in
+        var found = await PictureLadder(own: 0).climb(mayUseNetwork: allowNetwork) { way in
             var side: CGFloat?
             switch way {
-            case .local: side = Self.inICloud.contains(assetID) ? nil : longestSide
+            case .local: side = Self.isAway(assetID) ? nil : longestSide
             case .small: side = Self.previewSide.map { min($0, longestSide) }
             case .network: side = await Self.arrives(assetID) ? longestSide : nil
             case .preview, .thumb, .grid: break
@@ -397,16 +449,28 @@ final class PhotoLibraryAdapter: NSObject {
                 gaveUp: false
             )
         }
-        return FolderReadings.named(picture, assetID)
+        if let picture = FolderReadings.named(found?.picture, assetID) {
+            found?.picture = picture
+        }
+        return found
     }
-    nonisolated func localHighResolutionCGImage(
-        assetID: String, longestSide: CGFloat
+    nonisolated func localCGImage(
+        assetID: String, longestSide: CGFloat = 512
     ) async -> CGImage? {
-        guard !Self.inICloud.contains(assetID) else { return nil }
+        await pictureToJudge(
+            assetID: assetID, longestSide: longestSide, allowNetwork: false
+        )?.picture
+    }
+    nonisolated func readablePicture(
+        assetID: String, longestSide: CGFloat, allowNetwork: Bool
+    ) async -> ReadablePicture? {
+        let isAway = Self.isAway(assetID)
+        guard allowNetwork || !isAway, await Self.arrives(assetID) else { return nil }
         return FolderReadings.named(Self.image(for: assetID, longestSide: longestSide), assetID)
+            .map { ReadablePicture(image: $0, wasFetched: isAway) }
     }
     nonisolated func localDisplayImage(assetID: String, size: CGSize) async -> UIImage? {
-        guard !Self.inICloud.contains(assetID) else { return nil }
+        guard !Self.isAway(assetID) else { return nil }
         return Self.image(for: assetID, longestSide: max(size.width, size.height))
             .map { UIImage(cgImage: $0) }
     }
@@ -421,7 +485,7 @@ final class PhotoLibraryAdapter: NSObject {
     nonisolated func localAVAsset(
         assetID: String, allowNetwork: Bool = false
     ) async -> AVAsset? {
-        guard allowNetwork || !Self.inICloud.contains(assetID),
+        guard allowNetwork || !Self.isAway(assetID),
               await Self.arrives(assetID) else { return nil }
         return Self.clip(for: assetID).map { AVURLAsset(url: $0) }
     }

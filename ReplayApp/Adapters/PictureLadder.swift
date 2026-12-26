@@ -34,15 +34,17 @@ enum PictureWay: String, CaseIterable, Sendable {
         }
     }
 
-    /// An original can take seconds to open, and to come down much longer. What is
-    /// ready on the phone is there at once or not at all.
+    /// An original can take seconds to open. What is ready on the phone is there at once
+    /// or not at all. What comes down says so while it does (`atMost`), and silence
+    /// this long is a network that leads nowhere.
     var patience: Duration {
         switch self {
-        case .local: .seconds(10)
+        case .local, .network: .seconds(10)
         case .preview, .thumb, .small, .grid: .seconds(3)
-        case .network: .seconds(45)
         }
     }
+
+    var atMost: Duration { self == .network ? .seconds(45) : patience }
 }
 
 /// How small a picture may be and still be judged.
@@ -59,6 +61,22 @@ enum JudgedPicture {
     static func isEnough(_ picture: CGImage, of own: Int) -> Bool {
         let side = max(picture.width, picture.height)
         return side >= smallestSide || own > 0 && Double(side) >= Double(own) * 0.9
+    }
+}
+
+/// A photograph as large as words are read off it.
+struct ReadablePicture: Sendable {
+    var image: CGImage
+    /// It has just come out of iCloud.
+    var wasFetched: Bool
+
+    /// PhotoKit may hand back less than it was asked for. Nobody can tell somebody's
+    /// papers by the small copy the phone keeps.
+    ///
+    /// - Parameter side, own: the longer side of the picture, and of the photograph.
+    static func isEnough(_ side: Int, of own: Int, wanted: CGFloat) -> Bool {
+        let whole = own > 0 ? min(Double(own), wanted) : wanted
+        return Double(side) >= whole * 0.9
     }
 }
 
@@ -162,6 +180,13 @@ final class PictureWays: Sendable {
 /// Asks for one photograph, way after way, until a picture is large enough to be
 /// judged.
 struct PictureLadder: Sendable {
+    struct Found: Sendable {
+        var picture: CGImage
+        var way: PictureWay
+        /// The photograph itself is somewhere else.
+        var isCopy: Bool { way != .local }
+    }
+
     /// The longer side of the photograph itself.
     var own: Int
     var ways = PictureWays.shared
@@ -169,7 +194,7 @@ struct PictureLadder: Sendable {
     func climb(
         mayUseNetwork: Bool,
         ask: (PictureWay) async -> LibraryRequest<CGImage>.Outcome
-    ) async -> CGImage? {
+    ) async -> Found? {
         for way in PictureWay.allCases where way != .network || mayUseNetwork {
             guard ways.isWorthAsking(way) else { continue }
             let start = ContinuousClock.now
@@ -189,7 +214,7 @@ struct PictureLadder: Sendable {
                 continue
             }
             await StageProfiler.shared.record(way.rawValue, duration: took, itemCount: 1)
-            return picture
+            return Found(picture: picture, way: way)
         }
         ways.noteWithout()
         return nil
@@ -199,11 +224,11 @@ struct PictureLadder: Sendable {
 extension LibraryRequest where Value == CGImage {
     /// The largest picture of all that come.
     static func largest(
-        patience: Duration, of own: Int,
+        patience: Duration, atMost: Duration? = nil, of own: Int,
         _ question: (@escaping @Sendable (Answer) -> Void) -> @Sendable () -> Void
     ) async -> Outcome {
         await ask(
-            patience: patience,
+            patience: patience, atMost: atMost,
             isBetter: { $0.width * $0.height > $1.width * $1.height },
             isEnough: { JudgedPicture.isEnough($0, of: own) },
             question

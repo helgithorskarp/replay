@@ -28,6 +28,12 @@ final class DeferredFetchGate {
     private var pathIsUnmetered: Bool?
     private var waiters: [UUID: CheckedContinuation<Void, Never>] = [:]
 
+    #if DEBUG
+    /// What a test, or the simulator, says instead: a simulator has the network of the
+    /// Mac and no battery.
+    var pretended: Reading?
+    #endif
+
     private init() {}
 
     /// Begins watching the path and the battery. Idempotent, and cheap enough
@@ -80,19 +86,22 @@ final class DeferredFetchGate {
     /// network is not permission to use it.
     func reading(timeout: Duration = .milliseconds(1_500)) async -> Reading {
         start()
+        #if DEBUG
+        if let pretended { return pretended }
+        #endif
         if pathIsUnmetered == nil {
             await waitForFirstPath(timeout: timeout)
         }
-        return Reading(
-            hasUnmeteredNetwork: pathIsUnmetered ?? false,
-            hasExternalPower: Self.isOnExternalPower
-        )
+        return lastKnownReading
     }
 
-    /// Non-blocking read. It can end a download that `reading` allowed, never
-    /// allow one: before the first callback it says there is no Wi-Fi.
+    /// The same without waiting. Before the first callback it says there is no Wi-Fi,
+    /// so whoever goes by it asks `reading` once first.
     var lastKnownReading: Reading {
-        Reading(
+        #if DEBUG
+        if let pretended { return pretended }
+        #endif
+        return Reading(
             hasUnmeteredNetwork: pathIsUnmetered ?? false,
             hasExternalPower: Self.isOnExternalPower
         )

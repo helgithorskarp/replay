@@ -139,9 +139,12 @@ extension AppModel {
         waitStories = stories
         publishPersistedState(pageGeometryChanged: false)
         guard !asked.isEmpty else { return }
-        // One photograph of each, read like any other before it is shown.
+        // One photograph of each, read like any other before it is shown. The wait is not
+        // made longer by one that has to come out of iCloud, unless they all have to.
         let faces = asked.compactMap { post in
-            post.orderedAssetIDs.max { gladness(of: $0) < gladness(of: $1) }
+            let here = post.orderedAssetIDs.filter { !isCopy($0) }
+            return (here.isEmpty ? post.orderedAssetIDs : here)
+                .max { gladness(of: $0) < gladness(of: $1) }
         }
         isReadingStories = true
         Task {

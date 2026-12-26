@@ -1,0 +1,246 @@
+#if DEBUG
+import AVFoundation
+import os
+import ReplayCore
+import XCTest
+@testable import Replay
+
+/// Photographs that are only in iCloud, from the look at their small copy to the
+/// page they are on.
+final class ReachTests: XCTestCase {
+    private static let home = DeferredFetchGate.Reading(
+        hasUnmeteredNetwork: true, hasExternalPower: false
+    )
+    private static let underground = DeferredFetchGate.Reading(
+        hasUnmeteredNetwork: false, hasExternalPower: false
+    )
+
+    override func tearDown() async throws {
+        await MainActor.run { DeferredFetchGate.shared.pretended = nil }
+    }
+
+    /// An iCloud that has everything but what is in `missing`, and a phone that has
+    /// the large picture of nothing but what is in `here`.
+    private final class Cloud: Sendable {
+        let here: Set<String>
+        let missing: Set<String>
+        let asked = OSAllocatedUnfairLock(initialState: [String]())
+        init(here: Set<String> = [], missing: Set<String> = []) {
+            self.here = here
+            self.missing = missing
+        }
+
+        var pictures: PicturesToRead {
+            PicturesToRead(
+                photograph: { [self] id, mayFetch in
+                    guard let picture = VisionAdapter.blankPicture() else { return nil }
+                    if here.contains(id) { return .init(image: picture, wasFetched: false) }
+                    guard mayFetch else { return nil }
+                    asked.withLock { $0.append(id) }
+                    return missing.contains(id) ? nil : .init(image: picture, wasFetched: true)
+                },
+                film: { [self] id, mayFetch in
+                    if mayFetch { asked.withLock { $0.append(id) } }
+                    return nil
+                },
+                copy: { _, _ in VisionAdapter.blankPicture() }
+            )
+        }
+    }
+
+    /// Posts of one photograph each, all of them judged and none of them read.
+    @MainActor
+    private func makeModel(
+        _ ids: [String], copies: Set<String>, cloud: Cloud,
+        mediaType: MediaType = .photo
+    ) -> AppModel {
+        let model = AppModel(photoLibrary: PhotoLibraryAdapter())
+        model.vision = VisionAdapter(reader: WordReader { _, _ in [] }, isInBackground: { false })
+        model.picturesToRead = cloud.pictures
+        var state = PersistedReplayState()
+        for id in ids {
+            state.assets.append(AssetRecord(
+                stableID: id, creationDate: .now, mediaType: mediaType,
+                pixelWidth: 3_000, pixelHeight: 4_000, hasCameraMetadata: true
+            ))
+            state.signals[id] = VisionSignals(
+                assetID: id, aestheticScore: 0.5, featureVector: [1]
+            )
+            state.checkpoint.scoredAssetIDs.insert(id)
+        }
+        state.checkpoint.copies = copies
+        state.checkpoint.lastCompletedAt = .now
+        state.feedState.rulesEpoch = PipelineRules.epoch
+        state.feedState.queue = ids.map(Self.post)
+        model.replacePersistedStateForTesting(state)
+        // It was made anew and is still being read, so nothing was on show.
+        model.shownUnmeasuredAssetIDs = []
+        addTeardownBlock { @MainActor in model.pendingSaveTask?.cancel() }
+        return model
+    }
+
+    private static func post(of id: String) -> PostSpec {
+        PostSpec(
+            id: "post-\(id)", archetype: .montage, orderedAssetIDs: [id],
+            cropRects: [:], headline: "Kitchen", subhead: "May 2, 2024",
+            trackID: "track", seed: 1,
+            provenance: PostProvenance(
+                lens: .outing, clusterID: "cluster", candidateID: "candidate"
+            ),
+            cohesionScore: 1
+        )
+    }
+
+    // MARK: Before a post is shown
+
+    func testWordsAreOnlyReadOffAPictureThatIsLargeEnough() {
+        // The copy of a photograph that is in iCloud.
+        XCTAssertFalse(ReadablePicture.isEnough(480, of: 4_032, wanted: 1_024))
+        XCTAssertTrue(ReadablePicture.isEnough(1_024, of: 4_032, wanted: 1_024))
+        // The library rounds.
+        XCTAssertTrue(ReadablePicture.isEnough(1_000, of: 4_032, wanted: 1_024))
+        // One that was never larger is read as it is.
+        XCTAssertTrue(ReadablePicture.isEnough(400, of: 400, wanted: 1_024))
+    }
+
+    @MainActor
+    func testWithoutANetworkAPostStepsAsideAndItsPhotographWaits() async {
+        DeferredFetchGate.shared.pretended = Self.underground
+        let cloud = Cloud(here: ["b"])
+        let model = makeModel(["a", "b", "c"], copies: ["a", "c"], cloud: cloud)
+        await model.readTheRestOfTheFeed(passGen: model.passGeneration)
+        XCTAssertEqual(model.posts.map(\.id), ["post-b"])
+        XCTAssertTrue(model.feedIsWhole, "nothing is on its way that somebody could wait for")
+        XCTAssertEqual(model.deferredAssetCount, 2)
+        XCTAssertNotNil(model.persisted.signals["a"], "what was seen in it is still true")
+        XCTAssertEqual(cloud.asked.withLock { $0 }, [])
+    }
+
+    @MainActor
+    func testOverWiFiThePictureIsFetchedAndReadBeforeItsPostIsShown() async {
+        DeferredFetchGate.shared.pretended = Self.home
+        let cloud = Cloud(here: ["b"])
+        let model = makeModel(["a", "b", "c"], copies: ["a", "c"], cloud: cloud)
+        XCTAssertTrue(model.posts.isEmpty)
+        await model.readTheRestOfTheFeed(passGen: model.passGeneration)
+        XCTAssertEqual(model.posts.map(\.id), ["post-a", "post-b", "post-c"])
+        XCTAssertEqual(model.deferredAssetCount, 0)
+        XCTAssertEqual(cloud.asked.withLock { $0.sorted() }, ["a", "c"])
+        XCTAssertNotNil(model.persisted.signals["a"]?.textReadLongestSide)
+    }
+
+    @MainActor
+    func testAPictureThatDoesNotComeCostsItsPostAndNoOther() async {
+        DeferredFetchGate.shared.pretended = Self.home
+        let cloud = Cloud(missing: ["b"])
+        let model = makeModel(["a", "b", "c"], copies: ["a", "b", "c"], cloud: cloud)
+        await model.readTheRestOfTheFeed(passGen: model.passGeneration)
+        XCTAssertEqual(model.posts.map(\.id), ["post-a", "post-c"])
+        XCTAssertNotNil(model.persisted.signals["b"])
+        XCTAssertEqual(model.persisted.ioFailureReasons["b"], AppModel.failedFetchReason)
+        XCTAssertTrue(model.outOfReachAssetIDs.contains("b"), "no other post is made of it")
+    }
+
+    /// Wi-Fi without internet. Every question takes seconds, and none of the
+    /// photographs has done anything wrong.
+    @MainActor
+    func testADeadConnectionIsAskedAFewTimesOnly() async {
+        DeferredFetchGate.shared.pretended = Self.home
+        let ids = (0..<40).map { "away-\($0)" }
+        let cloud = Cloud(missing: Set(ids))
+        let model = makeModel(ids, copies: Set(ids), cloud: cloud)
+        await model.readTheRestOfTheFeed(passGen: model.passGeneration)
+        XCTAssertLessThan(
+            cloud.asked.withLock { $0.count },
+            FetchesToRead.failedInARow + PicturesToRead.onTheirWay
+                + DeviceFeedDefaults.visionScoringWidth
+        )
+        XCTAssertTrue(model.posts.isEmpty)
+        XCTAssertEqual(model.deferredAssetCount, 40)
+        XCTAssertEqual(model.emptyFeed, .inICloud(most: true))
+    }
+
+    /// Off its poster it was judged, and off its film it is read.
+    @MainActor
+    func testAClipWhoseFilmIsInICloudIsNotForgotten() async {
+        DeferredFetchGate.shared.pretended = Self.underground
+        let cloud = Cloud()
+        let model = makeModel(["clip"], copies: ["clip"], cloud: cloud, mediaType: .video)
+        await model.readTheRestOfTheFeed(passGen: model.passGeneration)
+        XCTAssertTrue(model.posts.isEmpty)
+        XCTAssertNotNil(model.persisted.signals["clip"])
+        XCTAssertEqual(model.deferredAssetCount, 1)
+    }
+
+    // MARK: What a feed is made of
+
+    @MainActor
+    func testNoPostIsMadeOfWhatCouldNotBeShown() {
+        let model = makeModel(["a", "b", "c"], copies: ["a", "b"], cloud: Cloud())
+        model.persisted.signals["b"]?.textReadLongestSide = 1_024
+        DeferredFetchGate.shared.pretended = Self.underground
+        XCTAssertEqual(model.outOfReachAssetIDs, ["a"], "the words of b are known")
+        DeferredFetchGate.shared.pretended = Self.home
+        XCTAssertEqual(model.outOfReachAssetIDs, [])
+    }
+
+    @MainActor
+    func testACopyThatIsLookedAtWithoutANetworkWaits() async {
+        let model = makeModel([], copies: [], cloud: Cloud())
+        DeferredFetchGate.shared.pretended = Self.underground
+        await model.keep(looked(at: "a", isCopy: true), cameraMetadataUpdates: [:])
+        XCTAssertNotNil(model.persisted.signals["a"])
+        XCTAssertEqual(model.persisted.ioFailureReasons["a"], AppModel.deferredFetchReason)
+
+        DeferredFetchGate.shared.pretended = Self.home
+        await model.keep(looked(at: "b", isCopy: true), cameraMetadataUpdates: [:])
+        XCTAssertNil(model.persisted.ioFailureReasons["b"], "its words can be fetched")
+        XCTAssertEqual(model.persisted.checkpoint.copies, ["a", "b"])
+
+        await model.keep(looked(at: "a", isCopy: false), cameraMetadataUpdates: [:])
+        XCTAssertNil(model.persisted.ioFailureReasons["a"])
+        XCTAssertEqual(model.persisted.checkpoint.copies, ["b"])
+    }
+
+    /// With a network they are photographs like any others, and their posts come in
+    /// as those of new ones do.
+    @MainActor
+    func testWhatWaitedIsTakenBack() {
+        let model = makeModel(["a", "b", "c"], copies: ["a", "b"], cloud: Cloud())
+        model.persisted.ioFailureReasons = [
+            "a": AppModel.deferredFetchReason, "never-seen": AppModel.deferredFetchReason,
+        ]
+        XCTAssertEqual(model.takeBackWhatWaited(), ["a"])
+        XCTAssertEqual(
+            model.persisted.ioFailureReasons, ["never-seen": AppModel.deferredFetchReason]
+        )
+    }
+
+    private func looked(at id: String, isCopy: Bool) -> AppModel.ScoredAsset {
+        AppModel.ScoredAsset(
+            sequence: 0, assetID: id,
+            signals: VisionSignals(assetID: id, aestheticScore: 0.5, featureVector: [1]),
+            cropHint: nil, fullFeatureVector: [], plate: nil, failureReason: nil,
+            wasCancelled: false, hasCameraMake: nil, origin: nil,
+            visionDuration: .zero, isCopy: isCopy
+        )
+    }
+
+    // MARK: The opening
+
+    func testTheFeedOpensWithWhatIsOnThePhone() {
+        let queue = (0..<12).map { Self.post(of: "\($0)") }
+        func order(here: Set<Int>) -> [Int] {
+            OpeningOnThePhone.placing(queue, opening: 4, among: 8) { post in
+                here.contains { "post-\($0)" == post.id }
+            }.compactMap { Int($0.id.dropFirst(5)) }
+        }
+        XCTAssertEqual(order(here: [1, 3, 4, 6, 7]), [1, 3, 4, 6, 0, 2, 5, 7, 8, 9, 10, 11])
+        // With too few of them the best of the others stand behind them.
+        XCTAssertEqual(order(here: [5]), [5, 0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11])
+        // One far down is no match for the best of the feed.
+        XCTAssertEqual(order(here: [9, 10]), Array(0..<12))
+        XCTAssertEqual(order(here: Set(0..<12)), Array(0..<12))
+    }
+}
+#endif

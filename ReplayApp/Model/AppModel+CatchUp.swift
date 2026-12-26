@@ -23,11 +23,12 @@ extension AppModel {
             var isOwed = differs || libraryLooksEmpty || !feedIsWhole
                 || persisted.checkpoint.hasDeferredLibraryChange || knowsANewWayToAsk
             if !isOwed, hasDeferredFetchWork {
-                isOwed = Self.passMayFetch(
+                let reading = await DeferredFetchGate.shared.reading()
+                isOwed = someCanBeRead(over: reading) || Self.passMayFetch(
                     reason: .libraryChange,
                     waiting: deferredAssetCount,
                     hasFinishedAPass: true,
-                    reading: await DeferredFetchGate.shared.reading()
+                    reading: reading
                 )
             }
             guard isOwed else { return }
@@ -191,6 +192,8 @@ extension AppModel {
             indexingProgress = nil
             isLookingAtPhotos = false
         }
+        let waitingInCloud = deferredAssetCount
+        takeBackWhatWaited()
         if savedFeedIsRetired {
             guard await remakeFeed(passGen: passGen) else { return }
         }
@@ -198,7 +201,6 @@ extension AppModel {
         let pending = await photographsToRead()
         if await passShouldLeave(passGen: passGen, at: "catchUp.feed") { return }
         let startingIDs = Set(persisted.feedState.queue.map(\.id))
-        let waitingInCloud = deferredAssetCount
         publishPersistedState()
 
         let asked = reason == .manual || reason == .exclusionsChanged
@@ -206,11 +208,12 @@ extension AppModel {
         let inFull = asked || reason == .background
         let owesTheWhole = inFull
             && persisted.checkpoint.arrangedInPartAssetIDs?.isEmpty == false
-        if !pending.isEmpty || isOwed || asked || owesTheWhole {
-            if posts.isEmpty, pending.count >= Self.worthAWaitScreen {
+        let owed = persisted.checkpoint.unrankedAssetIDs?.count ?? 0
+        if !pending.isEmpty || isOwed || owed > 0 || asked || owesTheWhole {
+            if posts.isEmpty, pending.count + owed >= Self.worthAWaitScreen {
                 phase = .indexing
             } else {
-                isLookingAtPhotos = !pending.isEmpty
+                isLookingAtPhotos = !pending.isEmpty || owed > 0
             }
             guard await read(
                 pending, startingIDs: startingIDs, inFull: inFull, passGen: passGen
@@ -329,14 +332,23 @@ extension AppModel {
     ) async -> Bool {
         let place = slippingIn(startingIDs: startingIDs, newAssetIDs: newAssetIDs)
         let part = inFull ? nil : await surroundings(of: newAssetIDs)
+        // What has to come out of iCloud first takes minutes when it is a lot. Then the
+        // first of their posts get in, and each of the others as soon as it is read.
+        let isALot = newAssetIDs.count { isCopy($0) && needsWords($0) } > Self.firstRound
         guard let output = await rebuiltFeed(
-            readingThrough: .max, libraryIsRead: libraryIsRead, near: part,
+            readingThrough: isALot ? DeviceFeedDefaults.openingPosts : .max,
+            libraryIsRead: libraryIsRead, near: part,
             settled: Set(persisted.feedState.queue.map(\.id)), passGen: passGen,
             // Placed before they are read, so only posts that get in are.
             placing: { place($0, self.persisted.feedState.queue) }
         ) else { return false }
         // And once more: the reader has turned pages meanwhile.
         apply(output, placing: place)
+        if isALot {
+            await readTheRestOfTheFeed(passGen: passGen)
+            if await passShouldLeave(passGen: passGen, at: "catchUp.rest") { return false }
+        }
+        rememberWhatWasLeftOut(of: newAssetIDs)
         if part == nil {
             persisted.checkpoint.arrangedInPartAssetIDs = nil
         } else {

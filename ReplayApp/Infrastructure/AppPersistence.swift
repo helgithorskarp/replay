@@ -45,6 +45,9 @@ struct IndexCheckpoint: Codable, Hashable, Sendable {
     /// asked for in. With a new one they are asked for once more, without the network
     /// (`AppModel.askAgainOnThePhone`). Nil is before there was a second way.
     var waysOfAsking: Int?
+    /// Photographs that were judged by the small copy the phone keeps of them, because
+    /// they are only in iCloud, and clips by their poster (`AppModel+Reach`).
+    var copies: Set<String>?
     /// One-shot stamp for `AppModel.restampCaptionsAsTimeAndPlace`, which words a
     /// stored queue again at load, from each post's own fact sheet. Nil reads as
     /// never run.
@@ -94,6 +97,7 @@ struct IndexCheckpoint: Codable, Hashable, Sendable {
         waysOfAsking = try container.decodeIfPresent(
             Int.self, forKey: .waysOfAsking
         )
+        copies = try container.decodeIfPresent(Set<String>.self, forKey: .copies)
         timePlaceRestampVersion = try container.decodeIfPresent(
             Int.self, forKey: .timePlaceRestampVersion
         )

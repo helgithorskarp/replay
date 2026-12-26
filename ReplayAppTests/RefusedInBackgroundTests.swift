@@ -24,7 +24,9 @@ final class RefusedInBackgroundTests: XCTestCase {
     private func look(with vision: VisionAdapter) async -> AppModel.ScoredAsset {
         await AppModel.scoreAsset(
             sequence: 0, record: record,
-            prefetched: Task { VisionAdapter.blankPicture() },
+            prefetched: Task {
+                VisionAdapter.blankPicture().map { .init(picture: $0, way: .local) }
+            },
             photoLibrary: PhotoLibraryAdapter(), vision: vision,
             allowNetworkFetch: false, probeProvenance: false
         )
@@ -67,10 +69,19 @@ final class RefusedInBackgroundTests: XCTestCase {
     /// The readers of words can be refused alone, while everything else is looked at.
     @MainActor
     func testAPhotographNobodyMayReadNowStaysUnread() async {
+        // A clip, because a photograph always has words in the simulator.
+        let record = AssetRecord(
+            stableID: "clip", creationDate: .now, mediaType: .video, duration: 5
+        )
         for isAway in [true, false] {
             let model = AppModel(photoLibrary: PhotoLibraryAdapter())
             model.vision = VisionAdapter(
                 reader: WordReader { _, _ in throw NotNow() }, isInBackground: { isAway }
+            )
+            model.picturesToRead = PicturesToRead(
+                photograph: { _, _ in nil },
+                film: { _, _ in AVURLAsset(url: URL(filePath: "/nothing.mov")) },
+                copy: { _, _ in nil }
             )
             var state = PersistedReplayState()
             state.assets = [record]

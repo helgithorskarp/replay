@@ -1,11 +1,18 @@
+import AVFoundation
 import Foundation
 import ReplayCore
 
 /// Photographs whose originals are only in iCloud.
 ///
-/// On a phone that saves space that is most of a large library. What the phone keeps
-/// in their place is looked for first (`PictureLadder`).
+/// On a phone that saves space that is most of a large library. The phone keeps a
+/// small copy of each (`PictureLadder`), and they are judged by it like all others. But
+/// nobody can read off it whether something is somebody's papers, so before one is
+/// shown a larger picture is fetched, over Wi-Fi only. Without Wi-Fi the feed is made of
+/// the photographs that are here. The others wait with everything that is known about
+/// them, and their posts come in when there is a network (`takeBackWhatWaited`).
 extension AppModel {
+    // MARK: Looking
+
     /// Goes up when `PictureWay` learns a way to ask that may bring what was not
     /// found before.
     nonisolated static let waysOfAsking = 1
@@ -23,7 +30,12 @@ extension AppModel {
     /// - Returns: how many.
     func askAgainOnThePhone() -> Int {
         defer { persisted.checkpoint.waysOfAsking = Self.waysOfAsking }
-        guard knowsANewWayToAsk else { return 0 }
+        return knowsANewWayToAsk ? putBackWhatNobodyLookedAt() : 0
+    }
+
+    /// - Returns: how many.
+    @discardableResult
+    func putBackWhatNobodyLookedAt() -> Int {
         var again = 0
         for (id, reason) in persisted.ioFailureReasons
         where reason == Self.deferredFetchReason && persisted.signals[id] == nil {
@@ -42,5 +54,201 @@ extension AppModel {
     func tellHowPicturesCame() async {
         guard let line = PictureWays.shared.newLine() else { return }
         await FirstOpenTrace.shared.mark("pictures.came", line)
+    }
+
+    /// One was looked at. Without a network that brings a larger picture of it, it goes
+    /// on waiting.
+    func noteLooked(at id: String, isCopy: Bool) {
+        guard isCopy else {
+            persisted.checkpoint.copies?.remove(id)
+            return
+        }
+        rememberCopy(id)
+        if needsWords(id), !mayFetchToRead {
+            persisted.ioFailureReasons[id] = Self.deferredFetchReason
+        }
+    }
+
+    private func rememberCopy(_ id: String) {
+        // In place: thousands of them come one by one.
+        if persisted.checkpoint.copies == nil { persisted.checkpoint.copies = [] }
+        persisted.checkpoint.copies?.insert(id)
+    }
+
+    func isCopy(_ id: String) -> Bool {
+        persisted.checkpoint.copies?.contains(id) == true
+    }
+
+    /// Whether nothing of this post has to come out of iCloud before it is shown.
+    func isOnThePhone(_ post: PostSpec) -> Bool {
+        !post.orderedAssetIDs.contains { isCopy($0) && needsWords($0) }
+    }
+
+    // MARK: Waiting
+
+    /// Whether a picture that words can be read off may come out of iCloud now. That is
+    /// only asked for photographs a post is about to be shown with, a few hundred of
+    /// the thousands there are.
+    var mayFetchToRead: Bool {
+        DeferredFetchGate.shared.lastKnownReading.hasUnmeteredNetwork
+            && !fetchesToRead.connectionIsDead
+    }
+
+    /// It was judged by its small copy, and nobody has read it.
+    private func waitsToBeRead(_ id: String) -> Bool {
+        persisted.signals[id] != nil && needsWords(id)
+    }
+
+    /// Photographs no post is made of, because nobody could read them before it is
+    /// shown.
+    var outOfReachAssetIDs: Set<String> {
+        var away = Set(persisted.ioFailureReasons.lazy
+            .filter {
+                ($0.value == Self.deferredFetchReason || $0.value == Self.failedFetchReason)
+                    && self.waitsToBeRead($0.key)
+            }
+            .map(\.key))
+        if !mayFetchToRead, let copies = persisted.checkpoint.copies {
+            away.formUnion(copies.lazy.filter(waitsToBeRead))
+        }
+        return away
+    }
+
+    /// The feed goes on without them, and they count as waiting until it has them.
+    ///
+    /// - Parameter ids: those it was made of. Nil is all.
+    func rememberWhatWasLeftOut(of ids: Set<String>? = nil) {
+        for id in outOfReachAssetIDs
+        where persisted.ioFailureReasons[id] == nil && ids?.contains(id) != false {
+            persisted.ioFailureReasons[id] = Self.deferredFetchReason
+        }
+    }
+
+    /// There is a network, and those that were left out for the lack of one are
+    /// photographs like any others. A finished feed owes them their posts.
+    ///
+    /// - Returns: which.
+    @discardableResult
+    func takeBackWhatWaited() -> Set<String> {
+        guard mayFetchToRead else { return [] }
+        let back = Set(persisted.ioFailureReasons.lazy
+            .filter { $0.value == Self.deferredFetchReason && self.waitsToBeRead($0.key) }
+            .map(\.key))
+        for id in back { persisted.ioFailureReasons.removeValue(forKey: id) }
+        if persisted.checkpoint.lastCompletedAt != nil { owe(back) }
+        return back
+    }
+
+    /// The next arrangement brings their posts.
+    func owe(_ ids: Set<String>) {
+        guard !ids.isEmpty else { return }
+        persisted.checkpoint.unrankedAssetIDs =
+            ids.union(persisted.checkpoint.unrankedAssetIDs ?? [])
+    }
+
+    /// Whether a pass could take some back.
+    func someCanBeRead(over network: DeferredFetchGate.Reading) -> Bool {
+        network.hasUnmeteredNetwork && persisted.ioFailureReasons.contains {
+            $0.value == Self.deferredFetchReason && waitsToBeRead($0.key)
+        }
+    }
+
+    /// The picture its words would have been read off did not come.
+    ///
+    /// - Parameter wasAsked: iCloud was, and had nothing. Otherwise nobody could ask it.
+    func letItWait(_ id: String, wasAsked: Bool) {
+        rememberCopy(id)
+        guard wasAsked else {
+            // Nobody will ever fetch a film of an hour, so nobody waits for it.
+            let isHopeless = assetsByStableID[id].map(Self.isTooLongToFetch) == true
+            persisted.ioFailureReasons[id] =
+                isHopeless ? Self.failedFetchReason : Self.deferredFetchReason
+            return
+        }
+        fetchesToRead.note(came: false)
+        didNotComeInARow.append(id)
+        persisted.ioFailureReasons[id] = Self.failedFetchReason
+        guard fetchesToRead.connectionIsDead else { return }
+        // It was the connection, and not these photographs.
+        for id in didNotComeInARow {
+            persisted.ioFailureReasons[id] = Self.deferredFetchReason
+        }
+        didNotComeInARow = []
+    }
+
+    func noteFetchedToRead() {
+        fetchesToRead.note(came: true)
+        didNotComeInARow = []
+    }
+}
+
+/// What came of the pictures that were fetched to be read since a pass began.
+struct FetchesToRead {
+    /// One that does not come is that photograph's fault. This many in a row, and it is
+    /// the connection. Each of them can take as long as anybody waits.
+    static let failedInARow = 4
+
+    private var failed = 0
+
+    mutating func note(came: Bool) { failed = came ? 0 : failed + 1 }
+
+    var connectionIsDead: Bool { failed >= Self.failedInARow }
+}
+
+/// Where reading gets its pictures. A value, so that a test can be a phone whose
+/// photographs are in iCloud.
+struct PicturesToRead: Sendable {
+    /// Nil where only a small copy can be had.
+    var photograph: @Sendable (_ id: String, _ mayFetch: Bool) async -> ReadablePicture?
+    var film: @Sendable (_ id: String, _ mayFetch: Bool) async -> AVAsset?
+    /// What a crop may not lose, and who smiles, can be seen on the small copy too.
+    var copy: @Sendable (_ id: String, _ longestSide: CGFloat) async -> CGImage?
+
+    /// Enough pixels for a sign across a street and for the strip at the foot
+    /// of a passport. Twice this reads little more and takes far longer.
+    static let longestSide: CGFloat = 1_024
+    /// So many are asked of iCloud at a time.
+    static let onTheirWay = 8
+}
+
+extension PhotoLibraryAdapter {
+    nonisolated var picturesToRead: PicturesToRead {
+        PicturesToRead(
+            photograph: { id, mayFetch in
+                await self.readablePicture(
+                    assetID: id, longestSide: PicturesToRead.longestSide,
+                    allowNetwork: mayFetch
+                )
+            },
+            film: { id, mayFetch in
+                await self.localAVAsset(assetID: id, allowNetwork: mayFetch)
+            },
+            copy: { id, side in await self.localCGImage(assetID: id, longestSide: side) }
+        )
+    }
+}
+
+/// The posts a first feed opens with are read before anybody sees it. Those whose
+/// photographs are on the phone are read at once, the others have to come down first.
+enum OpeningOnThePhone {
+    /// So far down the feed a post is as good as those it opens with.
+    static let among = DeviceFeedDefaults.openingPosts * 2
+
+    /// The feed with the best posts that are on the phone in front, out of the first
+    /// `among`. Nothing else changes its order.
+    static func placing(
+        _ queue: [PostSpec], opening count: Int = DeviceFeedDefaults.openingPosts,
+        among: Int = among, isHere: (PostSpec) -> Bool
+    ) -> [PostSpec] {
+        var opening: [PostSpec] = []
+        var later: [PostSpec] = []
+        for post in queue.prefix(among) {
+            if opening.count < count, isHere(post) {
+                opening.append(post)
+            } else {
+                later.append(post)
+            }
+        }
+        return opening + later + queue.dropFirst(among)
     }
 }

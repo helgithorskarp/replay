@@ -19,8 +19,7 @@ extension PhotoLibraryAdapter {
     ///
     /// They take the same road as a photograph on screen and land in the same
     /// cache under the same size, so the page that draws them finds them there.
-    /// Only what is on this iPhone: a page nobody has asked for does not get to
-    /// use the network.
+    /// One that is in iCloud comes over Wi-Fi only: nobody has asked for its page yet.
     func keepReady(_ wanted: [(assetID: String, size: CGSize)]) {
         let keys = Set(wanted.map { ReadyKey(assetID: $0.assetID, size: $0.size) })
         for (key, token) in readyRequests where !keys.contains(key) {
@@ -35,6 +34,7 @@ extension PhotoLibraryAdapter {
     }
 
     private func startFetchingAhead(_ wanted: [(assetID: String, size: CGSize)]) {
+        let isOnWiFi = DeferredFetchGate.shared.lastKnownReading.hasUnmeteredNetwork
         for (assetID, size) in wanted {
             let key = ReadyKey(assetID: assetID, size: size)
             // The reader may have moved on while the photographs were looked up.
@@ -47,7 +47,7 @@ extension PhotoLibraryAdapter {
             readyRequests[key] = requestDisplayImage(
                 assetID: assetID,
                 targetSize: size,
-                mayUseNetwork: false
+                mayUseNetwork: isOnWiFi
             ) { [weak self] delivery in
                 guard !delivery.isDegraded else { return }
                 self?.readyRequests.removeValue(forKey: key)
