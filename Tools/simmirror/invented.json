@@ -137,12 +137,11 @@
   "day": "2026-03-21",
   "drawn": "dusk",
   "labels": ["birthday_cake", "candle", "food", "dessert", "fire"],
-  "all": {"noSun": 1, "blackSky": 1, "air": [0, 0, 0], "extra": [0.0005, 0.0005, 0.0005, 1], "scene": "cake", "samples": 80, "calm": 0.3, "build": {"room": 1.2}, "bounces": 6, "brightest": 10},
+  "all": {"noSun": 1, "blackSky": 1, "air": [0, 0, 0], "extra": [0.0005, 0.0005, 0.0005, 1], "scene": "cake", "samples": 140, "calm": 0.3, "build": {"room": 7}, "bounces": 6, "brightest": 10},
   "shots": [
-   {"name": "birthday-1", "time": "19:30", "mm": 50, "eye": [0, 0.3, 0.52], "look": [0, 0.1, 0], "aperture": 0.006, "focus": 0.5, "heart": [0.5, 0.45]},
+   {"name": "birthday-1", "time": "19:30", "mm": 58, "eye": [0.05, 0.29, 0.41], "look": [0.005, 0.123, 0], "aperture": 0.006, "focus": 0.42, "heart": [0.5, 0.45], "ev": 0.2},
    {"name": "birthday-2", "time": "19:31", "mm": 70, "eye": [0.22, 0.19, 0.36], "look": [0, 0.125, 0], "aperture": 0.006, "focus": 0.34, "ev": 0.6, "leads": true, "heart": [0.5, 0.35]},
-   {"name": "birthday-3", "time": "19:33", "mm": 48, "shape": "square", "eye": [0, 0.56, 0.2], "look": [0, 0.11, 0], "aperture": 0.004, "focus": 0.44, "heart": [0.5, 0.45]},
-   {"name": "birthday-4", "time": "20:10", "scene": "sparkler", "mm": 50, "eye": [0, 0.02, 0.62], "look": [0, -0.05, 0], "aperture": 0.01, "focus": 0.62, "bounces": 4, "labels": ["sparkler", "fire", "light", "night_sky"], "heart": [0.5, 0.38]},
+   {"name": "birthday-4", "time": "20:10", "scene": "sparkler", "mm": 50, "eye": [0, 0.02, 0.62], "look": [0, -0.05, 0], "aperture": 0.01, "focus": 0.62, "bounces": 4, "labels": ["sparkler", "fire", "light", "night_sky"], "heart": [0.5, 0.38], "ev": 0.1},
    {"name": "birthday-5", "time": "20:11", "scene": "sparkler", "build": {"seed": 127}, "mm": 40, "shape": "wide", "eye": [0.1, 0.04, 0.7], "look": [0.06, -0.04, 0], "aperture": 0.01, "focus": 0.7, "bounces": 4, "labels": ["sparkler", "fire", "light", "night_sky"], "heart": [0.41, 0.4]}
   ]},
  {"name": "woods",
@@ -166,10 +165,10 @@
   "day": "2024-05-18",
   "drawn": "gold",
   "labels": ["coffee", "cup", "table", "drink", "food"],
-  "all": {"scene": "coffee", "samples": 80, "air": [1, 1, 0], "sunTurn": -60, "bounces": 6, "brightest": 10, "calm": 0.3, "build": {}},
+  "all": {"scene": "coffee", "samples": 140, "air": [1, 1, 0], "sunTurn": -60, "bounces": 6, "brightest": 10, "calm": 0.3, "build": {}},
   "shots": [
    {"name": "morning-1", "time": "09:10", "mm": 50, "eye": [0.1, 0.34, 0.4], "look": [0.02, 0.03, -0.02], "aperture": 0.006, "focus": 0.5, "leads": true, "heart": [0.44, 0.45]},
-   {"name": "morning-2", "time": "09:12", "mm": 48, "shape": "square", "eye": [0.05, 0.62, 0.05], "look": [0.05, 0, 0.04], "aperture": 0.003, "focus": 0.6, "heart": [0.36, 0.38]},
-   {"name": "morning-3", "time": "09:15", "mm": 70, "eye": [0.16, 0.16, 0.42], "look": [-0.03, 0.06, -0.04], "aperture": 0.007, "focus": 0.42, "heart": [0.56, 0.5]}
+   {"name": "morning-2", "time": "09:12", "mm": 85, "eye": [0.09, 0.27, 0.24], "look": [0.0, 0.05, 0.005], "aperture": 0.005, "focus": 0.33, "heart": [0.5, 0.45]},
+   {"name": "morning-3", "time": "09:15", "mm": 70, "eye": [0.16, 0.16, 0.42], "look": [-0.03, 0.06, -0.04], "aperture": 0.007, "focus": 0.42, "heart": [0.56, 0.5], "ev": 0.5}
   ]}
 ]}

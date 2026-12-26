@@ -100,9 +100,9 @@ inline void wood(thread Surface& s, constant Material& m, float3 p) {
     float board = floor(q.z / 0.14f), edge = fract(q.z / 0.14f);
     float shift = hash1(float2(board, 3)) * 40;
     float rings = noise(float3(q.x * 0.9f + shift, q.y * 3, q.z * 13 + shift)) * 3
-        + 0.5f * noise(float3(q.x * 3 + shift, 1, q.z * 70));
+        + 0.7f * noise(float3(q.x * 3 + shift, 1, q.z * 70)) + 0.35f * noise(float3(q.x * 9 + shift, 2, q.z * 190));
     float line = 0.5f + 0.5f * sin(rings * 6 + q.z * 40);
-    float pores = noise(float3(q.x * 12 + shift, q.y * 60, q.z * 420));
+    float pores = noise(float3(q.x * 12 + shift, q.y * 60, q.z * 420)) - 1.1f * ramp(noise(float3(q.x * 26 + shift, q.y * 60, q.z * 640)), 0.25f, 0.6f);
     float gap = ramp(edge, 0.0f, 0.012f) * (1 - ramp(edge, 0.988f, 1.0f));
     s.colour = m.colour.rgb * (0.72f + 0.34f * line + 0.10f * pores + 0.22f * (hash1(float2(board, 8)) - 0.5f));
     s.colour *= mix(0.2f, 1.0f, gap);

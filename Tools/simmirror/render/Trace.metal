@@ -382,8 +382,8 @@ inline Meeting meet(float3 from, float3 dir, uint mask, thread const World& w, c
         // Hot and white above, blue and thin where it leaves the wick.
         float facing = abs(dot(n, dir));
         float3 body = mix(float3(1.0f, 0.42f, 0.09f), float3(1.0f, 0.70f, 0.32f), ramp(uv.y, 0.15f, 0.6f));
-        float strong = ramp(uv.y, 0.05f, 0.35f) * (1 - 0.6f * ramp(uv.y, 0.75f, 1.0f));
-        s.glow = what.glow.rgb * (body * strong * (0.25f + facing) + float3(0.012f, 0.022f, 0.055f) * (1 - ramp(uv.y, 0.0f, 0.3f)));
+        float strong = ramp(uv.y, 0.02f, 0.42f) * (1 - 0.75f * ramp(uv.y, 0.62f, 1.0f));
+        s.glow = what.glow.rgb * (body * strong * (0.06f + 1.15f * facing * sqrt(facing)) + float3(0.012f, 0.016f, 0.030f) * facing * (1 - ramp(uv.y, 0.0f, 0.38f)));
         s.colour = 0;
         break;
     }
@@ -413,12 +413,15 @@ inline Meeting meet(float3 from, float3 dir, uint mask, thread const World& w, c
         // Foam that was poured as a leaf.
         float2 q = uv;
         // A heart.
-        float2 h = (q + 0.03f * float2(noise(float3(q * 4, 2)), noise(float3(q * 4, 6)))) / 0.56f;
+        float2 h = (q + 0.035f * float2(noise(float3(q * 3, 2)), noise(float3(q * 3, 6))) + 0.010f * float2(noise(float3(q * 14, 3)), noise(float3(q * 14, 7)))) / 0.62f;
         h.y = -h.y + 0.12f;
-        float fold = h.y - 0.62f * pow(abs(h.x), 0.72f) + 0.10f;
-        float leaf = 1 - ramp(length(float2(h.x * 0.95f, fold)), 0.88f, 0.93f);
+        float fold = h.y - 0.62f * pow(abs(h.x) + 0.02f, 0.72f) + 0.10f;
         float ring = length(float2(h.x * 0.95f, fold));
-        leaf *= 1 - 0.30f * ramp(ring, 0.45f, 0.85f);
+        // Poured in small swings: threads of crema lie between the rings of milk, finer towards the rim.
+        float swing = 0.5f + 0.5f * sin(34 * pow(max(ring, 0.001f), 1.6f) + 2.6f * noise(float3(q * 4, 9)));
+        float milk = 0.45f + 0.55f * ramp(swing + 0.35f * noise(float3(q * 8, 5)), 0.0f, 0.75f);
+        float leaf = (1 - ramp(ring, 0.84f, 1.0f)) * mix(1.0f, milk, 0.85f * ramp(ring, 0.42f, 0.62f));
+        leaf *= 0.94f + 0.06f * noise(float3(q * 26, 1));
         float bubbles = cells(q * 42).x;
         float3 crema = mix(float3(0.30f, 0.125f, 0.035f), float3(0.17f, 0.062f, 0.016f), ramp(length(q) + 0.2f * noise(float3(q * 7, 4)), 0.4f, 1.0f));
         s.colour = mix(crema * (0.9f + 0.2f * ramp(bubbles, 0.1f, 0.5f)), float3(0.80f, 0.66f, 0.46f), leaf);

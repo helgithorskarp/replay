@@ -34,15 +34,19 @@ func cup(_ scene: inout Scene, at p: V3, turn: Float, tone: V3, latte: Bool, sau
         q.turned(rounded(plate), glaze, sides: 96)
         let steel = scene.material(Material(.plain, V3(0.75, 0.73, 0.70), rough: 0.16, shine: 0.5, extra: 1))
         q.add(
-            solid(from: V3(-0.03, -0.01, -0.02), to: V3(0.12, 0.02, 0.02), cell: 0.0012, material: { _ in steel }) {
+            solid(from: V3(0.010, -0.01, -0.02), to: V3(0.12, 0.02, 0.02), cell: 0.0012, material: { _ in steel }) {
                 v in
-                let bowl = simd_length((v - V3(0, 0.0025, 0)) / V3(0.020, 0.0065, 0.0135)) - 1
-                let inner = simd_length((v - V3(0, 0.0085, 0)) / V3(0.019, 0.0095, 0.0128)) - 1
-                let handle_ = Shape.box(
-                    v - V3(0.062, 0.004 + 0.05 * pow(max(0, v.x - 0.02), 1.5), 0),
-                    V3(0.046, 0.0011, 0.0022 + 0.03 * max(0, v.x - 0.05)), 0.001)
-                return Shape.join(max(bowl * 0.0065, -inner * 0.008), handle_, 0.003)
+                Shape.box(
+                    v - V3(0.064, 0.0042 + 0.05 * pow(max(0, v.x - 0.02), 1.5), 0),
+                    V3(0.046, 0.0009, 0.0020 + 0.03 * max(0, v.x - 0.05)), 0.0009)
             }, place(V3(-0.012, 0.0192, 0.055), turn: 0.35, lean: 0.03, leanTo: 1))
+        var bowl = Mesh()
+        bowl.turned(
+            rounded([
+                V2(0.0001, -0.0045), V2(0.0090, -0.0036), V2(0.0165, 0.0005), V2(0.0198, 0.0050), V2(0.0200, 0.0056),
+                V2(0.0193, 0.0055), V2(0.0155, 0.0014), V2(0.0085, -0.0026), V2(0.0001, -0.0035),
+            ]), steel, sides: 72)
+        q.add(bowl, place(V3(-0.012, 0.0190, 0.055), turn: 0.35, size: V3(1, 1, 0.68), lean: 0.03, leanTo: 1))
         place_ = place(p, turn: turn + 0.5)
         scene.put(q, place_)
     }
@@ -63,10 +67,12 @@ func rounded(_ line: [V2]) -> [V2] {
     return now
 }
 
-func flame(_ kind: Int, high: Float = 0.030, wide: Float = 0.0062, seed: Int = 0) -> Mesh {
+/// A flame in still air is a drop; `draught` bends it, and every one flickers in its own way.
+func flame(_ kind: Int, high: Float = 0.030, wide: Float = 0.0062, seed: Int = 0, draught: V2 = .zero) -> Mesh {
     var m = Mesh()
     var d = Dice(seed)
-    let bend = V2(d.bell(), d.bell()) * 0.0022
+    let bend = draught + V2(d.bell(), d.bell()) * 0.0026
+    let swerve = V2(d.bell(), d.bell()) * 0.0011
     let line = (0...20).map { n -> V2 in
         let t = Float(n) / 20
         return V2(wide * pow(sin(.pi * pow(t, 0.62)), 0.85) * (1 - 0.35 * t) + 0.0002, high * t)
@@ -74,8 +80,8 @@ func flame(_ kind: Int, high: Float = 0.030, wide: Float = 0.0062, seed: Int = 0
     m.turned(line, kind, sides: 20)
     for n in m.points.indices {
         let t = m.points[n].y / high
-        m.points[n].x += bend.x * t * t
-        m.points[n].z += bend.y * t * t
+        m.points[n].x += bend.x * t * t + swerve.x * sin(t * 5)
+        m.points[n].z += bend.y * t * t + swerve.y * sin(t * 5)
     }
     return m
 }
@@ -92,11 +98,15 @@ func fairyLights(
         m.ball(.zero, V3(repeating: 1), mat, sides: 8)
         return scene.mesh(m)
     }
+    let swags = 3
     for n in 0..<count {
-        let t = (Float(n) + 0.5) / Float(count)
-        let p =
-            simd_mix(a, b, V3(repeating: t)) - V3(0, sag * abs(sin(t * .pi * 3)), 0) + V3(
-                d.bell(), d.bell(), d.bell()) * 0.03
+        let t = (Float(n) + 0.5 + 0.18 * d.bell()) / Float(count)
+        // The wire hangs from hook to hook, each at its own height.
+        let k = min(Int(t * Float(swags)), swags - 1)
+        let u = t * Float(swags) - Float(k)
+        func hook(_ k: Int) -> Float { 0.09 * Noise.one(Float(k) * 1.7, Float(seed), 3) }
+        let y = hook(k) * (1 - u) + hook(k + 1) * u - sag * (0.85 + 0.3 * Float((k + seed) % 2)) * 4 * u * (1 - u)
+        let p = simd_mix(a, b, V3(repeating: t)) + V3(0, y + 0.006 * d.bell(), 0)
         scene.put(
             kinds[Int(d(0, Float(colours.count) - 0.01))], place(p, size: V3(repeating: size * d(0.8, 1.2))),
             casts: false)
@@ -137,6 +147,7 @@ func cake(_ s: Settings) -> Scene {
     let table = scene.material(Material(.wood, V3(0.20, 0.105, 0.05), rough: 0.36, shine: 0.045, bumps: 1))
     let berry = scene.material(
         Material(.plain, V3(0.42, 0.012, 0.018), rough: 0.18, shine: 0.045, through: 0.1, bumps: 0.004, bump: 0.12))
+    let seed = scene.material(Material(.plain, V3(0.55, 0.36, 0.10), rough: 0.4, shine: 0.03))
     let blue = scene.material(
         Material(.plain, V3(0.022, 0.026, 0.075), rough: 0.5, shine: 0.04, bumps: 0.003, bump: 0.1))
     let leaf = scene.material(Material(.plain, V3(0.06, 0.16, 0.03), rough: 0.45, shine: 0.03, through: 0.3))
@@ -154,8 +165,8 @@ func cake(_ s: Settings) -> Scene {
             let q = simd_length(V2(p.x, p.z))
             let v = (p.y - y) / h
             let knife =
-                0.0016 * sin(v * 26 + a * 1.3 + 2 * Noise.one(a * 2, v * 3, 5)) + 0.0014
-                * Noise.layers(a * 5, v * 6, 3, 6)
+                0.0009 * sin(v * 21 + a * 0.8 + 2 * Noise.one(a * 2, v * 3, 5)) + 0.0008
+                * Noise.layers(a * 3, v * 4, 2, 6)
             let side = q - (r + knife)
             let up = p.y - (y + h + 0.0018 * sin(q * 210 + a * 2) * simd_smoothstep(0.0, 0.05, q))
             let body =
@@ -190,6 +201,12 @@ func cake(_ s: Settings) -> Scene {
                 return V2(0.0135 * pow(sin(.pi * pow(t, 0.60)), 0.7) + 0.0001, 0.030 * t)
             }, berry, sides: 32)
         b.smooth()
+        for n in 0..<64 {  // its seeds, each in a small dent
+            let t = 0.07 + 0.86 * Float(n) / 64
+            let round = 0.0135 * pow(sin(.pi * pow(t, 0.60)), 0.7)
+            let a = Float(n) * 2.39996
+            b.ball(V3(cos(a) * round, 0.030 * t, sin(a) * round), V3(0.00042, 0.00072, 0.00042), seed, sides: 6)
+        }
         scene.put(b, place(p, turn: turn, size: V3(repeating: size), lean: lean, leanTo: turn))
     }
     for k in 0..<9 {
@@ -245,9 +262,9 @@ func cake(_ s: Settings) -> Scene {
         c.ball(tip + V3(0.0012, 0.0064, 0.0004), V3(repeating: 0.0006), ember, sides: 6)
         scene.put(c, place(p))
         if lit {
-            let high = d(0.025, 0.032)
+            let high = d(0.021, 0.036)
             scene.put(
-                flame(fire, high: high, wide: 0.0054, seed: k + 40), place(p + tip + V3(0.0003, 0.0022, 0)),
+                flame(fire, high: high, wide: d(0.0046, 0.0058), seed: k + 40, draught: V2(0.0035, 0.0012)), place(p + tip + V3(0.0003, 0.0022, 0)),
                 casts: false)
             scene.lamps.append(Lamp(ball: p + tip + V3(0, 0.013, 0), 0.0045, V3(1, 0.50, 0.17) * 0.0085))
         }
@@ -344,26 +361,16 @@ func sparkler(_ s: Settings) -> Scene {
     m.tube([tip, simd_mix(tip, foot, V3(repeating: 0.5)), foot], [0.0011, 0.0011, 0.0011], wire, sides: 8)
     m.tube([tip + (foot - tip) * 0.012, tip + (foot - tip) * 0.28], [0.0024, 0.0021], ash, sides: 10)
     scene.put(m, casts: false)
-    if s.whole("hand", 1) > 0 {  // a mitten that holds it, lit from above
-        let wool = scene.material(
-            Material(.plain, s.three("wool", V3(0.30, 0.05, 0.045)), rough: 1, bumps: 0.0035, bump: 0.55))
-        let sleeve = scene.material(Material(.plain, V3(0.035, 0.045, 0.07), rough: 0.8, bumps: 0.03, bump: 0.25))
-        scene.put(
-            solid(from: V3(-0.07, -0.10, -0.08), to: V3(0.10, 0.10, 0.08), cell: 0.0022, material: { _ in wool }) {
-                p in
-                var q = Shape.pill(p, V3(0.012, -0.020, 0), V3(0.006, 0.026, 0.002), 0.034, 0.029)
-                q = Shape.join(
-                    q, Shape.pill(p, V3(-0.012, 0.030, 0.020), V3(0.030, 0.016, 0.026), 0.015, 0.014), 0.014)
-                q = Shape.join(
-                    q, Shape.pill(p, V3(0.030, -0.03, -0.004), V3(0.050, -0.075, -0.010), 0.033, 0.036), 0.02)
-                return q + 0.0010 * sin(p.y * 900 + 3 * sin(p.x * 200)) * 0.5
-            }, place(foot + V3(-0.006, 0.045, 0)))
-        scene.put(
-            solid(from: V3(-0.10, -0.40, -0.12), to: V3(0.26, 0.05, 0.12), cell: 0.006, material: { _ in sleeve }) {
-                p in
-                Shape.pill(p, V3(0.02, 0, 0), V3(0.16, -0.36, -0.02), 0.046, 0.066) + 0.004
-                    * Noise.layers(p.x * 30, p.y * 30, 2, 5)
-            }, place(foot + V3(0.036, -0.055, -0.01)))
+    // What has burnt still glows, less and less with the distance from the sparks.
+    for k in 0..<14 {
+        let near = Float(k) / 14
+        let hot = scene.material(
+            Material(.plain, V3(0.05, 0.03, 0.02), glow: V3(1, 0.30 - 0.18 * near, 0.06 * (1 - near)) * s.number("bright", 60) * 0.6 * exp(-4.5 * near)))
+        var bit = Mesh()
+        bit.tube(
+            [tip + (foot - tip) * (0.010 + 0.19 * near), tip + (foot - tip) * (0.010 + 0.19 * (near + 0.075))],
+            [0.0025, 0.0025], hot, sides: 10)
+        scene.put(bit, casts: false)
     }
     scene.lamps.append(Lamp(ball: tip, 0.006, V3(1, 0.72, 0.42) * s.number("light", 0.05)))
     fairyLights(

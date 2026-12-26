@@ -254,8 +254,8 @@ func pool(_ s: Settings) -> Scene {
     m.pane(V3(-w, y, o), V3(w, y, o), V3(w, y, l), V3(-w, y, l), stone, uv: (.zero, V2(w * 2, o - l)))
     m.pane(V3(-w, y, -l), V3(w, y, -l), V3(w, y, -o), V3(-w, y, -o), stone, uv: (.zero, V2(w * 2, o - l)))
     for s in [Float(1), -1] {
-        m.box(V3(s * w - 0.16, 0.08, -l - 0.16), V3(s * w + 0.16, 0.17, l + 0.16), edge)
-        m.box(V3(-w, 0.08, s * l - 0.16), V3(w, 0.17, s * l + 0.16), edge)
+        m.box(V3(s * w - 0.16, 0.08, -l - 0.16), V3(s * w + 0.16, 0.127, l + 0.16), edge)
+        m.box(V3(-w, 0.08, s * l - 0.16), V3(w, 0.127, s * l + 0.16), edge)
     }
     scene.put(m)
     var top = Mesh()
@@ -308,7 +308,7 @@ func pool(_ s: Settings) -> Scene {
                 material: { $0.y > 0.021 ? sole : rim }
             ) { p in
                 let edge = footprint(V2(p.x * side, p.z), long: 0.27, wide: 0.100)
-                return Shape.join(edge * 0.8, abs(p.y - 0.012 - 0.006 * p.z / 0.13) - 0.012, 0.004)
+                return max(edge * 0.8, abs(p.y - 0.012 - 0.006 * p.z / 0.13) - 0.012)
             }
             let toe = V3(0.012 * side, 0.024, -0.082)
             for x in [Float(-0.043), 0.043] {
@@ -326,11 +326,11 @@ func pool(_ s: Settings) -> Scene {
         let band = scene.material(Material(.plain, V3(0.09, 0.22, 0.34), rough: 0.95, bumps: 0.006, bump: 0.5))
         scene.put(
             solid(
-                from: V3(-0.50, -0.02, -0.92), to: V3(0.50, 0.10, 0.92), cell: 0.0125,
+                from: V3(-0.50, -0.02, -0.92), to: V3(0.50, 0.10, 0.92), cell: 0.0085,
                 material: { abs(fmod($0.z + 0.94, 0.235) - 0.117) < 0.058 ? band : cloth }
             ) { p in
-                let fold = 0.020 * max(0, Noise.layers(p.x * 2.4 + 0.8 * p.z, p.z * 1.6, 3, 9)) + 0.004
-                let bend = V2(p.x + 0.018 * Noise.one(p.z * 2.3, 1, 3), p.z + 0.02 * Noise.one(p.x * 2.6, 5, 4))
+                let fold = 0.050 * max(0, Noise.layers(p.x * 2.9 + 1.1 * p.z, p.z * 1.3, 3, 9)) + 0.004
+                let bend = V2(p.x + 0.045 * Noise.one(p.z * 2.3, 1, 3), p.z + 0.05 * Noise.one(p.x * 2.6, 5, 4))
                 let e = max(abs(bend.x) - 0.42, abs(bend.y) - 0.82)
                 return max(e * 0.8, abs(p.y - fold) - 0.009) * 0.8
             }, place(V3(q[0], 0.128, q[1]), turn: q[2]))
@@ -348,7 +348,7 @@ func pool(_ s: Settings) -> Scene {
 func footprint(_ p: V2, long: Float, wide: Float) -> Float {
     let heel = simd_length(p - V2(-0.004, long * 0.30)) - wide * 0.34
     let ball = simd_length((p - V2(0.004, -long * 0.22)) / V2(1, 1.25)) - wide * 0.47
-    let waist = Shape.box(V3(p.x - 0.008, p.y - long * 0.05, 0), V3(wide * 0.20, long * 0.22, 1), 0.02)
+    let waist = Shape.box(V3(p.x - 0.008, p.y - long * 0.05, 0), V3(wide * 0.33, long * 0.26, 1), 0.02)
     return Shape.join(Shape.join(heel, waist, 0.018), ball, 0.022)
 }
 
@@ -367,7 +367,7 @@ func sole(_ material: Int) -> Mesh {
         for n in 0..<28 { m.triangle(middle, rim[(n + 1) % 28], rim[n], material) }
     }
     spot(0, 0.092, 0.029, 0.034)
-    spot(0.020, 0.030, 0.014, 0.060, 0.08)
+    spot(0.013, 0.030, 0.020, 0.062, 0.08)
     spot(0.002, -0.052, 0.042, 0.034, -0.15)
     for (x, z, r) in [(-0.030, -0.108, 0.013), (-0.006, -0.112, 0.0085), (0.012, -0.106, 0.008), (0.027, -0.096, 0.0075), (0.040, -0.083, 0.007)] as [(Float, Float, Float)] {
         spot(x, z, r, r * 1.15)
