@@ -20,8 +20,6 @@ struct PlaceNamerTests {
         var sign: String?
         /// Hours after noon of that day; the default follows the order.
         var hour: Double?
-        var size = [3024, 4032]
-        var hasCamera: Bool? = true
     }
 
     private struct Roll {
@@ -41,9 +39,7 @@ struct PlaceNamerTests {
                 coordinate: frame.latitude.map {
                     Coordinate(latitude: $0, longitude: frame.longitude)
                 },
-                timeZoneIdentifier: "Europe/London",
-                pixelWidth: frame.size[0], pixelHeight: frame.size[1],
-                hasCameraMetadata: frame.hasCamera
+                timeZoneIdentifier: "Europe/London"
             )
             var signal = VisionSignals(
                 assetID: id,
@@ -367,31 +363,6 @@ struct PlaceNamerTests {
         var early = abroad
         early.hour = 6
         #expect(try name(rows, [morning, lost], elsewhere: [early]).town == "London")
-    }
-
-    /// The phone did not know where it was for one picture, and did before and after.
-    @Test func aPictureBetweenTwoOfItsCameraWasTakenInTheirTown() throws {
-        let rows = [Fixture.london, Fixture.paris]
-        let before = Frame(latitude: 51.5085, longitude: -0.1257, hour: -3)
-        let after = Frame(latitude: 51.5100, longitude: -0.1300, hour: 4)
-        func town(_ frame: Frame, _ around: [Frame]) throws -> String? {
-            try name(rows, [frame], elsewhere: around).town
-        }
-        #expect(try town(Frame(hour: 0), [before, after]) == "London")
-        #expect(try town(Frame(hour: 0, size: [4032, 3024]), [before, after]) == "London")
-        #expect(try name(rows, [Frame(hour: 0), Frame(hour: 1), after], elsewhere: [before])
-            .town == "London")
-        // Only one side, two towns, two days.
-        #expect(try town(Frame(hour: 0), [before]) == nil)
-        #expect(try town(Frame(hour: 0), [
-            before, Frame(latitude: 48.8534, longitude: 2.3488, hour: 4)
-        ]) == nil)
-        #expect(try town(Frame(hour: 0), [
-            before, Frame(latitude: 51.5100, longitude: -0.1300, day: 1, hour: -4)
-        ]) == nil)
-        // Somebody else's camera, and a file that came without one.
-        #expect(try town(Frame(hour: 0, size: [1536, 2048]), [before, after]) == nil)
-        #expect(try town(Frame(hour: 0, hasCamera: false), [before, after]) == nil)
     }
 
     /// The match names the post only while the match is what it opens on.

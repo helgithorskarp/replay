@@ -251,6 +251,18 @@ public final class PlaceNameResolver: @unchecked Sendable {
         let isDowntown = towns.contains {
             $0.kilometres <= Self.denseShare * $0.radius
         }
+        guard !RuleSwitches.isDisabled("caption.townByPull") else {
+            // The picker this replaced, for the ablation to measure against.
+            let nearest = settlements.filter { $0.kilometres <= 20 }.min {
+                $0.kilometres / log(max($0.population, 10))
+                    < $1.kilometres / log(max($1.population, 10))
+            }
+            return TownAnswer(
+                name: nearest.flatMap { spokenName(at: $0.index, isTown: true) },
+                isInATown: isInATown,
+                isDowntown: isDowntown
+            )
+        }
         var standing: [Row] = []
         let claims = towns
             .filter { $0.kilometres <= $0.reach }
