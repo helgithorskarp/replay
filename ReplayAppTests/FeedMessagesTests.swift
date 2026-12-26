@@ -1,4 +1,5 @@
 #if DEBUG
+import AVFoundation
 import ReplayCore
 import SwiftUI
 import XCTest
@@ -56,6 +57,32 @@ final class FeedMessagesTests: XCTestCase {
         messages.dropHints()
         messages.hears(first)
         XCTAssertNil(messages.current, "a turned page plays its own song")
+    }
+
+    /// Over a clip the speaker answers with the clip. The song of the photograph
+    /// beside it begins by itself later, and does not say its name.
+    func testASongAfterAClipDoesNotSayItsName() async {
+        let model = AppModel(photoLibrary: PhotoLibraryAdapter())
+        let look = FeedLook()
+        model.playback.enter()
+        await model.playback.putClipForTesting(AVPlayer(), id: "clip")
+        model.playback.setMuted(true)
+        model.toggleClipSound()
+        XCTAssertTrue(model.playback.isClipHeard)
+        model.toggleMuted(naming: look)
+        XCTAssertTrue(model.playback.isSpeakerOff)
+        model.toggleMuted(naming: look)
+        XCTAssertTrue(model.playback.isClipHeard)
+        look.messages.hears(song("One"))
+        XCTAssertNil(look.messages.current)
+
+        model.toggleClipSound()
+        model.playback.setMuted(true)
+        model.toggleMuted(naming: look)
+        XCTAssertFalse(model.playback.isClipHeard)
+        look.messages.hears(song("One"))
+        XCTAssertEqual(look.messages.current, .song, "here the song is the answer")
+        model.playback.setMuted(true)
     }
 
     private func song(_ title: String, by artist: String? = "Somebody") -> FeedSong {

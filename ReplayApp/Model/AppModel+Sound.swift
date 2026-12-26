@@ -12,10 +12,12 @@ extension AppModel {
         playback.restore(isMuted: persisted.preferences.isMuted)
     }
 
-    /// The header's speaker. Whoever switches it on is told what plays.
+    /// The header's speaker. Whoever switches it on is told what plays, unless it
+    /// is the clip in front of them: a song that comes after it was not asked for.
     func toggleMuted(naming look: FeedLook) {
-        if playback.isSpeakerOff { look.messages.awaitSong(insteadOf: nil) }
+        let turnsOn = playback.isSpeakerOff
         playback.toggleSpeaker()
+        if turnsOn, !playback.isClipHeard { look.messages.awaitSong(insteadOf: nil) }
     }
 
     /// The switch in Settings.

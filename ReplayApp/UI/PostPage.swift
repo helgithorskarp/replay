@@ -58,6 +58,7 @@ struct PostPage: View {
 
             PostWords(post: post, page: selectedPage, pager: pager)
         }
+        .onChange(of: selectedPage) { if isActive { look.messages.dropHints() } }
         .environment(\.captionPlace, post.caption().place)
         .background(.black)
         .clipped()
