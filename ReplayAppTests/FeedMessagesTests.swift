@@ -163,6 +163,46 @@ final class FeedMessagesTests: XCTestCase {
         XCTAssertTrue(isHome, "caught at \(caught), left at \(page.contentOffset.y)")
     }
 
+    /// What peeps out is the next photograph and not the ground above it, and the
+    /// page stands where it belongs as soon as somebody touches the glass.
+    func testANudgeShowsThePhotographOfTheNextPage() async throws {
+        let scene = try XCTUnwrap(
+            UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        )
+        let window = UIWindow(windowScene: scene)
+        let pager = UIScrollView(frame: CGRect(x: 0, y: 0, width: 200, height: 400))
+        pager.contentSize = CGSize(width: 200, height: 1_200)
+        pager.contentInsetAdjustmentBehavior = .never
+        let next = UIView(frame: CGRect(x: 0, y: 400, width: 200, height: 400))
+        pager.addSubview(next)
+        window.addSubview(pager)
+        window.isHidden = false
+        defer { window.isHidden = true }
+
+        func rise() -> CGFloat { -next.layer.sublayerTransform.m42 }
+        let nudge = PageNudge()
+        func lift() -> Task<Bool, Never> {
+            Task {
+                await nudge.run(on: pager, by: CGPoint(x: 0, y: 40)) {
+                    PageNudge.Coming(page: next, ground: 90)
+                }
+            }
+        }
+        let whole = lift()
+        let isRaised = await holds { rise() == 90 }
+        XCTAssertTrue(isRaised)
+        XCTAssertTrue(next.clipsToBounds, "or its ground would cover the page in front")
+        let wentAllTheWay = await whole.value
+        XCTAssertTrue(wentAllTheWay)
+        XCTAssertEqual(rise(), 0)
+
+        let held = lift()
+        _ = await holds { rise() == 90 }
+        nudge.stop()
+        _ = await held.value
+        XCTAssertEqual(rise(), 0, "it eases there")
+    }
+
     private static let cut = NormalizedRect(x: 0.1, y: 0, width: 0.6, height: 1)
 
     private func picture(_ id: String, _ crop: NormalizedRect) -> PagePicture {

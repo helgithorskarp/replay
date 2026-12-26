@@ -530,7 +530,13 @@ struct FeedPagerView: UIViewRepresentable {
                   pendingScrollTargetID == nil else { return false }
             switch axis {
             case .vertical:
-                return await pageNudge.run(on: collectionView, by: CGPoint(x: 0, y: 40))
+                let next = (frontIndex ?? 0) + 1
+                let ground = groundAbove(next)
+                return await pageNudge.run(on: collectionView, by: CGPoint(x: 0, y: 40)) {
+                    [weak collectionView] in
+                    collectionView?.cellForItem(at: IndexPath(item: next, section: 0))
+                        .map { PageNudge.Coming(page: $0, ground: ground) }
+                }
             case .horizontal:
                 let middle = CGPoint(x: collectionView.bounds.midX, y: collectionView.bounds.midY)
                 guard let carousel = collectionView.indexPathForItem(at: middle)
@@ -538,6 +544,15 @@ struct FeedPagerView: UIViewRepresentable {
                 else { return false }
                 return await pageNudge.run(on: carousel, by: CGPoint(x: 28, y: 0))
             }
+        }
+
+        /// How much bare ground the first page of a post has above its pictures.
+        private func groundAbove(_ index: Int) -> CGFloat {
+            guard let model = parent?.model, pageIDs.indices.contains(index),
+                  let post = lastPosts.first(where: { $0.id == pageIDs[index] })
+            else { return 0 }
+            let pictures = model.plannedPages(for: post).first?.pictures(on: model.devicePage)
+            return CGFloat(pictures?.map(\.y).min() ?? 0)
         }
 
         private func giveHeart(at point: CGPoint, isNew: Bool) {

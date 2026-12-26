@@ -15,11 +15,25 @@ final class PageNudge: NSObject {
     private var home = CGPoint.zero
     private var reach = CGPoint.zero
     private var began: CFTimeInterval?
+    /// The page that shows, and the ground above its first picture.
+    private var coming: () -> Coming? = { nil }
+    private weak var raised: UIView?
+
+    struct Coming {
+        let page: UIView
+        let ground: CGFloat
+    }
     private var done: ((Bool) -> Void)?
 
-    /// False when a finger ended it.
-    func run(on scrollView: UIScrollView, by reach: CGPoint) async -> Bool {
+    /// False when a finger ended it. A page that begins with bare ground is
+    /// raised by that much while it peeps out, because what is promised is
+    /// another photograph.
+    func run(
+        on scrollView: UIScrollView, by reach: CGPoint,
+        coming: @escaping () -> Coming? = { nil }
+    ) async -> Bool {
         stop()
+        self.coming = coming
         return await withCheckedContinuation { continuation in
             self.scrollView = scrollView
             self.reach = reach
@@ -47,12 +61,38 @@ final class PageNudge: NSObject {
         let time = link.targetTimestamp - start
         guard time < Self.end else {
             scrollView.contentOffset = home
+            // Out of sight again.
+            settle(in: 0)
             return finish(true)
         }
         let part = Self.progress(at: time)
         scrollView.contentOffset = CGPoint(
             x: home.x + reach.x * part, y: home.y + reach.y * part
         )
+        raise()
+    }
+
+    /// The page exists only from the first step on, when less than a point of it
+    /// is in sight.
+    private func raise() {
+        guard raised == nil, let coming = coming(), coming.ground > 0 else { return }
+        raised = coming.page
+        coming.page.clipsToBounds = true
+        coming.page.layer.sublayerTransform = CATransform3DMakeTranslation(0, -coming.ground, 0)
+    }
+
+    private func settle(in seconds: TimeInterval) {
+        guard let raised else { return }
+        self.raised = nil
+        let layer = raised.layer
+        if seconds > 0 {
+            let ease = CABasicAnimation(keyPath: "sublayerTransform")
+            ease.fromValue = layer.sublayerTransform
+            ease.duration = seconds
+            ease.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            layer.add(ease, forKey: "settle")
+        }
+        layer.sublayerTransform = CATransform3DIdentity
     }
 
     /// A finger is on the glass. It holds the page where it was caught; if it
@@ -60,6 +100,7 @@ final class PageNudge: NSObject {
     func stop() {
         guard link != nil else { return }
         finish(false)
+        settle(in: 0.2)
         Task { [weak scrollView, home] in
             repeat {
                 try? await Task.sleep(for: .milliseconds(60))
@@ -73,6 +114,7 @@ final class PageNudge: NSObject {
     private func finish(_ isWhole: Bool) {
         link?.invalidate()
         link = nil
+        coming = { nil }
         let done = done
         self.done = nil
         done?(isWhole)
