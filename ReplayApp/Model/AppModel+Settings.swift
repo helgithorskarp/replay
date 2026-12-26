@@ -6,7 +6,10 @@ extension AppModel {
     /// "214 posts from 2,614 photos". While the library is still being read it
     /// counts only what has been read, so the sentence is true at any moment.
     var feedSummary: String {
-        "\(Self.counted(posts.count, "post")) from \(librarySays(photosLookedAt))"
+        // The index is kept for when the photographs come back, and until then
+        // there is nothing of it to see.
+        guard !libraryLooksEmpty else { return "0 posts from \(librarySays(0))" }
+        return "\(Self.counted(posts.count, "post")) from \(librarySays(photosLookedAt))"
     }
 
     var photosLookedAt: Int {
