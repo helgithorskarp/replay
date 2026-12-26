@@ -231,6 +231,7 @@ public enum VisionPromisePrioritizer {
             var cluster: ClusterCandidate
             var score: Double
             var components: [String: Double]
+            /// Last one first, so that taking the next one moves nothing.
             var remaining: [AssetRecord]
         }
         var requestOrder: [String] = []
@@ -258,7 +259,7 @@ public enum VisionPromisePrioritizer {
                     cluster: value.cluster,
                     score: value.score,
                     components: value.components,
-                    remaining: remaining
+                    remaining: remaining.reversed()
                 )
             )
         }
@@ -267,17 +268,23 @@ public enum VisionPromisePrioritizer {
         var bucketKeys = buckets.keys.sorted(by: >)
         let chunk = max(1, configuration.visionPromiseChunkSize)
         var round = 0
+        // Whose turn it is in each era. Taking the first out of an array moves all the
+        // others, which in a very large library was a third of the wait.
+        var turn: [String: Int] = [:]
         while !bucketKeys.isEmpty, globallyOrdered.count < budget {
             var nextKeys: [String] = []
             let rotation = bucketKeys.count > 0 ? round % bucketKeys.count : 0
             for offset in 0..<bucketKeys.count {
                 let key = bucketKeys[(offset + rotation) % bucketKeys.count]
-                guard var pending = buckets[key], !pending.isEmpty else { continue }
-                var value = pending.removeFirst()
+                let next = turn[key, default: 0]
+                guard next < buckets[key]?.count ?? 0,
+                      var value = buckets[key]?[next] else { continue }
+                buckets[key]?[next].remaining = []
+                turn[key] = next + 1
                 var emitted = 0
                 while emitted < chunk, !value.remaining.isEmpty,
                       globallyOrdered.count < budget {
-                    let asset = value.remaining.removeFirst()
+                    let asset = value.remaining.removeLast()
                     guard !seen.contains(asset.stableID) else { continue }
                     seen.insert(asset.stableID)
                     globallyOrdered.append(asset.stableID)
@@ -288,16 +295,17 @@ public enum VisionPromisePrioritizer {
                         .append(asset.stableID)
                     emitted += 1
                 }
-                value.remaining.removeAll { seen.contains($0.stableID) }
+                while let next = value.remaining.last, seen.contains(next.stableID) {
+                    value.remaining.removeLast()
+                }
                 if !value.remaining.isEmpty {
                     // Back of its bucket: every cluster in the era gets a
                     // chunk before anyone gets a second one.
-                    pending.append(value)
+                    buckets[key]?.append(value)
                 } else if requestedByClusterID[value.cluster.id] == nil {
                     deferred.append(value.cluster.id)
                 }
-                buckets[key] = pending
-                if !pending.isEmpty { nextKeys.append(key) }
+                if next + 1 < buckets[key]?.count ?? 0 { nextKeys.append(key) }
             }
             bucketKeys = nextKeys.sorted(by: >)
             round += 1
