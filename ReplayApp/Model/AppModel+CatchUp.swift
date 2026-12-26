@@ -5,7 +5,8 @@ import ReplayCore
 ///
 /// Only photographs the index has never read are read. Their posts slip in
 /// behind the reader (`VisitOrder.slippingIn`); nothing already in the feed is
-/// ranked again, moved or taken away, except when its photographs are gone.
+/// ranked again, moved or taken away, except when its photographs are gone or an
+/// update knows better what one of them is.
 extension AppModel {
     // MARK: What changed
 
@@ -23,6 +24,7 @@ extension AppModel {
             libraryHasNews = differs
             var isOwed = differs || libraryLooksEmpty || !feedIsWhole
                 || persisted.checkpoint.hasDeferredLibraryChange || knowsANewWayToAsk
+                || owesTheWalls
             if !isOwed, hasDeferredFetchWork {
                 isOwed = someMayBeFetched(await DeferredFetchGate.shared.reading())
             }
@@ -178,6 +180,9 @@ extension AppModel {
     /// wait is long enough to be shown as one.
     static let worthAWaitScreen = 24
 
+    /// An update knows more pictures that may not stay, and the feed may still hold some.
+    var owesTheWalls: Bool { persisted.checkpoint.walls != PipelineRules.walls }
+
     /// The pass behind a finished feed. `isOwed` says an earlier one read
     /// photographs whose posts never got in.
     func catchUp(reason: IndexReason, passGen: Int, isOwed: Bool) async {
@@ -189,8 +194,10 @@ extension AppModel {
         }
         let waitingInCloud = deferredAssetCount
         takeBackWhatWaited()
+        var owesTheWalls = owesTheWalls
         if savedFeedIsRetired || reason == .exclusionsChanged {
             guard await remakeFeed(passGen: passGen) else { return }
+            owesTheWalls = false
         }
         await readTheRestOfTheFeed(passGen: passGen)
         let pending = await photographsToRead()
@@ -204,7 +211,7 @@ extension AppModel {
         let owesTheWhole = inFull
             && persisted.checkpoint.arrangedInPartAssetIDs?.isEmpty == false
         let owed = persisted.checkpoint.unrankedAssetIDs?.count ?? 0
-        if !pending.isEmpty || isOwed || owed > 0 || asked || owesTheWhole {
+        if !pending.isEmpty || isOwed || owed > 0 || asked || owesTheWhole || owesTheWalls {
             // What comes out of iCloud takes a while, and nobody who has a feed is told
             // to wait for it.
             let away = inICloud

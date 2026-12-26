@@ -25,7 +25,7 @@ public enum Surroundings {
         let inOrder = assets.sorted {
             ($0.creationDate, $0.stableID) < ($1.creationDate, $1.stableID)
         }
-        var part = shown
+        var part = shown.union(PageSizes.albums(in: assets))
         var taken = 0
         for index in inOrder.indices where new.contains(inOrder[index].stableID) {
             // What an earlier one already reached is not gone over again.

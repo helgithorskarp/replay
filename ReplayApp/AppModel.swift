@@ -1126,6 +1126,7 @@ final class AppModel {
     /// `await` in here nothing can be put between them and the feed.
     func completePass() {
         persisted.checkpoint.lastCompletedAt = .now
+        persisted.checkpoint.walls = PipelineRules.walls
         noteDeferredDraftProgress()
         // The queue is the finished feed, so the streaming bookkeeping retires.
         persisted.feedState.streamingReveal = nil

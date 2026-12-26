@@ -504,6 +504,7 @@ if let path = environment["REPLAY_HELD"] {
     input.retainedQueueIsFinished = true
 }
 var out = ReplayPipeline.run(input)
+if environment["REPLAY_HELD"] != nil { out.rankingResult.posts = out.state.queue }
 if openingFrames != nil,
    let shown = environment["REPLAY_OPENING_SHOWN"].flatMap(Int.init) {
     var state = out.state

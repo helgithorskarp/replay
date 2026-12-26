@@ -52,6 +52,9 @@ struct IndexCheckpoint: Codable, Hashable, Sendable {
     /// stored queue again at load, from each post's own fact sheet. Nil reads as
     /// never run.
     var timePlaceRestampVersion: Int?
+    /// What the finished feed has been gone over for (`PipelineRules.walls`). Nil is
+    /// before there was a count.
+    var walls: Int?
 
     init() {}
 
@@ -101,6 +104,7 @@ struct IndexCheckpoint: Codable, Hashable, Sendable {
         timePlaceRestampVersion = try container.decodeIfPresent(
             Int.self, forKey: .timePlaceRestampVersion
         )
+        walls = try container.decodeIfPresent(Int.self, forKey: .walls)
     }
 }
 

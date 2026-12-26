@@ -122,6 +122,20 @@ final class ComingBackTests: XCTestCase {
         XCTAssertNil(older.arrangedInPartAssetIDs)
     }
 
+    /// What an update knows better about a picture reaches a finished feed without a new
+    /// photograph, and only once.
+    @MainActor
+    func testAFinishedFeedIsGoneOverOnceAfterAnUpdate() throws {
+        let model = finishedModel()
+        XCTAssertTrue(model.owesTheWalls, "a feed from before there was a count")
+        model.completePassForTesting()
+        XCTAssertFalse(model.owesTheWalls)
+        let read = try JSONDecoder().decode(
+            IndexCheckpoint.self, from: JSONEncoder().encode(model.persisted.checkpoint)
+        )
+        XCTAssertEqual(read.walls, PipelineRules.walls)
+    }
+
     // MARK: The order of a visit
 
     @MainActor

@@ -39,15 +39,49 @@ enum PageSizes {
     /// The stills that came off a page: of such a size, looked at for a camera's name
     /// without finding one, and not part of an album.
     static func saved(among assets: [AssetRecord]) -> Set<String> {
-        struct Batch: Hashable { let day, long, short: Int }
-        var batches: [Batch: [String]] = [:]
-        for asset in assets where isOne(asset) && asset.provenance.headerProvenAbsent {
-            batches[Batch(
-                day: Int((asset.creationDate.timeIntervalSince1970 / 86_400).rounded(.down)),
-                long: max(asset.pixelWidth, asset.pixelHeight),
-                short: min(asset.pixelWidth, asset.pixelHeight)
-            ), default: []].append(asset.stableID)
+        Set(batches(of: assets).filter { $0.count < album }.joined()
+            .filter(\.provenance.headerProvenAbsent).map(\.stableID))
+    }
+
+    /// These posts without such pictures. A finished feed keeps its stories whatever is
+    /// learned later, but a stranger is no part of them, and a feed made before anybody
+    /// could tell can hold one.
+    static func removed(
+        from queue: [PostSpec], assets: [AssetRecord],
+        deviceTimeZone: TimeZone, configuration: TuningConfiguration
+    ) -> [PostSpec] {
+        let strangers = saved(among: assets)
+        let shown = Set(queue.lazy.flatMap(\.orderedAssetIDs))
+        guard !RuleSwitches.isDisabled("wall.savedImage"),
+              !strangers.isDisjoint(with: shown)
+        else { return queue }
+        let byID = Dictionary(
+            assets.lazy.filter { shown.contains($0.stableID) }.map { ($0.stableID, $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        return queue.compactMap {
+            $0.removing(
+                strangers, assets: byID, deviceTimeZone: deviceTimeZone,
+                configuration: configuration
+            )
         }
-        return Set(batches.values.lazy.filter { $0.count < album }.joined())
+    }
+
+    /// The albums. Only their number shows what they are, so whoever looks at a part of
+    /// a library has to look at all of an album.
+    static func albums(in assets: [AssetRecord]) -> Set<String> {
+        Set(batches(of: assets).filter { $0.count >= album }.joined().map(\.stableID))
+    }
+
+    /// Those of one size on one day, whether or not their files have been read.
+    private static func batches(of assets: [AssetRecord]) -> [[AssetRecord]] {
+        struct Batch: Hashable { let day, long, short: Int }
+        return Array(Dictionary(grouping: assets.lazy.filter(isOne)) {
+            Batch(
+                day: Int(($0.creationDate.timeIntervalSince1970 / 86_400).rounded(.down)),
+                long: max($0.pixelWidth, $0.pixelHeight),
+                short: min($0.pixelWidth, $0.pixelHeight)
+            )
+        }.values)
     }
 }

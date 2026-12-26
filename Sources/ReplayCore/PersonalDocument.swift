@@ -48,9 +48,9 @@ public enum PersonalDocument {
 
     /// These posts without the ones that show somebody's papers.
     ///
-    /// A finished feed keeps its stories whatever is learned later, with this
-    /// one exception: the writing on a frame may be read long after its post
-    /// was made, when the original comes down from iCloud.
+    /// A finished feed keeps its stories whatever is learned later. This is an
+    /// exception, and `PageSizes` the other one: the writing on a frame may be
+    /// read long after its post was made, when the original comes down from iCloud.
     public static func removed(
         from queue: [PostSpec], signals: [String: VisionSignals]
     ) -> [PostSpec] {

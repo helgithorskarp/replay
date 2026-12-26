@@ -101,9 +101,53 @@ struct PageSizesTests {
         }
         #expect(PageSizes.saved(among: album(PageSizes.album)).isEmpty)
         #expect(PageSizes.saved(among: album(PageSizes.album - 1)).count == PageSizes.album - 1)
+        // So it is while half of their files are still to be read.
+        let halfRead = album(PageSizes.album).enumerated().map { number, asset in
+            var asset = asset
+            if number.isMultiple(of: 2) { asset.hasCameraMetadata = nil }
+            return asset
+        }
+        #expect(PageSizes.saved(among: halfRead).isEmpty)
         // The same number over many days is a habit.
         let habit = (0..<40).map { still("saved-\($0)", 1_200, 800, day: Double($0)) }
         #expect(PageSizes.saved(among: habit).count == 40)
+    }
+
+    @Test("A post somebody has loses the stranger and keeps the rest")
+    func aPostThatIsAlreadyThere() {
+        let day = (0..<6).map { still("own-\($0)", 4_032, 3_024, header: true) }
+        let page = still("page", 900, 1_200)
+        func post(_ id: String, _ ids: [String]) -> PostSpec {
+            PostSpec(
+                id: id, archetype: ids.count == 1 ? .heroShot : .photoDump,
+                orderedAssetIDs: ids, cropRects: [:], headline: "Lisbon", subhead: "",
+                trackID: "track", seed: 1,
+                provenance: PostProvenance(
+                    lens: .outing, clusterID: "c-\(id)", candidateID: "k-\(id)"
+                ),
+                cohesionScore: 1
+            )
+        }
+        let own = day.map(\.stableID)
+        let left = PageSizes.removed(
+            from: [post("mixed", own + ["page"]), post("alone", ["page"]), post("own", own)],
+            assets: day + [page], deviceTimeZone: .gmt, configuration: TuningConfiguration()
+        )
+        #expect(left.map(\.id) == ["mixed", "own"])
+        #expect(left.allSatisfy { $0.orderedAssetIDs == own })
+    }
+
+    @Test("An album is still one when only a part of a large library is arranged")
+    func anAlbumInALargeLibrary() throws {
+        let album = (0..<20).map { still("photo-\($0)", 1_200, 800) }
+        let camera = (0..<400).map {
+            still("camera-\($0)", 4_032, 3_024, header: true, day: 10 + Double($0))
+        }
+        let part = try #require(Surroundings.of(
+            ["camera-399"], shown: ["photo-3", "photo-9"], in: album + camera, reach: 20
+        ))
+        #expect(part.count < camera.count)
+        #expect(PageSizes.saved(among: album.filter { part.contains($0.stableID) }).isEmpty)
     }
 
     @Test("The first posts are not looked for among them")

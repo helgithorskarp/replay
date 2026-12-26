@@ -266,13 +266,18 @@ public struct ReplayPipelineOutput: Sendable {
 }
 
 /// Which generation of pipeline rules minted a queue. Bumped whenever a change
-/// alters which posts exist or which frames they hold (grouping, walls,
-/// budgets, caps), never for caption-only or ranking-order changes, which
+/// alters which posts exist or which frames they hold (grouping, budgets,
+/// caps), never for caption-only or ranking-order changes, which
 /// retained posts pick up on their own. A queue from an older epoch is retired
 /// whole and re-derived from the signals already on hand: it is re-ranked,
 /// not re-scanned.
 public enum PipelineRules {
     public static let epoch = 9
+
+    /// Counts what has been learned since about pictures that may not even stay in a
+    /// finished feed (`PersonalDocument`, `PageSizes`). It is gone over once for them and
+    /// keeps its order: nothing else leaves it.
+    public static let walls = 1
 
     /// Whether this feed state's retained queue is about to be retired whole.
     ///
@@ -552,6 +557,10 @@ public enum ReplayPipeline {
         // Somebody's papers never stay, whatever was promised.
         workingFeedState.queue = PersonalDocument.removed(
             from: workingFeedState.queue, signals: input.signals
+        )
+        workingFeedState.queue = PageSizes.removed(
+            from: workingFeedState.queue, assets: input.assets,
+            deviceTimeZone: input.deviceTimeZone, configuration: input.configuration
         )
         workingFeedState.queue = repairRetainedQueue(
             workingFeedState.queue,

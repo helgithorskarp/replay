@@ -133,6 +133,8 @@ struct FeedParityExclusionTests {
     @Test
     func aFinishedFeedGivesUpAPictureOffAPageAndNothingElse() {
         var (assets, signals) = library(days: 24)
+        // In a library without a single camera's name a missing one says nothing.
+        for at in assets.indices { assets[at].hasCameraMetadata = true }
         let first = ReplayPipeline.run(input(assets: assets, signals: signals))
         let posts = first.state.queue
         #expect(posts.count > 5)
