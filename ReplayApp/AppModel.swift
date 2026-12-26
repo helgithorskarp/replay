@@ -1945,8 +1945,21 @@ final class AppModel {
         // finger felt it at every return to the app.
         let known = assetsByStableID, told = timesFilesWereHeard
         let wipes = timesWiped
-        var (records, index) = await Task.detached(priority: .userInitiated) {
-            Self.keeping(known, in: assets)
+        var (records, index, gone) = await Task.detached(priority: .userInitiated) { [
+            signals = persisted.signals, hints = persisted.cropHints,
+            failed = persisted.ioFailureReasons,
+            looked = persisted.checkpoint.scoredAssetIDs
+        ] in
+            let (records, index) = Self.keeping(known, in: assets)
+            var gone: Set<String> = []
+            func check(_ ids: some Sequence<String>) {
+                for id in ids where !index.keys.contains(id) { gone.insert(id) }
+            }
+            check(signals.keys)
+            check(hints.keys)
+            check(failed.keys)
+            check(looked)
+            return (records, index, gone)
         }.value
         // Start over must not be handed back what it has just cleared.
         guard wipes == timesWiped else { return }
@@ -1960,16 +1973,10 @@ final class AppModel {
         Task.detached { withExtendedLifetime((before, known)) {} }
         // One at a time: nearly always none are gone, and a filter would build
         // every table again to say so.
-        for id in persisted.signals.keys.filter({ !index.keys.contains($0) }) {
+        for id in gone {
             persisted.signals.removeValue(forKey: id)
-        }
-        for id in persisted.cropHints.keys.filter({ !index.keys.contains($0) }) {
             persisted.cropHints.removeValue(forKey: id)
-        }
-        for id in persisted.ioFailureReasons.keys.filter({ !index.keys.contains($0) }) {
             persisted.ioFailureReasons.removeValue(forKey: id)
-        }
-        for id in persisted.checkpoint.scoredAssetIDs.filter({ !index.keys.contains($0) }) {
             persisted.checkpoint.scoredAssetIDs.remove(id)
         }
         // Never-show choices outlive limited-library visibility. If access is
