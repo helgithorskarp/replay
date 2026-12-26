@@ -86,6 +86,8 @@ public enum MetadataPrefilter {
             } else if asset.mediaType == .video,
                       (!asset.duration.isFinite || asset.duration <= 0) {
                 disposition = .junk(reason: .corruptVideo)
+            } else if isALine(asset) {
+                disposition = .junk(reason: .tooSmall)
             } else if isBelowHardFloor(asset, configuration: configuration),
                       !ordinarySmall.contains(asset.stableID)
                           || asset.pixelWidth < narrowestPage {
@@ -132,6 +134,14 @@ public enum MetadataPrefilter {
     /// Fewest pixels across that still make a pleasant page. A page draws a picture
     /// as wide as the phone, and below this a face falls apart into squares.
     static let narrowestPage = 280
+
+    /// Drawn as wide as the phone this is a line, and a page of it is an empty page.
+    /// A panorama is about six times as wide as it is high, and rarely ten.
+    static func isALine(_ asset: AssetRecord) -> Bool {
+        let short = min(asset.pixelWidth, asset.pixelHeight)
+        return short > 0 && max(asset.pixelWidth, asset.pixelHeight) > 20 * short
+            && !RuleSwitches.isDisabled("wall.aLineIsNoPicture")
+    }
 
     /// Below this the file is a thumbnail of a photograph and no pixel model gets
     /// a vote. Separate from `minimumPixelArea`, a rescuable suspect class.

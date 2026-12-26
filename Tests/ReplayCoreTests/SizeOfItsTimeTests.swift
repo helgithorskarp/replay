@@ -69,6 +69,28 @@ struct SizeOfItsTimeTests {
             == .junk(reason: .tooSmall))
     }
 
+    @Test("A line as long as a panorama is not a picture", arguments: [1, 25, 140])
+    func aLine(thickness: Int) {
+        let line = AssetRecord(
+            stableID: "line", creationDate: Self.start,
+            pixelWidth: 3_000, pixelHeight: thickness
+        )
+        // Alone, in a library of small pictures, and among as many of its kind.
+        for others in [[], Self.library(early: 380, late: 380)] {
+            #expect(MetadataPrefilter.run(assets: others + [line])
+                .decision(for: "line")?.disposition == .junk(reason: .tooSmall))
+        }
+    }
+
+    @Test("A long panorama is a picture")
+    func aPanorama() {
+        let wide = AssetRecord(
+            stableID: "wide", creationDate: Self.start,
+            pixelWidth: 20_000, pixelHeight: 2_000
+        )
+        #expect(MetadataPrefilter.run(assets: [wide]).includedAssets.count == 1)
+    }
+
     @Test("Much smaller than its small neighbours, or without any, it stays a suspect")
     func noOrdinaryCompany() {
         let roll = Self.library(early: 650, late: 650) + [Self.still("tiny", day: 40, side: 420)]
