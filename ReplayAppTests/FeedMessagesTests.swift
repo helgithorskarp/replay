@@ -36,6 +36,46 @@ final class FeedMessagesTests: XCTestCase {
         XCTAssertEqual(messages.current, .hidden, "Undo stands as long as there is one")
     }
 
+    /// Nothing said about one post stands on the next.
+    func testMessagesLeaveWithTheirPost() {
+        let messages = FeedMessages()
+        messages.say(.kept)
+        messages.say(.hold)
+        messages.dropHints()
+        XCTAssertEqual(messages.current, .kept, "the next page of the same post")
+        messages.leavePost()
+        XCTAssertNil(messages.current)
+        for stays in [FeedMessage.hidden, .almostFull] {
+            messages.say(stays)
+            messages.leavePost()
+            XCTAssertEqual(messages.current, stays, "it is not about the post")
+            messages.withdraw(stays)
+        }
+    }
+
+    /// Once ever, and again at the next two hearts while nobody could read it.
+    func testWhereAHeartGoesIsSaidUntilItWasRead() async throws {
+        let store = UserDefaults.standard
+        let keys = [FeedMessages.hasReadKeptKey, FeedMessages.timesKeptKey]
+        let before = keys.map(store.object)
+        defer { for (key, value) in zip(keys, before) { store.set(value, forKey: key) } }
+        func forget() { keys.forEach(store.removeObject) }
+
+        forget()
+        let messages = FeedMessages()
+        for heart in 1...3 {
+            XCTAssertTrue(messages.sayKept(), "heart \(heart)")
+            messages.leavePost()
+        }
+        XCTAssertFalse(messages.sayKept(), "three times is enough")
+
+        forget()
+        XCTAssertTrue(messages.sayKept())
+        try await Task.sleep(for: FeedMessages.reading + .milliseconds(100))
+        messages.leavePost()
+        XCTAssertFalse(messages.sayKept(), "it has been read")
+    }
+
     /// The name of a song is an answer to a finger and never comes by itself.
     func testASongSaysItsNameOnlyWhenAsked() {
         let messages = FeedMessages()

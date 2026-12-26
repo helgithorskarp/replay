@@ -71,8 +71,12 @@ final class FeedMessages {
     @ObservationIgnored private var songBefore: FeedSong?
     @ObservationIgnored private var waiting: Set<FeedMessage> = []
     @ObservationIgnored private var clock: Task<Void, Never>?
+    @ObservationIgnored private var since = ContinuousClock.now
+    /// How fast the last change goes: words about a post leave with it.
+    @ObservationIgnored private(set) var pace = ReplayStyle.appearing
 
     func say(_ message: FeedMessage) {
+        pace = ReplayStyle.appearing
         waiting.insert(message)
         next()
     }
@@ -80,6 +84,28 @@ final class FeedMessages {
     func withdraw(_ message: FeedMessage) {
         waiting.remove(message)
         next()
+    }
+
+    /// Where a heart goes is said at the first one, and at the next two to
+    /// somebody who went on before it could be read.
+    func sayKept() -> Bool {
+        let store = UserDefaults.standard, said = store.integer(forKey: Self.timesKeptKey)
+        guard !store.bool(forKey: Self.hasReadKeptKey), said < 3 else { return false }
+        store.set(said + 1, forKey: Self.timesKeptKey)
+        say(.kept)
+        return true
+    }
+
+    static let hasReadKeptKey = "replay.hasLoved"
+    static let timesKeptKey = "replay.timesKeptWasSaid"
+    static let reading = Duration.seconds(1.5)
+
+    /// The post is leaving, and whatever was said about it would stand on the
+    /// next one. A post that can come back and a full phone are about neither.
+    func leavePost() {
+        pace = ReplayStyle.chrome
+        waiting.remove(.kept)
+        dropHints()
     }
 
     /// The page is turning, and no hint on it is needed any more.
@@ -108,7 +134,11 @@ final class FeedMessages {
     private func next() {
         let first = waiting.min()
         guard first != current else { return }
+        if current == .kept, since.duration(to: .now) >= Self.reading {
+            UserDefaults.standard.set(true, forKey: Self.hasReadKeptKey)
+        }
         current = first
+        since = .now
         clock?.cancel()
         guard let first, let life = first.life else { return }
         clock = Task { [weak self] in

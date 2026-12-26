@@ -7,7 +7,6 @@ import SwiftUI
 struct FeedFoot: View {
     @Environment(AppModel.self) private var model
     @Environment(FeedLook.self) private var look
-    @AppStorage("replay.hasLoved") private var hasLoved = false
     let pager: PagerState
 
     var body: some View {
@@ -47,11 +46,11 @@ struct FeedFoot: View {
         }
         .animation(look.pace, value: look.isClear)
         .animation(ReplayStyle.appearing, value: post == nil)
-        .animation(ReplayStyle.appearing, value: message)
+        .animation(look.messages.pace, value: message)
         .coordinateSpace(.named(Self.space))
         .onChange(of: Heart(postID: pager.front?.id, isGiven: isGiven)) { was, now in
-            guard now.isGiven, !was.isGiven, now.postID == was.postID else { return }
-            keptAHeart()
+            guard now.postID == was.postID else { return }
+            now.isGiven ? keptAHeart() : look.messages.withdraw(.kept)
         }
     }
 
@@ -62,15 +61,12 @@ struct FeedFoot: View {
         let isGiven: Bool
     }
 
-    /// The first heart ever says where it went, and one that a full phone
-    /// cannot keep says so every time.
+    /// The first heart says where it went, but not on a post that is leaving.
+    /// One that a full phone cannot keep says so every time.
     private func keptAHeart() {
         if model.storageIsFull {
             look.messages.say(.almostFull)
-        } else if !hasLoved {
-            hasLoved = true
-            guard model.lovedPosts.count == 1 else { return }
-            look.messages.say(.kept)
+        } else if model.lovedPosts.count <= 3, !pager.isTurning(), look.messages.sayKept() {
             AccessibilityNotification.Announcement(FeedMessage.kept.words).post()
         }
     }

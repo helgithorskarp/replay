@@ -41,6 +41,8 @@ final class PagerState {
     @ObservationIgnored private var captions: [String: CaptionButton] = [:]
     /// False while a page is on its way.
     @ObservationIgnored fileprivate(set) var isStill: () -> Bool = { true }
+    /// The reader is going to another post.
+    @ObservationIgnored fileprivate(set) var isTurning: () -> Bool = { false }
     /// Shows a heart where a finger was; true for a post that had none.
     @ObservationIgnored fileprivate(set) var giveHeart: (CGPoint, Bool) -> Void = { _, _ in }
     /// Shows the edge of the next post, or of the next page of this one.
@@ -278,7 +280,9 @@ struct FeedView: View {
             switch message {
             case .hidden: model.undoHide()
             case .almostFull: settingsPresented = true
-            case .kept: showLoved(true)
+            case .kept:
+                FeedLesson.learnt(FeedMessages.hasReadKeptKey)
+                showLoved(true)
             case .song, .sound, .hold, .swipe, .top, .place: break
             }
         }
@@ -512,6 +516,7 @@ struct FeedPagerView: UIViewRepresentable {
             )), pages.count - 1)
             guard anew || index != frontIndex else { return }
             if !anew, let frontIndex {
+                parent.look.messages.leavePost()
                 if index < frontIndex {
                     if !parent.look.showsTop { FeedLesson.learnt(FeedLesson.hasBroughtTheTopKey) }
                     parent.look.showTop()
@@ -603,6 +608,7 @@ struct FeedPagerView: UIViewRepresentable {
             lastRecall = parent.recall
             activeState = PagerState(kind: parent.kind)
             activeState.isStill = { [weak self] in self?.isStill ?? true }
+            activeState.isTurning = { [weak self] in self?.scrollIsInMotion ?? false }
             activeState.giveHeart = { [weak self] in self?.giveHeart(at: $0, isNew: $1) }
             activeState.nudge = { [weak self] in await self?.nudge($0) ?? false }
             collectionView.delegate = self
@@ -1204,7 +1210,7 @@ struct FeedPagerView: UIViewRepresentable {
             pendingScrollTargetID = nil
             if let parent { lastRecall = parent.recall }
             supersededBindingID = nil
-            parent?.look.messages.dropHints()
+            parent?.look.messages.leavePost()
             // A photograph that is still opening leaves with its own words.
             parent?.look.visit?.hasTheWords = false
             foot?.finishHeart()
