@@ -118,8 +118,12 @@ struct UnlockPageView: View {
     }
 
     private var promise: String {
-        (feedComplete ? "" : "More are on the way. ")
-            + "One payment, not a subscription.\nThe first ten posts stay yours."
+        // Two lines on every phone, and the first never changes.
+        "One payment, not a subscription.\n" + (
+            feedComplete
+                ? "The first ten posts stay yours."
+                : "The first ten stay yours. More are on the way."
+        )
     }
     private static let unreachable = "The App Store can’t be reached right now."
 
