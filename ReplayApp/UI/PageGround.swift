@@ -230,8 +230,10 @@ struct FeedPostCopy: View {
                     .padding(.trailing, row == nil
                         ? 0 : CaptionPlace.besideTheCapsule - ReplayStyle.margin)
                     .frame(minHeight: row)
+                    .contentTransition(.opacity)
             }
         }
+        .modifier(AnswersAsAButton())
         .foregroundStyle(ReplayStyle.ink)
         .shadow(color: .black.opacity(isOnAPicture ? 0.35 : 0), radius: 6, y: 1)
         .frame(maxWidth: .infinity, alignment: .leading)

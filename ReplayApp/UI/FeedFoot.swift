@@ -11,10 +11,11 @@ struct FeedFoot: View {
     let pager: PagerState
 
     var body: some View {
-        let post = look.isClear ? nil : pager.front
+        let isBare = look.isClear || look.isAway
+        let post = isBare ? nil : pager.front
         // One that is on its way to the button is given when it gets there.
         let isGiven = pager.front.map(model.isLiked) == true && !pager.heartIsFlying
-        let message = look.isClear ? nil : pager.message(of: look)
+        let message = isBare ? nil : pager.message(of: look)
         ZStack {
             GlassEffectContainer {
                 if let post {

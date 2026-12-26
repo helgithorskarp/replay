@@ -37,6 +37,8 @@ final class PagerState {
 
     /// Where the last message at the foot stood.
     @ObservationIgnored var messageFrame: CGRect?
+    /// The words of each page that has been on the glass.
+    @ObservationIgnored private var captions: [String: CaptionButton] = [:]
     /// False while a page is on its way.
     @ObservationIgnored fileprivate(set) var isStill: () -> Bool = { true }
     /// Shows a heart where a finger was; true for a post that had none.
@@ -47,6 +49,24 @@ final class PagerState {
     init(kind: FeedPagerView.Kind) { self.kind = kind }
 
     func isActive(_ id: String) -> Bool { isInFront && activePostID == id }
+
+    func caption(of id: String) -> CaptionButton {
+        if let known = captions[id] { return known }
+        let new = CaptionButton()
+        captions[id] = new
+        return new
+    }
+
+    /// The words under a finger, when a tap on them leads to their place on the
+    /// earth.
+    fileprivate func caption(
+        at point: CGPoint, over look: FeedLook, in model: AppModel
+    ) -> CaptionButton? {
+        guard let front, isStill(), !look.isClear, message(of: look) == nil,
+              caption(of: front.id).contains(point), model.photographOnEarth(of: front) != nil
+        else { return nil }
+        return caption(of: front.id)
+    }
 
     /// What is said over this pager. The loved posts have nothing to undo and
     /// nothing to teach.
@@ -185,10 +205,16 @@ struct FeedView: View {
                         model.rememberFreePosts()
                         reconcileVisiblePost(from: oldIDs, to: newIDs)
                     }
-                    .accessibilityHidden(lovedPresented)
+                    .accessibilityHidden(lovedPresented || look.visit != nil)
                     // A new visit is a new pager, placed at its first page
                     // rather than scrolled there. Outside everything above, so
                     // all of it begins again.
+                    .id(model.visitNumber)
+
+                    PlaceOnEarth(
+                        kind: .feed,
+                        front: lovedPresented ? nil : posts.first { $0.id == visiblePostID }?.id
+                    )
                     .id(model.visitNumber)
 
                     // Pinned above the pager, so a swipe moves the photograph and
@@ -587,6 +613,15 @@ struct FeedPagerView: UIViewRepresentable {
                 holdClip: { [weak self] in self?.parent?.model.playback.holdClip($0) },
                 didLetGo: { [weak self] in self?.applyDeferredUpdateIfNeeded() }
             )
+
+            collectionView.addGestureRecognizer(CaptionPress { [weak self] point in
+                self?.parent.flatMap {
+                    self?.activeState.caption(at: point, over: $0.look, in: $0.model)
+                }
+            } tapped: { [weak self] in
+                guard let parent = self?.parent, let front = self?.activeState.front else { return }
+                parent.look.showOnTheEarth(front, of: parent.kind, in: parent.model)
+            })
 
             let registration = UICollectionView.CellRegistration<
                 PagerPageCell, FeedPage

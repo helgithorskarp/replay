@@ -36,6 +36,7 @@ struct PostPage: View {
                     position: position,
                     canHide: pager.kind == .feed,
                     isOnClip: visibleVideoAssetID != nil,
+                    showOnTheEarth: { look.showOnTheEarth(post, of: pager.kind, in: model) },
                     selectedPage: $selectedPage
                 ))
                 .modifier(SoundHint(
@@ -60,6 +61,7 @@ struct PostPage: View {
         }
         .onChange(of: selectedPage) { if isActive { look.messages.dropHints() } }
         .environment(\.captionPlace, post.caption().place)
+        .coordinateSpace(.named(AnswersAsAButton.page))
         .background(.black)
         .clipped()
         .accessibilityElement(children: .contain)
@@ -69,7 +71,7 @@ struct PostPage: View {
     /// first. It is kept and felt at once; only the button waits for the heart
     /// that flies to it.
     private func love(at point: CGPoint) {
-        guard pager.front?.id == post.id else { return }
+        guard pager.front?.id == post.id, !look.isAway else { return }
         let isNew = !model.isLiked(post)
         pager.giveHeart(point, isNew)
         if isNew { model.toggleLike(post) } else { Haptics.heart() }
@@ -79,7 +81,7 @@ struct PostPage: View {
     /// moment to show what happened. On a photograph it is about the top, which
     /// stands over every loved post.
     private func tapped(at _: CGPoint) {
-        guard pager.isStill() else { return }
+        guard pager.isStill(), !look.isAway else { return }
         guard visibleVideoAssetID != nil else {
             guard pager.kind == .feed else { return }
             if !look.showsTop { FeedLesson.learnt(FeedLesson.hasBroughtTheTopKey) }
@@ -104,33 +106,57 @@ private struct PostWords: View {
 
     var body: some View {
         // Pages, not photographs: a page can hold several.
+        let count = model.plannedPages(for: post).count
+        let isSaying = pager.message(of: look) != nil
+        let isAway = look.isAway && look.visit?.hasTheWords == true
+        ZStack {
+            PageCaption(post: post, page: page)
+                .environment(\.captionButton, pager.caption(of: post.id))
+                .opacity(isSaying ? 0 : 1)
+                .animation(isSaying ? ReplayStyle.chrome : ReplayStyle.appearing, value: isSaying)
+                // The same words stand in the same place over the earth.
+                .opacity(isAway ? 0 : 1)
+
+            if count > 1 {
+                PageMarks(content: .pages(count: count, current: max(0, min(page, count - 1))))
+                    .underTheFootLine()
+                    .opacity(isAway ? 0 : 1)
+                    .animation(ReplayStyle.appearing, value: isAway)
+            }
+        }
+        .clearsForLooking()
+        // A swipe that starts on the words belongs to the pictures beneath, and
+        // `CaptionPress` finds a tap.
+        .allowsHitTesting(false)
+        // Already in the sentence VoiceOver reads for the post.
+        .accessibilityHidden(true)
+    }
+}
+
+/// The two lines of one page in their place, over its photograph and over the
+/// earth that takes its place.
+struct PageCaption: View {
+    @Environment(AppModel.self) private var model
+    let post: PostSpec
+    let page: Int
+    /// What the reader has from there, instead of the date.
+    var count: String?
+
+    var body: some View {
         let pages = model.plannedPages(for: post)
         let page = max(0, min(page, pages.count - 1))
         let glass = model.devicePage
         let foot = pages.indices.contains(page)
             ? pages[page].pictures(on: glass).foot(on: glass) : nil
-        let isSaying = pager.message(of: look) != nil
         // The stored words were written in one calendar; these are the same
         // facts in the reader's.
         let caption = post.caption()
-        ZStack {
-            PostCaption(
-                place: caption.place, date: dateOfThePage(pages, page) ?? caption.date
-            )
-            .environment(\.picturesFoot, foot)
-            .opacity(isSaying ? 0 : 1)
-            .animation(isSaying ? ReplayStyle.chrome : ReplayStyle.appearing, value: isSaying)
-
-            if pages.count > 1 {
-                PageMarks(content: .pages(count: pages.count, current: page))
-                    .underTheFootLine()
-            }
-        }
-        .clearsForLooking()
-        // A swipe that starts on the words belongs to the pictures beneath.
-        .allowsHitTesting(false)
-        // Already in the sentence VoiceOver reads for the post.
-        .accessibilityHidden(true)
+        PostCaption(
+            place: caption.place, date: count ?? dateOfThePage(pages, page) ?? caption.date
+        )
+        .environment(\.captionPlace, caption.place)
+        .environment(\.picturesFoot, foot)
+        .animation(ReplayStyle.appearing, value: count)
     }
 
     /// Then and now are the one post whose pages are two different days, and

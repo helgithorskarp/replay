@@ -1,3 +1,4 @@
+import ReplayCore
 import SwiftUI
 import UIKit
 
@@ -26,6 +27,20 @@ final class FeedLook {
     }
     /// Whether the buttons and the words are there at all.
     var isClear: Bool { isLooking || isArriving }
+
+    /// The photograph in front has closed into its light on the earth.
+    var visit: PlaceVisit?
+    /// There is no photograph to do anything with. The top stays as it is.
+    var isAway: Bool { visit.map { $0.stage != .opening } ?? false }
+
+    /// The same one turns round when it is still opening.
+    func showOnTheEarth(_ post: PostSpec, of kind: FeedPagerView.Kind, in model: AppModel) {
+        if let visit, visit.post.id == post.id, visit.kind == kind { return visit.close() }
+        visit?.end()
+        visit = PlaceVisit(post: post, kind: kind, model: model) { [weak self] in
+            self?.visit = nil
+        }
+    }
 
     let messages = FeedMessages()
 
@@ -86,7 +101,7 @@ final class FeedLook {
     ) async -> Bool {
         while !Task.isCancelled {
             let left = patience - max(touchedAt, began).duration(to: .now)
-            if left <= .zero, !isLooking, messages.current == nil { return true }
+            if left <= .zero, !isLooking, visit == nil, messages.current == nil { return true }
             try? await Task.sleep(for: max(left, .milliseconds(200)))
         }
         return false

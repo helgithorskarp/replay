@@ -77,11 +77,15 @@ private struct FeedEarthView: View {
         let earth = model.feedEarth
         let isInFront = look?.isOnTail ?? true
         RoomReader { screen in
-            GlobeStage(
-                model: earth.globe, shown: true,
-                resting: model.lovedShelf != nil, still: reduceMotion
-            )
-            .standsAsTheEarth(on: screen.size)
+            // Only one earth at a time: this is the page behind the photograph
+            // that has just closed into its light.
+            if look?.visit == nil {
+                GlobeStage(
+                    model: earth.globe, shown: true,
+                    resting: model.lovedShelf != nil, still: reduceMotion
+                )
+                .standsAsTheEarth(on: screen.size)
+            }
         }
         .task(id: Moment(feed: .init(model.readablePosts), isInFront: isInFront)) {
             await earth.know(model.readablePosts, in: model.assetsByStableID)

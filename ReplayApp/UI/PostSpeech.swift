@@ -11,6 +11,7 @@ struct PostSpeech: ViewModifier {
     let canHide: Bool
     /// A clip is playing on the page in front of the reader.
     let isOnClip: Bool
+    let showOnTheEarth: () -> Void
     @Binding var selectedPage: Int
 
     func body(content: Content) -> some View {
@@ -48,6 +49,9 @@ struct PostSpeech: ViewModifier {
                 }
                 if pages > 1 {
                     Button("Share all") { model.share(post, page: page, scope: .all) }
+                }
+                if model.photographOnEarth(of: post) != nil {
+                    Button("Show on the earth", action: showOnTheEarth)
                 }
                 if canHide {
                     Button("Hide this post") { model.hide(post: post) }

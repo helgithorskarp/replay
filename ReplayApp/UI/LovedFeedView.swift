@@ -216,6 +216,8 @@ private struct LovedPosts: View {
                 safeAreaInsets: safeAreaInsets,
                 model: model
             )
+            .accessibilityHidden(look.visit != nil)
+            PlaceOnEarth(kind: .loved, front: posts.first { $0.id == visiblePostID }?.id)
             LovedHeader(
                 isMuted: model.playback.isSpeakerOff,
                 toggleMuted: { model.toggleMuted(naming: look) },
