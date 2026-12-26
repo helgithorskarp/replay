@@ -60,8 +60,6 @@ struct ReaderFile {
     private let url: URL
     private let earlierURL: URL
     private let nextURL: URL
-    /// Holds nothing but room. A heart given on a full iPhone is written in its place.
-    private let spareURL: URL
     private let fileManager: FileManager
     /// What is on disk now, so saying the same thing twice costs nothing.
     private var written: Data?
@@ -70,7 +68,6 @@ struct ReaderFile {
         url = root.appending(path: "reader-v1.json")
         earlierURL = root.appending(path: "reader-v1.earlier.json")
         nextURL = root.appending(path: "reader-v1.next.json")
-        spareURL = root.appending(path: "reader-v1.spare")
         self.fileManager = fileManager
     }
 
@@ -99,17 +96,6 @@ struct ReaderFile {
     mutating func save(_ part: ReaderPart, encoder: JSONEncoder) throws {
         let data = try encoder.encode(part)
         guard data != written else { return }
-        do {
-            try put(data)
-        } catch {
-            guard (try? fileManager.removeItem(at: spareURL)) != nil else { throw error }
-            try put(data)
-        }
-        written = data
-        keepSpareRoom(for: data.count)
-    }
-
-    private func put(_ data: Data) throws {
         try data.write(
             to: nextURL,
             options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
@@ -119,23 +105,11 @@ struct ReaderFile {
             try fileManager.moveItem(at: url, to: earlierURL)
         }
         try fileManager.moveItem(at: nextURL, to: url)
-    }
-
-    /// Set aside while there is plenty, for this file at several times its size.
-    private func keepSpareRoom(for bytes: Int) {
-        let kept = (try? fileManager.attributesOfItem(atPath: spareURL.path)[.size]) as? Int
-        guard kept ?? 0 < 2 * bytes else { return }
-        let wanted = max(256 * 1_024, 4 * bytes)
-        guard (try? requireRoomForTheReader(besides: wanted, at: spareURL)) != nil,
-              (try? Data(count: wanted).write(
-                  to: spareURL, options: .completeFileProtectionUntilFirstUserAuthentication
-              )) != nil
-        else { return }
-        leaveOutOfBackup(spareURL)
+        written = data
     }
 
     mutating func remove() {
-        for file in [url, earlierURL, nextURL, spareURL] {
+        for file in [url, earlierURL, nextURL] {
             try? fileManager.removeItem(at: file)
         }
         written = nil
