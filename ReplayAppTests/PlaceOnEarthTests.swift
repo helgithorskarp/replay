@@ -2,6 +2,7 @@
 import Foundation
 import ReplayCore
 import simd
+import SwiftUI
 import Testing
 @testable import Replay
 
@@ -385,6 +386,58 @@ struct PlaceOnEarthTests {
         try await until { visit.stage == .standing }
         visit.end()
         #expect(look.visit == nil && !look.isAway)
+    }
+
+    /// Of the pages on the glass only the one in front of the reader. A second tap half
+    /// way finds it as small as it is just then.
+    @Test("The photograph grows and shrinks with the circle it is seen through")
+    func photographInTheCircle() async throws {
+        let window = UIWindow(windowScene: try #require(PageSnapshot.scene))
+        let root = UIViewController()
+        window.rootViewController = root
+        window.isHidden = false
+        defer { window.isHidden = true }
+        let glass = window.bounds, centre = GlobeStage.centre
+        let page = PagerPageCell(frame: glass)
+        let next = PagerPageCell(frame: glass.offsetBy(dx: 0, dy: glass.height))
+        root.view.addSubview(page)
+        root.view.addSubview(next)
+        let earth = IrisController(role: .hole, isOpen: true, centre: centre, content: Color.black)
+        earth.closeUp = try #require(CloseUp(
+            on: CGRect(x: glass.midX - 60, y: glass.midY, width: 120, height: 140), in: glass,
+            centre: CGPoint(x: glass.width * centre.x, y: glass.height * centre.y)
+        ))
+        root.addChild(earth)
+        earth.view.frame = glass
+        root.view.addSubview(earth.view)
+        earth.didMove(toParent: root)
+        window.layoutIfNeeded()
+
+        func sizes() throws -> [CGFloat] {
+            let zoom = page.layer.animation(forKey: "closeUp") as? CAKeyframeAnimation
+            return try #require(zoom?.values as? [CATransform3D]).map(\.m11)
+        }
+        // On a busy Mac the moment half way can be missed.
+        for _ in 0..<20 {
+            page.layer.removeAllAnimations()
+            earth.set(isOpen: false, fades: false)
+            let closing = try sizes()
+            #expect(closing.first == 1 && closing.last! < 0.05)
+            #expect(zip(closing, closing.dropFirst()).allSatisfy { $0 >= $1 })
+            #expect(next.layer.animation(forKey: "closeUp") == nil)
+            var now = CGFloat(1)
+            for _ in 0..<60 where now > 0.6 {
+                try await Task.sleep(for: .milliseconds(5))
+                now = page.layer.presentation()?.transform.m11 ?? 1
+            }
+            earth.set(isOpen: true, fades: false)
+            guard now > 0.2, now < 0.6 else { continue }
+            let opening = try sizes()
+            #expect(abs(opening[0] - now) < 0.12, "\(now)")
+            #expect(opening.last == 1)
+            return
+        }
+        Issue.record("never seen half way")
     }
 }
 #endif

@@ -165,13 +165,19 @@ final class IrisController<Content: View>: UIViewController {
         CATransaction.commit()
     }
 
-    /// The page in the circle: this one's own content, or the first of the feed that
-    /// lies behind it.
+    /// The page in the circle: this one's own content, or the page in front of the
+    /// reader, which lies behind it.
     private var seenThroughTheHole: CALayer? {
+        guard role == .hole else { return host.view.layer }
+        guard let window = view.window else { return nil }
+        let middle = CGPoint(x: window.bounds.midX, y: window.bounds.midY)
         func page(in view: UIView) -> UIView? {
-            view is PagerPageCell ? view : view.subviews.lazy.compactMap(page).first
+            guard !(view is PagerPageCell) else {
+                return view.convert(view.bounds, to: window).contains(middle) ? view : nil
+            }
+            return view.subviews.reversed().lazy.compactMap(page).first
         }
-        return role == .window ? host.view.layer : view.window.flatMap(page)?.layer
+        return page(in: window)?.layer
     }
 
     /// The page grows and moves with the circle. Of a circle on its way it is known how
@@ -193,9 +199,14 @@ final class IrisController<Content: View>: UIViewController {
         return zoom
     }
 
-    /// Of a circle that is on its way.
+    /// Of a circle that may be on its way. It is the last thing in the path, and it
+    /// begins at its right end.
     private func radius(of path: CGPath) -> CGFloat {
-        role == .window ? path.boundingBox.width / 2 : radius(isOpen: !isOpen)
+        var start = CGPoint.zero
+        path.applyWithBlock { element in
+            if element.pointee.type == .moveToPoint { start = element.pointee.points[0] }
+        }
+        return max(0.5, start.x - view.bounds.width * centre.x)
     }
 
     private func radius(isOpen: Bool) -> CGFloat {

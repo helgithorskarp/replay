@@ -163,7 +163,7 @@ private struct EarthOverTheFeed: View {
             ZStack {
                 Iris(
                     role: .hole, isOpen: !visit.isShut, centre: GlobeStage.centre,
-                    fades: reduceMotion
+                    fades: reduceMotion, closeUp: closeUp(on: PageSize(glass.size))
                 ) {
                     ZStack {
                         Color.black
@@ -208,5 +208,12 @@ private struct EarthOverTheFeed: View {
         .sensoryFeedback(.impact(weight: .light, intensity: 0.7), trigger: visit.ticks)
         .onAppear { visit.hasTheWords = true }
         .onChange(of: visit.words) { isOnTheWords = true }
+    }
+
+    /// Of the page in front of the reader. It closes around the face on it.
+    private func closeUp(on glass: PageSize) -> CloseUp? {
+        let pages = model.plannedPages(for: visit.post)
+        let page = model.carouselPage(for: visit.post.id)
+        return pages.indices.contains(page) ? model.closeUp(of: pages[page], on: glass) : nil
     }
 }
