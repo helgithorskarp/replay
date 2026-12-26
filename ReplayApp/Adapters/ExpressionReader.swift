@@ -9,8 +9,8 @@ import Vision
 /// The Mac tools build this same file (`Sources/ReplayIngest` links to it), so
 /// they choose the takes the phone chooses.
 enum ExpressionReader {
-    /// Core Image needs a tenth of a second for it at any size. A picture of half a
-    /// thousand pixels says as much as one of a thousand.
+    /// Core Image takes as long for half a thousand pixels as for a thousand, about
+    /// 50 ms on a Mac, and says as much.
     ///
     /// `nil` when it could not be looked at, as behind the lock screen.
     nonisolated static func read(_ image: CGImage) -> FaceExpression? {

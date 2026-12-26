@@ -293,7 +293,7 @@ public enum SameShot {
     }
 
     /// What a smile may cost of the whole picture, in the units of `worth`. From one
-    /// second to the next `worth` wavers by half of this.
+    /// second to the next `worth` differs by nearly half of this on average.
     static let smileIsWorth = 0.1
 
     /// Of the other takes of a shot, the one in which the same people clearly
