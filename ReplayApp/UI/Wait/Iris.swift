@@ -21,6 +21,8 @@ struct Iris<Content: View>: UIViewControllerRepresentable {
     /// Reduce Motion: it fades instead.
     let fades: Bool
     var opening = IrisMove.opening
+    /// Of the page seen through the hole.
+    var closeUp: CloseUp?
     @ViewBuilder let content: Content
 
     func makeUIViewController(context: Context) -> IrisController<Content> {
@@ -28,13 +30,15 @@ struct Iris<Content: View>: UIViewControllerRepresentable {
             role: role, isOpen: isOpen, centre: centre, content: content
         )
         controller.opening = opening
+        controller.closeUp = closeUp
         return controller
     }
 
     func updateUIViewController(
         _ controller: IrisController<Content>, context: Context
     ) {
-        controller.rootView = content
+        controller.host.rootView = content
+        controller.closeUp = closeUp
         controller.set(isOpen: isOpen, fades: fades)
     }
 }
@@ -53,6 +57,12 @@ enum IrisMove {
     /// When a landing circle passes the corners, in seconds from its start.
     static let landed = 0.4
 
+    /// How much of its way a spring without a bounce has come after a time.
+    static func sprung(at time: Double, duration: Double) -> Double {
+        let turn = 2 * .pi * time / duration
+        return 1 - (1 + turn) * exp(-turn)
+    }
+
     static func radius(in size: CGSize, from centre: UnitPoint) -> CGFloat {
         let x = max(centre.x, 1 - centre.x) * size.width
         let y = max(centre.y, 1 - centre.y) * size.height
@@ -60,12 +70,16 @@ enum IrisMove {
     }
 }
 
-final class IrisController<Content: View>: UIHostingController<Content> {
+final class IrisController<Content: View>: UIViewController {
+    /// Inside the hole and not the same as it: the content moves, and a mask moves with
+    /// the layer it is on.
+    let host: UIHostingController<Content>
     private let role: Iris<Content>.Role
     private let centre: UnitPoint
     private(set) var isOpen: Bool
     /// How long the circle takes to open.
     var opening = IrisMove.opening
+    var closeUp: CloseUp?
     private let circle = CAShapeLayer()
     private var moves = 0
 
@@ -73,8 +87,9 @@ final class IrisController<Content: View>: UIHostingController<Content> {
         self.role = role
         self.isOpen = isOpen
         self.centre = centre
-        super.init(rootView: content)
-        safeAreaRegions = []
+        host = UIHostingController(rootView: content)
+        super.init(nibName: nil, bundle: nil)
+        host.safeAreaRegions = []
         circle.fillRule = .evenOdd
     }
 
@@ -84,6 +99,12 @@ final class IrisController<Content: View>: UIHostingController<Content> {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .clear
+        host.view.backgroundColor = .clear
+        addChild(host)
+        host.view.frame = view.bounds
+        host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(host.view)
+        host.didMove(toParent: self)
         rest()
     }
 
@@ -138,12 +159,52 @@ final class IrisController<Content: View>: UIHostingController<Content> {
         CATransaction.setDisableActions(true)
         CATransaction.setCompletionBlock(done)
         circle.add(animation, forKey: "iris")
+        if let page = seenThroughTheHole, let zoom = zoom(from: radius(of: from), with: animation) {
+            page.add(zoom, forKey: "closeUp")
+        }
         CATransaction.commit()
+    }
+
+    /// The page in the circle: this one's own content, or the first of the feed that
+    /// lies behind it.
+    private var seenThroughTheHole: CALayer? {
+        func page(in view: UIView) -> UIView? {
+            view is PagerPageCell ? view : view.subviews.lazy.compactMap(page).first
+        }
+        return role == .window ? host.view.layer : view.window.flatMap(page)?.layer
+    }
+
+    /// The page grows and moves with the circle. Of a circle on its way it is known how
+    /// far it is at any time, so every picture of the screen gets its own value.
+    private func zoom(from: CGFloat, with move: CABasicAnimation) -> CAAnimation? {
+        guard let closeUp else { return nil }
+        let to = radius(isOpen: isOpen), size = view.bounds.size
+        let steps = Int((move.duration * 120).rounded(.up))
+        let zoom = CAKeyframeAnimation(keyPath: "transform")
+        zoom.values = (0...steps).map { step in
+            var part = Double(step) / Double(steps)
+            if move is CASpringAnimation {
+                part = IrisMove.sprung(at: part * move.duration, duration: opening)
+            }
+            return closeUp.transform(at: from + (to - from) * part, in: size)
+        }
+        zoom.duration = move.duration
+        zoom.timingFunction = move.timingFunction
+        return zoom
+    }
+
+    /// Of a circle that is on its way.
+    private func radius(of path: CGPath) -> CGFloat {
+        role == .window ? path.boundingBox.width / 2 : radius(isOpen: !isOpen)
+    }
+
+    private func radius(isOpen: Bool) -> CGFloat {
+        isOpen ? IrisMove.radius(in: view.bounds.size, from: centre) : 0.5
     }
 
     private func path(isOpen: Bool) -> CGPath {
         let bounds = view.bounds
-        let radius = isOpen ? IrisMove.radius(in: bounds.size, from: centre) : 0.5
+        let radius = radius(isOpen: isOpen)
         let path = CGMutablePath()
         if role == .hole { path.addRect(bounds) }
         path.addEllipse(in: CGRect(

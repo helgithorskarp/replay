@@ -31,7 +31,8 @@ struct OpeningView: View {
         return ZStack {
             Iris(
                 role: .hole, isOpen: opening.isLanded, centre: GlobeStage.centre,
-                fades: reduceMotion, opening: IrisMove.landing
+                fades: reduceMotion, opening: IrisMove.landing,
+                closeUp: opening.landsOn.flatMap { model.closeUp(of: $0, on: glass) }
             ) {
                 earth(on: size)
             }
@@ -46,7 +47,7 @@ struct OpeningView: View {
             ForEach(opening.shown) { picture in
                 Iris(
                     role: .window, isOpen: picture.isOpen, centre: GlobeStage.centre,
-                    fades: reduceMotion
+                    fades: reduceMotion, closeUp: model.closeUp(of: picture.page, on: glass)
                 ) {
                     PageView(page: picture.page)
                         .environment(\.captionPlace, picture.caption.place)

@@ -55,6 +55,8 @@ final class Opening {
     private(set) var isLanded = false
     /// How many marks the line breaks up into.
     private(set) var pages: Int?
+    /// The first page of the feed.
+    private(set) var landsOn: PlannedPage?
 
     @ObservationIgnored private var shot: Task<Void, Never>?
     @ObservationIgnored private var isCalm = false
@@ -151,6 +153,7 @@ final class Opening {
         finishingSince = nil
         lineFinishingSince = nil
         pages = nil
+        landsOn = nil
         isLanding = false
         isLanded = false
         isEarthHidden = false
@@ -400,6 +403,7 @@ final class Opening {
 
         let first = model.posts.first
         let pages = first.map { model.plannedPages(for: $0) } ?? []
+        landsOn = pages.first
         let light = first.flatMap {
             model.light(of: pages.first?.assetIDs ?? [], in: $0, on: globe)
         }

@@ -1,6 +1,7 @@
 import Foundation
 import ReplayCore
 import simd
+import SwiftUI
 import Testing
 @testable import Replay
 
@@ -383,6 +384,64 @@ struct OpeningTests {
                 _ = film(globe, seconds: 1, clock: &clock)
                 #expect(abs(globe.spinLongitude - before) > 2, "\(longitude) \(second)")
             }
+        }
+    }
+
+    // MARK: The circle
+
+    /// However large the circle is and wherever the face, there is picture in all of
+    /// it, and the head is in its middle when it is small.
+    @Test func theCircleOpensOnTheFaceAndNeverPastThePicture() throws {
+        let centre = CGPoint(x: 220, y: 402)
+        for picture in [CGRect(x: 0, y: 0, width: 440, height: 956), CGRect(x: 0, y: 108, width: 440, height: 740)] {
+            for head in [
+                CGRect(x: 150, y: 400, width: 130, height: 150), CGRect(x: 380, y: 780, width: 60, height: 70),
+                CGRect(x: -20, y: 120, width: 40, height: 40), CGRect(x: 20, y: 200, width: 400, height: 480),
+            ] {
+                let closeUp = try #require(CloseUp(on: head, in: picture, centre: centre))
+                var last = CGFloat.zero
+                for radius in stride(from: 0.5, through: 700, by: 2) {
+                    let seen = closeUp.seen(at: radius), scale = radius / seen.reach
+                    #expect(scale > last || scale == 1, "it only grows")
+                    #expect(scale <= 1)
+                    last = scale
+                    guard radius < closeUp.rest else {
+                        #expect(CATransform3DIsIdentity(closeUp.transform(at: radius, in: picture.size)))
+                        continue
+                    }
+                    let shown = CGRect(
+                        x: seen.middle.x - seen.reach, y: seen.middle.y - seen.reach,
+                        width: 2 * seen.reach, height: 2 * seen.reach
+                    )
+                    #expect(picture.insetBy(dx: -0.01, dy: -0.01).contains(shown), "\(radius)")
+                }
+            }
+        }
+        let closeUp = try #require(CloseUp(
+            on: CGRect(x: 250, y: 500, width: 100, height: 120),
+            in: CGRect(x: 0, y: 0, width: 440, height: 956), centre: centre
+        ))
+        for radius in [1, 15, 30, 45] {
+            let seen = closeUp.seen(at: CGFloat(radius))
+            let off = hypot(seen.middle.x - 300, seen.middle.y - 560)
+            #expect(off + 40 < seen.reach, "the head is in the circle, and not at its edge")
+        }
+        // What is in the middle of what is seen is drawn in the middle of the circle.
+        let size = CGSize(width: 440, height: 956)
+        let drawn = CATransform3DGetAffineTransform(closeUp.transform(at: 80, in: size))
+        let seen = closeUp.seen(at: 80)
+        let at = CGPoint(x: seen.middle.x - 220, y: seen.middle.y - 478).applying(drawn)
+        #expect(abs(at.x + 220 - centre.x) < 0.01 && abs(at.y + 478 - centre.y) < 0.01)
+    }
+
+    /// The picture goes by the same clock as the circle.
+    @Test func theSpringIsTheSystemsOwn() {
+        let spring = Spring(duration: IrisMove.opening, bounce: 0)
+        for time in stride(from: 0.0, through: 0.8, by: 0.05) {
+            #expect(abs(
+                IrisMove.sprung(at: time, duration: IrisMove.opening)
+                    - spring.value(target: 1.0, time: time)
+            ) < 0.001)
         }
     }
 
