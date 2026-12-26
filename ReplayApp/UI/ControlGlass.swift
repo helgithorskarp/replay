@@ -10,10 +10,12 @@ import SwiftUI
 /// It is the clear kind with black in it, because the signs on it are always
 /// white: enough black for 3 to 1 over a white picture without a shade. The
 /// regular kind turns white over such a picture, and it came back white on the
-/// dark page after one.
+/// dark page after one. On the plain ground black glass is only an outline, and
+/// there it has a little white in it instead.
 private struct ControlGlass<Outline: Shape>: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     let outline: Outline
+    let isOnGround: Bool
 
     func body(content: Content) -> some View {
         if reduceTransparency {
@@ -23,7 +25,11 @@ private struct ControlGlass<Outline: Shape>: ViewModifier {
                 .transition(.opacity)
         } else {
             content
-                .glassEffect(.clear.tint(.black.opacity(0.6)).interactive(), in: outline)
+                .glassEffect(
+                    .clear.tint(isOnGround ? .white.opacity(0.12) : .black.opacity(0.6))
+                        .interactive(),
+                    in: outline
+                )
                 .glassEffectTransition(.materialize)
         }
     }
@@ -42,8 +48,8 @@ private struct WordsAsButton: ViewModifier {
 extension View {
     func wordsAsButton() -> some View { modifier(WordsAsButton()) }
 
-    func controlGlass(in outline: some Shape) -> some View {
-        modifier(ControlGlass(outline: outline))
+    func controlGlass(in outline: some Shape, onGround: Bool = false) -> some View {
+        modifier(ControlGlass(outline: outline, isOnGround: onGround))
     }
 }
 

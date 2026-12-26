@@ -43,11 +43,14 @@ struct EarthPicture: View {
                         .lineSpacing(3)
                         .foregroundStyle(ReplayStyle.secondInk)
                 }
-                Text("Replay")
-                    .font(ReplayStyle.wordmark)
-                    .tracking(ReplayStyle.wordmarkTracking)
-                    .foregroundStyle(ReplayStyle.ink)
-                    .padding(.top, 26)
+                HStack(spacing: 8) {
+                    IconHalves()
+                    Text("Replay")
+                        .font(ReplayStyle.wordmark)
+                        .tracking(ReplayStyle.wordmarkTracking)
+                        .foregroundStyle(ReplayStyle.ink)
+                }
+                .padding(.top, 26)
             }
             .padding(.leading, 26)
             .padding(.bottom, 40)
@@ -84,5 +87,46 @@ struct EarthPicture: View {
         renderer.scale = scale
         renderer.isOpaque = true
         return renderer.cgImage
+    }
+}
+
+/// The icon without its ground: two cream halves of a circle, the left one a third
+/// of the width lower than the right.
+struct IconHalves: View {
+    /// The circle is three quarters as wide as the two halves are high.
+    static let height: CGFloat = 20
+
+    var body: some View {
+        let width = Self.height * 3 / 4, half = width / 2
+        ZStack(alignment: .topLeading) {
+            Half(isLeft: true).offset(y: Self.height - width)
+            Half(isLeft: false).offset(x: half)
+        }
+        .frame(width: width, height: Self.height, alignment: .topLeading)
+        .accessibilityHidden(true)
+    }
+
+    private struct Half: View {
+        let isLeft: Bool
+
+        var body: some View {
+            let width = IconHalves.height * 3 / 4
+            UnevenRoundedRectangle(
+                topLeadingRadius: isLeft ? width / 2 : 0,
+                bottomLeadingRadius: isLeft ? width / 2 : 0,
+                bottomTrailingRadius: isLeft ? 0 : width / 2,
+                topTrailingRadius: isLeft ? 0 : width / 2,
+                style: .circular
+            )
+            .fill(LinearGradient(
+                colors: [
+                    Color(red: 1, green: 0.980, blue: 0.941),
+                    Color(red: 1, green: 0.937, blue: 0.839),
+                    Color(red: 1, green: 0.860, blue: 0.690),
+                ],
+                startPoint: .top, endPoint: .bottom
+            ))
+            .frame(width: width / 2, height: width)
+        }
     }
 }

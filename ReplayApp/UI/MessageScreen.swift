@@ -89,7 +89,7 @@ struct MessageScreen: View {
                             .contentShape(.circle)
                     }
                     .buttonStyle(.plain)
-                    .controlGlass(in: .circle)
+                    .controlGlass(in: .circle, onGround: true)
                     .accessibilityLabel("Share")
                     .accessibilityShowsLargeContentViewer {
                         Label("Share", systemImage: "square.and.arrow.up")
@@ -237,7 +237,7 @@ struct PageButton: ButtonStyle {
             .contentShape(.capsule)
         if isGlass {
             // The glass answers the finger by itself.
-            label.controlGlass(in: .capsule)
+            label.controlGlass(in: .capsule, onGround: true)
         } else {
             label
                 .background(.white.opacity(configuration.isPressed ? 0.88 : 1), in: .capsule)

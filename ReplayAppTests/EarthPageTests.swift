@@ -126,7 +126,8 @@ struct EarthPageTests {
         }
     }
 
-    /// How many pixels are clearly warm: nothing else in the picture is.
+    /// How many pixels of the earth are clearly warm. Below it stands the icon,
+    /// which always is.
     private func warmth(of image: CGImage) throws -> Int {
         var bytes = [UInt8](repeating: 0, count: image.width * image.height * 4)
         let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
@@ -138,7 +139,7 @@ struct EarthPageTests {
         try #require(canvas).draw(
             image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height)
         )
-        return stride(from: 0, to: bytes.count, by: 4).count {
+        return stride(from: 0, to: bytes.count / 10 * 7, by: 4).count {
             Int(bytes[$0]) - Int(bytes[$0 + 2]) > 30
         }
     }
