@@ -149,6 +149,10 @@ private struct LovedWall: View {
             }
         }
         .background { Color.black.ignoresSafeArea() }
+        // Somebody went to Photos, deleted one of these, and came back.
+        .onChange(of: model.lovedPosts.map(\.orderedAssetIDs)) {
+            if opened == nil { tidy() }
+        }
         .task { await model.photoLibrary.warmHandles(posts.compactMap(\.orderedAssetIDs.first)) }
     }
 
@@ -160,6 +164,10 @@ private struct LovedWall: View {
     private func comeBack() {
         model.cancelShare()
         model.playback.suspendVideoPlayback()
+        tidy()
+    }
+
+    private func tidy() {
         withAnimation(reduceMotion ? ReplayStyle.reducedMotion : ReplayStyle.open) {
             model.letGoOfUnloved()
         }

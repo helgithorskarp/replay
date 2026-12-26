@@ -65,6 +65,18 @@ final class PictureWallTests: XCTestCase {
         XCTAssertEqual(model.lovedShelf?.map(\.id), ["d", "c", "b", "a"])
     }
 
+    /// Deleted in Photos while the wall was open.
+    func testADeletedPhotographLeavesTheOpenWall() {
+        let posts = [post("a", ["1", "2"]), post("b", ["3"]), post("c", ["4"])]
+        let model = model(posts)
+        for post in posts { model.toggleLike(post) }
+        model.lovedShelf = model.lovedPosts
+        model.assetsByStableID["2"] = nil
+        model.assetsByStableID["3"] = nil
+        model.letGoOfUnloved()
+        XCTAssertEqual(model.lovedShelf?.map(\.orderedAssetIDs), [["4"], ["1"]])
+    }
+
     // MARK: Tiles
 
     private let tile = CGSize(width: 145, height: 193)

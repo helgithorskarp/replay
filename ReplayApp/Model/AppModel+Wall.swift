@@ -35,13 +35,14 @@ extension AppModel {
         )
     }
 
-    /// The loved posts that still have their heart, in the order they stand in.
-    /// Asked when the reader is back at the wall and never while they are
-    /// inside a post: what they are looking at does not move.
+    /// The loved posts that still have their heart, in the order they stand in,
+    /// without the photographs that were deleted meanwhile. Asked on the wall and
+    /// never while the reader is inside a post: what they are looking at does not
+    /// move.
     func letGoOfUnloved() {
         guard let shelf = lovedShelf else { return }
-        let loved = Set(lovedPosts.map(\.id))
-        let left = shelf.filter { loved.contains($0.id) }
-        if left.count != shelf.count { lovedShelf = left }
+        let loved = Dictionary(lovedPosts.map { ($0.id, $0) }) { first, _ in first }
+        let left = shelf.compactMap { loved[$0.id] }
+        if left.map(\.orderedAssetIDs) != shelf.map(\.orderedAssetIDs) { lovedShelf = left }
     }
 }
