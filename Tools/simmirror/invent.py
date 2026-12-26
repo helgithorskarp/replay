@@ -130,7 +130,9 @@ def main(folder, only_drawn):
     made = render(folder, [s["name"] for s in shots]) if has_renderer else draw(folder, shots)
 
     interest, junk = weights("InterestHead.weights.json"), weights("JunkProbe.weights.json")
-    rng = random.Random(7)
+    # Now and then the app takes one picture out of an occasion and shows it alone.
+    # With this seed it tells all of them whole, and every picture has a place.
+    rng = random.Random(17)
     assets, signals, crops, number = [], {}, {}, 0
     for journey, occasion in enumerate(occasions):
         latitude, longitude = occasion["at"]
@@ -147,9 +149,9 @@ def main(folder, only_drawn):
             width, height = CLIP_SIZE if is_clip else SIZES[shot.get("shape", "tall")]
             taken = datetime.datetime.fromisoformat(f"{shot.get('day', occasion['day'])}T{shot['time']}")
             taken = taken.replace(tzinfo=ZoneInfo(occasion["zone"]), second=rng.randint(0, 59))
-            # The picture that stands for its occasion is the best of it.
+            # The picture that stands for its occasion is the most interesting of it.
             leads = shot.get("leads", False)
-            look = round(rng.uniform(0.905, 0.92), 3) + 0.03 * leads
+            look = round(rng.uniform(0.905, 0.92), 3)
             wanted = 0.90 if leads else rng.uniform(0.70, 0.80)
             read = signals_of(look, shot["labels"], print_of(journey, number, look, wanted, interest, junk))
             assets.append({
