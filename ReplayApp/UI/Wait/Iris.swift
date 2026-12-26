@@ -20,10 +20,13 @@ struct Iris<Content: View>: UIViewControllerRepresentable {
     let centre: UnitPoint
     /// Reduce Motion: it fades instead.
     let fades: Bool
+    var opening = IrisMove.opening
     @ViewBuilder let content: Content
 
     func makeUIViewController(context: Context) -> IrisController<Content> {
-        IrisController(role: role, isOpen: isOpen, centre: centre, content: content)
+        IrisController(
+            role: role, isOpen: isOpen, centre: centre, opening: opening, content: content
+        )
     }
 
     func updateUIViewController(
@@ -58,14 +61,19 @@ enum IrisMove {
 final class IrisController<Content: View>: UIHostingController<Content> {
     private let role: Iris<Content>.Role
     private let centre: UnitPoint
+    private let opening: Double
     private(set) var isOpen: Bool
     private let circle = CAShapeLayer()
     private var moves = 0
 
-    init(role: Iris<Content>.Role, isOpen: Bool, centre: UnitPoint, content: Content) {
+    init(
+        role: Iris<Content>.Role, isOpen: Bool, centre: UnitPoint,
+        opening: Double = IrisMove.opening, content: Content
+    ) {
         self.role = role
         self.isOpen = isOpen
         self.centre = centre
+        self.opening = opening
         super.init(rootView: content)
         safeAreaRegions = []
         circle.fillRule = .evenOdd
@@ -119,10 +127,7 @@ final class IrisController<Content: View>: UIHostingController<Content> {
         view.layer.mask = circle
         circle.path = path(isOpen: isOpen)
 
-        let opening = CASpringAnimation(
-            perceptualDuration: role == .hole ? IrisMove.landing : IrisMove.opening,
-            bounce: 0
-        )
+        let opening = CASpringAnimation(perceptualDuration: opening, bounce: 0)
         let closing = CABasicAnimation()
         closing.duration = IrisMove.closing
         closing.timingFunction = CAMediaTimingFunction(controlPoints: 0.45, 0, 0.3, 1)

@@ -8,9 +8,6 @@ struct OpeningView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let opening: Opening
 
-    /// The middle of the earth, where every light that is flown to ends up.
-    private let centre = UnitPoint(x: 0.5, y: GlobeStage.drop + GlobeStage.band / 2)
-
     var body: some View {
         RoomReader { glass in
             stage(on: glass.size)
@@ -32,7 +29,10 @@ struct OpeningView: View {
     private func stage(on size: CGSize) -> some View {
         let glass = PageSize(size)
         return ZStack {
-            Iris(role: .hole, isOpen: opening.isLanded, centre: centre, fades: reduceMotion) {
+            Iris(
+                role: .hole, isOpen: opening.isLanded, centre: GlobeStage.centre,
+                fades: reduceMotion, opening: IrisMove.landing
+            ) {
                 earth(on: size)
             }
             // The hole is only for the eye: once the post has landed a finger goes
@@ -44,7 +44,10 @@ struct OpeningView: View {
             }
 
             ForEach(opening.shown) { picture in
-                Iris(role: .window, isOpen: picture.isOpen, centre: centre, fades: reduceMotion) {
+                Iris(
+                    role: .window, isOpen: picture.isOpen, centre: GlobeStage.centre,
+                    fades: reduceMotion
+                ) {
                     PageView(page: picture.page)
                         .environment(\.captionPlace, picture.caption.place)
                         .environment(\.topStands, true)
@@ -64,7 +67,7 @@ struct OpeningView: View {
             if !reduceMotion {
                 IrisLight(
                     isOpen: opening.isLanded || opening.shown.contains(where: \.isOpen),
-                    centre: centre
+                    centre: GlobeStage.centre
                 )
                 .allowsHitTesting(false)
             }
@@ -223,9 +226,11 @@ struct WaitLineMarks: View {
 }
 
 /// The ground follows the finger, and runs on a little. Nobody says so.
-private struct TurnTheEarth: View {
+struct TurnTheEarth: View {
     let globe: GlobeModel
     let stageHeight: CGFloat
+    /// A quick swipe up, down or back from the edge, where that leads somewhere.
+    var swiped: (() -> Void)?
     @State private var last = CGSize.zero
     @GestureState private var isDown = false
 
@@ -248,6 +253,7 @@ private struct TurnTheEarth: View {
                     .onEnded { drag in
                         globe.letGo(at: drag.velocity, stageHeight: stageHeight)
                         last = .zero
+                        if Self.isSwipe(drag) { swiped?() }
                     }
             )
             // The system may take a finger away without saying that it ended.
@@ -257,6 +263,13 @@ private struct TurnTheEarth: View {
                 last = .zero
             }
             .accessibilityHidden(true)
+    }
+
+    private static func isSwipe(_ drag: DragGesture.Value) -> Bool {
+        let speed = drag.velocity
+        return drag.startLocation.x < ReplayStyle.margin
+            ? drag.translation.width > 40
+            : abs(speed.height) > max(500, 1.5 * abs(speed.width))
     }
 }
 

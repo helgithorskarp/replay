@@ -36,6 +36,8 @@ final class GlobeModel {
     /// icon, the left half a sixth of the width too low and the right one a
     /// sixth too high.
     var halves: Double = 0
+    /// The lights have been drawn, and whatever covers the earth may leave.
+    var isLit = false
     /// Reduce Motion: nothing moves by itself.
     var still = false
 
@@ -143,6 +145,23 @@ final class GlobeModel {
         }
     }
 
+    /// Whether the earth stays where a finger has left it.
+    private var stays = false
+
+    /// The earth behind one photograph: this place in the middle, close by or
+    /// with the whole earth around it. It moves when it is told to or turned, and
+    /// never by itself.
+    func stand(overLatitude latitude: Double, longitude: Double, closeBy: Bool) {
+        side = (latitude, longitude)
+        stays = true
+        camera = Camera(at: SIMD4(
+            latitude, longitude,
+            closeBy ? Self.flightDistance : Self.overviewDistance, closeBy ? Self.flightLean : 0
+        ))
+        phase = .onStation
+        flight = nil
+    }
+
     /// The middle of the places on the half of the earth where most of the days
     /// were spent. Somebody with two lives on two sides sees one of them, and
     /// never the sea between.
@@ -235,7 +254,14 @@ final class GlobeModel {
         camera.speed = .zero
         let degrees = degreesPerPoint(stageHeight: stageHeight)
         spinLongitude -= points.width * degrees / max(0.35, cos(viewLatitude * .pi / 180))
-        viewLatitude = min(80, max(-80, viewLatitude + points.height * degrees))
+        tilt(to: viewLatitude + points.height * degrees)
+    }
+
+    /// The poles are not turned over. An earth that stands beyond the limit
+    /// already, over a photograph from up there, does not jump back to it.
+    private func tilt(to latitude: Double) {
+        let limit = max(80, abs(viewLatitude))
+        viewLatitude = min(limit, max(-limit, latitude))
     }
 
     /// It runs on a little from how fast it was going, in points a second.
@@ -353,14 +379,14 @@ final class GlobeModel {
         guard !still, !isHeld else { return }
         if isTurned {
             // Running on after a finger.
-            camera.at += camera.speed * dt
-            viewLatitude = min(80, max(-80, viewLatitude))
+            tilt(to: viewLatitude + camera.speed[Camera.latitude] * dt)
+            spinLongitude += camera.speed[Camera.longitude] * dt
             camera.speed *= exp(-dt / 0.4)
             return
         }
         letGoAt = nil
         var to = SIMD4(viewLatitude, spinLongitude, Self.overviewDistance, 0)
-        if let side {
+        if let side, !stays {
             swung += dt
             to[Camera.latitude] = side.latitude
             to[Camera.longitude] = side.longitude

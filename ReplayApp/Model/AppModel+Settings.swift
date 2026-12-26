@@ -49,17 +49,17 @@ extension AppModel {
     }
 
     /// A count out of a library that holds `photos`, `videos` or both.
-    static func counted(_ count: Int, photos: Bool, videos: Bool) -> String {
+    nonisolated static func counted(_ count: Int, photos: Bool, videos: Bool) -> String {
         guard photos, videos else { return counted(count, videos ? "video" : "photo") }
         return "\(count.formatted()) \(count == 1 ? "photo or video" : "photos and videos")"
     }
 
-    static func counted(_ count: Int, _ noun: String) -> String {
+    nonisolated static func counted(_ count: Int, _ noun: String) -> String {
         "\(count.formatted()) \(noun)\(count == 1 ? "" : "s")"
     }
 
     /// "12 photos", "1 video", "9 photos and videos".
-    static func counted(photos: Int, videos: Int) -> String {
+    nonisolated static func counted(photos: Int, videos: Int) -> String {
         if photos > 0, videos > 0 { return "\((photos + videos).formatted()) photos and videos" }
         return videos > 0 ? counted(videos, "video") : counted(photos, "photo")
     }

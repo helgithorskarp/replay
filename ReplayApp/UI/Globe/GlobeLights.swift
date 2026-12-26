@@ -79,6 +79,12 @@ struct GlobeLights: Sendable {
         counts = Array(repeating: 0, count: drawn.count)
     }
 
+    /// The light one of the photographs belongs to, and all that belong to it.
+    func light(ofPhotograph index: Int) -> (place: SIMD3<Float>, photographs: [Int]) {
+        let light = lightOf[index]
+        return (drawn[Int(light)].place, lightOf.indices.filter { lightOf[$0] == light })
+    }
+
     private static func logarithm(_ count: Int) -> Float { log2(1 + Float(count)) }
 
     /// Lights the first `count` photographs and moves every light on by `dt`

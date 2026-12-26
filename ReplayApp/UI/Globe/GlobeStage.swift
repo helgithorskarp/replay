@@ -10,6 +10,8 @@ struct GlobeStage: View {
     /// screen with an earth shares them, so the one goes on where the other stopped.
     nonisolated static let band: CGFloat = 0.72
     nonisolated static let drop: CGFloat = 0.06
+    /// The middle of the earth, where every light that is flown to ends up.
+    nonisolated static let centre = UnitPoint(x: 0.5, y: drop + band / 2)
 
     let model: GlobeModel
     /// The earth fades up with it.

@@ -1,0 +1,91 @@
+import Foundation
+import ReplayCore
+
+/// The light a post stands in on the earth, and what else the reader has from
+/// there. "There" is what the light is: about half an hour's drive around it.
+struct PlaceLight: Sendable {
+    /// Where the light is drawn, which is the middle of its photographs and not
+    /// where any one of them was taken.
+    let latitude: Double
+    let longitude: Double
+    /// Every light of the library. The one place in it is this light.
+    let survey: LibrarySurvey
+    /// "214 photos and videos, 2019 to 2025".
+    let words: String
+
+    /// `photograph` is one of `records`. A town is as large as its light; the
+    /// name of a stadium is not, and then the words say so.
+    init?(
+        of photograph: String, among records: [AssetRecord], isWhole: Bool, isTown: Bool
+    ) {
+        let located = records.filter { $0.coordinate.map(ReplayGeography.isValid) == true }
+        guard let index = located.firstIndex(where: { $0.stableID == photograph })
+        else { return nil }
+        var survey = LibrarySurvey()
+        survey.lights = located.map {
+            GlobePainter.place(
+                latitude: $0.coordinate?.latitude ?? 0, longitude: $0.coordinate?.longitude ?? 0
+            )
+        }
+        let light = GlobeLights(survey.lights).light(ofPhotograph: index)
+        latitude = Double(asin(min(1, max(-1, light.place.y)))) * 180 / .pi
+        longitude = Double(atan2(light.place.x, light.place.z)) * 180 / .pi
+        survey.places = [.init(latitude: latitude, longitude: longitude, weight: 1)]
+        self.survey = survey
+        words = Self.words(
+            for: light.photographs.map { located[$0] }, isWhole: isWhole, isTown: isTown
+        )
+    }
+
+    /// Says less rather than something that could be wrong: no years while the
+    /// library is still being read, and none when a date is missing.
+    static func words(for records: [AssetRecord], isWhole: Bool, isTown: Bool) -> String {
+        let videos = records.count { $0.mediaType == .video }
+        let count = AppModel.counted(photos: records.count - videos, videos: videos)
+            + (isTown ? "" : " nearby")
+        guard isWhole else { return "\(count) so far" }
+        let inOrder = records.sorted { $0.creationDate < $1.creationDate }
+        guard let first = inOrder.first, let last = inOrder.last,
+              !records.contains(where: { MetadataPrefilter.isNoDate($0.creationDate) })
+        else { return count }
+        let zone = first.timeZoneIdentifier.flatMap { TimeZone(identifier: $0) } ?? .current
+        return "\(count), \(SpokenDate.span(first.creationDate, last.creationDate, timeZone: zone))"
+    }
+}
+
+extension AppModel {
+    /// The photograph that says where a post is on the earth: the one with most
+    /// of the others around it. Nil when the caption names no place.
+    func photographOnEarth(of post: PostSpec) -> String? {
+        guard post.caption().place?.isEmpty == false else { return nil }
+        let placed = post.orderedAssetIDs.compactMap { id in
+            assetRecord(for: id)?.coordinate.map { (id: id, at: $0) }
+        }.filter { ReplayGeography.isValid($0.at) }
+        func around(_ here: Coordinate) -> Int {
+            placed.count { ReplayGeography.distanceKilometers(from: here, to: $0.at) <= 35 }
+        }
+        return placed.max { around($0.at) < around($1.at) }?.id
+    }
+
+    /// Made beside the feed: it grows with the library.
+    func placeLight(of post: PostSpec) async -> PlaceLight? {
+        guard let photograph = photographOnEarth(of: post) else { return nil }
+        let records = indexedAssets, isWhole = firstPassComplete
+        let state = persisted.feedState
+        // The photographs of this post are in front of the reader.
+        let hidden = state.hiddenAssetIDs
+            .union(state.readerChoices.hidden.flatMap(\.assetIDs))
+            .subtracting(post.orderedAssetIDs)
+        let isTown = post.captionInputs.map { $0.venueName == nil && !$0.placeWasRead } ?? false
+        return await Task.detached(priority: .userInitiated) {
+            PlaceLight(
+                of: photograph,
+                among: records.filter { record in
+                    !hidden.contains(record.stableID)
+                        && !state.excludedDateRanges.contains { $0.contains(record.creationDate) }
+                },
+                isWhole: isWhole, isTown: isTown
+            )
+        }.value
+    }
+}

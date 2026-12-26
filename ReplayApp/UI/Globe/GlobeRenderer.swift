@@ -131,6 +131,7 @@ final class GlobeRenderer: NSObject, MTKViewDelegate {
         )
         buffer.present(drawable)
         buffer.commit()
+        if !shown.isEmpty { model.isLit = true }
     }
 }
 
