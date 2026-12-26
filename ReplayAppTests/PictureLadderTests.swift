@@ -185,7 +185,10 @@ struct PictureLadderTests {
         #expect(!offline.asked.contains(.network))
     }
 
-    @Test func aPreviewSavesTheDownload() async {
+    /// The copy every phone keeps comes next: it is what a photograph in iCloud is
+    /// judged by.
+    @Test func theCopyOnThePhoneSavesTheDownload() async {
+        #expect(await climb([.small: 480, .preview: 480]).asked == [.local, .small])
         for way in [PictureWay.preview, .thumb, .small, .grid] {
             let result = await climb([way: 342, .network: 512], network: true)
             #expect(result.picture?.width == 342)
@@ -215,9 +218,7 @@ struct PictureLadderTests {
             _ = await climb([:], silent: [.preview], ways: ways)
         }
         let later = await climb([:], ways: ways)
-        #expect(!later.asked.contains(.preview))
-        #expect(later.asked.contains(.thumb))
-        #expect(later.asked.first == .local)
+        #expect(later.asked == [.local, .small, .thumb, .grid])
     }
 
     @Test func theTraceSaysWhichWayBroughtThem() async throws {

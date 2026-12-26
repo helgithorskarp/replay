@@ -178,7 +178,7 @@ final class PhotoLibraryAdapter: NSObject {
             .filter { $0.offset.isMultiple(of: 2) }.map(\.element.stableID))
     }()
 
-    /// `REPLAY_PREVIEWS=342` is a phone that has a small picture of everything that is
+    /// `REPLAY_PREVIEWS=480` is a phone that keeps a small copy of everything that is
     /// in iCloud, with this many pixels on its longer side.
     nonisolated private static let previewSide: CGFloat? =
         ProcessInfo.processInfo.environment["REPLAY_PREVIEWS"]
@@ -388,9 +388,9 @@ final class PhotoLibraryAdapter: NSObject {
             var side: CGFloat?
             switch way {
             case .local: side = Self.inICloud.contains(assetID) ? nil : longestSide
-            case .preview: side = Self.previewSide.map { min($0, longestSide) }
+            case .small: side = Self.previewSide.map { min($0, longestSide) }
             case .network: side = await Self.arrives(assetID) ? longestSide : nil
-            case .thumb, .small, .grid: break
+            case .preview, .thumb, .grid: break
             }
             return .init(
                 value: side.flatMap { Self.image(for: assetID, longestSide: $0) },

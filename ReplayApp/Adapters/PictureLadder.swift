@@ -4,20 +4,23 @@ import os
 
 /// The ways to ask for a photograph's pixels, in the order they are tried.
 ///
-/// With "Optimize iPhone Storage" most originals are only in iCloud, and what the
-/// phone keeps in their place is handed out differently from one iOS to the next:
-/// on iOS 26 `thumb` brought nearly all of them, on iOS 27 none. So every way is
-/// tried, and the trace says which ones brought something (`PictureWays`).
+/// With "Optimize iPhone Storage" most originals are only in iCloud, and the phone
+/// keeps a small copy of each: 360 pixels on the shorter side, so 480 by 360 of what
+/// the camera takes. Asked for more than that, iOS 26.5 says that the photograph is in
+/// iCloud. Asked for less, it hands the copy over. The iOS before gave it to
+/// `.fastFormat`, which only gets an error now. That has changed once and can change
+/// again, so the other ways are tried too, and the trace says which of them brought
+/// something (`PictureWays`).
 enum PictureWay: String, CaseIterable, Sendable {
     /// As good as it was asked for, out of what is on the phone.
     case local = "fetch.local"
+    /// The copy the phone keeps, as large as it is kept.
+    case small = "fetch.small"
     /// Whatever the phone has of it, however many answers that takes.
     case preview = "fetch.preview"
     /// Whatever the phone has at hand, in one answer.
     case thumb = "fetch.thumb"
-    /// A small one, which can come out of another store.
-    case small = "fetch.small"
-    /// As small as in the grid of Photos, taken as large as it is kept.
+    /// As small as in the grid of Photos.
     case grid = "fetch.grid"
     /// Out of the reader's own iCloud.
     case network = "fetch.network"
@@ -45,10 +48,10 @@ enum PictureWay: String, CaseIterable, Sendable {
 /// How small a picture may be and still be judged.
 enum JudgedPicture {
     /// Measured on 200 photographs, each against itself at the 512 pixels the scan
-    /// asks for. The feature print has moved by 0.39 at 342 pixels, by 0.44 at 320
-    /// and by 0.52 at 256, in the middle of them. Two photographs of one scene are
-    /// 0.48 apart (`sceneGroupDistance`): below this, a photograph and its
-    /// neighbour would no longer be known to show the same thing.
+    /// asks for. In the middle of them the feature print has moved by 0.14 at 480
+    /// pixels, by 0.39 at 342, by 0.44 at 320 and by 0.52 at 256. Two photographs of
+    /// one scene are 0.48 apart (`sceneGroupDistance`): below this, a photograph and
+    /// its neighbour would no longer be known to show the same thing.
     static let smallestSide = 320
 
     /// - Parameter own: the longer side of the photograph itself, 0 when nobody
