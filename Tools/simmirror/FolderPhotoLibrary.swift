@@ -28,13 +28,30 @@ enum FolderReadings {
         var cropHints: [String: CropHint]?
     }
 
+    private static let file = PhotoLibraryAdapter.folder
+        .appendingPathComponent("index.json")
+
     private static let index: Index? = {
-        guard let data = try? Data(contentsOf: PhotoLibraryAdapter.folder
-            .appendingPathComponent("index.json"))
-        else { return nil }
+        guard let data = try? Data(contentsOf: file) else { return nil }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .millisecondsSince1970
-        return try? decoder.decode(Index.self, from: data)
+        guard var index = try? decoder.decode(Index.self, from: data) else { return nil }
+        // An older index lacks what a phone measures today. The harness reads the
+        // same files for it, `index.framings.json` and `index.faces.json`.
+        if let signals = index.signals {
+            let framed = ShippedInputs.framed(signals, besides: file).value ?? signals
+            index.signals = ShippedInputs.faced(framed, besides: file).value ?? framed
+        }
+        return index
+    }()
+
+    /// The full prints a phone keeps beside its index. On the compact ones in the
+    /// index itself nothing can tell how good a photograph is, and a first open
+    /// would choose its posts without knowing.
+    private static let prints: [String: [Float]] = {
+        let kept = file.deletingLastPathComponent().appendingPathComponent("embeddings-v1.bin")
+        guard let data = try? Data(contentsOf: kept) else { return [:] }
+        return ShippedInputs.embeddingSidecar(data: data)
     }()
 
     static func analysis(of assetID: String, plate: GreyPlate?) -> VisionAnalysis? {
@@ -47,7 +64,7 @@ enum FolderReadings {
         }
         return VisionAnalysis(
             signals: signals, cropHint: hint,
-            fullFeatureVector: signals.featureVector.map(Float.init),
+            fullFeatureVector: prints[assetID] ?? signals.featureVector.map(Float.init),
             plate: plate
         )
     }
