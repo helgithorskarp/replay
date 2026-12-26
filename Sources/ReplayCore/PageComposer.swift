@@ -84,10 +84,14 @@ public enum PageComposer {
             )
         }
         let filled = fitted("fills", page.aspect)
-        if let filled, facesUnderWords(filled, [frame], on: page) == 0 { return filled }
+        if let filled, facesUnderWords(filled, [frame], on: page) == 0,
+           faces(under: page.island, atLeast: 0.5, filled, [frame], on: page) == 0 {
+            return filled
+        }
         if frame.aspect < PageMetrics.panorama {
             let room = page.width / page.roomHeight
-            // Where the words would stand on a face, the room keeps them off it.
+            // Where the words would stand on a face, or the camera on one the
+            // picture is of, the room keeps them off it.
             if let page = fitted("room", room) ?? filled { return page }
             // Whole it would leave a thin strip of ground at both sides.
             if frame.aspect < room,
@@ -186,7 +190,8 @@ public enum PageComposer {
     ///
     /// `boxes` gives the ways to arrange them when each is drawn this many
     /// times its own height; of those the one with the fewest faces under words
-    /// is taken, and else the first.
+    /// is taken, of several the one with the fewest under what stands at the
+    /// top, and else the first.
     private static func grow(
         _ frames: [TemplateFrame], _ name: String, _ natural: Double, gaps: Int,
         on page: PageSize, boxes: (Double) -> [[PageBox]]
@@ -213,7 +218,10 @@ public enum PageComposer {
             let suffix = factor == filling ? "" : factor == nearly ? "-nearly"
                 : factor > 1 ? "-grown" : "-whole"
             let pages = ways.map { PageComposition(name + suffix, $0, crops, on: page) }
-            let hidden = pages.map { facesUnderWords($0, frames, on: page) }
+            let top = page.island + [page.wordmark, page.menu]
+            let hidden = pages.map {
+                (facesUnderWords($0, frames, on: page), faces(under: top, $0, frames, on: page))
+            }
             return pages[hidden.indices.min { hidden[$0] < hidden[$1] } ?? 0]
         }
         return nil
@@ -252,16 +260,20 @@ public enum PageComposer {
         faces(under: [page.caption, page.marks, page.capsule], composition, frames, on: page)
     }
 
-    /// How many faces that matter have a good part of themselves in these boxes.
+    /// How many faces that matter have a good part of themselves in these boxes,
+    /// or only those at least this large beside the largest.
     static func faces(
-        under words: [PageBox],
+        under words: [PageBox], atLeast share: Double = 0,
         _ composition: PageComposition, _ frames: [TemplateFrame], on page: PageSize
     ) -> Int {
         frames.indices.reduce(0) { sum, index in
             let rect = composition.rects[index], crop = composition.crops[index]
             let across = rect.width * page.width / crop.width
             let down = rect.height * page.height / crop.height
-            return sum + CropWindow.facesThatMatter(in: frames[index]).count { face in
+            let faces = CropWindow.facesThatMatter(in: frames[index])
+            let largest = faces.map { $0.width * $0.height }.max() ?? 0
+            return sum + faces.count { face in
+                guard face.width * face.height >= share * largest else { return false }
                 let box = PageBox(
                     x: rect.x * page.width + (face.x - crop.x) * across,
                     y: rect.y * page.height + (face.y - crop.y) * down,

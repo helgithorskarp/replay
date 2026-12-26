@@ -96,6 +96,17 @@ public struct PageSize: Hashable, Sendable {
             width: width - PageMetrics.margin - left, height: PageMetrics.button
         )
     }
+    /// The speaker and the menu.
+    var menu: PageBox {
+        PageBox(x: width - PageMetrics.margin - PageMetrics.capsule,
+                y: wordmarkCentre - PageMetrics.button / 2,
+                width: PageMetrics.capsule, height: PageMetrics.button)
+    }
+    /// The black piece around the camera, which never leaves. A phone with a
+    /// home button has none.
+    var island: [PageBox] {
+        isShort ? [] : [PageBox(x: width / 2 - 63, y: 0, width: 126, height: 51)]
+    }
     var caption: PageBox {
         PageBox(x: PageMetrics.margin, y: captionTop, width: 170, height: captionFoot - captionTop)
     }

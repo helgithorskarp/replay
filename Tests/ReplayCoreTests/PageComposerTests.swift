@@ -290,6 +290,21 @@ struct OnePictureTests {
         #expect(PageComposer.facesUnderWords(composition, [low], on: .reference) == 0)
     }
 
+    @Test("The camera does not stand on the face a picture is of", arguments: phones)
+    func facesAndTheCamera(phone: PageSize) throws {
+        func name(_ faces: [NormalizedRect]) throws -> String {
+            try page(.made(phone.aspect * 1.1, faces: faces), on: phone).name
+        }
+        let high = box(0.42, 0, 0.16, 0.11), friend = box(0.4, 0.4, 0.2, 0.15)
+        // The room cuts nothing off the top of somebody who stands so high only
+        // where it is as tall as the picture; a home button has no camera there.
+        let frame = TemplateFrame.made(phone.width / phone.roomHeight, faces: [high])
+        #expect(try page(frame, on: phone).name == (phone.isShort ? "fills" : "room"))
+        // A passer-by behind the one it is of does not cost the page its size.
+        #expect(try name([high, box(0.3, 0.4, 0.4, 0.3)]) == "fills")
+        #expect(try name([friend]) == "fills")
+    }
+
     @Test("A wide clip that nothing else fits is seen through a 3:4 window")
     func clips() throws {
         func clip(_ faces: [NormalizedRect] = []) -> TemplateFrame {
@@ -489,6 +504,24 @@ struct SeveralPicturesTests {
         #expect(turned.rects[0].y > turned.rects[1].y)
         #expect(PageComposer.facesUnderWords(turned, [view, person], on: .reference) == 0)
         checkEdges(turned, of: [view, person], on: .reference)
+    }
+
+    @Test("Of those that keep the words off every face, the one with most faces clear at the top")
+    func arrangementAtTheTop() throws {
+        // Friends whose faces the camera and the menu would stand on.
+        let friends = TemplateFrame.made(1.05, faces: [
+            box(0.42, 0.01, 0.14, 0.1), box(0.8, 0.14, 0.14, 0.1),
+        ])
+        let view = TemplateFrame.made(1.05)
+        let turned = try #require(compose([friends, view], .band))
+        #expect(turned.rects[0].y > turned.rects[1].y)
+        checkEdges(turned, of: [friends, view], on: .reference)
+        // Not when the words at the foot would then stand on one.
+        let low = TemplateFrame.made(1.05, faces: [
+            box(0.42, 0.01, 0.14, 0.1), box(0.1, 0.72, 0.16, 0.16),
+        ])
+        let kept = try #require(compose([low, view], .band))
+        #expect(kept.rects[0].y < kept.rects[1].y)
     }
 
     @Test("A crop in a row is held to the same sharpness")
