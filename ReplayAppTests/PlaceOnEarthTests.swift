@@ -355,6 +355,20 @@ struct PlaceOnEarthTests {
         }
     }
 
+    @Test("The hint takes only the place of the date, and goes over into what is there")
+    func hint() async throws {
+        let one = post(["a"])
+        let model = model([record("a", Self.lisbon)], [one])
+        let look = FeedLook()
+        look.messages.say(.place)
+        #expect(PagerState(kind: .feed).message(of: look) == nil, "no glass over the name")
+        look.showOnTheEarth(one, of: .feed, in: model)
+        #expect(look.messages.current == nil)
+        #expect(look.visit?.words == FeedMessage.place.words)
+        try await until { look.visit?.words?.hasPrefix("1 photo") == true }
+        look.visit?.end()
+    }
+
     @Test("A tap while it closes turns it round, and one while it opens closes it again")
     func turnsRound() async throws {
         let one = post(["a"])

@@ -6,7 +6,11 @@ import UIKit
 @Observable @MainActor
 final class CaptionButton {
     fileprivate(set) var isPressed = false
+    /// How often the name of the place has said that it is one.
+    private(set) var breaths = 0
     @ObservationIgnored private var frame = CGRect.null
+
+    func breathe() { breaths += 1 }
 
     func stand(at frame: CGRect) { self.frame = frame }
 
@@ -37,6 +41,22 @@ struct AnswersAsAButton: ViewModifier {
             } action: {
                 button?.stand(at: $0)
             }
+    }
+}
+
+/// The name of the place grows a little and is as it was.
+struct Breathes: ViewModifier {
+    @Environment(\.captionButton) private var button
+
+    func body(content: Content) -> some View {
+        content.keyframeAnimator(
+            initialValue: 1, trigger: button?.breaths ?? 0
+        ) { words, scale in
+            words.scaleEffect(scale, anchor: .leading)
+        } keyframes: { _ in
+            CubicKeyframe(1.04, duration: 0.25)
+            CubicKeyframe(1, duration: 0.25)
+        }
     }
 }
 

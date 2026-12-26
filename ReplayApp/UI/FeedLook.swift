@@ -41,8 +41,10 @@ final class FeedLook {
         visit?.end()
         pace = ReplayStyle.appearing
         FeedLesson.learnt(FeedLesson.hasSeenAPlaceKey)
+        // The words the finger was on go over into the ones about the earth.
+        let hint = messages.current == .place ? FeedMessage.place.words : nil
         messages.withdraw(.place)
-        visit = PlaceVisit(post: post, kind: kind, model: model) { [weak self] in
+        visit = PlaceVisit(post: post, kind: kind, words: hint, model: model) { [weak self] in
             self?.visit = nil
         }
     }

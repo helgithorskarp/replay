@@ -60,24 +60,20 @@ final class PagerState {
     }
 
     /// The words under a finger, when a tap on them leads to their place on the
-    /// earth. The hint that says so stands where they are and does the same.
+    /// earth.
     fileprivate func caption(
         at point: CGPoint, over look: FeedLook, in model: AppModel
     ) -> CaptionButton? {
-        guard let front, isStill(), !look.isClear else { return nil }
+        guard let front, isStill(), !look.isClear, message(of: look) == nil else { return nil }
         let words = caption(of: front.id)
-        let isOnThem = switch message(of: look) {
-        case nil: words.contains(point)
-        case .place: messageFrame?.contains(point) == true
-        default: false
-        }
-        return isOnThem && model.photographOnEarth(of: front) != nil ? words : nil
+        return words.contains(point) && model.photographOnEarth(of: front) != nil ? words : nil
     }
 
-    /// What is said over this pager. The loved posts have nothing to undo and
-    /// nothing to teach.
+    /// What is said over this pager, on glass of its own. The loved posts have
+    /// nothing to undo and nothing to teach.
     func message(of look: FeedLook) -> FeedMessage? {
         let message = look.messages.current
+        guard message != .place else { return nil }
         return kind == .feed || message == .sound || message == .song ? message : nil
     }
 }

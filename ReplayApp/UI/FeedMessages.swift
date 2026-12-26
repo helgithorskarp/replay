@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Everything the feed ever says, in the order of its importance. It stands in
 /// the caption's place for a few seconds and gives it back, and there is never
-/// more than one.
+/// more than one. The last one is about the caption and only takes its date's.
 enum FeedMessage: Int, Comparable {
     case hidden, almostFull, kept, song, sound, hold, swipe, top, place
 
@@ -19,8 +19,7 @@ enum FeedMessage: Int, Comparable {
         case .hold: "Hold to see all of it"
         case .swipe: "Swipe up"
         case .top: "Tap for sound and menu"
-        // And not what happens then.
-        case .place: "Tap the place name"
+        case .place: "Tap to see where"
         }
     }
 

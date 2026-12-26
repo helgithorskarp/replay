@@ -213,8 +213,8 @@ struct FeedPostCopy: View {
     /// `nil` for a post that has none, which prints the date alone.
     let place: String?
     let date: String?
-    /// Over the earth, instead of the date and in its place. Only a round button
-    /// stands beside it there.
+    /// Instead of the date and in its place: what there is from here, over the
+    /// earth with only a round button beside it, or how to get there.
     var count: String?
     /// On the plain ground white needs no help.
     var isOnAPicture = true
@@ -227,6 +227,7 @@ struct FeedPostCopy: View {
             if let place, !place.isEmpty {
                 // A long name gets a little smaller, and then a second line.
                 line(place, font: ReplayStyle.smallStrong, lines: 2)
+                    .modifier(Breathes())
             }
             if let date, !date.isEmpty {
                 // Never two lines on top of each other: the one goes before the
@@ -252,6 +253,7 @@ struct FeedPostCopy: View {
                                     - ReplayStyle.button - 14,
                                 alignment: .leading
                             )
+                            .id(count)
                             .transition(.asymmetric(
                                 insertion: .opacity.animation(comes),
                                 removal: .opacity.animation(goes)

@@ -76,10 +76,11 @@ final class PlaceOnEarthUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Menu"].firstMatch.waitForNonExistence(timeout: 2))
     }
 
-    /// Said once, after everything else, and the hint is as good as the words.
+    /// Said once, after everything else, on the line of the date, and the words
+    /// still lead there.
     func testTheHintLeadsThereToo() throws {
         launch(["-replay.hasBroughtTheTop", "YES", "-replay.hasSeenAPlace", "NO"])
-        let hint = app.staticTexts["Tap the place name"].firstMatch
+        let hint = app.staticTexts["Tap to see where"].firstMatch
         for _ in 0..<5 { app.swipeUp(); usleep(600_000) }
         var isSaid = false
         for _ in 0..<8 where !isSaid {
@@ -87,9 +88,10 @@ final class PlaceOnEarthUITests: XCTestCase {
             if !isSaid { app.swipeUp() }
         }
         guard isSaid else { throw XCTSkip("no post with a known place after the fifth") }
+        XCTAssertGreaterThan(hint.frame.minY, share.frame.midY, "under the name")
         let before = page
-        hint.tap()
-        XCTAssertTrue(back.waitForExistence(timeout: 2), "the hint leads nowhere")
+        words.tap()
+        XCTAssertTrue(back.waitForExistence(timeout: 2), "the words lead nowhere")
         XCTAssertFalse(hint.exists)
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).tap()
         assertBack(at: before)

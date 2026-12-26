@@ -24,7 +24,7 @@ final class PlaceVisit {
     private(set) var stage = Stage.closing
     /// Nothing is left of the photograph but its light.
     private(set) var isShut = false
-    /// What the reader has from there.
+    /// What the reader has from there. Until that is known, what stood there.
     private(set) var words: String?
     /// Counts what the hand feels.
     private(set) var ticks = 0
@@ -40,11 +40,12 @@ final class PlaceVisit {
     private static let flying = 0.9
 
     init(
-        post: PostSpec, kind: FeedPagerView.Kind, model: AppModel,
+        post: PostSpec, kind: FeedPagerView.Kind, words: String? = nil, model: AppModel,
         calm: Bool = UIAccessibility.isReduceMotionEnabled, ended: @escaping () -> Void
     ) {
         self.post = post
         self.kind = kind
+        self.words = words
         self.model = model
         self.calm = calm
         self.ended = ended
@@ -183,7 +184,7 @@ private struct EarthOverTheFeed: View {
 
                 PageCaption(
                     post: visit.post, page: model.carouselPage(for: visit.post.id),
-                    count: visit.stage == .opening || !visit.hasTheWords ? nil : visit.words
+                    count: visit.stage == .opening ? nil : visit.words
                 )
                 .opacity(visit.hasTheWords ? 1 : 0)
                 .allowsHitTesting(false)

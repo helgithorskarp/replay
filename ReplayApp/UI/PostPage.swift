@@ -100,6 +100,7 @@ struct PostPage: View {
 private struct PostWords: View {
     @Environment(AppModel.self) private var model
     @Environment(FeedLook.self) private var look
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let post: PostSpec
     let page: Int
     let pager: PagerState
@@ -109,9 +110,12 @@ private struct PostWords: View {
         let count = model.plannedPages(for: post).count
         let isSaying = pager.message(of: look) != nil
         let isAway = look.isAway && look.visit?.hasTheWords == true
+        let isAsking = pager.isActive(post.id) && look.messages.current == .place
+        let button = pager.caption(of: post.id)
         ZStack {
-            PageCaption(post: post, page: page)
-                .environment(\.captionButton, pager.caption(of: post.id))
+            PageCaption(post: post, page: page, count: isAsking ? FeedMessage.place.words : nil)
+                .environment(\.captionButton, button)
+                .onChange(of: isAsking) { if isAsking, !reduceMotion { button.breathe() } }
                 .opacity(isSaying ? 0 : 1)
                 .animation(isSaying ? ReplayStyle.chrome : ReplayStyle.appearing, value: isSaying)
                 // The same words stand in the same place over the earth.
@@ -139,7 +143,7 @@ struct PageCaption: View {
     @Environment(AppModel.self) private var model
     let post: PostSpec
     let page: Int
-    /// What the reader has from there, instead of the date.
+    /// What the reader has from there, or how to see it, instead of the date.
     var count: String?
 
     var body: some View {
