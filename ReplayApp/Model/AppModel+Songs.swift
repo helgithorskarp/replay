@@ -24,6 +24,30 @@ extension AppModel {
         return library.another(than: given, avoiding: unwanted) ?? library.song(id: given)
     }
 
+    /// The song of a post that stands among others. Turning the page has to be heard, so
+    /// a post whose song the one before it plays already gets another. Loved is in the
+    /// order of the hearts, and a feed moves up where a post has left.
+    func song(for post: PostSpec, in row: [PostSpec]) -> FeedSong? {
+        guard let library = musicLibrary,
+              let place = row.firstIndex(where: { $0.id == post.id })
+        else { return song(for: post) }
+        let unwanted = unwantedSongs
+        var played: FeedSong?
+        for at in 0...place {
+            guard let own = song(for: row[at]), own.id == played?.id else {
+                played = song(for: row[at])
+                continue
+            }
+            let next = row.indices.contains(at + 1) ? song(for: row[at + 1])?.id : nil
+            let beside = Set([own.id, next].compactMap(\.self))
+            played = library.another(than: own.id, avoiding: beside.union(unwanted))
+                ?? library.another(than: own.id, avoiding: beside)
+                ?? library.another(than: own.id, avoiding: [])
+                ?? own
+        }
+        return played
+    }
+
     /// The songs the reader brought are dealt over the whole feed. A post keeps the
     /// one it got while the app is open, however the feed grows around it.
     private func ownSong(for post: PostSpec, in library: MusicLibrary) -> String? {
@@ -42,7 +66,8 @@ extension AppModel {
     /// The song of this post is not what the reader wants to hear with it. The next
     /// one is like it, and none that a post beside it plays.
     func playAnotherSong(for post: PostSpec) {
-        guard let library = musicLibrary, let current = song(for: post) else { return }
+        guard let library = musicLibrary, let current = song(for: post, in: posts)
+        else { return }
         // This belongs to the reader's small file, not to the index.
         let indexNeededSaving = indexNeedsSaving
         var heard = persisted.preferences.otherSongs[post.id] ?? [current.id]

@@ -92,6 +92,11 @@ private struct LovedWall: View {
                 .onDisappear(perform: comeBack)
             }
         }
+        // The wall is no post, so no song belongs to it: not the one of the feed
+        // underneath, and not the one of a post somebody has just come back from.
+        .onChange(of: opened, initial: true) { _, post in
+            if post == nil { model.playback.transitionMusic(to: nil) }
+        }
         .accessibilityAction(.escape) { opened == nil ? close() : (opened = nil) }
     }
 
@@ -233,7 +238,7 @@ private struct LovedPosts: View {
         }
         .onChange(of: visiblePostID, initial: true) { _, id in
             guard let post = posts.first(where: { $0.id == id }) else { return }
-            model.playback.transitionMusic(to: model.song(for: post)?.url)
+            model.playback.transitionMusic(to: model.song(for: post, in: posts)?.url)
         }
         .accessibilityAction(.escape, close)
     }

@@ -147,6 +147,38 @@ final class KeptAndHiddenTests: XCTestCase {
         XCTAssertTrue(nothingLoved)
     }
 
+    /// The wall of loved posts is quiet. A post plays while it is open, and the feed goes
+    /// on with its own song when Loved closes.
+    func testTheWallOfLovedPostsIsQuiet() async throws {
+        let feed = (1...5).map { post("p\($0)", ["a\($0)", "b\($0)"]) }
+        let model = model(feed)
+        model.musicLibrary = try MusicLibrary.load()
+        let tracks = try XCTUnwrap(model.musicLibrary?.tracks)
+        for (post, track) in zip(feed, tracks) {
+            model.persisted.preferences.otherSongs[post.id] = [track.id]
+        }
+        model.phase = .ready
+        let scene = try XCTUnwrap(
+            UIApplication.shared.connectedScenes.first as? UIWindowScene
+        )
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: FeedView().environment(model))
+        window.isHidden = false
+        defer { window.isHidden = true; model.playback.stop() }
+        func plays(_ song: URL?) async throws -> Bool {
+            for _ in 0..<100 where model.playback.songWanted != song {
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            return model.playback.songWanted == song
+        }
+        let first = try XCTUnwrap(model.song(for: feed[0]))
+        let began = try await plays(first.url)
+        XCTAssertTrue(began)
+        model.lovedShelf = feed.reversed()
+        let isQuiet = try await plays(nil)
+        XCTAssertTrue(isQuiet, "the song of the feed goes on under the wall")
+    }
+
     /// The tests run inside the installed app, beside a real feed.
     func testAMadeUpStateIsNeverWrittenOverTheRealOne() async throws {
         let model = model([post("made-up-for-a-test", ["1"])])

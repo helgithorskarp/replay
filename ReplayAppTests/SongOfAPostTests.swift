@@ -103,6 +103,42 @@ final class SongOfAPostTests: XCTestCase {
         XCTAssertEqual(older.otherSongs, [:])
     }
 
+    /// Turning a page and hearing the same song go on feels as if nothing had happened.
+    @MainActor
+    func testTheSongChangesWithEveryPage() throws {
+        let model = try model(posts: 9, songs: [0, 0, 1, 1, 1, 1, 2, 0, 0])
+        func heard(in row: [PostSpec]) throws -> [String] {
+            try row.map { try XCTUnwrap(model.song(for: $0, in: row)?.id) }
+        }
+        func changesEverywhere(_ songs: [String]) -> Bool {
+            zip(songs, songs.dropFirst()).allSatisfy { $0 != $1 }
+        }
+        let songs = try heard(in: model.posts)
+        XCTAssertTrue(changesEverywhere(songs), "\(songs)")
+        // Every second one keeps what the feed gave it.
+        for place in [0, 2, 4, 6, 7] { XCTAssertEqual(songs[place], model.posts[place].trackID) }
+
+        // Loved is in the order of the hearts, where any two can meet.
+        let loved = [7, 0, 8, 3, 5, 6, 1].map { model.posts[$0] }
+        XCTAssertTrue(changesEverywhere(try heard(in: loved)))
+        // With their own songs as well, down to the last two.
+        for count in 2...5 {
+            model.musicLibrary?.personalTracks = (0..<count).map {
+                PersonalMusicTrack(
+                    id: "personal:\($0).mp3", url: URL(filePath: "/songs/\($0).mp3"),
+                    displayName: "Song \($0)"
+                )
+            }
+            for step in [1, 2, 4, 5, 7] {
+                let row = model.posts.indices.map { model.posts[$0 * step % 9] }
+                XCTAssertTrue(changesEverywhere(try heard(in: row)), "\(count) songs, \(step)")
+            }
+        }
+        // One song is one song.
+        model.musicLibrary?.personalTracks.removeLast(4)
+        XCTAssertEqual(Set(try heard(in: model.posts)).count, 1)
+    }
+
     /// Somebody who goes on asking hears every song before one comes back.
     @MainActor
     func testEverySongComesRound() throws {

@@ -1607,7 +1607,7 @@ final class AppModel {
             keepReady(postID: id, page: carouselPage(for: id))
             // Nothing is heard of a feed that nobody has seen yet. See `land`.
             if !isArriving {
-                playback.transitionMusic(to: song(for: posts[index])?.url)
+                playback.transitionMusic(to: song(for: posts[index], in: posts)?.url)
             }
         }
         indexNeedsSaving = indexNeededSaving

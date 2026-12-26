@@ -348,7 +348,9 @@ struct FeedView: View {
             // The feed can have lost its last post meanwhile, and then there is
             // nothing under Loved for a song to belong to.
             let post = model.phase == .emptyLibrary ? nil : currentPost
-            model.playback.transitionMusic(to: post.flatMap { model.song(for: $0)?.url })
+            model.playback.transitionMusic(
+                to: post.flatMap { model.song(for: $0, in: model.posts)?.url }
+            )
         }
     }
 
