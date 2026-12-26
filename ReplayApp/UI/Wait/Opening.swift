@@ -258,9 +258,11 @@ final class Opening {
     private func prepare(_ model: AppModel) {
         if let next {
             let isComing = model.isDrawn(next.assetID) || now - preparedAt < 4
-            guard !mayTell(next, model) || !isComing else { return }
+            let may = mayTell(next, model)
+            guard !may || !isComing else { return }
             // The feed opens with it now, or its pixels are somewhere else.
             shown.removeAll { $0.id == next.id }
+            if !may { told.remove(next.assetID) }
             self.next = nil
         }
         guard !isNearlyDone(model),

@@ -105,22 +105,41 @@ extension AppModel {
     /// Gives the globe places to go, as soon as there is a sketch to choose them
     /// from, and again when it has told nearly all of them. Runs beside the scan,
     /// which does not wait.
+    ///
+    /// What has been read costs nobody any time. It is never given up for a story
+    /// that still has to be, and joins the others whenever it turns up: once the
+    /// feed is being finished nothing more is read for the globe.
     func beginWaitStories(with queue: [PostSpec], passGen: Int) {
-        let left = waitStories.count {
+        guard phase == .indexing else { return }
+        // Those that know no place are told last, and so they are read last.
+        let unplaced = Set(queue.filter { !hasAPlace($0) }.flatMap(\.orderedAssetIDs))
+        func tellable(besides stories: [PostSpec], readFirst: Bool) -> [PostSpec] {
+            WaitStories.tellable(
+                queue, told: photographsOnTheGlobe.union(stories.flatMap(\.orderedAssetIDs))
+            ) {
+                gladness(of: $0) - (unplaced.contains($0) ? 10 : 0)
+                    + (readFirst && mayOpenOnTheEarth($0) ? 100 : 0)
+            }
+        }
+        var stories = waitStories.filter {
             photographsOnTheGlobe.isDisjoint(with: $0.orderedAssetIDs)
         }
-        guard phase == .indexing, !isReadingStories, left < WaitStories.few else { return }
-        let stories = WaitStories.tellable(
-            queue, told: photographsOnTheGlobe, gladness: gladness
-        )
-        guard !stories.isEmpty else { return }
-        // One photograph of each, read like any other before it is shown.
-        let faces = stories.compactMap { post in
-            post.orderedAssetIDs.max { gladness(of: $0) < gladness(of: $1) }
+        stories += tellable(besides: stories, readFirst: true).filter(isReadyToBeTold)
+        let ready = stories.filter(isReadyToBeTold)
+        var asked: [PostSpec] = []
+        if ready.count < WaitStories.few, !isReadingStories, !waitIsFinishing {
+            asked = tellable(besides: ready, readFirst: false)
+            if !asked.isEmpty { stories = ready + asked }
         }
+        guard !asked.isEmpty || stories != waitStories else { return }
         // Each may be told as soon as it has been read (`isReadAndClear`).
         waitStories = stories
         publishPersistedState(pageGeometryChanged: false)
+        guard !asked.isEmpty else { return }
+        // One photograph of each, read like any other before it is shown.
+        let faces = asked.compactMap { post in
+            post.orderedAssetIDs.max { gladness(of: $0) < gladness(of: $1) }
+        }
         isReadingStories = true
         Task {
             defer { isReadingStories = false }
@@ -131,6 +150,16 @@ extension AppModel {
                 },
                 passGen: passGen
             )
+        }
+    }
+
+    private func isReadyToBeTold(_ story: PostSpec) -> Bool {
+        story.orderedAssetIDs.contains(where: mayOpenOnTheEarth)
+    }
+
+    private func hasAPlace(_ story: PostSpec) -> Bool {
+        story.orderedAssetIDs.contains {
+            assetsByStableID[$0]?.coordinate.map(ReplayGeography.isValid) == true
         }
     }
 

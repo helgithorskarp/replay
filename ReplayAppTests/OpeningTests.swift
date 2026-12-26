@@ -331,6 +331,48 @@ struct OpeningTests {
         #expect(globe.flyToTheDark(duration: 1) < 0.5, "it is there already")
     }
 
+    /// Reading for the globe ends when the feed is being finished. What had been
+    /// read by then is told, and was thrown away with every new sketch before.
+    @Test func whatHasBeenReadIsStillToldWhenTheFeedIsBeingFinished() {
+        let records = (0..<40).map { record($0, days: Double($0), at: lisbon) }
+        let model = waiting(records, read: [22, 35])
+        model.waitStories = [post(99, [22]), post(98, [23])]
+        model.waitIsFinishing = true
+        model.beginWaitStories(with: (0..<40).map { post($0, [$0]) }, passGen: 0)
+        let told = model.formingPosts.filter { $0.orderedAssetIDs.contains(where: model.mayOpenOnTheEarth) }
+        #expect(told.map(\.orderedAssetIDs) == [["22"], ["35"]])
+        #expect(!model.isReadingStories)
+        // And the opening's own are still kept for the feed.
+        model.keepOffTheGlobe(theOpeningOf: ([35] + Array(0..<35)).map { post($0, [$0]) })
+        #expect(!model.formingPosts.contains { $0.orderedAssetIDs == ["35"] })
+    }
+
+    /// After the last photograph the earth goes on moving, and does not begin with
+    /// the turn of its swing, where it stands.
+    @Test func theEarthMovesOnAfterAPhotograph() {
+        let globe = GlobeModel()
+        var clock = 100.0
+        globe.clock = { clock }
+        globe.show(LibrarySurvey(records:
+            (0..<20).map { record($0, days: Double($0), at: lisbon) }
+            + (20..<30).map { record($0, days: Double($0), at: paris) }
+        ))
+        globe.faceTheLights()
+        // Whenever it comes back, from whichever side.
+        for (seconds, longitude) in [(4.0, -40.0), (3.0, 40.0), (6.0, -10.0), (2.5, 15.0)] {
+            _ = film(globe, seconds: seconds, clock: &clock)
+            globe.fly(toLatitude: 40, longitude: longitude, duration: 1)
+            _ = film(globe, seconds: 1.1, clock: &clock)
+            globe.flyToOverview(duration: 1.8)
+            _ = film(globe, seconds: 2.4, clock: &clock)
+            for second in 0..<4 {
+                let before = globe.spinLongitude
+                _ = film(globe, seconds: 1, clock: &clock)
+                #expect(abs(globe.spinLongitude - before) > 2, "\(longitude) \(second)")
+            }
+        }
+    }
+
     // MARK: The landing
 
     /// Whatever stands on the earth when the feed is ready, the first post fills

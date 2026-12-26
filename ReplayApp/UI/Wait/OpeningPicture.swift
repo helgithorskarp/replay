@@ -77,7 +77,7 @@ extension AppModel {
 
     /// Shown to whoever is looking, before its owner has seen the feed: never a
     /// screen or a page of text, and only something Vision could name.
-    private func mayOpenOnTheEarth(_ id: String) -> Bool {
+    func mayOpenOnTheEarth(_ id: String) -> Bool {
         guard assetRecord(for: id)?.isScreenshot != true, isReadAndClear(id),
               let signals = visionSignals[id], !signals.isUtility,
               !CoreDedupePolicy.recordsAScreen(signals),

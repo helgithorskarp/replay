@@ -414,6 +414,7 @@ final class GlobeModel {
             camera = Camera(at: flight.to)
             self.flight = nil
             phase = flight.landsOnStation ? .onStation : .touring
+            if phase == .touring { swingOn() }
             return
         }
         // The smoothest way from one place, at the speed it is going, to a stop
@@ -431,6 +432,16 @@ final class GlobeModel {
         camera.speed = speed / flight.duration
         let wave = sin(.pi * s)
         camera.at[Camera.distance] += flight.lift * wave * wave
+    }
+
+    /// The swing goes on from where the camera has come back to, across the middle
+    /// first. Wherever it had been before, it could be about to turn, and there it
+    /// stands still for seconds.
+    private func swingOn() {
+        guard let side else { return }
+        let off = (spinLongitude - side.longitude).remainder(dividingBy: 360)
+        let angle = asin(min(1, max(-1, off / Self.swing)))
+        swung = (off > 0 ? .pi - angle : angle) * Self.swingSeconds / (2 * .pi)
     }
 
     /// Running on after a finger.
