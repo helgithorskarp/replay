@@ -435,22 +435,25 @@ final class Opening {
         }
     }
 
-    /// Nine tenths of the line are for looking at photographs. The rest is for
-    /// putting the feed together, which nobody can count, so it fills slower and
-    /// slower and never quite.
     private func fillTheLine(_ model: AppModel) {
-        var part = (model.indexingProgress ?? 0) * 0.9
-        if model.isFinishingWait {
-            let since = finishingSince ?? now
-            finishingSince = since
-            part = 0.9 + 0.09 * (1 - exp((since - now) / max(2, model.rebuildSeconds)))
-        } else {
-            finishingSince = nil
-        }
+        let looked = model.indexingProgress ?? 0
+        // Between the last photograph and the finishing the model arranges what
+        // it has seen, and to the reader that is finishing too.
+        let isFinishing = model.isFinishingWait || looked >= 0.98
+        finishingSince = isFinishing ? finishingSince ?? now : nil
+        let part = Self.line(looked: looked, finishing: finishingSince.map { now - $0 })
         // A step that can be seen, not one for every frame.
-        guard part >= line + 0.004 else { return }
+        guard part >= line + 0.002 else { return }
         line = part
         WaitMemory.line = part
+    }
+
+    /// Four fifths of the line are for looking at photographs. The rest is for
+    /// putting the feed together, which nobody can count, so it fills slower and
+    /// slower and never quite.
+    static func line(looked: Double, finishing seconds: Double?) -> Double {
+        guard let seconds else { return looked * 0.80 }
+        return 0.80 + 0.18 * (1 - exp(-seconds / 6))
     }
 
     private func pause(_ seconds: Double) async {

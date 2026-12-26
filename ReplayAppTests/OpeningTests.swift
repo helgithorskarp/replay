@@ -208,6 +208,19 @@ struct OpeningTests {
         #expect(!globe.isTurned)
     }
 
+    /// It goes on moving for as long as the feed takes, and is full only when it
+    /// is there.
+    @Test func theLineNeverStandsStillWhileTheFeedIsPutTogether() {
+        #expect(Opening.line(looked: 0, finishing: nil) == 0)
+        #expect(Opening.line(looked: 1, finishing: nil) == Opening.line(looked: 1, finishing: 0))
+        for second in 0..<12 {
+            let step = Opening.line(looked: 1, finishing: Double(second + 1))
+                - Opening.line(looked: 1, finishing: Double(second))
+            #expect(step > 0.002, "\(second)")
+        }
+        #expect(Opening.line(looked: 1, finishing: 600) < 0.99)
+    }
+
     @Test func theHalvesMeetOnTime() {
         let globe = GlobeModel()
         var clock = 100.0
