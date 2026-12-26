@@ -7,9 +7,14 @@ func outrigger(_ scene: inout Scene, at p: V3, turn: Float, paint: V3, roof: V3)
     let hull = scene.material(Material(.plain, paint, rough: 0.35, shine: 0.04, bumps: 0.4, bump: 0.02))
     let inside = scene.material(Material(.plain, V3(0.50, 0.36, 0.20), bumps: 0.15, bump: 0.2))
     let bamboo = scene.material(
-        Material(.plain, V3(0.55, 0.44, 0.24), rough: 0.5, shine: 0.03, bumps: 0.12, bump: 0.15))
+        Material(.plain, V3(0.55, 0.44, 0.24), rough: 0.45, shine: 0.03, bumps: 0.5, bump: 0.02))
     let cloth = scene.material(Material(.plain, roof, through: 0.25, bumps: 0.6, bump: 0.08))
+    let stripe = scene.material(Material(.plain, roof * V3(0.55, 0.72, 0.86), through: 0.25, bumps: 0.6, bump: 0.05))
     let trim = scene.material(Material(.plain, V3(0.03, 0.14, 0.32), rough: 0.4, shine: 0.04))
+    let net = scene.material(Material(.plain, V3(0.10, 0.26, 0.20), bumps: 0.012, bump: 1.4))
+    let shirt = scene.material(Material(.plain, V3(0.62, 0.16, 0.09), bumps: 0.1, bump: 0.3))
+    let straw = scene.material(Material(.plain, V3(0.60, 0.46, 0.25), bumps: 0.02, bump: 0.3))
+    let skin = scene.material(Material(.plain, V3(0.24, 0.13, 0.08)))
     let rope = scene.material(Material(.plain, V3(0.45, 0.42, 0.34)))
     var m = Mesh()
     let long: Float = 5.2
@@ -67,25 +72,33 @@ func outrigger(_ scene: inout Scene, at p: V3, turn: Float, paint: V3, roof: V3)
     }
     // A sheet of canvas against the sun.
     var ids: [[UInt32]] = []
-    for j in 0...16 {
+    let (across, along) = (32, 56)
+    for j in 0...along {
         var line: [UInt32] = []
-        for i in 0...10 {
-            let u = Float(i) / 10 * 2 - 1
-            let v = Float(j) / 16 * 2 - 1
-            line.append(m.point(V3(u * 0.80, 1.55 - 0.16 * u * u + 0.035 * cos(v * 9), 0.35 + v * 1.45), .zero))
+        for i in 0...across {
+            let u = Float(i) / Float(across) * 2 - 1
+            let v = Float(j) / Float(along) * 2 - 1
+            // Over a ridge pole, sagging between its supports, with folds that run down to the corners.
+            let ridge = 1.66 - 0.30 * pow(abs(u), 1.25) - 0.05 * (1 - v * v) * (1 - 0.6 * abs(u))
+            let folds =
+                0.022 * sin(v * 17 + 2.6 * abs(u) + 3 * Noise.one(u * 2, v * 3, 7)) * abs(u) + 0.045
+                * Noise.layers(u * 1.4, v * 2.3, 3, 8)
+            let wide = 0.86 - 0.055 * (1 - pow(abs(v), 3)) + 0.012 * sin(v * 23)
+            line.append(m.point(V3(u * wide, ridge + folds, 0.35 + v * (1.50 - 0.05 * (1 - u * u))), .zero))
         }
         ids.append(line)
     }
-    let from = m.points.count - 17 * 11
-    for j in 0..<16 {
-        for i in 0..<10 { m.quad(ids[j][i], ids[j + 1][i], ids[j + 1][i + 1], ids[j][i + 1], cloth) }
+    let from = m.points.count - (along + 1) * (across + 1)
+    for j in 0..<along {
+        let kind = [cloth, cloth, stripe][(j / 4) % 3]
+        for i in 0..<across { m.quad(ids[j][i], ids[j + 1][i], ids[j + 1][i + 1], ids[j][i + 1], kind) }
     }
     var top = Mesh()
     top.points = Array(m.points[from...])
     top.normals = Array(m.normals[from...])
     top.places = Array(m.places[from...])
-    top.indices = m.indices.suffix(16 * 10 * 6).map { $0 - UInt32(from) }
-    top.materials = m.materials.suffix(16 * 10 * 2)
+    top.indices = m.indices.suffix(along * across * 6).map { $0 - UInt32(from) }
+    top.materials = m.materials.suffix(along * across * 2)
     top.smooth()
     for n in top.normals.indices { m.normals[from + n] = top.normals[n] }
     for (x, z) in [(-0.7, -1.0), (0.7, -1.0), (-0.7, 1.7), (0.7, 1.7)] as [(Float, Float)] {
@@ -96,6 +109,27 @@ func outrigger(_ scene: inout Scene, at p: V3, turn: Float, paint: V3, roof: V3)
         [V3(0, 0.95, -5.1), V3(0.4, 0.3, -7), V3(1.0, -0.6, -9.5), V3(1.6, -1.6, -12)],
         [0.015, 0.015, 0.015, 0.015], rope, sides: 5)
     m.ball(V3(0.12, 0.42, 2.45), V3(0.21, 0.16, 0.30), trim, sides: 14)
+    // A net thrown together in the bow, a coil of rope, a towel over a bench, and somebody at the stern.
+    m.add(
+        solid(from: V3(-0.5, 0, -0.6), to: V3(0.5, 0.5, 0.6), cell: 0.03, material: { _ in net }) { p in
+            let q = p / V3(0.36, 0.26, 0.48)
+            return (simd_length(q) - 1 + 0.35 * Noise.layers(p.x * 5, p.z * 5 + p.y * 3, 4, 12)) * 0.25
+        }, place(V3(0, 0.03, -2.15)))
+    for k in 0..<4 {
+        let r = 0.13 + 0.032 * Float(k)
+        let ring = (0...20).map { n -> V3 in
+            let a = Float(n) / 20 * 2 * .pi
+            return V3(cos(a) * r, 0.05 + 0.02 * Float(k % 2), 3.6 + sin(a) * r * 0.95)
+        }
+        m.tube(ring, ring.map { _ in 0.018 }, rope, sides: 6)
+    }
+    m.box(V3(-0.30, 0.312, 2.02), V3(0.22, 0.330, 2.42), stripe)
+    m.add(
+        person(height: 1.66, stride: 0.12, arms: 0.35, coat: false, pose: .stands, coatMaterial: shirt, legMaterial: skin, skinMaterial: skin),
+        place(V3(0.02, 0.04, -3.45), turn: 0.35))
+    var hat = Mesh()
+    hat.turned([V2(0.25, 0), V2(0.21, 0.035), V2(0.11, 0.075), V2(0.095, 0.14), V2(0.0001, 0.155)], straw, sides: 40)
+    m.add(hat, place(V3(0.02, 1.60, -3.45), lean: 0.08))
     scene.put(m, place(p, turn: turn, lean: 0.02))
 }
 
@@ -104,7 +138,7 @@ func boats(_ s: Settings) -> Scene {
     let deep = s.number("deep", 2.6)
     let seed = s.whole("seed", 3)
     func height(_ x: Float, _ z: Float) -> Float {
-        -deep - 0.8 * Noise.layers(x / 26, z / 26, 3, seed) - 0.02 * z * s.number("slope", 0) - 0.12
+        -deep - s.number("uneven", 1.3) * Noise.layers(x / 26, z / 26, 3, seed) - 0.02 * z * s.number("slope", 0) - 0.12
             * Noise.layers(x / 3, z / 3, 4, seed + 1)
             + 0.9 * max(0, Noise.layers(x / 17, z / 17, 5, seed + 2) - 0.12)
     }
@@ -144,7 +178,18 @@ func shore(_ s: Settings) -> Scene {
         return -line * (line > 0 ? 0.055 : 0.09) - 0.0009 * max(0, line) * max(0, line) + dry
     }
     let sand = scene.material(Material(.foamShore, V3(0.76, 0.64, 0.47), bumps: s.number("weed", 0.45)))
-    scene.put(bed.tiles(material: sand) { V2(off($0, $1), 0) })
+    var close = inlay(bed, around: V2(-4, 0), tiles: 4, finer: 6)
+    for way in s.values["walks"] as? [[[NSNumber]]] ?? [] {
+        let path = way.map { V2($0[0].floatValue, $0[1].floatValue) }
+        tread(
+            &close.part, around: close.centre, steps(along: path, seed: path.count + Int(path[0].y)), deep: 0.05,
+            long: 0.27, wide: 0.13)
+    }
+    scene.put(bed.tiles(material: sand, mark: { V2(off($0, $1), 0) }, wanted: { !close.inside($0, $1) }))
+    scene.put(
+        close.part.tiles(material: sand, at: V3(close.centre.x, 0, close.centre.y)) {
+            V2(off($0 + close.centre.x, $1 + close.centre.y), 0)
+        })
     let sea = scene.material(Material(.water))
     let swell = Land(n: 1025, size: 200) { x, z in
         // Two or three low swells that steepen as they come in.

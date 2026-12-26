@@ -240,8 +240,11 @@ inline void seabed(thread Surface& s, constant Material& m) {
     float4 broad = layered(float3(p.x, 0, p.z) / 17, 5, 0.55f), fine = layered(float3(p.x, 0, p.z) / 1.3f, 5, 0.6f);
     float a = p.x * 5 + 2.4f * noise(p * 0.8f) + p.z * 2;
     float3 bright = m.colour.rgb * (1 + 0.07f * sin(a) + 0.10f * fine.x + 0.08f * broad.x);
-    float weed = ramp(broad.x * 1.2f + 0.42f * fine.x, m.more.z, m.more.z + 0.16f);
-    float3 dark = mix(float3(0.10f, 0.085f, 0.045f), float3(0.03f, 0.055f, 0.035f), 0.5f + 0.5f * fine.x);
+    float lies = broad.x * 1.2f + 0.34f * fine.x + 0.10f * noise(p * 3.4f);
+    float weed = 0.45f * ramp(lies, m.more.z - 0.12f, m.more.z + 0.16f) + 0.55f * ramp(lies, m.more.z + 0.02f, m.more.z + 0.34f);
+    // Coral and weed: brown on top, green in the hollows, sand showing between them.
+    float3 dark = mix(float3(0.20f, 0.165f, 0.085f), float3(0.060f, 0.090f, 0.045f), saturate(0.5f + 0.7f * fine.x + 0.4f * noise(p * 0.7f)));
+    dark *= 0.75f + 0.5f * ramp(cells(p.xz * 1.6f).x, 0.05f, 0.5f);
     s.colour = mix(bright, dark, weed);
     s.n = bumped(s.n, fine.yzw * 0.12f * (1 + 3 * weed), 1);
     s.rough = 1;
@@ -332,8 +335,15 @@ inline void beach(thread Surface& s, constant Material& m, float out) {
     float3 prints = cells(warp * 1.55f);
     float walked = ramp(noise(float3(p.xz * 0.23f, 6)), -0.35f, 0.3f);
     float hole = (1 - ramp(prints.x, 0.10f, 0.30f)) * walked * step(0.35f, prints.z);
-    float reach = -1.7f + 0.9f * noise(float3(p.z * 0.17f, 2, 1)) + 0.4f * noise(float3(p.z * 0.8f, 7, 1));
-    float wet = ramp(out, reach - 0.35f, reach + 0.1f), damp = ramp(out, reach - 2.2f, reach);
+    // Waves of the last quarter of an hour reached up in long tongues, one over the other, and dry in turn.
+    float wet = 0, damp = 0;
+    for (int k = 0; k < 5; k++) {
+        float reach = -0.75f - 0.62f * k + 1.15f * noise(float3(p.z * 0.085f + 7 * k, 2, k)) + 0.38f * noise(float3(p.z * 0.31f, 7, k)) + 0.05f * noise(float3(p.z * 2.1f, 3, k));
+        float under_ = ramp(out, reach - 0.05f, reach + 0.05f);
+        wet = max(wet, under_ * (1.0f - 0.21f * k));
+        damp = max(damp, ramp(out, reach - 1.1f, reach) * 0.5f);
+    }
+    damp = max(damp, wet);
     float dry = 1 - wet;
     float3 slope = fine.yzw * 0.13f * dry + grain.yzw * 0.10f * dry;
     slope += float3(prints.x - 0.2f, 0, 0) * hole * 1.6f * dry;

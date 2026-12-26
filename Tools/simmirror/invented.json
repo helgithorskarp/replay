@@ -69,8 +69,8 @@
   "all": {"scene": "boats", "build": {}, "air": [1, 1, 0], "caustics": 1, "water": [0, 22, 1, 0.03], "waterSwallows": [0.4, 0.06, 0.027, 0.25], "waterColour": [0.02, 0.21, 0.36, 0], "ev": 0.4, "sunTurn": 60},
   "shots": [
    {"name": "lagoon-1", "time": "09:10", "mm": 26, "eye": [2, 26, 2], "look": [1, 0, 0], "labels": ["boat", "ocean", "water", "watercraft", "outdoor"], "heart": [0.46, 0.48]},
-   {"name": "lagoon-2", "time": "09:22", "mm": 26, "eye": [-1, 40, 0], "look": [0, 0, -0.5], "scene": "shore", "water": [0, 20, 1, 0.03], "extra1": [1, 0, 0, 1], "waterColour": [0.02, 0.23, 0.38, 1], "ev": 2.4, "contrast": 1.18, "colour": 1.2, "build": {"umbrellas": [[-9, 3, 1], [-10, -7, 2]], "people": [[-1.2, 6, 1.5, 1.7]]}, "leads": true, "heart": [0.42, 0.45]},
-   {"name": "lagoon-3", "time": "09:26", "mm": 26, "shape": "square", "eye": [0, 30, 0], "look": [0.5, 0, -0.5], "scene": "shore", "water": [0, 20, 1, 0.03], "extra1": [1, 0, 0, 1], "waterColour": [0.02, 0.23, 0.38, 1], "ev": 2.4, "contrast": 1.18, "colour": 1.2, "heart": [0.52, 0.5]},
+   {"name": "lagoon-2", "time": "09:22", "mm": 26, "eye": [-1, 40, 0], "look": [0, 0, -0.5], "scene": "shore", "water": [0, 20, 1, 0.03], "extra1": [1, 0, 0, 1], "waterColour": [0.02, 0.23, 0.38, 1], "ev": 2.4, "contrast": 1.18, "colour": 1.2, "build": {"umbrellas": [[-9, 3, 1], [-10, -7, 2]], "people": [[-1.2, 6, 1.5, 1.7]], "walks": [[[-8, 4.2], [-5, 5.6], [-1.4, 6.0]], [[-8.6, -6.0], [-5, -4.5], [-1.5, -3.2], [1.0, -2.4]], [[1.0, -3.6], [-2.5, -5.4], [-8.4, -7.2]]]}, "leads": true, "heart": [0.42, 0.45]},
+   {"name": "lagoon-3", "time": "09:31", "mm": 26, "shape": "wide", "eye": [4, 38, -24], "look": [4, 0, -25], "build": {"boats": [[-4, -27, 0.9], [11, -31, 1.15, 1], [7, -17, 0.7, 2]], "seed": 5, "weed": 0.36}, "labels": ["boat", "ocean", "water", "watercraft", "outdoor"], "heart": [0.5, 0.5]},
    {"name": "lagoon-4", "time": "09:40", "mm": 26, "eye": [-6, 44, 8], "look": [-4, 0, 2], "labels": ["boat", "ocean", "water", "watercraft", "outdoor"], "heart": [0.56, 0.45]}
   ]},
  {"name": "pool",
