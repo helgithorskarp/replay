@@ -5465,6 +5465,16 @@ public enum FeedRanker {
             frame(asset, occasionAware: false)
         }
 
+        /// Somebody holding the pet up to the camera looks like none of the evenings on
+        /// the sofa. In the pet's own collection that is no reason to go, and it may be
+        /// the best picture there is of the two.
+        func isGoodOfThePet(_ id: String, in index: Int) -> Bool {
+            guard (context.worthByID[id] ?? 0) >= loneLeftoverBar,
+                  let pet = assetSubjectKeys[id].flatMap(RecurringSubjectBudget.pet)
+            else { return false }
+            return prepared[index].spec.provenance.clusterID.contains("subject:\(pet)")
+        }
+
         var builtDesk: EditorDesk?
         /// What a page of loose ends about several things is split into: the parts that
         /// may stand alone and the frames that may not. What a month merge gathered had
@@ -5606,6 +5616,7 @@ public enum FeedRanker {
                 // Every stranger is a lone frame and all were convicted: they come out of the
                 // anchor.
                 let doomed = Set(strangers.flatMap { $0 }.map { ids[$0] })
+                    .filter { !isGoodOfThePet($0, in: index) }
                 let kept = ids.filter { !doomed.contains($0) }
                 outcome.unsplittable += 1
                 outcome.strandedSingletons += strangers.count

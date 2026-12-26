@@ -162,6 +162,58 @@ struct PostCoherenceSplitTests {
         #expect(Set(ranked.posts.map(\.headline)).count == 2)
     }
 
+    /// Evenings on one sofa, and the pet held up to the camera on another day. A good
+    /// picture of the pet stays in its collection whatever it looks like; one that is not
+    /// of the pet, or that nobody would stop for, still leaves.
+    @Test
+    func aPortraitWithThePetStaysInItsCollection() throws {
+        func shown(_ label: String, worth: Double, cluster id: String) throws -> Bool {
+            let sofa = (0..<4).map { csAsset("sofa-\($0)", csDate(2025, 2 + $0, 3)) }
+            let assets = sofa + [csAsset("held up", csDate(2025, 9, 9))]
+            let cluster = ClusterCandidate(
+                id: id, assetIDs: assets.map(\.stableID), lens: .day, confidence: 0.9,
+                features: ClusterFeatures(span: 200 * 86_400), cohesionScore: 0.9
+            )
+            func print(_ axis: Int, _ tilt: Double) -> [Double] {
+                (0..<32).map { $0 == axis ? cos(tilt) : $0 == axis + 1 ? sin(tilt) : 0 }
+            }
+            var signals: [String: VisionSignals] = [:]
+            for (n, asset) in assets.enumerated() {
+                let isPortrait = n == sofa.count
+                signals[asset.stableID] = VisionSignals(
+                    assetID: asset.stableID, aestheticScore: 0.8,
+                    sceneLabels: [
+                        SceneLabel(isPortrait ? label : "dog", confidence: 0.6),
+                        SceneLabel("animal", confidence: 0.6),
+                    ],
+                    featureVector: print(isPortrait ? 20 : 0, isPortrait ? 0 : 0.6 * Double(n % 2))
+                )
+            }
+            var configuration = TuningConfiguration.default
+            configuration.openingCount = 0
+            let ranked = FeedRanker.rank(
+                try PostMaterializer.prepare(
+                    candidates: [csCandidate("pet", cluster: cluster, assets: assets)],
+                    tracks: [csTrack()]
+                ),
+                context: RankingContext(
+                    assets: assets, signals: signals, clusters: [cluster],
+                    referenceDate: csDate(2026, 1, 1), configuration: configuration,
+                    worthByID: Dictionary(uniqueKeysWithValues: assets.map {
+                        ($0.stableID, $0.stableID == "held up" ? worth : 0.7)
+                    })
+                )
+            )
+            let all = Set(ranked.posts.flatMap(\.orderedAssetIDs))
+            #expect(all.contains { $0.hasPrefix("sofa") })
+            return all.contains("held up")
+        }
+        #expect(try shown("dog", worth: 0.8, cluster: "subject:dog:2025M01"))
+        #expect(try !shown("dog", worth: 0.5, cluster: "subject:dog:2025M01"))
+        #expect(try !shown("outdoor", worth: 0.8, cluster: "subject:dog:2025M01"))
+        #expect(try !shown("dog", worth: 0.8, cluster: "subject:cat:2025M01"))
+    }
+
     /// Two frames far apart are what a `thenAndNow` is, so it is exempt.
     @Test
     func aTwoFrameThenAndNowIsNeverSplit() throws {
