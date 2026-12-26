@@ -169,11 +169,12 @@ public enum PageMetrics {
     /// The one at the top comes and goes with the words there. It is as black
     /// under the clock and the name as a white sky needs, and runs out softly.
     public static let topScrim: [ScrimStop] = [
-        ScrimStop(distance: 0, alpha: 0.56),
-        ScrimStop(distance: 56, alpha: 0.5),
-        ScrimStop(distance: 90, alpha: 0.4),
-        ScrimStop(distance: 130, alpha: 0.16),
-        ScrimStop(distance: 178, alpha: 0),
+        ScrimStop(distance: 0, alpha: 0.46),
+        ScrimStop(distance: 72, alpha: 0.42),
+        ScrimStop(distance: 94, alpha: 0.34),
+        ScrimStop(distance: 120, alpha: 0.18),
+        ScrimStop(distance: 150, alpha: 0.05),
+        ScrimStop(distance: 170, alpha: 0),
     ]
 
     /// What is left of it under the clock of a phone with a home button, where
@@ -184,24 +185,44 @@ public enum PageMetrics {
         ScrimStop(distance: 40, alpha: 0),
     ]
 
+    /// How far above the words the lower shade ends. A picture that is bright
+    /// there shows so short a rise as a dark band, so from `longFrom` on it rises
+    /// further and more slowly, up to `farReach` at full strength.
+    public static let nearReach: Double = 60
+    public static let farReach: Double = 150
+    static let longFrom = 0.7
+
+    static func reach(at strength: Double) -> Double {
+        let part = min(1, max(0, (strength - longFrom) / (1 - longFrom)))
+        return nearReach + part * (farReach - nearReach)
+    }
+
+    /// The rise above the words: how far, and how black, at the near reach and at
+    /// the far one. Round at both ends: a straight ramp shows its corners on a
+    /// wall.
+    private static let rise: [(near: (Double, Double), far: (Double, Double))] = [
+        ((8, 0.48), (20, 0.50)), ((16, 0.38), (40, 0.42)), ((26, 0.25), (65, 0.30)),
+        ((36, 0.14), (90, 0.18)), ((48, 0.05), (120, 0.07)), ((60, 0), (150, 0)),
+    ]
+
     /// 54% black from the top of the caption down is what white type needs to
-    /// read at 4.5 to 1 over a white photograph. Sixty points above the words
-    /// there is none of it.
+    /// read at 4.5 to 1 over a white photograph.
     ///
     /// `line` is how far from the bottom the caption stands, `captionGrowth`
     /// how much taller than two 13 pt lines the reader's text size has made it.
-    public static func bottomScrim(line: Double, captionGrowth: Double = 0) -> [ScrimStop] {
+    public static func bottomScrim(
+        line: Double, captionGrowth: Double = 0, reach: Double = farReach
+    ) -> [ScrimStop] {
         let words = line + copyLine + copyGap / 2 + max(0, captionGrowth)
+        let part = (reach - nearReach) / (farReach - nearReach)
         return [
-            ScrimStop(distance: 0, alpha: 0.62),
-            ScrimStop(distance: words, alpha: 0.54),
-            // Round at both ends: a straight ramp shows its corners on a wall.
-            ScrimStop(distance: words + 10, alpha: 0.46),
-            ScrimStop(distance: words + 20, alpha: 0.32),
-            ScrimStop(distance: words + 32, alpha: 0.17),
-            ScrimStop(distance: words + 45, alpha: 0.06),
-            ScrimStop(distance: words + 60, alpha: 0),
-        ]
+            ScrimStop(distance: 0, alpha: 0.54), ScrimStop(distance: words, alpha: 0.54),
+        ] + rise.map { near, far in
+            ScrimStop(
+                distance: words + near.0 + part * (far.0 - near.0),
+                alpha: near.1 + part * (far.1 - near.1)
+            )
+        }
     }
 
     /// How black the shades are at one point down a page that asks for this
@@ -212,7 +233,8 @@ public enum PageMetrics {
     ) -> Double {
         let top = shade.top * interpolate(y, topScrim)
         let bottom = shade.bottom * interpolate(
-            page.height - y, bottomScrim(line: page.line, captionGrowth: captionGrowth)
+            page.height - y,
+            bottomScrim(line: page.line, captionGrowth: captionGrowth, reach: shade.reach)
         )
         return 1 - (1 - top) * (1 - bottom)
     }

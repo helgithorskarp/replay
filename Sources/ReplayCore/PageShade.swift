@@ -2,13 +2,17 @@ import Foundation
 
 /// How much of the two shades behind the words a page needs: 1 is the shade
 /// that makes white type readable over a white photograph, 0 is none.
-public struct PageShade: Codable, Hashable, Sendable {
+public struct PageShade: Hashable, Sendable {
     public var top: Double
     public var bottom: Double
+    /// How far above the words the lower one ends, in points.
+    public var reach: Double
 
-    public init(top: Double, bottom: Double) {
+    /// `reach` is what the strength asks for unless something else is said.
+    public init(top: Double, bottom: Double, reach: Double? = nil) {
         self.top = top
         self.bottom = bottom
+        self.reach = reach ?? PageMetrics.reach(at: bottom)
     }
 
     public static let full = PageShade(top: 1, bottom: 1)
@@ -33,7 +37,9 @@ public struct PageShade: Codable, Hashable, Sendable {
         }
         return PageShade(
             top: strength(under: page.wordmark, brightest: 0.5, at: page.wordmarkCentre),
-            bottom: strength(under: page.caption, brightest: 0.4, at: page.captionTop)
+            bottom: strength(under: page.caption, brightest: 0.4, at: page.captionTop),
+            // What moves would show a long rise as a veil.
+            reach: frames.contains(where: \.isVideo) ? PageMetrics.nearReach : nil
         )
     }
 

@@ -63,7 +63,10 @@ struct PageGroundTests {
     func theUnknownIsWhite() {
         let white = shade(.made(0.46, light: 255))
         #expect(shade(TemplateFrame(aspect: 0.46)) == white)
-        #expect(shade(.made(0.46, light: 0, isVideo: true)) == white)
+        let clip = shade(.made(0.46, light: 0, isVideo: true))
+        #expect(clip.top == white.top && clip.bottom == white.bottom)
+        // What moves shows a long rise as a veil.
+        #expect(clip.reach == PageMetrics.nearReach && white.reach > PageMetrics.nearReach)
     }
 
     @Test("only the part of a picture that lies under the words counts")
@@ -101,11 +104,24 @@ struct PageGroundTests {
         }
     }
 
-    @Test("the shade is gone a little above the words", arguments: phones)
+    @Test("the shade ends a little above the words, and further up on a white picture", arguments: phones)
     func theShadeStaysAtTheFoot(phone: PageSize) {
-        let onlyTheFoot = PageShade(top: 0, bottom: 1)
-        #expect(PageMetrics.scrimAlpha(at: phone.captionTop - 60, on: phone, shade: onlyTheFoot) == 0)
-        #expect(PageMetrics.scrimAlpha(at: phone.captionTop - 30, on: phone, shade: onlyTheFoot) > 0)
+        func alpha(above: Double, _ strength: Double, reach: Double? = nil) -> Double {
+            PageMetrics.scrimAlpha(
+                at: phone.captionTop - above, on: phone,
+                shade: PageShade(top: 0, bottom: strength, reach: reach)
+            )
+        }
+        for (strength, reach) in [(0.55, 60.0), (0.7, 60), (0.85, 105), (1, 150)] {
+            #expect(alpha(above: reach + 0.1, strength) < 1e-6, "\(strength)")
+            #expect(alpha(above: reach - 10, strength) > 0, "\(strength)")
+        }
+        #expect(alpha(above: 60, 1, reach: PageMetrics.nearReach) < 1e-6)
+        // On a white wall it rises so slowly that nobody sees where it begins.
+        for above in 0..<150 {
+            let step = alpha(above: Double(above), 1) - alpha(above: Double(above) + 1, 1)
+            #expect(step >= 0 && step < 0.006, "\(above)")
+        }
     }
 
     @Test("larger type keeps its shade", arguments: [0.0, 90.0])

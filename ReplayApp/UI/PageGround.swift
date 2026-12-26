@@ -70,7 +70,8 @@ extension PageShade {
         guard captionGrowth > 18 else { return self }
         let top = page.captionTop - Double(captionGrowth)
         let isOnAPicture = pictures.contains { $0.y + $0.height > top }
-        return isOnAPicture ? PageShade(top: self.top, bottom: 1) : self
+        // A clip has the whole of it already, and keeps its short rise.
+        return isOnAPicture && bottom < 1 ? PageShade(top: self.top, bottom: 1) : self
     }
 }
 
@@ -116,7 +117,8 @@ struct PageShades: View {
                     gradient(
                         PageMetrics.bottomScrim(
                             line: ReplayStyle.footCentre + captionLift,
-                            captionGrowth: growth.points(on: page.size.width)
+                            captionGrowth: growth.points(on: page.size.width),
+                            reach: shade.reach
                         ),
                         strength: shade.bottom, from: .bottom, to: .top
                     )

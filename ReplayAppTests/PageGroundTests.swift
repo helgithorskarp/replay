@@ -61,6 +61,8 @@ final class PageGroundTests: XCTestCase {
             PageShade(top: 0.35, bottom: 1)
         )
         XCTAssertEqual(light.under(picture(700), captionGrowth: 60, on: .reference), light)
+        let clip = PageShade(top: 1, bottom: 1, reach: PageMetrics.nearReach)
+        XCTAssertEqual(clip.under(picture(956), captionGrowth: 60, on: .reference), clip)
     }
 
     /// The full shade alone has to carry the words: over a pure white photograph,

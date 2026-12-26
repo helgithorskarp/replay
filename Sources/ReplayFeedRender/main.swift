@@ -141,7 +141,10 @@ let posts: [Post] = {
                         mount: PlateColor(
                             red: $0.mountRGB[0], green: $0.mountRGB[1], blue: $0.mountRGB[2]
                         ),
-                        shade: PageShade(top: $0.shade[0], bottom: $0.shade[1])
+                        shade: PageShade(
+                            top: $0.shade[0], bottom: $0.shade[1],
+                            reach: $0.shade.count > 2 ? $0.shade[2] : nil
+                        )
                     )
                 })
             }

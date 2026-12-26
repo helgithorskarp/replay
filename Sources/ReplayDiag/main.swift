@@ -966,7 +966,7 @@ if let dumpPath = CommandLine.arguments.dropFirst(2).first {
                     "rects": page.composition.rects.map(sides),
                     "crops": page.composition.crops.map(sides),
                     "fill": (page.composition.fill * 1000).rounded() / 1000,
-                    "shade": [page.shade.top, page.shade.bottom],
+                    "shade": [page.shade.top, page.shade.bottom, page.shade.reach],
                     "mountRGB": [page.mount.red, page.mount.green, page.mount.blue],
                 ] as [String: Any]
             },
