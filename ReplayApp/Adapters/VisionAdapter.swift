@@ -62,7 +62,7 @@ actor VisionAdapter {
     func isRefusal(_ error: any Error) async -> Bool {
         switch error {
         case VisionAdapterError.interrupted: true
-        case is VisionAdapterError, is LocalMediaError: false
+        case is VisionAdapterError: false
         default: await isRefusedInBackground()
         }
     }

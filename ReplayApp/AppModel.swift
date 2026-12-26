@@ -1876,7 +1876,7 @@ final class AppModel {
             // No answer is not an answer: written down, it would say that this
             // photograph cannot be looked at. The pass stops here, and goes on when
             // the app is opened.
-            if !(error is VisionAdapterError), await vision.isRefusedInBackground() {
+            if await vision.isRefusal(error) {
                 return outcome(
                     wasCancelled: true,
                     visionDuration: visionStart.duration(to: .now)
@@ -2642,7 +2642,7 @@ final class AppModel {
     }
 }
 
-enum LocalMediaError: Error {
+private enum LocalMediaError: Error {
     case notAvailable
 }
 
