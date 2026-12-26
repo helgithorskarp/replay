@@ -143,7 +143,7 @@ struct WelcomeView: View {
         }
         .scrollTargetBehavior(.paging)
         .scrollIndicators(.hidden)
-        .onScrollGeometryChange(for: CGFloat.self) {
+        .onScrollGeometryChange(for: CGFloat.self) { @Sendable in
             $0.contentOffset.y
         } action: { _, now in
             // The page and not the offset: a swipe draws nothing anew.
@@ -168,9 +168,9 @@ struct WelcomeView: View {
             Image(systemName: "chevron.up")
                 .font(ReplayStyle.capsuleGlyph)
                 .foregroundStyle(ReplayStyle.ink)
-                .phaseAnimator([CGFloat(1.5), -1.5]) { chevron, offset in
+                .phaseAnimator([CGFloat(1.5), -1.5]) { @Sendable [reduceMotion] chevron, offset in
                     chevron.offset(y: reduceMotion ? 0 : offset)
-                } animation: { _ in
+                } animation: { @Sendable [reduceMotion] _ in
                     reduceMotion ? nil : .easeInOut(duration: 1.1)
                 }
                 .frame(maxWidth: .infinity)

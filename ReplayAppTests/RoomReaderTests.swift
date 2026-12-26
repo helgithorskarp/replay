@@ -25,4 +25,30 @@ final class RoomReaderTests: XCTestCase {
         }
         await fulfillment(of: [asked], timeout: 10)
     }
+
+    /// What is in the room hears of it when the room changes, like in a
+    /// `GeometryReader`.
+    func testTheRoomIsMeasuredAgainWhenItChanges() async throws {
+        final class Seen { var last = CGSize.zero }
+        let seen = Seen()
+        let scene = try XCTUnwrap(
+            UIApplication.shared.connectedScenes.first as? UIWindowScene
+        )
+        let window = UIWindow(windowScene: scene)
+        let host = UIHostingController(rootView: RoomReader { room in
+            let _ = seen.last = room.size
+            Color.red
+        }.ignoresSafeArea())
+        window.rootViewController = host
+        window.isHidden = false
+        defer { window.isHidden = true }
+        for size in [CGSize(width: 300, height: 500), CGSize(width: 500, height: 300)] {
+            window.frame.size = size
+            for _ in 0..<50 where seen.last != size {
+                window.layoutIfNeeded()
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            XCTAssertEqual(seen.last, size)
+        }
+    }
 }
