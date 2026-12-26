@@ -232,6 +232,13 @@ struct FeedEditorTests {
             friends, after: [], slots: 45, window: 12, lookBar: 0.55,
             without: Set(41..<45)
         ).last == 33)
+        // So does one that has the page to itself, before a page of three.
+        friends[30].together = true
+        friends[30].alone = false
+        #expect(FeedRanker.storefrontOrder(
+            friends, after: [], slots: 45, window: 12, lookBar: 0.55,
+            without: Set(41..<45)
+        ).last == 33)
     }
 
     @Test("The post before the farewell is a strong one too, and about something else")

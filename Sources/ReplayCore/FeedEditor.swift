@@ -1322,6 +1322,7 @@ extension FeedRanker {
                     + EditorOverrides.double("SHINE", 0.08) * min(1.5, max(-1.5, look)),
                 solo: frames == 1, clip: desk.isClip(opener), peopled: people,
                 together: desk.presence(opener) >= 1.5,
+                alone: pageLaw.arrivingPage(of: spec).count == 1,
                 pages: pageLaw.pageCount(of: spec),
                 fill: pageLaw.arrivingFill(of: spec),
                 collection: spec.provenance.clusterID.contains("subject:")
@@ -1473,12 +1474,13 @@ extension FeedRanker {
 
     /// The end of a feed that is arranged to the last post.
     ///
-    /// The strongest of the second half with somebody in it closes the feed, people
-    /// together before somebody alone, and the strongest of the others stands before
-    /// it: strongest first would end on the two plainest pictures there are, and by the
-    /// last third a long feed has few good ones left to choose from. What found no
-    /// place, since the last screenful tells the same day, goes in above them, as far
-    /// down as it stands clear of that day.
+    /// The strongest of the second half with somebody in it closes the feed: people
+    /// together before somebody alone, and those who have the page to themselves before
+    /// three small pictures of them. The strongest of the others stands before it.
+    /// Strongest first would end on the two plainest pictures there are, and by the last
+    /// third a long feed has few good ones left to choose from. What found no place,
+    /// since the last screenful tells the same day, goes in above them, as far down as
+    /// it stands clear of that day.
     private static func finish(
         _ chosen: inout [Int], _ left: [Int], cards: [StorefrontCard],
         window: Int, lookBar: Double
@@ -1515,9 +1517,10 @@ extension FeedRanker {
                     && cards[index].subjects.allSatisfy { RecurringSubjectBudget.pet($0) == nil }
             }
             .sorted { cards[$0].appeal > cards[$1].appeal }
-        let people = closers.filter { cards[$0].peopled }
-        let last = (people.filter { cards[$0].together }
-            + people.filter { !cards[$0].together })
+        let together = closers.filter { cards[$0].together }
+        let last = (together.filter { cards[$0].alone }
+            + together.filter { !cards[$0].alone }
+            + closers.filter { cards[$0].peopled && !cards[$0].together })
             .first { close(with: $0, behind: 0) }
         if let last {
             _ = closers.first {
@@ -1644,6 +1647,8 @@ extension FeedRanker {
         var peopled: Bool
         /// The first picture is of two people or more.
         var together = false
+        /// The first page is one picture.
+        var alone = true
         var pages = 1
         /// How much of the first page its pictures cover.
         var fill = 1.0
