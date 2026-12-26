@@ -168,7 +168,7 @@ extension AppModel {
     /// away. A place says as much as the file does, and so does the other half of a Live
     /// Photo. Of those with neither, the large ones were nearly all taken by a camera, and
     /// they are the ones that cost something. What is left is about one shown photograph
-    /// in five, and judging by those alone keeps as much out of the feed as asking for all.
+    /// in five, and that keeps nearly as much out of the feed as asking for all.
     nonisolated static func wantsItsCamera(_ record: AssetRecord) -> Bool {
         let origin = record.provenance
         return record.mediaType == .photo && !origin.headerWasRead

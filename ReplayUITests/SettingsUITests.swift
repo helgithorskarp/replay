@@ -144,6 +144,40 @@ final class SettingsUITests: XCTestCase {
         XCTAssertFalse(row.exists, "nothing is left to list")
     }
 
+    /// The feed is made anew from that year on, and then from the beginning again.
+    func testTheFeedCanBeginWithAYear() throws {
+        openSettings()
+        let row = app.buttons.matching(
+            NSPredicate(format: "label BEGINSWITH 'Photos since'")
+        ).firstMatch
+        try XCTSkipUnless(row.waitForExistence(timeout: 5), "everything is from one year")
+        func choose(_ label: String) {
+            app.buttons[label].firstMatch.tap()
+            let menu = app.buttons["Menu"]
+            XCTAssertTrue(menu.waitForExistence(timeout: 240), "no feed after \(label)")
+            menu.tap()
+            app.buttons["Settings"].tap()
+            XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
+        }
+        row.tap()
+        XCTAssertTrue(app.buttons["The beginning"].waitForExistence(timeout: 5))
+        shoot("years")
+        let years = app.buttons.allElementsBoundByIndex.map(\.label).filter { Int($0) != nil }
+        let year = try XCTUnwrap(years.last)
+        choose(year)
+        let summary = app.staticTexts.matching(
+            NSPredicate(format: "label ENDSWITH %@", "since \(year)")
+        ).firstMatch
+        XCTAssertTrue(summary.waitForExistence(timeout: 5))
+        shoot("since-a-year")
+        row.tap()
+        choose("The beginning")
+        XCTAssertTrue(app.staticTexts.matching(
+            NSPredicate(format: "label CONTAINS 'photos and videos'")
+        ).firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(summary.exists)
+    }
+
     /// A debug build with the unlock switched on for this launch only.
     private func openTheUnlockPage(shop: String, largestText: Bool = false) {
         app = XCUIApplication()
