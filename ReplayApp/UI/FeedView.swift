@@ -1201,6 +1201,8 @@ struct FeedPagerView: UIViewRepresentable {
             if let parent { lastRecall = parent.recall }
             supersededBindingID = nil
             parent?.look.messages.dropHints()
+            // A photograph that is still opening leaves with its own words.
+            parent?.look.visit?.hasTheWords = false
             foot?.finishHeart()
         }
 

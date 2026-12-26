@@ -147,8 +147,12 @@ struct PlaceOnEarth: View {
         ZStack {
             if let visit = look.visit, visit.kind == kind {
                 EarthOverTheFeed(visit: visit).id(ObjectIdentifier(visit))
+                    // Whole when it comes. Nothing is left of it after a circle
+                    // has opened; when the post is gone it goes in a fade.
+                    .transition(.asymmetric(insertion: .identity, removal: .opacity))
             }
         }
+        .animation(ReplayStyle.appearing, value: look.visit == nil)
         // It was hidden, its photographs are gone, or there is a new feed.
         .onChange(of: front) { _, front in
             if let visit = look.visit, visit.kind == kind, visit.post.id != front { visit.end() }
@@ -193,6 +197,7 @@ private struct EarthOverTheFeed: View {
                     post: visit.post, page: model.carouselPage(for: visit.post.id),
                     count: visit.stage == .opening || !visit.hasTheWords ? nil : visit.words
                 )
+                .opacity(visit.hasTheWords ? 1 : 0)
                 .allowsHitTesting(false)
                 .accessibilityElement(children: .combine)
                 .accessibilityFocused($isOnTheWords)
