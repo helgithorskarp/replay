@@ -278,28 +278,28 @@ final class SoundDeskTests: XCTestCase {
         XCTAssertEqual(desk.gain(of: .song(second)), 1)
     }
 
-    func testAFingerSilencesTheClipItHolds() {
+    func testTheEarthSilencesTheClipBehindIt() {
         var desk = onClip()
         desk.tapClip()
         run(&desk, 1)
-        desk.holdClip(true)
+        desk.coverClip(true)
         run(&desk, 0.5)
         XCTAssertTrue(desk.voices.isEmpty)
         XCTAssertFalse(desk.shouldMove("clip"))
         XCTAssertTrue(desk.isClipHeard, "its sound is still on")
         XCTAssertEqual(desk.held, .playback)
-        desk.holdClip(false)
+        desk.coverClip(false)
         run(&desk, 1)
         XCTAssertEqual(desk.gain(of: .clip("clip")), 1)
     }
 
-    func testAFingerHoldsOnlyTheClipItIsOn() {
+    func testTheEarthStopsOnlyTheClipBehindIt() {
         var desk = onClip()
-        desk.holdClip(true)
+        desk.coverClip(true)
         XCTAssertFalse(desk.shouldMove("clip"))
-        desk.holdClip(false)
+        desk.coverClip(false)
         XCTAssertTrue(desk.shouldMove("clip"))
-        desk.holdClip(true)
+        desk.coverClip(true)
         desk.showClip("next")
         XCTAssertTrue(desk.shouldMove("next"))
     }

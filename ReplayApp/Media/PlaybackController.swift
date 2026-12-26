@@ -98,9 +98,9 @@ final class PlaybackController {
         change { $0.tapClip() }
     }
 
-    /// A finger resting on the clip stops it; lifting the finger lets it go on.
-    func holdClip(_ isHeld: Bool) {
-        change { $0.holdClip(isHeld) }
+    /// The earth in front of a clip stops it. It goes on when the page opens again.
+    func coverClip(_ isCovered: Bool) {
+        change { $0.coverClip(isCovered) }
     }
 
     // MARK: - The page

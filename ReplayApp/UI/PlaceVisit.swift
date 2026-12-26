@@ -57,7 +57,7 @@ final class PlaceVisit {
     func close() {
         stage = .closing
         globe.isFree = false
-        model.playback.holdClip(true)
+        model.playback.coverClip(true)
         begin { [self] in
             await makeReady()
             guard !Task.isCancelled else { return }
@@ -87,7 +87,7 @@ final class PlaceVisit {
             stage = .opening
             isShut = false
             if isAway { ticks += 1 }
-            model.playback.holdClip(false)
+            model.playback.coverClip(false)
             guard await Self.pause(IrisMove.opening) else { return }
             end()
         }
@@ -96,7 +96,7 @@ final class PlaceVisit {
     /// The feed is simply there again.
     func end() {
         move?.cancel()
-        model.playback.holdClip(false)
+        model.playback.coverClip(false)
         ended()
     }
 

@@ -103,8 +103,9 @@ struct SoundDesk {
     /// without has nothing to turn on and nothing to offer, and one still
     /// loading leaves the music alone until it can be heard.
     private var clipSoundtracks: [String: Bool] = [:]
-    /// The clip stands still: a finger is on it, or everything was paused.
-    private var isClipHeldByReader = false
+    /// The clip stands still: the earth is in front of it, or everything was
+    /// paused.
+    private var isClipCovered = false
     private var isClipPaused = false
     /// Off when the reader has told the iPhone not to play videos unasked.
     var clipsStartByThemselves = true {
@@ -160,7 +161,7 @@ struct SoundDesk {
             && (choices.takesOver || !isAnotherAppPlaying)
     }
 
-    private var isClipStill: Bool { isClipHeldByReader || isClipPaused || isClipWaiting }
+    private var isClipStill: Bool { isClipCovered || isClipPaused || isClipWaiting }
 
     /// A clip on its way out keeps moving until its sound has gone.
     func shouldMove(_ id: String) -> Bool {
@@ -297,7 +298,7 @@ struct SoundDesk {
         tapWaitsForClip = false
         // What stopped the last clip does not freeze this one.
         isClipPaused = false
-        isClipHeldByReader = false
+        isClipCovered = false
         isClipWaiting = id != nil && !clipsStartByThemselves
     }
 
@@ -338,10 +339,11 @@ struct SoundDesk {
         held = .ambient
     }
 
-    /// A clip under a finger stops at once, and eases back in when it lifts.
-    mutating func holdClip(_ isHeld: Bool) {
-        isClipHeldByReader = isHeld
-        guard isHeld, let clipID else { return }
+    /// A clip whose page closes into the earth stops at once, and eases back in
+    /// when the page opens. One that is only held goes on.
+    mutating func coverClip(_ isCovered: Bool) {
+        isClipCovered = isCovered
+        guard isCovered, let clipID else { return }
         voices.removeAll { $0.source == .clip(clipID) }
     }
 

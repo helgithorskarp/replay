@@ -618,7 +618,6 @@ struct FeedPagerView: UIViewRepresentable {
                     self?.parent?.look.touched()
                     self?.pageNudge.stop()
                 },
-                holdClip: { [weak self] in self?.parent?.model.playback.holdClip($0) },
                 didLetGo: { [weak self] in self?.applyDeferredUpdateIfNeeded() }
             )
 

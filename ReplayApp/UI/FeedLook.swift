@@ -168,16 +168,16 @@ struct PinchZoom {
 }
 
 /// Press and hold to see only the photograph, pinch to look closer: two UIKit
-/// recognisers on the paging view. A pinch moves the two fingers unevenly, so the
-/// scroll views usually see a drag first; the pinch may begin beside it and ends
-/// it. It counts only fingers that landed on a feed at rest, and no scrolling is
-/// left switched off. The zoom transforms the layers, so nothing is laid out again.
+/// recognisers on the paging view. A clip goes on under the finger, since all of
+/// it is what the reader holds it to see. A pinch moves the two fingers unevenly,
+/// so the scroll views usually see a drag first; the pinch may begin beside it and
+/// ends it. It counts only fingers that landed on a feed at rest, and no scrolling
+/// is left switched off. The zoom transforms the layers, so nothing is laid out
+/// again.
 @MainActor
 final class FeedLookGestures: NSObject, UIGestureRecognizerDelegate {
     private weak var pager: UICollectionView?
     private let look: FeedLook
-    /// Pauses the clip on screen while the reader holds.
-    private let holdClip: (Bool) -> Void
     /// A post, and not the card at the end.
     private let isOnPost: () -> Bool
     /// Every finger that lands on the feed, whatever becomes of it.
@@ -197,14 +197,12 @@ final class FeedLookGestures: NSObject, UIGestureRecognizerDelegate {
         look: FeedLook,
         isOnPost: @escaping () -> Bool,
         didTouch: @escaping () -> Void,
-        holdClip: @escaping (Bool) -> Void,
         didLetGo: @escaping () -> Void
     ) {
         self.pager = pager
         self.look = look
         self.isOnPost = isOnPost
         self.didTouch = didTouch
-        self.holdClip = holdClip
         self.didLetGo = didLetGo
         super.init()
         hold.minimumPressDuration = 0.35
@@ -223,10 +221,8 @@ final class FeedLookGestures: NSObject, UIGestureRecognizerDelegate {
         switch hold.state {
         case .began:
             Haptics.hold()
-            holdClip(true)
             update()
         case .ended, .cancelled, .failed:
-            holdClip(false)
             update()
         default:
             break

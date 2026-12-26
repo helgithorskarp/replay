@@ -318,7 +318,7 @@ final class PlaybackSoundTests: XCTestCase {
         XCTAssertEqual(player.volume, 0)
         XCTAssertEqual(soundtracks(of: player), [false])
         XCTAssertNotEqual(player.timeControlStatus, .paused, "silent, still moving")
-        playback.holdClip(true)
+        playback.coverClip(true)
         XCTAssertEqual(player.timeControlStatus, .paused)
     }
 
