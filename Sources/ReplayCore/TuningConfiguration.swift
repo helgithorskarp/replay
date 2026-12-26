@@ -207,9 +207,8 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
     /// aesthetic and face signals argue for it.
     public var junkProbeNoCameraJunkThreshold: Double
     /// How many assets in this library must already carry a camera-header result
-    /// before `CameraHeaderPrior` estimates the missing ones at all. Below it
-    /// every unknown reads the old midpoint, as it does for a new user whose
-    /// library is still in iCloud.
+    /// before `CameraHeaderPrior` estimates the missing ones from them. Below it
+    /// only a place or a Live Photo speaks for one.
     public var cameraHeaderPriorMinimumSample: Int
     /// How many attested assets a single provenance cell needs before its own
     /// rate is trusted over the roll's overall rate. Thirty is where a rate

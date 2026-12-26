@@ -28,8 +28,10 @@ import Foundation
 ///    hard gate that convicts on a missing header (`condemnBar`,
 ///    `screenAcquisitionCorroborated`, `SavedContentProvenance`) keeps its
 ///    conservative reading.
-/// 3. With no attested assets there is no prior and every unknown reads 0.5.
-///    Cells below the sample floor use the library's overall rate.
+/// 3. Cells below the sample floor use the library's overall rate. A library that has
+///    not answered yet, as every one on its first evening, has none: there a picture
+///    with a place, and a Live Photo, count as `witnessed`, and nothing is said about
+///    the others.
 public struct CameraHeaderPrior: Hashable, Sendable {
     /// The provenance cell an asset falls in. Both coordinates are facts about
     /// how the file arrived, never about what it depicts — the junk doctrine
@@ -42,6 +44,9 @@ public struct CameraHeaderPrior: Hashable, Sendable {
         public var media: Media
         /// Does the Photos database hold a capture location for this asset.
         public var hasCoordinate: Bool
+        /// Nothing taken off a page says where it was taken, and messengers take the
+        /// place out of what they send.
+        var isWitnessed: Bool { hasCoordinate || media == .livePhoto }
 
         public init(_ asset: AssetRecord) {
             switch asset.mediaType {
@@ -53,15 +58,20 @@ public struct CameraHeaderPrior: Hashable, Sendable {
         }
     }
 
+    /// How surely a camera wrote what has a place or is a Live Photo, before the library
+    /// has answered for itself.
+    static let witnessed = 0.95
+
     /// Cells that cleared the sample floor.
     private let cells: [Cell: Double]
-    /// The library's overall attested rate, used for a thin cell.
-    private let overall: Double
+    /// The library's overall attested rate, used for a thin cell. `nil` when too few
+    /// assets are attested to say anything.
+    private let overall: Double?
     /// How many assets the estimate was fitted on, carried so a feed can be
     /// traced back to the evidence that shaped it.
     public let attestedCount: Int
 
-    /// `nil` when too few assets are attested to say anything.
+    /// `nil` when it is switched off.
     public init?(
         assets: [AssetRecord],
         configuration: TuningConfiguration = .default
@@ -87,15 +97,13 @@ public struct CameraHeaderPrior: Hashable, Sendable {
             total += 1
             totalCamera += known ? 1 : 0
         }
-        guard total >= max(1, configuration.cameraHeaderPriorMinimumSample) else {
-            return nil
-        }
+        let isKnown = total >= max(1, configuration.cameraHeaderPriorMinimumSample)
         // Laplace, so a cell that happens to be unanimous does not claim
         // certainty it has not earned.
-        self.overall = (Double(totalCamera) + 0.5) / (Double(total) + 1)
+        self.overall = isKnown ? (Double(totalCamera) + 0.5) / (Double(total) + 1) : nil
         var table: [Cell: Double] = [:]
         let floor = max(1, configuration.cameraHeaderPriorMinimumCell)
-        for (cell, bucket) in attested where bucket.n >= floor {
+        for (cell, bucket) in attested where isKnown && bucket.n >= floor {
             table[cell] = (Double(bucket.camera) + 0.5) / (Double(bucket.n) + 1)
         }
         self.cells = table
@@ -104,10 +112,12 @@ public struct CameraHeaderPrior: Hashable, Sendable {
 
     /// The value the probe should read for this asset's camera-header feature.
     /// A known header answers for itself; nothing here can override it.
-    public func value(for asset: AssetRecord) -> Double {
+    public func value(for asset: AssetRecord) -> Double? {
         let provenance = asset.provenance
         if provenance.headerWasRead { return provenance.headerAttested ? 1 : 0 }
-        return cells[Cell(asset)] ?? overall
+        let cell = Cell(asset)
+        guard let overall else { return cell.isWitnessed ? Self.witnessed : nil }
+        return cells[cell] ?? overall
     }
 
     /// Stamp the estimate onto every asset whose header is unknown. Run once

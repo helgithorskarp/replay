@@ -232,6 +232,31 @@ struct ProvenanceVerdictTests {
         }
     }
 
+    /// The first evening: no file has been opened yet. A place or a moving picture says
+    /// what a file would, and the rest says nothing.
+    @Test("Before any header is read a place speaks for its picture")
+    func firstEvening() {
+        func ask(_ media: MediaType, placed: Bool, of others: [AssetRecord] = []) -> Double? {
+            var asset = Self.asset(
+                "new", hasCameraMetadata: nil,
+                coordinate: placed ? Coordinate(latitude: 51.5, longitude: -0.1) : nil
+            )
+            asset.mediaType = media
+            return CameraHeaderPrior(assets: others + [asset])?
+                .applied(to: [asset])[0].provenance.cameraConfidence
+        }
+        #expect(ask(.photo, placed: true) == CameraHeaderPrior.witnessed)
+        #expect(ask(.livePhoto, placed: false) == CameraHeaderPrior.witnessed)
+        #expect(ask(.photo, placed: false) == nil)
+        #expect(ask(.video, placed: false) == nil)
+        // Where the library has answered for its own kind, that counts.
+        let lost = (0..<100).map {
+            Self.asset("old-\($0)", hasCameraMetadata: false, coordinate: Coordinate(latitude: 51.5, longitude: -0.1))
+        }
+        #expect(ask(.photo, placed: true, of: lost) ?? 1 < 0.1)
+        #expect(ask(.livePhoto, placed: false, of: lost) ?? 1 < 0.1)
+    }
+
     // MARK: - the grep acceptance
 
     /// The tri-state is unpacked in one place, and this check keeps it there.
