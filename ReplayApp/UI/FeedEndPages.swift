@@ -88,8 +88,9 @@ struct EmptyFeedView: View {
             )
         case let .tooFewChosen(count):
             return .init(
-                title: "Not enough for a post yet",
-                detail: "Replay couldn’t make a post from the \(model.librarySays(count)) you picked. Add more photos from the same day or trip.",
+                title: "Nothing to show yet",
+                // One photograph is enough for a post, so it is not how many.
+                detail: "Replay couldn’t make a post from the \(model.librarySays(count)) you picked. It leaves out screenshots, saved pictures and photos of documents.",
                 action: .init("Add more photos") { model.presentLimitedLibraryPicker() },
                 other: settings
             )
@@ -109,7 +110,7 @@ struct EmptyFeedView: View {
         case let .nothingUsable(count):
             return .init(
                 title: "Nothing to show yet",
-                detail: "Replay looked through \(model.librarySays(count)) and couldn’t make a post from them. It leaves out screenshots, saved pictures and photos of documents.",
+                detail: "Replay looked through \(model.librarySays(count)) and couldn’t make a post from \(count == 1 ? "it" : "them"). It leaves out screenshots, saved pictures, photos of documents, and anything without a date.",
                 other: settings
             )
         case let .inICloud(most):
