@@ -182,6 +182,17 @@ extension AppModel {
         return true
     }
 
+    /// The last rebuild of a first scan reads the whole feed before it takes the old
+    /// one's place, which can be hundreds of photographs. Somebody at the end of the
+    /// old one gets its next posts meanwhile, each as soon as it has been read.
+    func showWhatWasJustRead() {
+        guard visionPassAttemptedAll, persisted.checkpoint.lastCompletedAt == nil,
+              clearedDepth > posts.count,
+              persisted.feedState.streamingReveal?.isOpen == true
+        else { return }
+        publishPersistedState()
+    }
+
     private var promisedPostIDs: Set<String> {
         Set(persisted.feedState.streamingReveal?.revealedPostIDs ?? [])
     }
@@ -287,6 +298,7 @@ extension AppModel {
                 running -= 1
                 count += 1
                 lesson = max(lesson, await keep(result, headers: &headers))
+                showWhatWasJustRead()
                 if waitIsFinishing { updateWaitLine() }
                 dispatch()
             }

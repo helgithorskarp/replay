@@ -76,6 +76,20 @@ final class ZeroLagRevealTests: XCTestCase {
         )
     }
 
+    /// Everything has been looked at, and the last rebuild reads the whole feed.
+    @MainActor
+    func testTheFeedGrowsWhileTheRestOfItIsRead() {
+        let model = modelAtTheEndOfAPass(posts: 30, unread: [24, 27])
+        model.phase = .indexing
+        model.openFeed()
+        XCTAssertEqual(model.posts.count, 24)
+        model.visionPassAttemptedAll = true
+        model.persisted.signals["asset-24"]?.textReadLongestSide = 1_024
+        model.persisted.signals["asset-24"]?.framing = PhotoFraming()
+        model.showWhatWasJustRead()
+        XCTAssertEqual(model.posts.count, 27)
+    }
+
     /// The earth opens on the first page once that is on the screen at full
     /// quality, and not before.
     @MainActor

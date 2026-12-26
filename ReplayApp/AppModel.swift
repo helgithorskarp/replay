@@ -1018,7 +1018,11 @@ final class AppModel {
 
         if await passShouldLeave(passGen: passGen, at: "finalRebuild") { return }
         visionPassAttemptedAll = true
-        // The whole feed is read before any of it takes the old one's place.
+        // The whole feed is read before any of it takes the old one's place. Until
+        // then somebody has to have enough of the old one.
+        _ = await readOn(
+            posts: 8, width: { scoringWidth }, isUrgent: true, passGen: passGen
+        )
         guard let output = await rebuiltFeed(readingThrough: .max, passGen: passGen)
         else {
             _ = await passShouldLeave(passGen: passGen, at: "finalRebuild")
