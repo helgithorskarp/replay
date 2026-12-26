@@ -127,8 +127,11 @@ extension AppModel {
         stories += tellable(besides: stories, readFirst: true).filter(isReadyToBeTold)
         let ready = stories.filter(isReadyToBeTold)
         var asked: [PostSpec] = []
-        if ready.count < WaitStories.few, !isReadingStories, !waitIsFinishing {
+        if !isReadingStories, !waitIsFinishing,
+           ready.count(where: hasAPlace) < WaitStories.few {
             asked = tellable(besides: ready, readFirst: false)
+            // Enough to tell, and only a place is still worth reading for.
+            if ready.count >= WaitStories.few { asked.removeAll { !hasAPlace($0) } }
             if !asked.isEmpty { stories = ready + asked }
         }
         guard !asked.isEmpty || stories != waitStories else { return }
@@ -151,6 +154,12 @@ extension AppModel {
                 passGen: passGen
             )
         }
+    }
+
+    /// One with a light is being read, and those without come after it.
+    var aPlaceIsComing: Bool {
+        isReadingStories && !waitIsFinishing
+            && waitStories.contains { hasAPlace($0) && !isReadyToBeTold($0) }
     }
 
     private func isReadyToBeTold(_ story: PostSpec) -> Bool {

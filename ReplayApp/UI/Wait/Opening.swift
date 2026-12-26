@@ -268,7 +268,8 @@ final class Opening {
         guard !isNearlyDone(model),
               let picture = OpeningPicture.next(
                   of: model.openingPictures(on: globe), shown: told, lately: lately
-              )
+              ),
+              picture.light != nil || !model.aPlaceIsComing
         else { return }
         told.insert(picture.assetID)
         guard let post = model.openingPost(of: picture),

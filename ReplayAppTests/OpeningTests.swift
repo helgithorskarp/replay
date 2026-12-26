@@ -347,6 +347,19 @@ struct OpeningTests {
         #expect(!model.formingPosts.contains { $0.orderedAssetIDs == ["35"] })
     }
 
+    /// Three that have been read are enough to tell. When they know no place, one that
+    /// does is read all the same, and they wait for it.
+    @Test func aStoryWithAPlaceIsReadBeforeThoseWithoutAreTold() {
+        let records = (0..<40).map { record($0, days: Double($0), at: $0 == 39 ? lisbon : nil) }
+        let model = waiting(records, read: [30, 31, 32, 33])
+        #expect(!model.aPlaceIsComing)
+        model.beginWaitStories(with: (0..<40).map { post($0, [$0]) }, passGen: 0)
+        #expect(model.formingPosts.map(\.orderedAssetIDs) == [["30"], ["31"], ["32"], ["33"], ["39"]])
+        #expect(model.aPlaceIsComing)
+        model.waitIsFinishing = true
+        #expect(!model.aPlaceIsComing, "nothing more is read, so nobody waits")
+    }
+
     /// After the last photograph the earth goes on moving, and does not begin with
     /// the turn of its swing, where it stands.
     @Test func theEarthMovesOnAfterAPhotograph() {
