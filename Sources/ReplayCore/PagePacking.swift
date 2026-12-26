@@ -96,6 +96,9 @@ public enum PagePacker {
     /// same plan on a measured feed; it has to be positive and finite.
     static let fillWeight = 3.0
 
+    /// Plans whose prices are this close cover the same but for a few points.
+    static let sameFill = 0.01
+
     /// What a page pays for cutting a moment in half, and earns for holding one
     /// whole. Kept well below one page, so that it only breaks ties between
     /// plans of equal length and never buys worse shapes.
@@ -155,9 +158,9 @@ public enum PagePacker {
                 guard let fill = fill(range, shape) else { continue }
                 let cost = 1 + fillWeight * (1 - fill)
                     + momentCost(range, moments) + best[range.upperBound].cost
-                // Ties go to the fuller page.
-                if cost < best[i].cost - 1e-9
-                    || (cost < best[i].cost + 1e-9 && shape.count > best[i].page.frames.count) {
+                // Ties, which nobody could see, go to the fuller page.
+                let tie = shape.count > best[i].page.frames.count ? sameFill : -1e-9
+                if cost < best[i].cost + tie {
                     best[i] = (cost, Page(shape: shape, frames: range))
                 }
             }

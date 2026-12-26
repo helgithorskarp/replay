@@ -154,6 +154,25 @@ struct PagePackingTests {
         #expect(pages([nil, nil, nil]) == [0..<3])
     }
 
+    @Test("Of two plans that cover the same but for a few points, the fuller page comes first")
+    func tiedPlans() {
+        /// Two pictures and one, or one and two, which cover this much more.
+        func opening(oneAndTwo more: Double) -> Int? {
+            PagePacker.plan(
+                frames([1, 1, 1]), layout: .carousel, archetype: .montage, on: .reference
+            ) { range, shape in
+                switch shape {
+                case .full: 0.45
+                case .band: range.lowerBound == 0 ? 1 : 1 + more
+                case .stack, .lead: nil
+                }
+            }.first?.frames.count
+        }
+        #expect(opening(oneAndTwo: 0) == 2)
+        #expect(opening(oneAndTwo: 0.002) == 2)
+        #expect(opening(oneAndTwo: 0.02) == 1)
+    }
+
     @Test("Frames two minutes apart are two moments")
     func momentsByTheClock() {
         let start = Date(timeIntervalSince1970: 1_700_000_000)
