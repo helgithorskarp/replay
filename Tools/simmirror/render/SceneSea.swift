@@ -371,10 +371,12 @@ func pool(_ s: Settings) -> Scene {
     if let q = s.list("towel") {
         let cloth = scene.material(Material(.plain, V3(0.80, 0.77, 0.70), rough: 0.95, bumps: 0.006, bump: 0.5))
         let band = scene.material(Material(.plain, V3(0.09, 0.22, 0.34), rough: 0.95, bumps: 0.006, bump: 0.5))
+        // Stripes of sixteen cells, so that they change from one row of the mesh to the next.
+        let cell: Float = 0.0075
         scene.put(
             solid(
-                from: V3(-0.50, -0.02, -0.92), to: V3(0.50, 0.10, 0.92), cell: 0.0085,
-                material: { abs(fmod($0.z + 0.94, 0.235) - 0.117) < 0.058 ? band : cloth }
+                from: V3(-0.51, -0.02, -0.93), to: V3(0.51, 0.10, 0.93), cell: cell,
+                material: { fmod($0.z + 0.93, 32 * cell) < 16 * cell ? band : cloth }
             ) { p in
                 let fold = 0.050 * max(0, Noise.layers(p.x * 2.9 + 1.1 * p.z, p.z * 1.3, 3, 9)) + 0.004
                 let bend = V2(p.x + 0.045 * Noise.one(p.z * 2.3, 1, 3), p.z + 0.05 * Noise.one(p.x * 2.6, 5, 4))

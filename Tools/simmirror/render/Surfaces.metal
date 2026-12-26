@@ -278,7 +278,7 @@ inline void paving(thread Surface& s, constant Material& m) {
     float cloudy = noise(s.p * 0.55f + 3) + 0.5f * noise(s.p * 1.7f);
     float3 stone = m.colour.rgb * (0.82f + 0.26f * h.x) * mix(float3(1.03f, 0.99f, 0.92f), float3(0.98f, 1.0f, 1.03f), h.y);
     stone *= 1 + 0.17f * vein.x + 0.07f * fine.x - 0.09f * ramp(cloudy, 0.1f, 0.8f);
-    float pit = ramp(noise(float3(p.x * 34, h.x * 9, p.y * 85)), 0.52f, 0.68f) * ramp(vein.x, -0.1f, 0.4f);
+    float pit = ramp(noise(float3(p.x * 34 + 0.9f * noise(s.p * 47), h.x * 9 + p.x * 11, p.y * 85 + 1.6f * noise(s.p * 39))), 0.52f, 0.68f) * ramp(vein.x, -0.1f, 0.4f);
     stone *= 1 - 0.42f * pit;
     float out = max(abs(s.p.x) - m.glow.x, abs(s.p.z) - m.glow.y);
     float splash = 0.36f + 0.42f * noise(s.p * 0.9f) + 0.20f * noise(s.p * 3.1f) + 0.05f * noise(s.p * 14);
