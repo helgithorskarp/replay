@@ -237,16 +237,16 @@ struct OpeningTests {
     // MARK: The photographs
 
     private func picture(
-        _ id: Int, _ subject: OpeningPicture.Subject, light: Int?
+        _ id: Int, _ gladness: Double, light: Int?
     ) -> OpeningPicture {
-        OpeningPicture(id: "post-\(id)", assetID: "\(id)", subject: subject, light: light)
+        OpeningPicture(id: "post-\(id)", assetID: "\(id)", gladness: gladness, light: light)
     }
 
-    @Test func peopleComeFirstAndNoLightTwiceInARow() {
+    @Test func theGladdestComesFirstAndNoLightTwiceInARow() {
         let pictures = [
-            picture(0, .scene, light: 0), picture(1, .person, light: 1),
-            picture(2, .animal, light: 2), picture(3, .person, light: 1),
-            picture(4, .person, light: nil),
+            picture(0, 0.5, light: 0), picture(1, 0.9, light: 1),
+            picture(2, 0.6, light: 2), picture(3, 0.9, light: 1),
+            picture(4, 0.8, light: nil),
         ]
         var shown: Set<String> = [], lately: [Int] = [], order: [String] = []
         while let next = OpeningPicture.next(of: pictures, shown: shown, lately: lately) {

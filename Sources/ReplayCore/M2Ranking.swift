@@ -279,6 +279,8 @@ public struct RankingResult: Codable, Hashable, Sendable {
     /// Once what a crop may not lose is measured (`VisionSignals.framing`), the next
     /// arrangement shows one that does.
     public var fullerTakes: [String: [String]]?
+    /// What the head thinks of every photograph shown. Nil without a head.
+    public var worth: [String: Double]?
 
     public init(
         posts: [PostSpec],
@@ -289,7 +291,8 @@ public struct RankingResult: Codable, Hashable, Sendable {
         mintedCandidates: [PostCandidate]? = nil,
         arrangedOpening: Int? = nil,
         unaskedTakes: [String: [String]]? = nil,
-        fullerTakes: [String: [String]]? = nil
+        fullerTakes: [String: [String]]? = nil,
+        worth: [String: Double]? = nil
     ) {
         self.posts = posts
         self.selectedCandidateIDs = selectedCandidateIDs
@@ -299,6 +302,7 @@ public struct RankingResult: Codable, Hashable, Sendable {
         self.mintedCandidates = mintedCandidates
         self.arrangedOpening = arrangedOpening
         self.unaskedTakes = unaskedTakes
+        self.worth = worth
         self.fullerTakes = fullerTakes
     }
 
@@ -1906,7 +1910,8 @@ public enum FeedRanker {
             warnings: warnings,
             mintedIndices: coherence.mintedIndices,
             arrangedOpening: storefront, unaskedTakes: repeats.unasked,
-            fullerTakes: repeats.fuller
+            fullerTakes: repeats.fuller,
+            worth: context.worths(of: selected.flatMap { prepared[$0].spec.orderedAssetIDs })
         )
     }
 
@@ -8060,7 +8065,7 @@ public enum FeedRanker {
         warnings: [String],
         mintedIndices: [Int] = [],
         arrangedOpening: Int = 0, unaskedTakes: [String: [String]] = [:],
-        fullerTakes: [String: [String]] = [:]
+        fullerTakes: [String: [String]] = [:], worth: [String: Double] = [:]
     ) -> RankingResult {
         let baseByIndex = Dictionary(uniqueKeysWithValues: base.map { ($0.index, $0) })
         let selectedSet = Set(selected)
@@ -8106,7 +8111,8 @@ public enum FeedRanker {
                 : published.map { prepared[$0].candidate },
             arrangedOpening: arrangedOpening,
             unaskedTakes: unaskedTakes.isEmpty ? nil : unaskedTakes,
-            fullerTakes: fullerTakes.isEmpty ? nil : fullerTakes
+            fullerTakes: fullerTakes.isEmpty ? nil : fullerTakes,
+            worth: worth.isEmpty ? nil : worth
         )
     }
 

@@ -110,18 +110,47 @@ public struct WaitEstimate: Equatable, Sendable {
 ///
 /// The feed opens with its best posts, and they are met there for the first
 /// time. A sketch made half way through the wait knows most of them already,
-/// near its own top, so the globe tells the other end of it. What the sketch
-/// could not know is put right when the feed is ready.
+/// near its own top, so the globe tells the best of the other half. What the
+/// sketch could not know is put right when the feed is ready.
 public enum WaitStories {
     /// How many posts a reader meets before anything the globe has shown.
     public static let kept = 10
+    /// More than are told while the usual feed is made. Each has to be read before it
+    /// is shown, and the opening waits for the same reader.
+    public static let atOnce = 6
+    /// With fewer left, the next sketch is asked for more.
+    public static let few = 3
 
-    /// The globe's stories, in the order it tells them.
-    public static func tellable(_ queue: [PostSpec]) -> [PostSpec] {
+    /// The globe's stories, the one to tell first in front.
+    public static func tellable(
+        _ queue: [PostSpec], told: Set<String> = [], gladness: (String) -> Double
+    ) -> [PostSpec] {
         // An early arrangement has few posts, all of them from the best days. The
         // feed is going to open with those, so there is nothing to tell yet.
         guard queue.count > kept * 2 else { return [] }
-        return queue.suffix(kept).reversed()
+        let half = queue.dropFirst(max(kept, queue.count / 2))
+            .filter { told.isDisjoint(with: $0.orderedAssetIDs) }
+        let glad = half.map { post -> Double in
+            post.orderedAssetIDs.map(gladness).max() ?? 0
+        }
+        let order = half.indices.sorted {
+            glad[$0] == glad[$1] ? $0 < $1 : glad[$0] > glad[$1]
+        }
+        return order.prefix(atOnce).map { half[$0] }
+    }
+
+    /// How glad somebody would be to see this photograph come out of the earth: as the
+    /// feed itself likes it (`RankingResult.worth`), and more when there is a face to
+    /// see again, or an animal.
+    public static func gladness(
+        of signal: VisionSignals, worth: Double?, isClip: Bool
+    ) -> Double {
+        let hasSomebody = !signal.faceRects.isEmpty || signal.framing?.people.isEmpty == false
+        let hasAnimal = signal.framing?.animals.isEmpty == false
+        return (worth ?? signal.aestheticScore) + (hasSomebody ? 0.2 : hasAnimal ? 0.1 : 0)
+            // Of a clip the rest would have to be looked at first, which takes a lane
+            // for as long as five photographs do.
+            - (isClip ? 1 : 0)
     }
 
     /// The feed with every post the globe has shown a photograph of moved out

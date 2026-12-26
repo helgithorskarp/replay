@@ -86,6 +86,10 @@ extension AppModel {
                 asWholeFeed: asWholeFeed, libraryIsRead: libraryIsRead, around: base,
                 near: part, madeOf: known
             )
+            // A story of an earlier sketch keeps its worth: nothing else is on that scale.
+            if phase == .indexing, let worth = output.rankingResult.worth {
+                sketchWorth.merge(worth) { $1 }
+            }
             if let placing { output.state.queue = placing(output.state.queue) }
             return output
         }

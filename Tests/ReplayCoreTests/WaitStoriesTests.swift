@@ -19,17 +19,44 @@ struct WaitStoriesTests {
         }
     }
 
+    /// The better half is met in the feed. Of the other one the globe tells what
+    /// somebody would like best to see, and that first.
     @Test func theBestPostsOfTheSketchAreNeverTold() {
-        let told = WaitStories.tellable(queue(30)).map(\.id)
-        #expect(told == (20..<30).reversed().map { "post-\($0)" })
+        let liked = ["photo-3": 1, "photo-14": 0.99, "photo-28": 0.9, "photo-17": 0.7]
+        let told = WaitStories.tellable(queue(30)) { liked[$0] ?? 0.5 }.map(\.id)
+        #expect(told == ["post-28", "post-17", "post-15", "post-16", "post-18", "post-19"])
+    }
+
+    @Test func nothingIsToldTwice() {
+        let told = WaitStories.tellable(queue(30), told: ["photo-15", "photo-17"]) { _ in 0 }
+        #expect(told.map(\.id).prefix(3) == ["post-16", "post-18", "post-19"])
+    }
+
+    /// Somebody's face before a prettier view, but not a face that nobody would miss
+    /// before the best view of the year.
+    @Test func aFaceIsWhatSomebodyIsGladToSee() {
+        func gladness(faces: Int, worth: Double, isClip: Bool = false) -> Double {
+            let signal = VisionSignals(
+                assetID: "a", aestheticScore: 0.5, isUtility: false,
+                faceRects: Array(
+                    repeating: NormalizedRect(x: 0.4, y: 0.4, width: 0.2, height: 0.2),
+                    count: faces
+                ),
+                sceneLabels: [], featureVector: []
+            )
+            return WaitStories.gladness(of: signal, worth: worth, isClip: isClip)
+        }
+        #expect(gladness(faces: 1, worth: 0.55) > gladness(faces: 0, worth: 0.7))
+        #expect(gladness(faces: 2, worth: 0.3) < gladness(faces: 0, worth: 0.7))
+        #expect(gladness(faces: 2, worth: 0.9, isClip: true) < gladness(faces: 0, worth: 0.2))
     }
 
     /// What the globe tells is held back from the opening, so an early arrangement
     /// with nothing but the best posts in it must not be told.
     @Test func aShortFeedIsKeptForTheFeed() {
-        #expect(WaitStories.tellable(queue(20)).isEmpty)
-        #expect(WaitStories.tellable([]).isEmpty)
-        #expect(WaitStories.tellable(queue(21)).count == 10)
+        #expect(WaitStories.tellable(queue(20)) { _ in 0 }.isEmpty)
+        #expect(WaitStories.tellable([]) { _ in 0 }.isEmpty)
+        #expect(WaitStories.tellable(queue(21)) { _ in 0 }.count == WaitStories.atOnce)
     }
 
     @Test func whatTheGlobeHasShownLeavesTheOpening() {

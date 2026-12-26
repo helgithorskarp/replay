@@ -279,16 +279,16 @@ if environment["REPLAY_SIM_FIRST_MINUTE"] != nil {
             + " %d told on the globe; %d posts read; %d asked who smiles, %d measured,"
             + " %d posts with a better take",
         played.openedAt, played.opening.count, played.looked, played.looksSpent,
-        played.arrangements, played.finishing, played.told,
+        played.arrangements, played.finishing, played.told.count,
         played.pages.count, played.smiles, played.crops, played.happier
     ))
     for wait in played.waits {
         print(String(format: "  post %d kept the reader waiting %.1f s", wait.post + 1, wait.seconds))
     }
     if let path = environment["REPLAY_SIM_FEED"] {
-        struct Given: Encodable { var chapter: [String]; var pages: [PostSpec] }
-        try! JSONEncoder().encode(Given(chapter: played.chapter, pages: played.pages))
-            .write(to: URL(fileURLWithPath: path))
+        struct Given: Encodable { var chapter: [String]; var told: [String]; var pages: [PostSpec] }
+        let given = Given(chapter: played.chapter, told: played.told, pages: played.pages)
+        try! JSONEncoder().encode(given).write(to: URL(fileURLWithPath: path))
     }
     exit(0)
 }

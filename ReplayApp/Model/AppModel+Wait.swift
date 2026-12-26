@@ -19,6 +19,7 @@ extension AppModel {
         openingPhotographs = []
         waitResumedUntil = nil
         waitStories = []
+        sketchWorth = [:]
         photographsOnTheGlobe = []
         photographsKeptOffTheGlobe = []
         indexingProgress = nil
@@ -101,21 +102,21 @@ extension AppModel {
         return waitStories
     }
 
-    /// Gives the globe places to go, as soon as there is a first arrangement.
-    /// Runs beside the scan, which does not wait.
+    /// Gives the globe places to go, as soon as there is a sketch to choose them
+    /// from, and again when it has told nearly all of them. Runs beside the scan,
+    /// which does not wait.
     func beginWaitStories(with queue: [PostSpec], passGen: Int) {
-        guard phase == .indexing, waitStories.isEmpty, !isReadingStories else { return }
-        let stories = WaitStories.tellable(queue)
-        guard !stories.isEmpty else { return }
-        // One photograph of each, read like any other before it is shown. Of a clip
-        // the rest would have to be looked at first, which takes a lane for as long
-        // as five photographs do.
-        func worth(_ id: String) -> Double {
-            (assetsByStableID[id]?.mediaType == .video ? 0 : 1)
-                + (persisted.signals[id]?.aestheticScore ?? 0)
+        let left = waitStories.count {
+            photographsOnTheGlobe.isDisjoint(with: $0.orderedAssetIDs)
         }
-        let faces = stories.prefix(WaitStories.kept).compactMap { post in
-            post.orderedAssetIDs.max { worth($0) < worth($1) }
+        guard phase == .indexing, !isReadingStories, left < WaitStories.few else { return }
+        let stories = WaitStories.tellable(
+            queue, told: photographsOnTheGlobe, gladness: gladness
+        )
+        guard !stories.isEmpty else { return }
+        // One photograph of each, read like any other before it is shown.
+        let faces = stories.compactMap { post in
+            post.orderedAssetIDs.max { gladness(of: $0) < gladness(of: $1) }
         }
         // Each may be told as soon as it has been read (`isReadAndClear`).
         waitStories = stories
@@ -131,6 +132,15 @@ extension AppModel {
                 passGen: passGen
             )
         }
+    }
+
+    /// See `WaitStories.gladness`.
+    func gladness(of id: String) -> Double {
+        guard let signal = persisted.signals[id] else { return -1 }
+        return WaitStories.gladness(
+            of: signal, worth: sketchWorth[id],
+            isClip: assetsByStableID[id]?.mediaType == .video
+        )
     }
 
     /// The feed will open with the first of these, unless a better arrangement

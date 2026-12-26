@@ -49,8 +49,8 @@ struct FirstMinute {
         var looked = 0
         var looksSpent = 0
         var arrangements = 0
-        /// Photographs the globe showed.
-        var told = 0
+        /// The photographs the globe opened on, in order.
+        var told: [String] = []
         /// Photographs in which somebody looked who smiles, other takes of which the crop
         /// was measured, and how many posts show another one for either.
         var smiles = 0
@@ -90,6 +90,8 @@ struct FirstMinute {
         var takes: [String: [String]]
         /// By one that may leave ground around it: takes that may fill the phone.
         var fuller: [String: [String]]
+        /// What the head thinks of its photographs.
+        var worth: [String: Double]
         /// What it was made of, and what is missing of the days it opens with.
         var known: Set<String>
         /// The posts it was arranged around.
@@ -140,6 +142,7 @@ struct FirstMinute {
         var days = OpeningDays()
         // What the globe tells meanwhile, which then leaves the opening.
         var stories: [PostSpec] = []
+        var storyWorth: [String: Double] = [:]
         var storyAt = Double.infinity
         var told = Set<String>()
         var resumesAt = 0.0
@@ -175,6 +178,7 @@ struct FirstMinute {
                 posts: output.state.queue, startedAt: now,
                 takes: output.rankingResult.unaskedTakes ?? [:],
                 fuller: output.rankingResult.fullerTakes ?? [:],
+                worth: output.rankingResult.worth ?? [:],
                 known: Set(known.keys), promised: Set(promised.map(\.id))
             )
             arrangedPosts = making?.posts.count ?? 0
@@ -186,6 +190,11 @@ struct FirstMinute {
         ) -> [String: [String]] {
             let shown = Set(made.posts.prefix(smilingPosts).flatMap(\.orderedAssetIDs))
             return takes.filter { shown.contains($0.key) }
+        }
+        func gladness(of id: String) -> Double {
+            known[id].map {
+                WaitStories.gladness(of: $0, worth: storyWorth[id], isClip: isClip(id))
+            } ?? -1
         }
         func look(at id: String, _ signal: VisionSignals?) {
             known[id] = signal
@@ -204,7 +213,6 @@ struct FirstMinute {
                 publishedDepth: cleared(queue)
             )
             outcome.openedAt = now
-            outcome.told = told.count
             outcome.looked = made.looked
             outcome.looksSpent = known.count
             outcome.finishing = isFinishing ? now - outcome.finishing : 0
@@ -264,15 +272,25 @@ struct FirstMinute {
                 guard !stories.isEmpty else { break }
                 let story = stories.removeFirst()
                 if let face = story.orderedAssetIDs.max(by: {
-                    (known[$0]?.aestheticScore ?? 0) < (known[$1]?.aestheticScore ?? 0)
-                }) { told.insert(face) }
+                    gladness(of: $0) < gladness(of: $1)
+                }) {
+                    told.insert(face)
+                    outcome.told.append(face)
+                }
             }
             if !isOpen, let made = making, made.ready <= now, !made.isRead {
-                if stories.isEmpty {
-                    stories = WaitStories.tellable(made.posts)
-                    let ahead = Double(min(stories.count, WaitStories.kept))
-                    storyAt = stories.isEmpty ? .infinity
-                        : now + wordSeconds + readerSeconds * ahead
+                if stories.count < WaitStories.few {
+                    storyWorth = made.worth
+                    stories = WaitStories.tellable(
+                        made.posts, told: told, gladness: gladness
+                    )
+                    // The first one is told as soon as it is read, and there is time to
+                    // read the others while it stands.
+                    if stories.isEmpty {
+                        storyAt = .infinity
+                    } else if storyAt == .infinity {
+                        storyAt = now + wordSeconds + 2 * readerSeconds
+                    }
                 }
                 making?.posts = WaitStories.holdingBack(made.posts, told: told)
                 if made.posts.count > WaitStories.kept * 2 {

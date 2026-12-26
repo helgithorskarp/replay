@@ -95,6 +95,8 @@ final class AppModel {
     @ObservationIgnored var rebuildSeconds = 5.0
     /// The stories the globe may tell while the first feed is being made.
     @ObservationIgnored var waitStories: [PostSpec] = []
+    /// What the sketches so far think of their photographs.
+    @ObservationIgnored var sketchWorth: [String: Double] = [:]
     /// The feed is in place behind the earth, which is on its way to the first
     /// post. See `AppModel.arrive`.
     var isArriving = false
