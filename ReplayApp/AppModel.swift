@@ -2523,18 +2523,19 @@ final class AppModel {
     func applyCropHintsAndHardFilters() {
         let assetsByID = assetsByStableID
         let hiddenAssets = persisted.feedState.hiddenAssetIDs
-        let unavailableAssets = unavailableAssetIDs
+        let unavailableAssets = unavailableAssetIDs.subtracting(goneWhileReading)
         let heldPostID = heldDeletedPostID
         let ranges = persisted.feedState.excludedDateRanges
         let hiddenPosts = persisted.preferences.hiddenPostIDs
-        persisted.feedState.queue = persisted.feedState.queue.compactMap { source in
-            guard !hiddenPosts.contains(source.id),
+        persisted.feedState.queue = persisted.feedState.queue.compactMap { whole in
+            // Nobody could read it, and that is no reason to take the others away.
+            guard !hiddenPosts.contains(whole.id),
+                  let source = without(whole, unavailableAssets.contains),
                   source.orderedAssetIDs.allSatisfy({ id in
                       guard !hiddenAssets.contains(id) else { return false }
                       guard let asset = assetsByID[id],
                             !goneWhileReading.contains(id)
                       else { return source.id == heldPostID }
-                      guard !unavailableAssets.contains(id) else { return false }
                       return !ranges.contains(where: { $0.contains(asset.creationDate) })
                   })
             else { return nil }

@@ -21,14 +21,44 @@ extension AppModel {
     }
 
     func isCleared(_ post: PostSpec, isNew: Bool = false) -> Bool {
-        post.orderedAssetIDs.allSatisfy { id in
-            if clipsInDoubt.holdsBack(id, inLatest: isNew) { return false }
-            if clearedAssetIDs.contains(id) { return true }
-            guard ReadBeforeShow.isCleared(persisted.signals[id]),
-                  !needsFraming(id) || shownUnmeasuredAssetIDs.contains(id),
-                  !isOwnPage(id) else { return false }
-            clearedAssetIDs.insert(id)
-            return true
+        post.orderedAssetIDs.allSatisfy { isCleared($0, isNew: isNew) }
+    }
+
+    private func isCleared(_ id: String, isNew: Bool) -> Bool {
+        if clipsInDoubt.holdsBack(id, inLatest: isNew) { return false }
+        if clearedAssetIDs.contains(id) { return true }
+        guard ReadBeforeShow.isCleared(persisted.signals[id]),
+              !needsFraming(id) || shownUnmeasuredAssetIDs.contains(id),
+              !isOwnPage(id) else { return false }
+        clearedAssetIDs.insert(id)
+        return true
+    }
+
+    /// A post without the pictures that cannot be shown: somebody's papers, a page Replay
+    /// made, one that is still in iCloud or would not open. They are no reason to take
+    /// the others away, so it leaves only when too little of it is left (nil).
+    func without(
+        _ post: PostSpec, _ cannotBeShown: (String) -> Bool
+    ) -> PostSpec? {
+        post.removing(
+            Set(post.orderedAssetIDs.filter(cannotBeShown)), assets: assetsByStableID,
+            deviceTimeZone: .current, configuration: Self.pipelineConfiguration
+        )
+    }
+
+    /// The first `depth` posts of a new arrangement, each without what cannot be shown.
+    ///
+    /// - Parameter had: the posts somebody has, as they have them. They keep that, however
+    ///   far down they stand and whatever has joined them.
+    func withoutWhatCannotBeShown(
+        _ queue: [PostSpec], through depth: Int, had: [String: PostSpec]
+    ) -> [PostSpec] {
+        queue.enumerated().compactMap { position, post in
+            let theirs = had[post.id]
+            guard position < depth || theirs != nil else { return post }
+            return without(post) {
+                theirs?.orderedAssetIDs.contains($0) != true && !isCleared($0, isNew: true)
+            } ?? theirs
         }
     }
 
@@ -55,12 +85,12 @@ extension AppModel {
     /// Reading can take a photograph out (it was somebody's papers, or came
     /// off the web) and can put a name to a place, so the feed is arranged
     /// again when it taught the app something. New posts can move up when it
-    /// does, and they are read too. A post still unread after that is left out
+    /// does, and they are read too. What is still unread after that is left out
     /// rather than waited for.
     ///
     /// - Parameter libraryIsRead, base, part: see `runPipeline`.
     /// - Parameter settled: posts the reader already has. They are not read
-    ///   again and not judged again.
+    ///   again and not judged again, but for what has joined them.
     /// - Parameter placing: puts the posts in the order they will be shown in,
     ///   before the first of them are read.
     /// - Parameter isOutdated: asked while they are read. True when it is better to
@@ -100,16 +130,31 @@ extension AppModel {
         // A feed that is still being made takes everything it can get.
         if persisted.checkpoint.lastCompletedAt == nil { takeBackWhatWaited() }
         var promised = promisedPostIDs
+        let had = Dictionary(
+            persisted.feedState.queue.lazy
+                .filter { settled.contains($0.id) || promised.contains($0.id) }
+                .map { ($0.id, $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
         var output = await arranged()
         var asked: Set<String> = []
         var depth = depth
         for round in 0..<4 {
             guard !Task.isCancelled, passGen == passGeneration else { return nil }
-            output.state.queue.removeAll {
-                !settled.contains($0.id) && wasRefused($0)
+            output.state.queue = output.state.queue.compactMap { post in
+                let theirs = had[post.id]
+                return without(post) {
+                    theirs?.orderedAssetIDs.contains($0) != true && wasRefused($0)
+                } ?? theirs
             }
             let coming = output.state.queue.filter { !settled.contains($0.id) }
-            let unread = unread(in: coming, through: depth)
+            let longer = output.state.queue.filter {
+                settled.contains($0.id) && had[$0.id]?.orderedAssetIDs != $0.orderedAssetIDs
+            }
+            let unread = unread(
+                among: (coming.prefix(max(0, depth)) + longer.prefix(max(0, depth)))
+                    .flatMap(\.orderedAssetIDs)
+            )
             // Also while somebody waits for their first feed: it costs them a second or
             // two, and what they see first is the take where people laugh.
             let first = coming.prefix(max(0, depth))
@@ -145,20 +190,11 @@ extension AppModel {
             }
         }
         guard !Task.isCancelled, passGen == passGeneration else { return nil }
-        var position = 0
-        output.state.queue.removeAll { post in
-            defer { position += 1 }
-            return position < depth && !settled.contains(post.id)
-                && !isCleared(post, isNew: true)
-        }
+        output.state.queue = withoutWhatCannotBeShown(
+            output.state.queue, through: depth, had: had
+        )
         keepWhatWasReached(since: promised, in: &output)
         return output
-    }
-
-    /// The photographs of the first `depth` posts that still have to be read or
-    /// measured, in the order the reader would meet them.
-    private func unread(in posts: [PostSpec], through depth: Int) -> [String] {
-        unread(among: posts.prefix(max(0, depth)).flatMap(\.orderedAssetIDs))
     }
 
     /// Of what the ranking wants to know about other takes, by the photograph it shows,
@@ -203,8 +239,7 @@ extension AppModel {
     }
 
     /// Reads the next `count` posts that nobody has read or measured yet and shows
-    /// them. One that turns out to hold somebody's papers, or a page Replay made,
-    /// leaves.
+    /// them, without what turns out to be nothing to show.
     ///
     /// - Returns: false when there was nothing left to read.
     func readOn(
@@ -217,13 +252,18 @@ extension AppModel {
         guard !next.isEmpty, !Task.isCancelled, passGen == passGeneration
         else { return false }
         _ = await read(
-            unread(in: next, through: .max),
+            unread(among: next.flatMap(\.orderedAssetIDs)),
             width: width, isUrgent: isUrgent, passGen: passGen
         )
         guard !Task.isCancelled, passGen == passGeneration else { return false }
         let refused = Set(next.filter { !isCleared($0) }.map(\.id))
         if !refused.isEmpty {
-            setQueue(persisted.feedState.queue.filter { !refused.contains($0.id) })
+            // The one on screen waits until the page is turned.
+            let held = heldDeletedPostID
+            setQueue(persisted.feedState.queue.compactMap { post in
+                guard refused.contains(post.id), post.id != held else { return post }
+                return without(post) { !isCleared($0, isNew: false) }
+            })
         }
         publishPersistedState()
         if phase == .indexing, !posts.isEmpty { arrive() }
@@ -260,13 +300,10 @@ extension AppModel {
         )
     }
 
-    /// Whether a post holds a photograph that was read and may not be shown,
-    /// or that nobody could read.
-    private func wasRefused(_ post: PostSpec) -> Bool {
-        post.orderedAssetIDs.contains { id in
-            guard let signal = persisted.signals[id] else { return true }
-            return signal.textReadLongestSide != nil && !ReadBeforeShow.isCleared(signal)
-        }
+    /// Whether a photograph was read and may not be shown, or nobody could read it.
+    private func wasRefused(_ id: String) -> Bool {
+        guard let signal = persisted.signals[id] else { return true }
+        return !ReadBeforeShow.isOwed(signal) && !ReadBeforeShow.isCleared(signal)
     }
 
     /// What reading a batch of photographs changed, the least first.

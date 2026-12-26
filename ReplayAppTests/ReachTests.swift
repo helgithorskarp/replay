@@ -172,6 +172,102 @@ final class ReachTests: XCTestCase {
         XCTAssertEqual(model.deferredAssetCount, 1)
     }
 
+    // MARK: One picture of a post
+
+    /// A finished feed with one post. What is not in `unread` has long been read.
+    @MainActor
+    private func makePost(
+        of ids: [String], unread: Set<String>, cloud: Cloud,
+        words: [RecognizedTextLine] = []
+    ) -> AppModel {
+        let model = makeModel(ids, copies: unread, cloud: cloud)
+        model.vision = VisionAdapter(
+            reader: WordReader { _, _ in words }, isInBackground: { false }
+        )
+        for id in ids where !unread.contains(id) {
+            model.persisted.signals[id]?.textReadLongestSide = 1_024
+            model.persisted.signals[id]?.framing = PhotoFraming()
+        }
+        var post = Self.post(of: ids[0])
+        post.orderedAssetIDs = ids
+        model.persisted.feedState.queue = [post]
+        return model
+    }
+
+    private static let strip = RecognizedTextLine(
+        text: "P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<", confidence: 0.9
+    )
+
+    /// One of its pictures is only in iCloud and does not come. The others are here.
+    @MainActor
+    func testAPostKeepsThePicturesThatCanBeShown() async {
+        for ids in [["a", "b", "c", "d", "away"], ["away", "a", "b", "c", "d"]] {
+            for network in [Self.home, Self.underground] {
+                DeferredFetchGate.shared.pretended = network
+                let model = makePost(of: ids, unread: ["away"], cloud: Cloud(missing: ["away"]))
+                XCTAssertTrue(model.posts.isEmpty, "nobody has read all of it")
+                await model.readTheRestOfTheFeed(passGen: model.passGeneration)
+                XCTAssertEqual(model.posts.map(\.orderedAssetIDs), [["a", "b", "c", "d"]])
+                XCTAssertTrue(model.outOfReachAssetIDs.contains("away"), "it can come back")
+            }
+        }
+    }
+
+    @MainActor
+    func testAPostOfWhichNothingCanBeShownLeaves() async {
+        DeferredFetchGate.shared.pretended = Self.home
+        let ids = ["a", "b", "c", "d"]
+        let model = makePost(of: ids, unread: Set(ids), cloud: Cloud(missing: Set(ids)))
+        await model.readTheRestOfTheFeed(passGen: model.passGeneration)
+        XCTAssertEqual(model.persisted.feedState.queue, [])
+    }
+
+    /// Nobody's papers are ever shown, and the evening they were photographed on is.
+    @MainActor
+    func testPapersGoAndThePostStays() async {
+        DeferredFetchGate.shared.pretended = Self.home
+        let model = makePost(
+            of: ["a", "b", "papers", "c", "d"], unread: ["papers"], cloud: Cloud(),
+            words: [Self.strip]
+        )
+        await model.readTheRestOfTheFeed(passGen: model.passGeneration)
+        XCTAssertNotNil(model.persisted.signals["papers"]?.textReadLongestSide)
+        XCTAssertEqual(model.posts.map(\.orderedAssetIDs), [["a", "b", "c", "d"]])
+    }
+
+    /// A new arrangement: a post that has just been made of them, one the reader has, to
+    /// which something was added, and a small one that is nothing without the addition.
+    @MainActor
+    func testWhatJoinsAPostNeverTakesItAway() {
+        let ids = ["a", "b", "c", "d", "e", "f"]
+        let model = makePost(of: ids + ["away"], unread: ["away"], cloud: Cloud())
+        func post(_ id: String, _ ids: [String]) -> PostSpec {
+            var post = Self.post(of: id)
+            post.orderedAssetIDs = ids
+            return post
+        }
+        let long = post("long", ["a", "b", "c"]), pair = post("pair", ["d", "e"])
+        let arranged = [
+            post("new", ["a", "b", "away", "c", "d"]), post("long", ["away", "a", "b", "c"]),
+            post("pair", ["d", "away", "e"]), post("lost", ["f", "away"]),
+            post("later", ["f", "away"]),
+        ]
+        let shown = model.withoutWhatCannotBeShown(
+            arranged, through: 4, had: ["post-long": long, "post-pair": pair]
+        )
+        XCTAssertEqual(shown, [post("new", ["a", "b", "c", "d"]), long, pair, arranged[4]])
+    }
+
+    /// The app was closed right after it found out, and the feed on disk still has it.
+    @MainActor
+    func testAPictureNobodyCouldReadDoesNotTakeItsPostAlongAfterAKill() {
+        let model = makePost(of: ["a", "b", "broken", "c"], unread: ["broken"], cloud: Cloud())
+        model.persisted.signals["broken"] = nil
+        model.persisted.ioFailureReasons["broken"] = AppModel.failedReadingReason
+        model.enforceHardExclusions()
+        XCTAssertEqual(model.persisted.feedState.queue.map(\.orderedAssetIDs), [["a", "b", "c"]])
+    }
+
     // MARK: What a feed is made of
 
     @MainActor
