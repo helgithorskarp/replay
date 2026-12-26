@@ -16,6 +16,8 @@ Vision does not run truthfully in a simulator and takes seconds to
 fail, so a photograph the index has signals for is read from there: the same
 answer the phone gave, at once. One without them gets the stand-in, so judge
 layout, motion and flow here and never the grouping of a library read that way.
+What a crop may not lose and who smiles is answered the same way, when the app
+asks for it.
 
 It never writes inside the repository.
 """
@@ -63,7 +65,8 @@ def main():
     if not os.path.exists(os.path.join(library, 'index.json')):
         sys.exit(f'{library}/index.json is missing')
 
-    swapped = ['PhotoLibraryAdapter.swift', 'VisionAdapter.swift', 'MainThreadWatch.swift']
+    swapped = ['PhotoLibraryAdapter.swift', 'VisionAdapter.swift', 'MainThreadWatch.swift',
+               'FramingReader.swift', 'ExpressionReader.swift']
     # The Qwen folder is git-ignored and nothing reads it, but a checkout that
     # still has it on disk would copy 2.9 GB into every mirror.
     sync(f'{ROOT}/ReplayApp', f'{out}/ReplayApp',
@@ -95,6 +98,18 @@ def main():
         '            of: assetID, plate: Self.plate(of: image)\n'
         '        ) { return known }\n' + opening).replace(
         reader, '        reader: WordReader = FolderReadings.reader,\n'))
+
+    for file, answer, known in (
+        ('FramingReader.swift', 'PhotoFraming', 'framing(of: image)'),
+        ('ExpressionReader.swift', 'FaceExpression', 'expression(in: image)'),
+    ):
+        measuring = open(f'{ROOT}/ReplayApp/Adapters/{file}').read()
+        opening = f'    nonisolated static func read(_ image: CGImage) -> {answer}? {{\n'
+        if measuring.count(opening) != 1:
+            sys.exit(f'{file} no longer opens the way it did')
+        write(f'{out}/ReplayApp/Adapters/{file}', measuring.replace(
+            opening, opening
+            + f'        if let known = FolderReadings.{known} {{ return known }}\n'))
 
     print(json.dumps({'mirror': out, 'library': library}))
 

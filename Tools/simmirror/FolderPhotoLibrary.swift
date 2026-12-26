@@ -37,7 +37,8 @@ enum FolderReadings {
         decoder.dateDecodingStrategy = .millisecondsSince1970
         guard var index = try? decoder.decode(Index.self, from: data) else { return nil }
         // An older index lacks what a phone measures today. The harness reads the
-        // same files for it, `index.framings.json` and `index.faces.json`.
+        // same files for it: `index.framings.json`, `index.faces.json` and
+        // `index.expressions.json`.
         if let signals = index.signals {
             let framed = ShippedInputs.framed(signals, besides: file).value ?? signals
             index.signals = ShippedInputs.faced(framed, besides: file).value ?? framed
@@ -58,6 +59,9 @@ enum FolderReadings {
         guard var signals = index?.signals?[assetID],
               let hint = index?.cropHints?[assetID]
         else { return nil }
+        // A look does not measure these. A phone does before it shows the photograph.
+        signals.framing = nil
+        signals.expression = nil
         if silent != nil {
             signals.recognizedText = nil
             signals.textReadLongestSide = nil
@@ -68,6 +72,36 @@ enum FolderReadings {
             plate: plate
         )
     }
+
+    /// What a crop of this photograph may not lose. No simulator can measure it.
+    static func framing(of image: CGImage) -> PhotoFraming? {
+        name(of: image).flatMap { index?.signals?[$0]?.framing }
+    }
+
+    /// Who smiles in it, and no simulator can say that either.
+    static func expression(in image: CGImage) -> FaceExpression? {
+        guard knowsWhoSmiles, let name = name(of: image) else { return nil }
+        return index?.signals?[name]?.expression ?? FaceExpression(faces: 0)
+    }
+
+    private static let knowsWhoSmiles =
+        index?.signals?.values.contains { $0.expression != nil } == true
+
+    /// `FramingReader` and `ExpressionReader` are only given a picture, so it carries
+    /// the name of its photograph.
+    static func named(_ image: CGImage?, _ assetID: String) -> CGImage? {
+        guard let image else { return nil }
+        objc_setAssociatedObject(image, nameKey, assetID, .OBJC_ASSOCIATION_RETAIN)
+        return image
+    }
+
+    private static func name(of image: CGImage) -> String? {
+        objc_getAssociatedObject(image, nameKey) as? String
+    }
+
+    nonisolated(unsafe) private static let nameKey = UnsafeRawPointer(
+        UnsafeMutablePointer<UInt8>.allocate(capacity: 1)
+    )
 
     /// `REPLAY_SILENT=careful` is a phone whose careful text reader neither answers
     /// nor fails, and `REPLAY_SILENT=both` one where neither does. No photograph has
@@ -344,12 +378,12 @@ final class PhotoLibraryAdapter: NSObject {
         if let pause = Self.readPause { try? await Task.sleep(for: pause) }
         guard allowNetwork || !Self.inICloud.contains(assetID),
               await Self.arrives(assetID) else { return nil }
-        return Self.image(for: assetID, longestSide: longestSide)
+        return FolderReadings.named(Self.image(for: assetID, longestSide: longestSide), assetID)
     }
     nonisolated func localHighResolutionCGImage(
         assetID: String, longestSide: CGFloat
     ) async -> CGImage? {
-        Self.image(for: assetID, longestSide: longestSide)
+        FolderReadings.named(Self.image(for: assetID, longestSide: longestSide), assetID)
     }
     nonisolated func localDisplayImage(assetID: String, size: CGSize) async -> UIImage? {
         guard !Self.inICloud.contains(assetID) else { return nil }
