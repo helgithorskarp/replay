@@ -20,12 +20,16 @@ struct GlobeStage: View {
     /// Reduce Motion: it moves only when it is told to.
     let still: Bool
     @State private var savesPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+    /// How long the drawn halves take to cover the plain ones.
+    static let takingOver = 0.2
 
     var body: some View {
         GlobeMetalView(model: model, resting: resting, still: still || savesPower)
             .opacity(shown ? 1 : 0)
-            // As the icon it is simply there. Cream that fades up is a grey plate.
-            .animation(.easeOut(duration: model.halves == 1 ? 0.2 : 0.6), value: shown)
+            .animation(
+                .easeOut(duration: model.halves == 1 ? Self.takingOver : 0.6), value: shown
+            )
+            .background { if model.halves == 1 { EarthAsTheIcon() } }
             .allowsHitTesting(false)
             .onReceive(
                 NotificationCenter.default
@@ -34,6 +38,19 @@ struct GlobeStage: View {
             ) { _ in
                 savesPower = ProcessInfo.processInfo.isLowPowerModeEnabled
             }
+    }
+}
+
+/// The two halves before anything can be drawn: the first time of all the phone has
+/// to compile the shaders first, and until then there would only be black. They
+/// stand exactly where the shaders draw them, so nobody sees the one take over
+/// from the other.
+struct EarthAsTheIcon: View {
+    var body: some View {
+        RoomReader { stage in
+            IconHalves(width: 2 * GlobeModel.radius(onStage: stage.size.height))
+                .frame(width: stage.size.width, height: stage.size.height)
+        }
     }
 }
 

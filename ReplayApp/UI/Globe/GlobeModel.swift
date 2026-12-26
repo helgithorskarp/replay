@@ -293,14 +293,14 @@ final class GlobeModel {
     // MARK: Two halves that become one
 
     private var joinsAt: TimeInterval?
-    /// It is there after a fifth of a second and stands for a quarter.
+    /// How long the icon stands before it closes.
     static let halvesHold = 0.45
     static let halvesClose = 0.65
 
     /// The earth as the icon, and then whole.
-    func joinHalves() {
+    func joinHalves(after hold: TimeInterval = halvesHold) {
         halves = 1
-        joinsAt = clock() + Self.halvesHold
+        joinsAt = clock() + hold
     }
 
     // MARK: A frame
@@ -382,6 +382,11 @@ final class GlobeModel {
     // MARK: Geometry
 
     private static let fieldOfView = 32.0 * .pi / 180
+
+    /// Of the whole earth, on a stage this high.
+    static func radius(onStage height: CGFloat) -> CGFloat {
+        height / 2 / tan(fieldOfView / 2) * tan(asin(1 / overviewDistance))
+    }
 
     var modelView: simd_float4x4 {
         let spin = simd_float4x4(rotationY: Float(-spinLongitude * .pi / 180))

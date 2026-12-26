@@ -2,6 +2,7 @@ import CoreGraphics
 import Metal
 import MetalKit
 import simd
+import SwiftUI
 import Testing
 @testable import Replay
 
@@ -122,6 +123,34 @@ struct GlobeShaderTests {
             #expect(apart.light(x, y - radius - 8) == 0)
             #expect(apart.light(x, y + radius + 8) == 0)
         }
+    }
+
+    @Test("The plain halves stand exactly where the drawn ones take over")
+    @MainActor
+    func plainHalves() throws {
+        let drawn = try draw(moment(halves: 1))
+        let stage = CGSize(
+            width: Self.size.width / Self.scale, height: Self.size.height / Self.scale
+        )
+        let renderer = ImageRenderer(
+            content: ZStack { Color.black; EarthAsTheIcon() }
+                .frame(width: stage.width, height: stage.height)
+        )
+        renderer.scale = Self.scale
+        renderer.isOpaque = true
+        let plain = try Pixels(#require(renderer.cgImage))
+        #expect(plain.width == drawn.width && plain.height == drawn.height)
+
+        var seen = 0, inside = 0
+        for y in stride(from: 0, to: drawn.height, by: 3) {
+            for x in stride(from: 0, to: drawn.width, by: 3) {
+                if drawn.light(x, y) > 0.5 { inside += 1 }
+                if abs(plain.light(x, y) - drawn.light(x, y)) > 0.03 { seen += 1 }
+            }
+        }
+        // Along the rim a pixel may be a little more or less covered, and no more.
+        #expect(inside > 10_000)
+        #expect(Double(seen) < Double(inside) * 0.01, "\(seen) of \(inside)")
     }
 
     @Test("While the halves close night falls, and the upper left is the last to go")

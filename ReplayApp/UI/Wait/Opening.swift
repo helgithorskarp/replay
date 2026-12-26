@@ -57,6 +57,7 @@ final class Opening {
     @ObservationIgnored private var isCalm = false
     @ObservationIgnored private var told: Set<String> = []
     @ObservationIgnored private var lately: [Int] = []
+    @ObservationIgnored private var iconSince = -Double.infinity
     @ObservationIgnored private var openedAt = -Double.infinity
     @ObservationIgnored private var closedAt = -Double.infinity
     /// Waits behind its closed circle for its turn.
@@ -89,6 +90,7 @@ final class Opening {
         guard !UserDefaults.standard.bool(forKey: Self.hasArrivedKey) else { return }
         guard !calm else { return UserDefaults.standard.set(true, forKey: Self.hasArrivedKey) }
         globe.halves = 1
+        iconSince = now
     }
 
     /// And this, once in a lifetime, makes them whole.
@@ -96,8 +98,10 @@ final class Opening {
         guard globe.halves == 1, !UserDefaults.standard.bool(forKey: Self.hasArrivedKey)
         else { return }
         UserDefaults.standard.set(true, forKey: Self.hasArrivedKey)
-        globe.joinHalves()
-        await pause(GlobeModel.halvesHold + GlobeModel.halvesClose * 0.7)
+        // It has stood since the first moment, and closes when it can be drawn.
+        let hold = max(GlobeStage.takingOver, GlobeModel.halvesHold - (now - iconSince))
+        globe.joinHalves(after: hold)
+        await pause(hold + GlobeModel.halvesClose * 0.7)
         ticks += 1
     }
     static let hasArrivedKey = "replay.earthHasArrived"

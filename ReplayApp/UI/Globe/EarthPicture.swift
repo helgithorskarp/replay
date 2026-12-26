@@ -93,24 +93,23 @@ struct EarthPicture: View {
 /// The icon without its ground: two cream halves of a circle, the left one a third
 /// of the width lower than the right.
 struct IconHalves: View {
-    /// The circle is three quarters as wide as the two halves are high.
-    static let height: CGFloat = 20
+    /// Of the circle. The two halves are a third higher than that.
+    var width: CGFloat = 15
 
     var body: some View {
-        let width = Self.height * 3 / 4, half = width / 2
         ZStack(alignment: .topLeading) {
-            Half(isLeft: true).offset(y: Self.height - width)
-            Half(isLeft: false).offset(x: half)
+            Half(isLeft: true, width: width).offset(y: width / 3)
+            Half(isLeft: false, width: width).offset(x: width / 2)
         }
-        .frame(width: width, height: Self.height, alignment: .topLeading)
+        .frame(width: width, height: width * 4 / 3, alignment: .topLeading)
         .accessibilityHidden(true)
     }
 
     private struct Half: View {
         let isLeft: Bool
+        let width: CGFloat
 
         var body: some View {
-            let width = IconHalves.height * 3 / 4
             UnevenRoundedRectangle(
                 topLeadingRadius: isLeft ? width / 2 : 0,
                 bottomLeadingRadius: isLeft ? width / 2 : 0,
