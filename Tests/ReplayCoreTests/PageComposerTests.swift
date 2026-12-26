@@ -154,6 +154,25 @@ struct OnePictureTests {
         }
     }
 
+    @Test("An animal that lies along the edge does not give way to that")
+    func trimmedBesideAnAnimal() throws {
+        let dog = box(0.6, 0.73, 0.35, 0.26)
+        for phone in phones where !phone.isShort {
+            let lying = try page(
+                .made(9.0 / 16, across: 0...1, down: 0...1, animals: [dog]), on: phone
+            )
+            #expect(lying.name == "room" && lying.rects[0].width > 0.999)
+            #expect(lying.crops[0].y + lying.crops[0].height >= dog.y + 0.86 * dog.height)
+            // Somebody's face at the other edge leaves no room for both.
+            let both = try page(
+                .made(9.0 / 16, across: 0...1, down: 0...1,
+                      faces: [box(0.4, 0.04, 0.2, 0.15)], animals: [dog]),
+                on: phone
+            )
+            #expect(both.name == "whole" && both.crops == [.full])
+        }
+    }
+
     @Test("A wider one grows as far as its subject lets it")
     func grown() throws {
         var last = 1.0

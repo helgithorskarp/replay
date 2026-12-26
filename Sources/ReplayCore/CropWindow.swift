@@ -39,8 +39,8 @@ public enum CropWindow {
     }
 
     /// The window that takes a few per cent off so that no thin frame of ground
-    /// stays around a page. A hand or a foot at the edge may give way to that. A
-    /// face, the top of a head and a line of letters may not. Of a clip nobody
+    /// stays around a page. A hand, a foot or a paw at the edge may give way to that.
+    /// A face, the top of a head and a line of letters may not. Of a clip nobody
     /// looked at, the faces the scan found are known.
     public static func trimmed(
         _ frame: TemplateFrame, aspect: Double, by most: Double
@@ -150,9 +150,11 @@ public enum CropWindow {
         var held = facesThatMatter(faces).map {
             sideways ? span($0, before: 0.2, after: 0.2) : span($0, before: 0.35, after: 0.15)
         }
+        let animals = framing.animals.filter { area($0) > 0.01 }
         if isTrim {
-            let heads = framing.people + framing.animals.filter { area($0) > 0.01 }
-            return sideways ? held : held + heads.map { span($0, before: 0, after: -1) }
+            // One that lies along the edge would lose more of itself than its paws.
+            held += animals.map { span($0, before: sideways ? -0.13 : 0, after: -0.13) }
+            return sideways ? held : held + framing.people.map { span($0, before: 0, after: -1) }
         }
         let tallest = framing.people.map(\.height).max() ?? 0
         held += framing.people.filter {
@@ -167,9 +169,7 @@ public enum CropWindow {
             return sideways
                 ? span(person, before: -loss, after: -loss) : span(person, before: 0, after: -foot)
         }
-        held += framing.animals.filter { area($0) > 0.01 }.map {
-            span($0, before: -0.05, after: -0.05)
-        }
+        held += animals.map { span($0, before: -0.05, after: -0.05) }
         return held
     }
 

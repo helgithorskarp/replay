@@ -148,7 +148,7 @@ struct Checks {
             fail("person cut", "\(where_) person \(person)")
         }
         for animal in framing.animals.compactMap(seen)
-        where animal.width * animal.height > 0.011 && lost(animal) > 0.101 {
+        where animal.width * animal.height > 0.011 && lost(animal) > 0.131 {
             fail("animal cut", "\(where_) animal \(animal)")
         }
     }
