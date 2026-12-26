@@ -912,6 +912,7 @@ public enum ReplayPipeline {
                     for id in event.assetIDs { map[id] = event.id }
                 },
                 worthByID: generationContext.worthinessByID,
+                looks: generationContext.looks,
                 sameShot: sameShot,
                 offered: offered,
                 takes: offered.union(

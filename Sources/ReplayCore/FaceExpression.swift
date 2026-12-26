@@ -86,6 +86,16 @@ public struct FaceExpression: Codable, Hashable, Sendable {
         isHappier(than: shown) || isComparable(to: shown) && away < shown.away
     }
 
+    /// Whether nobody came out worse than in that one, so that the page may decide
+    /// between the two. A laugh is worth more than any page, and a head that is turned
+    /// away costs what a smile gives.
+    func isAsHappy(as other: FaceExpression) -> Bool {
+        isComparable(to: other) && laughing >= other.laughing && shut <= other.shut
+            && balance >= other.balance
+    }
+
+    var balance: Int { mood - away }
+
     func isComparable(to other: FaceExpression) -> Bool {
         faces > 0 && faces == other.faces
     }

@@ -10,7 +10,7 @@ struct BetterTakeTests {
         _ id: String, of roll: Roll, worth: [String: Double] = [:]
     ) -> String? {
         let context = roll.context
-        return SameShot.betterTake(
+        return SameShot.bestTake(
             of: id,
             among: SameShot.rivals(
                 of: id, among: roll.assets.map(\.stableID), in: context
@@ -78,6 +78,154 @@ struct BetterTakeTests {
         #expect(take("shown", of: roll) == nil)
         roll.smile("then", FaceExpression(faces: 2, smiling: 2, laughing: 1, away: 1))
         #expect(take("shown", of: roll) == "then")
+    }
+
+    @Test("The better take is asked again, until there is none better")
+    func theBestAndNotTheFirst() {
+        var roll = Roll()
+        // Nobody could say who smiles in the first: its faces decide, and the second is
+        // sharpest. From there on it is known who laughs.
+        roll.add("shown", at: 0, print: 1, faces: 1, quality: 0.40)
+        roll.add("sharp", at: 2, print: 1, off: 0.2, faces: 1, quality: 0.60)
+        roll.add("laughs", at: 4, print: 1, off: 0.2, faces: 1, quality: 0.45)
+        roll.smile("sharp", FaceExpression(faces: 1))
+        roll.smile("laughs", FaceExpression(faces: 1, smiling: 1, laughing: 1))
+        #expect(take("shown", of: roll) == "laughs")
+        // Two steps may not cost more than one of them would be allowed to.
+        #expect(take(
+            "shown", of: roll, worth: ["shown": 0.80, "sharp": 0.74, "laughs": 0.66]
+        ) == "sharp")
+    }
+
+    @Test("A take that lost at the duplicate wall, where nobody scored it, is scored now")
+    func theOneThatLostBefore() throws {
+        var roll = Roll()
+        roll.add("shown", at: 0, print: 1, faces: 1, quality: 0.50)
+        roll.add("laughs", at: 4, print: 1, off: 0.2, faces: 1, quality: 0.50)
+        roll.smile("shown", FaceExpression(faces: 1))
+        roll.smile("laughs", FaceExpression(faces: 1, smiling: 1, laughing: 1))
+        for (its, frames) in [(0.85, ["laughs"]), (0.60, ["shown"])] {
+            #expect(try roll.rank(
+                [("day", ["shown"])], takes: ["shown", "laughs"],
+                worth: ["shown": 0.85], head: roll.head(saying: its)
+            ).posts.map(\.orderedAssetIDs) == [frames])
+        }
+    }
+
+    @Test("A take that is the next picture as well would take that one down, and stays out")
+    func betweenTwoPictures() throws {
+        var roll = Roll()
+        roll.add("sitting", at: 0, print: 1, faces: 1, quality: 0.40)
+        roll.add("getting up", at: 70, print: 1, off: 0.4, faces: 1, quality: 0.65)
+        roll.add("standing", at: 140, print: 1, off: 0.733, faces: 1, quality: 0.63)
+        roll.add("lunch", at: 3_000, print: 2, faces: 1, quality: 0.60)
+        let day = [("day", ["sitting", "standing", "lunch"])]
+        #expect(roll.repeats(in: try roll.rank(day).posts).isEmpty)
+        let all = Set(roll.assets.map(\.stableID))
+        let first = try roll.rank(day, takes: all)
+        #expect(first.posts.map(\.orderedAssetIDs) == [["sitting", "standing", "lunch"]])
+        roll.add("sitting well", at: 10, print: 1, off: -0.3, faces: 1, quality: 0.60)
+        let then = try roll.rank(day, takes: all.union(["sitting well"]))
+        #expect(then.posts.map(\.orderedAssetIDs) == [["sitting well", "standing", "lunch"]])
+    }
+
+    /// A day of one picture, and other takes of it. `shown` cannot fill the phone.
+    private func alone(_ takes: [String], people: Int = 1) -> Roll {
+        var roll = Roll()
+        for (index, id) in (["shown"] + takes).enumerated() {
+            roll.add(
+                id, at: Double(index) * 3, print: 1, off: index == 0 ? 0 : 0.2,
+                faces: people, shape: (3_000, 4_000), quality: people > 0 ? 0.5 : nil
+            )
+            if people > 0 { roll.smile(id, FaceExpression(faces: people, smiling: people)) }
+        }
+        roll.measure("shown", wide: true)
+        return roll
+    }
+
+    private func shown(_ roll: Roll, _ frames: [String] = ["shown"]) throws -> RankingResult {
+        try roll.rank([("day", frames)], takes: Set(roll.assets.map(\.stableID)))
+    }
+
+    @Test("A page to itself goes to the take that fills the phone", arguments: [0, 1])
+    func theFullPage(people: Int) throws {
+        var roll = alone(["fills", "wide as well"], people: people)
+        roll.measure("fills")
+        roll.measure("wide as well", wide: true)
+        let result = try shown(roll)
+        #expect(result.posts.map(\.orderedAssetIDs) == [["fills"]])
+        #expect(result.fullerTakes == nil)
+    }
+
+    @Test("No page is worth a laugh, a smile or open eyes")
+    func worthMoreThanAPage() throws {
+        for (mine, its) in [
+            (FaceExpression(faces: 1, smiling: 1, laughing: 1, away: 1),
+             FaceExpression(faces: 1, smiling: 1)),
+            (FaceExpression(faces: 1, smiling: 1), FaceExpression(faces: 1)),
+            (FaceExpression(faces: 1), FaceExpression(faces: 1, shut: 1)),
+            (FaceExpression(faces: 1), FaceExpression(faces: 1, away: 1)),
+            (FaceExpression(faces: 0), FaceExpression(faces: 1, smiling: 1)),
+        ] {
+            var roll = alone(["fills"])
+            roll.measure("fills")
+            roll.smile("shown", mine)
+            roll.smile("fills", its)
+            #expect(try shown(roll).posts.map(\.orderedAssetIDs) == [["shown"]])
+        }
+    }
+
+    @Test("Nor is a plainer picture, and one that shares its page has nothing to win")
+    func thePageDoesNotDecideAlone() throws {
+        var roll = Roll()
+        for (id, looks) in [("shown", 0.80), ("fills", 0.70)] {
+            roll.add(
+                id, at: id == "shown" ? 0 : 3, print: 1, off: id == "shown" ? 0 : 0.2,
+                aesthetic: looks, shape: (3_000, 4_000)
+            )
+            roll.measure(id, wide: id == "shown")
+        }
+        #expect(try shown(roll).posts.map(\.orderedAssetIDs) == [["shown"]])
+        #expect(try shown(roll).fullerTakes == nil)
+
+        var pair = alone(["fills"])
+        pair.measure("fills")
+        pair.add("below", at: 400, print: 2, shape: (4_000, 3_000))
+        pair.add("above", at: 800, print: 3, shape: (4_000, 3_000))
+        pair.measure("below", wide: true)
+        pair.measure("above", wide: true)
+        let together = try shown(pair, ["above", "below"])
+        #expect(together.posts.map(\.orderedAssetIDs) == [["above", "below"]])
+    }
+
+    @Test("What a crop may not lose is measured of the takes that may fill the phone")
+    func whatIsMeasured() throws {
+        var roll = alone(["maybe", "on its side", "never", "by far", "too many"])
+        roll.add(
+            "lying", at: 20, print: 1, off: 0.2, faces: 1, shape: (4_000, 3_000), quality: 0.5
+        )
+        roll.smile("lying", FaceExpression(faces: 1, smiling: 1))
+        roll.measure("never", wide: true)
+        let first = try shown(roll)
+        #expect(first.posts.map(\.orderedAssetIDs) == [["shown"]])
+        let asked = try #require(first.fullerTakes?["shown"])
+        #expect(asked.count == 3)
+        #expect(!asked.contains("never") && !asked.contains("lying"))
+        func isWorthIt() -> Bool {
+            FeedRanker.somethingFillsThePhone(
+                in: ["shown": asked],
+                assetsByID: Dictionary(
+                    uniqueKeysWithValues: roll.assets.map { ($0.stableID, $0) }
+                ),
+                signals: roll.signals, on: .reference
+            )
+        }
+        #expect(!isWorthIt())
+        roll.measure(asked[1])
+        #expect(isWorthIt())
+        #expect(try shown(roll).posts.map(\.orderedAssetIDs) == [[asked[1]]])
+        roll.smile(asked[1], FaceExpression(faces: 1))
+        #expect(!isWorthIt())
     }
 
     @Test("Eyes shut lose to open ones, and a laugh with shut eyes to nothing")

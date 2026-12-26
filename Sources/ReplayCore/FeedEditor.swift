@@ -889,7 +889,7 @@ extension FeedRanker {
             let spec = prepared[index].spec
             guard let before = approved[index], before.count > 1,
                   spec.orderedAssetIDs.count == 1, let only = spec.orderedAssetIDs.first,
-                  assetsByID[only]?.isFavorite != true, let worth = context.worthByID[only]
+                  assetsByID[only]?.isFavorite != true, let worth = context.worth(of: only)
             else { return false }
             // The take in which they laugh came for the sake of the post, not to end it.
             let given = takes[only].flatMap { context.worthByID[$0] } ?? 0

@@ -127,6 +127,8 @@ public struct RankingContext: Sendable {
     /// generation chose frames with. Empty without a head, and then nothing is
     /// edited on interest.
     public var worthByID: [String: Double]
+    /// How good the pictures of the library look, sorted (`worth(of:)`).
+    public var looks: [Double]
     /// "Is this the same shot", asked wherever a frame can enter a post and once
     /// more over the finished feed.
     public var sameShot: SameShot.Context
@@ -156,6 +158,7 @@ public struct RankingContext: Sendable {
         page: PageSize = .reference,
         eventOfAsset: [String: String] = [:],
         worthByID: [String: Double] = [:],
+        looks: [Double] = [],
         sameShot: SameShot.Context? = nil,
         offered: Set<String> = [],
         takes: Set<String> = []
@@ -170,6 +173,7 @@ public struct RankingContext: Sendable {
             configuration: configuration
         )
         self.worthByID = worthByID
+        self.looks = looks
         self.placeNamer = placeNamer
         self.page = page
         self.eventOfAsset = eventOfAsset
@@ -187,6 +191,21 @@ public struct RankingContext: Sendable {
         self.evidenceFraction = evidenceFraction
         self.feedIsFinished = feedIsFinished
         self.placeIdentity = placeIdentity
+    }
+
+    /// The score of any picture, also of one that lost to another take of its shot at the
+    /// duplicate wall. Generation never scored that one.
+    func worth(of id: String) -> Double? {
+        if let known = worthByID[id] { return known }
+        guard !worthByID.isEmpty, let head = configuration.worthinessProbe,
+              let asset = sameShot.assets[id], let signal = signals[id] else { return nil }
+        return PostGenerationContext.worth(
+            of: asset, signal: signal, head: head, looks: looks
+        )
+    }
+
+    func worths(of ids: [String]) -> [String: Double] {
+        ids.reduce(into: [:]) { $0[$1] = worth(of: $1) }
     }
 }
 
@@ -255,6 +274,11 @@ public struct RankingResult: Codable, Hashable, Sendable {
     /// in one of them (`VisionSignals.expression`). Known, the next arrangement shows
     /// the happiest.
     public var unaskedTakes: [String: [String]]?
+    /// By a picture shown that has a page to itself and does not fill the phone, or of
+    /// which nobody knows it: other takes of the shot that are as good and may fill it.
+    /// Once what a crop may not lose is measured (`VisionSignals.framing`), the next
+    /// arrangement shows one that does.
+    public var fullerTakes: [String: [String]]?
 
     public init(
         posts: [PostSpec],
@@ -264,7 +288,8 @@ public struct RankingResult: Codable, Hashable, Sendable {
         constraintWarnings: [String] = [],
         mintedCandidates: [PostCandidate]? = nil,
         arrangedOpening: Int? = nil,
-        unaskedTakes: [String: [String]]? = nil
+        unaskedTakes: [String: [String]]? = nil,
+        fullerTakes: [String: [String]]? = nil
     ) {
         self.posts = posts
         self.selectedCandidateIDs = selectedCandidateIDs
@@ -274,6 +299,7 @@ public struct RankingResult: Codable, Hashable, Sendable {
         self.mintedCandidates = mintedCandidates
         self.arrangedOpening = arrangedOpening
         self.unaskedTakes = unaskedTakes
+        self.fullerTakes = fullerTakes
     }
 
     public func explanation(for candidateID: String) -> RankingBreakdown? {
@@ -1809,7 +1835,7 @@ public enum FeedRanker {
                     + "that showed nothing else; \(repeats.sources) copies gave "
                     + "their place to the file they were made from and "
                     + "\(repeats.betterTakes.count) pictures to a take in which the "
-                    + "people came out better."
+                    + "people came out better, or as well and on a full page."
             )
         }
         if partitionContract.groupsInFeed > 0 {
@@ -1879,7 +1905,8 @@ public enum FeedRanker {
             rejectionReasons: rejectionReasons,
             warnings: warnings,
             mintedIndices: coherence.mintedIndices,
-            arrangedOpening: storefront, unaskedTakes: repeats.unasked
+            arrangedOpening: storefront, unaskedTakes: repeats.unasked,
+            fullerTakes: repeats.fuller
         )
     }
 
@@ -8032,7 +8059,8 @@ public enum FeedRanker {
         rejectionReasons: [String: Set<String>],
         warnings: [String],
         mintedIndices: [Int] = [],
-        arrangedOpening: Int = 0, unaskedTakes: [String: [String]] = [:]
+        arrangedOpening: Int = 0, unaskedTakes: [String: [String]] = [:],
+        fullerTakes: [String: [String]] = [:]
     ) -> RankingResult {
         let baseByIndex = Dictionary(uniqueKeysWithValues: base.map { ($0.index, $0) })
         let selectedSet = Set(selected)
@@ -8077,7 +8105,8 @@ public enum FeedRanker {
                 ? nil
                 : published.map { prepared[$0].candidate },
             arrangedOpening: arrangedOpening,
-            unaskedTakes: unaskedTakes.isEmpty ? nil : unaskedTakes
+            unaskedTakes: unaskedTakes.isEmpty ? nil : unaskedTakes,
+            fullerTakes: fullerTakes.isEmpty ? nil : fullerTakes
         )
     }
 

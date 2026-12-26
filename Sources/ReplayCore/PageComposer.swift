@@ -75,6 +75,24 @@ public enum PageComposer {
 
     // MARK: One picture
 
+    /// Whether a picture that has a page to itself fills the phone. Nil while nobody has
+    /// measured what a crop of it may not lose, and nothing that is known speaks against
+    /// it: no face the scan found stands in the way, and the file is large enough.
+    public static func fillsThePhone(_ frame: TemplateFrame, on page: PageSize) -> Bool? {
+        guard frame.framing == nil else { return alone(frame, on: page).rects == [.full] }
+        var guess = frame
+        guess.framing = PhotoFraming()
+        return alone(guess, on: page).rects == [.full] ? nil : false
+    }
+
+    /// How high the largest face of a picture stands on a page it has to itself, as a
+    /// share of the page. Zero without a face.
+    static func largestFace(of frame: TemplateFrame, on page: PageSize) -> Double {
+        let drawn = alone(frame, on: page)
+        let face = CropWindow.facesThatMatter(in: frame).map(\.height).max() ?? 0
+        return face * drawn.rects[0].height / drawn.crops[0].height
+    }
+
     private static func alone(_ frame: TemplateFrame, on page: PageSize) -> PageComposition {
         func fitted(_ name: String, _ shape: Double) -> PageComposition? {
             guard let window = CropWindow.solve(frame, aspect: shape, keeping: keptAlone),

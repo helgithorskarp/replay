@@ -845,6 +845,14 @@ struct Roll {
         signals[id]!.expression = expression
     }
 
+    /// What a crop may not lose. With `wide` somebody stands from edge to edge, so
+    /// that the picture cannot fill the phone.
+    mutating func measure(_ id: String, wide: Bool = false) {
+        signals[id]!.framing = PhotoFraming(
+            people: wide ? [NormalizedRect(x: 0.02, y: 0.25, width: 0.96, height: 0.7)] : []
+        )
+    }
+
     mutating func replacePlate(of id: String, with plate: GreyPlate) {
         plates[id] = plate
     }
@@ -880,7 +888,7 @@ struct Roll {
     func rank(
         _ tellings: [(id: String, frames: [String])],
         feedState: FeedState = FeedState(), plates: Bool = true,
-        takes: Set<String> = []
+        takes: Set<String> = [], worth: [String: Double] = [:], head: JunkProbe? = nil
     ) throws -> RankingResult {
         let prepared = try PostMaterializer.prepare(
             candidates: tellings.map { candidate($0.id, $0.frames) },
@@ -890,15 +898,27 @@ struct Roll {
         configuration.openingCount = 0
         configuration.maximumFeedPosts = 40
         configuration.maximumHeroFraction = 0.9
+        configuration.worthinessProbe = head
         return FeedRanker.rank(prepared, context: RankingContext(
             assets: assets, signals: signals,
             clusters: tellings.map { cluster(Self.home($0.id), $0.frames) },
             feedState: feedState,
             referenceDate: Self.start.addingTimeInterval(60_000_000),
             configuration: configuration,
+            worthByID: worth,
             sameShot: context(plates: plates),
             takes: takes
         ))
+    }
+
+    /// A head that gives every picture of this roll the same score.
+    func head(saying worth: Double) -> JunkProbe {
+        let id = assets[0].stableID
+        let length = signals[id]!.featureVector.count
+            + JunkProbe.assetScalars(asset: assets[0], signal: signals[id]!).count
+        return JunkProbe(
+            weights: Array(repeating: 0, count: length), bias: log(worth / (1 - worth))
+        )
     }
 
     /// What is left of these posts when each thing has one.

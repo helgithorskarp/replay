@@ -18,6 +18,9 @@ extension FeedRanker {
         /// By the picture shown: it and its takes, when somebody still has to look who
         /// smiles in one of them.
         var unasked: [String: [String]] = [:]
+        /// By the picture shown: takes that are as good and may fill the phone, when it
+        /// does not, or nobody knows.
+        var fuller: [String: [String]] = [:]
     }
 
     static func takeDownRepeats(
@@ -127,6 +130,9 @@ extension FeedRanker {
     /// faces in it. So the finished feed is asked once more, picture by
     /// picture: did the same people come out better a few seconds later? That
     /// take may have lost to this one at the duplicate wall long ago.
+    ///
+    /// And a picture that has a page to itself gives it to another take that fills the
+    /// phone, when nobody in that one came out worse.
     private static func showBetterTakes(
         of selected: [Int],
         prepared: inout [PreparedPost],
@@ -141,41 +147,172 @@ extension FeedRanker {
         }
         var up = Set(context.feedState.queue.flatMap(\.orderedAssetIDs))
         for index in selected { up.formUnion(prepared[index].spec.orderedAssetIDs) }
-        // Only the minutes the feed shows people in are worth looking through.
+        // Only the minutes the feed shows something of are worth looking through.
         var near: [Int: [String]] = [:]
-        for id in up where context.signals[id]?.faceQuality != nil {
-            guard let at = assetsByID[id].map(minute) else { continue }
-            for neighbour in (at - 1)...(at + 1) { near[neighbour] = [] }
+        for id in up {
+            guard let asset = assetsByID[id], asset.mediaType != .video else { continue }
+            for neighbour in (minute(asset) - 1)...(minute(asset) + 1) { near[neighbour] = [] }
         }
         guard !near.isEmpty else { return }
         for asset in context.assets
-        where context.signals[asset.stableID]?.faceQuality != nil
-            && context.takes.contains(asset.stableID) {
+        where asset.mediaType != .video && context.takes.contains(asset.stableID) {
             near[minute(asset)]?.append(asset.stableID)
         }
         let shot = context.sameShot
+        var replaced: Set<String> = []
         for index in selected {
+            let post = prepared[index].spec
+            var pages = FullPages(of: post, assetsByID: assetsByID, context: context)
             var better: [String: String] = [:]
-            for id in prepared[index].spec.orderedAssetIDs {
+            for id in post.orderedAssetIDs {
                 guard let at = assetsByID[id].map(minute) else { continue }
-                let others = ((at - 1)...(at + 1)).flatMap { near[$0] ?? [] }
-                    .filter { !up.contains($0) }
-                let rivals = SameShot.rivals(of: id, among: others, in: shot)
+                let around = ((at - 1)...(at + 1)).flatMap { near[$0] ?? [] }
+                let others = around.filter { !up.contains($0) }
+                guard !others.isEmpty else { continue }
+                let beside = around.filter {
+                    $0 != id && up.contains($0) && !replaced.contains($0)
+                }
+                // A take can be the same shot as this picture and as the next one, which
+                // are two. It would come in for the one and take the other down.
+                func isFree(_ take: String) -> Bool {
+                    !beside.contains { SameShot.isSame($0, take, in: shot) }
+                }
+                var rivals = SameShot.rivals(of: id, among: others, in: shot)
+                let worth = context.worths(of: rivals.isEmpty ? [] : [id] + rivals)
+                var shown = id
+                while let best = SameShot.bestTake(
+                    of: id, among: rivals, in: shot, worth: worth
+                ) {
+                    if isFree(best) {
+                        shown = best
+                        break
+                    }
+                    rivals.removeAll { $0 == best }
+                }
                 let unasked = rivals.isEmpty ? [] : ([id] + rivals).filter {
                     context.signals[$0]?.expression == nil
                 }
-                let take = SameShot.betterTake(
-                    of: id, among: rivals, in: shot, worth: context.worthByID
-                )
-                if !unasked.isEmpty { outcome.unasked[take ?? id] = unasked }
-                if let take {
-                    better[id] = take
-                    outcome.betterTakes[take] = id
-                    up.insert(take)
+                if pages.hasRoom(around: id, showing: shown) {
+                    let takes = rivals.isEmpty
+                        ? SameShot.views(of: id, among: others, in: shot) : [id] + rivals
+                    let fuller = pages.fuller(than: shown, among: takes, if: isFree)
+                    if let first = fuller.first, first.isCertain {
+                        shown = first.id
+                    } else if !fuller.isEmpty {
+                        outcome.fuller[shown] = fuller.map(\.id)
+                    }
+                }
+                if !unasked.isEmpty { outcome.unasked[shown] = unasked }
+                if shown != id {
+                    better[id] = shown
+                    outcome.betterTakes[shown] = id
+                    up.insert(shown)
+                    replaced.insert(id)
                 }
             }
             guard !better.isEmpty else { continue }
             exchange(better, in: &prepared[index], assetsByID: assetsByID, context: context)
+        }
+    }
+
+    /// Whether what was measured since then found a take that fills the phone for a
+    /// picture that does not (`RankingResult.fullerTakes`), so that it is worth arranging
+    /// once more.
+    public static func somethingFillsThePhone(
+        in takes: [String: [String]],
+        assetsByID: [String: AssetRecord],
+        signals: [String: VisionSignals],
+        on page: PageSize
+    ) -> Bool {
+        func fills(_ id: String) -> Bool? {
+            assetsByID[id].flatMap {
+                PageComposer.fillsThePhone(
+                    TemplateFrame(record: $0, signals: signals[id]), on: page
+                )
+            }
+        }
+        return takes.contains { shown, others in
+            fills(shown) == false && others.contains { other in
+                guard fills(other) == true else { return false }
+                // Of a view with nobody in it nothing else has to be known.
+                guard signals[shown]?.faceQuality != nil else { return true }
+                guard let mine = signals[shown]?.expression else { return false }
+                return signals[other]?.expression?.isAsHappy(as: mine) == true
+            }
+        }
+    }
+
+    /// The pages of one post, asked which of its pictures leave ground around them.
+    private struct FullPages {
+        private let context: RankingContext
+        private let assetsByID: [String: AssetRecord]
+        private let post: PostSpec
+        /// Its pictures that have a page to themselves. Worked out when it is asked for,
+        /// which most posts never are.
+        private lazy var alone: Set<String> = Set(
+            FeedPagePlanner.pages(
+                of: post, on: context.page, assetsByID: assetsByID,
+                templateFrame: { frame($0) }
+            ).filter { $0.assetIDs.count == 1 }.flatMap(\.assetIDs)
+        )
+        /// How many takes of one picture are worth measuring for its page.
+        private static let candidates = 3
+        /// How much smaller somebody may stand on a full page than before. A crop that
+        /// fills the phone draws them larger, and another take was taken from elsewhere.
+        private static let smaller = 0.8
+
+        init(
+            of post: PostSpec, assetsByID: [String: AssetRecord], context: RankingContext
+        ) {
+            self.post = post
+            self.assetsByID = assetsByID
+            self.context = context
+        }
+
+        private func frame(_ id: String) -> TemplateFrame? {
+            assetsByID[id].map { TemplateFrame(record: $0, signals: context.signals[id]) }
+        }
+
+        private func fills(_ id: String) -> Bool? {
+            guard let frame = frame(id) else { return false }
+            return PageComposer.fillsThePhone(frame, on: context.page)
+        }
+
+        /// Whether `id` has a page to itself, and `shown` in its place may not fill it.
+        mutating func hasRoom(around id: String, showing shown: String) -> Bool {
+            assetsByID[id]?.mediaType != .video && fills(shown) != true && alone.contains(id)
+        }
+
+        /// The takes that are as good a picture as `shown` and may fill the phone. The
+        /// first is certain when it does, `shown` does not, and nobody in it came out
+        /// worse; then it is the one to show, and the rest need not be measured.
+        func fuller(
+            than shown: String, among takes: [String], if isFree: (String) -> Bool
+        ) -> [(id: String, isCertain: Bool)] {
+            let equals = SameShot.equals(
+                of: shown, among: takes, in: context.sameShot,
+                worth: context.worths(of: [shown] + takes)
+            )
+            guard !equals.isEmpty, let here = frame(shown) else { return [] }
+            let face = PageComposer.largestFace(of: here, on: context.page)
+            let isSmall = fills(shown) == false
+            var maybe: [(id: String, isCertain: Bool)] = []
+            for take in equals {
+                let fills = fills(take.id)
+                guard fills != false, let frame = frame(take.id) else { continue }
+                if fills == nil {
+                    // One in thirty that is wider than tall fills the phone. The others
+                    // are not worth measuring to find it.
+                    guard frame.aspect < 1 else { continue }
+                } else {
+                    guard PageComposer.largestFace(of: frame, on: context.page)
+                        >= Self.smaller * face else { continue }
+                }
+                guard isFree(take.id) else { continue }
+                if isSmall, take.isKnown, fills == true { return [(take.id, true)] }
+                maybe.append((take.id, false))
+            }
+            return Array(maybe.prefix(Self.candidates))
         }
     }
 

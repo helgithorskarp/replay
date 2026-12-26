@@ -101,13 +101,17 @@ extension AppModel {
             let unread = unread(in: coming, through: depth)
             // Also while somebody waits for their first feed: it costs them a second or
             // two, and what they see first is the take where people laugh.
-            let takes = unaskedTakes(of: coming.prefix(max(0, depth)), in: output)
+            let first = coming.prefix(max(0, depth))
+            let takes = wanted(output.rankingResult.unaskedTakes, of: first)
+            // And the take that fills the phone, if it is as good.
+            let fuller = wanted(output.rankingResult.fullerTakes, of: first)
+            let unmeasured = Set(fuller.values.joined()).filter(needsFraming)
             // One that nobody could look at is left for the next rebuild.
             let unasked = Set(takes.values.joined()).subtracting(asked)
             asked.formUnion(unasked)
-            guard !unread.isEmpty || !unasked.isEmpty else { break }
+            guard !unread.isEmpty || !unasked.isEmpty || !unmeasured.isEmpty else { break }
             let lesson = await read(
-                unread, smilesIn: unasked,
+                unread, smilesIn: unasked, framingOf: unmeasured,
                 width: {
                     isLookingAtChapter && !waitIsFinishing
                         ? DeviceFeedDefaults.readingWidthWhileLooking : scoringWidth
@@ -116,7 +120,11 @@ extension AppModel {
             )
             if isOutdated() { return nil }
             if lesson.isWorthArranging(inRound: round)
-                || !unasked.isEmpty && somebodyIsHappier(in: takes) {
+                || !unasked.isEmpty && somebodyIsHappier(in: takes)
+                || FeedRanker.somethingFillsThePhone(
+                    in: fuller, assetsByID: assetsByStableID, signals: persisted.signals,
+                    on: devicePage
+                ) {
                 promised = promisedPostIDs
                 output = await arranged()
             }
@@ -138,14 +146,14 @@ extension AppModel {
         unread(among: posts.prefix(max(0, depth)).flatMap(\.orderedAssetIDs))
     }
 
-    /// By a photograph these posts show: its other takes and itself, while nobody has
-    /// looked who smiles in one of them.
-    private func unaskedTakes(
-        of posts: ArraySlice<PostSpec>, in output: ReplayPipelineOutput
+    /// Of what the ranking wants to know about other takes, by the photograph it shows,
+    /// the part that concerns these posts.
+    private func wanted(
+        _ takes: [String: [String]]?, of posts: ArraySlice<PostSpec>
     ) -> [String: [String]] {
-        guard let unasked = output.rankingResult.unaskedTakes else { return [:] }
+        guard let takes else { return [:] }
         let shown = Set(posts.flatMap(\.orderedAssetIDs))
-        return unasked.filter { shown.contains($0.key) }
+        return takes.filter { shown.contains($0.key) }
     }
 
     /// Whether looking found a take that could go in the place of the one shown.
@@ -269,18 +277,20 @@ extension AppModel {
 
     /// Reads photographs, a few at a time, and says what came of it.
     ///
-    /// - Parameter smilesIn: those in which somebody has to look who smiles. Of one
-    ///   that is not among `ids` nothing else is asked.
+    /// - Parameter smilesIn: those in which somebody has to look who smiles.
+    /// - Parameter framingOf: those of which only the crop has to be measured. Of one that
+    ///   is not among `shown` nothing is read.
     /// - Parameter width: how many at once. Asked again after each of them.
     /// - Parameter isUrgent: somebody is about to get to them, so they do not wait
     ///   behind the rest of the work of a pass.
     /// - Parameter isOutdated: asked again after each. True leaves the rest unread.
     func read(
-        _ shown: [String], smilesIn takes: Set<String> = [], width: () -> Int,
+        _ shown: [String], smilesIn takes: Set<String> = [],
+        framingOf others: Set<String> = [], width: () -> Int,
         isUrgent: Bool = false, isOutdated: () -> Bool = { false }, passGen: Int
     ) async -> Lesson {
         let onAPage = Set(shown)
-        let ids = shown + takes.subtracting(onAPage).sorted()
+        let ids = shown + takes.union(others).subtracting(onAPage).sorted()
         guard !ids.isEmpty, !isOutdated() else { return .nothing }
         let start = ContinuousClock.now
         let asked = Double(ids.count)
@@ -302,7 +312,7 @@ extension AppModel {
                     let asked = ReadPhotograph.Questions(
                         words: isShown && needsWords(id),
                         rest: isShown && persisted.signals[id]?.isGlance == true,
-                        framing: isShown && needsFraming(id),
+                        framing: (isShown || others.contains(id)) && needsFraming(id),
                         header: isShown && Self.headerIsUnread(record),
                         smile: takes.contains(id)
                     )

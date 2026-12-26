@@ -336,6 +336,74 @@ public enum SameShot {
         }?.id
     }
 
+    /// The take to show of a shot: from one to a better one, until in none of the rest
+    /// anybody came out better. The first may have been picked by its faces alone, and
+    /// says nothing about who laughs in the others.
+    static func bestTake(
+        of id: String, among rivals: [String], in context: Context,
+        worth: [String: Double] = [:]
+    ) -> String? {
+        var shown = id, left = rivals
+        while let next = betterTake(of: shown, among: left, in: context, worth: worth) {
+            left.removeAll { $0 == next }
+            // Many small steps may not cost what one is not allowed to.
+            guard shown == id || (worth[id] ?? 0) - (worth[next] ?? 0) <= smileIsWorth
+            else { continue }
+            shown = next
+        }
+        return shown == id ? nil : shown
+    }
+
+    /// Other photographs of a view with nobody in it, from the same moment.
+    static func views(
+        of id: String, among others: [String], in context: Context
+    ) -> [String] {
+        func isView(_ id: String) -> AssetRecord? {
+            guard let asset = context.assets[id], asset.mediaType != .video,
+                  let signal = context.signals[id], signal.faceCount == 0,
+                  !showsAnAnimal(signal)
+            else { return nil }
+            return asset
+        }
+        guard let asset = isView(id), !asset.isFavorite else { return [] }
+        return others.filter { other in
+            guard other != id, let take = isView(other),
+                  max(take.pixelWidth, take.pixelHeight) * 2
+                      >= max(asset.pixelWidth, asset.pixelHeight)
+            else { return false }
+            return isSame(asset, take, in: context)
+        }
+    }
+
+    /// How much less a picture may be worth, and how much plainer it may look, to take
+    /// another's page because it fills the phone.
+    static let pageIsWorth = 0.05
+
+    /// Those of these takes that nobody would call the worse picture, the best first.
+    /// `isKnown` is false while nobody has looked who smiles in one of the two.
+    static func equals(
+        of id: String, among takes: [String], in context: Context,
+        worth: [String: Double] = [:]
+    ) -> [(id: String, isKnown: Bool)] {
+        guard let mine = context.signals[id] else { return [] }
+        typealias Equal = (id: String, isKnown: Bool, mood: Int, sum: Double)
+        return takes.compactMap { other -> Equal? in
+            guard other != id, let its = context.signals[other] else { return nil }
+            let loss = (worth[id] ?? 0) - (worth[other] ?? 0)
+            let gain = (its.faceQuality ?? 0) - (mine.faceQuality ?? 0)
+            guard loss <= pageIsWorth, gain >= -FaceQuality.clearlyBetter,
+                  mine.aestheticScore - its.aestheticScore <= pageIsWorth
+            else { return nil }
+            guard mine.faceQuality != nil else { return (other, true, 0, gain - loss) }
+            guard let one = mine.expression, let two = its.expression
+            else { return (other, false, 0, gain - loss) }
+            guard two.isAsHappy(as: one) else { return nil }
+            return (other, true, two.balance - one.balance, gain - loss)
+        }
+        .sorted { ($0.mood, $0.sum, $1.id) > ($1.mood, $1.sum, $0.id) }
+        .map { ($0.id, $0.isKnown) }
+    }
+
     private static func showsAnAnimal(_ signal: VisionSignals) -> Bool {
         signal.sceneLabels.contains {
             $0.confidence >= 0.2 && SceneWords.companion($0.label) != nil

@@ -61,6 +61,9 @@ public struct PostGenerationContext: Sendable {
     /// Per-asset scores from the worthiness head (empty when no head is
     /// configured). Read through `frameWorth(_:)`.
     public var worthinessByID: [String: Double]
+    /// How good the pictures of this library look, sorted: what a view is held against
+    /// (`worth(of:signal:head:looks:)`).
+    let looks: [Double]
     /// Capture instants that carry a zone (from GPS first, else the recorded
     /// identifier), sorted by time. A caption borrows the nearest witness for a frame
     /// with no zone evidence of its own, so that a frame without GPS taken during a
@@ -241,35 +244,20 @@ public struct PostGenerationContext: Sendable {
             }
             .sorted { $0.date < $1.date }
         if let head = configuration.worthinessProbe {
+            let looks = RuleSwitches.isDisabled("interest.scenery")
+                ? [] : assets.compactMap { signals[$0.stableID]?.aestheticScore }.sorted()
             var scores: [String: Double] = [:]
             scores.reserveCapacity(assets.count)
             for asset in assets {
-                guard let signal = signals[asset.stableID],
-                      let p = head.probability(
-                          embedding: signal.featureVector,
-                          scalars: JunkProbe.assetScalars(asset: asset, signal: signal)
-                      ) else { continue }
-                scores[asset.stableID] = p
-            }
-            // The head undersells one kind of frame: nobody in it and among the best looking
-            // in the library, such as a mountain lake, because it learns to want people.
-            // Behind `interest.scenery`.
-            if !RuleSwitches.isDisabled("interest.scenery") {
-                let looks = assets.compactMap { signals[$0.stableID]?.aestheticScore }.sorted()
-                for asset in assets where asset.mediaType != .video {
-                    guard let p = scores[asset.stableID],
-                          let signal = signals[asset.stableID],
-                          signal.faceRects.isEmpty, !looks.isEmpty else { continue }
-                    let rank = ReplayMath.shareBelow(signal.aestheticScore, in: looks)
-                    guard rank > 0.85 else { continue }
-                    let sure = min(max(p, 1e-6), 1 - 1e-6)
-                    let raised = log(sure / (1 - sure)) + 0.75 * (rank - 0.85) / 0.15
-                    scores[asset.stableID] = 1 / (1 + exp(-raised))
+                scores[asset.stableID] = signals[asset.stableID].flatMap {
+                    Self.worth(of: asset, signal: $0, head: head, looks: looks)
                 }
             }
             self.worthinessByID = scores
+            self.looks = looks
         } else {
             self.worthinessByID = [:]
+            self.looks = []
         }
         // One pass at context build: the interest floor is asked inside per-variant
         // loops and its junk arm is a 779-d dot product.
@@ -297,6 +285,27 @@ public struct PostGenerationContext: Sendable {
         self.copyBars = RuleSwitches.isDisabled("dedupe.fileCopies")
             ? AssetCopies.Bars(window: 0, look: 0)
             : AssetCopies.measure(assets: anchorAssets, signals: anchorSignals)
+    }
+
+    /// What the head thinks of one picture, nil when it cannot say.
+    ///
+    /// It undersells one kind: nobody in it and among the best looking in the library,
+    /// such as a mountain lake, because it learns to want people. Behind
+    /// `interest.scenery`, without which `looks` is empty.
+    static func worth(
+        of asset: AssetRecord, signal: VisionSignals, head: JunkProbe, looks: [Double]
+    ) -> Double? {
+        guard let p = head.probability(
+            embedding: signal.featureVector,
+            scalars: JunkProbe.assetScalars(asset: asset, signal: signal)
+        ) else { return nil }
+        guard asset.mediaType != .video, signal.faceRects.isEmpty, !looks.isEmpty
+        else { return p }
+        let rank = ReplayMath.shareBelow(signal.aestheticScore, in: looks)
+        guard rank > 0.85 else { return p }
+        let sure = min(max(p, 1e-6), 1 - 1e-6)
+        let raised = log(sure / (1 - sure)) + 0.75 * (rank - 0.85) / 0.15
+        return 1 / (1 + exp(-raised))
     }
 
     /// The nearest zone witness in capture time, or `nil` when none is within the

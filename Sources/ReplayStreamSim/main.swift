@@ -35,7 +35,16 @@ decoder.dateDecodingStrategy = .custom { decoder in
     )
 }
 let url = URL(fileURLWithPath: NSString(string: libraryPath).expandingTildeInPath)
-let snap = try! decoder.decode(IndexSnapshot.self, from: Data(contentsOf: url))
+// With what a phone measures and an older snapshot does not hold, as in `replay-diag`.
+let (snap, measured) = {
+    var snap = try! decoder.decode(IndexSnapshot.self, from: Data(contentsOf: url))
+    let framed = ShippedInputs.framed(snap.signals, besides: url)
+    snap.signals = framed.value ?? snap.signals
+    let faced = ShippedInputs.faced(snap.signals, besides: url)
+    snap.signals = faced.value ?? snap.signals
+    return (snap, framed.banner + "\n" + faced.banner)
+}()
+print(measured)
 
 // Sidecar embeddings come from `ShippedInputs`, so a library the diagnostics
 // tool can put in the 768-d space the sim can too.
@@ -267,10 +276,11 @@ if environment["REPLAY_SIM_FIRST_MINUTE"] != nil {
     print(String(
         format: "first minute: opens after %.1f s on %d posts made of %d photographs"
             + " (%d looked at, %d arrangements, %.1f s of it finishing);"
-            + " %d told on the globe; %d posts read; %d asked who smiles, %d posts happier",
+            + " %d told on the globe; %d posts read; %d asked who smiles, %d measured,"
+            + " %d posts with a better take",
         played.openedAt, played.opening.count, played.looked, played.looksSpent,
         played.arrangements, played.finishing, played.told,
-        played.pages.count, played.smiles, played.happier
+        played.pages.count, played.smiles, played.crops, played.happier
     ))
     for wait in played.waits {
         print(String(format: "  post %d kept the reader waiting %.1f s", wait.post + 1, wait.seconds))
