@@ -204,20 +204,7 @@ func balloons(_ s: Settings, _ cache: URL) -> Scene {
         let z = middle[1] + dice(-1, 1) * spread
         let p = V3(x, land.at(x, z) + 14 + 300 * pow(dice.one(), 1.5), z)
         if placed.contains(where: { simd_distance($0, p) < 62 }) { continue }
-        if let keep = s.list("clear"), simd_distance(V2(keep[0], keep[1]), V2(x, z)) < keep[2] { continue }
         fly(p, Int(dice(0, 200)), burn: dice.one() < 0.25 ? 1 : 0, climb: 0.5 * Float(placed.count % 3) - 0.2)
-    }
-    if let q = s.list("watcher") {
-        let coat = scene.material(Material(.plain, V3(0.10, 0.03, 0.03)))
-        for k in 0..<2 {
-            let x = q[0] + Float(k) * 0.62
-            let z = q[1] + Float(k) * 0.1
-            scene.put(
-                person(
-                    height: 1.78 - 0.12 * Float(k), stride: 0.05, arms: 0.03, coatMaterial: k == 0 ? dark : coat,
-                    legMaterial: dark, skinMaterial: dark),
-                place(V3(x, land.at(x, z) - 0.02, z), turn: .pi + 0.25 * Float(1 - 2 * k)))
-        }
     }
     return scene
 }

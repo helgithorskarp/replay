@@ -144,7 +144,6 @@ func forest(_ s: Settings) -> Scene {
         let x = d(-100, 100)
         let z = d(-105, 100)
         if abs(x - bend(z)) < 2.1 || trunks.contains(where: { simd_distance($0, V2(x, z)) < 3.0 }) { continue }
-        if let q = s.list("clear"), simd_distance(V2(x, z), V2(q[0], q[1])) < q[2] { continue }
         trunks.append(V2(x, z))
         let k = d(0.70, 1.2)
         let warm = d.one()

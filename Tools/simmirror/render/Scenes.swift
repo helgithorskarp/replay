@@ -13,7 +13,6 @@ func makeScene(_ name: String, _ s: Settings, cache: URL) throws -> Scene {
     case "pool": pool(s)
     case "pier": pier(s, cache)
     case "fireworks": fireworks(s, cache)
-    case "skyline": skyline(s)
     case "rain": rain(s)
     case "wheel": wheel(s)
     case "cake": cake(s)
