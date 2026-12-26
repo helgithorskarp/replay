@@ -281,7 +281,7 @@ struct OwnLifeTests {
         func left(
             _ size: (Int, Int) = (1_512, 2_688), header: Bool? = false,
             beside: (Int, Int) = (1_122, 2_208), junk: Double = 0.6, minutes: Double = 1,
-            words: String = "", outing: Bool = false
+            words: String = "", outing: Bool = false, album: Int = 0
         ) -> Bool {
             let portrait = Frame(
                 id: "portrait", worth: 0.7, axis: 3, size: size, header: header, faces: 1
@@ -294,7 +294,14 @@ struct OwnLifeTests {
                 id: "view", day: outing ? 2 / 1_440 : 0.4, worth: 0.6, axis: 7,
                 size: (3_024, 4_032), header: false
             )
-            return kept([("day:a", [own, portrait])], beside: [chat, view])[0] == ["mine"]
+            let saved = (0..<album).map {
+                Frame(
+                    id: "saved-\($0)", day: Double($0 + 1) / 14_400, worth: 0.7, axis: 9 + $0,
+                    size: size, header: false, faces: 1
+                )
+            }
+            return kept([("day:a", [own, portrait])], beside: [chat, view] + saved)[0]
+                == ["mine"]
         }
         #expect(left())
         #expect(!left(minutes: 9), "another evening's clutter")
@@ -303,6 +310,9 @@ struct OwnLifeTests {
         #expect(!left(header: true), "their own camera")
         #expect(!left(beside: (1_200, 1_600)), "an advert that was sent")
         #expect(!left(outing: true), "a friend's pictures of one outing, all sent at once")
+        #expect(!left((1_440, 1_920)), "as long as a screen, and as wide as any photograph")
+        #expect(left(album: 1))
+        #expect(!left(album: 4), "a whole evening saved at once, with one silly page in it")
     }
 
     @Test("Two looks at one moment do not leave the feed with the picture beside them")

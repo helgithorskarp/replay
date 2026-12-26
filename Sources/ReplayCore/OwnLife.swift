@@ -19,7 +19,7 @@ struct CaptureShapes: Sendable {
     private let stills: [Double]
     private let everything: [Double]
     private let withoutCamera: [Double]
-    /// Stills with a phone's screen for their long side that no camera wrote.
+    /// Stills as tall and narrow as a phone's screen that no camera wrote.
     let offAScreen: [AssetRecord]
 
     init(assets: [AssetRecord]) {
@@ -48,13 +48,17 @@ struct CaptureShapes: Sendable {
         self.withoutCamera = withoutCamera.sorted()
     }
 
-    /// As tall as a phone's screen, though no camera wrote it and nobody pressed the
-    /// two buttons of a screenshot. Apps save their pages and their pictures so.
+    /// As tall as a phone's screen and narrow like one, though no camera wrote it and
+    /// nobody pressed the two buttons of a screenshot. Apps save their pages and their
+    /// pictures so. The height alone says little: photographs sent and saved are often
+    /// as long as some screen, and as wide as any photograph.
     static func isOffAScreen(_ asset: AssetRecord) -> Bool {
-        asset.mediaType == .photo && !asset.isScreenshot
+        let short = min(asset.pixelWidth, asset.pixelHeight)
+        let long = max(asset.pixelWidth, asset.pixelHeight)
+        return asset.mediaType == .photo && !asset.isScreenshot
             && asset.provenance.headerProvenAbsent
-            && FeedRanker.EditorDesk.phoneScreenHeights
-                .contains(max(asset.pixelWidth, asset.pixelHeight))
+            && short * 5 <= long * 3
+            && FeedRanker.EditorDesk.phoneScreenHeights.contains(long)
     }
 
     /// Of one shape and one size, give or take a line of pixels.
@@ -247,12 +251,13 @@ extension FeedRanker {
 
     /// An app hands out its pictures by the handful: the steps of a collage, the
     /// pages of one chat. Two faces pasted on nothing look like a portrait, and an
-    /// app's arrow over a photograph is not a word. The picture saved in the same few
-    /// minutes gives them away: it came off a screen as well, and it is clutter more
-    /// than it is worth seeing. By itself such a picture may be a friend's photograph,
-    /// and a line typed across the one beside it says nothing about it. Where a good
-    /// photograph from anywhere else falls in those minutes too, something was going on
-    /// and not only an app.
+    /// app's arrow over a photograph is not a word. The pictures saved in the same few
+    /// minutes give them away: they came off a screen as well, and at least half of
+    /// them are clutter more than they are worth seeing. By itself such a picture may
+    /// be a friend's photograph, a line typed across the one beside it says nothing
+    /// about it, and one silly page does not spoil an evening saved in one go. Where a
+    /// good photograph from anywhere else falls in those minutes too, something was
+    /// going on and not only an app.
     private static func cameOffAScreen(
         _ id: String, shapes: CaptureShapes, desk: EditorDesk
     ) -> Bool {
@@ -272,7 +277,9 @@ extension FeedRanker {
             else { return nil }
             return junk >= max(0.5, desk.worth[other.stableID] ?? 0)
         }
-        return shapes.offAScreen.contains { isFromThoseMinutes($0) && isClutter($0) == true }
+        let company = shapes.offAScreen.filter(isFromThoseMinutes)
+        let clutter = company.count { isClutter($0) == true }
+        return clutter > 0 && clutter * 2 >= company.count
             && !desk.assetsByID.values.contains {
                 $0.mediaType == .photo && !$0.isScreenshot && isFromThoseMinutes($0)
                     && !CaptureShapes.isOffAScreen($0) && isClutter($0) == false
