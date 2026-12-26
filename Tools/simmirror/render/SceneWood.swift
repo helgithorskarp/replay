@@ -156,23 +156,54 @@ func forest(_ s: Settings) -> Scene {
             tint: V4(simd_mix(V3(0.75, 0.95, 0.75), V3(1.25, 0.82, 0.45), V3(repeating: warm)), 1),
             seed: trunks.count)
     }
-    // Leaves that lie on top, a few still in the air.
-    var one = Mesh()
-    let n = V3(0, 1, 0)
-    let i = one.point(V3(-0.05, 0, 0), n)
-    let j = one.point(V3(0, 0.008, 0.024), n)
-    let k = one.point(V3(0.05, 0.004, 0), n)
-    let e = one.point(V3(0, 0.006, -0.024), n)
-    one.quad(i, j, k, e, gold)
-    let fallen = scene.mesh(one)
-    for _ in 0..<26_000 {
-        let x = d(-14, 14)
-        let z = d(-34, 34)
-        let p = V3(x, ground.at(x, z) + 0.012, z)
-        scene.put(
-            fallen, place(p, turn: d(0, 6.28), size: V3(repeating: d(0.6, 1.2)), lean: d(0, 0.6), leanTo: d(0, 6)),
-            tint: V4(simd_mix(V3(1.1, 0.8, 0.5), V3(0.6, 0.36, 0.22), V3(repeating: d.one())), 1), casts: false)
+    // Leaves that lie on top, by the armful: curled, on their sides, one over the other.
+    let dead = scene.material(Material(.leaf, V3(0.47, 0.275, 0.105), rough: 0.95, through: 0.25))
+    func leaf(_ m: inout Mesh, _ at: V3, _ kind: Int, long: Float, turn: Float, lean: Float, curl: Float) {
+        let t = place(at, turn: turn, lean: lean, leanTo: turn * 3)
+        let up = V3(0, 1, 0)
+        func p(_ x: Float, _ y: Float, _ z: Float) -> UInt32 {
+            let q = t * V4(x * long, y * long, z * long, 1)
+            return m.point(V3(q.x, q.y, q.z), up)
+        }
+        let tip = p(1, 0.25 * curl, 0)
+        let foot = p(-1, 0.10 * curl, 0)
+        for s in [Float(1), -1] {
+            let a = p(-0.45, 0.16 + 0.35 * curl, 0.42 * s)
+            let b = p(0.40, 0.14 + 0.45 * curl, 0.40 * s)
+            let c = p(0, 0, 0)
+            for (i, j, k) in [(foot, a, c), (a, b, c), (b, tip, c)] {
+                if s > 0 { m.triangle(i, j, k, kind) } else { m.triangle(i, k, j, kind) }
+            }
+        }
     }
+    let heaps = (0..<6).map { _ -> Int in
+        var m = Mesh()
+        for _ in 0..<130 {
+            let a = d(0, 6.28)
+            let r = 0.75 * d.one().squareRoot()
+            leaf(
+                &m, V3(cos(a) * r, d(0.004, 0.035), sin(a) * r), dead, long: d(0.028, 0.055), turn: d(0, 6.28),
+                lean: d(0, 0.7), curl: d(-0.3, 1))
+        }
+        m.smooth()
+        return scene.mesh(m)
+    }
+    let middle = s.list("heaps") ?? [0, 0]
+    for _ in 0..<5200 {
+        let x = middle[0] + d(-22, 22)
+        let z = middle[1] + d(-34, 34)
+        let n = ground.normal(x, z)
+        scene.put(
+            heaps[Int(d(0, 5.99))],
+            place(
+                V3(x, ground.at(x, z), z), turn: d(0, 6.28), lean: acos(min(1, n.y)), leanTo: atan2(n.x, n.z)),
+            tint: V4(simd_mix(V3(1.5, 1.05, 0.6), V3(0.55, 0.42, 0.34), V3(repeating: d.one())), 1),
+            seed: Int(d(0, 999)), casts: false)
+    }
+    var one = Mesh()
+    leaf(&one, .zero, dead, long: 0.05, turn: 0, lean: 0, curl: 0.6)
+    one.smooth()
+    let fallen = scene.mesh(one)
     for _ in 0..<s.whole("falling", 40) {
         let x = d(-5, 5)
         let z = d(-22, 8)
@@ -299,18 +330,19 @@ func lake(_ s: Settings, _ cache: URL) -> Scene {
         for n in 0...rows {
             let t = Float(n) / Float(rows) * 2 - 1
             let w = half(t)
-            let up = 0.40 + 0.18 * t * t + (t > 0 ? 0.10 * t : 0)
+            let up = 0.40 + 0.14 * t * t + (t > 0 ? 0.20 * t * t * t : 0)
+            let rake = 0.62 * pow(max(0, t), 3)  // the bow leans out over the water
             let z = t * 1.95
             rings.append(
                 [
                     V3(-w, up, z), V3(-w * 0.94, up * 0.45, z), V3(-w * 0.62, 0.0, z), V3(0, -0.06, z),
                     V3(w * 0.62, 0.0, z), V3(w * 0.94, up * 0.45, z), V3(w, up, z),
-                ].map { o.point($0, .zero) })
+                ].map { o.point($0 + V3(0, 0, rake * $0.y), .zero) })
             inner.append(
                 [
                     V3(-w * 0.93, up, z), V3(-w * 0.87, up * 0.45, z), V3(-w * 0.55, 0.05, z), V3(0, 0.02, z),
                     V3(w * 0.55, 0.05, z), V3(w * 0.87, up * 0.45, z), V3(w * 0.93, up, z),
-                ].map { o.point($0, .zero) })
+                ].map { o.point($0 + V3(0, 0, rake * $0.y), .zero) })
         }
         for n in 0..<rows {
             for k in 0..<6 {
@@ -324,7 +356,7 @@ func lake(_ s: Settings, _ cache: URL) -> Scene {
         o.pane(
             V3(-half(-1), -0.02, -1.95), V3(-half(-1), 0.58, -1.95), V3(half(-1), 0.58, -1.95),
             V3(half(-1), -0.02, -1.95), hull)
-        o.box(V3(-0.018, -0.07, 1.90), V3(0.018, 0.71, 1.97), hull)  // the stem, where the sides meet
+        o.tube([V3(0, -0.08, 1.88), V3(0, 0.35, 2.16), V3(0, 0.80, 2.44)], [0.028, 0.026, 0.024], hull, sides: 8)  // the stem
         for z in [-1.35, -0.25, 0.85] as [Float] {
             o.box(V3(-half(z / 1.95) * 0.92, 0.27, z - 0.12), V3(half(z / 1.95) * 0.92, 0.30, z + 0.12), inside)
         }
@@ -336,7 +368,7 @@ func lake(_ s: Settings, _ cache: URL) -> Scene {
         let rope = scene.material(Material(.plain, V3(0.35, 0.30, 0.22)))
         var r = Mesh()
         let turned = simd_quatf(angle: b[2], axis: V3(0, 1, 0))
-        let bow = V3(b[0], 0.52, b[1]) + turned.act(V3(0, 0, 1.9))
+        let bow = V3(b[0], 0.60, b[1]) + turned.act(V3(0, 0, 2.36))
         let to = V3(q[0] + (b[0] > q[0] ? 0.82 : -0.82), 0.70, s.number("moor", q[1] - 9))
         let line = (0...14).map { n -> V3 in
             let t = Float(n) / 14

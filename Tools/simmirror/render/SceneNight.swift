@@ -315,7 +315,7 @@ func rain(_ s: Settings) -> Scene {
         var m = Mesh()
         let rows = 9
         let sides = 28
-        let tall: Float = k < 6 ? 0.42 : 0.36
+        let tall: Float = k < 6 ? 0.30 : 0.27
         func radius(_ a: Float) -> Float {
             1 + 0.10 * sin(a * 2 + Float(k)) + 0.07 * sin(a * 3 + Float(k) * 2.1)
                 + (k > 6 ? 0.45 * pow(max(0, sin(a)), 3) : 0)
@@ -370,12 +370,12 @@ func rain(_ s: Settings) -> Scene {
     for _ in 0..<s.whole("runs", 9) {
         var x = d(-wide, wide)
         var y = d(-high * 0.2, high)
-        let r = d(0.0028, 0.0046)
+        let r = d(0.0030, 0.0066)
         put(x, y, r, 7 + Int(d(0, 2.99)), 1.25)
         while y < high + 0.02 {
             y += d(0.006, 0.016)
             x += d.bell() * 0.0008
-            put(x, y, r * d(0.12, 0.42), Int(d(0, 5.99)), d(1, 1.8))
+            put(x, y, r * d(0.08, 0.34), Int(d(0, 5.99)), d(1, 2.2))
         }
     }
     for (count, low, top) in [(260, 0.0022, 0.0042), (1200, 0.0010, 0.0022), (6500, 0.00035, 0.0009)]
@@ -399,8 +399,9 @@ func rain(_ s: Settings) -> Scene {
         V3(1, 0.50, 0.16), V3(1, 0.62, 0.30), V3(1, 0.78, 0.52), V3(1, 0.07, 0.04), V3(0.10, 0.75, 1),
         V3(0.95, 0.10, 0.55), V3(0.15, 1, 0.45), V3(0.95, 0.96, 1),
     ]
-    let lights = colours.map { c -> Int in
-        let mat = scene.material(Material(.plain, V3(0, 0, 0), glow: c * s.number("bright", 20)))
+    let lights = (0..<24).map { n -> Int in  // each colour far off, nearer and near
+        let strong = s.number("bright", 20) * [0.16, 0.55, 1.5][n / 8]
+        let mat = scene.material(Material(.plain, V3(0, 0, 0), glow: colours[n % 8] * strong))
         var b = Mesh()
         b.ball(.zero, V3(repeating: 1), mat, sides: 8)
         return scene.mesh(b)
@@ -412,7 +413,7 @@ func rain(_ s: Settings) -> Scene {
         let pick = d.one()
         let k = n % 3 == 0 ? (d.one() < 0.55 ? 3 : 7) : (pick < 0.62 ? Int(d(0, 2.99)) : Int(d(3, 7.99)))
         scene.put(
-            lights[k], place(V3(x, y, z), size: V3(repeating: d(0.16, 0.38) * (-z / 90 + 0.35))), casts: false)
+            lights[k + 8 * Int(pow(d.one(), 1.5) * 2.99)], place(V3(x, y, z), size: V3(repeating: d(0.16, 0.38) * (-z / 90 + 0.35))), casts: false)
     }
     let walls = scene.material(
         Material(.facade, bumps: 3.4, bump: 3.3, glow: V3(repeating: s.number("windows", 0.5))))
@@ -446,7 +447,7 @@ func wheel(_ s: Settings) -> Scene {
     var scene = Scene()
     var d = Dice(101)
     let iron = scene.material(Material(.plain, V3(0.55, 0.55, 0.57), rough: 0.4, shine: 0.05))
-    let cab = scene.material(Material(.plain, V3(0.50, 0.50, 0.52), rough: 0.3, shine: 0.05))
+    let cab = scene.material(Material(.plain, V3(0.10, 0.10, 0.115), rough: 0.25, shine: 0.05))
     let sea = scene.material(Material(.water))
     let stone = scene.material(Material(.plain, V3(0.12, 0.115, 0.11)))
     let r: Float = 27
@@ -457,7 +458,7 @@ func wheel(_ s: Settings) -> Scene {
         s.three("colour", V3(1, 0.30, 0.10)).z)
     let bulb = scene.material(Material(.plain, V3(0, 0, 0), glow: main * bright))
     let white = scene.material(Material(.plain, V3(0, 0, 0), glow: V3(1, 0.78, 0.5) * bright))
-    let glow = scene.material(Material(.plain, V3(0.1, 0.1, 0.1), glow: V3(1, 0.75, 0.45) * bright * 0.10))
+    let glow = scene.material(Material(.plain, V3(0.1, 0.1, 0.1), glow: V3(1, 0.70, 0.38) * bright * 0.045))
     var m = Mesh()
     for side in [Float(-1.1), 1.1] {
         for (radius, thick) in [(r, 0.20), (r - 2.4, 0.13)] as [(Float, Float)] {
@@ -499,8 +500,20 @@ func wheel(_ s: Settings) -> Scene {
     for k in 0..<24 {
         let a = Float(k) / 24 * 2 * .pi
         let p = hub + V3(cos(a) * r, sin(a) * r - 1.9, 0)
-        m.ball(p, V3(1.05, 1.15, 0.95), cab, sides: 16)
-        m.box(p + V3(-0.85, -0.15, -0.99), p + V3(0.85, 0.55, 0.99), glow)
+        // A cabin of glass: a dark roof and floor, a dim lamp inside, frames between the panes.
+        var c = Mesh()
+        c.turned(
+            [
+                V2(0.01, -1.15), V2(0.55, -1.12), V2(0.92, -0.92), V2(1.02, -0.62), V2(1.10, -0.10), V2(1.06, 0.48),
+                V2(0.90, 0.72), V2(0.55, 0.92), V2(0.01, 1.0),
+            ], cab, sides: 24, materials: { (3...4).contains($0) ? glow : cab })
+        for n in 0..<8 {
+            let b = Float(n) / 8 * 2 * .pi
+            let out = V3(cos(b), 0, sin(b))
+            c.tube([out * 1.05 + V3(0, -0.62, 0), out * 1.13 + V3(0, -0.10, 0), out * 1.09 + V3(0, 0.48, 0)], [0.05, 0.05, 0.05], cab, sides: 5)
+        }
+        c.tube([V3(0, 0.95, 0), V3(0, 1.9, 0)], [0.09, 0.09], iron, sides: 6)
+        m.add(c, place(p, turn: Float(k)))
     }
     scene.put(m)
     var g = Mesh()
@@ -509,15 +522,15 @@ func wheel(_ s: Settings) -> Scene {
     scene.put(g)
     scene.waves = Waves(size: 40, wind: 3.2, towards: 1.4, height: s.number("ripples", 0.05), seed: 23)
     // Stalls along the quay, the town behind them.
-    let bulbs = [V3(1, 0.62, 0.28), V3(1, 0.30, 0.12), V3(0.3, 0.7, 1), V3(1, 0.85, 0.6), V3(1, 0.15, 0.4)].map {
+    let bulbs = [V3(1, 0.62, 0.28), V3(1, 0.70, 0.40), V3(1, 0.50, 0.22), V3(1, 0.85, 0.6), V3(1, 0.34, 0.16)].map {
         c -> Int in
         let mat = scene.material(Material(.plain, V3(0, 0, 0), glow: c * bright))
         var b = Mesh()
         b.ball(.zero, V3(repeating: 0.16), mat, sides: 6)
         return scene.mesh(b)
     }
-    let tentCloth = [V3(0.62, 0.10, 0.07), V3(0.70, 0.66, 0.56), V3(0.08, 0.22, 0.40)].map {
-        scene.material(Material(.plain, $0, through: 0.35, glow: $0 * V3(1, 0.7, 0.4) * bright * 0.045))
+    let tentCloth = [V3(0.30, 0.12, 0.08), V3(0.42, 0.38, 0.32), V3(0.16, 0.18, 0.22)].map {
+        scene.material(Material(.plain, $0, through: 0.35, glow: $0 * V3(1, 0.7, 0.4) * bright * 0.004))
     }
     for n in 0..<34 {
         let x = Float(n - 17) * 6.4 + d(-1, 1)
@@ -538,6 +551,7 @@ func wheel(_ s: Settings) -> Scene {
             t.pane(p - V3(0, 0.4, 0), q - V3(0, 0.4, 0), q, p, mat)
         }
         t.box(V3(-w * 0.7, 0, -w * 0.7), V3(w * 0.7, 1.1, w * 0.7), stone)
+        for x in [-0.5, 0.45] as [Float] { t.ball(V3(x * w, d(2.0, 2.3), w * 0.5), V3(repeating: 0.10), white, sides: 8) }
         scene.put(t, place(V3(x, 2, z)))
         for k in 0..<7 {
             scene.put(bulbs[(n + k / 3) % 5], place(V3(x - w + Float(k) * w / 3, 4.45, z + w)), casts: false)

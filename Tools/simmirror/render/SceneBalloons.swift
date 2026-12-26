@@ -177,16 +177,22 @@ func balloons(_ s: Settings, _ cache: URL) -> Scene {
         V3(0.03, 0.28, 0.24), V3(0.42, 0.04, 0.20), V3(0.75, 0.70, 0.60), V3(0.07, 0.24, 0.07),
     ]
     var placed: [V3] = []
-    func fly(_ at: V3, _ n: Int, burn: Float) {
+    func fly(_ at: V3, _ n: Int, burn: Float, climb: Float) {
         placed.append(at)
-        scene.put(
-            one, place(at, turn: Float(n) * 1.7, lean: 0.02 * Float(n % 3), leanTo: Float(n)),
-            tint: V4(colours[n % colours.count], burn), seed: n * 5 + 1)
+        // All go with the same light wind; each turns and swings a little under its own cloth.
+        func now(_ t: Float) -> simd_float4x4 {
+            place(
+                at + V3(0.7, climb, 0.25) * t, turn: Float(n) * 1.7 + 0.012 * Float(n % 5 - 2) * t,
+                lean: 0.02 * Float(n % 3) + 0.006 * sin(t * 0.9 + Float(n)), leanTo: Float(n))
+        }
+        scene.put(one, now(0), tint: V4(colours[n % colours.count], burn), seed: n * 5 + 1)
+        scene.moving.append((scene.things.count - 1, now))
     }
-    // Chosen ones first: x, height over the ground, z, name.
+    // Chosen ones first: x, height over the ground, z, name, whether its burner is on, metres it climbs a second.
     for q in s.values["chosen"] as? [[NSNumber]] ?? [] {
         let p = q.map(\.floatValue)
-        fly(V3(p[0], land.at(p[0], p[2]) + p[1], p[2]), Int(p[3]), burn: p.count > 4 ? p[4] : 0)
+        fly(V3(p[0], land.at(p[0], p[2]) + p[1], p[2]), Int(p[3]), burn: p.count > 4 ? p[4] : 0,
+            climb: p.count > 5 ? p[5] : 0.3)
     }
     var tries = 0
     let count = s.whole("count", 90)
@@ -199,7 +205,7 @@ func balloons(_ s: Settings, _ cache: URL) -> Scene {
         let p = V3(x, land.at(x, z) + 14 + 300 * pow(dice.one(), 1.5), z)
         if placed.contains(where: { simd_distance($0, p) < 62 }) { continue }
         if let keep = s.list("clear"), simd_distance(V2(keep[0], keep[1]), V2(x, z)) < keep[2] { continue }
-        fly(p, Int(dice(0, 200)), burn: dice.one() < 0.25 ? 1 : 0)
+        fly(p, Int(dice(0, 200)), burn: dice.one() < 0.25 ? 1 : 0, climb: 0.5 * Float(placed.count % 3) - 0.2)
     }
     if let q = s.list("watcher") {
         let coat = scene.material(Material(.plain, V3(0.10, 0.03, 0.03)))

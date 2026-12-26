@@ -173,7 +173,7 @@ inline void litter(thread Surface& s, constant Material& m) {
     float tone = mix(a.z, b.z, 0.4f);
     float4 broad = layered(s.p * 0.7f, 4);
     float3 leaf = mix(float3(0.13f, 0.068f, 0.030f), float3(0.36f, 0.20f, 0.070f), tone);
-    leaf *= 0.45f + 0.8f * ramp(a.y - a.x, 0.02f, 0.3f);
+    leaf *= 0.62f + 0.42f * ramp(a.y - a.x, 0.02f, 0.4f) + 0.22f * broad.x;
     float3 moss = float3(0.05f, 0.075f, 0.018f);
     s.colour = mix(leaf, moss, 0.6f * ramp(broad.x + 0.5f * tone, 0.30f, 0.90f)) * m.colour.rgb;
     float3 lean = (hash3(float3(a.z * 91, b.z * 37, 1)) - 0.5f);
