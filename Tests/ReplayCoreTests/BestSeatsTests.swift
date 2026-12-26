@@ -94,7 +94,7 @@ struct BestSeatsTests {
         let outcome = FeedRanker.seatTheBest(
             selected: Array(prepared.indices), prepared: &prepared,
             descriptors: &descriptors, candidateAssetSets: &sets,
-            candidateRecipes: &recipes, assetsByID: byID, looseBar: 0.7,
+            candidateRecipes: &recipes, assetsByID: byID, looseBar: 0.7, postBar: 0.6,
             pageLaw: PageLaw(assetsByID: byID), context: context
         )
         return (prepared[0].spec.orderedAssetIDs, outcome)
@@ -175,6 +175,23 @@ struct BestSeatsTests {
         var alone = others
         alone.faces = 1
         #expect(told(day, left: [alone], usual: 0.1).ids == day.map(\.id))
+    }
+
+    @Test("A picture that is a post alone gets the others who were there")
+    func theLoneOneGetsCompany() {
+        let three = Frame(id: "three", minute: 0, worth: 0.80, axis: 0, faces: 2)
+        let table = Frame(id: "table", minute: 4, worth: 0.71, axis: 5, faces: 3)
+        let result = told([three], left: [table])
+        #expect(result.ids == ["three", "table"])
+        #expect(result.outcome.pairs == [0])
+
+        var others = [table, table, table, table, table]
+        others[0].minute = 45
+        others[1].worth = 0.55
+        others[2].faces = 0
+        others[3].faces = 2
+        others[4].clip = true
+        for other in others { #expect(told([three], left: [other]).ids == ["three"]) }
     }
 
     @Test("A fourth picture of one sitting takes the place of one of the three")

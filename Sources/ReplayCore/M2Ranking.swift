@@ -1442,15 +1442,17 @@ public enum FeedRanker {
             candidateRecipes: &candidateRecipes,
             assetsByID: assetsByID,
             looseBar: attachBar,
+            postBar: edit.postBar,
             pageLaw: pageLaw,
             context: context
         )
-        if best.covers + best.seats + best.pages > 0 {
+        if best.covers + best.seats + best.pages + best.pairs.count > 0 {
             warnings.append(
                 "seats: \(best.covers) posts open on a better take, "
                     + "\(best.seats) weaker pictures gave their place to better "
-                    + "ones of the same occasion that no post showed, and "
-                    + "\(best.pages) pages held one plain picture and went."
+                    + "ones of the same occasion that no post showed, "
+                    + "\(best.pairs.count) lone pictures got the others who were there, "
+                    + "and \(best.pages) pages held one plain picture and went."
             )
         }
         let (storefront, ending) = arrangeStorefront(
@@ -1689,7 +1691,8 @@ public enum FeedRanker {
                 switch ruling.verdicts[position] {
                 case .publish:
                     kept.append(index)
-                case .decline(check: "singleMomentPost") where joined.pairs.contains(index):
+                case .decline(check: "singleMomentPost")
+                    where joined.pairs.contains(index) || best.pairs.contains(index):
                     kept.append(index)
                 case .decline(let check):
                     rejectionReasons[prepared[index].candidate.id, default: []]

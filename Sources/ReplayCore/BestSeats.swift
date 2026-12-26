@@ -7,14 +7,16 @@ import Foundation
 /// have a page while the best portrait of the same hour is in no post at all. This
 /// looks at a finished post once more, beside everything its occasions left over.
 ///
-/// No post grows, and nothing is taken from another post. A picture comes in only
-/// when it is clearly better, by the reading that decides what a post opens on. A
-/// second look at one that stays only ever takes the seat of a face in the lens.
+/// Nothing is taken from another post, and only a picture that is alone gets company:
+/// the others who were there. Everywhere else a picture comes in only when it is
+/// clearly better, by the reading that decides what a post opens on. A second look at
+/// one that stays only ever takes the seat of a face in the lens.
 extension FeedRanker {
     struct BestSeats {
         var covers = 0
         var seats = 0
         var pages = 0
+        var pairs: Set<Int> = []
     }
 
     /// By how much another take has to lead the opener, and another picture the one
@@ -40,6 +42,7 @@ extension FeedRanker {
         candidateRecipes: inout [String],
         assetsByID: [String: AssetRecord],
         looseBar: Double?,
+        postBar: Double,
         pageLaw: PageLaw,
         context: RankingContext
     ) -> BestSeats {
@@ -220,7 +223,30 @@ extension FeedRanker {
                 drawn.orderedAssetIDs = ids
                 return pageLaw.pages(of: drawn).map(\.assetIDs)
             }
-            if ids.count > 1, !RankingPolicy.isKindTelling(
+            // Three friends side by side, and minutes earlier the whole table. Only the
+            // first had a post, because no second telling of an occasion may run.
+            if ids.count == 1, let one = ids.first, !desk.isClip(one),
+               let other = pool.first(where: { id in
+                   !desk.isClip(id) && !desk.isInTheLens(id) && desk.appeal(id) >= postBar
+                       && SameShot.mainFaces(context.signals[id])
+                           > SameShot.mainFaces(context.signals[one])
+                       && SameShot.isNewCast(context.signals[id], context.signals[one])
+                       && abs(date(id).timeIntervalSince(date(one))) <= oneThing
+                       && !isSecondLook(id, at: one) && isNew(id, but: "")
+               }) {
+                PostGenerationTrace.log(
+                    spec.provenance.clusterID,
+                    "seats company: \(other.prefix(8)) beside \(one.prefix(8))"
+                )
+                ids.append(other)
+                shown.insert(other)
+                pool.removeAll { $0 == other }
+                if prepared[index].spec.archetype == .heroShot {
+                    prepared[index].spec.archetype = .montage
+                    prepared[index].candidate.archetype = .montage
+                }
+                outcome.pairs.insert(index)
+            } else if ids.count > 1, !RankingPolicy.isKindTelling(
                 prepared[index].candidate.clusterID
             ) {
                 var changes = ids.count / 2
