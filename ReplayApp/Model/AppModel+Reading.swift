@@ -476,6 +476,7 @@ extension AppModel {
                 assetID: id, longestSide: isClip ? readingLongestSide : 512
             )
         }
+        let isHere = image != nil
         async let framing = asked.framing ? measure(image) : nil
         async let expression = asked.smile ? lookWhoSmiles(in: image) : nil
         var words: (lines: [RecognizedTextLine], longestSide: Double)?
@@ -500,8 +501,11 @@ extension AppModel {
         await StageProfiler.shared.record(
             "app.text-read", duration: start.duration(to: .now), itemCount: 1
         )
-        if asked.words, words == nil, !wasRefused {
-            wasRefused = await vision.isRefusedInBackground(whenReading: true)
+        // A picture that could not be measured behind the lock screen is asked about
+        // again as well: without it the page would stay a small one until the next start.
+        let isUnread = asked.words && words == nil
+        if isUnread || asked.framing && measured == nil && isHere, !wasRefused {
+            wasRefused = await vision.isRefusedInBackground(whenReading: isUnread)
         }
         return ReadPhotograph(
             assetID: id, asked: asked, words: words, whole: whole, framing: measured,
