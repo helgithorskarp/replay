@@ -23,11 +23,13 @@ extension AppModel {
         )
     }
 
-    /// The reader has caught up with what may be shown, and there is more.
-    private var isAtTheLastReadPost: Bool {
-        let shown = clearedDepth
-        return shown < persisted.feedState.queue.count
-            && shown <= (persisted.feedState.streamingReveal?.seenDepth ?? 0)
+    /// The reader has caught up with what may be shown, and there is more. It is asked
+    /// several times for every photograph, so it looks at the next post and not at all
+    /// of them.
+    var isAtTheLastReadPost: Bool {
+        let seen = persisted.feedState.streamingReveal?.seenDepth ?? 0
+        let queue = persisted.feedState.queue
+        return seen < queue.count && !isCleared(queue[seen])
     }
 
     /// The app was left in the middle of work it was given to do in front of

@@ -225,6 +225,22 @@ final class ComingBackTests: XCTestCase {
         )
     }
 
+    /// Whoever has read everything that may be shown is waited for with every lane.
+    @MainActor
+    func testAReaderAtTheLastReadPostIsWaitingAndOneBeforeItIsNot() {
+        let model = finishedModel()
+        XCTAssertFalse(model.isAtTheLastReadPost, "every post is read")
+        model.persisted.signals["asset-3-0"]?.textReadLongestSide = nil
+        model.clearedAssetIDs = []
+        XCTAssertEqual(model.clearedDepth, 3)
+        var reveal = StreamingRevealState()
+        reveal.seenDepth = 2
+        model.persisted.feedState.streamingReveal = reveal
+        XCTAssertFalse(model.isAtTheLastReadPost, "one more to turn to")
+        model.persisted.feedState.streamingReveal?.seenDepth = 3
+        XCTAssertTrue(model.isAtTheLastReadPost)
+    }
+
     /// The first pass goes on with the list it began with, which still has
     /// what was deleted meanwhile.
     @MainActor
