@@ -361,12 +361,12 @@ actor AppPersistence {
             try? saveReader(ReaderPart(of: state))
             throw error
         }
-        try saveReader(ReaderPart(of: state))
         // The atomic main snapshot now contains every in-memory delta. If a
         // crash occurs before removal, replaying duplicate journal records is
         // harmless because they are keyed by stable asset id.
         visionJournalBuffer.removeAll(keepingCapacity: true)
         visionJournalBatch.landed()
+        try saveReader(ReaderPart(of: state))
         try? fileManager.removeItem(at: visionJournalURL)
         // The embedding sidecar is standalone (never merged into the JSON
         // snapshot); a save is simply a good moment to land buffered vectors.
