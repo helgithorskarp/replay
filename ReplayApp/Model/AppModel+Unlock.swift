@@ -39,6 +39,10 @@ extension AppModel {
         return waiting
     }
 
+    /// While the feed is still being read nobody knows whether the few posts that
+    /// wait would not be free in the end, so more of them are on the way until then.
+    var isWorthAsking: Bool { (waitingPostCount ?? 0) >= UnlockPolicy.fewestWorthAsking }
+
     /// The posts behind the page, in the order they will be read.
     var waitingPosts: [PostSpec] {
         guard case let .closed(readable, _) = unlockGate else { return [] }

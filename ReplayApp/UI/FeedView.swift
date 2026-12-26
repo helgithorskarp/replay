@@ -113,7 +113,7 @@ struct FeedView: View {
                     FeedPagerView(
                         posts: posts,
                         feedComplete: model.feedIsWhole,
-                        endsAtUnlock: model.waitingPostCount != nil,
+                        endsAtUnlock: model.isWorthAsking,
                         isInFront: !lovedPresented,
                         recall: recall,
                         look: look,
