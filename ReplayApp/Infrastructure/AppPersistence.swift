@@ -321,6 +321,10 @@ actor AppPersistence {
         try ensureDirectory(stateURL.deletingLastPathComponent())
         var part = part
         part.generation = generation
+        // What was read of the photographs up to here goes with it. A page whose
+        // words are not on disk is kept back at the next launch, and somebody who
+        // was on it would be sent to the first one.
+        defer { try? flushVisionJournal() }
         try reader.save(part, encoder: encoder)
     }
 

@@ -247,6 +247,21 @@ final class PersistenceTests: XCTestCase {
         XCTAssertEqual(next.feedState.rulesEpoch, 3)
     }
 
+    /// Somebody quick is on a page the moment it has been read, and the app is
+    /// gone before enough others were read to fill a batch.
+    func testThePageSomebodyIsOnHasBeenReadAfterAKill() async throws {
+        let persistence = AppPersistence(root: root)
+        let state = stateWithChoices()
+        try await persistence.save(state)
+        try await persistence.appendVisionCheckpoint(
+            assetID: "just-read", signal: nil, cropHint: nil, failureReason: "read"
+        )
+        try await persistence.saveReader(ReaderPart(of: state))
+        let next = try await AppPersistence(root: root).load()
+        XCTAssertEqual(next.ioFailureReasons["just-read"], "read")
+        XCTAssertTrue(next.checkpoint.scoredAssetIDs.contains("just-read"))
+    }
+
     /// An index from before the file existed.
     func testTheFirstLaunchMovesTheChoicesOver() async throws {
         try await AppPersistence(root: root).save(stateWithChoices())
