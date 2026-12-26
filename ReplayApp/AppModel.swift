@@ -178,6 +178,10 @@ final class AppModel {
     @ObservationIgnored var fetchesToRead = FetchesToRead()
     /// Those asked for to be read that did not come, since the last one that did.
     @ObservationIgnored var didNotComeInARow: [String] = []
+    /// The same for the files that say whether a camera took a picture, and which this
+    /// pass has asked for. See `mayFetchItsFile`.
+    @ObservationIgnored var filesToRead = FetchesToRead()
+    @ObservationIgnored var askedForTheirFile: Set<String> = []
     /// Only the tests put in another one.
     @ObservationIgnored var vision = VisionAdapter()
     /// And here another photo library.
@@ -280,7 +284,7 @@ final class AppModel {
     /// roll is so full of things nobody would post that the first ones do not
     /// make a feed. See `AppModel+FirstChapter`.
     @ObservationIgnored var chapterFrames = DeviceFeedDefaults.chapterFrames
-    @ObservationIgnored var clipsInDoubt = ClipsInDoubt()
+    @ObservationIgnored var picturesInDoubt = PicturesInDoubt()
     /// Asked for before there was a page. See `AppModel+Reopen`.
     @ObservationIgnored var fetchedForThePage: Set<ReadyKey> = []
     /// Whether a photograph has been drawn since the launch. For the trace.
@@ -848,6 +852,8 @@ final class AppModel {
         fetchesFailedInARow = 0
         fetchesToRead = FetchesToRead()
         didNotComeInARow = []
+        filesToRead = FetchesToRead()
+        askedForTheirFile = []
         askedForBefore = Set(persisted.ioFailureReasons.filter {
             $0.value == Self.failedFetchReason
         }.keys)
@@ -2322,7 +2328,7 @@ final class AppModel {
         // list is `FeedState.carryingPipelineResult`.
         persisted.feedState = persisted.feedState
             .carryingPipelineResult(output.state)
-        clipsInDoubt.arrangementIsUp()
+        picturesInDoubt.arrangementIsUp()
         #if DEBUG
         // For the inspector. A release build has nobody to show them to.
         persisted.sessions = output.sessions

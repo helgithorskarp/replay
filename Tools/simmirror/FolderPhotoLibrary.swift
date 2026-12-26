@@ -127,7 +127,7 @@ final class PhotoLibraryAdapter: NSObject {
             ?? "__REPLAY_LIBRARY__"
     )
 
-    nonisolated private static let allRecords: [AssetRecord] = {
+    nonisolated private static let asWritten: [AssetRecord] = {
         // The unit the app writes its own index in.
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .millisecondsSince1970
@@ -135,8 +135,21 @@ final class PhotoLibraryAdapter: NSObject {
             contentsOf: folder.appendingPathComponent("index.json")
         ), let index = try? decoder.decode(FolderIndex.self, from: data)
         else { return [] }
+        return index.assets
+    }()
+
+    /// What the files say of a camera, where the index has it. The library itself never
+    /// says so, and an app that knew beforehand would not have to ask.
+    nonisolated private static let cameras: [String: Bool] = Dictionary(
+        asWritten.compactMap { asset in
+            asset.hasCameraMetadata.map { (asset.stableID, $0) }
+        }, uniquingKeysWith: { $1 }
+    )
+
+    nonisolated private static let allRecords: [AssetRecord] = {
+        var assets = ofKind(asWritten)
+        for index in assets.indices { assets[index].hasCameraMetadata = nil }
         // `REPLAY_ROLL=30` is somebody with thirty photographs, `0` with none.
-        let assets = ofKind(index.assets)
         guard let size = ProcessInfo.processInfo.environment["REPLAY_ROLL"].flatMap(Int.init)
         else { return assets }
         return Array(assets.prefix(size))
@@ -495,9 +508,16 @@ final class PhotoLibraryAdapter: NSObject {
               await Self.arrives(assetID) else { return nil }
         return Self.clip(for: assetID).map { AVURLAsset(url: $0) }
     }
+    /// What the index says of it (`hasCameraMetadata`), read off the file as on a phone:
+    /// the records of the library come without it.
     nonisolated func provenanceProbe(
-        assetID: String, readingHeader: Bool = true
-    ) async -> (hasMake: Bool?, origin: SourceHint?) { (nil, nil) }
+        assetID: String, readingHeader: Bool = true, mayFetch: Bool = false
+    ) async -> (hasMake: Bool?, origin: SourceHint?) {
+        guard readingHeader, let hasMake = Self.cameras[assetID],
+              mayFetch || !Self.isAway(assetID), await Self.arrives(assetID)
+        else { return (nil, nil) }
+        return (hasMake, nil)
+    }
     nonisolated func hasCameraMake(assetID: String) async -> Bool? { nil }
     nonisolated func videoHasCameraMake(assetID: String) async -> Bool? { nil }
     nonisolated func invalidateAssetCache() {}

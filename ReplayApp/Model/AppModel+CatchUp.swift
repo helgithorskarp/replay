@@ -342,7 +342,7 @@ extension AppModel {
     /// new photographs is ranked, unless `inFull`. False when the pass was abandoned.
     private func putIn(
         _ newAssetIDs: Set<String>, startingIDs: Set<String>,
-        libraryIsRead: Bool, inFull: Bool, passGen: Int
+        libraryIsRead: Bool, inFull: Bool, isLast: Bool = false, passGen: Int
     ) async -> Bool {
         let place = slippingIn(startingIDs: startingIDs, newAssetIDs: newAssetIDs)
         let part = inFull ? nil : await surroundings(of: newAssetIDs)
@@ -361,6 +361,13 @@ extension AppModel {
         if isALot {
             await readTheRestOfTheFeed(passGen: passGen)
             if await passShouldLeave(passGen: passGen, at: "catchUp.rest") { return false }
+            // Some of them were taken by no camera, which nobody knew before.
+            if !isLast, !picturesInDoubt.isEmpty {
+                return await putIn(
+                    newAssetIDs, startingIDs: startingIDs, libraryIsRead: libraryIsRead,
+                    inFull: inFull, isLast: true, passGen: passGen
+                )
+            }
         }
         rememberWhatWasLeftOut(of: newAssetIDs)
         if part == nil {

@@ -107,11 +107,11 @@ struct ReadBeforeShowTests {
         #expect(ReadBeforeShow.castsDoubt(clip(0.3), after: glance))
     }
 
-    @Test("a clip in doubt is held back until the feed that is up was made knowing it")
+    @Test("a picture in doubt is held back until the feed that is up was made knowing it")
     func aDoubtIsSettledByTheFeedThatIsUp() {
         var glance = VisionSignals(assetID: "a", aestheticScore: 0.6)
         let dull = VisionSignals(assetID: "a", aestheticScore: 0.2)
-        var doubts = ClipsInDoubt()
+        var doubts = PicturesInDoubt()
         let said1 = doubts.learn(dull, after: glance)
         #expect(!said1)
         let said2 = doubts.learn(dull, after: nil)
@@ -139,6 +139,16 @@ struct ReadBeforeShowTests {
         doubts.arrangementIsUp()
         #expect(!doubts.holdsBack("a"))
         #expect(doubts.holdsBack("b"))
+        #expect(!doubts.isEmpty)
+        doubts.arrangementBegins()
+        doubts.arrangementIsUp()
+        #expect(doubts.isEmpty)
+
+        // A photograph is not looked at twice. Its file says something later.
+        doubts.doubt("c")
+        #expect(doubts.holdsBack("c") && doubts.holdsBack("c", inLatest: true))
+        doubts.arrangementBegins()
+        #expect(doubts.holdsBack("c") && !doubts.holdsBack("c", inLatest: true))
     }
 
     @Test("the reader reaches no further than the first unread photograph")

@@ -25,7 +25,7 @@ extension AppModel {
     }
 
     private func isCleared(_ id: String, isNew: Bool) -> Bool {
-        if clipsInDoubt.holdsBack(id, inLatest: isNew) { return false }
+        if picturesInDoubt.holdsBack(id, inLatest: isNew) { return false }
         if clearedAssetIDs.contains(id) { return true }
         guard ReadBeforeShow.isCleared(persisted.signals[id]),
               !needsFraming(id) || shownUnmeasuredAssetIDs.contains(id),
@@ -115,7 +115,7 @@ extension AppModel {
         // own to read.
         let known = Set(persisted.signals.keys)
         @MainActor func arranged() async -> ReplayPipelineOutput {
-            clipsInDoubt.arrangementBegins()
+            picturesInDoubt.arrangementBegins()
             var output = await runPipeline(
                 asWholeFeed: asWholeFeed, libraryIsRead: libraryIsRead, around: base,
                 near: part, madeOf: known
@@ -155,6 +155,8 @@ extension AppModel {
                 among: (coming.prefix(max(0, depth)) + longer.prefix(max(0, depth)))
                     .flatMap(\.orderedAssetIDs)
             )
+            // Those that were read before are shown as soon as this feed is up.
+            let unjudged = unjudged(among: (coming + longer).flatMap(\.orderedAssetIDs))
             // Also while somebody waits for their first feed: it costs them a second or
             // two, and what they see first is the take where people laugh.
             let first = coming.prefix(max(0, depth))
@@ -165,9 +167,10 @@ extension AppModel {
             // One that nobody could look at is left for the next rebuild.
             let unasked = Set(takes.values.joined()).subtracting(asked)
             asked.formUnion(unasked)
-            guard !unread.isEmpty || !unasked.isEmpty || !unmeasured.isEmpty else { break }
+            guard !unread.isEmpty || !unasked.isEmpty || !unmeasured.isEmpty
+                || !unjudged.isEmpty else { break }
             let lesson = await read(
-                unread, smilesIn: unasked, framingOf: unmeasured,
+                unread, smilesIn: unasked, framingOf: unmeasured, filesOf: unjudged,
                 width: {
                     isLookingAtChapter && !waitIsFinishing
                         ? DeviceFeedDefaults.readingWidthWhileLooking : scoringWidth
@@ -256,6 +259,11 @@ extension AppModel {
             width: width, isUrgent: isUrgent, passGen: passGen
         )
         guard !Task.isCancelled, passGen == passGeneration else { return false }
+        // Those that no camera took are left out until the feed has been arranged with
+        // that. It brings back the ones nothing else speaks against.
+        if persisted.checkpoint.lastCompletedAt != nil {
+            owe(Set(next.flatMap(\.orderedAssetIDs).filter { picturesInDoubt.holdsBack($0) }))
+        }
         let refused = Set(next.filter { !isCleared($0) }.map(\.id))
         if !refused.isEmpty {
             // The one on screen waits until the page is turned.
@@ -332,37 +340,50 @@ extension AppModel {
     /// - Parameter smilesIn: those in which somebody has to look who smiles.
     /// - Parameter framingOf: those of which only the crop has to be measured. Of one that
     ///   is not among `shown` nothing is read.
+    /// - Parameter filesOf: those of which only the file is asked who made it.
     /// - Parameter width: how many at once. Asked again after each of them.
     /// - Parameter isUrgent: somebody is about to get to them, so they do not wait
     ///   behind the rest of the work of a pass.
     /// - Parameter isOutdated: asked again after each. True leaves the rest unread.
     func read(
         _ shown: [String], smilesIn takes: Set<String> = [],
-        framingOf others: Set<String> = [], width: () -> Int,
+        framingOf others: Set<String> = [], filesOf unjudged: Set<String> = [],
+        width: () -> Int,
         isUrgent: Bool = false, isOutdated: () -> Bool = { false }, passGen: Int
     ) async -> Lesson {
         let onAPage = Set(shown)
-        let ids = shown + takes.union(others).subtracting(onAPage).sorted()
+        let ids = shown + takes.union(others).union(unjudged).subtracting(onAPage).sorted()
         guard !ids.isEmpty, !isOutdated() else { return .nothing }
         let start = ContinuousClock.now
         let asked = Double(ids.count)
         Task { await FirstOpenTrace.shared.mark("reading.begun", ["photographs": asked]) }
         var waiting = ids.compactMap { assetsByStableID[$0] }[...]
-        var coming: [String: Task<ReadablePicture?, Never>] = [:]
+        var coming: [String: OnItsWay] = [:]
         var lesson = Lesson.nothing
         var headers: [String: Bool] = [:]
         var lanes = 0, running = 0, count = 0
+        var files = 0, filesThatCame = 0
         // Waiting for iCloud is no work, so several are on their way at once.
         @MainActor func sendForTheNext() {
             guard mayFetchToRead else { return }
             let pictures = picturesToRead
+            let priority: TaskPriority = isUrgent ? .userInitiated : .utility
             for record in waiting.prefix(PicturesToRead.onTheirWay) {
                 let id = record.stableID
-                guard coming[id] == nil, record.mediaType != .video, onAPage.contains(id),
-                      isCopy(id), needsWords(id) else { continue }
-                coming[id] = Task.detached(priority: isUrgent ? .userInitiated : .utility) {
-                    await pictures.photograph(id, true)
+                guard coming[id] == nil, record.mediaType != .video else { continue }
+                let isShown = onAPage.contains(id)
+                var sent = OnItsWay()
+                if isShown, isCopy(id), needsWords(id) {
+                    sent.picture = Task.detached(priority: priority) {
+                        await pictures.photograph(id, true)
+                    }
                 }
+                if isShown || unjudged.contains(id), mayFetchItsFile(id) {
+                    sent.file = Task.detached(priority: priority) {
+                        await pictures.file(id, true)
+                    }
+                }
+                coming[id] = sent
             }
         }
         defer { coming.values.forEach { $0.cancel() } }
@@ -374,7 +395,6 @@ extension AppModel {
                 while running < lanes, !isOutdated(), let record = waiting.first {
                     sendForTheNext()
                     waiting.removeFirst()
-                    let library = photoLibrary
                     let pictures = picturesToRead
                     let reader = vision
                     let mayFetch = mayFetchToRead
@@ -385,14 +405,15 @@ extension AppModel {
                         words: isShown && needsWords(id),
                         rest: isShown && persisted.signals[id]?.isGlance == true,
                         framing: (isShown || others.contains(id)) && needsFraming(id),
-                        header: isShown && Self.headerIsUnread(record),
+                        header: (isShown || unjudged.contains(id))
+                            && Self.headerIsUnread(record),
                         smile: takes.contains(id)
                     )
                     running += 1
                     group.addTask(priority: isUrgent ? .userInitiated : nil) {
                         await Self.read(
                             record, asked, mayFetch: mayFetch, onItsWay: onItsWay,
-                            pictures: pictures, library: library, vision: reader
+                            pictures: pictures, vision: reader
                         )
                     }
                 }
@@ -413,6 +434,10 @@ extension AppModel {
                 }
                 running -= 1
                 count += 1
+                if result.fileWasFetched {
+                    files += 1
+                    if result.hasCameraMake != nil { filesThatCame += 1 }
+                }
                 lesson = max(lesson, await keep(result, headers: &headers))
                 showWhatWasJustRead()
                 if waitIsFinishing { updateWaitLine() }
@@ -423,6 +448,7 @@ extension AppModel {
         let took = start.duration(to: .now)
         await FirstOpenTrace.shared.mark("reading.done", [
             "photographs": Double(count), "lanes": Double(lanes),
+            "files": Double(files), "files.came": Double(filesThatCame),
             "published": Double(posts.count),
             "ms": Double(took.components.seconds) * 1_000
                 + Double(took.components.attoseconds) / 1e15,
@@ -441,7 +467,10 @@ extension AppModel {
         if let hasMake = result.hasCameraMake {
             headers[id] = hasMake
             lesson = hasMake ? .learned : .doubted
+            // One that was read before may be on a page somebody knows.
+            if !hasMake, result.asked.words { picturesInDoubt.doubt(id) }
         }
+        if result.fileWasFetched { noteFile(of: id, came: result.hasCameraMake != nil) }
         if let origin = result.origin {
             stagedOrigins[id] = origin
             clearedAssetIDs.remove(id)
@@ -449,7 +478,7 @@ extension AppModel {
         }
         if let whole = result.whole {
             let glance = persisted.signals[id]
-            if clipsInDoubt.learn(whole.signals, after: glance) {
+            if picturesInDoubt.learn(whole.signals, after: glance) {
                 lesson = max(lesson, .doubted)
             }
             persisted.signals[id] = ReadBeforeShow.keepingWords(of: glance, in: whole.signals)
@@ -513,6 +542,17 @@ extension AppModel {
         return lesson
     }
 
+    /// What has been sent for before it is a photograph's turn. Nil is not on its way.
+    struct OnItsWay {
+        var picture: Task<ReadablePicture?, Never>?
+        var file: Task<(hasMake: Bool?, origin: SourceHint?), Never>?
+
+        func cancel() {
+            picture?.cancel()
+            file?.cancel()
+        }
+    }
+
     /// One photograph read off the main actor.
     struct ReadPhotograph: Sendable {
         /// What nobody knows about it yet.
@@ -536,6 +576,8 @@ extension AppModel {
         let expression: FaceExpression?
         let hasCameraMake: Bool?
         let origin: SourceHint?
+        /// iCloud was asked for its file, whatever came.
+        var fileWasFetched = false
         /// Nobody was allowed to read it now, which says nothing about it.
         let wasRefused: Bool
         /// What words could be read off is only in iCloud.
@@ -550,27 +592,26 @@ extension AppModel {
         _ record: AssetRecord,
         _ asked: ReadPhotograph.Questions,
         mayFetch: Bool,
-        onItsWay: Task<ReadablePicture?, Never>?,
+        onItsWay: OnItsWay?,
         pictures: PicturesToRead,
-        library: PhotoLibraryAdapter,
         vision: VisionAdapter
     ) async -> ReadPhotograph {
         let id = record.stableID
         let start = ContinuousClock.now
         let isClip = record.mediaType == .video
+        // Beside the reading, because the file may have to come out of iCloud.
+        async let said = asked.header && !isClip
+            ? whatTheFileSays(of: id, onItsWay?.file, pictures) : (nil, nil)
         // The original when it is on the phone. Else it is fetched to be read, and is
         // only measured on the copy that was looked at. A clip is measured on the
         // poster that stands for it.
         var readable: ReadablePicture?
         var fetch: ReadPhotograph.Fetch?
         if !isClip, asked.words || asked.framing {
-            let asks = onItsWay != nil || mayFetch && asked.words
-            readable = if let onItsWay {
-                await withTaskCancellationHandler {
-                    await onItsWay.value
-                } onCancel: {
-                    onItsWay.cancel()
-                }
+            let picture = onItsWay?.picture
+            let asks = picture != nil || mayFetch && asked.words
+            readable = if let picture {
+                await hear(picture)
             } else {
                 await pictures.photograph(id, asks)
             }
@@ -578,7 +619,8 @@ extension AppModel {
             if readable?.wasFetched == true { fetch = .came }
         }
         var isAway = !isClip && asked.words && readable == nil
-        let needsCopy = readable == nil && !isAway && (!isClip || asked.framing)
+        let needsCopy = readable == nil && !isAway
+            && (asked.framing || !isClip && (asked.words || asked.smile))
         let copy = needsCopy
             ? await pictures.copy(id, isClip ? PicturesToRead.longestSide : 512) : nil
         let image = readable?.image ?? copy
@@ -612,7 +654,8 @@ extension AppModel {
         } else if let image, let lines = await vision.readWords(in: image) {
             words = (lines, Double(max(image.width, image.height)))
         }
-        let probe = asked.header ? await library.provenanceProbe(assetID: id) : (nil, nil)
+        // A film's is read off the film, which had to come first.
+        let probe = asked.header && isClip ? await pictures.file(id, false) : await said
         let measured = await framing
         let smile = await expression
         await StageProfiler.shared.record(
@@ -627,8 +670,29 @@ extension AppModel {
         return ReadPhotograph(
             assetID: id, asked: asked, words: words, whole: whole, framing: measured,
             expression: smile, hasCameraMake: probe.0, origin: probe.1,
+            fileWasFetched: onItsWay?.file != nil,
             wasRefused: wasRefused, isAway: isAway, fetch: fetch
         )
+    }
+
+    /// What was sent for before.
+    nonisolated private static func hear<Value: Sendable>(
+        _ sent: Task<Value, Never>
+    ) async -> Value {
+        await withTaskCancellationHandler {
+            await sent.value
+        } onCancel: {
+            sent.cancel()
+        }
+    }
+
+    /// Who made it, off the file that was sent for or else off the one on the phone.
+    nonisolated private static func whatTheFileSays(
+        of id: String, _ sent: Task<(hasMake: Bool?, origin: SourceHint?), Never>?,
+        _ pictures: PicturesToRead
+    ) async -> (hasMake: Bool?, origin: SourceHint?) {
+        if let sent { return await hear(sent) }
+        return await pictures.file(id, false)
     }
 
     nonisolated private static func lookWhoSmiles(in image: CGImage?) async -> FaceExpression? {

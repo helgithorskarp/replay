@@ -205,7 +205,7 @@ extension AppModel {
         if let signals = result.signals {
             // A clip the feed was arranged by one moment of. Where the rest of it
             // says otherwise, it waits for an arrangement that knows.
-            clipsInDoubt.learn(signals, after: persisted.signals[assetID])
+            picturesInDoubt.learn(signals, after: persisted.signals[assetID])
             persisted.signals[assetID] = ReadBeforeShow.keepingWords(
                 of: persisted.signals[assetID], in: signals
             )

@@ -160,6 +160,41 @@ extension AppModel {
         }
     }
 
+    // MARK: Whether a camera took it
+
+    /// Whether it is worth fetching a photograph's file to see if a camera wrote it.
+    ///
+    /// A picture that was sent or saved names none, and that is most of what gives it
+    /// away. A place says as much as the file does, and so does the other half of a Live
+    /// Photo. Of those with neither, the large ones were nearly all taken by a camera, and
+    /// they are the ones that cost something. What is left is about one shown photograph
+    /// in five, and judging by those alone keeps as much out of the feed as asking for all.
+    nonisolated static func wantsItsCamera(_ record: AssetRecord) -> Bool {
+        let origin = record.provenance
+        return record.mediaType == .photo && !origin.headerWasRead
+            && !origin.hasCaptureCoordinate && !origin.statesAcquisition
+            && record.pixelWidth * record.pixelHeight < 8_000_000
+    }
+
+    /// Whether its file may come out of iCloud now.
+    func mayFetchItsFile(_ id: String) -> Bool {
+        mayFetchToRead && !filesToRead.connectionIsDead && !askedForTheirFile.contains(id)
+            && assetsByStableID[id].map(Self.wantsItsCamera) == true
+    }
+
+    /// Of these photographs, those that were read before and that nobody will ask when it
+    /// is their turn, because there is nothing left to read.
+    func unjudged(among ids: [String]) -> Set<String> {
+        guard mayFetchToRead else { return [] }
+        return Set(ids.filter { !needsWords($0) && mayFetchItsFile($0) })
+    }
+
+    /// - Parameter came: whether the file said anything.
+    func noteFile(of id: String, came: Bool) {
+        askedForTheirFile.insert(id)
+        filesToRead.note(came: came)
+    }
+
     /// The picture its words would have been read off did not come.
     ///
     /// - Parameter wasAsked: iCloud was, and had nothing. Otherwise nobody could ask it.
@@ -212,6 +247,9 @@ struct PicturesToRead: Sendable {
     var film: @Sendable (_ id: String, _ mayFetch: Bool) async -> AVAsset?
     /// What a crop may not lose, and who smiles, can be seen on the small copy too.
     var copy: @Sendable (_ id: String, _ longestSide: CGFloat) async -> CGImage?
+    /// What its file says about where it came from. Nil where it says nothing.
+    var file: @Sendable (_ id: String, _ mayFetch: Bool) async
+        -> (hasMake: Bool?, origin: SourceHint?) = { _, _ in (nil, nil) }
 
     /// Enough pixels for a sign across a street and for the strip at the foot
     /// of a passport. Twice this reads little more and takes far longer.
@@ -232,7 +270,10 @@ extension PhotoLibraryAdapter {
             film: { id, mayFetch in
                 await self.localAVAsset(assetID: id, allowNetwork: mayFetch)
             },
-            copy: { id, side in await self.localCGImage(assetID: id, longestSide: side) }
+            copy: { id, side in await self.localCGImage(assetID: id, longestSide: side) },
+            file: { id, mayFetch in
+                await self.provenanceProbe(assetID: id, mayFetch: mayFetch)
+            }
         )
     }
 }

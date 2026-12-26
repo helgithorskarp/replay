@@ -24,10 +24,16 @@ final class ReachTests: XCTestCase {
     private final class Cloud: Sendable {
         let here: Set<String>
         let missing: Set<String>
+        /// Whether their files name a camera. Of the others nothing comes.
+        let cameras: [String: Bool]
         let asked = OSAllocatedUnfairLock(initialState: [String]())
-        init(here: Set<String> = [], missing: Set<String> = []) {
+        let askedForFiles = OSAllocatedUnfairLock(initialState: [String]())
+        init(
+            here: Set<String> = [], missing: Set<String> = [], cameras: [String: Bool] = [:]
+        ) {
             self.here = here
             self.missing = missing
+            self.cameras = cameras
         }
 
         var pictures: PicturesToRead {
@@ -43,7 +49,12 @@ final class ReachTests: XCTestCase {
                     if mayFetch { asked.withLock { $0.append(id) } }
                     return nil
                 },
-                copy: { _, _ in VisionAdapter.blankPicture() }
+                copy: { _, _ in VisionAdapter.blankPicture() },
+                file: { [self] id, mayFetch in
+                    guard mayFetch else { return (nil, nil) }
+                    askedForFiles.withLock { $0.append(id) }
+                    return (cameras[id], nil)
+                }
             )
         }
     }
@@ -52,14 +63,14 @@ final class ReachTests: XCTestCase {
     @MainActor
     private func makeModel(
         _ ids: [String], copies: Set<String>, cloud: Cloud,
-        mediaType: MediaType = .photo
+        mediaType: MediaType = .photo, sent: Set<String> = []
     ) -> AppModel {
         let model = AppModel(photoLibrary: PhotoLibraryAdapter())
         model.vision = VisionAdapter(reader: WordReader { _, _ in [] }, isInBackground: { false })
         model.picturesToRead = cloud.pictures
         var state = PersistedReplayState()
         for id in ids {
-            state.assets.append(AssetRecord(
+            state.assets.append(sent.contains(id) ? Self.sent(id) : AssetRecord(
                 stableID: id, creationDate: .now, mediaType: mediaType,
                 pixelWidth: 3_000, pixelHeight: 4_000, hasCameraMetadata: true
             ))
@@ -77,6 +88,18 @@ final class ReachTests: XCTestCase {
         model.shownUnmeasuredAssetIDs = []
         addTeardownBlock { @MainActor in model.pendingSaveTask?.cancel() }
         return model
+    }
+
+    /// As a messenger leaves them: small, without a place, and nobody has looked for the
+    /// camera yet.
+    private static func sent(_ id: String, _ change: (inout AssetRecord) -> Void = { _ in })
+        -> AssetRecord {
+        var record = AssetRecord(
+            stableID: id, creationDate: .now, mediaType: .photo,
+            pixelWidth: 1_200, pixelHeight: 1_600
+        )
+        change(&record)
+        return record
     }
 
     private static func post(of id: String) -> PostSpec {
@@ -178,9 +201,9 @@ final class ReachTests: XCTestCase {
     @MainActor
     private func makePost(
         of ids: [String], unread: Set<String>, cloud: Cloud,
-        words: [RecognizedTextLine] = []
+        words: [RecognizedTextLine] = [], sent: Set<String> = []
     ) -> AppModel {
-        let model = makeModel(ids, copies: unread, cloud: cloud)
+        let model = makeModel(ids, copies: unread, cloud: cloud, sent: sent)
         model.vision = VisionAdapter(
             reader: WordReader { _, _ in words }, isInBackground: { false }
         )
@@ -266,6 +289,114 @@ final class ReachTests: XCTestCase {
         model.persisted.ioFailureReasons["broken"] = AppModel.failedReadingReason
         model.enforceHardExclusions()
         XCTAssertEqual(model.persisted.feedState.queue.map(\.orderedAssetIDs), [["a", "b", "c"]])
+    }
+
+    // MARK: Whether a camera took it
+
+    @MainActor
+    private func camera(of id: String, in model: AppModel) -> Bool? {
+        model.persisted.assets.first { $0.stableID == id }?.hasCameraMetadata
+    }
+
+    /// Only what says nothing else about where it came from, and is small.
+    func testAFileIsOnlyFetchedWhereItCanTellSomething() {
+        func wants(_ change: (inout AssetRecord) -> Void = { _ in }) -> Bool {
+            AppModel.wantsItsCamera(Self.sent("a", change))
+        }
+        XCTAssertTrue(wants())
+        XCTAssertFalse(wants { $0.hasCameraMetadata = false }, "it has been read")
+        XCTAssertFalse(wants { $0.coordinate = Coordinate(latitude: 1, longitude: 1) })
+        XCTAssertFalse(wants { $0.mediaType = .livePhoto })
+        XCTAssertFalse(wants { $0.mediaType = .video })
+        XCTAssertFalse(wants { $0.isScreenshot = true })
+        XCTAssertFalse(wants { $0.sourceHints = [.savedFromWeb] })
+        XCTAssertFalse(wants { ($0.pixelWidth, $0.pixelHeight) = (3_024, 4_032) })
+    }
+
+    @MainActor
+    func testItsFileIsFetchedWithThePictureAndRemembered() async {
+        DeferredFetchGate.shared.pretended = Self.home
+        let cloud = Cloud(cameras: ["sent": true])
+        let ids = ["a", "b", "sent", "c", "d"]
+        let model = makePost(of: ids, unread: ["sent"], cloud: cloud, sent: ["sent"])
+        await model.readTheRestOfTheFeed(passGen: model.passGeneration)
+        XCTAssertEqual(cloud.askedForFiles.withLock { $0 }, ["sent"])
+        XCTAssertEqual(camera(of: "sent", in: model), true)
+        XCTAssertEqual(model.posts.map(\.orderedAssetIDs), [ids])
+    }
+
+    @MainActor
+    func testNoFileIsFetchedWithoutWiFi() async {
+        DeferredFetchGate.shared.pretended = Self.underground
+        let cloud = Cloud(here: ["sent"], cameras: ["sent": false])
+        let ids = ["a", "b", "sent", "c", "d"]
+        let model = makePost(of: ids, unread: ["sent"], cloud: cloud, sent: ["sent"])
+        model.persisted.checkpoint.copies = []
+        await model.readTheRestOfTheFeed(passGen: model.passGeneration)
+        XCTAssertEqual(cloud.askedForFiles.withLock { $0 }, [])
+        XCTAssertNil(camera(of: "sent", in: model))
+        XCTAssertEqual(model.posts.map(\.orderedAssetIDs), [ids])
+        XCTAssertEqual(model.unjudged(among: ids), [])
+    }
+
+    /// One that says nothing accuses nobody, and several in a row are not worth more of
+    /// anybody's time.
+    @MainActor
+    func testAFileThatDoesNotComeAccusesNobody() async {
+        DeferredFetchGate.shared.pretended = Self.home
+        let ids = (0..<40).map { "sent-\($0)" }
+        let cloud = Cloud()
+        let model = makeModel(ids, copies: Set(ids), cloud: cloud, sent: Set(ids))
+        await model.readTheRestOfTheFeed(passGen: model.passGeneration)
+        XCTAssertEqual(model.posts.count, 40)
+        XCTAssertNil(camera(of: ids[0], in: model))
+        let asked = cloud.askedForFiles.withLock { $0.count }
+        XCTAssertGreaterThan(asked, 0)
+        XCTAssertLessThan(
+            asked, FetchesToRead.failedInARow + PicturesToRead.onTheirWay
+                + DeviceFeedDefaults.visionScoringWidth
+        )
+    }
+
+    /// The feed was arranged before that was known. It is arranged again, and until then
+    /// nobody sees the picture.
+    @MainActor
+    func testAPictureNoCameraTookIsJudgedBeforeItIsShown() async {
+        DeferredFetchGate.shared.pretended = Self.home
+        let ids = ["a", "b", "sent", "c", "d"]
+        let model = makePost(
+            of: ids, unread: ["sent"], cloud: Cloud(cameras: ["sent": false]), sent: ["sent"]
+        )
+        let post = model.persisted.feedState.queue[0]
+        await model.readTheRestOfTheFeed(passGen: model.passGeneration)
+        XCTAssertEqual(camera(of: "sent", in: model), false)
+        XCTAssertEqual(model.posts.map(\.orderedAssetIDs), [["a", "b", "c", "d"]])
+        XCTAssertEqual(model.persisted.checkpoint.unrankedAssetIDs, ["sent"])
+        // The next arrangement knows, and may well think nothing of it.
+        model.picturesInDoubt.arrangementBegins()
+        XCTAssertFalse(model.isCleared(post))
+        XCTAssertTrue(model.isCleared(post, isNew: true))
+        model.picturesInDoubt.arrangementIsUp()
+        XCTAssertTrue(model.isCleared(post))
+    }
+
+    /// It was read when nobody asked for files. A new feed is not shown before somebody
+    /// has, and a page that is up keeps what it shows.
+    @MainActor
+    func testAPictureReadLongAgoIsAskedAboutForANewFeed() async {
+        DeferredFetchGate.shared.pretended = Self.home
+        let ids = ["a", "b", "sent", "c", "d"]
+        let cloud = Cloud(cameras: ["sent": false])
+        let model = makePost(of: ids, unread: [], cloud: cloud, sent: ["sent"])
+        XCTAssertEqual(model.unjudged(among: ids), ["sent"])
+        let lesson = await model.read(
+            [], filesOf: ["sent"], width: { 2 }, passGen: model.passGeneration
+        )
+        XCTAssertEqual(lesson, .doubted, "the feed is arranged once more")
+        XCTAssertEqual(camera(of: "sent", in: model), false)
+        XCTAssertEqual(cloud.asked.withLock { $0 }, [], "no picture was needed")
+        XCTAssertEqual(model.unjudged(among: ids), [])
+        XCTAssertEqual(model.posts.map(\.orderedAssetIDs), [ids])
     }
 
     // MARK: What a feed is made of

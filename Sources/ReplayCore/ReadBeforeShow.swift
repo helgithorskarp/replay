@@ -74,12 +74,14 @@ public enum ReadBeforeShow {
     }
 }
 
-/// Clips that turned out different from the one moment they were chosen by.
+/// Pictures the feed was arranged with before something was known that speaks against
+/// them: a clip that turned out different from the one moment it was chosen by, or a
+/// photograph whose file names no camera.
 ///
 /// None of them is shown until the feed has been arranged with what is known now.
 /// An arrangement that is thrown away has settled nothing: the feed that is up was
-/// made before it, and still holds the clip.
-public struct ClipsInDoubt: Sendable {
+/// made before it, and still holds the picture.
+public struct PicturesInDoubt: Sendable {
     private var doubted: Set<String> = []
     /// Those the latest arrangement was made with.
     private var heard: Set<String> = []
@@ -94,9 +96,15 @@ public struct ClipsInDoubt: Sendable {
         guard let glance, glance.isGlance == true, whole.isGlance != true,
               ReadBeforeShow.castsDoubt(whole, after: glance)
         else { return false }
-        doubted.insert(whole.assetID)
+        doubt(whole.assetID)
         return true
     }
+
+    /// Something was heard about it that a rule could hold against it.
+    public mutating func doubt(_ id: String) { doubted.insert(id) }
+
+    /// Whether some of them have not been heard by the feed that is up.
+    public var isEmpty: Bool { doubted.isEmpty }
 
     /// An arrangement is being made of everything that is known.
     public mutating func arrangementBegins() { heard = doubted }

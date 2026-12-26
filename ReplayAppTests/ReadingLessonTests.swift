@@ -82,7 +82,7 @@ final class ReadingLessonTests: XCTestCase {
         }
         XCTAssertTrue(model.isCleared(post(of: "party")))
         XCTAssertFalse(model.isCleared(post(of: "screen")))
-        model.clipsInDoubt.arrangementBegins()
+        model.picturesInDoubt.arrangementBegins()
         XCTAssertFalse(model.isCleared(post(of: "screen")), "the old feed still holds it")
         XCTAssertTrue(model.isCleared(post(of: "screen"), isNew: true))
     }

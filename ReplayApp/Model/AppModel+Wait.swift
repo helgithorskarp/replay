@@ -205,7 +205,7 @@ extension AppModel {
     /// photograph it is about to put on the globe, where it is a page of its own.
     func isReadAndClear(_ id: String) -> Bool {
         ReadBeforeShow.isCleared(visionSignals[id]) && !needsFraming(id)
-            && !clipsInDoubt.holdsBack(id)
+            && !picturesInDoubt.holdsBack(id)
     }
 
     func noteOnTheGlobe(_ id: String) { photographsOnTheGlobe.insert(id) }

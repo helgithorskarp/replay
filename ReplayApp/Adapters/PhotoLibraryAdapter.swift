@@ -21,19 +21,6 @@ private struct UncheckedAsset: @unchecked Sendable {
     let value: AVAsset
 }
 
-private final class OneShotGate: @unchecked Sendable {
-    private let lock = NSLock()
-    private var claimed = false
-
-    func claim() -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        guard !claimed else { return false }
-        claimed = true
-        return true
-    }
-}
-
 /// PhotoKit I/O only. Filtering, dedupe, and sibling choice policy are supplied
 /// by ReplayCore; this adapter enforces the offline and identity contracts.
 @MainActor
@@ -433,7 +420,8 @@ final class PhotoLibraryAdapter: NSObject {
     }
 
     /// Both provenance facts from one `assetResources` call: the camera make
-    /// (needs file bytes, so nil for evicted originals) and whether the still was
+    /// (needs file bytes, so nil for an original that is in iCloud and may not be
+    /// fetched) and whether the still was
     /// saved from the web (needs only the resource's type, which the Photos
     /// database always knows). A JPEG with no camera make is the usual mark of a
     /// saved picture that the file-type rule misses.
@@ -444,8 +432,11 @@ final class PhotoLibraryAdapter: NSObject {
     ///
     /// Reading the header takes tens of milliseconds per original, so a caller
     /// somebody is waiting for can ask for the cheap half alone.
+    ///
+    /// - Parameter mayFetch: whether a photograph's file may come out of iCloud for it.
+    ///   Never a film's: those are large, and name their camera at the end.
     nonisolated func provenanceProbe(
-        assetID: String, readingHeader: Bool = true
+        assetID: String, readingHeader: Bool = true, mayFetch: Bool = false
     ) async -> (hasMake: Bool?, origin: SourceHint?) {
         guard let asset = fetchAsset(id: assetID) else { return (nil, nil) }
         if asset.mediaType == .video {
@@ -476,7 +467,7 @@ final class PhotoLibraryAdapter: NSObject {
             }
         }
         guard readingHeader else { return (nil, origin) }
-        let header = await stillHeader(asset: asset, resources: resources)
+        let header = await stillHeader(resources, mayFetch: mayFetch)
         let name = resources.first { $0.type == .photo }?.originalFilename ?? ""
         if header?.madeByReplay == true
             || header?.hasMake == false && ReplayMark.isNamed(name) {
@@ -491,14 +482,16 @@ final class PhotoLibraryAdapter: NSObject {
         var madeByReplay = false
     }
 
+    /// Out of iCloud the whole file has to come for it: iOS hands over nothing before it
+    /// has made all of it available. So only small ones are asked for
+    /// (`AppModel.wantsItsCamera`), and nobody waits long.
     nonisolated private func stillHeader(
-        asset: PHAsset,
-        resources: [PHAssetResource]
+        _ resources: [PHAssetResource], mayFetch: Bool
     ) async -> StillHeader? {
         guard let resource = resources
             .first(where: { $0.type == .photo }) else { return nil }
         let options = PHAssetResourceRequestOptions()
-        options.isNetworkAccessAllowed = false
+        options.isNetworkAccessAllowed = mayFetch
 
         final class HeadReader: @unchecked Sendable {
             private let lock = NSLock()
@@ -557,12 +550,8 @@ final class PhotoLibraryAdapter: NSObject {
             }
         }
 
-        return await withCheckedContinuation { continuation in
-            let gate = OneShotGate()
-            let reader = HeadReader { verdict in
-                guard gate.claim() else { return }
-                continuation.resume(returning: verdict)
-            }
+        return await LibraryRequest<StillHeader>.ask(patience: .seconds(4)) { hear in
+            let reader = HeadReader { hear(.init(value: $0, isLast: true)) }
             let manager = PHAssetResourceManager.default()
             let requestID = manager.requestData(
                 for: resource,
@@ -577,7 +566,8 @@ final class PhotoLibraryAdapter: NSObject {
                 }
             )
             reader.requestID = requestID
-        }
+            return { manager.cancelDataRequest(requestID) }
+        }.value
     }
 
     /// The video half of `provenanceProbe`. It asks for the original at high
