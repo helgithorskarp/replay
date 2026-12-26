@@ -7,23 +7,23 @@
 
 Your camera roll holds years of days you never look at again. Replay turns them into a feed: full-screen posts, one memory at a time, made from the photos and videos already on your iPhone.
 
-![Four screens of Replay: the globe while the library is read, and three posts](docs/screens.png)
+![Five screens of Replay: the globe while the library is read, three posts, and the last page](docs/screens.png)
 
-*The real app over a library nobody took. Every picture in it is drawn by [`Tools/simmirror/invent.py`](Tools/simmirror/invent.py).*
+*The real app over a library nobody took. Every photo in it is rendered in code by [`Tools/simmirror/invent.py`](Tools/simmirror/invent.py).*
 
 Built by Helgi Þór Skarphéðinsson. A personal iOS project, in active development.
 
 ## How it works
 
 1. **It looks.** Apple's Vision framework reads each photo on the device: faces, sharpness, what is in it, and a print of how it looks.
-2. **It leaves things out.** Screenshots, saved memes, receipts, papers and cards never reach the feed.
+2. **It leaves things out.** Screenshots, saved memes, receipts, papers and bank cards are kept out of the feed.
 3. **It finds the days.** Photos that belong together by time, place and look become one post: an evening, a trip, a birthday, the dog growing up.
-4. **It chooses.** Each post keeps the frames worth showing, opens on the best one, and is laid out for the photos it actually has.
-5. **It orders the feed** so that no two neighbours are the same day, the same place or the same picture.
+4. **It chooses.** Of almost equal frames it prefers the one where people laugh. Each post opens on its best photo and is laid out for the photos it actually has.
+5. **It orders the feed** so that no two neighbours are the same day, the same place or the same picture, and it stops while the posts are still good.
 
 While Replay reads your library, the lights of an earth at night show where your photos were taken, and photos open out of them until the feed opens the same way. The last page is that earth again, with the places in your feed lit.
 
-A heart and a share button stay at the foot of the screen. From four loved posts on, Loved is a wall of first pictures, and each grows into its post. Ask for sound and the feed plays music that fits it, with the name of the song beside the speaker and "Another song" in the menu.
+A heart and a share button stay at the foot of the screen. From four loved posts on, Loved is a wall of first pictures, and each grows into its post. Ask for sound and the feed plays music that fits it. The song says its name for a moment, and "Another song" is in the menu.
 
 A photo is shared as its original and a page exactly as it looks. Neither says where it was taken.
 
@@ -40,7 +40,7 @@ Everything above happens on the phone. There is no account, no analytics, no ser
 | `Tests/ReplayCoreTests` | Tests for the core |
 | `ReplayAppTests`, `ReplayUITests` | App, layout and gesture tests |
 | `Sources/ReplayDiag` and the other tools | Run the same pipeline over a saved library on a Mac and explain every decision |
-| `Tools/simmirror` | Runs the real app in the simulator over a folder of photos, and draws an invented library for it |
+| `Tools/simmirror` | Runs the real app in the simulator over a folder of photos, renders an invented library for it, and photographs every screen |
 | `Tools/globe`, `Tools/loop/gazetteer-build.py` | Build the globe and the place-name table from public data |
 | `Music` | 47 credited excerpts and their licences |
 
@@ -54,15 +54,16 @@ open Replay.xcodeproj
 
 Choose the **Replay** scheme and run. For a real phone, pick your own team and bundle identifier under Signing & Capabilities.
 
-The photos and clips of the original welcome screens are private and not included. A fresh clone opens on the turning globe instead.
-
-A simulator has no photo library worth a feed. This draws one and builds a copy of the app that reads it:
+A simulator has no photo library worth a feed, and it cannot run every Vision request. This draws a library, measures on the Mac what a crop of each picture may not lose, and builds a copy of the app that reads both:
 
 ```sh
-python3 Tools/simmirror/invent.py /tmp/invented
+python3 Tools/simmirror/invent.py /tmp/invented --drawn
+swift run -c release replay-ingest --framings /tmp/invented/index.json /tmp/invented /tmp/invented/frames
 python3 Tools/simmirror/simmirror.py /tmp/replay-mirror /tmp/invented
 open /tmp/replay-mirror/Replay.xcodeproj
 ```
+
+`--drawn` takes seconds and gives plain drawings. Without it the library is rendered like the one in the pictures above, which takes about 40 minutes on an M1 Max.
 
 ## Test
 
