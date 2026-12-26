@@ -53,4 +53,37 @@ struct FeaturePrintTests {
             }
         }
     }
+
+    /// How rare a likeness is here is measured on a few pairs out of the whole library.
+    /// Opened up, all of its prints were half a gigabyte for half a second.
+    @Test
+    func measuringTheLibraryLeavesItsPrintsClosed() {
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        let assets = (0..<40).map {
+            AssetRecord(
+                stableID: "a\($0)", creationDate: start.addingTimeInterval(Double($0) * 90_000),
+                mediaType: .photo, pixelWidth: 3_000, pixelHeight: 4_000
+            )
+        }
+        func frames(opened: Bool) -> [PostCoherence.Frame] {
+            var signals: [String: VisionSignals] = [:]
+            for (at, asset) in assets.enumerated() {
+                let print = FeaturePrint(numbers(768, 0.013 * Float(at + 1)))
+                signals[asset.stableID] = VisionSignals(
+                    assetID: asset.stableID, aestheticScore: 0
+                )
+                signals[asset.stableID]?.look = opened ? .short(print.values) : .whole(print)
+            }
+            return FeedRanker.libraryFrames(context: RankingContext(
+                assets: assets, signals: signals, clusters: [],
+                referenceDate: start, configuration: TuningConfiguration()
+            ))
+        }
+        let closed = frames(opened: false)
+        #expect(closed.count == assets.count)
+        #expect(closed.allSatisfy { if case .whole = $0.look { true } else { false } })
+        let bar = PostCoherence.attachDistanceBar(frames: closed, rarity: 0.2)
+        #expect(bar != nil)
+        #expect(bar == PostCoherence.attachDistanceBar(frames: frames(opened: true), rarity: 0.2))
+    }
 }

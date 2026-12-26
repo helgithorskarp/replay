@@ -4756,8 +4756,10 @@ public enum FeedRanker {
         var frames: [PostCoherence.Frame] = []
         frames.reserveCapacity(context.signals.count)
         for asset in context.assets {
-            let vector = context.signals[asset.stableID]?.featureVector ?? []
-            if vector.isEmpty { continue }
+            // Not opened up: a few of them are compared, and all of them at once would
+            // be half a gigabyte in a library of a hundred thousand.
+            guard let look = context.signals[asset.stableID]?.look, !look.isEmpty
+            else { continue }
             let zone = ReplayMath.timeZone(for: asset, fallback: context.deviceTimeZone)
             let parts = ReplayMath.localComponents(
                 asset.creationDate, timeZone: zone, components: [.year, .month, .day]
@@ -4769,7 +4771,7 @@ public enum FeedRanker {
                         parts.year ?? 0, parts.month ?? 0, parts.day ?? 0
                     ),
                     date: asset.creationDate,
-                    vector: vector,
+                    look: look,
                     eventKey: context.eventOfAsset[asset.stableID] ?? ""
                 )
             )

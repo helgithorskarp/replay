@@ -26,7 +26,8 @@ public enum PostCoherence {
         /// The full embedding when one is resolved, empty when the frame has
         /// no vector. An absent vector means the subject clause simply does
         /// not fire for that pair; it never fabricates an attachment.
-        public var vector: [Double]
+        public var vector: [Double] { look.values }
+        var look: Look
         /// The capture event this frame is in, as the segmenter decided. Empty means
         /// the caller has no event map and the clock clauses use the calendar.
         public var eventKey: String
@@ -37,9 +38,15 @@ public enum PostCoherence {
             vector: [Double],
             eventKey: String = ""
         ) {
+            self.init(
+                dayKey: dayKey, date: date, look: .short(vector), eventKey: eventKey
+            )
+        }
+
+        init(dayKey: String, date: Date, look: Look, eventKey: String) {
             self.dayKey = dayKey
             self.date = date
-            self.vector = vector
+            self.look = look
             self.eventKey = eventKey
         }
     }
@@ -139,7 +146,7 @@ public enum PostCoherence {
     ) -> Double? {
         guard rarity > 0, rarity < 1, samplePairs > 0 else { return nil }
         let eligible = frames.indices.filter {
-            !frames[$0].vector.isEmpty && !frames[$0].dayKey.isEmpty
+            !frames[$0].look.isEmpty && !frames[$0].dayKey.isEmpty
         }
         // Two floors. The library must hold `100 / rarity` distinct pairs, since
         // sampling with replacement would otherwise return many draws from a handful
@@ -168,20 +175,9 @@ public enum PostCoherence {
             let a = eligible[Int(next() % UInt64(eligible.count))]
             let b = eligible[Int(next() % UInt64(eligible.count))]
             guard a != b, frames[a].dayKey != frames[b].dayKey else { continue }
-            let lhs = frames[a].vector
-            let rhs = frames[b].vector
-            let shared = min(lhs.count, rhs.count)
-            guard shared > 0 else { continue }
-            var sum = 0.0
-            lhs.withUnsafeBufferPointer { left in
-                rhs.withUnsafeBufferPointer { right in
-                    for index in 0..<shared {
-                        let delta = left[index] - right[index]
-                        sum += delta * delta
-                    }
-                }
-            }
-            distances.append(sum)
+            guard let square = frames[a].look.squaredDistance(to: frames[b].look)
+            else { continue }
+            distances.append(square)
         }
         guard Double(distances.count) * rarity >= 100 else { return nil }
         // Sorting the squares sorts the distances.

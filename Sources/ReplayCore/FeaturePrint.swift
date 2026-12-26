@@ -61,18 +61,24 @@ enum Look: Hashable, Sendable, Codable {
     /// innermost loop of the ranking, where the first few numbers settle almost
     /// every pair.
     func isWithin(_ barSquared: Double, of other: Look) -> Bool {
+        guard min(count, other.count) >= 16 else { return false }
+        return squaredDistance(to: other, below: barSquared) != nil
+    }
+
+    /// Nil when there is nothing to compare, or when it is not below `bar`.
+    func squaredDistance(to other: Look, below bar: Double = .infinity) -> Double? {
         let count = min(count, other.count)
-        guard count >= 16 else { return false }
+        guard count > 0 else { return nil }
         func compare(
             _ mine: (Int) -> Double, _ theirs: (Int) -> Double
-        ) -> Bool {
+        ) -> Double? {
             var sum = 0.0
             for at in 0..<count {
                 let delta = mine(at) - theirs(at)
                 sum += delta * delta
-                if sum >= barSquared { return false }
+                if sum >= bar { return nil }
             }
-            return true
+            return sum
         }
         guard case let .whole(one) = self, case let .whole(two) = other else {
             let (one, two) = (values, other.values)

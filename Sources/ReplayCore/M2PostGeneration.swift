@@ -1378,13 +1378,13 @@ public enum PostCandidateGenerator {
         let assetsByID = Dictionary(
             uniqueKeysWithValues: context.assets.map { ($0.stableID, $0) }
         )
-        var offeredVectorsByDay: [String: [[Double]]] = [:]
+        var offeredLooksByDay: [String: [Look]] = [:]
         for candidate in candidates {
             for id in candidate.orderedAssetIDs {
                 guard let asset = assetsByID[id],
-                      let vector = context.signals[id]?.featureVector,
-                      vector.count >= 16 else { continue }
-                offeredVectorsByDay[dayKey(asset), default: []].append(vector)
+                      let look = context.signals[id]?.look,
+                      look.count >= 16 else { continue }
+                offeredLooksByDay[dayKey(asset), default: []].append(look)
             }
         }
         var extra: [PostCandidate] = []
@@ -1404,14 +1404,12 @@ public enum PostCandidateGenerator {
             }
             // A leftover at duplicate distance from an offered frame of the same day is the
             // same photograph in another file, so it is not swept in as padding.
-            let offeredVectors = offeredVectorsByDay[key] ?? []
+            let offeredLooks = offeredLooksByDay[key] ?? []
             let beforeDupe = dayAssets.count
             let dayAssets = dayAssets.filter { asset in
-                guard let vector = context.signals[asset.stableID]?.featureVector,
-                      vector.count >= 16 else { return true }
-                let isDupe = offeredVectors.contains {
-                    (ReplayMath.vectorDistance(vector, $0) ?? .infinity) < 0.30
-                }
+                guard let look = context.signals[asset.stableID]?.look
+                else { return true }
+                let isDupe = offeredLooks.contains { look.isWithin(0.30 * 0.30, of: $0) }
                 if isDupe { sameDayDupeDropped.insert(asset.stableID) }
                 return !isDupe
             }
