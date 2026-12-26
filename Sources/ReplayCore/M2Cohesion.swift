@@ -215,7 +215,9 @@ public enum CohesionJudge {
             : survivors.map(\.fit).reduce(0, +) / Double(survivors.count)
         var result = cluster
         result.assetIDs = assetIDs
-        result.theme = theme
+        // Without its middle, which nothing asks for after this: six kilobytes for each
+        // of twenty thousand clusters.
+        result.theme = AggregateTheme(labelWeights: theme.labelWeights)
         result.assetCohesion = cohesion
         result.cohesionScore = ReplayMath.clamp01(score)
         return result

@@ -10,9 +10,11 @@ import ReplayCore
 /// is cut up.
 enum IndexFile {
     /// Enough to keep the encoder's own cost out of sight, little enough to
-    /// hold several at once.
+    /// hold several at once. While it is written, a photograph takes thirty times
+    /// the room it takes in the file: two hundred and fifty-six on each core were
+    /// four hundred megabytes on top of a feed being made.
     private static let pieceBytes = 512 * 1_024
-    private static let pieceCount = 256
+    private static let pieceCount = 48
     /// Pieces in hand at a time. Leaving the app gives a save seconds, not
     /// minutes, so it is done on every core.
     private static let width = max(2, ProcessInfo.processInfo.activeProcessorCount)

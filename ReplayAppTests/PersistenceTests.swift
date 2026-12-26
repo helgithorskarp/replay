@@ -101,6 +101,25 @@ final class PersistenceTests: XCTestCase {
         XCTAssertEqual(Set(read.vectors.keys), Set(kept))
     }
 
+    /// A feed is made from prints that still lie in the file. Whatever happens to
+    /// the file meanwhile, they stay what they were.
+    func testPrintsInUseOutliveTheirFile() async throws {
+        _ = try await launch(photos)
+        let persistence = AppPersistence(root: root)
+        let held = await persistence.loadEmbeddings().vectors
+        func untouched() -> Bool {
+            photos.allSatisfy { held[$0] == FeaturePrint(vector($0)) }
+        }
+        for at in 0..<20 {
+            try await persistence.appendEmbedding(assetID: "new-\(at)", vector: vector("new"))
+        }
+        XCTAssertTrue(untouched(), "after more were written behind them")
+        _ = await persistence.loadEmbeddings(wanted: Set(photos.prefix(3)))
+        XCTAssertTrue(untouched(), "after the file was written again without most of them")
+        _ = await persistence.wipeAllState()
+        XCTAssertTrue(untouched(), "after everything was started over")
+    }
+
     func testAFileThatDoesNotOpenAsksForNothingAndIsNotTouched() async throws {
         _ = try await launch(photos)
         let whole = try size(of: vectorsURL)

@@ -5941,9 +5941,9 @@ public enum FeedRanker {
             /// `timeIntervalSince` on the way in is one subtraction cheaper
             /// than one per comparison on the way through.
             var time: Double
-            /// Copy-on-write share of the signal's own buffer — storing it
-            /// costs a retain, not 768 doubles.
-            var vector: [Double]
+            /// The signal's own, not opened up: storing it costs a retain, not
+            /// 768 doubles.
+            var vector: Look
             /// Who showed it. A retelling of the same cluster, and a chapter
             /// sibling of it, are exempt from the wall.
             var clusterID: String
@@ -6025,7 +6025,7 @@ public enum FeedRanker {
         /// `capVisibleDuplicates` and `isSameMomentOnPage` already take — but
         /// it still counts toward the post's size, so a post the pipeline
         /// mostly cannot see is not condemned by its one legible frame.
-        var vector: [Double]
+        var vector: Look
     }
 
     static func nearDuplicateFrames(
@@ -6035,12 +6035,12 @@ public enum FeedRanker {
     ) -> [CandidateFrame] {
         spec.orderedAssetIDs.map { id in
             guard let asset = assetsByID[id] else {
-                return CandidateFrame(time: 0, vector: [])
+                return CandidateFrame(time: 0, vector: .short([]))
             }
-            let vector = context.signals[id]?.featureVector ?? []
+            let vector = context.signals[id]?.look ?? .short([])
             return CandidateFrame(
                 time: asset.creationDate.timeIntervalSinceReferenceDate,
-                vector: vector.count >= 16 ? vector : []
+                vector: vector.count >= 16 ? vector : .short([])
             )
         }
     }
@@ -6053,7 +6053,7 @@ public enum FeedRanker {
         let clusterID = spec.provenance.clusterID
         return spec.orderedAssetIDs.compactMap { id in
             guard let asset = assetsByID[id],
-                  let vector = context.signals[id]?.featureVector,
+                  let vector = context.signals[id]?.look,
                   vector.count >= 16 else { return nil }
             return ShownFrames.Entry(
                 time: asset.creationDate.timeIntervalSinceReferenceDate,
@@ -6061,28 +6061,6 @@ public enum FeedRanker {
                 clusterID: clusterID
             )
         }
-    }
-
-    /// Squared-distance test that stops as soon as the pair is out of range. It
-    /// runs in the wall's innermost loop on 768-d vectors, where the first few
-    /// dimensions settle almost every pair.
-    @inline(__always)
-    private static func withinLookalikeBar(
-        _ lhs: [Double],
-        _ rhs: [Double],
-        barSquared: Double
-    ) -> Bool {
-        let count = min(lhs.count, rhs.count)
-        guard count >= 16 else { return false }
-        var sum = 0.0
-        var index = 0
-        while index < count {
-            let delta = lhs[index] - rhs[index]
-            sum += delta * delta
-            if sum >= barSquared { return false }
-            index += 1
-        }
-        return true
     }
 
     /// Whether this post re-shows pictures the feed has already shown: a duplicate
@@ -6132,9 +6110,7 @@ public enum FeedRanker {
                           RankingPolicy.mintedClusterID(entry.clusterID), mintedSelf
                       )
                 else { return false }
-                return withinLookalikeBar(
-                    frame.vector, entry.vector, barSquared: barSquared
-                )
+                return frame.vector.isWithin(barSquared, of: entry.vector)
             }
         }
         var matched = 0
@@ -8460,7 +8436,7 @@ enum RecurringSubjectBudget {
         var width = 0
         for asset in assets {
             guard let signal = signals[asset.stableID] else { continue }
-            width = max(width, signal.featureVector.count)
+            width = max(width, signal.look.count)
             for label in signal.sceneLabels where label.confidence >= 0.02 {
                 guard let key = subject(label.label) else { continue }
                 confidence[key, default: [:]][asset.stableID] = max(
@@ -8471,8 +8447,8 @@ enum RecurringSubjectBudget {
         guard width >= 16 else { return keys }
         let printed = assets.compactMap { asset -> SubjectPrint? in
             guard let signal = signals[asset.stableID],
-                  signal.featureVector.count == width else { return nil }
-            return SubjectPrint(id: asset.stableID, print: signal.featureVector)
+                  signal.look.count == width else { return nil }
+            return SubjectPrint(id: asset.stableID, look: signal.look)
         }
         var completed = keys
         for (key, named) in confidence.sorted(by: { $0.key < $1.key }) {
@@ -8500,7 +8476,8 @@ enum RecurringSubjectBudget {
 
     private struct SubjectPrint {
         let id: String
-        let print: [Double]
+        let look: Look
+        var print: [Double] { look.values }
     }
 
     private static func median(_ values: [Double]) -> Double {
@@ -8567,11 +8544,15 @@ enum RecurringSubjectBudget {
             var mean = [Double](repeating: 0, count: width)
             var spread = mean
             let count = Double(max(1, rows.count))
-            for row in rows { for k in 0..<width { mean[k] += row.print[k] } }
+            for row in rows {
+                let print = row.print
+                for k in 0..<width { mean[k] += print[k] }
+            }
             for k in 0..<width { mean[k] /= count }
             for row in rows {
+                let print = row.print
                 for k in 0..<width {
-                    let d = row.print[k] - mean[k]
+                    let d = print[k] - mean[k]
                     spread[k] += d * d
                 }
             }

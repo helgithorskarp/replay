@@ -49,6 +49,45 @@ enum Look: Hashable, Sendable, Codable {
         }
     }
 
+    var count: Int {
+        switch self {
+        case let .short(values): values.count
+        case let .whole(print): print.count
+        }
+    }
+    var isEmpty: Bool { count == 0 }
+
+    /// Squared distance against a bar, without opening either up. It is asked in the
+    /// innermost loop of the ranking, where the first few numbers settle almost
+    /// every pair.
+    func isWithin(_ barSquared: Double, of other: Look) -> Bool {
+        let count = min(count, other.count)
+        guard count >= 16 else { return false }
+        func compare(
+            _ mine: (Int) -> Double, _ theirs: (Int) -> Double
+        ) -> Bool {
+            var sum = 0.0
+            for at in 0..<count {
+                let delta = mine(at) - theirs(at)
+                sum += delta * delta
+                if sum >= barSquared { return false }
+            }
+            return true
+        }
+        guard case let .whole(one) = self, case let .whole(two) = other else {
+            let (one, two) = (values, other.values)
+            return compare({ one[$0] }, { two[$0] })
+        }
+        return one.halves.withUnsafeBytes { one in
+            two.halves.withUnsafeBytes { two in
+                func number(_ bytes: UnsafeRawBufferPointer, _ at: Int) -> Double {
+                    Double(bytes.loadUnaligned(fromByteOffset: 2 * at, as: Float16.self))
+                }
+                return compare({ number(one, $0) }, { number(two, $0) })
+            }
+        }
+    }
+
     init(from decoder: Decoder) throws { self = .short(try [Double](from: decoder)) }
     func encode(to encoder: Encoder) throws { try values.encode(to: encoder) }
 

@@ -18,7 +18,7 @@ enum MainThreadWatch {
         let url = URL.documentsDirectory.appending(path: "watch.txt")
         try? Data().write(to: url)
         guard let file = try? FileHandle(forWritingTo: url) else { return }
-        func say(_ line: String) { try? file.write(contentsOf: Data((line + "\n").utf8)) }
+        @Sendable func say(_ line: String) { try? file.write(contentsOf: Data((line + "\n").utf8)) }
         main = mach_thread_self()
         say("load \(String(UInt(bitPattern: _dyld_get_image_header(0)), radix: 16))")
         Thread.detachNewThread {
