@@ -84,11 +84,15 @@ def main():
     opening = '        let raw = try await analyze(image)\n'
     if vision.count(opening) != 1:
         sys.exit('VisionAdapter.scoreImage no longer opens the way it did')
+    reader = '        reader: WordReader = WordReader(),\n'
+    if vision.count(reader) != 1:
+        sys.exit('VisionAdapter no longer makes its reader the way it did')
     write(f'{out}/ReplayApp/Adapters/VisionAdapter.swift', vision.replace(
         opening,
         '        if let known = FolderReadings.analysis(\n'
         '            of: assetID, plate: Self.plate(of: image)\n'
-        '        ) { return known }\n' + opening))
+        '        ) { return known }\n' + opening).replace(
+        reader, '        reader: WordReader = FolderReadings.reader,\n'))
 
     print(json.dumps({'mirror': out, 'library': library}))
 

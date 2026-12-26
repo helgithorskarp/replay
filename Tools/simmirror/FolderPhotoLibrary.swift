@@ -38,14 +38,30 @@ enum FolderReadings {
     }()
 
     static func analysis(of assetID: String, plate: GreyPlate?) -> VisionAnalysis? {
-        guard let signals = index?.signals?[assetID],
+        guard var signals = index?.signals?[assetID],
               let hint = index?.cropHints?[assetID]
         else { return nil }
+        if silent != nil {
+            signals.recognizedText = nil
+            signals.textReadLongestSide = nil
+        }
         return VisionAnalysis(
             signals: signals, cropHint: hint,
             fullFeatureVector: signals.featureVector.map(Float.init),
             plate: plate
         )
+    }
+
+    /// `REPLAY_SILENT=careful` is a phone whose careful text reader neither answers
+    /// nor fails, and `REPLAY_SILENT=both` one where neither does. No photograph has
+    /// been read before then.
+    private static let silent = ProcessInfo.processInfo.environment["REPLAY_SILENT"]
+
+    static let reader = WordReader { image, reader in
+        if silent == "both" || (silent == "careful" && reader == .careful) {
+            await Task.detached { try? await Task.sleep(for: .seconds(3_600)) }.value
+        }
+        return try await WordReader.vision(image, reader)
     }
 }
 
