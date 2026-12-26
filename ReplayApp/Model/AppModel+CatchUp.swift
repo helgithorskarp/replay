@@ -195,10 +195,10 @@ extension AppModel {
             guard await remakeFeed(passGen: passGen) else { return }
         }
         await readTheRestOfTheFeed(passGen: passGen)
+        let pending = await photographsToRead()
         if await passShouldLeave(passGen: passGen, at: "catchUp.feed") { return }
         let startingIDs = Set(persisted.feedState.queue.map(\.id))
         let waitingInCloud = deferredAssetCount
-        let pending = photographsToRead()
         publishPersistedState()
 
         let asked = reason == .manual || reason == .exclusionsChanged
@@ -255,17 +255,22 @@ extension AppModel {
         persisted.checkpoint.lastCompletedAt != nil && pendingIndexReason != nil
     }
 
-    /// Unread photographs worth reading, newest first.
-    private func photographsToRead() -> [AssetRecord] {
-        MetadataPrefilter.run(
-            assets: persisted.assets,
-            exclusions: MetadataExclusions(feedState: persisted.feedState),
-            configuration: Self.pipelineConfiguration
-        ).includedAssets
-            .filter { !persisted.checkpoint.scoredAssetIDs.contains($0.stableID) }
-            .sorted {
-                ($0.creationDate, $0.stableID) > ($1.creationDate, $1.stableID)
-            }
+    /// Unread photographs worth reading, newest first. The whole library is gone through
+    /// for them, beside the thread that scrolls the feed.
+    private func photographsToRead() async -> [AssetRecord] {
+        let assets = persisted.assets
+        let looked = persisted.checkpoint.scoredAssetIDs
+        let exclusions = MetadataExclusions(feedState: persisted.feedState)
+        let configuration = Self.pipelineConfiguration
+        return await Task.detached(priority: .userInitiated) {
+            MetadataPrefilter.run(
+                assets: assets, exclusions: exclusions, configuration: configuration
+            ).includedAssets
+                .filter { !looked.contains($0.stableID) }
+                .sorted {
+                    ($0.creationDate, $0.stableID) > ($1.creationDate, $1.stableID)
+                }
+        }.value
     }
 
     /// Reads them two at a time and ranks what they make. False when the pass
