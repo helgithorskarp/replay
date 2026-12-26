@@ -257,9 +257,15 @@ final class FeedMessagesTests: XCTestCase {
         XCTAssertNil(next(1, [[whole], [whole]], at: 2, [up]), "they are already going sideways")
         XCTAssertNil(next(0, [[whole]], at: 2, [up]))
         let top = FeedLesson.hasBroughtTheTopKey, hold = FeedLesson.hasHeldKey
-        XCTAssertNil(next(0, [[cut]], at: 5, [up, sideways, top]), "not before the sixth post")
+        let place = FeedLesson.hasSeenAPlaceKey
+        XCTAssertNil(
+            next(0, [[cut]], at: 5, [up, sideways, top, place]), "not before the sixth post"
+        )
         XCTAssertEqual(next(0, [[cut]], at: 6, [up, sideways]), .hold)
-        XCTAssertNil(next(0, [[cut]], at: 6, [up, sideways, hold, top]))
+        XCTAssertNil(next(0, [[cut]], at: 6, [up, sideways, hold, top, place]))
+        XCTAssertNil(next(0, [[whole]], at: 4, [up, sideways, top]), "the top has just been said")
+        XCTAssertEqual(next(0, [[whole]], at: 5, [up, sideways, top]), .place)
+        XCTAssertEqual(next(0, [[whole]], at: 5, [up, sideways]), .top, "one after the other")
         XCTAssertNil(next(0, [[whole]], at: 3, [up, sideways]))
         XCTAssertEqual(next(0, [[whole]], at: 4, [up, sideways]), .top)
     }

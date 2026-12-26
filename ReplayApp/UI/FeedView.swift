@@ -58,14 +58,18 @@ final class PagerState {
     }
 
     /// The words under a finger, when a tap on them leads to their place on the
-    /// earth.
+    /// earth. The hint that says so stands where they are and does the same.
     fileprivate func caption(
         at point: CGPoint, over look: FeedLook, in model: AppModel
     ) -> CaptionButton? {
-        guard let front, isStill(), !look.isClear, message(of: look) == nil,
-              caption(of: front.id).contains(point), model.photographOnEarth(of: front) != nil
-        else { return nil }
-        return caption(of: front.id)
+        guard let front, isStill(), !look.isClear else { return nil }
+        let words = caption(of: front.id)
+        let isOnThem = switch message(of: look) {
+        case nil: words.contains(point)
+        case .place: messageFrame?.contains(point) == true
+        default: false
+        }
+        return isOnThem && model.photographOnEarth(of: front) != nil ? words : nil
     }
 
     /// What is said over this pager. The loved posts have nothing to undo and
@@ -275,7 +279,7 @@ struct FeedView: View {
             case .hidden: model.undoHide()
             case .almostFull: settingsPresented = true
             case .kept: showLoved(true)
-            case .song, .sound, .hold, .swipe, .top: break
+            case .song, .sound, .hold, .swipe, .top, .place: break
             }
         }
         .onChange(of: model.songHeard) { look.messages.hears($1) }

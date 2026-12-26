@@ -39,6 +39,8 @@ final class FeedLook {
             return visit.stage == .opening ? visit.close() : visit.open()
         }
         visit?.end()
+        FeedLesson.learnt(FeedLesson.hasSeenAPlaceKey)
+        messages.withdraw(.place)
         visit = PlaceVisit(post: post, kind: kind, model: model) { [weak self] in
             self?.visit = nil
         }

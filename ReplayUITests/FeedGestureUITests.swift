@@ -15,6 +15,7 @@ final class FeedGestureUITests: XCTestCase {
         app.launchArguments = [
             "-replay.resumePostID", "", "-replay.hasTurnedAPage", "YES",
             "-replay.hasTurnedSideways", "YES", "-replay.hasHeld", "YES",
+            "-replay.hasSeenAPlace", "YES",
         ]
         app.launch()
         let firstPage = app.otherElements["feed-page-0"]

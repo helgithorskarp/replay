@@ -59,6 +59,25 @@ final class PlaceOnEarthUITests: XCTestCase {
 
     // MARK: Tests
 
+    /// Said once, after everything else, and the hint is as good as the words.
+    func testTheHintLeadsThereToo() throws {
+        launch(["-replay.hasBroughtTheTop", "YES", "-replay.hasSeenAPlace", "NO"])
+        let hint = app.staticTexts["Tap the place name"].firstMatch
+        for _ in 0..<5 { app.swipeUp(); usleep(600_000) }
+        var isSaid = false
+        for _ in 0..<8 where !isSaid {
+            isSaid = hint.waitForExistence(timeout: 6)
+            if !isSaid { app.swipeUp() }
+        }
+        guard isSaid else { throw XCTSkip("no post with a known place after the fifth") }
+        let before = page
+        hint.tap()
+        XCTAssertTrue(back.waitForExistence(timeout: 2), "the hint leads nowhere")
+        XCTAssertFalse(hint.exists)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).tap()
+        assertBack(at: before)
+    }
+
     func testATapAndEverySwipeOpenItAgain() throws {
         launch()
         let before = try goAway()

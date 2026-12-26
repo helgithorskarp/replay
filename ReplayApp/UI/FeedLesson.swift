@@ -16,6 +16,7 @@ struct FeedLesson: ViewModifier {
     static let hasTurnedSidewaysKey = "replay.hasTurnedSideways"
     static let hasHeldKey = "replay.hasHeld"
     static let hasBroughtTheTopKey = "replay.hasBroughtTheTop"
+    static let hasSeenAPlaceKey = "replay.hasSeenAPlace"
 
     private static func knows(_ key: String) -> Bool { UserDefaults.standard.bool(forKey: key) }
     static func learnt(_ key: String) { UserDefaults.standard.set(true, forKey: key) }
@@ -65,6 +66,9 @@ struct FeedLesson: ViewModifier {
             case Self.hasTurnedSidewaysKey: Self.knows(key) || reduceMotion
             case Self.hasBroughtTheTopKey:
                 Self.knows(key) || hasSpoken || isClip || look.showsTop
+            case Self.hasSeenAPlaceKey:
+                Self.knows(key) || hasSpoken || isClip
+                    || model.photographOnEarth(of: post) == nil
             default: Self.knows(key)
             }
         }
@@ -76,11 +80,9 @@ struct FeedLesson: ViewModifier {
             if !Task.isCancelled { Self.learnt(Self.hasTurnedSidewaysKey) }
             hasSpoken = true
         case .hold:
-            guard await look.rest(for: .seconds(4), since: arrived) else { return }
-            Self.learnt(Self.hasHeldKey)
-            look.messages.say(.hold)
-            defer { look.messages.withdraw(.hold) }
-            try? await Task.sleep(for: .seconds(5))
+            await say(.hold, after: .seconds(4), since: arrived, once: Self.hasHeldKey)
+        case .place:
+            await say(.place, after: .seconds(2.5), since: arrived, once: Self.hasSeenAPlaceKey)
         case .top:
             guard await look.rest(for: .seconds(2.5), since: arrived), !look.showsTop
             else { return }
@@ -94,6 +96,17 @@ struct FeedLesson: ViewModifier {
         case nil:
             break
         }
+    }
+
+    private func say(
+        _ hint: FeedMessage, after rest: Duration, since arrived: ContinuousClock.Instant,
+        once key: String
+    ) async {
+        guard await look.rest(for: rest, since: arrived) else { return }
+        Self.learnt(key)
+        look.messages.say(hint)
+        defer { look.messages.withdraw(hint) }
+        try? await Task.sleep(for: .seconds(5))
     }
 
     /// The page shows it first. The words follow for somebody who still has not
@@ -111,7 +124,7 @@ struct FeedLesson: ViewModifier {
         }
     }
 
-    enum Lesson { case up, sideways, hold, top }
+    enum Lesson { case up, sideways, hold, top, place }
 
     /// The one thing worth showing on this page to somebody who knows this much.
     static func next(
@@ -121,7 +134,8 @@ struct FeedLesson: ViewModifier {
         if pages.count > 1, page == 0, !knows(hasTurnedSidewaysKey) { return .sideways }
         if position >= 6, !knows(hasHeldKey), pages.indices.contains(page),
            hidesPartOfItself(pages[page]) { return .hold }
-        return position >= 4 && !knows(hasBroughtTheTopKey) ? .top : nil
+        if position >= 4, !knows(hasBroughtTheTopKey) { return .top }
+        return position >= 5 && !knows(hasSeenAPlaceKey) ? .place : nil
     }
 
     /// A picture alone on its page with more than a tenth of it cut away.

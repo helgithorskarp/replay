@@ -39,7 +39,7 @@ final class ShowcaseUITests: XCTestCase {
         app.launchEnvironment["REPLAY_READ_MS"] = environment["SHOWCASE_READ_MS"] ?? "60"
         app.launchArguments = [
             // Somebody who has swiped before is not shown how.
-            "-replay.hasTurnedAPage", "YES",
+            "-replay.hasTurnedAPage", "YES", "-replay.hasSeenAPlace", "YES",
             // Every launch begins at the first post.
             "-replay.resumePostID", "",
             "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
