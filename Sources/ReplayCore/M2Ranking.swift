@@ -8488,7 +8488,10 @@ enum RecurringSubjectBudget {
             guard plain.count >= 12 else { continue }
             let line = SubjectLine(from: plain, to: examples, width: width)
             guard first.apart >= 3.5 || line.apart >= 4.5 else { continue }
-            let bar = max((line.near + line.far) / 2, line.far + 4 * line.farSpread)
+            // Four spreads from everything else is far enough to be sure of a pet. Half
+            // way as well, for the rest: greenery and plates of food have no edge.
+            let clear = line.far + 4 * line.farSpread
+            let bar = pet(key) == nil ? max((line.near + line.far) / 2, clear) : clear
             for row in printed
             where completed[row.id] == nil && line.along(row.print) >= bar {
                 completed[row.id] = key
