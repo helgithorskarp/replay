@@ -1117,9 +1117,10 @@ final class AppModel {
             launchIndex(reason: .libraryChange)
             return
         }
-        let wait = libraryChangeCoalescer.secondsToWait(
-            arrivalAt: ProcessInfo.processInfo.systemUptime
-        )
+        // Somebody who has just taken their first photograph, or got the deleted
+        // ones back, is looking at a page that says there are none.
+        let wait = min(phase == .emptyLibrary ? 1 : .infinity, libraryChangeCoalescer
+            .secondsToWait(arrivalAt: ProcessInfo.processInfo.systemUptime))
         libraryChangeTask?.cancel()
         libraryChangeTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(wait))
