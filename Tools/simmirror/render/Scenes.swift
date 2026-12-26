@@ -96,6 +96,65 @@ func foreground(_ land: inout Land, at centre: V2, size: Float, cells: Int, _ mo
     return near
 }
 
+/// One footstep: where, which way, how deep the foot went in.
+struct Step { var at: V2, way: V2, deep: Float }
+
+/// The steps of somebody who walked from point to point, none quite like the last.
+func steps(along path: [V2], pace: Float = 0.68, seed: Int = 3) -> [Step] {
+    var d = Dice(seed)
+    var all: [Step] = []
+    var side: Float = 1
+    for (a, b) in zip(path, path.dropFirst()) {
+        let long = simd_distance(a, b)
+        let way = (b - a) / long
+        var t: Float = 0
+        while t < long {
+            let turn = 0.10 * side + 0.09 * d.bell()
+            let toe = V2(way.x * cos(turn) - way.y * sin(turn), way.x * sin(turn) + way.y * cos(turn))
+            let sway = 0.16 * Noise.one(t * 0.35, Float(all.count) * 0.01, seed)
+            let off = V2(-way.y, way.x) * (0.105 * side + 0.035 * d.bell() + sway)
+            all.append(Step(at: a + way * t + off, way: toe, deep: d(0.75, 1.15)))
+            t += pace * d(0.86, 1.12)
+            side = -side
+        }
+    }
+    return all
+}
+
+/// How far the ground gives way below a foot, and how it swells around it.
+func pressed(_ x: Float, _ z: Float, _ step: Step, long: Float, wide: Float) -> Float {
+    let r = V2(x, z) - step.at
+    let u = simd_dot(r, step.way) / long
+    let v = (r.x * -step.way.y + r.y * step.way.x) / (wide * (1 + 0.22 * u))
+    let edge = 0.13 * Noise.layers(x * 9, z * 9, 2, 17)
+    let d = simd_length(V2(u, v)) + edge
+    guard d < 3 else { return 0 }
+    let hole = 1 / (1 + exp((d - 1) * 6.5)) * (1 + 0.22 * u)
+    return step.deep * (0.24 * exp(-pow((d - 1.55) / 0.36, 2)) - hole)
+}
+
+/// Leaves footprints in a piece of ground around `centre`.
+func tread(_ land: inout Land, around centre: V2, _ all: [Step], deep: Float, long: Float = 0.16, wide: Float = 0.075) {
+    let cell = land.step
+    let r = Int(long * 3 / cell) + 1
+    for step in all {
+        let i = Int((step.at.x - centre.x + land.size / 2) / cell)
+        let j = Int((step.at.y - centre.y + land.size / 2) / cell)
+        guard i > r, j > r, i < land.n - r - 1, j < land.n - r - 1 else { continue }
+        for b in (j - r)...(j + r) {
+            for a in (i - r)...(i + r) {
+                let x = Float(a) * cell - land.size / 2 + centre.x
+                let z = Float(b) * cell - land.size / 2 + centre.y
+                land.h[b * land.n + a] += deep * pressed(x, z, step, long: long, wide: wide)
+            }
+        }
+    }
+}
+
+func points(_ list: Any?) -> [V2] {
+    (list as? [[NSNumber]] ?? []).map { V2($0[0].floatValue, $0[1].floatValue) }
+}
+
 /// A small tent with a lamp inside: cloth in panels over two crossed poles. It leans with the ground.
 func tent(_ scene: inout Scene, x: Float, z: Float, turn: Float, colour: V3, glow: Float) {
     let ground = scene.ground!

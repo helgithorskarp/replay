@@ -31,47 +31,24 @@ func dunes(_ s: Settings, _ cache: URL) -> Scene {
     var coarse = land
     var ground: (Float, Float) -> Float = { land.at($0, $1) }
     if let q = s.list("near") {  // x, z, size
-        // Steps of somebody who walked along the crest.
-        var steps: [V2] = []
-        if let path = s.values["path"] as? [[NSNumber]] {
-            for n in 0..<(path.count - 1) {
-                let a = V2(path[n][0].floatValue, path[n][1].floatValue)
-                let b = V2(path[n + 1][0].floatValue, path[n + 1][1].floatValue)
-                let long = simd_distance(a, b)
-                let way = (b - a) / long
-                let side = V2(-way.y, way.x)
-                var t: Float = 0
-                var left: Float = 1
-                while t < long {
-                    steps.append(a + way * t + side * (0.13 * left + 0.05 * Noise.one(t, 1, 3)))
-                    t += 0.68
-                    left = -left
-                }
-            }
-        }
-        let cells = s.whole("cells", 1537)
+        let walked = steps(along: points(s.values["path"]))
         let size = q[2]
         let uneven = s.number("uneven", 0.10)
-        var near = foreground(&coarse, at: V2(q[0], q[1]), size: size, cells: cells) { x, z in
+        var near = foreground(&coarse, at: V2(q[0], q[1]), size: size, cells: s.whole("cells", 1537)) { x, z in
             uneven * Noise.layers(x / 6, z / 6, 3, 9) + 0.12
         }
-        let cell = near.step
-        for p in steps {
-            let i = Int((p.x - q[0] + size / 2) / cell)
-            let j = Int((p.y - q[1] + size / 2) / cell)
-            let r = Int(0.45 / cell) + 1
-            guard i > r, j > r, i < cells - r - 1, j < cells - r - 1 else { continue }
-            for b in -r...r {
-                for a in -r...r {
-                    let d = simd_length(V2(Float(a), Float(b)) * cell)
-                    near.h[(j + b) * cells + i + a] +=
-                        -0.085 * exp(-pow(d / 0.13, 2)) + 0.028 * exp(-pow((d - 0.24) / 0.08, 2))
-                }
-            }
+        let foot = (deep: Float(0.075), long: Float(0.19), wide: Float(0.105))
+        var whole = near
+        tread(&whole, around: V2(q[0], q[1]), walked, deep: foot.deep, long: foot.long, wide: foot.wide)
+        if let c = s.list("close") {  // the last few metres, fine enough for the edge of a footprint
+            var close = foreground(&near, at: V2(c[0] - q[0], c[1] - q[1]), size: c[2], cells: 1601) { _, _ in 0 }
+            tread(&close, around: V2(c[0], c[1]), walked, deep: foot.deep, long: foot.long, wide: foot.wide)
+            scene.put(close.tiles(material: sand, at: V3(c[0], 0, c[1])))
         }
+        tread(&near, around: V2(q[0], q[1]), walked, deep: foot.deep, long: foot.long, wide: foot.wide)
         scene.put(near.tiles(material: sand, at: V3(q[0], 0, q[1])))
         ground = { x, z in
-            max(abs(x - q[0]), abs(z - q[1])) < size * 0.44 ? near.at(x - q[0], z - q[1]) : land.at(x, z)
+            max(abs(x - q[0]), abs(z - q[1])) < size * 0.44 ? whole.at(x - q[0], z - q[1]) : land.at(x, z)
         }
     }
     scene.put(coarse.tiles(material: sand))

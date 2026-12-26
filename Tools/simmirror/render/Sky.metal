@@ -188,43 +188,49 @@ kernel void billows(texture3d<float, access::write> out [[texture(0)]],
 
 // MARK: Northern lights
 
-/// Curtains of light 100 to 300 kilometres up, as they stand over the camera.
+/// Where a curtain stands: a line that winds from east to west, in hundreds of kilometres north of us.
+inline float curtainLine(float x, float band, constant Frame& f) {
+    float time = f.up.w, seed = f.extra[3].x + band * 17.3f;
+    float line = f.extra[2].x - band * f.extra[2].y + f.extra[2].z * x;
+    line += 0.75f * noise(float3(x * 0.42f, seed, time * 0.010f));
+    line += 0.20f * noise(float3(x * 1.7f + 4, seed, time * 0.030f));
+    return line + 0.045f * noise(float3(x * 6.1f + 9, seed, time * 0.09f));
+}
+
+/// Curtains of light 100 to 300 kilometres up, as they stand over the camera: thin sheets, bright at the
+/// foot, with rays that reach up from it, and the night between them.
 kernel void curtains(texture2d<float, access::write> out [[texture(0)]],
                      constant Frame& f [[buffer(0)]], uint2 id [[thread_position_in_grid]]) {
     float2 uv = (float2(id) + 0.5f) / float2(out.get_width(), out.get_height());
     float3 dir = skyWay(uv);
     if (dir.y < 0.015f) { out.write(float4(0), id); return; }
-    float time = f.up.w, seed = f.extra[3].x, strength = f.extra[3].y, wide = f.extra[3].z;
+    float time = f.up.w, strength = f.extra[3].y, thin = f.extra[3].z * 0.01f;
     float3 sum = 0;
-    const int steps = 110;
+    const int steps = 220;
     float jitter = hash1(float2(id) + 0.5f);
     for (int n = 0; n < steps; n++) {
         float share = (n + jitter) / steps, height = 96 + 210 * share * share;
-        float t = height / (dir.y + 0.03f);
-        float2 p = dir.xz * t / 100.0f; // in hundreds of kilometres
-        // Bands that run across the sky and fold; each one a thin sheet.
-        float2 q = p + 0.55f * float2(noise(float3(p * 0.55f, seed + time * 0.012f)),
-                                      noise(float3(p * 0.55f, seed + 40 + time * 0.012f)));
-        q += 0.10f * float2(noise(float3(p * 2.7f, seed + 7 + time * 0.05f)),
-                            noise(float3(p * 2.7f, seed + 47 + time * 0.05f)));
-        float glow = 0;
-        for (int band = 0; band < 4; band++) {
-            float middle = f.extra[2].x + band * f.extra[2].y;
-            float off = q.y - middle + 0.22f * noise(float3(q.x * 0.9f, band * 9.1f + seed, time * 0.02f));
-            float sheet = off > 0 ? exp(-off * wide * 0.35f) : exp(off * wide * 2.2f);
-            // Rays along the field, that wander sideways.
-            float rays = 0.5f + 0.5f * noise(float3(q.x * 9 + time * 0.22f * (band % 2 ? 1 : -1), band * 3 + seed, time * 0.13f));
-            float fine = 0.5f + 0.5f * noise(float3(q.x * 31 - time * 0.3f, band * 5 + seed, time * 0.3f));
-            float patch = ramp(noise(float3(q.x * 0.7f + band, seed * 1.3f + band * 2, time * 0.03f)), -0.45f, 0.5f);
-            glow += sheet * (0.25f + 0.75f * rays * (0.45f + 0.55f * fine)) * patch * (band == 0 ? 1.0f : 0.42f);
+        float2 q = dir.xz * height / (dir.y + 0.03f) / 100.0f; // in hundreds of kilometres
+        float length_ = 420 * share / steps / (dir.y + 0.03f) * 0.01f, above = height - 100;
+        for (int band = 0; band < 2; band++) {
+            float line = curtainLine(q.x, band, f);
+            float lean = (curtainLine(q.x + 0.05f, band, f) - line) / 0.05f;
+            float off = (q.y - line) / sqrt(1 + lean * lean);
+            if (abs(off) > 2) continue;
+            float sheet = exp(-square(off / thin)) + 0.05f * exp(-abs(off) / 0.30f);
+            float seed = f.extra[3].x + band * 5.1f;
+            float rays = 0.5f + 0.5f * noise(float3(q.x * 8 + time * 0.10f * (band ? 1 : -1), seed, time * 0.10f));
+            float fine = 0.5f + 0.5f * noise(float3(q.x * 27 - time * 0.2f, seed + 3, time * 0.25f));
+            float lit = rays * (0.35f + 0.65f * fine);
+            // It fades in and out along its length.
+            float part = ramp(noise(float3(q.x * 0.55f + 2.0f * band, seed * 1.3f, time * 0.02f)), -0.50f, 0.35f);
+            float green = ramp(above, -4, 6) * exp(-max(above, 0.0f) / (7 + 34 * lit));
+            float red = ramp(above, 30, 110) * exp(-max(above - 90, 0.0f) / 80) * 0.07f * lit;
+            float pink = ramp(above, -5, -1) * (1 - ramp(above, 0, 8)) * 0.35f * lit;
+            sum += sheet * part * (band ? 0.35f : 1.0f) * (0.30f + 0.90f * lit) * length_
+                * (float3(0.13f, 1.0f, 0.42f) * green + float3(0.80f, 0.12f, 0.50f) * red
+                   + float3(0.9f, 0.30f, 0.60f) * pink);
         }
-        float above = height - 100;
-        float green = ramp(above, -4, 5) * exp(-max(above, 0.0f) / 34);
-        float red = ramp(above, 25, 120) * exp(-max(above - 90, 0.0f) / 90) * 0.075f;
-        float pink = ramp(above, -5, -1) * (1 - ramp(above, 0, 7)) * 0.55f;
-        float dt = 420 * share / steps * (1 / (dir.y + 0.03f)) * 0.01f;
-        sum += glow * dt * (float3(0.10f, 1.0f, 0.36f) * green + float3(0.85f, 0.10f, 0.42f) * red
-                            + float3(0.9f, 0.25f, 0.55f) * pink);
     }
     float low = 1 - exp(-dir.y * 9); // the air near the horizon swallows it
     out.write(float4(sum * strength * low, 1), id);
