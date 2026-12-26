@@ -257,12 +257,16 @@ final class PhotoLibraryAdapter: NSObject {
     /// Whether iCloud hands this one over, after as long as it takes.
     nonisolated private static func arrives(_ id: String) async -> Bool {
         guard isAway(id) else { return true }
+        guard await iCloudAnswers() else { return false }
+        hasCome.withLock { _ = $0.insert(id) }
+        return true
+    }
+
+    nonisolated private static func iCloudAnswers() async -> Bool {
         let script = script
         guard (script?.network ?? network) != "none" else { return false }
         try? await Task.sleep(for: script?.fetch == "slow" ? .seconds(2) : fetchPause)
-        guard script?.fetch != "fails" else { return false }
-        hasCome.withLock { _ = $0.insert(id) }
-        return true
+        return script?.fetch != "fails"
     }
 
     /// `REPLAY_FETCH_MS=700` is how long iCloud takes over a photograph.
@@ -509,13 +513,15 @@ final class PhotoLibraryAdapter: NSObject {
         return Self.clip(for: assetID).map { AVURLAsset(url: $0) }
     }
     /// What the index says of it (`hasCameraMetadata`), read off the file as on a phone:
-    /// the records of the library come without it.
+    /// the records of the library come without it. A picture that came out of iCloud is
+    /// a copy and not the file, which has to be fetched for itself.
     nonisolated func provenanceProbe(
         assetID: String, readingHeader: Bool = true, mayFetch: Bool = false
     ) async -> (hasMake: Bool?, origin: SourceHint?) {
-        guard readingHeader, let hasMake = Self.cameras[assetID],
-              mayFetch || !Self.isAway(assetID), await Self.arrives(assetID)
-        else { return (nil, nil) }
+        guard readingHeader, let hasMake = Self.cameras[assetID] else { return (nil, nil) }
+        if Self.inICloud.contains(assetID) {
+            guard mayFetch, await Self.iCloudAnswers() else { return (nil, nil) }
+        }
         return (hasMake, nil)
     }
     nonisolated func hasCameraMake(assetID: String) async -> Bool? { nil }
