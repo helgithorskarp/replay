@@ -55,10 +55,10 @@ final class CaptionPress: UIGestureRecognizer {
         self.words = words
         self.tapped = tapped
         super.init(target: nil, action: nil)
-        addTarget(self, action: #selector(fire))
+        addTarget(self, action: #selector(recognised))
     }
 
-    @objc private func fire() { if state == .ended { tapped() } }
+    @objc private func recognised() { tapped() }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
         start = touches.first?.location(in: nil) ?? .zero
@@ -68,6 +68,8 @@ final class CaptionPress: UIGestureRecognizer {
         }
         self.button = button
         button.isPressed = true
+        // The first time of all it has to be compiled, and a finger is slower.
+        Task.detached(priority: .userInitiated) { _ = GlobePainter.shared }
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
@@ -77,8 +79,13 @@ final class CaptionPress: UIGestureRecognizer {
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { state = .ended }
 
-    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
-        state = .cancelled
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { state = .failed }
+
+    /// A swipe, a hold and a pinch take the finger away. The page's own taps have
+    /// it from the first moment and do not.
+    override func canBePrevented(by other: UIGestureRecognizer) -> Bool {
+        other is UIPanGestureRecognizer || other is UILongPressGestureRecognizer
+            || other is UIPinchGestureRecognizer
     }
 
     override func reset() {

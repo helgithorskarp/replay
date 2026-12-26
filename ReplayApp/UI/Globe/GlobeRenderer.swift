@@ -57,6 +57,7 @@ final class GlobeRenderer: NSObject, MTKViewDelegate {
     private func sortLights() {
         let generation = model.generation
         builtGeneration = generation
+        if let sorted = model.sorted { return lights = sorted }
         Task { [photographs = model.starPositions, before = lights] in
             let sorted = await Task.detached(priority: .userInitiated) {
                 GlobeLights(photographs, after: before)

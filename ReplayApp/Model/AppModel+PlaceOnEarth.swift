@@ -10,6 +10,7 @@ struct PlaceLight: Sendable {
     let longitude: Double
     /// Every light of the library. The one place in it is this light.
     let survey: LibrarySurvey
+    let sorted: GlobeLights
     /// "214 photos and videos, 2019 to 2025".
     let words: String
 
@@ -27,7 +28,8 @@ struct PlaceLight: Sendable {
                 latitude: $0.coordinate?.latitude ?? 0, longitude: $0.coordinate?.longitude ?? 0
             )
         }
-        let light = GlobeLights(survey.lights).light(ofPhotograph: index)
+        sorted = GlobeLights(survey.lights)
+        let light = sorted.light(ofPhotograph: index)
         latitude = Double(asin(min(1, max(-1, light.place.y)))) * 180 / .pi
         longitude = Double(atan2(light.place.x, light.place.z)) * 180 / .pi
         survey.places = [.init(latitude: latitude, longitude: longitude, weight: 1)]

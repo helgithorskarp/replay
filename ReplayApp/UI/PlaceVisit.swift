@@ -38,6 +38,9 @@ final class PlaceVisit {
     private var place: PlaceLight?
     private var move: Task<Void, Never>?
     private static let rising = 1.0, flying = 0.9
+    /// A flight begins and ends so gently that nobody sees it move: that long the
+    /// circle and the camera are under way together.
+    private static let together = 0.2
 
     init(
         post: PostSpec, kind: FeedPagerView.Kind, model: AppModel,
@@ -62,11 +65,12 @@ final class PlaceVisit {
             guard !Task.isCancelled else { return }
             guard place != nil else { return end() }
             isShut = true
-            guard await Self.pause(calm ? IrisMove.fading : IrisMove.closing) else { return }
+            guard await Self.pause(IrisMove.closing - Self.together) else { return }
+            if !calm { globe.flyToOverview(duration: Self.rising) }
+            guard await Self.pause(Self.together) else { return }
             stage = .standing
             ticks += 1
             globe.isFree = true
-            if !calm { globe.flyToOverview(duration: Self.rising) }
         }
     }
 
@@ -75,13 +79,19 @@ final class PlaceVisit {
         guard stage == .closing || stage == .standing else { return }
         let isAway = stage == .standing
         begin { [self] in
-            if isAway, !calm, let place {
-                stage = .returning
+            if !calm, let place {
                 globe.isFree = false
+                let isTurned = globe.viewLatitude != place.latitude
+                    || globe.spinLongitude != place.longitude
                 globe.fly(
                     toLatitude: place.latitude, longitude: place.longitude, duration: Self.flying
                 )
-                guard await Self.pause(Self.flying) else { return }
+                if isAway {
+                    stage = .returning
+                    // The light has to be in the middle before anything opens there.
+                    guard await Self.pause(Self.flying - (isTurned ? 0 : Self.together))
+                    else { return }
+                }
             }
             stage = .opening
             isShut = false
@@ -104,7 +114,7 @@ final class PlaceVisit {
         if place == nil, let found = await model.placeLight(of: post) {
             place = found
             words = found.words
-            globe.show(found.survey)
+            globe.show(found.survey, sorted: found.sorted)
             globe.stand(
                 overLatitude: found.latitude, longitude: found.longitude, closeBy: !calm
             )

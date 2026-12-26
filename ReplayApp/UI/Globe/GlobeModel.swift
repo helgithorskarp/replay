@@ -41,7 +41,11 @@ final class GlobeModel {
     /// Reduce Motion: nothing moves by itself.
     var still = false
 
-    func show(_ survey: LibrarySurvey) {
+    /// The lights of these photographs, if somebody has sorted them already.
+    private(set) var sorted: GlobeLights?
+
+    func show(_ survey: LibrarySurvey, sorted: GlobeLights? = nil) {
+        self.sorted = sorted
         starPositions = survey.lights
         clusters = survey.places
         generation += 1

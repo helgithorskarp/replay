@@ -24,9 +24,11 @@ struct Iris<Content: View>: UIViewControllerRepresentable {
     @ViewBuilder let content: Content
 
     func makeUIViewController(context: Context) -> IrisController<Content> {
-        IrisController(
-            role: role, isOpen: isOpen, centre: centre, opening: opening, content: content
+        let controller = IrisController(
+            role: role, isOpen: isOpen, centre: centre, content: content
         )
+        controller.opening = opening
+        return controller
     }
 
     func updateUIViewController(
@@ -61,19 +63,16 @@ enum IrisMove {
 final class IrisController<Content: View>: UIHostingController<Content> {
     private let role: Iris<Content>.Role
     private let centre: UnitPoint
-    private let opening: Double
     private(set) var isOpen: Bool
+    /// How long the circle takes to open.
+    var opening = IrisMove.opening
     private let circle = CAShapeLayer()
     private var moves = 0
 
-    init(
-        role: Iris<Content>.Role, isOpen: Bool, centre: UnitPoint,
-        opening: Double = IrisMove.opening, content: Content
-    ) {
+    init(role: Iris<Content>.Role, isOpen: Bool, centre: UnitPoint, content: Content) {
         self.role = role
         self.isOpen = isOpen
         self.centre = centre
-        self.opening = opening
         super.init(rootView: content)
         safeAreaRegions = []
         circle.fillRule = .evenOdd

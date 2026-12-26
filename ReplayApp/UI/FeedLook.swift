@@ -33,9 +33,11 @@ final class FeedLook {
     /// There is no photograph to do anything with. The top stays as it is.
     var isAway: Bool { visit.map { $0.stage != .opening } ?? false }
 
-    /// The same one turns round when it is still opening.
+    /// A second tap on the same words turns it round.
     func showOnTheEarth(_ post: PostSpec, of kind: FeedPagerView.Kind, in model: AppModel) {
-        if let visit, visit.post.id == post.id, visit.kind == kind { return visit.close() }
+        if let visit, visit.post.id == post.id, visit.kind == kind {
+            return visit.stage == .opening ? visit.close() : visit.open()
+        }
         visit?.end()
         visit = PlaceVisit(post: post, kind: kind, model: model) { [weak self] in
             self?.visit = nil

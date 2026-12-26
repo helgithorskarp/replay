@@ -226,11 +226,19 @@ struct FeedPostCopy: View {
                 line(place, font: ReplayStyle.smallStrong, lines: 2)
             }
             if let date, !date.isEmpty {
-                line(date, font: ReplayStyle.small, lines: large == nil ? 1 : 2)
-                    .padding(.trailing, row == nil
-                        ? 0 : CaptionPlace.besideTheCapsule - ReplayStyle.margin)
-                    .frame(minHeight: row)
-                    .contentTransition(.opacity)
+                // Never two lines on top of each other: the one goes before the
+                // other comes.
+                ZStack(alignment: .leading) {
+                    line(date, font: ReplayStyle.small, lines: large == nil ? 1 : 2)
+                        .id(date)
+                        .transition(.asymmetric(
+                            insertion: .opacity.animation(.easeOut(duration: 0.2).delay(0.1)),
+                            removal: .opacity.animation(.easeOut(duration: 0.1))
+                        ))
+                }
+                .padding(.trailing, row == nil
+                    ? 0 : CaptionPlace.besideTheCapsule - ReplayStyle.margin)
+                .frame(minHeight: row)
             }
         }
         .modifier(AnswersAsAButton())

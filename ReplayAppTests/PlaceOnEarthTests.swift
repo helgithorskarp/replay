@@ -180,6 +180,24 @@ struct PlaceOnEarthTests {
         #expect(globe.lean == 0)
     }
 
+    @Test("The light in a library of sixty thousand is found while the finger lifts")
+    func large() throws {
+        let records = (0..<60_000).map { index in
+            record("\(index)", Coordinate(
+                latitude: -60 + Double(index % 1_200) * 0.1,
+                longitude: -180 + Double(index % 700) * 0.5
+            ), daysLater: Double(index) / 20)
+        }
+        let clock = ContinuousClock()
+        var light: PlaceLight?
+        let took = clock.measure {
+            light = PlaceLight(of: "41234", among: records, isWhole: true, isTown: true)
+        }
+        print("sixty thousand took \(took)")
+        #expect(light != nil)
+        #expect(took < .seconds(5), "\(took), and this build is not optimised")
+    }
+
     @Test("An earth that was turned stays where it was left, and comes back to its light")
     func turned() {
         let globe = GlobeModel()
