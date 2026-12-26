@@ -258,7 +258,8 @@ if environment["REPLAY_SIM_FIRST_MINUTE"] != nil {
         readingLanes: Int(seconds(
             "LANES", Double(DeviceFeedDefaults.readingWidthWhileLooking)
         )),
-        pageSeconds: seconds("PAGE", 3), door: door, drag: seconds("DRAG", 1),
+        pageSeconds: seconds("PAGE", 3),
+        fixedDoor: door, drag: seconds("DRAG", 1),
         framesAtFirst: Int(seconds("FRAMES", Double(OpeningScanPlan.framesAtFirst)))
     ).play()
     print(String(
