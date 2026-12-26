@@ -91,18 +91,23 @@ extension AppModel {
         }
         var promised = promisedPostIDs
         var output = await arranged()
+        var asked: Set<String> = []
         for round in 0..<4 {
             guard !Task.isCancelled, passGen == passGeneration else { return nil }
             output.state.queue.removeAll {
                 !settled.contains($0.id) && wasRefused($0)
             }
-            let unread = unread(
-                in: output.state.queue.filter { !settled.contains($0.id) },
-                through: depth
-            )
-            guard !unread.isEmpty else { break }
+            let coming = output.state.queue.filter { !settled.contains($0.id) }
+            let unread = unread(in: coming, through: depth)
+            // Who smiles is not asked while somebody waits for their first feed.
+            let takes = isMakingFirstChapter ? [:]
+                : unaskedTakes(of: coming.prefix(max(0, depth)), in: output)
+            // One that nobody could look at is left for the next rebuild.
+            let unasked = Set(takes.values.joined()).subtracting(asked)
+            asked.formUnion(unasked)
+            guard !unread.isEmpty || !unasked.isEmpty else { break }
             let lesson = await read(
-                unread,
+                unread, smilesIn: unasked,
                 // Half of the lanes while photographs are looked at beside it.
                 width: {
                     isLookingAtChapter && !waitIsFinishing
@@ -111,7 +116,8 @@ extension AppModel {
                 isOutdated: isOutdated, passGen: passGen
             )
             if isOutdated() { return nil }
-            if lesson.isWorthArranging(inRound: round) {
+            if lesson.isWorthArranging(inRound: round)
+                || !unasked.isEmpty && somebodyIsHappier(in: takes) {
                 promised = promisedPostIDs
                 output = await arranged()
             }
@@ -131,6 +137,26 @@ extension AppModel {
     /// measured, in the order the reader would meet them.
     private func unread(in posts: [PostSpec], through depth: Int) -> [String] {
         unread(among: posts.prefix(max(0, depth)).flatMap(\.orderedAssetIDs))
+    }
+
+    /// By a photograph these posts show: its other takes and itself, while nobody has
+    /// looked who smiles in one of them.
+    private func unaskedTakes(
+        of posts: ArraySlice<PostSpec>, in output: ReplayPipelineOutput
+    ) -> [String: [String]] {
+        guard let unasked = output.rankingResult.unaskedTakes else { return [:] }
+        let shown = Set(posts.flatMap(\.orderedAssetIDs))
+        return unasked.filter { shown.contains($0.key) }
+    }
+
+    /// Whether looking found a take that could go in the place of the one shown.
+    private func somebodyIsHappier(in takes: [String: [String]]) -> Bool {
+        takes.contains { shown, others in
+            guard let mine = persisted.signals[shown]?.expression else { return false }
+            return others.contains {
+                persisted.signals[$0]?.expression?.maySpeak(against: mine) == true
+            }
+        }
     }
 
     func unread(among ids: [String]) -> [String] {
@@ -244,14 +270,18 @@ extension AppModel {
 
     /// Reads photographs, a few at a time, and says what came of it.
     ///
+    /// - Parameter smilesIn: those in which somebody has to look who smiles. Of one
+    ///   that is not among `ids` nothing else is asked.
     /// - Parameter width: how many at once. Asked again after each of them.
     /// - Parameter isUrgent: somebody is about to get to them, so they do not wait
     ///   behind the rest of the work of a pass.
     /// - Parameter isOutdated: asked again after each. True leaves the rest unread.
     func read(
-        _ ids: [String], width: () -> Int, isUrgent: Bool = false,
-        isOutdated: () -> Bool = { false }, passGen: Int
+        _ shown: [String], smilesIn takes: Set<String> = [], width: () -> Int,
+        isUrgent: Bool = false, isOutdated: () -> Bool = { false }, passGen: Int
     ) async -> Lesson {
+        let onAPage = Set(shown)
+        let ids = shown + takes.subtracting(onAPage).sorted()
         guard !ids.isEmpty, !isOutdated() else { return .nothing }
         let start = ContinuousClock.now
         let asked = Double(ids.count)
@@ -269,11 +299,13 @@ extension AppModel {
                     let library = photoLibrary
                     let reader = vision
                     let id = record.stableID
+                    let isShown = onAPage.contains(id)
                     let asked = ReadPhotograph.Questions(
-                        words: needsWords(id),
-                        rest: persisted.signals[id]?.isGlance == true,
-                        framing: needsFraming(id),
-                        header: Self.headerIsUnread(record)
+                        words: isShown && needsWords(id),
+                        rest: isShown && persisted.signals[id]?.isGlance == true,
+                        framing: isShown && needsFraming(id),
+                        header: isShown && Self.headerIsUnread(record),
+                        smile: takes.contains(id)
                     )
                     running += 1
                     group.addTask(priority: isUrgent ? .userInitiated : nil) {
@@ -355,6 +387,9 @@ extension AppModel {
                 unmeasurableAssetIDs.insert(id)
             }
         }
+        if let expression = result.expression {
+            persisted.signals[id]?.expression = expression
+        }
         if !result.asked.words {
             // Read before, and only measured now.
         } else if let words = result.words {
@@ -398,6 +433,8 @@ extension AppModel {
             let rest: Bool
             let framing: Bool
             let header: Bool
+            /// Who smiles, of a picture with other takes.
+            let smile: Bool
         }
 
         let assetID: String
@@ -407,6 +444,7 @@ extension AppModel {
         /// The whole of a clip, where only a moment of it was looked at before.
         let whole: VisionAnalysis?
         let framing: PhotoFraming?
+        let expression: FaceExpression?
         let hasCameraMake: Bool?
         let origin: SourceHint?
         /// Nobody was allowed to read it now, which says nothing about it.
@@ -429,7 +467,7 @@ extension AppModel {
         // The original when it is on the phone, else the copy that was looked
         // at. A clip is measured on the poster that stands for it.
         var image: CGImage?
-        if !isClip {
+        if !isClip, asked.words || asked.framing {
             image = await library.localHighResolutionCGImage(
                 assetID: id, longestSide: readingLongestSide
             )
@@ -440,6 +478,7 @@ extension AppModel {
             )
         }
         async let framing = asked.framing ? measure(image) : nil
+        async let expression = asked.smile ? lookWhoSmiles(in: image) : nil
         var words: (lines: [RecognizedTextLine], longestSide: Double)?
         var whole: VisionAnalysis?
         var wasRefused = false
@@ -458,6 +497,7 @@ extension AppModel {
         }
         let probe = asked.header ? await library.provenanceProbe(assetID: id) : (nil, nil)
         let measured = await framing
+        let smile = await expression
         await StageProfiler.shared.record(
             "app.text-read", duration: start.duration(to: .now), itemCount: 1
         )
@@ -466,9 +506,18 @@ extension AppModel {
         }
         return ReadPhotograph(
             assetID: id, asked: asked, words: words, whole: whole, framing: measured,
-            hasCameraMake: probe.0, origin: probe.1,
+            expression: smile, hasCameraMake: probe.0, origin: probe.1,
             wasRefused: wasRefused
         )
+    }
+
+    nonisolated private static func lookWhoSmiles(in image: CGImage?) async -> FaceExpression? {
+        guard let image else { return nil }
+        return await withCheckedContinuation { answer in
+            DispatchQueue.global(qos: .utility).async {
+                answer.resume(returning: autoreleasepool { ExpressionReader.read(image) })
+            }
+        }
     }
 
     /// Vision works on the thread that asks, so it is asked on one of its own.
