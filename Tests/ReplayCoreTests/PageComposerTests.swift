@@ -267,6 +267,34 @@ struct OnePictureTests {
         #expect(try page(small).name == "fills")
     }
 
+    @Test("Of the crops that keep enough, the one that leaves the back of the head on")
+    func wholeHeads() throws {
+        // Somebody who looks to the right, where the eye is pulled too.
+        let frame = TemplateFrame.made(0.75, across: 0.5...0.9, faces: [box(0.3, 0.3, 0.2, 0.2)])
+        func start(keeping least: Double) throws -> Double {
+            try #require(CropWindow.solve(
+                frame, aspect: PageSize.reference.aspect, keeping: least
+            )).rect.x
+        }
+        #expect(try abs(start(keeping: 0) - 0.23) < 0.002)
+        #expect(try start(keeping: 0.9) > 0.245)
+    }
+
+    @Test("A face the scan put beside the picture, or turned inside out, stops nothing")
+    func impossibleFaces() throws {
+        for x in [-3, -0.9, 1, 1.4, 40, .infinity, .nan] {
+            for width in [-0.4, 0, 0.2, 5] {
+                let frame = TemplateFrame.made(
+                    0.75, across: 0.3...0.7, faces: [box(x, 0.3, width, 0.2)]
+                )
+                guard let window = CropWindow.solve(
+                    frame, aspect: PageSize.reference.aspect, keeping: 0
+                ) else { continue }
+                #expect(window.rect.x >= 0 && window.rect.x + window.rect.width <= 1 + 1e-9)
+            }
+        }
+    }
+
     @Test("Two friends at the two sides are both in the picture")
     func twoPeople() throws {
         let faces = [box(0.08, 0.3, 0.14, 0.12), box(0.78, 0.3, 0.14, 0.12)]

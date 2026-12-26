@@ -82,7 +82,12 @@ public enum CropWindow {
         let attention = Profile(sideways ? framing.attentionColumns : framing.attentionRows)
         let objects = Profile(sideways ? framing.objectColumns : framing.objectRows)
         let letters = lines(of: framing, sideways: sideways)
-        var best: (start: Double, score: Double, pull: Double)?
+        // Beside a face that looks away there is more head than its box says.
+        let heads = !sideways ? [] : facesThatMatter(framing.faces + frame.faces).map {
+            span($0, sideways: true, before: 0.35, after: 0.35)
+        }
+        typealias Place = (start: Double, score: Double, pull: Double, cut: Int)
+        var best: Place?, gentlest: Place?
         for step in 0...steps {
             let start = low + (high - low) * Double(step) / Double(steps)
             let end = start + keep
@@ -97,12 +102,21 @@ public enum CropWindow {
             let cut = (start > 0.01 ? objects.height(at: start) : 0)
                 + (end < 0.99 ? objects.height(at: end) : 0)
             let score = (looked + stood) / 2 - 0.1 * cut - 0.15 * abs(start + keep / 2 - 0.5)
-            if score > (best?.score ?? -.infinity) { best = (start, score, min(looked, stood)) }
+            let place: Place = (start, score, min(looked, stood), heads.count {
+                $0.lowerBound < start - 1e-9 || $0.upperBound > end + 1e-9
+            })
+            if score > best?.score ?? -.infinity { best = place }
+            if place.pull >= least,
+               gentlest.map({ (place.cut, -score) < ($0.cut, -$0.score) }) ?? true {
+                gentlest = place
+            }
         }
         // The best place decides: a worse one with more pull in it would be a
         // way round the refusal.
         guard let best, best.pull >= least || isSliver else { return nil }
-        return Solved(rect: window(at: best.start), pull: best.pull)
+        // Where there is one, of those that keep enough the one that cuts no head.
+        let place = gentlest ?? best
+        return Solved(rect: window(at: place.start), pull: place.pull)
     }
 
     /// Whether this window leaves every face all but a tenth of what the
@@ -132,6 +146,17 @@ public enum CropWindow {
 
     private static func area(_ box: NormalizedRect) -> Double { box.width * box.height }
 
+    /// What a box takes of one axis with so much of its own length before and
+    /// after it. Inside the picture, wherever the box says it is.
+    private static func span(
+        _ box: NormalizedRect, sideways: Bool, before: Double, after: Double
+    ) -> ClosedRange<Double> {
+        let start = sideways ? box.x : box.y
+        let length = max(0, sideways ? box.width : box.height)
+        let low = min(1, max(0, start - before * length))
+        return low...max(low, min(1, start + (1 + after) * length))
+    }
+
     /// What has to stay in, along the axis that is cropped, with the room it
     /// needs to look comfortable there.
     private static func musts(
@@ -140,10 +165,7 @@ public enum CropWindow {
         func span(
             _ box: NormalizedRect, before: Double, after: Double
         ) -> ClosedRange<Double> {
-            let start = sideways ? box.x : box.y
-            let length = max(0, sideways ? box.width : box.height)
-            let low = min(1, max(0, start - before * length))
-            return low...max(low, min(1, start + (1 + after) * length))
+            Self.span(box, sideways: sideways, before: before, after: after)
         }
         let faces = framing.faces + frame.faces
         // Hair and chin belong to a face.
