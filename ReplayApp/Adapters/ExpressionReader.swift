@@ -26,7 +26,6 @@ enum ExpressionReader {
             in: CIImage(cgImage: image),
             options: [CIDetectorSmile: true, CIDetectorEyeBlink: true]
         ).compactMap { $0 as? CIFaceFeature } ?? []
-        guard !smiles.isEmpty else { return nil }
         let width = Double(image.width), height = Double(image.height)
         return .of(found.map { face in
             let box = face.boundingBox
