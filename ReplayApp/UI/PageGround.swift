@@ -213,6 +213,9 @@ struct FeedPostCopy: View {
     /// `nil` for a post that has none, which prints the date alone.
     let place: String?
     let date: String?
+    /// Over the earth, instead of the date and in its place. Nothing stands
+    /// beside it there, so it may go on to the margin.
+    var count: String?
     /// On the plain ground white needs no help.
     var isOnAPicture = true
     /// At the accessibility sizes, where the words stand by themselves.
@@ -227,18 +230,33 @@ struct FeedPostCopy: View {
             }
             if let date, !date.isEmpty {
                 // Never two lines on top of each other: the one goes before the
-                // other comes.
-                ZStack(alignment: .leading) {
-                    line(date, font: ReplayStyle.small, lines: large == nil ? 1 : 2)
-                        .id(date)
-                        .transition(.asymmetric(
-                            insertion: .opacity.animation(.easeOut(duration: 0.2).delay(0.1)),
-                            removal: .opacity.animation(.easeOut(duration: 0.1))
-                        ))
-                }
-                .padding(.trailing, row == nil
-                    ? 0 : CaptionPlace.besideTheCapsule - ReplayStyle.margin)
-                .frame(minHeight: row)
+                // other comes. The date keeps its room, or the place would move.
+                let goes = Animation.easeOut(duration: 0.1)
+                let comes = Animation.easeOut(duration: 0.2).delay(0.1)
+                line(date, font: ReplayStyle.small, lines: large == nil ? 1 : 2)
+                    .opacity(count == nil ? 1 : 0)
+                    .animation(count == nil ? comes : goes, value: count == nil)
+                    .accessibilityHidden(count != nil)
+                    .padding(.trailing, row == nil
+                        ? 0 : CaptionPlace.besideTheCapsule - ReplayStyle.margin)
+                    .frame(minHeight: row)
+                    .overlay(alignment: row == nil ? .topLeading : .leading) {
+                        if let count {
+                            line(
+                                count, font: ReplayStyle.small, lines: large == nil ? 1 : 2,
+                                smallest: 0.7
+                            )
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(
+                                width: ReplayStyle.glass.width - 2 * ReplayStyle.margin,
+                                alignment: .leading
+                            )
+                            .transition(.asymmetric(
+                                insertion: .opacity.animation(comes),
+                                removal: .opacity.animation(goes)
+                            ))
+                        }
+                    }
             }
         }
         .modifier(AnswersAsAButton())
@@ -248,11 +266,13 @@ struct FeedPostCopy: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func line(_ text: String, font: Font, lines: Int) -> some View {
+    private func line(
+        _ text: String, font: Font, lines: Int, smallest: CGFloat = 0.85
+    ) -> some View {
         Text(text)
             .font(font)
             .lineLimit(lines)
-            .minimumScaleFactor(0.85)
+            .minimumScaleFactor(smallest)
     }
 }
 
@@ -262,6 +282,7 @@ struct PostCaption: View {
     @Environment(\.picturesFoot) private var picturesFoot
     let place: String?
     let date: String?
+    var count: String?
     private let growth = CaptionGrowth()
 
     /// Whether any of the words stand on a picture and not on the bare ground.
@@ -279,7 +300,8 @@ struct PostCaption: View {
                 ZStack {
                     if let large {
                         FeedPostCopy(
-                            place: place, date: date, isOnAPicture: isOnAPicture, large: large
+                            place: place, date: date, count: count, isOnAPicture: isOnAPicture,
+                            large: large
                         )
                         .dynamicTypeSize(...CaptionPlace.largest)
                         .fixedSize(horizontal: false, vertical: true)
@@ -298,7 +320,7 @@ struct PostCaption: View {
                 .animation(ReplayStyle.appearing, value: large?.foot)
             }
         } else {
-            FeedPostCopy(place: place, date: date, isOnAPicture: isOnAPicture)
+            FeedPostCopy(place: place, date: date, count: count, isOnAPicture: isOnAPicture)
                 .standsAsCaption()
         }
     }

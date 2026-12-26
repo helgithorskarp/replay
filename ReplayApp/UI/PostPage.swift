@@ -152,7 +152,8 @@ struct PageCaption: View {
         // facts in the reader's.
         let caption = post.caption()
         PostCaption(
-            place: caption.place, date: count ?? dateOfThePage(pages, page) ?? caption.date
+            place: caption.place, date: dateOfThePage(pages, page) ?? caption.date,
+            count: count
         )
         .environment(\.captionPlace, caption.place)
         .environment(\.picturesFoot, foot)
