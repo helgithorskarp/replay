@@ -265,19 +265,27 @@ struct PostCaption: View {
     var body: some View {
         if typeSize.isAccessibilitySize {
             RoomReader { room in
-                if let large = growth.large(on: room.size.width) {
-                    FeedPostCopy(
-                        place: place, date: date, isOnAPicture: isOnAPicture, large: large
-                    )
-                    .dynamicTypeSize(...CaptionPlace.largest)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, ReplayStyle.margin)
-                    .padding(.bottom, large.foot)
-                    .frame(
-                        width: room.size.width, height: room.size.height,
-                        alignment: .bottomLeading
-                    )
+                let large = growth.large(on: room.size.width)
+                ZStack {
+                    if let large {
+                        FeedPostCopy(
+                            place: place, date: date, isOnAPicture: isOnAPicture, large: large
+                        )
+                        .dynamicTypeSize(...CaptionPlace.largest)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, ReplayStyle.margin)
+                        .padding(.bottom, large.foot)
+                        .frame(
+                            width: room.size.width, height: room.size.height,
+                            alignment: .bottomLeading
+                        )
+                        // Two pages of a post can have different places for the
+                        // words: they fade from one to the other, never jump.
+                        .id(large.foot)
+                        .transition(.opacity)
+                    }
                 }
+                .animation(ReplayStyle.appearing, value: large?.foot)
             }
         } else {
             FeedPostCopy(place: place, date: date, isOnAPicture: isOnAPicture)
