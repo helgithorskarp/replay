@@ -193,9 +193,8 @@ final class WildHandsUITests: XCTestCase {
         if things.count(where: { $0.type == .sheet }) > 1 { wrong.append("two sheets") }
         if isCovered(things) { return wrong }
         let screen = CGRect(x: 0, y: 0, width: width, height: height)
-        // The wait, the welcome and a page of words have no pages.
+        // The feed was there before the first burst, and no hand can take it away.
         let all = things.filter { $0.id.hasPrefix("feed-page-") && $0.frame.height > screen.height * 0.8 }
-        guard !all.isEmpty else { return wrong }
         let pages = all.filter { abs($0.frame.midY - screen.midY) < screen.height / 2 - 2 }
         guard pages.count == 1, let page = pages.first else {
             return wrong + ["\(pages.count) posts on screen: \(pages.map(\.id))"]
