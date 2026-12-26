@@ -107,6 +107,23 @@ final class PictureWallTests: XCTestCase {
         XCTAssertEqual(model.tilePicture(of: one, size: tile)?.assetID, "2")
     }
 
+    /// The page that asks for money has room for a few of what waits.
+    func testAWallWithTooLittleRoomShowsWhoeverWaitsAndKeepsTheOrderOfTheFeed() {
+        let posts = (0..<20).map { post("p\($0)", ["\($0)"]) }
+        let model = model(posts)
+        func shown(_ posts: [PostSpec]) -> [String] {
+            model.postsForAWall(of: posts, count: 4, tile: tile).map(\.id)
+        }
+        XCTAssertEqual(shown(posts), ["p0", "p1", "p2", "p3"], "nobody anywhere")
+        let face = NormalizedRect(x: 0.4, y: 0.3, width: 0.2, height: 0.3)
+        for id in ["2", "5", "11", "12"] {
+            model.persisted.signals[id]?.framing = PhotoFraming(faces: [face])
+        }
+        // Whoever waits further on than three walls is not looked for.
+        XCTAssertEqual(shown(posts), ["p0", "p2", "p5", "p11"])
+        XCTAssertEqual(shown(Array(posts.prefix(3))), ["p0", "p1", "p2"])
+    }
+
     /// Five hundred posts are a few rows at a time, and a row costs less than
     /// a frame.
     func testATileIsWorkedOutInFarLessThanAFrame() {

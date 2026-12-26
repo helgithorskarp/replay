@@ -38,9 +38,9 @@ struct UnlockPageView: View {
         VStack(spacing: 0) {
             RoomReader { room in
                 WaitingWall(posts: waiting, room: room.size)
-                    .overlay(PageShades(shade: PageShade(top: 1, bottom: 0)))
-                    .environment(\.topStands, true)
             }
+            // Under the name of the app, where the wall of Loved begins.
+            .padding(.top, ReplayStyle.headerFloor + 8)
             words
                 .padding(.vertical, ReplayStyle.pageWordsGap)
                 .padding(.horizontal, ReplayStyle.margin)
@@ -191,12 +191,15 @@ struct UnlockPageView: View {
     }
 }
 
-/// The first pictures of the posts behind the page. They fill their room to the
-/// last point and are only there to be seen.
+/// Pictures of the posts behind the page. They fill their room to the last point
+/// and are only there to be seen.
 private struct WaitingWall: View {
+    @Environment(AppModel.self) private var model
     let posts: [PostSpec]
     let room: CGSize
     var mostAcross = 4
+    /// Chosen once, so that nothing moves here while more posts arrive.
+    @State private var shown: [PostSpec] = []
 
     var body: some View {
         let filling = PictureWall.Filling(
@@ -206,7 +209,7 @@ private struct WaitingWall: View {
             ForEach(0..<filling.rows, id: \.self) { row in
                 HStack(spacing: PictureWall.line) {
                     ForEach(
-                        posts.dropFirst(row * filling.across).prefix(filling.across)
+                        shown.dropFirst(row * filling.across).prefix(filling.across)
                     ) { post in
                         WallTile(post: post, size: filling.tile)
                     }
@@ -217,6 +220,14 @@ private struct WaitingWall: View {
         .clipped()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+        .onChange(of: filling, initial: true) { choose(filling) }
+        .onChange(of: posts.map(\.id)) { _, waiting in
+            if !Set(waiting).isSuperset(of: shown.map(\.id)) { choose(filling) }
+        }
+    }
+
+    private func choose(_ filling: PictureWall.Filling) {
+        shown = model.postsForAWall(of: posts, count: filling.count, tile: filling.tile)
     }
 }
 

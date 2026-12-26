@@ -59,6 +59,21 @@ import Testing
         #expect(window.rect.x + window.rect.width >= 0.9)
     }
 
+    @Test func somebodyFarAwayOrOutsideTheTileIsNobodyOnIt() {
+        func shows(_ frame: TemplateFrame) -> Bool {
+            TileWindow(of: frame, aspect: threeByFour).showsSomebody(of: frame)
+        }
+        #expect(shows(wide(faces: [face(at: 0.7)])))
+        #expect(shows(wide(animals: [face(at: 0.1, width: 0.3)])))
+        #expect(!shows(wide(faces: [face(at: 0.7, width: 0.04)])))
+        #expect(!shows(wide()))
+        // The two are too far apart for one tile, and the larger one has it.
+        let two = wide(faces: [face(at: 0, width: 0.06), face(at: 0.7, width: 0.25)])
+        let tile = TileWindow(of: two, aspect: threeByFour)
+        #expect(tile.showsSomebody(of: two))
+        #expect(!tile.showsSomebody(of: wide(faces: [face(at: 0, width: 0.06)])))
+    }
+
     @Test func aPictureNobodyKnowsAnythingAboutIsCutAroundItsMiddle() {
         let window = TileWindow(of: TemplateFrame(aspect: 1.5), aspect: threeByFour)
         #expect(abs(window.rect.x - 0.25) < 0.01)

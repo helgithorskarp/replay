@@ -26,13 +26,28 @@ extension AppModel {
         )
     }
 
-    private func tileWindow(of id: String, aspect: Double) -> TileWindow {
-        guard let record = assetRecord(for: id) else {
-            return TileWindow(of: TemplateFrame(aspect: aspect), aspect: aspect)
+    /// The next `count` posts of these for a wall that has no room for more.
+    /// Of three times as many, those that show somebody go before the others, and
+    /// they stand in the order of the feed.
+    func postsForAWall(of posts: [PostSpec], count: Int, tile: CGSize) -> [PostSpec] {
+        let near = posts.prefix(count * 3)
+        guard near.count > count else { return Array(near) }
+        let aspect = Double(tile.width / max(1, tile.height))
+        let somebody = near.indices.filter {
+            guard let id = tilePicture(of: near[$0], size: tile)?.assetID else { return false }
+            return tileWindow(of: id, aspect: aspect).showsSomebody(of: tileFrame(of: id, aspect: aspect))
         }
-        return TileWindow(
-            of: TemplateFrame(record: record, signals: persisted.signals[id]), aspect: aspect
-        )
+        let others = Set(near.indices).subtracting(somebody).sorted()
+        return (somebody + others).prefix(count).sorted().map { near[$0] }
+    }
+
+    private func tileWindow(of id: String, aspect: Double) -> TileWindow {
+        TileWindow(of: tileFrame(of: id, aspect: aspect), aspect: aspect)
+    }
+
+    private func tileFrame(of id: String, aspect: Double) -> TemplateFrame {
+        guard let record = assetRecord(for: id) else { return TemplateFrame(aspect: aspect) }
+        return TemplateFrame(record: record, signals: persisted.signals[id])
     }
 
     /// The loved posts that still have their heart, in the order they stand in,

@@ -55,6 +55,18 @@ public struct TileWindow: Hashable, Sendable {
         keepsEverybody = frame.framing == nil && !best.cuts
     }
 
+    /// Whether somebody can be made out on the tile: a face or an animal that
+    /// is in it and at least a tenth as wide as it.
+    public func showsSomebody(of frame: TemplateFrame) -> Bool {
+        let framing = frame.framing
+        return ((framing?.faces ?? []) + frame.faces + (framing?.animals ?? [])).contains {
+            let (x, y) = ($0.x + $0.width / 2, $0.y + $0.height / 2)
+            return $0.width >= 0.1 * rect.width
+                && x > rect.x && x < rect.x + rect.width
+                && y > rect.y && y < rect.y + rect.height
+        }
+    }
+
     private static let steps = 160
 
     /// The faces, or else the people, or else the animals.
