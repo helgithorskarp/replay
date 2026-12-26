@@ -119,13 +119,14 @@ struct ScanPaceTests {
     }
 
     @Test
-    func withSomebodyWaitingItReadsTwo() {
+    func whoeverWaitsIsNotMadeToWaitLonger() {
         func width(_ full: Int, hot: Bool = false, saving: Bool = false) -> Int {
             ScanPace.width(full: full, isHot: hot, isSavingPower: saving, isWaitedFor: true)
         }
         #expect(width(4) == 4)
         #expect(width(4, hot: true) == 2)
-        #expect(width(4, saving: true) == 2)
-        #expect(width(1, saving: true) == 1)
+        #expect(width(4, saving: true) == 4)
+        #expect(width(4, hot: true, saving: true) == 2)
+        #expect(width(1, hot: true) == 1)
     }
 }

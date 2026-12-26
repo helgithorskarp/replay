@@ -9,8 +9,9 @@ extension AppModel {
 
     /// Four lanes while somebody is waiting, two once they are reading: then
     /// the scroll owns the main thread and the phone's warmth. Asked at every
-    /// dispatch, so a scan narrows itself the moment the feed opens. Half on a
-    /// phone that is hot or saving power.
+    /// dispatch, so a scan narrows itself the moment the feed opens. Fewer on a
+    /// phone that is hot or saving power (`ScanPace`), unless somebody waits: for
+    /// their first feed, or at the end of what has been read of it.
     var scoringWidth: Int {
         ScanPace.width(
             full: phase == .indexing
@@ -18,8 +19,15 @@ extension AppModel {
                 : DeviceFeedDefaults.visionScoringWidthSettled,
             isHot: ProcessInfo.processInfo.isHot,
             isSavingPower: ProcessInfo.processInfo.isLowPowerModeEnabled,
-            isWaitedFor: phase == .indexing && isSceneActive
+            isWaitedFor: isSceneActive && (phase == .indexing || isAtTheLastReadPost)
         )
+    }
+
+    /// The reader has caught up with what may be shown, and there is more.
+    private var isAtTheLastReadPost: Bool {
+        let shown = clearedDepth
+        return shown < persisted.feedState.queue.count
+            && shown <= (persisted.feedState.streamingReveal?.seenDepth ?? 0)
     }
 
     /// The app was left in the middle of work it was given to do in front of
