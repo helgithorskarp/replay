@@ -248,6 +248,10 @@ public final class PlaceNamer: @unchecked Sendable {
         return nil
     }
 
+    /// How far from the one point the map gives a park its paths still are it,
+    /// where there is no town that could be meant instead.
+    private static let parkPaths = 1.0
+
     /// The cover was on the ground, its car park and its paths included: three
     /// times as far out as it may claim, as for a town. The rest of the day may
     /// have strayed as far as a village names its country roads. A town is still
@@ -261,10 +265,13 @@ public final class PlaceNamer: @unchecked Sendable {
         }
         guard let ground = standing.first?.venue else { return false }
         return isTrue(of: members, coverAsks: Self.speaksFor) { spot, isCover in
-            ReplayGeography.distanceKilometers(from: spot, to: ground.centre)
-                <= (isCover
-                    ? 3 * ground.kind.claimKilometres
-                    : PlaceNameResolver.smallestReach)
+            let kilometres = ReplayGeography.distanceKilometers(
+                from: spot, to: ground.centre
+            )
+            guard isCover else { return kilometres <= PlaceNameResolver.smallestReach }
+            return kilometres <= 3 * ground.kind.claimKilometres
+                || ground.kind == .park && kilometres <= Self.parkPaths
+                && !town(at: spot).isInATown
         }
     }
 

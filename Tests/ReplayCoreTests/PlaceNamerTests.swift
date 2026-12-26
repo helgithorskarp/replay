@@ -295,6 +295,19 @@ struct PlaceNamerTests {
         #expect(yosemite.venue == "Yosemite National Park")
     }
 
+    /// The map knows a park by one point, and its paths go on. Where nothing else is
+    /// near, the post may open on a photograph taken further up one of them.
+    @Test func aParkInOpenCountryIsAsLongAsItsPaths() throws {
+        let rows = [Fixture.venue("Yosemite National Park", .park, 37.84835, -119.55696)]
+        let inside = Frame(latitude: 37.8485, longitude: -119.5571)
+        func opening(at latitude: Double) throws -> String? {
+            let cover = Frame(latitude: latitude, longitude: -119.5571)
+            return try name(rows, [cover, inside, inside]).venue
+        }
+        #expect(try opening(at: 37.8542) == "Yosemite National Park")
+        #expect(try opening(at: 37.8602) == nil)
+    }
+
     /// Most of the post has to have been there.
     @Test func aGroundNeedsMostOfThePost() throws {
         let inside = Frame(latitude: 52.9920, longitude: -1.8930)
