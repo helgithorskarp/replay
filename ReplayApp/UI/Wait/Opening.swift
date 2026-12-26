@@ -295,9 +295,10 @@ final class Opening {
     }
 
     /// Nothing to show just now: the words stand again, over the whole earth.
-    /// Not for the moment the next photograph needs to be drawn.
+    /// Not for the moment the next photograph needs to be drawn, and later when one
+    /// is there: words that come and go at once are a flicker.
     private func comeBack(_ model: AppModel) async {
-        if !isReadoutShown, now - closedAt > 1.2 {
+        if !isReadoutShown, now - closedAt > (next == nil ? 1.2 : 2.4) {
             if !globe.isTurned { globe.flyToOverview(duration: 1.8) }
             withAnimation(ReplayStyle.reducedMotion) { isReadoutShown = true }
         }
@@ -340,7 +341,7 @@ final class Opening {
         }
         guard let light, globe.clusters.indices.contains(light) else {
             // No place: it opens from the whole earth, and out of nobody's light.
-            await rest(globe.flyToTheDark(duration: seconds), model)
+            await rest(max(0.5, globe.flyToTheDark(duration: seconds)), model)
             return globe.phase != .touring
         }
         let place = globe.clusters[light]
