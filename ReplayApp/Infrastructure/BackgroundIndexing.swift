@@ -203,9 +203,7 @@ final class BackgroundIndexing {
         }
 
         let openedAt = ContinuousClock.now
-        let work = Task { @MainActor [weak appModel] in
-            await appModel?.indexLibrary(reason: .background)
-        }
+        let work = appModel.nightPass()
         // Re-pointed the moment the task exists, and before this function
         // suspends, so nothing has been scored yet when the handler goes in.
         task.expirationHandler = { @Sendable in

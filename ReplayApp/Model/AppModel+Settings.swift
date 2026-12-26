@@ -12,7 +12,8 @@ extension AppModel {
         guard !libraryLooksEmpty else { return "0 posts from \(librarySays(0))" }
         let posts = Self.counted(posts.count, "post")
         if let read = libraryRead { return "\(posts) so far, from \(read)" }
-        let all = librarySays(indexedAssets.count)
+        let since = firstYear.map { " since \($0.formatted(.dateTime.year()))" } ?? ""
+        let all = librarySays(librarySize) + since
         guard deferredAssetCount > 0 else { return "\(posts) from \(all)" }
         return "\(posts) from \(photosLookedAt.formatted()) of \(all)"
     }
@@ -20,24 +21,28 @@ extension AppModel {
     /// "937 of 2,614 photos and videos", and nil once Replay is done with them.
     var libraryRead: String? {
         guard !firstPassComplete, !indexedAssets.isEmpty else { return nil }
-        return "\(photosLookedAt.formatted()) of \(librarySays(indexedAssets.count))"
+        return "\(photosLookedAt.formatted()) of \(librarySays(librarySize))"
     }
 
     var photosLookedAt: Int {
-        let all = indexedAssets.count
+        var looked = librarySize
+        if !firstPassComplete {
+            looked = excludedDateRanges.isEmpty ? min(scoredAssetCount, looked)
+                : library.count { persisted.checkpoint.scoredAssetIDs.contains($0.stableID) }
+        }
         // Nobody has looked at the ones whose pixels are still in iCloud.
-        return max(0, (firstPassComplete ? all : min(scoredAssetCount, all)) - deferredAssetCount)
+        return max(0, looked - deferredAssetCount)
     }
 
     /// "2,614 photos and videos", with the noun this library deserves.
     func librarySays(_ count: Int) -> String {
-        let kinds = libraryKinds(of: persisted.assets)
+        let kinds = libraryKinds(of: library)
         return Self.counted(count, photos: kinds.photos, videos: kinds.videos)
     }
 
     /// How many are still only in iCloud, in the same words.
     var waitingInICloud: String {
-        let waiting = persisted.assets.filter {
+        let waiting = library.filter {
             persisted.ioFailureReasons[$0.stableID] == Self.deferredFetchReason
         }
         let kinds = libraryKinds(of: waiting)
@@ -57,7 +62,7 @@ extension AppModel {
     /// The last line of the feed. One photograph in ten is worth a word there; fewer
     /// are missed by nobody.
     var whatIsStillToCome: String {
-        deferredAssetCount > 0 && deferredAssetCount * 10 >= indexedAssets.count
+        deferredAssetCount > 0 && deferredAssetCount * 10 >= librarySize
             ? "The rest are still in iCloud and join on their own."
             : "New ones join on their own."
     }

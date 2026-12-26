@@ -206,6 +206,8 @@ enum EmptyFeed: Equatable {
     /// There were stories, and the reader has hidden them all.
     case allHidden
     case nothingUsable(Int)
+    /// Nothing since the year the reader chose, and there may be something before it.
+    case nothingSince
     /// Photographs that could not be read here yet, and whether those are most
     /// of the library.
     case inICloud(most: Bool)
@@ -219,17 +221,19 @@ extension AppModel {
         let isLimited = photoAuthorization == .limited
         if count == 0 { return isLimited ? .nothingChosen : .noPhotos }
         // Before iCloud: these posts are there already, one tap away. Only while
-        // Settings still has some of them to show again.
-        if !hiddenItems.isEmpty { return .allHidden }
+        // Settings still has some of them to show again. With a year chosen they can be
+        // from before it.
+        if !hiddenItems.isEmpty, firstYear == nil { return .allHidden }
         // A download that failed is still a photograph nobody has looked at. One that
         // is on the phone and could not be looked at waits for nothing in iCloud.
         // One that was judged by its small copy waits there to be read.
-        let unread = persisted.ioFailureReasons.count {
+        let unread = persisted.ioFailureReasons.lazy.filter { !self.isLeftOut($0.key) }.count {
             persisted.signals[$0.key] == nil
                 ? $0.value != Self.failedLookReason && $0.value != Self.failedReadingReason
                 : $0.value == Self.deferredFetchReason || $0.value == Self.failedFetchReason
         }
-        if unread > 0 { return .inICloud(most: unread * 2 >= count) }
+        if unread > 0 { return .inICloud(most: unread * 2 >= librarySize) }
+        if firstYear != nil { return .nothingSince }
         return isLimited ? .tooFewChosen(count) : .nothingUsable(count)
     }
 }

@@ -116,6 +116,13 @@ struct EmptyFeedView: View {
                 detail: "Replay looked through \(model.librarySays(count)) and couldn’t make a post from \(count == 1 ? "it" : "them"). It leaves out screenshots, saved pictures, photos of documents, and anything without a date.",
                 other: settings
             )
+        case .nothingSince:
+            return .init(
+                title: "No posts since \(model.firstYear?.formatted(.dateTime.year()) ?? "then")",
+                detail: "Replay couldn’t make a post from what you took since then.",
+                action: .init("Go back to the beginning") { model.begin(with: nil) },
+                other: undo ?? settings
+            )
         case let .inICloud(most):
             guard let hasWiFi else { return nil }
             let found = most ? "" : "Replay couldn’t make a post from the ones on this iPhone. "

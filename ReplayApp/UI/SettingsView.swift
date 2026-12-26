@@ -18,7 +18,7 @@ struct SettingsView: View {
             List {
                 SummarySection()
                 if model.storageIsFull { StorageSection() }
-                PhotosSection()
+                PhotosSection { dismiss() }
                 SoundSection()
                 HiddenSection()
                 if let store = model.purchases { PurchaseSection(store: store) }
@@ -113,9 +113,11 @@ private struct StorageSection: View {
 
 // MARK: - Photos
 
-/// Only for a reader who picked some of their photos, or keeps some in iCloud.
+/// Which photographs the feed is made of. Each row only for a reader it can mean something
+/// to: photographs of several years, some of them picked, some kept in iCloud.
 private struct PhotosSection: View {
     @Environment(AppModel.self) private var model
+    let done: () -> Void
     @State private var fetchWasAsked = false
     @State private var needsWiFi = false
 
@@ -129,8 +131,10 @@ private struct PhotosSection: View {
     }
 
     var body: some View {
-        if isLimited || hasWaiting {
+        let years = model.yearsToBeginWith
+        if !years.isEmpty || isLimited || hasWaiting {
             Section {
+                if !years.isEmpty { yearRow(years) }
                 if isLimited {
                     Button("Manage selected photos") {
                         model.presentLimitedLibraryPicker()
@@ -142,6 +146,24 @@ private struct PhotosSection: View {
             }
             .rowOnGlass()
         }
+    }
+
+    /// The feed is made anew at once, and stands behind this sheet.
+    private func yearRow(_ years: [Date]) -> some View {
+        Picker("Photos since", selection: Binding(
+            get: { model.firstYear },
+            set: { year in
+                guard year != model.firstYear else { return }
+                done()
+                model.begin(with: year)
+            }
+        )) {
+            Text("The beginning").tag(Date?.none)
+            ForEach(years, id: \.self) { year in
+                Text(year, format: .dateTime.year()).tag(Date?.some(year))
+            }
+        }
+        .tint(ReplayStyle.quietInk)
     }
 
     @ViewBuilder private var fetchRow: some View {

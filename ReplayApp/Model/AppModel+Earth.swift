@@ -7,7 +7,7 @@ extension AppModel {
     /// feed lit, and the numbers under it. No place is named.
     func shareTheEarth() {
         cancelShare()
-        let posts = readablePosts, records = assetsByStableID, library = indexedAssets
+        let posts = readablePosts, records = assetsByStableID, library = library
         let count = photosLookedAt
         shareTask = Task {
             let survey = await LibrarySurvey.of(posts, in: records)

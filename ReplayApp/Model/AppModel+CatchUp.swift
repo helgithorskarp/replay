@@ -189,7 +189,7 @@ extension AppModel {
         }
         let waitingInCloud = deferredAssetCount
         takeBackWhatWaited()
-        if savedFeedIsRetired {
+        if savedFeedIsRetired || reason == .exclusionsChanged {
             guard await remakeFeed(passGen: passGen) else { return }
         }
         await readTheRestOfTheFeed(passGen: passGen)
@@ -198,7 +198,7 @@ extension AppModel {
         let startingIDs = Set(persisted.feedState.queue.map(\.id))
         publishPersistedState()
 
-        let asked = reason == .manual || reason == .exclusionsChanged
+        let asked = reason == .manual
         // On a charger nobody waits for it, and nothing gets warm in a hand.
         let inFull = asked || reason == .background
         let owesTheWhole = inFull
@@ -419,8 +419,9 @@ extension AppModel {
         }
     }
 
-    /// An update has changed the rules, so the whole feed is made again from
-    /// what is already known about the photographs, and shown when it is done.
+    /// An update has changed the rules, or the reader the year it begins with, so the
+    /// whole feed is made again from what is already known about the photographs, and
+    /// shown when it is done.
     private func remakeFeed(passGen: Int) async -> Bool {
         waitIsFinishing = true
         updateWaitLine()

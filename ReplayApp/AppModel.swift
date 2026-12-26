@@ -449,15 +449,17 @@ final class AppModel {
     /// network.
     var deferredAssetCount: Int {
         _ = persistedStateRevision
-        return persisted.ioFailureReasons.reduce(into: 0) {
-            if $1.value == Self.deferredFetchReason { $0 += 1 }
+        return persisted.ioFailureReasons.count {
+            $0.value == Self.deferredFetchReason && !isLeftOut($0.key)
         }
     }
 
     /// Whether the background scheduler should be asking for network
     /// connectivity. Read by `BackgroundIndexing` on every foreground.
     var hasDeferredFetchWork: Bool {
-        persisted.ioFailureReasons.contains { $0.value == Self.deferredFetchReason }
+        persisted.ioFailureReasons.contains {
+            $0.value == Self.deferredFetchReason && !isLeftOut($0.key)
+        }
     }
 
     /// No pass has ever finished, so everything past the reader's lock is
@@ -1096,7 +1098,7 @@ final class AppModel {
     }
 
     private func drawCalibrationSample() async {
-        let records = persisted.assets
+        let records = library
         let exclusions = MetadataExclusions(feedState: persisted.feedState)
         let configuration = Self.pipelineConfiguration
         (calibrationSampleIDs, calibrationPlannedIDs) = await Task.detached {
@@ -1263,6 +1265,17 @@ final class AppModel {
                 await self.indexLibrary(reason: carried)
             }
         }
+    }
+
+    /// The pass of a night, which has to know when it is over. Kept like every other, so
+    /// that whoever opens the app meanwhile can call it off.
+    func nightPass() -> Task<Void, Never> {
+        let pass = Task { [weak self] in
+            guard let self else { return }
+            await self.indexLibrary(reason: .background)
+        }
+        if !isIndexing, passLaunchInFlight == nil { indexTask = pass }
+        return pass
     }
 
     /// Called on every `.active` transition and every 30 s while an unfinished
@@ -2146,8 +2159,7 @@ final class AppModel {
     /// What every rebuild asks for once per launch, worked out off the main thread
     /// so that a very large library does not stall the reader.
     private func prepareForPipeline() async {
-        let records = calibrationSampleIDs.isEmpty && calibrationReady
-            ? persisted.assets : []
+        let records = calibrationSampleIDs.isEmpty && calibrationReady ? library : []
         let sample = await Task.detached {
             _ = Self.placeNames
             return Self.calibrationSample(of: records)
@@ -2270,7 +2282,7 @@ final class AppModel {
     func currentCalibration() -> CalibrationPopulation? {
         guard calibrationReady else { return nil }
         if calibrationSampleIDs.isEmpty {
-            calibrationSampleIDs = Self.calibrationSample(of: persisted.assets)
+            calibrationSampleIDs = Self.calibrationSample(of: library)
         }
         let sampleAssets = calibrationSampleIDs.compactMap { assetsByStableID[$0] }
         guard !sampleAssets.isEmpty else { return nil }
@@ -2290,6 +2302,9 @@ final class AppModel {
         placing: ((_ result: [PostSpec], _ current: [PostSpec]) -> [PostSpec])?
             = nil
     ) {
+        // Made of other years than the reader has chosen meanwhile.
+        guard output.state.excludedDateRanges == persisted.feedState.excludedDateRanges
+        else { return }
         let current = persisted.feedState.queue
         let queueBefore = current.map(\.id)
         defer {

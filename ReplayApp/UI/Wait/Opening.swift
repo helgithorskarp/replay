@@ -170,7 +170,7 @@ final class Opening {
             if now - began > 1 { withAnimation(ReplayStyle.reducedMotion) { isReadoutShown = true } }
             try? await Task.sleep(for: .milliseconds(50))
         }
-        let records = model.indexedAssets
+        let records = model.library
         let survey = await Task.detached(priority: .userInitiated) {
             LibrarySurvey(records: records)
         }.value

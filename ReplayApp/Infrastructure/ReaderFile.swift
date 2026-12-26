@@ -42,7 +42,9 @@ struct ReaderPart: Codable, Equatable, Sendable {
         state.feedState = feedState
         // These describe the posts, so they stay with the posts.
         state.feedState.queue = posts.queue
-        state.feedState.rulesEpoch = posts.rulesEpoch
+        // They were made of other years than the reader has chosen since, or were not.
+        state.feedState.rulesEpoch =
+            posts.excludedDateRanges == feedState.excludedDateRanges ? posts.rulesEpoch : nil
         // How far they have read is theirs. That there is a feed to read is
         // not: opened a moment before a kill, or on a full iPhone, it never
         // reached the index, and a feed believed open is not made again.
