@@ -1702,26 +1702,26 @@ public enum PostCandidateGenerator {
         // and no faces, unlike forty frames of one scene. What separates them is
         // variety: the dull day sits at duplicate distance in embedding space, and a
         // faceless day with real scene travel keeps its stories.
-        var dayVectors: [String: [[Double]]] = [:]
+        var dayLooks: [String: [Look]] = [:]
         for candidate in candidates where candidate.archetype != .heroShot {
             guard let key = dayKey(candidate) else { continue }
             for id in candidate.orderedAssetIDs
-            where (dayVectors[key]?.count ?? 0) < 30 {
-                if let vector = signals[id]?.featureVector, vector.count >= 16 {
-                    dayVectors[key, default: []].append(vector)
+            where (dayLooks[key]?.count ?? 0) < 30 {
+                if let look = signals[id]?.look, look.count >= 16 {
+                    dayLooks[key, default: []].append(look)
                 }
             }
         }
         func isLowVariety(_ key: String) -> Bool {
-            guard let vectors = dayVectors[key], vectors.count >= 4 else {
-                // Too few vectors to judge variety: count the day as varied.
+            guard let looks = dayLooks[key], looks.count >= 4 else {
+                // Too few prints to judge variety: count the day as varied.
                 return true
             }
             var distances: [Double] = []
-            for lhs in 0..<(vectors.count - 1) {
-                for rhs in (lhs + 1)..<vectors.count {
-                    if let d = ReplayMath.vectorDistance(vectors[lhs], vectors[rhs]) {
-                        distances.append(d)
+            for lhs in 0..<(looks.count - 1) {
+                for rhs in (lhs + 1)..<looks.count {
+                    if let square = looks[lhs].squaredDistance(to: looks[rhs]) {
+                        distances.append(sqrt(square))
                     }
                 }
             }
