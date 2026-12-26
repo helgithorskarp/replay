@@ -488,6 +488,21 @@ var input = ReplayPipelineInput(
     placeNames: placeNames,
     page: page
 )
+// REPLAY_HELD=<path>   the feed somebody already has, in the shape of `REPLAY_GIVEN`. It
+// goes through the pipeline once more, as it does when the app is opened after an
+// update: what is still good stays in its place.
+struct GivenFeed: Decodable { var pages: [PostSpec] }
+func givenFeed(_ path: String) -> [PostSpec] {
+    try! JSONDecoder().decode(
+        GivenFeed.self, from: Data(contentsOf: URL(fileURLWithPath: path))
+    ).pages
+}
+if let path = environment["REPLAY_HELD"] {
+    input.feedState.queue = givenFeed(path)
+    input.feedState.rulesEpoch = PipelineRules.epoch
+    input.retainedQueueIsLocked = true
+    input.retainedQueueIsFinished = true
+}
 var out = ReplayPipeline.run(input)
 if openingFrames != nil,
    let shown = environment["REPLAY_OPENING_SHOWN"].flatMap(Int.init) {
@@ -514,10 +529,7 @@ if openingFrames != nil,
 // REPLAY_GIVEN=<path>   the feed a simulated reader was given by
 // `replay-stream-sim` (`REPLAY_SIM_FEED`), instead of the one made here.
 if let path = environment["REPLAY_GIVEN"] {
-    struct Given: Decodable { var pages: [PostSpec] }
-    out.state.queue = try! JSONDecoder().decode(
-        Given.self, from: Data(contentsOf: URL(fileURLWithPath: path))
-    ).pages
+    out.state.queue = givenFeed(path)
     out.rankingResult.posts = out.state.queue
 }
 // Per-stage cost, largest first.
