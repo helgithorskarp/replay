@@ -244,8 +244,9 @@ only the first three:
 - Where that is too much to ask, `Tools/simmirror/invent.py` makes a library
   nobody took, with a renderer of its own on a Mac. The pictures on the GitHub
   page were made with it.
-- For the usual 9:41 and a full battery in a simulator:
-  `xcrun simctl status_bar booted override --time 9:41 --batteryState charged --batteryLevel 100`
+- `Tools/simmirror/showcase.py` takes them all in one walk through the app: the
+  globe, every post, Settings and Loved, with 9:41 on the clock and a full
+  battery. What is left is choosing five.
 
 The recording for App Review is not shown to anybody else. It can be made on
 your own phone, over your own library.
