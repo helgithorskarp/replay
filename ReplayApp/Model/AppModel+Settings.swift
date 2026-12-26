@@ -83,7 +83,8 @@ extension AppModel {
     /// and only the second one did.
     func waitAgainForWhatDidNotCome() {
         for (id, reason) in persisted.ioFailureReasons
-        where reason == Self.failedFetchReason && persisted.signals[id] == nil {
+        where reason == Self.failedFetchReason && persisted.signals[id] == nil
+            && assetsByStableID[id].map(Self.isTooLongToFetch) != true {
             persisted.ioFailureReasons[id] = Self.deferredFetchReason
         }
     }

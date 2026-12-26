@@ -520,8 +520,13 @@ final class ComingBackTests: XCTestCase {
         let model = finishedModel(posts: 1, photosEach: 1)
         var state = model.persisted
         state.assets.append(AssetRecord(stableID: "away", creationDate: .now))
+        state.assets.append(AssetRecord(
+            stableID: "an-hour", creationDate: .now, mediaType: .video, duration: 3_600
+        ))
         state.ioFailureReasons = [
             "away": AppModel.failedFetchReason,
+            // Too long to be downloaded, so it waits for nothing.
+            "an-hour": AppModel.failedFetchReason,
             // Seen before, so nothing of it is missing.
             "asset-0-0": AppModel.failedFetchReason,
         ]
@@ -529,6 +534,7 @@ final class ComingBackTests: XCTestCase {
         XCTAssertEqual(model.deferredAssetCount, 0)
         model.waitAgainForWhatDidNotCome()
         XCTAssertEqual(model.deferredAssetCount, 1)
+        XCTAssertEqual(model.persisted.ioFailureReasons["an-hour"], AppModel.failedFetchReason)
     }
 
     /// Half a library in iCloud is not a feed made from all of it.

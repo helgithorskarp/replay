@@ -1773,7 +1773,8 @@ final class AppModel {
         record.hasCameraMetadata == nil
     }
 
-    /// A clip this long is never downloaded, so it says nothing about the connection.
+    /// A clip this long is never downloaded. It says nothing about the connection,
+    /// and nobody may be told that it is waiting for one.
     nonisolated static func isTooLongToFetch(_ record: AssetRecord) -> Bool {
         record.mediaType == .video && record.duration > videoNetworkFetchMaximumDuration
     }
@@ -1875,7 +1876,7 @@ final class AppModel {
             )
         } catch LocalMediaError.notAvailable {
             return outcome(
-                failureReason: allowNetworkFetch
+                failureReason: allowNetworkFetch || isTooLongToFetch(record)
                     ? failedFetchReason
                     : deferredFetchReason,
                 visionDuration: visionStart.duration(to: .now)
