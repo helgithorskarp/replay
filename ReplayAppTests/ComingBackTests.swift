@@ -574,7 +574,8 @@ final class ComingBackTests: XCTestCase {
         XCTAssertEqual(model.persisted.ioFailureReasons["an-hour"], AppModel.failedFetchReason)
     }
 
-    /// Half a library in iCloud is not a feed made from all of it.
+    /// Half a library in iCloud is not a feed made from all of it, and the number
+    /// they were told while it was made is still the number of all of it.
     @MainActor
     func testSettingsCountsOnlyPhotosSomebodyLookedAt() {
         let model = finishedModel(posts: 0)
@@ -585,11 +586,11 @@ final class ComingBackTests: XCTestCase {
         }
         state.ioFailureReasons["c"] = AppModel.deferredFetchReason
         model.replacePersistedStateForTesting(state)
-        XCTAssertEqual(model.feedSummary, "0 posts from 2 photos")
+        XCTAssertEqual(model.feedSummary, "0 posts from 2 of 3 photos")
         XCTAssertEqual(model.waitingInICloud, "1 photo")
         state.assets[0].mediaType = .video
         model.replacePersistedStateForTesting(state)
-        XCTAssertEqual(model.feedSummary, "0 posts from 2 photos and videos")
+        XCTAssertEqual(model.feedSummary, "0 posts from 2 of 3 photos and videos")
         XCTAssertEqual(model.waitingInICloud, "1 photo")
         XCTAssertNil(model.libraryRead)
     }

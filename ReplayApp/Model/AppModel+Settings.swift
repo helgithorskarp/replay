@@ -3,15 +3,18 @@ import ReplayCore
 
 /// What the Settings screen reads and asks for.
 extension AppModel {
-    /// "214 posts from 2,614 photos", and while the library is still being read
-    /// "10 posts so far, from 937 of 2,614 photos".
+    /// "214 posts from 2,614 photos", and "from 2,511 of 2,614 photos" when nobody
+    /// has looked at the others because they are only in iCloud. While the library
+    /// is still being read, "10 posts so far, from 937 of 2,614 photos".
     var feedSummary: String {
         // The index is kept for when the photographs come back, and until then
         // there is nothing of it to see.
         guard !libraryLooksEmpty else { return "0 posts from \(librarySays(0))" }
         let posts = Self.counted(posts.count, "post")
-        guard let read = libraryRead else { return "\(posts) from \(librarySays(photosLookedAt))" }
-        return "\(posts) so far, from \(read)"
+        if let read = libraryRead { return "\(posts) so far, from \(read)" }
+        let all = librarySays(indexedAssets.count)
+        guard deferredAssetCount > 0 else { return "\(posts) from \(all)" }
+        return "\(posts) from \(photosLookedAt.formatted()) of \(all)"
     }
 
     /// "937 of 2,614 photos and videos", and nil once Replay is done with them.
