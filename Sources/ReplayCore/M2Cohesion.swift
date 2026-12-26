@@ -206,7 +206,6 @@ public enum CohesionJudge {
         // placeholder fit of 1.0 may not enter the mean. The pipeline already trims
         // members to scored assets, so this guards direct callers (refresh paths,
         // tools, tests). A cluster with no scored member answers 0.5.
-        // member answers 0.5, neither vouched nor condemned.
         let survivors = cohesion.filter {
             !$0.isDemoted && signals[$0.assetID] != nil
         }

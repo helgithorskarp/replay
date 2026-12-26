@@ -526,7 +526,6 @@ public struct EventSeasonLens: ReplayLens {
             // One recap per season-year. Splitting a season across places would publish
             // identically captioned posts; the strongest place carries the season, and the
             // trip lens tells the away events.
-            // already told properly by the trip lens.
             let partitions = placePartitions(of: events, context: context)
                 .map { partition -> (worthiness: Double, events: [CaptureEvent]) in
                     (partition.events.reduce(0) { $0 + $1.worthiness }, partition.events)

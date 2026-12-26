@@ -50,7 +50,6 @@ public enum OpeningScanPlan {
         while hasRoom(), !ranked.isEmpty {
             // Each occasion already taken from the same half-year makes the next from it
             // worth less, so the posts span years. The window keeps this linear.
-            // on a huge roll, and nothing below it could win.
             var best = 0
             var bestValue = -1.0
             for index in 0..<min(ranked.count, 400) {

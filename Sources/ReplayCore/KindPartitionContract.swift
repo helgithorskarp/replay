@@ -42,7 +42,6 @@ struct KindPartitionLedger {
     /// Keyed by the id generation minted (`RankingPolicy.mintedClusterID`), since
     /// a retained parent that swallowed a foreign frame is renamed
     /// `occasion:<id>:folded`.
-    /// re-open the hole for the very posts that fold.
     private(set) var retainedParentGroups: Set<String> = []
     /// `group -> assetID -> the kind cluster id that minted it`. Kinds of one
     /// group are disjoint by construction (kind-split returns an exact
@@ -119,7 +118,6 @@ struct KindPartitionLedger {
     /// out of one kind of a partition group into another kind of the same group.
     /// The donor does not matter: the frame belongs to a kind whatever post holds
     /// it.
-    /// foreign lens' telling of the same afternoon.
     func crossesAKindBoundary(
         assetID: String,
         host: Int,

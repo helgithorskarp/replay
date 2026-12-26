@@ -166,7 +166,6 @@ public struct CandidateProvenance: Hashable, Sendable {
     /// A parent and its chapters are not siblings: counting them so lets a parent
     /// telling and all its chapters ship together. The chapter cutter fits its
     /// chapter count inside `occasionTellingBudget` instead.
-    /// budget instead; see `occasionTellingBudget`.
     public static func areStorySiblings(_ lhs: String, _ rhs: String) -> Bool {
         guard lhs != rhs,
               let lhsPrefix = prefixLengthBeforeStoryMarker(lhs),

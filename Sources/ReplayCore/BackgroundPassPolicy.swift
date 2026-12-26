@@ -114,7 +114,6 @@ public enum BackgroundPassPolicy {
     /// The request the app should have outstanding for this state, by urgency: a
     /// feed the reader cannot open yet, then the queue that needs the network,
     /// then the rest of the scoring, and tomorrow when nothing is left.
-    /// tomorrow when nothing is left.
     public static func request(for state: WorkState) -> Request {
         let power = true
         if !state.firstPassComplete {
@@ -160,7 +159,6 @@ public enum BackgroundPassPolicy {
     ///
     /// `REPLAY_DISABLE=bg.finishesAnInterruptedFirstPass` waits for the feed to
     /// have opened instead.
-    /// to have opened instead.
     public static func admitsWindow(
         firstPassComplete: Bool,
         revealIsOpen: Bool,

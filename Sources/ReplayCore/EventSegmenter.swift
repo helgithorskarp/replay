@@ -129,7 +129,6 @@ public enum EventSegmenter {
             // indoor fragment falls back to the device's time zone, which can date it to
             // the next day. The bounded gap guards against sleeping through. Negative gaps
             // (overlap) are the strongest same-occasion evidence.
-            // overlap) are the strongest same-occasion evidence of all.
             let gap = event.startDate.timeIntervalSince(previous.endDate)
             let placeCompatible: Bool
             if let lhs = previous.representativeCoordinate,
@@ -433,7 +432,6 @@ public enum EventWorthiness {
     /// inside a dinner party is texture, but an event of nothing but bowls,
     /// bedding and exercise machines is documentation. Never used for asset-level
     /// discards, since food photos are real memories inside real events.
-    /// events.
     static let domesticSubjects: Set<String> = [
         "food", "cereal", "bedding", "housewares", "pillow", "treadmill",
         "tableware"
@@ -484,7 +482,6 @@ public enum EventWorthiness {
     /// asset-discard bar and guards real memories that share the vocabulary:
     /// furnished interiors, outdoor ruins, pets on blankets. The loose form only
     /// feeds event-level utility shares, where mixed events dilute it.
-    /// shares, where real mixed events dilute it.
     static func isDocumentationScene(
         _ signal: VisionSignals,
         strict: Bool
@@ -631,7 +628,6 @@ public enum EventWorthiness {
         // Many small faces do not count as people: a photographed squad list is a
         // dozen card portraits. Face size stays the test, since real people are near
         // enough to see.
-        // test — real people are near enough to see.
         if let top = signal.sceneLabels.first?.label,
            utilitySubjects.contains(top) {
             return false

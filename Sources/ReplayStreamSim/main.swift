@@ -375,7 +375,6 @@ print("reader: \(readerModel)")
 /// The pager's automatic activation counted as a read, so launching the app
 /// locks `queue[0]`. A switch so its cost can be measured: an instrument
 /// setting that nothing in the app reads.
-/// the app reads it.
 let launchLocksOpener = environment["REPLAY_SIM_LAUNCH_LOCKS_OPENER"] != nil
 if launchLocksOpener {
     print("launch-locks-opener: ON (pre-fix behaviour)")

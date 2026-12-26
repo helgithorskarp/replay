@@ -100,7 +100,6 @@ public struct JunkProbe: Codable, Hashable, Sendable {
             // `CameraHeaderPrior` estimates it from what the Photos database knows,
             // falling back to the midpoint. All three cases live in
             // `ProvenanceVerdict.cameraConfidence`.
-            // the tri-state is unpacked.
             asset.provenance.cameraConfidence ?? headerWithheldValue,
         ]
     }

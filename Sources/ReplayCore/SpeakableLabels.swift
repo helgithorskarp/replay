@@ -50,7 +50,6 @@ public enum SpeakableLabels {
         // Vision speaks in breeds and taxonomy where a person says the plain word
         // ("bichon" for "dog"). Each addition names a kind of thing people point a
         // camera at. A particular place needs a coordinate or a printed sign.
-        // printed sign.
         mapping["bichon"] = "dog"
         mapping["terrier"] = "dog"
         mapping["arena"] = "arena"

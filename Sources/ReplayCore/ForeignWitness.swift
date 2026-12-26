@@ -35,7 +35,6 @@ public enum ForeignWitness {
     /// 1000), so a small library between 60% and 74% stands the wall down: the
     /// wall convicts a headerless frame on the claim that this library's cameras
     /// attest, and a claim the sample cannot support is no conviction.
-    /// closes to the last percent.
     static func trueRateLowerBound(attested: Int, probed: Int) -> Double {
         guard probed > 0 else { return 0 }
         let n = Double(probed)

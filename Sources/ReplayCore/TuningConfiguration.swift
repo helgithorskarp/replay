@@ -136,7 +136,6 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
     public var homeMinimumDistinctDays: Int
     /// Fewest captures an outing may hold. Much of what a person wants back is
     /// only two or three frames, so a high floor loses those occasions.
-    /// library from 70 posts at 69% coverage to 91 at 77%.
     public var outingMinimumAssets: Int
     /// Fewest assets a multi-image story may contain. Real sparse libraries
     /// hold many 4-5 capture moments; requiring six turned all of them into
@@ -171,7 +170,6 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
     /// The same-moment test. Two frames are the same moment when they are close
     /// in both embedding distance and capture time; either measure alone
     /// separates them worse.
-    /// when they are close in BOTH.
     public var sameMomentDistance: Double
     public var sameMomentWindow: TimeInterval
     /// The same test at the looser bar one page is judged by: "if I swipe, does
@@ -202,13 +200,11 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
     /// The rescue bar for frames with no face in them, tighter than the general
     /// one: a faceless frame the probe leans toward is as likely to be work
     /// documentation as a memory.
-    /// evidence the pipeline has that a frame is about something.
     public var junkProbeFacelessKeepThreshold: Double
     /// The condemn bar for frames whose file header names no camera. Saved
     /// content is overwhelmingly headerless, so the probe needs less conviction
     /// there. Press photography is the hard case: it is professionally shot, so
     /// aesthetic and face signals argue for it.
-    /// professionally shot, so aesthetic and face signals all argue for it.
     public var junkProbeNoCameraJunkThreshold: Double
     /// How many assets in this library must already carry a camera-header result
     /// before `CameraHeaderPrior` estimates the missing ones at all. Below it
@@ -322,7 +318,6 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
     ///
     /// A high percentile rather than the median, because dedupe collapses bursts
     /// of full-size camera frames and pulls the median of what survives down.
-    /// assumed.
     public var lonePostLongSideLibraryFraction: Double
     /// Long-edge pixels below which a file is a thumbnail of a photograph, not a
     /// photograph, whatever any model says about it. `0` disables. Unlike
@@ -508,7 +503,6 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
     /// is almost always the same duplicate cluster. Precision matters here: a
     /// false "covered" skips a forced fold and loses a memory, while a false
     /// "uncovered" only folds a frame that did not strictly need to move.
-    /// folds a frame that did not strictly need to move.
     public var foldCoverageDistance: Double
     /// Frames the fold may add to one surviving post for aesthetic reasons,
     /// on top of whatever it was forced to carry.
@@ -547,7 +541,6 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
     /// discretionary repairs (adjacency, cooldown, hero share, telling limits)
     /// that keep an unread queue well shaped. On by default, so the locked prefix
     /// holds; off is for ablation only.
-    /// the shipped behaviour, for ablation only.
     public var streamingLockIsAPromise: Bool
     /// How many posts a rebuild should be able to offer while the scan is still
     /// running. Under it, single pictures held back for the rest of their day

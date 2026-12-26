@@ -213,7 +213,6 @@ public struct ReplayPipelineOutput: Sendable {
     /// Diagnosis only: the cohesive clusters that survived
     /// `prioritizedGenerationClusters` and were handed to generation, in order. A
     /// cluster that falls off the cap there can never produce a candidate.
-    /// worktree exists to price.
     public var generationClusterIDs: [String] = []
     public var preparedPosts: [PreparedPost]
     /// Flat compatibility surface consumed by the evaluator and inspector.
@@ -293,7 +292,6 @@ public enum ReplayPipeline {
     ///   watchdog reads to tell a working run from a hung one, and a rebuild is
     ///   otherwise a single silent synchronous call. It is not a cancellation
     ///   signal; the callback returns nothing.
-    ///   always has.
     public static func run(
         _ rawInput: ReplayPipelineInput,
         onStage: (@Sendable (String) -> Void)? = nil
@@ -586,7 +584,6 @@ public enum ReplayPipeline {
                 // The survivors, as generation groups them, so the two stages agree on which
                 // moments are finished. A pending frame the walls or dedupe rejected can never
                 // join this post, so it is not worth waiting for.
-                // waiting for it would be waiting for nothing.
                 assets: eventAssets,
                 judgedAssetIDs: actuallyScored,
                 configuration: input.configuration
@@ -687,7 +684,6 @@ public enum ReplayPipeline {
             //
             // This covers the whole queue, unlike the repair waiver above: narrowing it
             // to the seen prefix would delete unread posts outright.
-            // much harsher change than the one this scoping makes.
             if lockIsAPromise, lockedInputIDs.contains(post.id) { return true }
             guard let selectable = selectableByCluster[post.provenance.clusterID] else {
                 return input.retainedQueueIsLocked
@@ -724,7 +720,6 @@ public enum ReplayPipeline {
         // captures of one app's screen look alike as two takes of a sunset do, plus
         // the twins a shown post kept, or the last look cannot see what is already in
         // front of the reader.
-        // the reader.
         let sameShot = SameShot.Context(
             assets: includedAssetsByID,
             signals: input.signals,
@@ -736,7 +731,6 @@ public enum ReplayPipeline {
         // Places are built over the whole eligible library, not over `eventAssets`:
         // "how many days of my life happened here" must count days whose only frames
         // were bursts or screenshots.
-        // days at home and pushed a regular place out of the regular band.
         let places = PlaceIdentity.build(
             assets: prefilter.includedAssets,
             deviceTimeZone: input.deviceTimeZone
@@ -795,7 +789,6 @@ public enum ReplayPipeline {
                         // The day pools its frames before the draw, not after it. `claimedElsewhere`
                         // is every cohesive cluster's membership, so a frame the compute ceiling
                         // deferred is never spent as another post's pool frame.
-                        // frame: a deferral is waiting, not loose.
                         clusters: PostCandidateGenerator.poolLooseDayFrames(
                             generationClusters,
                             claimedElsewhere: Set(
@@ -906,7 +899,6 @@ public enum ReplayPipeline {
                 page: input.page,
                 // The same occasions the lenses were built on; see
                 // `RankingContext.eventOfAsset`. A capture day is not an occasion.
-                // instead, and a day is not an occasion.
                 eventOfAsset: events.reduce(into: [String: String]()) {
                     map, event in
                     for id in event.assetIDs { map[id] = event.id }
@@ -934,7 +926,6 @@ public enum ReplayPipeline {
         // Neither guard runs over an opening the storefront pass arranged: it already
         // weighs post length and whether a post can name its day, and chose each slot
         // against its neighbours.
-        // opening and put duller posts in their seats.
         let openingIsArranged = (rankingResult.arrangedOpening ?? 0) > 0
         if !openingIsArranged {
             rankingResult.posts = OpenerGuard.apply(
@@ -961,7 +952,6 @@ public enum ReplayPipeline {
         }
         // Captions are a place and a date, so there is no rewording pass after
         // ranking. The same afternoon told twice is grouping's problem.
-        // grouping, where the telling law already answers it.
         if !rankingResult.posts.isEmpty {
             do {
                 // A post cut from another one was made while they were ranked.
