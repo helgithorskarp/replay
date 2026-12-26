@@ -28,7 +28,8 @@ struct SettingsView: View {
             .listSectionSpacing(20)
             .contentMargins(.top, 0, for: .scrollContent)
             .navigationTitle("Settings")
-            .toolbarTitleDisplayMode(.inlineLarge)
+            // The other one stops growing, and its line would be larger than it.
+            .toolbarTitleDisplayMode(textSize.isAccessibilitySize ? .large : .inlineLarge)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(role: .close) { dismiss() }
@@ -71,24 +72,11 @@ private struct SummarySection: View {
         // A header and not a row: a row is clipped to the corners of a card
         // that is not there.
         Section {} header: {
-            VStack(alignment: .leading, spacing: 10) {
-                Text(model.feedSummary)
-                    .font(ReplayStyle.body)
-                    .foregroundStyle(ReplayStyle.secondInk)
-                if let share = model.lookedThrough {
-                    // The line of the wait, still filling.
-                    ProgressView(value: share)
-                        .tint(ReplayStyle.ink)
-                        .frame(width: 128)
-                }
-            }
-            // Read as one: the line alone is too thin for a finger to find.
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(model.feedSummary)
-            .accessibilityValue(model.lookedThrough.map {
-                "Still looking through your library, \($0.formatted(.percent.precision(.fractionLength(0))))"
-            } ?? "")
-            .listRowInsets(EdgeInsets())
+            Text(model.feedSummary)
+                .font(ReplayStyle.body)
+                .foregroundStyle(ReplayStyle.secondInk)
+                .monospacedDigit()
+                .listRowInsets(EdgeInsets())
         }
     }
 }

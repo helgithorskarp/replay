@@ -3,8 +3,8 @@ import ReplayCore
 
 /// What the Settings screen reads and asks for.
 extension AppModel {
-    /// "214 posts from 2,614 photos". While the library is still being read it
-    /// counts only what has been read, so the sentence is true at any moment.
+    /// "214 posts from 2,614 photos", and while the library is still being read
+    /// "10 posts so far, from 937 of 2,614 photos".
     var feedSummary: String {
         // The index is kept for when the photographs come back, and until then
         // there is nothing of it to see.
@@ -30,13 +30,6 @@ extension AppModel {
         }
         let kinds = libraryKinds(of: waiting)
         return Self.counted(deferredAssetCount, photos: kinds.photos, videos: kinds.videos)
-    }
-
-    /// How much of the library has been looked at, never all of it while Replay
-    /// is not done, and nil once it is.
-    var lookedThrough: Double? {
-        guard !firstPassComplete, !indexedAssets.isEmpty else { return nil }
-        return min(0.95, Double(scoredAssetCount) / Double(indexedAssets.count))
     }
 
     private func libraryKinds(of assets: [AssetRecord]) -> (photos: Bool, videos: Bool) {

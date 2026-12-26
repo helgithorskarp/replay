@@ -554,6 +554,21 @@ final class ComingBackTests: XCTestCase {
         model.replacePersistedStateForTesting(state)
         XCTAssertEqual(model.feedSummary, "0 posts from 2 photos and videos")
         XCTAssertEqual(model.waitingInICloud, "1 photo")
+        XCTAssertNil(model.libraryRead)
+    }
+
+    /// While it reads, how far it has come is said in the same breath.
+    @MainActor
+    func testSettingsSaysHowMuchOfTheLibraryIsRead() {
+        let model = finishedModel(posts: 0)
+        var state = PersistedReplayState()
+        state.assets = ["a", "b", "c"].map {
+            AssetRecord(stableID: $0, creationDate: .now)
+        }
+        state.checkpoint.scoredAssetIDs = ["a"]
+        model.replacePersistedStateForTesting(state)
+        XCTAssertEqual(model.feedSummary, "0 posts so far, from 1 of 3 photos")
+        XCTAssertEqual(model.libraryRead, "1 of 3 photos")
     }
 }
 #endif

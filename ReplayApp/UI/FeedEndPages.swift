@@ -5,10 +5,13 @@ import SwiftUI
 /// The one arriving takes this page's place where the reader is standing
 /// (see the pager), so there is nothing to tap.
 struct LoadingMorePageView: View {
+    @Environment(AppModel.self) private var model
+
     var body: some View {
         MessageScreen(
             title: "More posts on the way",
-            detail: "The next one appears here by itself.",
+            detail: (model.libraryRead.map { "\($0) read.\n" } ?? "")
+                + "The next post appears here by itself.",
             earth: .feed
         )
     }
