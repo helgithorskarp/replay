@@ -27,6 +27,8 @@ actor WordReader {
     private struct Memory {
         var firstAsked: ContinuousClock.Instant?
         var hasAnswered = false
+        /// One picture is waiting for its first answer.
+        var isAwaited = false
         var leftAloneUntil: ContinuousClock.Instant?
         /// Questions it has not come back from. Each keeps a thread.
         var open = 0
@@ -59,8 +61,18 @@ actor WordReader {
     private func words(
         in image: CGImage, from reader: Reader
     ) async -> [RecognizedTextLine]? {
+        // Until it has answered once, one picture asks and the others see what comes
+        // of it. Each that asks keeps a thread of the pool all tasks share, and as
+        // many silent questions as it has threads would stop the whole app, the clock
+        // that ends the waiting among it.
+        while let memory = memories[reader], memory.isAwaited,
+              memory.leftAloneUntil == nil, !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(20))
+        }
         guard !Task.isCancelled, let limit = limit(for: reader) else { return nil }
-        switch await answer(of: reader, about: image, within: limit) {
+        let answer = await answer(of: reader, about: image, within: limit)
+        memories[reader]?.isAwaited = false
+        switch answer {
         case .words(let lines):
             memories[reader]?.hasAnswered = true
             memories[reader]?.leftAloneUntil = nil
@@ -85,6 +97,7 @@ actor WordReader {
         }
         let asked = memory.firstAsked ?? now
         memory.firstAsked = asked
+        memory.isAwaited = !memory.hasAnswered
         memories[reader] = memory
         return memory.hasAnswered
             ? patience.afterwards
@@ -97,7 +110,9 @@ actor WordReader {
     ) async -> Answer? {
         let (answers, first) = AsyncStream.makeStream(of: Answer.self)
         memories[reader]?.open += 1
-        let asking = Task {
+        // The others wait for the first answer, so whoever asked first is in a hurry.
+        let isFirst = memories[reader]?.hasAnswered == false
+        let asking = Task(priority: isFirst ? .userInitiated : nil) {
             let answer: Answer
             do { answer = .words(try await ask(image, reader)) } catch { answer = .refusal }
             memories[reader]?.open -= 1

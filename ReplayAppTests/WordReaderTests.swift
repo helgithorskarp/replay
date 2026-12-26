@@ -61,6 +61,36 @@ final class WordReaderTests: XCTestCase {
         XCTAssertEqual(words?.map(\.text), ["Harbour Street"])
     }
 
+    /// A reader that is silent keeps its thread. Asked by as many pictures at once
+    /// as a phone has threads for tasks, it would stop every task of the app.
+    func testPicturesAtOnceAskASilentReaderOnce() async {
+        let readers = Readers(careful: nil, quick: ["harbour"])
+        let reader = reader(readers)
+        let picture = picture
+        await withTaskGroup(of: [String]?.self) { group in
+            for _ in 0..<8 {
+                group.addTask { await reader.words(in: picture)?.map(\.text) }
+            }
+            for await words in group { XCTAssertEqual(words, ["harbour"]) }
+        }
+        let asked = await readers.asked
+        XCTAssertEqual(asked, 1)
+    }
+
+    /// Whoever asked first may be called off, and then nobody hears its answer.
+    func testAPictureThatWasCalledOffHoldsUpNobody() async throws {
+        let readers = Readers(careful: nil, quick: ["harbour"])
+        let reader = reader(readers)
+        let picture = picture
+        let first = Task { await reader.words(in: picture) }
+        try await Task.sleep(for: .milliseconds(50))
+        first.cancel()
+        let start = ContinuousClock.now
+        let words = await reader.words(in: picture)
+        XCTAssertEqual(words?.map(\.text), ["harbour"])
+        XCTAssertLessThan(start.duration(to: .now), .seconds(10))
+    }
+
     /// The published test number of a card that does not exist.
     func testAPaperIsKnownWhenOnlyTheQuickReaderSawIt() async {
         let card = reader(Readers(
