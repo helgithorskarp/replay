@@ -32,10 +32,10 @@ final class FeedGestureUITests: XCTestCase {
     /// decorative children and ignore clipping, so a page's reported frame
     /// can outgrow the screen (the 1.12× ambient blur) — but its centre
     /// stays put.
-    private func settledPageIndex() -> Int? {
+    private func settledPageIndex(of kind: String = "feed-page-") -> Int? {
         let appFrame = app.frame
         let pages = app.otherElements.matching(
-            NSPredicate(format: "identifier BEGINSWITH 'feed-page-'")
+            NSPredicate(format: "identifier BEGINSWITH %@", kind)
         )
         for element in pages.allElementsBoundByIndex {
             let frame = element.frame
@@ -43,7 +43,7 @@ final class FeedGestureUITests: XCTestCase {
                   abs(frame.midY - appFrame.midY) < appFrame.height * 0.25,
                   abs(frame.midX - appFrame.midX) < appFrame.width * 0.25
             else { continue }
-            return Int(element.identifier.dropFirst("feed-page-".count))
+            return Int(element.identifier.dropFirst(kind.count))
         }
         return nil
     }
@@ -51,18 +51,19 @@ final class FeedGestureUITests: XCTestCase {
     private func assertSettledPage(
         _ expected: Int,
         _ message: String = "",
+        of kind: String = "feed-page-",
         file: StaticString = #filePath,
         line: UInt = #line
     ) {
         var current: Int?
         let deadline = Date().addingTimeInterval(4)
         repeat {
-            current = settledPageIndex()
+            current = settledPageIndex(of: kind)
             if current == expected { return }
             usleep(200_000)
         } while Date() < deadline
         let pages = app.otherElements.matching(
-            NSPredicate(format: "identifier BEGINSWITH 'feed-page-'")
+            NSPredicate(format: "identifier BEGINSWITH %@", kind)
         )
         for element in pages.allElementsBoundByIndex {
             NSLog(
@@ -322,6 +323,33 @@ final class FeedGestureUITests: XCTestCase {
         assertSettledPage(0, "pressed while the page was still on its way")
         app.swipeUp()
         assertSettledPage(1, "and the feed still pages")
+    }
+
+    /// The loved posts are the same pager, and their name does the same.
+    func testLovedPressedBeforeThePageHasLanded() {
+        for page in 0..<3 {
+            assertSettledPage(page)
+            let love = app.buttons["Love"].firstMatch
+            if love.exists, love.isHittable { middle.doubleTap() }
+            XCTAssertTrue(app.buttons["Remove from Loved"].firstMatch.waitForExistence(timeout: 3))
+            app.swipeUp()
+        }
+        assertSettledPage(3)
+        choose("Loved")
+        app.openALovedPost()
+        let kind = "loved-page-"
+        assertSettledPage(0, of: kind)
+        let name = app.loved.buttons["Loved, back to the top"].firstMatch.frame
+        let (width, height) = (app.frame.width, app.frame.height)
+        for step in 1...2 {
+            app.swipeUp(velocity: .fast)
+            assertSettledPage(step, of: kind)
+        }
+        var hands = Fingers()
+        hands.drag(from: (width / 2, height * 0.3), to: (width / 2, height * 0.75), for: 0.12)
+        hands.tap(name.minX + 30, name.midY, after: 0.1)
+        hands.play()
+        assertSettledPage(0, "pressed while the page was still on its way", of: kind)
     }
 
     /// There on the first post, gone with the first swipe on, back with a tap or

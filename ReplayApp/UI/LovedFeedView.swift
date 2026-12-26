@@ -201,6 +201,8 @@ private struct LovedPosts: View {
     @Binding var visiblePostID: String?
     let safeAreaInsets: EdgeInsets
     let close: () -> Void
+    /// See `FeedPagerView.recall`.
+    @State private var recall = 0
 
     var body: some View {
         ZStack {
@@ -208,6 +210,7 @@ private struct LovedPosts: View {
             FeedPagerView(
                 kind: .loved,
                 posts: posts,
+                recall: recall,
                 look: look,
                 visiblePostID: $visiblePostID,
                 safeAreaInsets: safeAreaInsets,
@@ -217,7 +220,10 @@ private struct LovedPosts: View {
                 isMuted: model.playback.isSpeakerOff,
                 toggleMuted: { model.toggleMuted(naming: look) },
                 song: model.songHeard,
-                backToTop: posts.count > 1 ? { visiblePostID = posts.first?.id } : nil,
+                backToTop: posts.count > 1 ? {
+                    visiblePostID = posts.first?.id
+                    recall += 1
+                } : nil,
                 close: close
             )
             .pinnedAsHeader()
