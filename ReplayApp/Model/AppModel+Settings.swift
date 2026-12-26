@@ -9,7 +9,16 @@ extension AppModel {
         // The index is kept for when the photographs come back, and until then
         // there is nothing of it to see.
         guard !libraryLooksEmpty else { return "0 posts from \(librarySays(0))" }
-        return "\(Self.counted(posts.count, "post")) from \(librarySays(photosLookedAt))"
+        let posts = Self.counted(posts.count, "post")
+        guard let read = libraryRead else { return "\(posts) from \(librarySays(photosLookedAt))" }
+        return "\(posts) so far, from \(read)"
+    }
+
+    /// "937 of 2,614 photos and videos", and nil once Replay is done with them.
+    var libraryRead: String? {
+        guard !firstPassComplete, !indexedAssets.isEmpty else { return nil }
+        let read = min(scoredAssetCount, indexedAssets.count)
+        return "\(read.formatted()) of \(librarySays(indexedAssets.count))"
     }
 
     var photosLookedAt: Int {

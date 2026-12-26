@@ -106,7 +106,7 @@ struct EmptyFeedView: View {
         case .allHidden:
             return .init(
                 title: "Every post is hidden",
-                detail: "You can show them again in Settings, under Hidden photos and posts.",
+                detail: "You can unhide them in Settings, under Hidden photos and posts.",
                 action: settings,
                 other: undo
             )
