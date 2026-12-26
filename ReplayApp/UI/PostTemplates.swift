@@ -144,15 +144,24 @@ private extension PlannedPage {
 
 /// One page: the night behind it, and the pictures standing on it.
 struct PageView: View {
-    @Environment(AppModel.self) private var model
     let page: PlannedPage
-    private let growth = CaptionGrowth()
 
     var body: some View {
         RoomReader { proxy in
-            let size = proxy.size
-            let glass = PageSize(size)
-            let pictures = page.pictures(on: glass)
+            let pictures = page.pictures(on: PageSize(proxy.size))
+            Pictures(page: page, pictures: pictures, size: proxy.size)
+                .environment(\.picturesFoot, pictures.foot(on: PageSize(proxy.size)))
+        }
+    }
+
+    private struct Pictures: View {
+        @Environment(AppModel.self) private var model
+        let page: PlannedPage
+        let pictures: [PagePicture]
+        let size: CGSize
+        private let growth = CaptionGrowth()
+
+        var body: some View {
             let clip = page.clip { model.assetRecord(for: $0)?.mediaType == .video }
             ZStack(alignment: .topLeading) {
                 PageGround(color: page.mount)
@@ -162,7 +171,8 @@ struct PageView: View {
                         plays: picture.assetID == clip,
                         opens: pictures.count == 1,
                         shade: page.shade.under(
-                            pictures, captionGrowth: growth.points(on: size.width), on: glass
+                            pictures, captionGrowth: growth.points(on: size.width),
+                            on: PageSize(size)
                         )
                     )
                 }

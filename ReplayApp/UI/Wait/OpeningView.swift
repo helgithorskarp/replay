@@ -32,7 +32,8 @@ struct OpeningView: View {
     }
 
     private func stage(on size: CGSize) -> some View {
-        ZStack {
+        let glass = PageSize(size)
+        return ZStack {
             Iris(role: .hole, isOpen: opening.isLanded, centre: centre, fades: reduceMotion) {
                 earth(on: size)
             }
@@ -51,8 +52,9 @@ struct OpeningView: View {
                         .environment(\.topStands, true)
                         .environment(model)
                 }
-                FeedPostCopy(place: picture.caption.place, date: picture.caption.date)
-                    .standsAsCaption()
+                PostCaption(place: picture.caption.place, date: picture.caption.date)
+                    .environment(\.captionPlace, picture.caption.place)
+                    .environment(\.picturesFoot, picture.page.pictures(on: glass).foot(on: glass))
                     .opacity(picture.isOpen ? 1 : 0)
                     .animation(
                         ReplayStyle.reducedMotion.delay(picture.isOpen ? 0.2 : 0),
@@ -137,15 +139,22 @@ struct OpeningView: View {
 
 /// The number, what it counts, and one line under it that says what is going on.
 private struct Readout: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let opening: Opening
     let status: String
     let isNarrow: Bool
+
+    /// Larger where the words under it are, so that it stays the number and they
+    /// stay its noun.
+    private var numberSize: CGFloat {
+        typeSize.isAccessibilitySize ? (isNarrow ? 80 : 96) : (isNarrow ? 56 : 66)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if let number = opening.number {
                 Text(number.formatted())
-                    .font(.system(size: isNarrow ? 56 : 66, weight: .semibold).width(.compressed))
+                    .font(.system(size: numberSize, weight: .semibold).width(.compressed))
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
                     .foregroundStyle(ReplayStyle.ink)
@@ -163,6 +172,7 @@ private struct Readout: View {
                 ))
         }
         .font(ReplayStyle.body)
+        .dynamicTypeSize(...CaptionPlace.largest)
         .fixedSize(horizontal: false, vertical: true)
         .animation(ReplayStyle.reducedMotion, value: status)
         .standsOnTheEarth(floor: ReplayStyle.footCentre - 20)

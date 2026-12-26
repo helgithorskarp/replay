@@ -69,7 +69,8 @@ extension View {
     /// the capsule. Three lines of large type would run into the marks beneath, so
     /// they grow upwards from there. At the accessibility sizes they leave the
     /// line and take the whole width above the capsule, at most twice as large as
-    /// usual: past that the page is a sign with a photograph behind it.
+    /// usual: past that the page is a sign with a photograph behind it. The words
+    /// of a post have a place of their own there; see `PostCaption`.
     func standsAsCaption() -> some View { modifier(CaptionPlace()) }
 
     /// Stands where the page marks stand.
@@ -89,6 +90,10 @@ extension View {
 
 struct CaptionPlace: ViewModifier {
     static let largest = DynamicTypeSize.accessibility2
+    /// The least room a date has on the line at the accessibility sizes: what
+    /// stands above it stands clear of the capsule beside it, and what it leaves
+    /// free under it is the marks'.
+    static let dateRow: CGFloat = 60
     /// What is left free at the right of ordinary words: the capsule, and a gap.
     @MainActor static var besideTheCapsule: CGFloat {
         ReplayStyle.margin + ReplayStyle.capsule.width + 14

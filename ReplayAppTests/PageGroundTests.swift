@@ -186,17 +186,62 @@ final class PageGroundTests: XCTestCase {
     @MainActor
     func testLargeWordsGrowUpwards() async throws {
         let long = "A place whose name is far too long for one line of anything"
+        let marks = ReplayStyle.marksCentre + PageMarks.height / 2
         for screen in Self.screens {
             for size in [DynamicTypeSize.large, .xxxLarge, .accessibility1, .accessibility5] {
                 let page = try await caption(
                     place: long, date: "22 to 29 December 2023", screen: screen, textSize: size
                 )
                 let rows = try XCTUnwrap(page.rows(brighterThan: 0.6))
-                let clear = size.isAccessibilitySize
-                    ? ReplayStyle.footCentre + ReplayStyle.button / 2 + 8
-                    : ReplayStyle.marksCentre + PageMarks.height / 2 + 4
-                XCTAssertLessThanOrEqual(rows.upperBound, screen.height - clear, "\(size)")
+                XCTAssertLessThanOrEqual(rows.upperBound, screen.height - marks - 2, "\(size)")
                 XCTAssertGreaterThan(rows.lowerBound, screen.height * 0.55, "\(size)")
+                // Nothing behind the capsule, and at the largest sizes the place
+                // over it, from one margin to the other.
+                let line = screen.height - ReplayStyle.footCentre
+                let left = screen.width - ReplayStyle.margin - ReplayStyle.capsule.width
+                let button = ReplayStyle.button / 2
+                XCTAssertFalse(Self.hasInk(page, x: left...screen.width, y: line - button...line + button))
+                XCTAssertEqual(
+                    Self.hasInk(page, x: left...screen.width, y: 0...line - button),
+                    size.isAccessibilitySize, "\(size)"
+                )
+            }
+        }
+    }
+
+    /// At the accessibility sizes no edge of a picture runs through the words.
+    /// Where it would, all of them stand on the picture and the shade with them.
+    @MainActor
+    func testLargeWordsKeepClearOfTheEdgeOfThePicture() async throws {
+        let screen = CGSize(width: ReplayStyle.glass.width, height: ReplayStyle.glass.height)
+        for foot in stride(from: CGFloat(0), through: 400, by: 20) {
+            for place in [nil, "Tours", "A place whose name is far too long for one line of it"] {
+                let page = try await caption(
+                    place: place, date: "2024", screen: screen, textSize: .accessibility3,
+                    picturesFoot: foot
+                )
+                let rows = try XCTUnwrap(page.rows(brighterThan: 0.6))
+                let edge = screen.height - foot
+                XCTAssertTrue(
+                    rows.upperBound <= edge - 6 || rows.lowerBound >= edge + 4,
+                    "\(place ?? "-") \(rows) at \(edge)"
+                )
+                // As dark behind every letter as white words need.
+                guard rows.upperBound < edge else { continue }
+                let ground = try await PageSnapshot.of(
+                    ZStack {
+                        Color.white
+                        PageShades()
+                    }
+                    .environment(\.captionPlace, place)
+                    .environment(\.picturesFoot, foot)
+                    .dynamicTypeSize(.accessibility3),
+                    size: screen
+                )
+                for y in stride(from: rows.lowerBound, through: rows.upperBound, by: 4) {
+                    let contrast = 1.05 / (Self.light(ground.colour(x: 40, y: y)) + 0.05)
+                    XCTAssertGreaterThanOrEqual(contrast, 4.5, "\(place ?? "-") \(y)")
+                }
             }
         }
     }
@@ -260,17 +305,30 @@ final class PageGroundTests: XCTestCase {
             + 0.0722 * linear(colour.blue)
     }
 
+    /// Whether anything light stands in this part of a dark page.
+    private static func hasInk(
+        _ page: PageSnapshot, x: ClosedRange<CGFloat>, y: ClosedRange<CGFloat>
+    ) -> Bool {
+        stride(from: y.lowerBound, to: y.upperBound, by: 1).contains { y in
+            stride(from: x.lowerBound, to: x.upperBound, by: 0.5).contains { x in
+                light(page.colour(x: x, y: y)) > 0.3
+            }
+        }
+    }
+
     /// The caption where every page puts it.
     @MainActor
     private func caption(
         place: String?, date: String, screen: CGSize,
-        textSize: DynamicTypeSize = .large
+        textSize: DynamicTypeSize = .large, picturesFoot: CGFloat? = nil
     ) async throws -> PageSnapshot {
         try await PageSnapshot.of(
             ZStack {
                 Color.black
-                FeedPostCopy(place: place, date: date).standsAsCaption()
+                PostCaption(place: place, date: date)
             }
+            .environment(\.captionPlace, place)
+            .environment(\.picturesFoot, picturesFoot)
             .dynamicTypeSize(textSize),
             size: screen
         )

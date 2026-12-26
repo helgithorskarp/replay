@@ -8,9 +8,22 @@ extension EnvironmentValues {
     /// The name in the caption over this page. A long one takes two lines, and
     /// the shade has to reach as far up as it does.
     @Entry var captionPlace: String?
+    /// Where the lowest picture of this page ends, up from the bottom of the
+    /// glass. Words at the accessibility sizes keep clear of that edge.
+    @Entry var picturesFoot: CGFloat?
     /// The name of the app and the clock stand over this page for as long as it
     /// is there. In the feed they come and go; see `FeedLook`.
     @Entry var topStands = false
+}
+
+/// Where a caption at the accessibility sizes stands. The date stands beside the
+/// capsule and the place above it, over the whole width; where the edge of the
+/// picture would run through them, all of it stands on the picture.
+struct LargeCaption: Equatable {
+    /// How far above the bottom of the glass the words end and begin.
+    var foot: CGFloat
+    var top: CGFloat
+    var isOnThePicture: Bool
 }
 
 /// How much higher than two 13pt lines the caption reaches at the reader's own
@@ -19,30 +32,68 @@ extension EnvironmentValues {
 struct CaptionGrowth: DynamicProperty {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.captionPlace) private var place
+    @Environment(\.picturesFoot) private var picturesFoot
 
     @MainActor func points(on pageWidth: CGFloat) -> CGFloat {
-        let type = UITraitCollection(
-            preferredContentSizeCategory: .init(min(typeSize, CaptionPlace.largest))
-        )
-        let font = UIFont.preferredFont(forTextStyle: .footnote, compatibleWith: type)
-        let line = font.lineHeight.rounded(.up)
-        let isLarge = typeSize.isAccessibilitySize
-        let room = pageWidth - ReplayStyle.margin
-            - (isLarge ? ReplayStyle.margin : CaptionPlace.besideTheCapsule)
-        func height(_ words: String, _ weight: UIFont.Weight) -> CGFloat {
-            let font = UIFont.systemFont(ofSize: font.pointSize, weight: weight)
-            let width = (words as NSString).size(withAttributes: [.font: font]).width
-            return width > room ? 2 * line : line
-        }
-        // The accessibility sizes give the date a second line too, and any date
-        // is about as long as this one.
-        var words = isLarge ? height("28 to 30 September 2025", .regular) : line
-        if let place, !place.isEmpty {
-            words += height(place, .semibold) + PageMetrics.copyGap
-        }
         let glass = ReplayStyle.glass
-        let top = CaptionPlace.top(ofWords: words, isLarge: isLarge, on: glass)
+        let top = large(on: pageWidth)?.top ?? ordinaryTop(on: pageWidth)
         return max(0, top - (glass.height - glass.captionTop))
+    }
+
+    @MainActor private func ordinaryTop(on pageWidth: CGFloat) -> CGFloat {
+        let room = pageWidth - ReplayStyle.margin - CaptionPlace.besideTheCapsule
+        var words = font.lineHeight.rounded(.up)
+        if let place, !place.isEmpty {
+            words += height(place, .semibold, in: room) + PageMetrics.copyGap
+        }
+        return CaptionPlace.top(ofWords: words, isLarge: false, on: ReplayStyle.glass)
+    }
+
+    /// Nil at the ordinary sizes.
+    @MainActor func large(on pageWidth: CGFloat) -> LargeCaption? {
+        guard typeSize.isAccessibilitySize else { return nil }
+        let room = pageWidth - 2 * ReplayStyle.margin
+        let name = place.map { $0.isEmpty ? 0 : height($0, .semibold, in: room) } ?? 0
+        // Any date is about as long as this one.
+        func date(in room: CGFloat) -> CGFloat {
+            height("28 to 30 September 2025", .regular, in: room)
+        }
+        let beside = date(in: pageWidth - ReplayStyle.margin - CaptionPlace.besideTheCapsule)
+        let foot = ReplayStyle.footCentre - CaptionPlace.dateRow / 2
+        let row = max(CaptionPlace.dateRow, beside)
+        // The letters of a date alone end below the top of its row.
+        let top = foot + (name > 0 ? row + name : (row + beside) / 2)
+        if let edge = picturesFoot, edge > foot, edge < top + 8 {
+            let gap = name > 0 ? PageMetrics.copyGap : 0
+            return LargeCaption(
+                foot: edge + 10, top: edge + 10 + date(in: room) + gap + name,
+                isOnThePicture: true
+            )
+        }
+        return LargeCaption(foot: foot, top: top, isOnThePicture: false)
+    }
+
+    @MainActor private var font: UIFont {
+        UIFont.preferredFont(forTextStyle: .footnote, compatibleWith: UITraitCollection(
+            preferredContentSizeCategory: .init(min(typeSize, CaptionPlace.largest))
+        ))
+    }
+
+    /// One line of these words or two.
+    @MainActor private func height(
+        _ words: String, _ weight: UIFont.Weight, in room: CGFloat
+    ) -> CGFloat {
+        let line = font.lineHeight.rounded(.up)
+        let bold = UIFont.systemFont(ofSize: font.pointSize, weight: weight)
+        let width = (words as NSString).size(withAttributes: [.font: bold]).width
+        return width > room ? 2 * line : line
+    }
+}
+
+extension [PagePicture] {
+    /// How far above the bottom of the glass the lowest of them ends.
+    func foot(on glass: PageSize) -> CGFloat? {
+        map { $0.y + $0.height }.max().map { glass.height - $0 }
     }
 }
 
@@ -159,21 +210,26 @@ struct PageShades: View {
 
 /// Where and when, in one quiet voice: the place, and the date beneath it.
 struct FeedPostCopy: View {
-    @Environment(\.dynamicTypeSize) private var typeSize
     /// `nil` for a post that has none, which prints the date alone.
     let place: String?
     let date: String?
     /// On the plain ground white needs no help.
     var isOnAPicture = true
+    /// At the accessibility sizes, where the words stand by themselves.
+    var large: LargeCaption?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: PageMetrics.copyGap) {
+        let row = large?.isOnThePicture == false ? CaptionPlace.dateRow : nil
+        VStack(alignment: .leading, spacing: row == nil ? PageMetrics.copyGap : 0) {
             if let place, !place.isEmpty {
                 // A long name gets a little smaller, and then a second line.
                 line(place, font: ReplayStyle.smallStrong, lines: 2)
             }
             if let date, !date.isEmpty {
-                line(date, font: ReplayStyle.small, lines: typeSize.isAccessibilitySize ? 2 : 1)
+                line(date, font: ReplayStyle.small, lines: large == nil ? 1 : 2)
+                    .padding(.trailing, row == nil
+                        ? 0 : CaptionPlace.besideTheCapsule - ReplayStyle.margin)
+                    .frame(minHeight: row)
             }
         }
         .foregroundStyle(ReplayStyle.ink)
@@ -187,5 +243,45 @@ struct FeedPostCopy: View {
             .font(font)
             .lineLimit(lines)
             .minimumScaleFactor(0.85)
+    }
+}
+
+/// The words of a post in their place over its page, at every text size.
+struct PostCaption: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.picturesFoot) private var picturesFoot
+    let place: String?
+    let date: String?
+    private let growth = CaptionGrowth()
+
+    /// Whether any of the words stand on a picture and not on the bare ground.
+    private var isOnAPicture: Bool {
+        guard let picturesFoot else { return true }
+        let glass = ReplayStyle.glass
+        return picturesFoot
+            < glass.height - glass.captionTop + growth.points(on: glass.width)
+    }
+
+    var body: some View {
+        if typeSize.isAccessibilitySize {
+            RoomReader { room in
+                if let large = growth.large(on: room.size.width) {
+                    FeedPostCopy(
+                        place: place, date: date, isOnAPicture: isOnAPicture, large: large
+                    )
+                    .dynamicTypeSize(...CaptionPlace.largest)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, ReplayStyle.margin)
+                    .padding(.bottom, large.foot)
+                    .frame(
+                        width: room.size.width, height: room.size.height,
+                        alignment: .bottomLeading
+                    )
+                }
+            }
+        } else {
+            FeedPostCopy(place: place, date: date, isOnAPicture: isOnAPicture)
+                .standsAsCaption()
+        }
     }
 }
