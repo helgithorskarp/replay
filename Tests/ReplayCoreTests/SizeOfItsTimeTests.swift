@@ -82,6 +82,15 @@ struct SizeOfItsTimeTests {
         }
     }
 
+    @Test("A damaged file without a size is not a picture", arguments: [0, 3_000])
+    func noSize(width: Int) {
+        let broken = AssetRecord(
+            stableID: "broken", creationDate: Self.start, pixelWidth: width, pixelHeight: 0
+        )
+        #expect(MetadataPrefilter.run(assets: Self.library(early: 3_500, late: 3_500) + [broken])
+            .decision(for: "broken")?.disposition == .junk(reason: .tooSmall))
+    }
+
     @Test("A long panorama is a picture")
     func aPanorama() {
         let wide = AssetRecord(

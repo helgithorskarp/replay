@@ -136,10 +136,11 @@ public enum MetadataPrefilter {
     static let narrowestPage = 280
 
     /// Drawn as wide as the phone this is a line, and a page of it is an empty page.
-    /// A panorama is about six times as wide as it is high, and rarely ten.
+    /// A panorama is about six times as wide as it is high, and rarely ten. A damaged
+    /// file can say that it has no size at all, and there is no page for that either.
     static func isALine(_ asset: AssetRecord) -> Bool {
         let short = min(asset.pixelWidth, asset.pixelHeight)
-        return short > 0 && max(asset.pixelWidth, asset.pixelHeight) > 20 * short
+        return (short <= 0 || max(asset.pixelWidth, asset.pixelHeight) > 20 * short)
             && !RuleSwitches.isDisabled("wall.aLineIsNoPicture")
     }
 
@@ -188,7 +189,6 @@ public enum MetadataPrefilter {
     /// Subtler cases (messenger re-encodes, press photos, odd aspect ratios) are
     /// judged at the Vision stage, where faces and nearby events can spare a group
     /// photo a friend sent the same night.
-    /// real memories dying here when this stage decided alone.
     private static func isSavedResolution(_ asset: AssetRecord) -> Bool {
         guard !asset.isFavorite, !asset.isScreenshot,
               asset.mediaType == .video else { return false }
