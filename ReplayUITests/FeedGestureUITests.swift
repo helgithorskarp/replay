@@ -399,6 +399,29 @@ final class FeedGestureUITests: XCTestCase {
         }
     }
 
+    /// Where a heart goes is said about one post and never stands on the next.
+    func testKeptInLovedLeavesWithTheHeartAndWithThePost() throws {
+        app.launchArguments += ["-replay.hasLoved", "NO", "-replay.timesKeptWasSaid", "0"]
+        app.launch()
+        assertSettledPage(0)
+        let message = app.staticTexts["Kept in Loved"].firstMatch
+        if heart.label != "Love" { heart.tap() }
+        heart.tap()
+        guard message.waitForExistence(timeout: 2) else {
+            throw XCTSkip("more than three posts are loved already")
+        }
+        heart.tap()
+        XCTAssertTrue(message.waitForNonExistence(timeout: 1), "the heart was taken back")
+        heart.tap()
+        XCTAssertTrue(message.waitForExistence(timeout: 2))
+        app.swipeUp()
+        XCTAssertFalse(message.exists, "it stands on the next post")
+        assertSettledPage(1)
+        app.swipeDown()
+        assertSettledPage(0)
+        heart.tap()
+    }
+
     func testHideAndUndo() {
         app.swipeUp()
         assertSettledPage(1)
