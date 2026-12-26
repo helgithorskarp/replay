@@ -242,6 +242,38 @@ struct PlaceOnEarthTests {
         #expect(cos((globe.spinLongitude - 170) * .pi / 180) > 0.9999)
     }
 
+    @Test("A finger that turns it at once does not keep the camera down there")
+    func turnedAtOnce() {
+        let globe = GlobeModel()
+        var now = 100.0
+        globe.clock = { now }
+        func frame(turning: CGFloat = 0) {
+            now += 1 / 60
+            globe.advance(to: now, dt: 1 / 60)
+            if turning != 0 { globe.turn(by: CGSize(width: turning, height: 0), stageHeight: 600) }
+        }
+        globe.stand(overLatitude: 40, longitude: 10, closeBy: true)
+        globe.flyToOverview(duration: 1)
+        for _ in 0..<12 { frame() }
+        var before = globe.distance
+        for _ in 0..<20 {
+            frame(turning: 5)
+            #expect(globe.distance > before, "it goes on drawing back")
+            before = globe.distance
+        }
+        let turned = globe.spinLongitude
+        #expect(turned < 5, "and the ground follows the finger")
+        globe.letGo(at: CGSize(width: 300, height: 0), stageHeight: 600)
+        for _ in 0..<60 { frame() }
+        #expect(globe.distance == GlobeModel.overviewDistance && globe.lean == 0)
+        #expect(globe.spinLongitude < turned - 1, "and it glides")
+        // Told to go back it does, whoever holds it.
+        globe.turn(by: CGSize(width: 5, height: 0), stageHeight: 600)
+        globe.fly(toLatitude: 40, longitude: 10, duration: 0.9)
+        for _ in 0..<60 { frame() }
+        #expect(globe.viewLatitude == 40 && globe.distance == GlobeModel.flightDistance)
+    }
+
     // MARK: There and back
 
     private func until(_ isTrue: () -> Bool) async throws {

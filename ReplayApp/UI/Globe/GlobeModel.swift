@@ -152,6 +152,9 @@ final class GlobeModel {
     /// Whether the earth stays where a finger has left it.
     private var stays = false
 
+    /// Out from over a photograph, which a finger on the earth does not stop.
+    private var isDrawingBack: Bool { stays && flight?.landsOnStation == false }
+
     /// The earth behind one photograph: this place in the middle, close by or
     /// with the whole earth around it. It moves when it is told to or turned, and
     /// never by itself.
@@ -252,8 +255,10 @@ final class GlobeModel {
     func turn(by points: CGSize, stageHeight: CGFloat) {
         guard isFree else { return }
         isHeld = true
-        flight = nil
-        phase = .touring
+        if !isDrawingBack {
+            flight = nil
+            phase = .touring
+        }
         letGoAt = nil
         camera.speed = .zero
         let degrees = degreesPerPoint(stageHeight: stageHeight)
@@ -347,7 +352,15 @@ final class GlobeModel {
             if !flareGrows, flareAmount <= 0 { flareIndex = -1 }
         }
         switch phase {
-        case .flying: advanceFlight(to: now)
+        case .flying:
+            let hand = isDrawingBack && isTurned ? camera : nil
+            advanceFlight(to: now)
+            guard let hand else { return }
+            for angle in [Camera.latitude, Camera.longitude] {
+                camera.at[angle] = hand.at[angle]
+                camera.speed[angle] = hand.speed[angle]
+            }
+            if !isHeld { glide(dt: dt) }
         case .touring: tour(dt: dt)
         case .onStation: break
         }
@@ -379,15 +392,16 @@ final class GlobeModel {
         camera.at[Camera.distance] += flight.lift * wave * wave
     }
 
+    /// Running on after a finger.
+    private func glide(dt: TimeInterval) {
+        tilt(to: viewLatitude + camera.speed[Camera.latitude] * dt)
+        spinLongitude += camera.speed[Camera.longitude] * dt
+        camera.speed *= exp(-dt / 0.4)
+    }
+
     private func tour(dt: TimeInterval) {
         guard !still, !isHeld else { return }
-        if isTurned {
-            // Running on after a finger.
-            tilt(to: viewLatitude + camera.speed[Camera.latitude] * dt)
-            spinLongitude += camera.speed[Camera.longitude] * dt
-            camera.speed *= exp(-dt / 0.4)
-            return
-        }
+        if isTurned { return glide(dt: dt) }
         letGoAt = nil
         var to = SIMD4(viewLatitude, spinLongitude, Self.overviewDistance, 0)
         if let side, !stays {
