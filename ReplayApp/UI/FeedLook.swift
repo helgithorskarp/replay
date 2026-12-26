@@ -30,7 +30,7 @@ final class FeedLook {
 
     /// The photograph in front has closed into its light on the earth.
     var visit: PlaceVisit?
-    /// There is no photograph to do anything with. The top stays as it is.
+    /// There is no photograph to do anything with.
     var isAway: Bool { visit.map { $0.stage != .opening } ?? false }
 
     /// A second tap on the same words turns it round.
@@ -39,6 +39,7 @@ final class FeedLook {
             return visit.stage == .opening ? visit.close() : visit.open()
         }
         visit?.end()
+        pace = ReplayStyle.appearing
         FeedLesson.learnt(FeedLesson.hasSeenAPlaceKey)
         messages.withdraw(.place)
         visit = PlaceVisit(post: post, kind: kind, model: model) { [weak self] in
@@ -51,14 +52,15 @@ final class FeedLook {
     // MARK: The top
 
     /// The name, the sound, the menu and the clock stand over the first post
-    /// after opening and leave when somebody starts to read.
+    /// after opening and leave when somebody starts to read. They stand wherever
+    /// there is no photograph.
     private var topIsWanted = true {
         didSet { pace = ReplayStyle.appearing }
     }
     /// For a reader who finds a control by its name or one after the other, or
     /// who reads at the largest sizes: it never leaves.
     var topStands = false
-    var showsTop: Bool { !isClear && (topIsWanted || topStands || isOnTail) }
+    var showsTop: Bool { !isClear && (topIsWanted || topStands || isOnTail || isAway) }
     /// How fast the last change goes: a hold clears the glass at once.
     @ObservationIgnored private(set) var pace = ReplayStyle.appearing
     @ObservationIgnored private var leaving: Task<Void, Never>?

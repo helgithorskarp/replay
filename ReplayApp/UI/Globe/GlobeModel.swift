@@ -149,21 +149,20 @@ final class GlobeModel {
         }
     }
 
-    /// Whether the earth stays where a finger has left it.
-    private var stays = false
+    /// Whether it is about one photograph: the earth stays where a finger has left
+    /// it, and the other lights step back.
+    private(set) var stays = false
 
-    /// Out from over a photograph, which a finger on the earth does not stop.
+    /// Out from over a photograph, while a finger turns the earth.
     private var isDrawingBack: Bool { stays && flight?.landsOnStation == false }
 
-    /// The earth behind one photograph: this place in the middle, close by or
-    /// with the whole earth around it. It moves when it is told to or turned, and
-    /// never by itself.
-    func stand(overLatitude latitude: Double, longitude: Double, closeBy: Bool) {
+    /// The earth close by behind one photograph, this place in the middle. It moves
+    /// when it is told to or turned, and never by itself.
+    func stand(overLatitude latitude: Double, longitude: Double) {
         side = (latitude, longitude)
         stays = true
         camera = Camera(at: SIMD4(
-            latitude, longitude,
-            closeBy ? Self.flightDistance : Self.overviewDistance, closeBy ? Self.flightLean : 0
+            latitude, longitude, Self.flightDistance, Self.flightLean
         ))
         phase = .onStation
         flight = nil
@@ -245,6 +244,7 @@ final class GlobeModel {
     private var letGoAt: TimeInterval?
     /// The tour waits this long after the last touch.
     static let patience: TimeInterval = 2
+    private static let drawingBack = 1.0
     /// Whether a finger is on the earth, or has only just let go of it.
     var isTurned: Bool {
         isHeld || letGoAt.map { clock() - $0 < Self.patience } ?? false
@@ -254,6 +254,8 @@ final class GlobeModel {
     /// this high.
     func turn(by points: CGSize, stageHeight: CGFloat) {
         guard isFree else { return }
+        // Whoever turns the earth from close by gets to see all of it.
+        if stays, phase == .onStation, !still { flyToOverview(duration: Self.drawingBack) }
         isHeld = true
         if !isDrawingBack {
             flight = nil

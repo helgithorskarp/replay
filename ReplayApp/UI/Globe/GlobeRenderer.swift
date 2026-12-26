@@ -121,7 +121,8 @@ final class GlobeRenderer: NSObject, MTKViewDelegate {
                 &shown, by: Float(model.flareAmount),
                 at: GlobePainter.place(
                     latitude: place.latitude, longitude: place.longitude
-                )
+                ),
+                others: model.stays ? 0.5 : 1
             )
         }
         painter.draw(

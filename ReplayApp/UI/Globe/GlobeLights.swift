@@ -121,12 +121,20 @@ struct GlobeLights: Sendable {
     }
 
     /// The light at a place swells until a photograph opens out of it: the same
-    /// light, only larger. A place without one gets one for as long.
-    static func swell(_ lights: inout [GlobeLight], by amount: Float, at place: SIMD3<Float>) {
+    /// light, only larger. A place without one gets one for as long. The others go
+    /// down to `others` of their strength meanwhile.
+    static func swell(
+        _ lights: inout [GlobeLight], by amount: Float, at place: SIMD3<Float>, others: Float = 1
+    ) {
         guard amount > 0 else { return }
         let eased = amount * amount * (3 - 2 * amount)
         let nearest = lights.indices.min {
             simd_distance(lights[$0].place, place) < simd_distance(lights[$1].place, place)
+        }
+        if others < 1 {
+            for light in lights.indices where light != nearest {
+                lights[light].on *= 1 - (1 - others) * eased
+            }
         }
         if let nearest, simd_distance(lights[nearest].place, place) < 0.01 {
             lights[nearest].weight += (2.4 - lights[nearest].weight) * eased

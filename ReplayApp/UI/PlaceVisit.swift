@@ -10,9 +10,9 @@ final class PlaceVisit {
     enum Stage {
         /// The photograph becomes smaller, from wherever its edge was.
         case closing
-        /// The whole earth, for as long as the reader likes.
+        /// The earth close by, for as long as the reader likes.
         case standing
-        /// The camera flies to the light.
+        /// The camera flies back to the light, if a finger took it away.
         case returning
         /// The photograph grows out of it, and a finger reaches the feed again.
         case opening
@@ -32,15 +32,12 @@ final class PlaceVisit {
     var hasTheWords = false
 
     private let model: AppModel
-    /// Reduce Motion: it fades, and the whole earth is there at once.
+    /// Reduce Motion: it fades, and the earth stands still.
     private let calm: Bool
     private let ended: () -> Void
     private var place: PlaceLight?
     private var move: Task<Void, Never>?
-    private static let rising = 1.0, flying = 0.9
-    /// A flight begins and ends so gently that nobody sees it move: that long the
-    /// circle and the camera are under way together.
-    private static let together = 0.2
+    private static let flying = 0.9
 
     init(
         post: PostSpec, kind: FeedPagerView.Kind, model: AppModel,
@@ -65,9 +62,7 @@ final class PlaceVisit {
             guard !Task.isCancelled else { return }
             guard place != nil else { return end() }
             isShut = true
-            guard await Self.pause(IrisMove.closing - Self.together) else { return }
-            if !calm { globe.flyToOverview(duration: Self.rising) }
-            guard await Self.pause(Self.together) else { return }
+            guard await Self.pause(IrisMove.closing) else { return }
             stage = .standing
             ticks += 1
             globe.isFree = true
@@ -79,19 +74,14 @@ final class PlaceVisit {
         guard stage == .closing || stage == .standing else { return }
         let isAway = stage == .standing
         begin { [self] in
-            if !calm, let place {
-                globe.isFree = false
-                let isTurned = globe.viewLatitude != place.latitude
-                    || globe.spinLongitude != place.longitude
+            globe.isFree = false
+            // The light has to be in the middle before anything opens there.
+            if !calm, let place, globe.phase != .onStation {
+                stage = .returning
                 globe.fly(
                     toLatitude: place.latitude, longitude: place.longitude, duration: Self.flying
                 )
-                if isAway {
-                    stage = .returning
-                    // The light has to be in the middle before anything opens there.
-                    guard await Self.pause(Self.flying - (isTurned ? 0 : Self.together))
-                    else { return }
-                }
+                guard await Self.pause(Self.flying) else { return }
             }
             stage = .opening
             isShut = false
@@ -115,9 +105,7 @@ final class PlaceVisit {
             place = found
             words = found.words
             globe.show(found.survey, sorted: found.sorted)
-            globe.stand(
-                overLatitude: found.latitude, longitude: found.longitude, closeBy: !calm
-            )
+            globe.stand(overLatitude: found.latitude, longitude: found.longitude)
             globe.flare(nearLatitude: found.latitude, longitude: found.longitude)
         }
         for _ in 0..<60 where place != nil && !globe.isLit {
@@ -168,6 +156,8 @@ private struct EarthOverTheFeed: View {
     let visit: PlaceVisit
 
     var body: some View {
+        // In the place of the heart and share, which come back when it goes.
+        let hasTheWay = visit.hasTheWords && visit.stage != .opening
         RoomReader { glass in
             ZStack {
                 Iris(
@@ -190,8 +180,6 @@ private struct EarthOverTheFeed: View {
                     swiped: visit.open
                 )
                 .onTapGesture(perform: visit.open)
-                // A finger may be anywhere, a voice needs a name for it.
-                .accessibilityRepresentation { Button("Back to the photo", action: visit.open) }
 
                 PageCaption(
                     post: visit.post, page: model.carouselPage(for: visit.post.id),
@@ -201,6 +189,17 @@ private struct EarthOverTheFeed: View {
                 .allowsHitTesting(false)
                 .accessibilityElement(children: .combine)
                 .accessibilityFocused($isOnTheWords)
+
+                // A finger may be anywhere, and this is where it looks for a way.
+                GlassEffectContainer {
+                    if hasTheWay {
+                        RoundButton(
+                            systemImage: "xmark", label: "Back to the photo", action: visit.open
+                        )
+                    }
+                }
+                .onTheFootLine(.trailing)
+                .animation(ReplayStyle.appearing, value: hasTheWay)
             }
         }
         .allowsHitTesting(visit.stage != .opening)

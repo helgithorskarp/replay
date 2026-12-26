@@ -178,7 +178,7 @@ struct PlaceOnEarthTests {
         var now = 100.0
         globe.clock = { now }
         globe.show(light.survey)
-        globe.stand(overLatitude: light.latitude, longitude: light.longitude, closeBy: true)
+        globe.stand(overLatitude: light.latitude, longitude: light.longitude)
         #expect(globe.clusterIndex(near: place.latitude, longitude: place.longitude) == 0)
         let nearest = try #require(drawn.drawn.map(\.place).min {
             simd_length(onStage($0, globe)) < simd_length(onStage($1, globe))
@@ -193,6 +193,21 @@ struct PlaceOnEarthTests {
         }
         #expect(abs(globe.distance - GlobeModel.overviewDistance) < 0.001)
         #expect(globe.lean == 0)
+    }
+
+    @Test("The others stand at half their strength beside the light of the photograph")
+    func others() {
+        let places = [Self.lisbon, Self.kyoto].map {
+            GlobePainter.place(latitude: $0.latitude, longitude: $0.longitude)
+        }
+        var lights = GlobeLights(places)
+        lights.showAll()
+        var visited = lights.drawn, awaited = lights.drawn
+        GlobeLights.swell(&visited, by: 1, at: places[0], others: 0.5)
+        #expect(visited.map(\.on) == [1, 0.5])
+        #expect(visited[0].weight > visited[1].weight)
+        GlobeLights.swell(&awaited, by: 1, at: places[0])
+        #expect(awaited.map(\.on) == [1, 1], "in the wait they all shine")
     }
 
     @Test("The light in a library of sixty thousand is found while the finger lifts")
@@ -224,7 +239,7 @@ struct PlaceOnEarthTests {
                 globe.advance(to: now, dt: 1 / 60)
             }
         }
-        globe.stand(overLatitude: 88, longitude: 170, closeBy: true)
+        globe.stand(overLatitude: 88, longitude: 170)
         globe.flyToOverview(duration: 1)
         wait(1.1)
         globe.turn(by: CGSize(width: 0.1, height: 0), stageHeight: 600)
@@ -252,7 +267,7 @@ struct PlaceOnEarthTests {
             globe.advance(to: now, dt: 1 / 60)
             if turning != 0 { globe.turn(by: CGSize(width: turning, height: 0), stageHeight: 600) }
         }
-        globe.stand(overLatitude: 40, longitude: 10, closeBy: true)
+        globe.stand(overLatitude: 40, longitude: 10)
         globe.flyToOverview(duration: 1)
         for _ in 0..<12 { frame() }
         var before = globe.distance
@@ -267,6 +282,12 @@ struct PlaceOnEarthTests {
         for _ in 0..<60 { frame() }
         #expect(globe.distance == GlobeModel.overviewDistance && globe.lean == 0)
         #expect(globe.spinLongitude < turned - 1, "and it glides")
+        // From close by, where it stood still, a finger brings all of it.
+        globe.stand(overLatitude: 40, longitude: 10)
+        for _ in 0..<60 { frame() }
+        #expect(globe.distance == GlobeModel.flightDistance, "never by itself")
+        for _ in 0..<70 { frame(turning: 1) }
+        #expect(globe.distance == GlobeModel.overviewDistance && globe.lean == 0)
         // Told to go back it does, whoever holds it.
         globe.turn(by: CGSize(width: 5, height: 0), stageHeight: 600)
         globe.fly(toLatitude: 40, longitude: 10, duration: 0.9)
@@ -289,16 +310,49 @@ struct PlaceOnEarthTests {
         let look = FeedLook()
         look.showOnTheEarth(one, of: .feed, in: model)
         #expect(look.isAway)
-        #expect(look.visit?.words == nil && look.showsTop, "the top stays as it was")
+        #expect(look.visit?.words == nil && look.showsTop)
         try await until { look.visit?.stage == .standing }
         #expect(look.visit?.isShut == true)
         #expect(look.visit?.words?.hasPrefix("2 photos nearby") == true)
+        #expect(look.visit?.globe.distance == GlobeModel.flightDistance, "as near as it closed")
         look.visit?.open()
-        #expect(look.visit?.isShut == true, "first the camera goes back to the light")
         try await until { look.visit?.stage == .opening }
         #expect(!look.isAway, "the feed answers while the photograph still grows")
         try await until { look.visit == nil }
         #expect(model.carouselPage(for: one.id) == 1)
+    }
+
+    @Test("An earth that was turned flies back before anything opens")
+    func fliesBack() async throws {
+        let one = post(["a"])
+        let model = model([record("a", Self.lisbon)], [one])
+        let look = FeedLook()
+        look.showOnTheEarth(one, of: .feed, in: model)
+        let visit = try #require(look.visit)
+        try await until { visit.stage == .standing }
+        visit.globe.turn(by: CGSize(width: 40, height: 0), stageHeight: 600)
+        visit.open()
+        try await until { visit.stage == .returning }
+        #expect(visit.isShut && look.isAway)
+        try await until { look.visit == nil }
+    }
+
+    @Test("The top stands for as long as the earth does")
+    func top() async throws {
+        let one = post(["a"])
+        let model = model([record("a", Self.lisbon)], [one])
+        for wasThere in [true, false] {
+            let look = FeedLook()
+            if !wasThere { look.leaveTop() }
+            look.showOnTheEarth(one, of: .feed, in: model)
+            #expect(look.showsTop)
+            try await until { look.visit?.stage == .standing }
+            #expect(look.showsTop)
+            look.visit?.open()
+            try await until { look.visit?.stage == .opening }
+            #expect(look.showsTop == wasThere, "and it is as it was with the photograph")
+            look.visit?.end()
+        }
     }
 
     @Test("A tap while it closes turns it round, and one while it opens closes it again")

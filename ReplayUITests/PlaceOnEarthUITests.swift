@@ -59,6 +59,23 @@ final class PlaceOnEarthUITests: XCTestCase {
 
     // MARK: Tests
 
+    /// Where the capsule stood, and the top stands as long as the earth does.
+    func testTheWayBackIsAButton() throws {
+        launch()
+        app.swipeUp()
+        sleep(1)
+        let before = try goAway()
+        XCTAssertTrue(app.buttons["Menu"].firstMatch.isHittable, "no photograph, so the top")
+        XCTAssertEqual(back.frame.width, 44, accuracy: 0.5)
+        XCTAssertEqual(back.frame.height, 44, accuracy: 0.5)
+        XCTAssertEqual(back.frame.maxX, app.frame.width - 18, accuracy: 0.5)
+        let line = back.frame.midY
+        back.tap()
+        assertBack(at: before)
+        XCTAssertEqual(share.frame.midY, line, accuracy: 0.5, "on the line of the words")
+        XCTAssertTrue(app.buttons["Menu"].firstMatch.waitForNonExistence(timeout: 2))
+    }
+
     /// Said once, after everything else, and the hint is as good as the words.
     func testTheHintLeadsThereToo() throws {
         launch(["-replay.hasBroughtTheTop", "YES", "-replay.hasSeenAPlace", "NO"])
@@ -200,8 +217,8 @@ final class PlaceOnEarthUITests: XCTestCase {
         app.buttons["Menu"].firstMatch.tap()
         app.buttons["Loved"].firstMatch.tap()
         app.openALovedPost()
-        let loved = page
-        XCTAssertTrue(isAway(words))
+        // Whatever else has been loved may be from nowhere.
+        let loved = try goAway()
         app.swipeDown()
         XCTAssertTrue(app.loved.buttons["Share"].waitForExistence(timeout: 4))
         XCTAssertEqual(page, loved)

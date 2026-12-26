@@ -67,6 +67,21 @@ struct ControlCapsule<Buttons: View>: View {
     }
 }
 
+/// One button on a round piece of glass of its own.
+struct RoundButton: View {
+    let systemImage: String
+    let label: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) { ControlSign(systemImage: systemImage) }
+            .buttonStyle(.plain)
+            .controlGlass(in: .circle)
+            .accessibilityLabel(label)
+            .accessibilityShowsLargeContentViewer { Label(label, systemImage: systemImage) }
+    }
+}
+
 /// One sign in a capsule, and everything around it that answers the finger.
 struct ControlSign: View {
     let systemImage: String

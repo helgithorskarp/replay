@@ -213,8 +213,8 @@ struct FeedPostCopy: View {
     /// `nil` for a post that has none, which prints the date alone.
     let place: String?
     let date: String?
-    /// Over the earth, instead of the date and in its place. Nothing stands
-    /// beside it there, so it may go on to the margin.
+    /// Over the earth, instead of the date and in its place. Only a round button
+    /// stands beside it there.
     var count: String?
     /// On the plain ground white needs no help.
     var isOnAPicture = true
@@ -248,7 +248,8 @@ struct FeedPostCopy: View {
                             )
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(
-                                width: ReplayStyle.glass.width - 2 * ReplayStyle.margin,
+                                width: ReplayStyle.glass.width - 2 * ReplayStyle.margin
+                                    - ReplayStyle.button - 14,
                                 alignment: .leading
                             )
                             .transition(.asymmetric(

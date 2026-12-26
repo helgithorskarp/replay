@@ -252,17 +252,7 @@ private struct WallHeader: View {
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityShowsLargeContentViewer()
             Spacer()
-            Button(action: close) {
-                Image(systemName: "xmark")
-                    .font(ReplayStyle.capsuleGlyph)
-                    .foregroundStyle(ReplayStyle.ink)
-                    .frame(width: ReplayStyle.button, height: ReplayStyle.button)
-                    .contentShape(.circle)
-            }
-            .buttonStyle(.plain)
-            .controlGlass(in: .circle)
-            .accessibilityLabel("Close")
-            .accessibilityShowsLargeContentViewer { Label("Close", systemImage: "xmark") }
+            RoundButton(systemImage: "xmark", label: "Close", action: close)
         }
         .frame(height: ReplayStyle.button)
     }
