@@ -19,8 +19,6 @@ final class FeedLook {
     fileprivate(set) var isHolding = false
     /// On the card after the last post, where there is no post to act on.
     var isOnTail = false
-    /// Somebody's face is where the name of a song would be written.
-    var faceIsUnderSong = false
 
     /// The first post is still being uncovered, and nothing stands on it yet.
     var isArriving = false {

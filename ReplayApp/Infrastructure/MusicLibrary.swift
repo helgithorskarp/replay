@@ -30,8 +30,6 @@ struct FeedSong: Equatable, Sendable {
     /// Nobody can tell who plays a file the reader brought.
     let artist: String?
     let url: URL
-
-    var line: String { [title, artist].compactMap(\.self).joined(separator: " · ") }
 }
 
 struct MusicLibrary: Sendable {

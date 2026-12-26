@@ -12,8 +12,11 @@ extension AppModel {
         playback.restore(isMuted: persisted.preferences.isMuted)
     }
 
-    /// The header's speaker.
-    func toggleMuted() { playback.toggleSpeaker() }
+    /// The header's speaker. Whoever switches it on is told what plays.
+    func toggleMuted(naming look: FeedLook) {
+        if playback.isSpeakerOff { look.messages.awaitSong(insteadOf: nil) }
+        playback.toggleSpeaker()
+    }
 
     /// The switch in Settings.
     func setMuted(_ value: Bool) {

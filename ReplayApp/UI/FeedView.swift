@@ -52,7 +52,7 @@ final class PagerState {
     /// nothing to teach.
     func message(of look: FeedLook) -> FeedMessage? {
         let message = look.messages.current
-        return kind == .feed || message == .sound ? message : nil
+        return kind == .feed || message == .sound || message == .song ? message : nil
     }
 }
 
@@ -195,7 +195,7 @@ struct FeedView: View {
                     // nothing else.
                     FeedHeader(
                         isMuted: model.playback.isSpeakerOff,
-                        toggleMuted: model.toggleMuted,
+                        toggleMuted: { model.toggleMuted(naming: look) },
                         song: model.songHeard,
                         backToTop: model.requestBackToTop,
                         showLoved: { showLoved(true) },
@@ -249,9 +249,10 @@ struct FeedView: View {
             case .hidden: model.undoHide()
             case .almostFull: settingsPresented = true
             case .kept: showLoved(true)
-            case .sound, .hold, .swipe: break
+            case .song, .sound, .hold, .swipe: break
             }
         }
+        .onChange(of: model.songHeard) { look.messages.hears($1) }
         .onChange(of: model.requestedVisiblePostID) { _, requested in
             guard let requested else { return }
             // Back to the top and Undo are the app moving, not a read.
@@ -293,7 +294,10 @@ struct FeedView: View {
 
     private func storyActions(for post: PostSpec) -> FeedHeader.StoryActions {
         FeedHeader.StoryActions(
-            anotherSong: { model.playAnotherSong(for: post) },
+            anotherSong: {
+                look.messages.awaitSong(insteadOf: model.songHeard)
+                model.playAnotherSong(for: post)
+            },
             neverShowTitle: model.neverShowWording(for: post).menuTitle,
             hide: { model.hide(post: post) },
             neverShow: { neverShowCandidate = post }

@@ -20,9 +20,6 @@ final class FeedAccessibilityUITests: XCTestCase {
     /// out because it measures the photograph, and text size because the
     /// wordmark is a mark with a fixed size on purpose.
     private func audit() throws {
-        // The song says its name for a few seconds, and while the glass opens
-        // and closes around it the audit takes it for clipped.
-        sleep(6)
         try app.performAccessibilityAudit(for: [
             .elementDetection, .hitRegion, .sufficientElementDescription,
             .textClipped, .trait,

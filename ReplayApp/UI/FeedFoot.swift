@@ -32,7 +32,7 @@ struct FeedFoot: View {
 
             GlassEffectContainer {
                 if let message {
-                    FeedMessageCapsule(message: message) {
+                    FeedMessageCapsule(message: message, song: look.messages.song) {
                         look.messages.answered = message
                     }
                     .onGeometryChange(for: CGRect.self) {

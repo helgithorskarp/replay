@@ -35,9 +35,39 @@ final class FeedMessagesTests: XCTestCase {
         XCTAssertEqual(messages.current, .hidden, "Undo stands as long as there is one")
     }
 
+    /// The name of a song is an answer to a finger and never comes by itself.
+    func testASongSaysItsNameOnlyWhenAsked() {
+        let messages = FeedMessages()
+        let first = song("One"), second = song("Two")
+        messages.hears(first)
+        XCTAssertNil(messages.current, "it began with the post")
+
+        messages.awaitSong(insteadOf: first)
+        messages.hears(first)
+        XCTAssertNil(messages.current, "the old one is still playing")
+        messages.hears(nil)
+        messages.hears(second)
+        XCTAssertEqual(messages.current, .song)
+        XCTAssertEqual(messages.song, second)
+        messages.hears(nil)
+        XCTAssertNil(messages.current, "nothing is playing any more")
+
+        messages.awaitSong(insteadOf: nil)
+        messages.dropHints()
+        messages.hears(first)
+        XCTAssertNil(messages.current, "a turned page plays its own song")
+    }
+
+    private func song(_ title: String, by artist: String? = "Somebody") -> FeedSong {
+        FeedSong(
+            id: title, title: title, artist: artist,
+            url: URL(filePath: "/\(title).m4a")
+        )
+    }
+
     /// Only what can be pressed takes a finger away from the photograph.
     func testAHintHasNoButton() {
-        for message in [FeedMessage.sound, .hold, .swipe] { XCTAssertNil(message.action) }
+        for message in [FeedMessage.song, .sound, .hold, .swipe] { XCTAssertNil(message.action) }
         for message in [FeedMessage.hidden, .almostFull, .kept] {
             XCTAssertNotNil(message.action)
         }
@@ -47,9 +77,12 @@ final class FeedMessagesTests: XCTestCase {
     /// size that is not an accessibility one, on one line.
     func testEveryMessageFitsBesideTheCapsule() {
         let room = 375 - 2 * ReplayStyle.margin - ReplayStyle.capsule.width - 14
-        for message in [FeedMessage.hidden, .almostFull, .kept, .sound, .hold, .swipe] {
+        let song = song(
+            "A song with a very long name of its own", by: "And everybody who plays on it"
+        )
+        for message in [FeedMessage.hidden, .almostFull, .kept, .song, .sound, .hold, .swipe] {
             let host = UIHostingController(
-                rootView: FeedMessageCapsule(message: message)
+                rootView: FeedMessageCapsule(message: message, song: song)
                     .dynamicTypeSize(.large)
             )
             let size = host.sizeThatFits(in: CGSize(width: room, height: 400))

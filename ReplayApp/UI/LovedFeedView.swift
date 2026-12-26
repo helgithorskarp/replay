@@ -207,7 +207,7 @@ private struct LovedPosts: View {
             )
             LovedHeader(
                 isMuted: model.playback.isSpeakerOff,
-                toggleMuted: model.toggleMuted,
+                toggleMuted: { model.toggleMuted(naming: look) },
                 song: model.songHeard,
                 backToTop: posts.count > 1 ? { visiblePostID = posts.first?.id } : nil,
                 close: close

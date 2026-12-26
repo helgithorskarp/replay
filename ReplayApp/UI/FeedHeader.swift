@@ -26,7 +26,6 @@ struct FeedHeader: View {
     var body: some View {
         TopLine(title: "Replay", backToTop: backToTop) {
             ControlCapsule {
-                SongName(song: song)
                 SpeakerButton(isMuted: isMuted, song: song, toggle: toggleMuted)
                 menu
             }
@@ -42,7 +41,7 @@ struct FeedHeader: View {
                 if let song {
                     Button(action: story.anotherSong) {
                         Text("Another song")
-                        Text(song.line)
+                        Text(song.title)
                         Image(systemName: "music.note")
                     }
                 }
@@ -73,7 +72,6 @@ struct LovedHeader: View {
     var body: some View {
         TopLine(title: "Loved", backToTop: backToTop) {
             ControlCapsule {
-                SongName(song: song)
                 SpeakerButton(isMuted: isMuted, song: song, toggle: toggleMuted)
                 Button(action: close) { ControlSign(systemImage: "xmark") }
                     .accessibilityLabel("Close")
@@ -146,59 +144,6 @@ private struct TopLine<Controls: View>: View {
             .padding(.trailing, ReplayStyle.margin)
             .contentShape(.rect)
             .accessibilityShowsLargeContentViewer { Text(title) }
-    }
-}
-
-/// The song, beside the speaker for a few seconds whenever one begins or the top
-/// comes back. The glass opens to make room and closes again. Nobody's face is
-/// written over: there the name waits for the next page.
-private struct SongName: View {
-    @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(FeedLook.self) private var look: FeedLook?
-    let song: FeedSong?
-    @State private var named: FeedSong?
-    /// The last one that stood its whole time.
-    @State private var told: FeedSong?
-
-    private var due: FeedSong? {
-        // The largest words would fill the line. The menu says it there.
-        if typeSize.isAccessibilitySize { return nil }
-        if let look, look.faceIsUnderSong, !look.isOnTail { return nil }
-        return song
-    }
-
-    var body: some View {
-        ZStack(alignment: .leading) {
-            if let named {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(named.title).font(ReplayStyle.smallStrong)
-                    if let artist = named.artist { Text(artist).font(ReplayStyle.label) }
-                }
-                .foregroundStyle(ReplayStyle.ink)
-                .lineLimit(1)
-                .frame(maxWidth: Self.room, alignment: .leading)
-                .fixedSize(horizontal: true, vertical: false)
-                .padding(.leading, 14)
-                .transition(.opacity)
-                .id(named.id)
-            }
-        }
-        // It goes behind the speaker while the glass closes, never across it.
-        .clipped()
-        // The speaker says it to a reader who listens.
-        .accessibilityHidden(true)
-        .task(id: due) {
-            let shown = due == told ? nil : due
-            withAnimation(ReplayStyle.appearing) { named = shown }
-            guard shown != nil, (try? await Task.sleep(for: .seconds(4))) != nil else { return }
-            told = shown
-            withAnimation(ReplayStyle.appearing) { named = nil }
-        }
-    }
-
-    /// Between the name of the app and the speaker, with some air.
-    private static var room: CGFloat {
-        ReplayStyle.glass.width - 2 * ReplayStyle.margin - ReplayStyle.capsule.width - 72 - 30
     }
 }
 

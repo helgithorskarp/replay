@@ -4,7 +4,7 @@ import SwiftUI
 /// the caption's place for a few seconds and gives it back, and there is never
 /// more than one.
 enum FeedMessage: Int, Comparable {
-    case hidden, almostFull, kept, sound, hold, swipe
+    case hidden, almostFull, kept, song, sound, hold, swipe
 
     static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
 
@@ -13,6 +13,8 @@ enum FeedMessage: Int, Comparable {
         case .hidden: "Post hidden"
         case .almostFull: "iPhone almost full"
         case .kept: "Kept in Loved"
+        // Its own name takes the place of this.
+        case .song: ""
         case .sound: "Tap for sound"
         case .hold: "Hold to see all of it"
         case .swipe: "Swipe up"
@@ -26,12 +28,13 @@ enum FeedMessage: Int, Comparable {
         case .hidden: "Undo"
         case .almostFull: "Details"
         case .kept: "Show"
-        case .sound, .hold, .swipe: nil
+        case .song, .sound, .hold, .swipe: nil
         }
     }
 
     var sign: String? {
         switch self {
+        case .song: "music.note"
         case .sound: "speaker.slash.fill"
         case .swipe: "chevron.up"
         case .hidden, .almostFull, .kept, .hold: nil
@@ -44,7 +47,7 @@ enum FeedMessage: Int, Comparable {
         case .hidden: nil
         case .almostFull, .kept, .swipe: .seconds(5)
         case .sound: .seconds(2)
-        case .hold: .seconds(3)
+        case .song, .hold: .seconds(3)
         }
     }
 }
@@ -56,6 +59,12 @@ final class FeedMessages {
     private(set) var current: FeedMessage?
     /// The message whose button was pressed, for the feed to act on.
     var answered: FeedMessage?
+    /// The song that `.song` names.
+    private(set) var song: FeedSong?
+    /// Somebody asked to hear something and has not been told yet what it is.
+    private var songIsAwaited = false
+    /// What played when they asked for another.
+    @ObservationIgnored private var songBefore: FeedSong?
     @ObservationIgnored private var waiting: Set<FeedMessage> = []
     @ObservationIgnored private var clock: Task<Void, Never>?
 
@@ -72,7 +81,24 @@ final class FeedMessages {
     /// The page is turning, and no hint on it is needed any more.
     func dropHints() {
         waiting = waiting.filter { $0.action != nil }
+        songIsAwaited = false
         next()
+    }
+
+    /// The speaker was switched on by hand, or another song was asked for. A song
+    /// that begins by itself, with a post, never says its name.
+    func awaitSong(insteadOf playing: FeedSong?) {
+        songIsAwaited = true
+        songBefore = playing
+    }
+
+    /// Whatever is reaching the reader now.
+    func hears(_ playing: FeedSong?) {
+        guard let playing else { return withdraw(.song) }
+        guard songIsAwaited, playing != songBefore else { return }
+        songIsAwaited = false
+        song = playing
+        say(.song)
     }
 
     private func next() {
@@ -91,6 +117,7 @@ final class FeedMessages {
 /// One message on its glass.
 struct FeedMessageCapsule: View {
     let message: FeedMessage
+    var song: FeedSong?
     var act: () -> Void = {}
 
     var body: some View {
@@ -126,8 +153,15 @@ struct FeedMessageCapsule: View {
         .accessibilityElement(children: .contain)
     }
 
-    private var words: some View {
-        Text(message.words)
+    @ViewBuilder private var words: some View {
+        if message == .song, let song {
+            // One line of text and not two views: whichever is too long, the end
+            // of it goes and nothing in front.
+            Text("\(Text(song.title).fontWeight(.semibold))\(Text(verbatim: " ").kerning(4))\(Text(song.artist ?? ""))")
+                .lineLimit(1)
+        } else {
+            Text(message.words)
+        }
     }
 
     private func button(_ title: String) -> some View {

@@ -24,13 +24,6 @@ struct PostPage: View {
         }
     }
 
-    /// Nil for every page but the one in front of the reader.
-    private var hidesFaceUnderSong: Bool? {
-        guard isActive else { return nil }
-        let pages = model.plannedPages(for: post)
-        return pages.indices.contains(selectedPage) && pages[selectedPage].hidesFaceUnderSong
-    }
-
     var body: some View {
         ZStack {
             PostTemplate(post: post, selectedIndex: $selectedPage, isActive: isActive)
@@ -64,9 +57,6 @@ struct PostPage: View {
                 ))
 
             PostWords(post: post, page: selectedPage, pager: pager)
-        }
-        .onChange(of: hidesFaceUnderSong, initial: true) { _, isHidden in
-            if let isHidden { look.faceIsUnderSong = isHidden }
         }
         .environment(\.captionPlace, post.caption().place)
         .background(.black)

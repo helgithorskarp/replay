@@ -47,8 +47,8 @@ extension View {
     }
 }
 
-/// Two neighbouring buttons on one piece of glass, at the top and at the foot. Wider
-/// only while something stands beside them.
+/// Two neighbouring buttons on one piece of glass, at the top and at the foot.
+/// Always of one size, and never with words in it.
 struct ControlCapsule<Buttons: View>: View {
     @ViewBuilder let buttons: Buttons
 

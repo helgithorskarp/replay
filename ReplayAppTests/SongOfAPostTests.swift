@@ -53,7 +53,7 @@ final class SongOfAPostTests: XCTestCase {
         let song = try XCTUnwrap(model.song(for: model.posts[0]))
         XCTAssertEqual(model.musicLibrary?.song(at: song.url), song)
         XCTAssertFalse(song.title.isEmpty)
-        XCTAssertEqual(song.line, "\(song.title) · \(try XCTUnwrap(song.artist))")
+        XCTAssertNotNil(song.artist)
     }
 
     @MainActor
