@@ -129,7 +129,8 @@ final class PlaybackSoundTests: XCTestCase {
         XCTAssertEqual(log, ["take ambient", "release"])
     }
 
-    func testGoingBackPicksTheSongUpWhereItWas() async throws {
+    /// The best part of a song is where it begins, and few songs go round many posts.
+    func testEveryPageStartsItsSongFromTheBeginning() async throws {
         let playback = makeController()
         playback.transitionMusic(to: first)
         await wait(500)
@@ -139,7 +140,30 @@ final class PlaybackSoundTests: XCTestCase {
         playback.transitionMusic(to: first)
         await wait(500)
         XCTAssertEqual(opened.map(\.url), [first, second, first])
+        XCTAssertEqual(opened.last?.song.currentTime, 0)
+    }
+
+    /// On the same page it goes on, after a mute as after anything else.
+    func testASongThatHadToStopGoesOnWhereItWas() async throws {
+        let playback = makeController()
+        playback.transitionMusic(to: first)
+        await wait(500)
+        try XCTUnwrap(opened.first).song.currentTime = 31
+        playback.setMuted(true)
+        await wait(600)
+        playback.setMuted(false)
+        await wait(600)
+        XCTAssertEqual(opened.map(\.url), [first, first])
         XCTAssertEqual(opened.last?.song.currentTime, 31)
+        // Muted here, and heard again only after the page was left and opened again.
+        try XCTUnwrap(opened.last).song.currentTime = 40
+        playback.setMuted(true)
+        await wait(600)
+        playback.transitionMusic(to: second)
+        playback.transitionMusic(to: first)
+        playback.setMuted(false)
+        await wait(600)
+        XCTAssertEqual(opened.last?.song.currentTime, 0)
     }
 
     func testTheSystemsNotificationsReachTheDesk() async throws {

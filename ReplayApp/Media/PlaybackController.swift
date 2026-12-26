@@ -43,7 +43,8 @@ final class PlaybackController {
 
     @ObservationIgnored private var songs: [URL: any SongPlaying] = [:]
     @ObservationIgnored private var songsOpening: Set<URL> = []
-    /// Where each song was when it left, so going back picks it up there.
+    /// Where the song of this page was when it had to stop: for a clip, a call, the
+    /// speaker. It goes on from there.
     @ObservationIgnored private var songPositions: [URL: TimeInterval] = [:]
 
     @ObservationIgnored private let photoLibrary: PhotoLibraryAdapter
@@ -108,8 +109,10 @@ final class PlaybackController {
     /// The song the page on screen asked for, whether or not it can be heard now.
     var songWanted: URL? { desk.wantedSong }
 
-    /// The page has turned. Its song starts once the page has rested.
+    /// The page has turned. Its song starts once the page has rested, and from its
+    /// beginning, also when it was heard before: that is the part people know.
     func transitionMusic(to url: URL?) {
+        if url != desk.wantedSong { songPositions.removeAll() }
         change { $0.showSong(url) }
     }
 
@@ -292,7 +295,7 @@ final class PlaybackController {
                 song.volume = desk.gain(of: .song(url))
             } else {
                 song.volume = 0
-                songPositions[url] = song.currentTime
+                if url == desk.wantedSong { songPositions[url] = song.currentTime }
                 song.stop()
                 songs.removeValue(forKey: url)
             }
