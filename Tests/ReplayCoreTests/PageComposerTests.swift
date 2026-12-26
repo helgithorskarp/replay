@@ -427,6 +427,21 @@ struct SeveralPicturesTests {
         }
     }
 
+    @Test("The strip is not worth a part of a small face at the edge", arguments: phones)
+    func stripAndFaces(phone: PageSize) throws {
+        let high = phone.height - phone.strip
+        let shape = 2 * phone.width / ((high - PageComposer.hairline) * 0.98)
+        func name(_ width: Double) -> String? {
+            let faces = [box(0, 0.3, width, 0.2), box(1 - width, 0.3, width, 0.2)]
+            let friends = TemplateFrame.made(shape, faces: faces)
+            return compose([friends, friends], .band, on: phone)?.name
+        }
+        // One per cent of the picture at either side: little of a large face, a
+        // sixth of a small one.
+        #expect(name(0.3) == "rows-nearly")
+        #expect(name(0.06) != "rows-nearly")
+    }
+
     @Test("Pictures that would have to shrink do not share a page", arguments: phones)
     func noShrinking(phone: PageSize) {
         for shape in PageShape.allCases where shape.count > 1 {

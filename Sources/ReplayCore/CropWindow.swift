@@ -105,6 +105,19 @@ public enum CropWindow {
         return Solved(rect: window(at: best.start), pull: best.pull)
     }
 
+    /// Whether this window leaves every face all but a tenth of what the
+    /// photograph shows of it. A sliver of a picture can be a good part of a
+    /// small face at its edge.
+    static func sparesFaces(of frame: TemplateFrame, _ window: NormalizedRect) -> Bool {
+        func shown(_ face: NormalizedRect, in part: NormalizedRect) -> Double {
+            max(0, min(face.x + face.width, part.x + part.width) - max(face.x, part.x))
+                * max(0, min(face.y + face.height, part.y + part.height) - max(face.y, part.y))
+        }
+        return facesThatMatter(in: frame).allSatisfy {
+            shown($0, in: .full) - shown($0, in: window) <= 0.1 * area($0)
+        }
+    }
+
     private static let steps = 160
 
     /// The faces of a picture without those in the crowd behind.

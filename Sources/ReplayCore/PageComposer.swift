@@ -211,6 +211,7 @@ public enum PageComposer {
                 guard let window = CropWindow.solve(frame, aspect: shape, keeping: keptInARow)
                     ?? (factor == nearly
                         ? CropWindow.trimmed(frame, aspect: shape, by: trimInARow) : nil),
+                    factor != nearly || CropWindow.sparesFaces(of: frame, window.rect),
                     isSharp(frame, window.rect, width: box.width) else { break }
                 crops.append(window.rect)
             }
