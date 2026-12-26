@@ -43,9 +43,16 @@ inline float cloudAt(float3 p, thread const World& w, constant Frame& f, bool ro
     float4 big = w.billows.sample(wrap, q, level(0));
     float shape;
     if (f.cloudShape.w > 0.5f) { // a sea: solid below, heaped on top
-        float heap = w.billows.sample(wrap, q * 3.1f, level(0)).w;
-        float reach = f.cloud.w + 0.85f * (broad.x - 0.5f) + 0.60f * (big.w - 0.5f) + 0.22f * (heap - 0.5f);
-        shape = saturate((reach - h) * 9.0f);
+        // Read a second time across the grain, or the pattern would show where it repeats.
+        float3 other = TURN * q;
+        float big2 = w.billows.sample(wrap, other * 0.61f, level(0)).w;
+        float heap = 0.6f * w.billows.sample(wrap, q * 3.1f, level(0)).w + 0.4f * w.billows.sample(wrap, other * 7.3f, level(0)).w;
+        float much = f.cloud.w + 0.85f * (broad.x - 0.5f) + 0.35f * (big.w + big2 - 1.0f);
+        much -= 0.9f * (1 - ramp(much, 0.30f, 0.75f)); // no small tufts on their own
+        // However much there is of it, the top stays heaped.
+        float reach = min(much, 0.72f + 0.10f * (much - 0.72f))
+            + (0.45f * (big.w - 0.5f) + 0.35f * (big2 - 0.5f) + 0.30f * (heap - 0.5f)) * ramp(much, 0.35f, 0.75f);
+        shape = saturate((reach - h) * 6.0f);
     } else {
         float cover = saturate(f.cloud.w + 0.9f * (broad.z - 0.5f));
         float body = ramp(h, 0.0f, 0.10f) * (1 - ramp(h, 0.35f, 1.0f));
@@ -55,7 +62,12 @@ inline float cloudAt(float3 p, thread const World& w, constant Frame& f, bool ro
     if (!rough) {
         float crumbs = w.billows.sample(wrap, q * 5.3f, level(0)).y * 0.7f
             + w.billows.sample(wrap, q * 17.0f, level(0)).y * 0.3f;
-        shape = saturate((shape - crumbs * 0.42f * (1 - shape)) / 0.75f);
+        if (f.cloudShape.w > 0.5f) { // frayed where it is thin
+            crumbs = crumbs * 0.75f + 0.25f * w.billows.sample(wrap, q * 41.0f, level(0)).y;
+            shape = saturate((shape - crumbs * 0.95f * (1 - shape)) / 0.55f);
+        } else {
+            shape = saturate((shape - crumbs * 0.42f * (1 - shape)) / 0.75f);
+        }
     }
     return shape * f.cloud.z;
 }
@@ -73,7 +85,7 @@ inline float throughCloud(float3 p, float3 dir, thread const World& w, constant 
 
 struct Veil { float3 light; float3 through; float depth; };
 
-inline Veil clouds(float3 from, float3 dir, float far, thread const World& w, constant Frame& f,
+inline Veil clouds(float3 from, float3 dir, float far, bool lands, thread const World& w, constant Frame& f,
                    thread Chance& chance) {
     Veil v = { float3(0), float3(1), far };
     float a = (f.cloud.x - from.y) / dir.y, b = (f.cloud.y - from.y) / dir.y;
@@ -95,6 +107,8 @@ inline Veil clouds(float3 from, float3 dir, float far, thread const World& w, co
         float step = (g1 - g0) * (t1 - t0), t = t0 + mix(g0, g1, jitter) * (t1 - t0);
         float3 p = from + dir * t;
         float dense = cloudAt(p, w, f, false);
+        // Against a slope it thins out and does not end like cut paper.
+        if (lands) dense *= ramp(far - t, 0.0f, 420.0f);
         if (dense <= 0) continue;
         float depth = 0, reach = (f.cloud.y - f.cloud.x) * 0.045f, along = 0;
         for (int k = 0; k < 6; k++) {
@@ -218,24 +232,38 @@ inline float3 stars(float3 dir, constant Frame& f) {
             sum += tint * power * exp(-d2 / (size * size));
         }
     }
-    // The Milky Way.
+    // The Milky Way: star clouds along a great circle, warm and wide towards its middle, split by dust.
+    float turn = f.extra[1].y, much = f.extra[1].w;
+    float3 d = float3(cos(turn) * dir.x + sin(turn) * dir.z, dir.y, -sin(turn) * dir.x + cos(turn) * dir.z);
     float3 pole = normalize(float3(0.62f, 0.33f, -0.55f));
-    float off = dot(dir, pole);
-    float band = 0.7f * exp(-off * off * 60) + 0.3f * exp(-off * off * 14);
-    float4 dust = layered(dir * 5.2f + 3, 6, 0.6f);
-    float lane = ramp(dust.x * 1.3f + 0.22f - abs(off + 0.03f + 0.10f * noise(dir * 2.3f)) * 5.0f, -0.25f, 0.55f);
-    float grain = 0.75f + 0.55f * noise(dir * 13.0f) + 0.35f * noise(dir * 41.0f);
-    if (f.extra[1].w > 1 && band > 0.02f) { // so many faint stars that they are a mist
-        float3 q = dir * 430, i = floor(q);
-        for (int c = 0; c < 2; c++) for (int b = 0; b < 2; b++) for (int a = 0; a < 2; a++) {
-            float3 cell = i + float3(a, b, c) * sign(fract(q) - 0.5f), h = hash3(cell + 977.0f);
-            if (h.x > 0.30f * band * (1 - 0.6f * lane)) continue;
-            float3 star = normalize(cell + 0.25f + 0.5f * hash3(cell + 71));
-            sum += float3(0.86f, 0.90f, 1.0f) * (0.05f + 0.5f * pow(h.y, 6.0f)) * exp(-2 * (1 - dot(star, dir)) / square(f.extra[2].w));
+    float3 middle = normalize(cross(pole, cross(float3(-0.66f, 0.30f, -0.74f), pole)));
+    float off = dot(d, pole), along = atan2(dot(d, cross(pole, middle)), dot(d, middle));
+    if (much > 1 && abs(off) < 0.5f) {
+        float core = exp(-square(along / 0.42f));
+        float wide = mix(0.085f, 0.150f, core);
+        float bend = off + 0.035f * noise(d * 2.1f);
+        float4 rough = layered(d * 5.5f + 3, 7, 0.58f), torn = layered(d * 9.0f + 21, 6, 0.6f);
+        float band = exp(-square(bend / wide)) * (0.42f + 1.25f * core) + 0.10f * exp(-square(bend / 0.30f));
+        band *= max(0.15f, 0.95f + 1.25f * rough.x);
+        // Dust lies in the middle plane and reaches out of it in threads.
+        float lane = ramp(0.62f - abs(bend + 0.012f) / 0.050f + 2.1f * torn.x, 0.0f, 0.9f)
+            * exp(-square(bend / 0.11f));
+        float thread_ = ramp(0.16f - abs(rough.x - 0.05f), 0.0f, 0.16f) * exp(-square(bend / 0.15f));
+        float dark = max(lane, 0.55f * thread_);
+        float3 tint = mix(float3(0.66f, 0.78f, 1.0f), float3(1.0f, 0.80f, 0.60f), saturate(core * 0.9f));
+        float3 passed = exp(-dark * float3(1.35f, 1.75f, 2.2f));
+        // So many faint stars that they are a mist, and some that are not.
+        for (int layer = 0; layer < 2; layer++) {
+            float3 q = d * (layer ? 520.0f : 300.0f), i = floor(q);
+            for (int c = 0; c < 2; c++) for (int b = 0; b < 2; b++) for (int a = 0; a < 2; a++) {
+                float3 cell = i + float3(a, b, c) * sign(fract(q) - 0.5f), h = hash3(cell + 977.0f + layer * 50);
+                if (h.x > 0.34f * band) continue;
+                float3 star = normalize(cell + 0.25f + 0.5f * hash3(cell + 71));
+                sum += tint * passed * (0.05f + 0.55f * pow(h.y, 7.0f)) * exp(-2 * (1 - dot(star, d)) / square(f.extra[2].w));
+            }
         }
+        sum += tint * passed * band * 0.030f * much;
     }
-    float cloud = band * (0.55f + 0.9f * noise(dir * 3.1f)) * grain * mix(1.0f, 0.42f, lane);
-    sum += float3(0.75f, 0.80f, 1.0f) * max(cloud, 0.0f) * 0.034f * f.extra[1].w;
     return sum * bright * ramp(dir.y, 0.0f, 0.35f);
 }
 
@@ -512,7 +540,7 @@ inline float3 sample(float3 from, float3 dir, thread const World& w, constant Fr
             carried *= passed;
         } else if (straight && (flags & (HAS_AIR | HAS_MIST | HAS_CLOUD))) {
             Veil c = { float3(0), float3(1), far };
-            if (flags & HAS_CLOUD) c = clouds(from, dir, far, w, f, chance);
+            if (flags & HAS_CLOUD) c = clouds(from, dir, far, m.any, w, f, chance);
             bool any = grey(c.through) < 0.999f;
             if (flags & (HAS_AIR | HAS_MIST)) {
                 // The table of the sky has the air in it already.

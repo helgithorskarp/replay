@@ -208,6 +208,17 @@ func tent(_ scene: inout Scene, x: Float, z: Float, turn: Float, colour: V3, glo
     if glow > 0 {
         let lamp = standing * V4(0.15, 0.5, 0.1, 1)
         scene.lamps.append(Lamp(ball: V3(lamp.x, lamp.y, lamp.z), 0.07, V3(1, 0.70, 0.38) * glow))
+        // The lit cloth shines on the snow around it.
+        for a in stride(from: Float(0), to: 6.2, by: 1.57) {
+            let out = standing * V4(cos(a) * 1.75, 0.55, sin(a) * 1.5, 1)
+            scene.lamps.append(Lamp(ball: V3(out.x, out.y, out.z), 0.35, V3(1, 0.42, 0.10) * glow * 0.05))
+        }
+        // A rucksack and a bundle inside, as shadows on the cloth.
+        let things = scene.material(Material(.plain, V3(0.02, 0.02, 0.02)))
+        var gear = Mesh()
+        gear.ball(V3(-0.45, 0.28, 0.62), V3(0.19, 0.30, 0.13), things, sides: 14)
+        gear.ball(V3(0.70, 0.12, 0.55), V3(0.30, 0.14, 0.14), things, sides: 14)
+        scene.put(gear, standing)
         // A lantern left outside the door.
         let door = V3(x + 1.15, ground(x + 1.15, z + 1.75) + 0.13, z + 1.75)
         scene.lamps.append(Lamp(ball: door, 0.06, V3(1, 0.58, 0.26) * glow * 0.045))
@@ -242,9 +253,19 @@ func mountains(_ s: Settings, _ cache: URL) -> Scene {
         Material(
             .mountain, s.three("rock", V3(0.17, 0.155, 0.145)), bumps: s.number("detail", 1), bump: 1.0,
             glow: V3(line, s.number("snowSpan", 1500), s.number("snowSteep", 0.66)), extra: s.number("trees", 900)))
+    // The rivers leave a saw along every ridge, one tooth a square. It is taken off, and wherever the camera
+    // looks closely the ground is made again in smaller squares, broken as rock breaks.
+    land.soften(2)
+    for q in (s.values["fine"] as? [[NSNumber]] ?? []).map({ $0.map(\.floatValue) }) {  // x, z, size, squares
+        let part = foreground(&land, at: V2(q[0], q[1]), size: q[2], cells: Int(q[3]) + 1) { x, z in
+            let crag = Noise.layers(x / 130, z / 130, 6, 75, weaker: 0.52)
+            return 9 * crag + 14 * pow(max(0, 0.5 - abs(Noise.layers(x / 75, z / 75, 4, 76))), 2) - 4
+        }
+        scene.put(part.tiles(material: rock, at: V3(q[0], 0, q[1])))
+    }
     var heights = land
     if let p = s.list("near") {  // x, z, size, roughness: ground to stand on
-        let near = foreground(&land, at: V2(p[0], p[1]), size: p[2], cells: 769) { x, z in
+        var near = foreground(&land, at: V2(p[0], p[1]), size: p[2], cells: p.count > 4 ? Int(p[4]) : 769) { x, z in
             p[3] * (0.8 + Noise.layers(x / 14, z / 14, 6, 71, weaker: 0.45)) + p[3] * 0.4
                 * max(0, Noise.layers(x / 3, z / 3, 4, 72))
         }
@@ -252,6 +273,9 @@ func mountains(_ s: Settings, _ cache: URL) -> Scene {
             Material(
                 .mountain, s.three("rock", V3(0.17, 0.155, 0.145)), bumps: 0.03, bump: 0.8,
                 glow: V3(s.number("nearSnow", line), 1500, s.number("nearSteep", 0.80)), extra: 0))
+        tread(
+            &near, around: V2(p[0], p[1]), steps(along: points(s.values["path"]), pace: 0.6), deep: 0.13, long: 0.18,
+            wide: 0.10)
         scene.put(near.tiles(material: close, at: V3(p[0], 0, p[1])))
         let old = heights
         heights = land
