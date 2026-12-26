@@ -245,6 +245,11 @@ your own phone, over your own library.
 
 ## Turning the unlock on
 
+The first version is free, all of it, and sells nothing. The unlock is built and
+switched off. If it is ever turned on, whoever had the app before keeps
+everything: `AppTransaction.shared` says which version somebody first installed
+(`originalAppVersion`). Nothing asks for that yet, so it comes before step 1.
+
 1. Sign the Paid Apps agreement and fill in bank and tax details.
 2. Create a non-consumable product with the id `is.replay.app.unlock`, and set
    its price, its name and a screenshot for review. Family Sharing is off unless
@@ -272,8 +277,8 @@ a local App Store that charges nothing.
   for most people; `AppLinks.supportAddress` takes either. Never a personal one:
   the repository is public.
 - **Privacy policy address:** the one above, or your own.
-- **Free or paid,** and the price. The local test file says $4.99, which is a
-  placeholder and not a proposal.
+- **The price,** if the unlock is ever turned on. The local test file says $4.99,
+  which is a placeholder and not a proposal.
 - **The name**, after a search for others who use it.
 - **Seller details.** The name shown as the seller, the copyright line, and for
   the European Union whether you act as a trader, which publishes an address.
