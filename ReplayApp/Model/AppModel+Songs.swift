@@ -32,8 +32,15 @@ extension AppModel {
               let place = row.firstIndex(where: { $0.id == post.id })
         else { return song(for: post) }
         let unwanted = unwantedSongs
+        // Another song is never the one of the next post, as long as there is a third.
+        // Then only the posts right before this one that share its song matter.
+        let choice = library.personalTracks.isEmpty
+            ? library.tracks.count : library.personalTracks.count
+        var start = place
+        while start > 0, choice < 3
+            || song(for: row[start - 1])?.id == song(for: row[start])?.id { start -= 1 }
         var played: FeedSong?
-        for at in 0...place {
+        for at in start...place {
             guard let own = song(for: row[at]), own.id == played?.id else {
                 played = song(for: row[at])
                 continue

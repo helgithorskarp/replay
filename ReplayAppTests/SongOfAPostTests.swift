@@ -134,6 +134,14 @@ final class SongOfAPostTests: XCTestCase {
                 XCTAssertTrue(changesEverywhere(try heard(in: row)), "\(count) songs, \(step)")
             }
         }
+        // Nobody has to go through the whole feed for it, and it is the same answer.
+        let row = model.posts
+        for place in row.indices {
+            XCTAssertEqual(
+                model.song(for: row[place], in: row)?.id,
+                model.song(for: row[place], in: Array(row[...min(place + 1, row.count - 1)]))?.id
+            )
+        }
         // One song is one song.
         model.musicLibrary?.personalTracks.removeLast(4)
         XCTAssertEqual(Set(try heard(in: model.posts)).count, 1)
