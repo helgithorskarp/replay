@@ -1,5 +1,6 @@
 #if DEBUG
 import ReplayCore
+import SwiftUI
 import UIKit
 import XCTest
 @testable import Replay
@@ -72,6 +73,62 @@ final class KeptAndHiddenTests: XCTestCase {
         XCTAssertEqual(model.emptyFeed, .allHidden)
         model.undoHide()
         XCTAssertEqual(model.posts.map(\.id), ["only"])
+    }
+
+    /// The way back to them is Settings, whatever else is still in iCloud. Once
+    /// their photographs are deleted there is nothing in Settings to go to.
+    func testHiddenPostsAreTheReasonWhileTheyCanBeShownAgain() {
+        let only = post("only", ["1", "2"])
+        let model = model([only]) { state in
+            state.assets += ["3", "4", "5"].map {
+                AssetRecord(stableID: $0, creationDate: .now)
+            }
+            for id in ["3", "4", "5"] {
+                state.ioFailureReasons[id] = AppModel.deferredFetchReason
+            }
+        }
+        model.hide(post: only)
+        XCTAssertEqual(model.emptyFeed, .allHidden)
+
+        model.persisted.assets.removeAll { ["1", "2"].contains($0.stableID) }
+        model.rebuildAssetIndex()
+        XCTAssertTrue(model.hiddenItems.isEmpty)
+        XCTAssertEqual(model.emptyFeed, .inICloud(most: true))
+    }
+
+    /// A page without a photograph has no speaker to turn a song off with.
+    func testTheSongLeavesWithTheLastPost() async throws {
+        let only = post("only", ["1", "2"])
+        let model = model([only])
+        model.musicLibrary = try MusicLibrary.load()
+        let track = try XCTUnwrap(
+            model.musicLibrary.flatMap { all in all.tracks.first.flatMap { all.song(id: $0.id) } }
+        )
+        model.persisted.preferences.otherSongs["only"] = [track.id]
+        model.phase = .ready
+        let scene = try XCTUnwrap(
+            UIApplication.shared.connectedScenes.first as? UIWindowScene
+        )
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(
+            rootView: FeedView().environment(model)
+        )
+        window.isHidden = false
+        defer { window.isHidden = true; model.playback.stop() }
+        func plays(_ song: URL?) async throws -> Bool {
+            for _ in 0..<100 where model.playback.songWanted != song {
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            return model.playback.songWanted == song
+        }
+        let began = try await plays(track.url)
+        XCTAssertTrue(began)
+        model.hide(post: only, undoLifetime: .seconds(60))
+        let stopped = try await plays(nil)
+        XCTAssertTrue(stopped)
+        model.undoHide()
+        let isBack = try await plays(track.url)
+        XCTAssertTrue(isBack, "with its song")
     }
 
     /// The tests run inside the installed app, beside a real feed.

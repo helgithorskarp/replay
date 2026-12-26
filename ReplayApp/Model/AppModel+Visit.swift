@@ -218,6 +218,9 @@ extension AppModel {
         let count = libraryLooksEmpty ? 0 : persisted.assets.count
         let isLimited = photoAuthorization == .limited
         if count == 0 { return isLimited ? .nothingChosen : .noPhotos }
+        // Before iCloud: these posts are there already, one tap away. Only while
+        // Settings still has some of them to show again.
+        if !hiddenItems.isEmpty { return .allHidden }
         // A download that failed is still a photograph nobody has looked at. One that
         // is on the phone and could not be looked at waits for nothing in iCloud.
         let unread = persisted.ioFailureReasons.count {
@@ -225,8 +228,6 @@ extension AppModel {
                 && $0.value != Self.failedLookReason && $0.value != Self.failedReadingReason
         }
         if unread > 0 { return .inICloud(most: unread * 2 >= count) }
-        if !persisted.feedState.readerChoices.hidden.isEmpty
-            || !persisted.feedState.hiddenAssetIDs.isEmpty { return .allHidden }
         return isLimited ? .tooFewChosen(count) : .nothingUsable(count)
     }
 }
