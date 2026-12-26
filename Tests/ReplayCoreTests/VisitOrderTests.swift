@@ -395,6 +395,24 @@ struct VisitOrderTests {
         #expect(carried.tellingHistory.count == 2)
     }
 
+    /// Another picture of its minute can join a post. Not under somebody's eyes.
+    @Test
+    func thePageOnScreenKeepsItsPictures() {
+        let live = FeedState(queue: [
+            post("a", assets: ["1"]), post("b", assets: ["2"]), post("c", assets: ["3", "4"]),
+        ])
+        let minted = FeedState(queue: [
+            post("a", assets: ["1", "5"]), post("b", assets: ["2", "6"]), post("c", assets: ["3"]),
+        ])
+        func after(reading id: String?) -> [[String]] {
+            live.carryingPipelineResult(minted, reading: id).queue.map(\.orderedAssetIDs)
+        }
+        #expect(after(reading: nil) == [["1", "5"], ["2", "6"], ["3"]])
+        #expect(after(reading: "b") == [["1", "5"], ["2"], ["3"]])
+        // What has to leave leaves.
+        #expect(after(reading: "c") == [["1", "5"], ["2", "6"], ["3"]])
+    }
+
     @Test
     func aRecordFromBeforeTheDateExistedReadsAsLongestAgo() throws {
         let json = """

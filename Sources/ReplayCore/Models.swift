@@ -1654,9 +1654,18 @@ public struct FeedState: Codable, Hashable, Sendable {
     /// while it ran, so the App never assigns `output.state` whole. The list lives
     /// here, with a test, so that a new minted field (`rulesEpoch`, say, without
     /// which every queue is retired on every pass) is not forgotten.
-    public func carryingPipelineResult(_ minted: FeedState) -> FeedState {
+    ///
+    /// - Parameter reading: the post on screen. Nothing joins it while somebody looks at it.
+    public func carryingPipelineResult(
+        _ minted: FeedState, reading: String? = nil
+    ) -> FeedState {
         var carried = self
         carried.queue = minted.queue
+        if let now = queue.first(where: { $0.id == reading }),
+           let place = carried.queue.firstIndex(where: { $0.id == reading }),
+           Set(carried.queue[place].orderedAssetIDs).isStrictSuperset(of: now.orderedAssetIDs) {
+            carried.queue[place] = now
+        }
         carried.tellingHistory = minted.tellingHistory
         // History is written by both sides, so a page turned while the pass ran keeps
         // its mark.

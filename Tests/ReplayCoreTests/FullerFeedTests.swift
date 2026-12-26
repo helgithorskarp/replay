@@ -34,6 +34,10 @@ struct FullerFeedTests {
         var favourite = false
         /// Its people stand close by, and not from head to foot.
         var near = true
+        /// What the first of its faces does, when somebody has looked. That face fills a
+        /// good part of the picture then.
+        var mood: FaceExpression?
+        var plate: GreyPlate?
     }
 
     private let start = Date(timeIntervalSince1970: 1_700_000_000)
@@ -41,9 +45,9 @@ struct FullerFeedTests {
     private let alike = 0.8
 
     /// The pictures of every post, first to last, after the pass has run over `posts`
-    /// in a library that also holds `left`.
+    /// in a library that also holds `left`. Those of `top` were in the feed before.
     private func feed(
-        _ posts: [[Frame]], leaving left: [Frame], looked: Double = 1,
+        _ posts: [[Frame]], under top: [[Frame]] = [], leaving left: [Frame], looked: Double = 1,
         first: Bool = false, pets: Set<String> = [], arrived: Set<String> = [],
         choices: ReaderChoices = ReaderChoices(), gone: Set<String> = [],
         limit: Int? = nil, lens: LensType = .day,
@@ -54,7 +58,9 @@ struct FullerFeedTests {
         var signals: [String: VisionSignals] = [:]
         var worth: [String: Double] = [:]
         var events: [String: String] = [:]
-        for f in posts.flatMap({ $0 }) + left + banished {
+        var plates: [String: GreyPlate] = [:]
+        for f in (top + posts).flatMap({ $0 }) + left + banished {
+            plates[f.id] = f.plate
             let asset = AssetRecord(
                 stableID: f.id,
                 creationDate: start.addingTimeInterval(
@@ -72,9 +78,9 @@ struct FullerFeedTests {
             signals[f.id] = VisionSignals(
                 assetID: f.id, aestheticScore: f.score,
                 faceRects: (0..<f.faces).map {
-                    NormalizedRect(
-                        x: 0.1 + 0.2 * Double($0), y: 0.3,
-                        width: f.near ? 0.15 : 0.06, height: f.near ? 0.15 : 0.06
+                    let side = f.mood != nil && f.near ? 0.3 : f.near ? 0.15 : 0.06
+                    return NormalizedRect(
+                        x: 0.1 + 0.2 * Double($0), y: 0.3, width: side, height: side
                     )
                 },
                 sceneLabels: f.labels, featureVector: vector,
@@ -86,6 +92,7 @@ struct FullerFeedTests {
                     )
                 }
             )
+            signals[f.id]?.expression = f.mood
             if banished.contains(where: { $0.id == f.id }) {
                 hidden.append(asset)
                 continue
@@ -102,12 +109,18 @@ struct FullerFeedTests {
         let byID = Dictionary(uniqueKeysWithValues: assets.map { ($0.stableID, $0) })
         var state = FeedState()
         state.readerChoices = choices
+        state.queue = top.enumerated().map { number, frames in
+            Self.post("t\(number)", frames.map(\.id), at: byID[frames[0].id]?.creationDate).spec
+        }
         let context = RankingContext(
             assets: assets, signals: signals, clusters: [], feedState: state,
             referenceDate: start.addingTimeInterval(86_400 * 400),
             deviceTimeZone: .gmt, configuration: configuration,
             evidenceFraction: looked, isFirstChapter: first, faceAreaBar: 0.003,
             eventOfAsset: events, worthByID: worth,
+            sameShot: SameShot.Context(
+                assets: byID, signals: signals, configuration: configuration, plates: plates
+            ),
             offered: Set(byID.keys).subtracting(arrived), arrived: arrived, hidden: hidden,
             telling: { event, ids in
                 pageless.isSuperset(of: ids)
@@ -128,7 +141,7 @@ struct FullerFeedTests {
         }
         var sets = prepared.map { Set($0.spec.orderedAssetIDs) }
         var recipes = prepared.map { $0.spec.orderedAssetIDs.joined() }
-        _ = FeedRanker.tellMore(
+        let outcome = FeedRanker.tellMore(
             selected: &selected, prepared: &prepared, descriptors: &descriptors,
             candidateAssetSets: &sets, candidateRecipes: &recipes,
             assetsByID: byID,
@@ -136,7 +149,9 @@ struct FullerFeedTests {
             looseBar: loose ?? alike, gone: gone,
             pageLaw: PageLaw(assetsByID: byID, signals: signals), context: context
         )
-        return selected.map { prepared[$0].spec.orderedAssetIDs }
+        return state.queue.map { old in
+            (outcome.rejoined.first { $0.id == old.id } ?? old).orderedAssetIDs
+        } + selected.map { prepared[$0].spec.orderedAssetIDs }
     }
 
     private static func post(
@@ -208,6 +223,131 @@ struct FullerFeedTests {
         }
         #expect(feed([told], leaving: [clip(glanced: true)]) == [["a", "c"]])
         #expect(feed([told], leaving: [clip(glanced: false)]) == [["a", "clip", "c"]])
+    }
+
+    // MARK: - Company for a picture that is alone
+
+    /// How far to turn from an axis to be this far from it.
+    private func off(_ distance: Double) -> Double { 2 * asin(distance / 2) }
+
+    /// In a story another picture of the same minute is a repeat. Beside one that is alone
+    /// it is what makes them a post.
+    @Test func aPictureThatIsAloneGetsMoreOfItsMinute() {
+        let alone = Frame(id: "alone", day: 0, axis: 0)
+        let soon = Frame(id: "soon", day: 0, minute: 0.5, axis: 0, turned: off(0.65))
+        #expect(feed([[alone]] + others, leaving: [soon])[0] == ["alone", "soon"])
+        #expect(feed([told] + others, leaving: [soon])[0] == ["a", "c"])
+        // It is no longer that minute.
+        var late = soon
+        late.minute = 4
+        #expect(feed([[alone]] + others, leaving: [late])[0] == ["alone"])
+        late.minute = -0.5
+        #expect(feed([[alone]] + others, leaving: [late])[0] == ["alone", "soon"])
+    }
+
+    /// A post of one moment ends where it would begin to repeat itself.
+    @Test func itGetsTwoMoreAtMost() {
+        let alone = Frame(id: "alone", day: 0, axis: 0)
+        // Each a little further round than the one before.
+        let minute = (1...5).map {
+            Frame(
+                id: "m\($0)", day: 0, minute: 0.4 * Double($0), axis: 0,
+                turned: off(0.6) * Double($0)
+            )
+        }
+        #expect(feed([[alone]] + others, leaving: minute)[0].count == 3)
+    }
+
+    /// The same picture once more is no company.
+    @Test func theSameAgainIsNoCompany() {
+        let alone = Frame(id: "alone", day: 0, axis: 0)
+        for distance in [0, 0.2, 0.5] {
+            let again = Frame(id: "again", day: 0, minute: 0.3, axis: 0, turned: off(distance))
+            #expect(feed([[alone]] + others, leaving: [again])[0] == ["alone"])
+        }
+        // The pixels lie on top of each other, whatever the print says.
+        let wall = Scene(1).plate()
+        var first = alone, copy = Frame(id: "copy", day: 0, minute: 0.5, axis: 0, turned: off(0.65))
+        first.plate = wall
+        copy.plate = wall
+        #expect(feed([[first]] + others, leaving: [copy])[0] == ["alone"])
+        let dull = Frame(id: "dull", day: 0, minute: 0.5, axis: 0, turned: off(0.65), junk: 1)
+        #expect(feed([[alone]] + others, leaving: [dull])[0] == ["alone"])
+    }
+
+    /// Two selfies seconds apart: once with a smile and once without.
+    @Test func aSmileMakesItAnotherPicture() {
+        let smiling = FaceExpression(faces: 1, smiling: 1), serious = FaceExpression(faces: 1)
+        func pair(_ other: FaceExpression?, off distance: Double, near: Bool = true) -> [String] {
+            let one = Frame(id: "one", day: 0, axis: 0, near: near, mood: smiling)
+            let two = Frame(
+                id: "two", day: 0, minute: 0.3, axis: 0, turned: off(distance), near: near,
+                mood: other
+            )
+            return feed([[one]] + others, leaving: [two])[0]
+        }
+        #expect(pair(serious, off: 0.45) == ["one", "two"])
+        #expect(pair(smiling, off: 0.45) == ["one"])
+        #expect(pair(nil, off: 0.45) == ["one"])
+        #expect(pair(serious, off: 0.25) == ["one"])
+        // Too far away to see it.
+        #expect(pair(serious, off: 0.45, near: false) == ["one"])
+        #expect(pair(FaceExpression(faces: 1, shut: 1), off: 0.65) == ["one"])
+    }
+
+    /// In front of one wall the pixels line up whoever stands there.
+    @Test func whoStoodThereAMomentAgoIsCompany() {
+        func pair(faces: Int, seconds: Double) -> [String] {
+            let wall = Scene(1).plate()
+            let two = Frame(id: "two", day: 0, axis: 0, faces: 2, plate: wall)
+            let group = Frame(
+                id: "group", day: 0, minute: -seconds / 60, axis: 0, turned: off(0.65),
+                faces: faces, plate: wall
+            )
+            return feed([[two]] + others, leaving: [group])[0]
+        }
+        #expect(pair(faces: 5, seconds: 35) == ["two", "group"])
+        #expect(pair(faces: 2, seconds: 35) == ["two"])
+        // Nobody walks in that fast. A face more or fewer is the detector then.
+        #expect(pair(faces: 5, seconds: 2) == ["two"])
+    }
+
+    /// Two pictures have each other. What moves is still news to them.
+    @Test func aClipJoinsTwo() {
+        func after(_ frame: Frame) -> [String] { feed([told] + others, leaving: [frame])[0] }
+        let clip = Frame(
+            id: "clip", day: 0, minute: 0.7, axis: 0, turned: off(0.6), clip: true, seen: 4
+        )
+        #expect(after(clip) == ["a", "clip", "c"])
+        #expect(feed([told + [Frame(id: "d", day: 0, minute: 90, axis: 8)]] + others, leaving: [clip])[0]
+            == ["a", "c", "d"])
+    }
+
+    @Test func whatTheReaderDecidedHoldsForCompanyToo() {
+        let alone = Frame(id: "alone", day: 0, axis: 0)
+        let soon = Frame(id: "soon", day: 0, minute: 0.5, axis: 0, turned: off(0.65))
+        let post = Self.post("p0", ["alone"], at: start).spec
+        #expect(feed(
+            [[alone]] + others, leaving: [soon],
+            choices: ReaderChoices(loved: [LovedPost(post: post, lovedAt: start)])
+        )[0] == ["alone"])
+        let gone = Self.post("gone", ["z"], at: start).spec
+        #expect(!feed(
+            [[alone]] + others,
+            leaving: [soon, Frame(id: "z", day: 0, minute: 0.6, axis: 0, turned: off(0.75))],
+            choices: ReaderChoices(hidden: [HiddenChoice(post: gone, hiddenAt: start, isStory: true)])
+        ).joined().contains("soon"))
+    }
+
+    /// The first posts of a feed are chosen before the rest has been looked at.
+    @Test func thePostsThatWereThereBeforeGetCompanyAtTheEnd() {
+        let alone = Frame(id: "alone", day: 0, axis: 0)
+        let soon = Frame(id: "soon", day: 0, minute: 0.5, axis: 0, turned: off(0.65))
+        func top(looked: Double) -> [[String]] {
+            Array(feed(others, under: [[alone], told], leaving: [soon], looked: looked).prefix(2))
+        }
+        #expect(top(looked: 0.6) == [["alone"], ["a", "c"]])
+        #expect(top(looked: 1) == [["alone", "soon"], ["a", "c"]])
     }
 
     // MARK: - More of the same occasion

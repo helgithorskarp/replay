@@ -303,6 +303,8 @@ public struct RankingResult: Codable, Hashable, Sendable {
     public var fullerTakes: [String: [String]]?
     /// What the head thinks of every photograph shown. Nil without a head.
     public var worth: [String: Double]?
+    /// Posts that were in the feed already and have more of their own minute now.
+    public var rejoined: [PostSpec]?
 
     public init(
         posts: [PostSpec],
@@ -314,7 +316,8 @@ public struct RankingResult: Codable, Hashable, Sendable {
         arrangedOpening: Int? = nil,
         unaskedTakes: [String: [String]]? = nil,
         fullerTakes: [String: [String]]? = nil,
-        worth: [String: Double]? = nil
+        worth: [String: Double]? = nil,
+        rejoined: [PostSpec]? = nil
     ) {
         self.posts = posts
         self.selectedCandidateIDs = selectedCandidateIDs
@@ -326,6 +329,7 @@ public struct RankingResult: Codable, Hashable, Sendable {
         self.unaskedTakes = unaskedTakes
         self.worth = worth
         self.fullerTakes = fullerTakes
+        self.rejoined = rejoined
     }
 
     public func explanation(for candidateID: String) -> RankingBreakdown? {
@@ -1860,11 +1864,13 @@ public enum FeedRanker {
         )
         // They did not compete for a place, so there is no score to report.
         base += fuller.told.map { RankedValue(index: $0, total: 0, components: [:]) }
-        if fuller.grown + fuller.told.count > 0 {
+        if fuller.grown + fuller.told.count + fuller.rejoined.count > 0 {
             warnings.append(
                 "fuller: \(fuller.grown) posts took in \(fuller.stills) more pictures and "
                     + "\(fuller.clips) more clips of their own occasions, and "
-                    + "\(fuller.told.count) occasions nobody told have a post."
+                    + "\(fuller.told.count) occasions nobody told have a post. "
+                    + "\(fuller.joined) that were nearly alone got company, "
+                    + "\(fuller.rejoined.count) of them in the feed already."
             )
         }
         claimWhatIsShown(selected: selected, prepared: &prepared, context: context)
@@ -1951,7 +1957,8 @@ public enum FeedRanker {
             arrangedOpening: max(storefront, fuller.grown + fuller.told.count),
             unaskedTakes: repeats.unasked,
             fullerTakes: repeats.fuller,
-            worth: context.worths(of: selected.flatMap { prepared[$0].spec.orderedAssetIDs })
+            worth: context.worths(of: selected.flatMap { prepared[$0].spec.orderedAssetIDs }),
+            rejoined: fuller.rejoined
         )
     }
 
@@ -8114,7 +8121,8 @@ public enum FeedRanker {
         warnings: [String],
         mintedIndices: [Int] = [],
         arrangedOpening: Int = 0, unaskedTakes: [String: [String]] = [:],
-        fullerTakes: [String: [String]] = [:], worth: [String: Double] = [:]
+        fullerTakes: [String: [String]] = [:], worth: [String: Double] = [:],
+        rejoined: [PostSpec] = []
     ) -> RankingResult {
         let baseByIndex = Dictionary(uniqueKeysWithValues: base.map { ($0.index, $0) })
         let selectedSet = Set(selected)
@@ -8161,7 +8169,8 @@ public enum FeedRanker {
             arrangedOpening: arrangedOpening,
             unaskedTakes: unaskedTakes.isEmpty ? nil : unaskedTakes,
             fullerTakes: fullerTakes.isEmpty ? nil : fullerTakes,
-            worth: worth.isEmpty ? nil : worth
+            worth: worth.isEmpty ? nil : worth,
+            rejoined: rejoined.isEmpty ? nil : rejoined
         )
     }
 

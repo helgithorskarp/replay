@@ -153,6 +153,14 @@ public enum SameShot {
             || (gap <= sceneWindow && !newCast && isOneScene(match))
     }
 
+    /// The pixels of the two lie on top of each other, whenever they were taken.
+    static func linesUp(_ a: String, _ b: String, in context: Context) -> Bool {
+        guard let first = context.plates[a], let second = context.plates[b]
+        else { return false }
+        let match = PlateDesk.shared.match(first, second)
+        return isCopy(match) || match.fine >= takeDetail
+    }
+
     private static func hasSamePrint(
         _ a: AssetRecord, _ b: AssetRecord, in context: Context
     ) -> Bool {

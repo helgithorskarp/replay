@@ -1018,6 +1018,11 @@ public enum ReplayPipeline {
         finishStage("ranking", since: rankingStart)
 
         var state = workingFeedState
+        for post in rankingResult.rejoined ?? [] {
+            if let place = state.queue.firstIndex(where: { $0.id == post.id }) {
+                state.queue[place] = post
+            }
+        }
         // The queue must never hold two posts with one id: the pager's diffable
         // snapshot traps on a duplicate identifier and crashes the app. Ranking
         // rejects retained ids and the split pass skips retained part offsets; this

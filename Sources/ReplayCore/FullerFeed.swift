@@ -19,6 +19,10 @@ extension FeedRanker {
         var stills = 0
         var clips = 0
         var grown = 0
+        /// How many posts of one picture got more of the same minute, and those of them
+        /// that were in the feed already.
+        var joined = 0
+        var rejoined: [PostSpec] = []
         /// Posts about occasions nobody had told.
         var told: [Int] = []
     }
@@ -40,6 +44,8 @@ extension FeedRanker {
     private static let shortestClip: TimeInterval = 2.5
     /// Pictures of one sitting, or of one thing in the same half hour.
     private static let ofOneThing = 3
+    /// A face that fills this much of a picture is what it is about.
+    private static let closeFace = 0.06
     /// A second and a third press are habit. This many of one thing are not.
     private static let takesOfOneThing = 4
     private static let whileTaking: TimeInterval = 15 * 60
@@ -73,6 +79,8 @@ extension FeedRanker {
         let companions: Set<String>
         /// Every photograph that was looked at, by date.
         let taken: [(date: Date, id: String)]
+        /// What the feed may show, by date.
+        let moments: [(date: Date, id: String)]
         /// Most clips a post may show say where or with what they were filmed, so one
         /// that says neither came from somewhere else.
         let clipsAreWitnessed: Bool
@@ -134,6 +142,9 @@ extension FeedRanker {
             }
             self.taken = context.assets.filter {
                 $0.mediaType == .photo && !$0.isScreenshot && context.signals[$0.stableID] != nil
+            }.map { ($0.creationDate, $0.stableID) }.sorted { $0.date < $1.date }
+            self.moments = context.assets.filter {
+                context.offered.contains($0.stableID) && context.signals[$0.stableID] != nil
             }.map { ($0.creationDate, $0.stableID) }.sorted { $0.date < $1.date }
             self.clipsAreWitnessed = clips.count(where: \.provenance.isWitnessed) * 2
                 > clips.count
@@ -423,6 +434,63 @@ extension FeedRanker {
             return Array(post.dropFirst(start.count))
         }
 
+        /// More of the minute a picture shows that is alone. Next to a story another take is
+        /// a repeat. Next to one picture it is what makes the two a post: somebody laughs
+        /// now, the others have come into it, the thing is seen from elsewhere, or it moves.
+        /// Two pictures have each other, and only what moves is news to them.
+        func company(
+            for own: [String], shown: Set<String>, hidden: Set<String>
+        ) -> [String] {
+            var post = own
+            var minute = own.flatMap { id -> [String] in
+                let then = date(id)
+                let gap = PostCandidateGenerator.sittingChainGap
+                return moments[moments.partitioningIndex { $0.date >= then - gap }...]
+                    .prefix { $0.date <= then + gap }.map(\.id)
+            }.filter { id in
+                !shown.contains(id) && (own.count == 1 || desk.isClip(id))
+                    && !isFromElsewhere(id) && isWelcome(id)
+                    && desk.assetsByID[id].map(isFit) == true
+                    && (desk.signals[id]?.expression?.shut ?? 0) == 0
+                    && !hidden.contains { isSecondLook(id, at: $0) }
+            }
+            minute.sort(by: isBetter)
+            while post.count < ofOneThing,
+                  let next = minute.first(where: { id in
+                      post.allSatisfy { isAnotherTake(id, of: $0) }
+                  }) {
+                post.append(next)
+            }
+            return Array(post.dropFirst(own.count))
+        }
+
+        /// Two pictures of one minute that somebody would keep both of.
+        private func isAnotherTake(_ id: String, of other: String) -> Bool {
+            let look = distance(id, other)
+            guard id != other, look >= SameShot.retakeDistance else {
+                return look > SameShot.samePrint && isAnotherFace(id, other)
+            }
+            // In front of one wall the pixels line up whoever stands there. Within
+            // seconds it was the detector that blinked.
+            let isLater = abs(date(id).timeIntervalSince(date(other)))
+                > context.configuration.sameMomentWindow
+            return isLater && SameShot.isNewCast(desk.signals[id], desk.signals[other])
+                || !SameShot.linesUp(id, other, in: context.sameShot)
+        }
+
+        /// Somebody close by who smiles in one of the two and not in the other.
+        private func isAnotherFace(_ id: String, _ other: String) -> Bool {
+            func mood(_ id: String) -> FaceExpression? {
+                guard let signal = desk.signals[id], signal.faceRects.contains(where: {
+                    $0.width * $0.height >= closeFace
+                }) else { return nil }
+                return signal.expression
+            }
+            guard let one = mood(id), let two = mood(other), one.faces == two.faces
+            else { return false }
+            return one.smiling != two.smiling || one.laughing != two.laughing
+        }
+
         /// Clips as a post without a still. With nothing between them to rest on, each has
         /// to look as different from the others as two photographs would.
         func film(of pool: [String], beside others: [String], shown: Set<String>) -> [String] {
@@ -519,8 +587,8 @@ extension FeedRanker {
 
         /// The post with these pictures too, in the order they were taken, behind the
         /// picture it opens on.
-        func grown(_ index: Int, by more: [String]) -> PostSpec {
-            var spec = prepared[index].spec
+        func grown(_ spec: PostSpec, by more: [String]) -> PostSpec {
+            var spec = spec
             for id in more {
                 let at = spec.orderedAssetIDs.indices.dropFirst()
                     .first { left.date(spec.orderedAssetIDs[$0]) > left.date(id) }
@@ -538,7 +606,7 @@ extension FeedRanker {
             let own = founders[index] ?? prepared[index].spec.orderedAssetIDs
             if founders[index] == nil { outcome.grown += 1 }
             founders[index] = own
-            prepared[index].spec = grown(index, by: more)
+            prepared[index].spec = grown(prepared[index].spec, by: more)
             prepared[index].candidate.archetype = prepared[index].spec.archetype
             show(more)
             outcome.clips += more.count(where: desk.isClip)
@@ -717,7 +785,8 @@ extension FeedRanker {
                 )
                 let before = room(prepared[index].spec)
                 while !more.isEmpty,
-                      room(grown(index, by: more)) - before < roomOfItsOwn * Double(more.count) {
+                      room(grown(prepared[index].spec, by: more)) - before
+                          < roomOfItsOwn * Double(more.count) {
                     more.removeLast()
                 }
                 if !more.isEmpty { grow(index, by: more) }
@@ -796,6 +865,30 @@ extension FeedRanker {
                 }
             }
         }
+        /// More of its own minute for a post that has hardly anything.
+        func company(for spec: PostSpec) -> [String] {
+            guard spec.orderedAssetIDs.count < ofOneThing, spec.archetype != .thenAndNow,
+                  !choices.loved.contains(where: { $0.post.tellsTheSameStory(as: spec) }),
+                  !choices.mostlyRepeatsAHiddenStory(spec.orderedAssetIDs)
+            else { return [] }
+            return left.company(for: spec.orderedAssetIDs, shown: shown, hidden: hidden)
+        }
+        // The posts at the top were made before the rest had been looked at.
+        for spec in context.feedState.queue where isComplete {
+            let more = company(for: spec)
+            guard !more.isEmpty else { continue }
+            show(more)
+            outcome.rejoined.append(
+                grown(spec, by: more).restated(with: more.compactMap { assetsByID[$0] })
+            )
+        }
+        for index in selected + new.map(\.index) {
+            let more = company(for: prepared[index].spec)
+            guard !more.isEmpty else { continue }
+            grow(index, by: more)
+            outcome.joined += 1
+        }
+        outcome.joined += outcome.rejoined.count
         outcome.told = new.sorted {
             $0.value == $1.value ? $0.index < $1.index : $0.value > $1.value
         }.map(\.index)

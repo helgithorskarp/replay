@@ -66,4 +66,18 @@ extension PostSpec {
         post.captionNamesNothing = caption.namesNothing
         return post
     }
+
+    /// This post after more pictures of its own minutes have joined it. They show the same
+    /// place in the same hour, so its words stay as they are.
+    func restated(with more: [AssetRecord]) -> PostSpec {
+        guard var inputs = captionInputs else { return self }
+        let dates = more.map(\.creationDate)
+        inputs.assetCount = orderedAssetIDs.count
+        inputs.startDate = dates.reduce(inputs.startDate, min)
+        inputs.endDate = dates.reduce(inputs.endDate, max)
+        inputs.spanSeconds = inputs.endDate.timeIntervalSince(inputs.startDate)
+        var post = self
+        post.captionInputs = inputs
+        return post
+    }
 }

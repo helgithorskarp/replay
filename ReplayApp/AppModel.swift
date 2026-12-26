@@ -2335,7 +2335,7 @@ final class AppModel {
         // cursor are live reader state that this output may be older than. The field
         // list is `FeedState.carryingPipelineResult`.
         persisted.feedState = persisted.feedState
-            .carryingPipelineResult(output.state)
+            .carryingPipelineResult(output.state, reading: heldDeletedPostID)
         picturesInDoubt.arrangementIsUp()
         #if DEBUG
         // For the inspector. A release build has nobody to show them to.
