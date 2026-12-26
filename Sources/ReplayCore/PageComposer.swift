@@ -190,8 +190,8 @@ public enum PageComposer {
     ///
     /// `boxes` gives the ways to arrange them when each is drawn this many
     /// times its own height; of those the one with the fewest faces under words
-    /// is taken, of several the one with the fewest under what stands at the
-    /// top, and else the first.
+    /// is taken, of several the one that keeps them clearest of the camera, which
+    /// never leaves, then of what else stands at the top, and else the first.
     private static func grow(
         _ frames: [TemplateFrame], _ name: String, _ natural: Double, gaps: Int,
         on page: PageSize, boxes: (Double) -> [[PageBox]]
@@ -218,9 +218,10 @@ public enum PageComposer {
             let suffix = factor == filling ? "" : factor == nearly ? "-nearly"
                 : factor > 1 ? "-grown" : "-whole"
             let pages = ways.map { PageComposition(name + suffix, $0, crops, on: page) }
-            let top = page.island + [page.wordmark, page.menu]
             let hidden = pages.map {
-                (facesUnderWords($0, frames, on: page), faces(under: top, $0, frames, on: page))
+                (facesUnderWords($0, frames, on: page),
+                 covered(by: page.island, $0, frames, on: page).filter { $0 > 0.05 }.reduce(0, +),
+                 faces(under: [page.wordmark, page.menu], $0, frames, on: page))
             }
             return pages[hidden.indices.min { hidden[$0] < hidden[$1] } ?? 0]
         }
@@ -266,20 +267,28 @@ public enum PageComposer {
         under words: [PageBox], atLeast share: Double = 0,
         _ composition: PageComposition, _ frames: [TemplateFrame], on page: PageSize
     ) -> Int {
-        frames.indices.reduce(0) { sum, index in
+        covered(by: words, atLeast: share, composition, frames, on: page)
+            .count { $0 > 0.15 }
+    }
+
+    /// How much of every face that matters these boxes cover.
+    private static func covered(
+        by words: [PageBox], atLeast share: Double = 0,
+        _ composition: PageComposition, _ frames: [TemplateFrame], on page: PageSize
+    ) -> [Double] {
+        frames.indices.flatMap { index in
             let rect = composition.rects[index], crop = composition.crops[index]
             let across = rect.width * page.width / crop.width
             let down = rect.height * page.height / crop.height
             let faces = CropWindow.facesThatMatter(in: frames[index])
             let largest = faces.map { $0.width * $0.height }.max() ?? 0
-            return sum + faces.count { face in
-                guard face.width * face.height >= share * largest else { return false }
+            return faces.filter { $0.width * $0.height >= share * largest }.map { face in
                 let box = PageBox(
                     x: rect.x * page.width + (face.x - crop.x) * across,
                     y: rect.y * page.height + (face.y - crop.y) * down,
                     width: face.width * across, height: face.height * down
                 )
-                return words.map(box.shared).reduce(0, +) > 0.15 * box.area
+                return words.map(box.shared).reduce(0, +) / box.area
             }
         }
     }

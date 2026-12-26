@@ -506,6 +506,18 @@ struct SeveralPicturesTests {
         checkEdges(turned, of: [view, person], on: .reference)
     }
 
+    @Test("The camera stays and the name of the app leaves: a face goes under the name first")
+    func arrangementUnderTheCamera() throws {
+        let underTheName = TemplateFrame.made(1.05, faces: [box(0.101, 0.117, 0.14, 0.071)])
+        // Large, with a corner of it under the camera.
+        let underTheCamera = TemplateFrame.made(1.05, faces: [box(0.181, 0.021, 0.279, 0.377)])
+        for frames in [[underTheName, underTheCamera], [underTheCamera, underTheName]] {
+            let composition = try #require(compose(frames, .band))
+            let isFirst = frames[0] == underTheName
+            #expect((composition.rects[0].y < composition.rects[1].y) == isFirst)
+        }
+    }
+
     @Test("Of those that keep the words off every face, the one with most faces clear at the top")
     func arrangementAtTheTop() throws {
         // Friends whose faces the camera and the menu would stand on.
