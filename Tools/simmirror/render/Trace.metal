@@ -387,6 +387,15 @@ inline Meeting meet(float3 from, float3 dir, uint mask, thread const World& w, c
         s.colour = 0;
         break;
     }
+    case SMOKE: { // a puff that hangs in the air, lit from inside: thin at its edge, torn by the wind
+        float facing = abs(dot(n, dir));
+        s.colour = 0; s.glow = 0;
+        if (dot(s.face, dir) < 0) {
+            float torn = layered(s.p / what.more.z, 4, 0.6f).x;
+            s.glow = what.glow.rgb * thing.tint.rgb * facing * facing * facing * ramp(torn, -0.30f, 0.75f);
+        }
+        break;
+    }
     case STREAK: s.glow = what.glow.rgb * thing.tint.rgb * uv.x; s.colour = 0; break;
     case PANE: {
         // A window at night with somebody at home: curtains, and a lamp somewhere behind.
@@ -578,11 +587,11 @@ inline float3 sample(float3 from, float3 dir, thread const World& w, constant Fr
         bool front = dot(s.face, v) > 0;
         float lift = max(1e-4f, 2e-6f * (length(s.p) + travelled));
 
-        if (s.kind == FLAME || s.kind == STREAK) {
+        if (s.kind == FLAME || s.kind == STREAK || s.kind == SMOKE) {
             // Fire can be seen through.
             if (sharp) light += carried * s.glow;
             from = s.p + dir * lift;
-            if (++fires > 40) break;
+            if (++fires > 60) break;
             depth--;
             continue;
         }

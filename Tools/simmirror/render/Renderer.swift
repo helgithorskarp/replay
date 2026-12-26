@@ -27,7 +27,7 @@ enum Flag {
 enum Kind: UInt32 {
     case plain = 0
     case mountain, snow, sand, water, leaf, bark, plank, fabric, facade, asphalt, seabed, tiles, glass, wood, litter
-    case tuff, flame, streak, pane, foamShore, cream, grass, skin, coffee, candle, wet, paving
+    case tuff, flame, streak, pane, foamShore, cream, grass, skin, coffee, candle, wet, paving, smoke
 }
 struct Material {
     var colour: V4, more: V4, glow: V4, kind: SIMD4<UInt32>

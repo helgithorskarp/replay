@@ -22,21 +22,21 @@ func burst(_ scene: inout Scene, _ shell: Shell, open: Float, bright: Float) {
     let count = shell.kind == 1 ? 170 : (shell.kind == 2 ? 170 : 130)
     let drag: Float = shell.kind == 1 ? 1.15 : 2.0
     let speed = shell.wide * drag
-    for k in 0..<count {
+    for k in 0..<count where d.one() > 0.10 {
         // Evenly over a ball, with the small faults of a shell packed by hand.
         let y = 1 - 2 * (Float(k) + 0.5) / Float(count)
         let a = Float(k) * 2.399963 + d.bell() * 0.12
         let r = (1 - y * y).squareRoot()
         var way =
-            simd_normalize(V3(r * cos(a), y, r * sin(a)) + V3(d.bell(), d.bell(), d.bell()) * 0.05)
-            * (1 + 0.05 * d.bell())
+            simd_normalize(V3(r * cos(a), y, r * sin(a)) + V3(d.bell(), d.bell(), d.bell()) * 0.09)
+            * (1 + 0.085 * d.bell())
         if shell.kind == 3 { way = simd_normalize(V3(cos(a), 0.18 * d.bell(), sin(a))) }
         let from = max(0, shell.age - open * (shell.kind == 1 ? 2.0 : 1))
-        let to = shell.age * d(0.94, 1.0)
+        let to = from + (shell.age - from) * d(0.62, 1.0)  // some go out before the others
         let steps = 22
         func at(_ t: Float) -> V3 {
             let gone = (1 - exp(-drag * t)) / drag
-            return shell.at + way * speed * gone - V3(0, 9.8 * (t - gone) / drag, 0) + V3(1.5, 0, 0) * t
+            return shell.at + way * speed * gone - V3(0, 14 * (t - gone) / drag, 0) + V3(2.5 * t, 0, 0)
         }
         let life: Float = shell.kind == 1 ? 3.6 : 2.4
         let line = (0...steps).map { at(from + (to - from) * Float($0) / Float(steps)) }
@@ -66,6 +66,19 @@ func burst(_ scene: inout Scene, _ shell: Shell, open: Float, bright: Float) {
     scene.put(first, tint: V4(shell.colour, 1), casts: false)
     scene.put(second, tint: V4(shell.second, 1), casts: false)
     scene.put(white, tint: V4(simd_mix(shell.colour, V3(1, 0.9, 0.75), V3(repeating: 0.5)), 1), casts: false)
+    // Its smoke: it hangs where the shell opened, drifts with the wind and takes the light of the stars.
+    let haze = scene.material(Material(.smoke, bumps: shell.wide * 0.30, glow: V3(repeating: bright * 0.0125)))
+    var puff = Mesh()
+    puff.ball(.zero, V3(repeating: 1), haze, sides: 28)
+    let one = scene.mesh(puff)
+    let tone = simd_mix(shell.colour, V3(0.75, 0.62, 0.52), V3(repeating: 0.45))
+    for _ in 0..<9 {
+        let size = shell.wide * d(0.24, 0.58)
+        let off = V3(d.bell(), d.bell() * 0.8, d.bell()) * shell.wide * 0.44
+        scene.put(
+            one, place(shell.at + off + V3(6 * shell.age, -5 * shell.age, 0), size: V3(size * 1.3, size, size)),
+            tint: V4(tone * d(0.4, 1.0), 1), casts: false)
+    }
     let fade = max(0.05, 1 - shell.age / 3.2)
     scene.lamps.append(
         Lamp(
@@ -167,7 +180,7 @@ func fireworks(_ s: Settings, _ cache: URL) -> Scene {
     }
     // The edge of the water where people stand, and the rail they lean on.
     let dark = scene.material(Material(.plain, V3(0.03, 0.03, 0.035), rough: 0.7, shine: 0.03))
-    let stone = scene.material(Material(.plain, V3(0.16, 0.15, 0.14), bumps: 0.4, bump: 0.2))
+    let stone = scene.material(Material(.plain, V3(0.16, 0.15, 0.14), rough: 0.30, shine: 0.05, bumps: 0.35, bump: 0.10))
     if let q = s.list("quay") {  // z, height
         var b = Mesh()
         b.box(V3(-60, -4, q[0]), V3(60, q[1], q[0] + 40), stone)
