@@ -57,9 +57,9 @@ enum FolderReadings {
     }()
 
     static func analysis(of assetID: String, plate: GreyPlate?) -> VisionAnalysis? {
-        guard var signals = index?.signals?[assetID],
-              let hint = index?.cropHints?[assetID]
-        else { return nil }
+        guard var signals = index?.signals?[assetID] else { return nil }
+        // An index that a Mac made has none.
+        let hint = index?.cropHints?[assetID] ?? CropHint(frame: .gridCell)
         // A look does not measure these. A phone does before it shows the photograph.
         signals.framing = nil
         signals.expression = nil
