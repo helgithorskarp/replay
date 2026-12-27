@@ -167,9 +167,9 @@ their own photo library.
 - **Encryption:** none beyond Apple's own. `ITSAppUsesNonExemptEncryption` is
   already set to false.
 - **Content rights:** yes, the app contains third-party content: 47 songs under
-  CC0 and CC BY, place names from GeoNames under CC BY 4.0, map data from
-  Natural Earth in the public domain. All are credited in Settings, Credits and
-  licences. **Whether there are all the rights Apple asks for is open for the
+  CC0 and CC BY, place names from GeoNames under CC BY 4.0, a few border lines
+  from OpenStreetMap under ODbL 1.0, map data from Natural Earth in the public
+  domain. All are credited in Settings, Credits and licences. **Whether there are all the rights Apple asks for is open for the
   songs; see the last section before answering.** The two files of weights
   (`InterestHead`, `JunkProbe`) were made for this app and hold numbers, no
   pictures. The app brings no photographs and no videos of its own.
