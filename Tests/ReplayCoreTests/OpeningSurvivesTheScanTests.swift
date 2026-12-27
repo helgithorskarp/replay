@@ -59,8 +59,9 @@ struct OpeningSurvivesTheScanTests {
     }
 
     /// A picture was alone when the feed opened, and another one of its minute is looked at
-    /// later. It may join as long as nobody has been to the post.
-    @Test("a post that was read gets no company behind the reader")
+    /// later. While the library is read it may join as long as nobody has been to the post;
+    /// then it waits until the feed is finished.
+    @Test("a post that was read gets no company behind the reader while the library is read")
     func noCompanyForWhatWasRead() throws {
         var (assets, signals) = InventedRoll.days(12, framesPerDay: 2)
         for at in assets.indices {
@@ -122,9 +123,12 @@ struct OpeningSurvivesTheScanTests {
         #expect(joined(feed(seen: 0)) == [2])
         #expect(joined(feed(seen: 2)) == [2])
         #expect(joined(feed(seen: 3)).isEmpty)
-        // And so it is when photographs come to a feed that was finished.
-        #expect(joined(feed(seen: 1, isStillOpening: false)) == [2])
-        #expect(joined(feed(seen: 3, isStillOpening: false)).isEmpty)
+        // A finished feed takes them in, read or not: no other post will tell them.
+        for seen in [0, 1, 3, 6] {
+            let now = feed(seen: seen, isStillOpening: false)
+            #expect(joined(now) == [0, 2])
+            #expect(Set(now.joined()).isSuperset(of: ["soon-0", "soon-2"]))
+        }
     }
 
     /// The shown photo lost its place to a sharper twin, and still it is what

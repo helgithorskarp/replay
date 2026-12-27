@@ -1058,9 +1058,10 @@ public enum ReplayPipeline {
         finishStage("ranking", since: rankingStart)
 
         var state = workingFeedState
-        // More of its own minute may join a post that nobody has been to. One that was read
-        // stays as it was, for whoever swipes back to it.
-        let reached = state.streamingReveal?.reachedPostIDs ?? seenPostIDs(in: state)
+        // More of its own minute may join a post that nobody has been to. While the library
+        // is read, one that was read stays as it was, for whoever swipes back to it. In a
+        // finished feed it joins that one too: no other post will tell it.
+        let reached = state.streamingReveal?.reachedPostIDs ?? []
         for post in rankingResult.rejoined ?? [] where !reached.contains(post.id) {
             if let place = state.queue.firstIndex(where: { $0.id == post.id }) {
                 state.queue[place] = post
