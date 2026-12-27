@@ -10,16 +10,20 @@ enum GazetteerFixture {
         var latitude: Double
         var longitude: Double
         var population: UInt32
-        /// 0 for a town, the file's kind id for a venue.
+        /// The file's kind id for a venue. A town has 0, a marked quarter 1.
         var kind: UInt8
+        var isTown = false
+        /// Two letters, or empty where the file does not say.
+        var country = ""
     }
 
     static func town(
         _ name: String, _ latitude: Double, _ longitude: Double,
-        population: UInt32
+        population: UInt32, country: String = "", isQuarter: Bool = false
     ) -> Row {
         Row(name: name, latitude: latitude, longitude: longitude,
-            population: population, kind: 0)
+            population: population, kind: isQuarter ? 1 : 0, isTown: true,
+            country: country)
     }
 
     static func venue(
@@ -35,15 +39,19 @@ enum GazetteerFixture {
         func append<T: FixedWidthInteger>(_ value: T) {
             withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) }
         }
-        append(UInt32(1))
+        append(UInt32(2))
         append(UInt32(rows.count))
         // Sorted by latitude, as the builder writes them.
         for row in rows.sorted(by: { $0.latitude < $1.latitude }) {
             append(Int32((row.latitude * 1e5).rounded()))
             append(Int32((row.longitude * 1e5).rounded()))
-            append(UInt8(row.kind == 0 ? 0 : 1))
+            append(UInt8(row.isTown ? 0 : 1))
             append(row.kind)
             append(row.population)
+            if row.isTown {
+                let letters = Array(row.country.utf8)
+                data.append(contentsOf: letters.isEmpty ? [0, 0] : letters)
+            }
             let blob = Array(row.name.utf8)
             append(UInt16(blob.count))
             data.append(contentsOf: blob)

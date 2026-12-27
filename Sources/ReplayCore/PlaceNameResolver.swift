@@ -89,7 +89,7 @@ public final class PlaceNameResolver: @unchecked Sendable {
         public var isDowntown = false
     }
 
-    // MARK: - The town rule's four numbers
+    // MARK: - The town rule's numbers
 
     /// People to a square kilometre of ordinary built-up ground. It turns the
     /// one size the file knows into a radius: 1 km for a town of thirteen
@@ -122,8 +122,15 @@ public final class PlaceNameResolver: @unchecked Sendable {
     /// photograph this near may say which.
     static let nextDoor = 5.0
 
+    /// The border runs somewhere between the nearest town of each country, and
+    /// the middle half of the way from one to the other could be either's.
+    private static let eitherSide = 0.5
+
     /// Past this nobody names a spot, however big the city.
     static let ringKilometres = 30.0
+
+    /// A town the file marks as a quarter of the city around it (gazetteer-marks.py).
+    private static let quarterKind: UInt8 = 1
 
     private static let cellDegrees = 0.2
 
@@ -131,6 +138,8 @@ public final class PlaceNameResolver: @unchecked Sendable {
     private let longitudes: [Int32]
     private let kinds: [UInt8]
     private let populations: [UInt32]
+    /// The two letters of a town's country, 0 where the file does not say.
+    private let countries: [UInt16]
     private let nameRanges: [Range<Int>]
     private let nameBytes: [UInt8]
     private let townCells: [Int64: [Int32]]
@@ -156,7 +165,8 @@ public final class PlaceNameResolver: @unchecked Sendable {
         else { throw CocoaError(.fileReadCorruptFile) }
         offset = 4
         let version = try read(UInt32.self)
-        guard version == 1 else { throw CocoaError(.fileReadCorruptFile) }
+        // The first format is the second without countries and quarters.
+        guard version == 1 || version == 2 else { throw CocoaError(.fileReadCorruptFile) }
         let count = Int(try read(UInt32.self))
 
         var lats = [Int32](); lats.reserveCapacity(count)
@@ -164,6 +174,7 @@ public final class PlaceNameResolver: @unchecked Sendable {
         var lay = [UInt8](); lay.reserveCapacity(count)
         var kin = [UInt8](); kin.reserveCapacity(count)
         var pops = [UInt32](); pops.reserveCapacity(count)
+        var lands = [UInt16](); lands.reserveCapacity(count)
         var ranges = [Range<Int>](); ranges.reserveCapacity(count)
         var names = [UInt8]()
         for _ in 0..<count {
@@ -172,6 +183,7 @@ public final class PlaceNameResolver: @unchecked Sendable {
             lay.append(try read(UInt8.self))
             kin.append(try read(UInt8.self))
             pops.append(try read(UInt32.self))
+            lands.append(version == 2 && lay.last == 0 ? try read(UInt16.self) : 0)
             let length = Int(try read(UInt16.self))
             guard offset + length <= data.count else {
                 throw CocoaError(.fileReadCorruptFile)
@@ -198,6 +210,7 @@ public final class PlaceNameResolver: @unchecked Sendable {
         longitudes = lons
         kinds = kin
         populations = pops
+        countries = lands
         nameRanges = ranges
         nameBytes = names
         townCells = towns
@@ -238,10 +251,14 @@ public final class PlaceNameResolver: @unchecked Sendable {
     /// and where another town could as well be the one (`couldAsWellBe`), the
     /// answer is both and `PlaceNamer` asks the pictures around.
     ///
-    /// The file does not mark districts, so "part of" is read off the ground: the
+    /// The file marks few districts, so "part of" is read off the ground: the
     /// larger town's middle stands on the place's ground, or the place's middle in
-    /// the larger town's dense core. A numbered name ("Sector 6") yields wherever
-    /// the larger town could name the ground.
+    /// the larger town's dense core. A numbered name ("Sector 6") and a marked
+    /// quarter yield wherever the larger town could name the ground, the quarter
+    /// only as far out as the city names the spot itself.
+    ///
+    /// Nothing is part of a town in another country, however large, and near a
+    /// border only the towns of this side are asked (`countries(at:)`).
     public func town(at spot: Coordinate) -> TownAnswer {
         let settlements = rows(
             of: townCells, around: spot, within: Self.ringKilometres
@@ -263,26 +280,18 @@ public final class PlaceNameResolver: @unchecked Sendable {
                 isDowntown: isDowntown
             )
         }
-        var standing: [Row] = []
         let claims = towns
             .filter { $0.kilometres <= $0.reach }
             .sorted { $0.pull == $1.pull ? $0.index < $1.index : $0.pull < $1.pull }
-        for claim in claims {
-            if let best = standing.first, !couldAsWellBe(claim, ratherThan: best) {
-                continue
+        let sides = countries(at: settlements)
+        let standing = sides.isEmpty
+            ? self.standing(claims, among: towns)
+            : sides.flatMap { side in
+                self.standing(
+                    claims.filter { $0.country == side || $0.country == 0 },
+                    among: towns
+                )
             }
-            let numbered = isNumbered(claim.index)
-            let isPartOfAnother = towns.contains { larger in
-                larger.population >= Self.muchLarger * claim.population
-                    && ReplayGeography.distanceKilometers(
-                        from: larger.centre, to: claim.centre
-                    ) <= max(
-                        claim.radius,
-                        numbered ? larger.reach : Self.denseShare * larger.radius
-                    )
-            }
-            if !isPartOfAnother { standing.append(claim) }
-        }
         var names: [String] = []
         for claim in standing {
             if let name = spokenName(at: claim.index, isTown: true),
@@ -290,13 +299,64 @@ public final class PlaceNameResolver: @unchecked Sendable {
                 names.append(name)
             }
         }
-        let isClear = names.count == 1
+        let isClear = names.count == 1 && sides.count < 2
         return TownAnswer(
             name: isClear ? names.first : nil,
             rivals: isClear ? [] : names,
             isInATown: isInATown,
             isDowntown: isDowntown
         )
+    }
+
+    /// The countries this spot may be in, likeliest first. Empty where no town
+    /// around says.
+    private func countries(at settlements: [Row]) -> [UInt16] {
+        // Nearest first, and a hamlet nobody counted still says whose land it is.
+        var nearest: [Row] = []
+        for row in settlements where row.country != 0 {
+            if !nearest.contains(where: { $0.country == row.country }) {
+                nearest.append(row)
+            }
+        }
+        guard let here = nearest.first else { return [] }
+        return nearest.filter { other in
+            let apart = ReplayGeography.distanceKilometers(
+                from: here.centre, to: other.centre
+            )
+            // How far the spot is from the halfway line, as a share of the way.
+            return other.country == here.country
+                || other.kilometres * other.kilometres
+                    - here.kilometres * here.kilometres
+                    < Self.eitherSide * apart * apart
+        }.map(\.country)
+    }
+
+    /// The claims that hold beside the strongest one, which comes first.
+    private func standing(_ claims: [Row], among towns: [Row]) -> [Row] {
+        var standing: [Row] = []
+        for claim in claims {
+            if let best = standing.first, !couldAsWellBe(claim, ratherThan: best) {
+                continue
+            }
+            let isQuarter = kinds[Int(claim.index)] == Self.quarterKind
+            let yields = isQuarter || isNumbered(claim.index)
+            let isPartOfAnother = towns.contains { larger in
+                let isLarger = isQuarter
+                    ? larger.population > claim.population
+                        && kinds[Int(larger.index)] != Self.quarterKind
+                        && larger.kilometres <= larger.reach
+                    : larger.population >= Self.muchLarger * claim.population
+                return isLarger && !larger.isAbroad(from: claim)
+                    && ReplayGeography.distanceKilometers(
+                        from: larger.centre, to: claim.centre
+                    ) <= max(
+                        claim.radius,
+                        yields ? larger.reach : Self.denseShare * larger.radius
+                    )
+            }
+            if !isPartOfAnother { standing.append(claim) }
+        }
+        return standing
     }
 
     /// Whether the spot may be in this town although another has the best claim.
@@ -329,12 +389,16 @@ public final class PlaceNameResolver: @unchecked Sendable {
 
     /// Whether a town of this name may still name this spot, whatever stands
     /// nearer to it: a quarter of the city is the city, the next valley is not.
-    /// `stretch` widens its reach for a spot that is only passed on the way.
+    /// `stretch` widens its reach for a spot that is only passed on the way. No
+    /// reach goes over a border.
     public func town(
         _ name: String, reaches spot: Coordinate, stretch: Double = 1
     ) -> Bool {
-        rows(of: townCells, around: spot, within: Self.ringKilometres).contains {
+        let around = rows(of: townCells, around: spot, within: Self.ringKilometres)
+        let sides = countries(at: around)
+        return around.contains {
             $0.population > 0 && $0.kilometres <= stretch * $0.reach
+                && (sides.isEmpty || $0.country == 0 || sides.contains($0.country))
                 && spokenName(at: $0.index, isTown: true) == name
         }
     }
@@ -359,7 +423,11 @@ public final class PlaceNameResolver: @unchecked Sendable {
         var centre: Coordinate
         var kilometres: Double
         var population: Double
+        var country: UInt16
 
+        func isAbroad(from other: Row) -> Bool {
+            country != other.country && country != 0 && other.country != 0
+        }
         var radius: Double {
             (population / (.pi * PlaceNameResolver.townDensity)).squareRoot()
         }
@@ -416,7 +484,8 @@ public final class PlaceNameResolver: @unchecked Sendable {
                     guard distance <= ring else { continue }
                     out.append(Row(
                         index: index, centre: centre, kilometres: distance,
-                        population: Double(populations[Int(index)])
+                        population: Double(populations[Int(index)]),
+                        country: countries[Int(index)]
                     ))
                 }
             }

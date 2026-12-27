@@ -1,0 +1,88 @@
+import Foundation
+import Testing
+@testable import ReplayCore
+
+/// The file the app ships, asked at places everybody knows. What the rule makes of a
+/// row is `PlaceNameResolverTests`' question; whether the rows are right is this one's.
+@Suite
+struct ShippedGazetteerTests {
+    private static let shipped = Result {
+        try PlaceNameResolver(contentsOf: URL(filePath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appending(path: "ReplayApp/Resources/ReplayGazetteer.bin"))
+    }
+
+    private func town(_ latitude: Double, _ longitude: Double) throws
+        -> PlaceNameResolver.TownAnswer {
+        try Self.shipped.get()
+            .town(at: Coordinate(latitude: latitude, longitude: longitude))
+    }
+
+    /// A town beside a much bigger one across a border.
+    @Test(arguments: [
+        ("Tai Po", 22.4507, 114.1644), ("Fanling", 22.4925, 114.1385),
+        ("Yuen Long", 22.4445, 114.0222), ("Tin Shui Wai", 22.4600, 114.0020),
+        ("Brazzaville", -4.2634, 15.2429), ("Brazzaville", -4.2570, 15.2840),
+        ("Kousséri", 12.0760, 15.0300), ("Aflao", 6.1200, 1.1900),
+        ("Windsor", 42.2810, -83.0010),
+    ])
+    func aTownAcrossTheBorderKeepsItsName(
+        _ name: String, _ latitude: Double, _ longitude: Double
+    ) throws {
+        #expect(try town(latitude, longitude).name == name)
+    }
+
+    /// Between two middles nobody can say which side of the river this is.
+    @Test(arguments: [
+        ("Windsor", 42.3149, -83.0364), ("Windsor", 42.3200, -83.0400),
+        ("San Diego", 32.5520, -117.0430), ("Tijuana", 32.5330, -117.1220),
+    ])
+    func onTheBorderNobodyIsNamed(
+        _ rival: String, _ latitude: Double, _ longitude: Double
+    ) throws {
+        let answer = try town(latitude, longitude)
+        #expect(answer.name == nil)
+        #expect(answer.rivals.contains(rival))
+    }
+
+    @Test(arguments: [
+        ("Shenzhen", 22.5350, 114.0550), ("Shenzhen", 22.5600, 114.2348),
+        ("Detroit", 42.3314, -83.0458), ("Detroit", 42.3594, -83.0645),
+        ("Tijuana", 32.5140, -117.0190), ("San Diego", 32.7157, -117.1611),
+        ("Kinshasa", -4.3900, 15.3100), ("Hong Kong", 22.2940, 114.1722),
+        ("Macau", 22.1970, 113.5410), ("Lomé", 6.1300, 1.2220),
+    ])
+    func theBigCityKeepsItsOwn(
+        _ name: String, _ latitude: Double, _ longitude: Double
+    ) throws {
+        #expect(try town(latitude, longitude).name == name)
+    }
+
+    /// The Strip, the airport and the towers of Dubai: nobody says the name the ground
+    /// is filed under.
+    @Test(arguments: [
+        ("Las Vegas", 36.1126, -115.1767), ("Las Vegas", 36.1162, -115.1745),
+        ("Las Vegas", 36.1026, -115.1703), ("Las Vegas", 36.0840, -115.1537),
+        ("Dubai", 25.1972, 55.2744), ("Dubai", 25.1985, 55.2796),
+        ("Jerusalem", 31.7767, 35.2345), ("Jerusalem", 31.7770, 35.2240),
+    ])
+    func aFamousPlaceIsInTheCityPeopleSay(
+        _ name: String, _ latitude: Double, _ longitude: Double
+    ) throws {
+        #expect(try town(latitude, longitude).name == name)
+    }
+
+    /// Next door to all of these, and towns of their own.
+    @Test(arguments: [
+        ("Henderson", 36.0397, -114.9819), ("North Las Vegas", 36.1989, -115.1175),
+        // Too far out for Las Vegas to name it, so the suburb does.
+        ("Enterprise", 35.9800, -115.2500),
+        ("Bethlehem", 31.7049, 35.2038), ("Dubai Marina", 25.0800, 55.1400),
+    ])
+    func aTownThatIsNoQuarterKeepsItsName(
+        _ name: String, _ latitude: Double, _ longitude: Double
+    ) throws {
+        #expect(try town(latitude, longitude).name == name)
+    }
+}

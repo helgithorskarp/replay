@@ -167,6 +167,78 @@ struct PlaceNameResolverTests {
         #expect(resolver.venues(at: nonsense).isEmpty)
     }
 
+    // MARK: - the border
+
+    private static let bigton = Fixture.town(
+        "Bigton", 48.0000, 8.0000, population: 5_000_000, country: "AA"
+    )
+    private static func smallton(_ country: String) -> Fixture.Row {
+        Fixture.town("Smallton", 48.0700, 8.0000, population: 100_000, country: country)
+    }
+
+    /// Eight kilometres from a city of millions a town is part of it, or it is abroad.
+    @Test func nothingIsPartOfACityAbroad() throws {
+        func name(_ country: String) throws -> String? {
+            try town([Self.bigton, Self.smallton(country)], at: 48.0710, 8.0010).name
+        }
+        #expect(try name("AA") == "Bigton")
+        #expect(try name("") == "Bigton", "a file that does not say changes nothing")
+        #expect(try name("BB") == "Smallton")
+    }
+
+    /// Halfway between them nobody knows whose land it is, on either side of the line.
+    @Test func halfwayToACityAbroadNamesNeither() throws {
+        let rows = [Self.bigton, Self.smallton("BB")]
+        for latitude in [48.0270, 48.0350, 48.0430] {
+            let answer = try town(rows, at: latitude, 8.0010)
+            #expect(answer.name == nil)
+            #expect(Set(answer.rivals) == ["Bigton", "Smallton"])
+        }
+        #expect(try town(rows, at: 48.0050, 8.0010).name == "Bigton")
+        #expect(try town(rows, at: 48.0660, 8.0010).name == "Smallton")
+    }
+
+    /// A hamlet nobody counted names nothing and says whose land it is. The city over
+    /// the border does not name that land for want of a town.
+    @Test func aCityDoesNotNameTheLandOverTheBorder() throws {
+        let hamlet = Fixture.town("Hamlet", 48.1500, 8.0000, population: 0, country: "BB")
+        let answer = try town([Self.bigton, hamlet], at: 48.1490, 8.0010)
+        #expect(answer.name == nil)
+        #expect(answer.rivals.isEmpty)
+        #expect(try town([Self.bigton], at: 48.1490, 8.0010).name == "Bigton")
+    }
+
+    /// Nor is it read under a picture that was taken over there.
+    @Test func aCitysReachEndsAtTheBorder() throws {
+        let there = Coordinate(latitude: 48.0710, longitude: 8.0010)
+        func reaches(_ country: String) throws -> Bool {
+            try Fixture.resolver([Self.bigton, Self.smallton(country)])
+                .town("Bigton", reaches: there)
+        }
+        #expect(try reaches("AA"))
+        #expect(try !reaches("BB"))
+    }
+
+    // MARK: - a marked quarter
+
+    /// Larger than a third of its city and outside its middle, and still nobody says it.
+    @Test func aMarkedQuarterIsItsCity() throws {
+        func name(isQuarter: Bool) throws -> String? {
+            try town(
+                [
+                    Fixture.town("Las Vegas", 36.17497, -115.13722, population: 641_903),
+                    Fixture.town(
+                        "Paradise", 36.09719, -115.14666, population: 223_167,
+                        isQuarter: isQuarter
+                    ),
+                ],
+                at: 36.1126, -115.1767
+            ).name
+        }
+        #expect(try name(isQuarter: false) == "Paradise")
+        #expect(try name(isQuarter: true) == "Las Vegas")
+    }
+
     // MARK: - the words
 
     /// The file's second names and qualifiers are its own bookkeeping. A
