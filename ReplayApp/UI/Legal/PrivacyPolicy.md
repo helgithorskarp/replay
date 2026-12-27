@@ -1,6 +1,6 @@
 ## In short
 
-Manstu makes a feed from the photos and videos on your iPhone, and it does all of that on your iPhone. Your photos are never uploaded. Nobody else receives them, anything Manstu learns from them, or anything about how you use the app. That includes the people who make Manstu.
+Manstu makes a feed from the photos and videos on your iPhone, and it does all of that on your iPhone. Your photos are never uploaded. Manstu sends nobody your photos, anything it learns from them, or anything about how you use the app, and that includes the people who make it.
 
 There is no account, no advertising, no tracking and no analytics.
 
@@ -22,15 +22,15 @@ About faces it notes where they are in the picture and how well they came out. W
 
 To know the same picture again, Manstu also keeps a very small grey copy of nearly every photo and video it has looked at, 96 pixels along the longer side, and a row of numbers that describes how it looks. People can still be recognised in such a copy. Both stay on your iPhone and out of your backups. When you delete a photo, its small copy and its numbers can stay behind, and so can its entry in the list of posts Manstu has made and in the notes on posts you loved or hid. Start over, at the bottom of Settings, removes them all.
 
-The names of places come from a list inside the app. Manstu does not look your locations up anywhere.
+The names of places come from a list inside the app, or from a sign in your photos. Manstu does not look your locations up anywhere.
 
 If you back up your iPhone, the backup holds what you loved and hid, with Manstu’s notes on those posts, how far you have read, your settings and any songs you added. It also holds a list of the posts Manstu has made: their headings, which are places and dates, and the identifiers Photos gives to the pictures in them, also to those you have deleted since. The pictures themselves are not in it, and all other notes about your photos are left out, because Manstu can make them again.
 
 ## When Manstu uses the internet
 
-If you keep your photos in iCloud, some of them may not be on your iPhone. Manstu then asks Apple’s photo library to download them from your own iCloud: when you reach one in your feed or share it, on any connection, and on Wi-Fi to add the rest to your feed. These downloads are between your iPhone and Apple.
+If you keep your photos in iCloud, some of them may not be on your iPhone. Manstu then asks Apple’s photo library to download them from your own iCloud: on any connection when you reach a photo in your feed or share something, and on Wi-Fi to play videos and to add the rest to your feed. These downloads are between your iPhone and Apple.
 
-Manstu never contacts anybody but Apple. The links in Settings, such as the one to a page for questions, open in your browser.
+Manstu never contacts anybody but Apple. The links in Settings, such as the one to a page for questions, open outside Manstu. If you let your iPhone share analytics with app developers, Apple passes on reports of crashes and how often apps are used. They hold no photos, and Manstu adds nothing to them.
 
 ## When you share
 

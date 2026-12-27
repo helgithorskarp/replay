@@ -125,7 +125,7 @@ struct UnlockPageView: View {
                 : "The first ten stay yours. More are on the way."
         )
     }
-    private static let unreachable = "The App Store can’t be reached right now."
+    private static let unreachable = "This can’t be bought right now."
 
     /// Never one: nobody is asked before ten of them wait.
     private var title: String { "\(waiting.count.formatted()) more posts are waiting" }

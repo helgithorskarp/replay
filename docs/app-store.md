@@ -50,7 +50,7 @@ Replay, the first name. People meet it only in the project's address on GitHub.
 <!-- limit 4000 -->
 > You took a hundred photos that morning. Three of them are worth a post, and you will never go and look for them. Manstu does.
 >
-> It goes through your camera roll, puts the photos that belong together into one post, keeps the best of them and leaves out the rest: the screenshots, the receipts and the nine that look the same. A weekend away, a dinner, a Sunday walk, each with its date, and its place when the photo knows it. What comes out is a feed made only of your own life.
+> It goes through your camera roll, puts the photos that belong together into one post, keeps the best of them and leaves out the rest: the screenshots, the receipts and the nine that look the same. A weekend away, a dinner, a Sunday walk, each with its date, and its place when you were away from home. What comes out is a feed made only of your own life.
 >
 > Manstu is Icelandic for “do you remember?”.
 >
@@ -60,7 +60,7 @@ Replay, the first name. People meet it only in the project's address on GitHub.
 > • Full screen, one memory at a time
 > • No filters, and nothing in your photos is changed. Hold a photo that fills the screen to see all of it
 > • Videos play where they belong, with their own sound when you tap
-> • Quiet music picked to suit each memory, or your own songs
+> • Music picked to suit each memory, or your own songs
 >
 > YOURS ALONE
 > • Everything happens on your iPhone
@@ -75,7 +75,7 @@ Replay, the first name. People meet it only in the project's address on GitHub.
 >
 > Manstu works with all your photos or only the ones you pick. It never changes or deletes anything in your library.
 >
-> Needs an iPhone with iOS 26. Your feed opens with its first posts and grows while Manstu looks through the rest. With a very large library that can take twenty minutes or more. Photos kept only in iCloud are downloaded by Apple’s photo library: over Wi-Fi to join your feed, and as you reach them.
+> Needs an iPhone with iOS 26 or later. Your feed opens with its first posts and grows while Manstu looks through the rest. With a very large library that can take twenty minutes or more. Photos kept only in iCloud are downloaded by Apple’s photo library: over Wi-Fi to join your feed, and as you reach them.
 
 If the unlock is switched on, add as the second paragraph:
 
@@ -141,7 +141,7 @@ Expected result: 4+.
 | Age assurance | No |
 | Unrestricted web access | No |
 | User-generated content | No. People see only their own library, and nothing is distributed. |
-| Social media | No. "Feed" and "post" mean somebody's own photos, on their own phone. Nobody else sees them, and there is nobody to follow or to answer. |
+| Social media | No. "Feed" and "post" mean somebody's own photos, on their own phone. Nobody else gets them unless that person shares one, and there is nobody to follow or to answer. |
 | Social media disabled for users under 13 | Does not apply, there is none. |
 | Messaging and chat | No. Sharing opens the system's share sheet. |
 | Shared location | No. Shared photos carry no location, and the app never asks where the phone is. |
@@ -160,7 +160,9 @@ Expected result: 4+.
 The questions are those of Apple's page on 27 December 2026
 (developer.apple.com/help/app-store-connect/reference/app-information/age-ratings-values-and-definitions).
 They ask about what the app brings and spreads, not about what somebody has in
-their own photo library.
+their own photo library. Two songs without words are listed in the credits as
+"Hangover" and "Where I’m High". Before answering None about alcohol and drugs,
+leave those two out of the app.
 
 ## Other declarations
 
@@ -186,25 +188,25 @@ their own photo library.
 
 ## Notes for App Review
 
-> Manstu builds a feed out of the photos on the phone, so on a phone with an empty library there is nothing to show. Please use a device with at least 200 photos and videos taken by its own camera over several months. Screenshots and saved pictures are left out on purpose.
+> Manstu builds a feed out of the photos on the phone, so on a phone with an empty library there is nothing to show. Please use a device with at least 200 photos and videos taken by its own camera over several months. Most screenshots and saved pictures are left out on purpose.
 >
 > 1. Open the app, tap "Make my feed" and allow access to photos. Limited access works too; picking 50 or more photos gives a better result.
-> 2. The app reads the library, with a count and, when it takes minutes, the time left. Please keep the app open. The feed opens with its first posts, after about half a minute on a new iPhone. The rest is looked at behind it, and more posts join. With 15,000 photos that took 18 minutes.
-> 3. Swipe up for the next post. Where a post has more pages, swipe sideways. Double tap keeps a post. The menu at the top right holds Loved, Settings, another song and the two ways to hide. It leaves while you read; tap a photo to bring it back.
+> 2. The app reads the library and shows a count, and if the first posts take minutes, about how many are left. Please keep the app open. The feed opens with its first posts, after about half a minute on a new iPhone. The rest of a large library is looked at behind it, and more posts join. With 15,000 photos that took 18 minutes.
+> 3. Swipe up for the next post. Where a post has more pages, swipe sideways. Double tap keeps a post. On a post, the menu at the top right holds Loved, Settings, the two ways to hide and, while one of the app's songs plays, another song. It leaves while you read; tap a photo to bring it back.
 >
-> "Feed" and "post" mean the person's own photos. Only the owner of the phone sees them. Nothing is published, and there is no content from other people.
+> "Feed" and "post" mean photos and videos from the person's own library. The app gives them to nobody unless that person shares one. Nothing is published, and nobody can post or write to others in the app.
 >
 > There is no account and no server. The app works in Airplane Mode with the photos that are on the phone. Its only network use is Apple's photo library fetching photos that are kept only in iCloud, so a library that is all in iCloud needs Wi-Fi for its first feed.
 >
-> The background task "is.replay.app.index-library" goes on reading the library while the phone charges, with the photos that wait in iCloud when there is Wi-Fi. It does nothing else.
+> The background task "is.replay.app.index-library" goes on reading the library while the phone charges, with the photos that wait in iCloud when there is Wi-Fi, and makes posts of what it has read. It does nothing else.
 >
 > The app contains the code for one purchase, is.replay.app.unlock. It is switched off in this version: nothing is for sale, no page or button for it can be reached, and the App Store is not contacted.
 >
-> The privacy policy and all licences are in the app, under Settings.
+> The privacy policy, the credits and the licence of each song and source are in the app, under Settings.
 
 With the unlock on, put this in place of the paragraph about the purchase:
 
-> The page after the tenth post offers one non-consumable purchase, is.replay.app.unlock. It appears only when at least ten more posts are waiting. The first ten stay readable without paying. Restore purchase is on that page and in Settings.
+> The page after the free posts, the first ten, offers one non-consumable purchase, is.replay.app.unlock. It appears only when at least ten more posts are waiting. The first ten stay readable without paying. Restore purchase is on that page and in Settings.
 
 Attach a screen recording of these steps, because the result depends on the
 library of whoever tests it.
@@ -215,15 +217,15 @@ Answers that are true of the code, ready to send.
 
 **What does the app do with photos?**
 
-> It reads them on the phone to choose, group and order them into a feed. Apple's Vision framework does the reading. No photo, and nothing learned from one, is sent to us or to anybody else. The app has no server.
+> It reads them on the phone to choose, group and order them into a feed. Apple's Vision framework does most of the reading, and all of it happens on the phone. The app sends no photo, and nothing learned from one, to us or to anybody else. Only the person can share one. The app has no server.
 
 **Does it use face data? Which, and what for?**
 
-> Yes, on the phone only. With Apple's Vision framework the app finds where the faces in a photo are and how well they came out. It uses that to choose photos and to lay out pages without cutting through a face. Where somebody took several photos of one moment, it also looks, with Vision and Core Image, whether the people in them smile, laugh, have their eyes shut or look away, only to choose among those photos. It never works out who somebody is, and it never compares faces to tell whether two of them are the same person.
+> Yes, on the phone only. With Apple's Vision framework the app finds where the faces in a photo are and how well they came out. It uses that to choose photos and to lay out pages that keep the main faces it found in the picture. Where somebody took several photos of one moment, it also looks, with Vision and Core Image, whether the people in them smile, laugh, have their eyes shut or look away, only to choose among those photos. It never works out who somebody is, and it never compares faces to tell whether two of them are the same person.
 
 **What of it is stored, and where?**
 
-> For each photo, and for the moments of a video that the app looked at: the positions of the faces and one number for how well they came out. For photos of one moment that were compared, also how many people smile, laugh, have their eyes shut or look away. The outline of the eyes and lips is used while a photo is looked at and is not stored. The app also keeps a very small grey copy of nearly every photo and video, 96 pixels along the longer side, and a row of numbers that describes the whole picture, to know a repeat again. People can be recognised in such a copy. All of this is in the app's own folder on the phone and is left out of backups. For each post it notes how many people were seen in it, how many faces the picture it opens on has, how large the largest face is, and which part of a photo a page shows, which is chosen so that it holds the faces. For the posts the person loved or hid, these notes are part of their own backup.
+> For each photo: the positions of the faces and one number for how well they came out. For the moments of a video that the app looked at: the positions of the faces. For photos of one moment that were compared, also how many people smile, laugh, have their eyes shut or look away. The outline of the eyes and lips is found while a photo is looked at and is not stored. The app also keeps a very small grey copy of nearly every photo and video, 96 pixels along the longer side, and a row of numbers that describes the whole picture, to know a repeat again. People can be recognised in such a copy. All of this is in the app's own folder on the phone and is left out of backups. For each post it notes how many people were seen in it, how many faces the picture it opens on has, how large the largest face is, and which part of a photo a page shows, which is chosen so that it holds the faces. For the posts the person loved or hid, these notes are part of their own backup.
 
 **How long is it kept?**
 
@@ -231,7 +233,7 @@ Answers that are true of the code, ready to send.
 
 **Is it shared with anybody?**
 
-> No. The app has no server and contacts no third party. Neither we nor anybody else receives any of it.
+> No. The app has no server and contacts no third party. It sends none of it to us or to anybody else.
 
 **Where does the privacy policy say so?**
 
@@ -239,15 +241,15 @@ Answers that are true of the code, ready to send.
 
 **Does it send personal data to a third-party AI service?**
 
-> No. The app contacts no such service, and no other server of any kind.
+> No. The app contacts no such service. Its only network use is Apple's photo library fetching photos and videos from the person's own iCloud.
 
 **Why does it ask for the whole library, and does it work with less?**
 
-> The feed is made of everything somebody has photographed, so all of it gives the best result. Limited access works in full: the feed is made of the chosen photos, and Settings has a button to change them. Refusing leads to a page that explains how to allow it later.
+> The feed is chosen from everything somebody has photographed, so the whole library gives the best result. Limited access works too: the feed is made of the chosen photos, and Settings has a button to change them. Refusing leads to a page that explains how to allow it later.
 
 **Why the background mode "processing"?**
 
-> Reading a large library takes time. The rest of it is read by one BGProcessingTask while the phone charges, with the photos that wait in iCloud when there is Wi-Fi. The app does nothing else in the background, and plays no sound there.
+> Reading a large library takes time. What is still unread when the app is closed is read by one BGProcessingTask while the phone charges, with the photos that wait in iCloud when there is Wi-Fi. Somebody who leaves while the first feed is being made finds it further on, because the app goes on with it for up to half a minute. It does nothing else in the background, and plays no sound there.
 
 **Why is the app's folder visible in the Files app?**
 
@@ -261,7 +263,7 @@ Open: true of the licences, but see the last section before sending it.
 
 **We only saw an empty page.**
 
-> The phone's library had no photos of its own, or only screenshots and saved pictures, which the app leaves out on purpose. Please use a phone with at least 200 photos taken by its camera, or see the attached recording.
+> The app found no photo there that it could make a post from. It leaves out screenshots, saved pictures and photos of documents on purpose, and photos kept only in iCloud need Wi-Fi first. Please use a phone with at least 200 photos taken by its camera, or see the attached recording.
 
 ## Screenshots
 

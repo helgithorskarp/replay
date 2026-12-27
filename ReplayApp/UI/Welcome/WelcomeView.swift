@@ -57,7 +57,10 @@ struct WelcomeView: View {
         VStack(alignment: .leading, spacing: ReplayStyle.pageWordsGap) {
             Button("Make my feed", action: askForPhotos)
                 .buttonStyle(PageButton())
-                .accessibilityHint("Asks for access to your photos")
+                // After Start over the answer is already there, and nothing is asked again.
+                .accessibilityHint(
+                    model.photoAuthorization == .notDetermined ? "Asks for access to your photos" : ""
+                )
             smallPrint
                 .allowsHitTesting(false)
         }

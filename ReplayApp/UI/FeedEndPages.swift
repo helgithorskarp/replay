@@ -11,7 +11,7 @@ struct LoadingMorePageView: View {
         MessageScreen(
             title: "More posts on the way",
             detail: (model.libraryRead.map { "\($0) read.\n" } ?? "")
-                + "The next post appears here by itself.",
+                + "New posts appear here by themselves.",
             earth: .feed
         )
     }
@@ -39,8 +39,8 @@ struct FinPageView: View {
         // They may have just picked some, and be standing here to see them.
         guard !model.isLookingAtPhotos else { return .looking(other: backToTop) }
         return .init(
-            title: "That’s everything you picked",
-            detail: "Add more photos and Manstu will build more posts.",
+            title: "That’s the last post",
+            detail: "Add more photos and Manstu will look for more posts.",
             action: .init("Add more photos") { model.presentLimitedLibraryPicker() },
             other: backToTop
         )
@@ -51,7 +51,7 @@ private extension MessageScreen.Words {
     /// A few photographs were just picked, and it is not known yet whether they
     /// make a post.
     static func looking(other: MessageScreen.Action? = nil) -> Self {
-        .init(title: "Looking through your photos", detail: "This takes a moment.", other: other)
+        .init(title: "Looking through your photos", detail: "New posts appear here by themselves.", other: other)
     }
 }
 
@@ -84,7 +84,7 @@ struct EmptyFeedView: View {
             return .looking(other: undo)
         case .nothingChosen:
             return .init(
-                title: "No photos picked yet",
+                title: "No photos picked",
                 detail: "Pick some, and Manstu will make a feed from them.",
                 action: .init("Pick photos") { model.presentLimitedLibraryPicker() },
                 other: settings
@@ -113,7 +113,7 @@ struct EmptyFeedView: View {
         case let .nothingUsable(count):
             return .init(
                 title: "Nothing to show yet",
-                detail: "Manstu looked through \(model.librarySays(count)) and couldn’t make a post from \(count == 1 ? "it" : "them"). It leaves out screenshots, saved pictures, photos of documents, and anything without a date.",
+                detail: "Manstu couldn’t make a post from the \(model.librarySays(count)) in your library. It leaves out screenshots, saved pictures and photos of documents.",
                 other: settings
             )
         case .nothingSince:
