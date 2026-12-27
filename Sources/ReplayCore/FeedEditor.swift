@@ -1600,7 +1600,9 @@ extension FeedRanker {
                     value -= 0.32 * near(card.place)
                 }
                 if card.month == prior.month { value -= 0.10 * near(card.month) }
-                for subject in card.subjects.intersection(prior.subjects) {
+                // In one order: a set has another one at every start, and with it the
+                // last digit of the value, which decides between two equals.
+                for subject in card.subjects.intersection(prior.subjects).sorted() {
                     // The same dog is the same dog. Another child, another table
                     // or something green behind two people is hardly noticed.
                     value -= near(subject) * (RecurringSubjectBudget.pet(subject) == nil

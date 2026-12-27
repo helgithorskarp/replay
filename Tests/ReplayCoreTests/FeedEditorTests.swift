@@ -295,6 +295,46 @@ struct FeedEditorTests {
                 order([first, great, other], slots: 2) == [1, 2])
     }
 
+    @Test("Which of two posts comes first is the same at every start")
+    func equalsKeepTheirPlace() {
+        // The dog and the baby each take something off what the second post is worth.
+        // Taken off in the order of a set, which is another one every time, the last
+        // digit moved, and with it who comes first when somebody else is as good.
+        var kept: [Set<String>] = []  // so that every set lies in another place
+        func both(_ appeal: Double, day: String, look: Int) -> FeedRanker.StorefrontCard {
+            let plain = card(appeal, day: day, look: look)
+            kept.append(["dog", "baby"])
+            return FeedRanker.StorefrontCard(
+                appeal: appeal, solo: false, clip: false, peopled: true, pages: 2,
+                collection: false, days: plain.days, events: plain.events,
+                month: day, place: "", subjects: ["dog", "baby"], cover: plain.cover
+            )
+        }
+        var changed = 0
+        for step in 0..<40 {
+            func comesFirst(against other: Double) -> Bool {
+                order(
+                    [
+                        both(0.80 + Double(step) / 997, day: "again", look: 1),
+                        card(other, day: "other", look: 2),
+                    ],
+                    after: [both(0.90, day: "first", look: 0)], slots: 1
+                ) == [0]
+            }
+            // As good as it, to the last digit.
+            var low = -1.0, high = 2.0
+            while low.nextUp < high {
+                let middle = (low + high) / 2
+                if comesFirst(against: middle) { low = middle } else { high = middle }
+            }
+            for other in [low.nextDown, low, high, high.nextUp] {
+                let first = comesFirst(against: other)
+                changed += (0..<20).count { _ in comesFirst(against: other) != first }
+            }
+        }
+        #expect(changed == 0)
+    }
+
     @Test("The second post of one pet waits until a dozen others have been met")
     func theSamePetLater() {
         let first = card(0.90, day: "first", subject: "dog", look: 0)
