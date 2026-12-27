@@ -51,6 +51,57 @@ struct ShippedGazetteerTests {
         #expect(try town(latitude, longitude).name == name)
     }
 
+    /// Ground that lies behind a border drawn from one town to the next: the campus Macau
+    /// leases inside Hengqin, river islands, quarters in a bend of the river.
+    @Test(arguments: [
+        // The University of Macau, and Hengqin on three sides of it.
+        ("Luhuan", 22.1284, 113.5438), ("Luhuan", 22.1239, 113.5456),
+        ("Luhuan", 22.1255, 113.5466), ("Luhuan", 22.1301, 113.5451),
+        ("Taipa", 22.1338, 113.5429), ("Taipa", 22.1353, 113.5455),
+        ("Zhuhai", 22.0998, 113.5306), ("Zhuhai", 22.1410, 113.5396),
+        ("Zhuhai", 22.1190, 113.5447), ("Zhuhai", 22.1307, 113.5388),
+        ("Taipa", 22.1588, 113.5423), ("Macau", 22.2112, 113.5389),
+        ("Zhuhai", 22.1972, 113.5314), ("Zhuhai", 22.2181, 113.5439),
+        // Quarters of Shenzhen on the river, and Hong Kong's north bank.
+        ("Shenzhen", 22.5051, 114.0488), ("Shenzhen", 22.5108, 114.0511),
+        ("Shenzhen", 22.5449, 114.1472), ("Shenzhen", 22.5466, 114.1494),
+        ("Shenzhen", 22.5475, 114.2299), ("Hong Kong", 22.5214, 114.0783),
+        ("Fanling", 22.5579, 114.1611), ("Sha Tau Kok", 22.5456, 114.2237),
+        // The Congo's islands and the villas behind them.
+        ("Kinshasa", -4.3227, 15.2144), ("Kinshasa", -4.3336, 15.2006),
+        ("Kinshasa", -4.3600, 15.1845), ("Brazzaville", -4.3088, 15.1813),
+        ("Lomé", 6.1200, 1.2053), ("Lomé", 6.1302, 1.2059),
+        ("Lomé", 6.1442, 1.2027), ("Aflao", 6.1119, 1.1952),
+        // N'Djamena goes on west of Kousséri, and Kousséri north of the first bend.
+        ("N'Djamena", 12.1007, 14.9881), ("N'Djamena", 12.1167, 14.9500),
+        ("N'Djamena", 12.0119, 15.0584), ("Kousséri", 12.1175, 15.0078),
+        ("Kousséri", 12.1138, 15.0175),
+    ])
+    func groundInABendOfTheBorderIsOnItsOwnSide(
+        _ name: String, _ latitude: Double, _ longitude: Double
+    ) throws {
+        #expect(try town(latitude, longitude).name == name)
+    }
+
+    /// Where no town of the right side is near, or several are, the one across the border
+    /// is still not the answer.
+    @Test(arguments: [
+        ("Zhuhai", 22.1320, 113.5432), ("Hong Kong", 22.1031, 114.0278),
+        ("Shenzhen", 22.5223, 114.0815), ("Shenzhen", 22.5340, 114.0906),
+    ])
+    func theTownAcrossTheBorderIsNotSaid(
+        _ abroad: String, _ latitude: Double, _ longitude: Double
+    ) throws {
+        let answer = try town(latitude, longitude)
+        #expect(answer.name != abroad)
+        #expect(!answer.rivals.contains(abroad))
+    }
+
+    /// Hong Kong's half of the port stands in Shenzhen, a few steps from the other half.
+    @Test func thePortTheyShareIsNotGivenToOneOfThem() throws {
+        #expect(try town(22.5012, 113.9453).name == nil)
+    }
+
     /// San Ysidro has no row of its own; which of the towns around it is said is another
     /// question, but none of them is in Mexico.
     @Test func theLastStreetsBeforeTheBorderAreNotAcrossIt() throws {
@@ -63,7 +114,7 @@ struct ShippedGazetteerTests {
     /// On the line itself nobody can say which side a photograph was taken on.
     @Test(arguments: [
         ("Windsor", 42.3220, -83.0450), ("Tijuana", 32.5340, -117.1220),
-        ("Macau", 22.2155, 113.5490), ("Aflao", 6.1200, 1.1990),
+        ("Macau", 22.2165, 113.5490), ("Aflao", 6.1200, 1.1990),
     ])
     func onTheBorderNobodyIsNamed(
         _ rival: String, _ latitude: Double, _ longitude: Double
