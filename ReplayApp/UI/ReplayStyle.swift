@@ -46,8 +46,8 @@ enum ReplayStyle {
     /// stands above the bottom of the glass.
     static let pageButton: CGFloat = 50
     static let pageButtonFloor: CGFloat = 74
-    /// The room between the words and the button they stand on.
-    static let pageWordsGap: CGFloat = 28
+    /// The room between a button and the words over it, and those under it.
+    static let pageWordsGap: CGFloat = 20
 
     // MARK: Type
 

@@ -58,6 +58,18 @@ struct PageSnapshot {
         return CGFloat(first) / Self.scale...CGFloat(last + 1) / Self.scale
     }
 
+    /// How much of the page is dark all the way across, from one row on.
+    func room(from y: CGFloat, upward: Bool = false, darkerThan level: Double = 0.4) -> CGFloat {
+        let step = upward ? -1 : 1
+        let first = Int((y * Self.scale).rounded()) + (upward ? -1 : 0)
+        var row = first
+        while (0..<height).contains(row), !(0..<width).contains(where: { x in
+            let found = pixel(x, row)
+            return max(found.red, found.green, found.blue) > level
+        }) { row += step }
+        return CGFloat(abs(row - first)) / Self.scale
+    }
+
     @MainActor
     static var scene: UIWindowScene? {
         UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first

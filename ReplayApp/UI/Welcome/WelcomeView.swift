@@ -54,16 +54,14 @@ struct WelcomeView: View {
     // MARK: The question
 
     private var ask: some View {
-        VStack(spacing: 0) {
+        VStack(alignment: .leading, spacing: ReplayStyle.pageWordsGap) {
             Button("Make my feed", action: askForPhotos)
                 .buttonStyle(PageButton())
                 .accessibilityHint("Asks for access to your photos")
             smallPrint
-                .padding(.vertical, 6)
-                .frame(maxWidth: .infinity, minHeight: ReplayStyle.button, alignment: .leading)
                 .allowsHitTesting(false)
         }
-        .padding(.bottom, ReplayStyle.pageButtonFloor - ReplayStyle.button)
+        .padding(.bottom, Self.floor)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { askHeight = $0 }
         .padding(.horizontal, ReplayStyle.margin)
         // Past this size nothing would be left of the earth.
@@ -71,14 +69,14 @@ struct WelcomeView: View {
     }
 
     private var smallPrint: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("No account, no uploads. All on this iPhone.")
-            Text("Full access makes the best feed.")
-        }
-        .font(ReplayStyle.small)
-        .foregroundStyle(ReplayStyle.secondInk)
-        .fixedSize(horizontal: false, vertical: true)
+        Text("No account, no uploads. All on this iPhone.\nFull access makes the best feed.")
+            .font(ReplayStyle.small)
+            .foregroundStyle(ReplayStyle.secondInk)
+            .fixedSize(horizontal: false, vertical: true)
     }
+
+    /// The last line stands as far down as the row under a button does elsewhere.
+    private static let floor: CGFloat = 36
 
     /// Only the words leave. The system asks its question over a calm earth.
     private func askForPhotos() {

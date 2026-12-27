@@ -1,6 +1,7 @@
 import Foundation
 import ImageIO
 import ReplayCore
+import SwiftUI
 import Testing
 import UIKit
 @testable import Replay
@@ -124,6 +125,37 @@ struct EarthPageTests {
             #expect(abs(size.height - rows.upperBound - ReplayStyle.pageButtonFloor) <= 1)
             #expect(abs(rows.upperBound - rows.lowerBound - ReplayStyle.pageButton) <= 1)
         }
+    }
+
+    @Test(
+        "The first page has the same room over its button and under it",
+        arguments: [CGSize(width: 440, height: 956), CGSize(width: 375, height: 667)]
+    )
+    func firstPage(size: CGSize) async throws {
+        // As on every day but the first, when the earth comes as the icon.
+        let hasArrived = UserDefaults.standard.object(forKey: Opening.hasArrivedKey)
+        UserDefaults.standard.set(true, forKey: Opening.hasArrivedKey)
+        defer { UserDefaults.standard.set(hasArrived, forKey: Opening.hasArrivedKey) }
+        let model = AppModel(photoLibrary: PhotoLibraryAdapter())
+        let page = try await PageSnapshot.of(
+            ZStack {
+                Color.black
+                WelcomeView(opening: Opening())
+            }
+            .environment(model),
+            size: size
+        ) { page in
+            // The words have come up all the way.
+            page.rows(like: .white, atX: size.width - 60).map {
+                page.colour(x: size.width - 60, y: ($0.lowerBound + $0.upperBound) / 2).red > 0.98
+            } ?? false
+        }
+        let button = try #require(page.rows(like: .white, atX: size.width - 60))
+        #expect(abs(button.upperBound - button.lowerBound - ReplayStyle.pageButton) <= 1)
+        let over = page.room(from: button.lowerBound, upward: true)
+        let under = page.room(from: button.upperBound)
+        #expect(abs(over - under) <= 4, "\(over) over it, \(under) under it")
+        #expect(under >= 16)
     }
 
     /// How many pixels of the earth are clearly warm. Below it stands the icon,
