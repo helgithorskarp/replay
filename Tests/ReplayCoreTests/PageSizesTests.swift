@@ -113,6 +113,97 @@ struct PageSizesTests {
         #expect(PageSizes.saved(among: habit).count == 40)
     }
 
+    /// Deliveries a day apart, in each somebody in the first picture and a bowl in the
+    /// others, or somebody the probe is not sure of.
+    private func deliveries(
+        _ count: Int, of size: Int, _ width: Int = 1_200, _ height: Int = 900,
+        apart: Double = 3
+    ) -> [AssetRecord] {
+        (0..<count).flatMap { day in
+            (0..<size).map { number in
+                still(
+                    ["child", "bowl", "doubt"][min(number, 2)] + "-\(day)-\(number)",
+                    width, height, day: Double(day) + Double(number) * apart / 86_400
+                )
+            }
+        }
+    }
+
+    private func keptOnceSeen(_ assets: [AssetRecord]) -> Set<String> {
+        var configuration = TuningConfiguration.default
+        configuration.junkProbe = JunkProbe(
+            weights: [-8, 0] + Array(repeating: 0, count: 11), bias: 3
+        )
+        let signals = Dictionary(uniqueKeysWithValues: assets.map { asset in
+            let isSeen = !asset.stableID.hasPrefix("bowl")
+            return (asset.stableID, VisionSignals(
+                assetID: asset.stableID, aestheticScore: 0.8,
+                faceRects: isSeen ? [.init(x: 0.3, y: 0.3, width: 0.3, height: 0.3)] : [],
+                featureVector: asset.stableID.hasPrefix("doubt") ? [0.7, 0.7] : [1, 0]
+            ))
+        })
+        return Set(assets.map(\.stableID)).subtracting(PageSizes.saved(
+            among: assets, signals: signals, configuration: configuration
+        ))
+    }
+
+    @Test("What a nursery sends again and again comes in, where somebody is in it", arguments: [
+        2, 3, 4, 6,
+    ])
+    func whatIsGiven(size: Int) {
+        for (width, height) in [(1_200, 900), (900, 1_200)] {
+            let sent = deliveries(8, of: size, width, height)
+            #expect(keptOnceSeen(sent) == Set(sent.map(\.stableID).filter {
+                $0.hasPrefix("child")
+            }))
+            // A finished feed that shows them keeps them.
+            #expect(PageSizes.saved(among: sent).isEmpty)
+        }
+        // A picture of theirs beside it changes nothing, nor does one off a page.
+        let sent = deliveries(8, of: size)
+        let pages = (0..<30).map { still("child-page-\($0)", 1_200, 675, day: Double($0) + 0.5) }
+        #expect(keptOnceSeen(sent + pages).count == 8)
+        #expect(PageSizes.saved(among: sent + pages).count == 30)
+    }
+
+    @Test("What was saved stays out: one by one, twice, or in the shapes of pages")
+    func whatIsSaved() {
+        #expect(keptOnceSeen(deliveries(40, of: 1)).isEmpty)
+        #expect(keptOnceSeen(deliveries(PageSizes.deliveries - 1, of: 4)).isEmpty)
+        #expect(keptOnceSeen(deliveries(20, of: 4, 1_200, 1_200)).isEmpty)
+        #expect(keptOnceSeen(deliveries(20, of: 4, 1_200, 630)).isEmpty)
+        #expect(keptOnceSeen(deliveries(20, of: 4, 800, 1_200)).isEmpty)
+        // Several on a day, but each found by itself.
+        #expect(keptOnceSeen(deliveries(20, of: 4, apart: 600)).isEmpty)
+        // Hardly ever together.
+        let habit = (0..<40).map { still("child-\($0)", 1_200, 900, day: 100 + Double($0)) }
+        #expect(keptOnceSeen(deliveries(5, of: 2) + habit).isEmpty)
+    }
+
+    @Test("A heart on one picture does not cost the others their place")
+    func aHeartAmongWhatIsGiven() {
+        let sent = deliveries(PageSizes.deliveries, of: 2).map { asset in
+            still(
+                asset.stableID, 1_200, 900, favourite: asset.stableID.hasPrefix("bowl"),
+                day: asset.creationDate.timeIntervalSince(Self.start) / 86_400
+            )
+        }
+        #expect(PageSizes.saved(among: sent).isEmpty)
+        #expect(keptOnceSeen(sent).count == sent.count)
+    }
+
+    @Test("What is given is still given when only a part of a large library is arranged")
+    func whatIsGivenInALargeLibrary() throws {
+        let sent = deliveries(10, of: 4)
+        let camera = (0..<400).map {
+            still("camera-\($0)", 4_032, 3_024, header: true, day: 20 + Double($0))
+        }
+        let part = try #require(Surroundings.of(
+            ["camera-399"], shown: ["child-3-0"], in: sent + camera, reach: 20
+        ))
+        #expect(PageSizes.saved(among: sent.filter { part.contains($0.stableID) }).isEmpty)
+    }
+
     @Test("A post somebody has loses the stranger and keeps the rest, unless they love it")
     func aPostThatIsAlreadyThere() {
         let day = (0..<6).map { still("own-\($0)", 4_032, 3_024, header: true) }

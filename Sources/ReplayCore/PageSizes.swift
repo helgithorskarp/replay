@@ -11,11 +11,25 @@ import Foundation
 ///
 /// A photographer hands an album out like that as well. So a size of which a dozen came
 /// on one day is somebody's day, and says nothing.
+///
+/// And so does a nursery, a school or a club that writes to the family through an app of
+/// its own. What it sends is seen by the way it comes: photographs in the shape a phone
+/// takes them in, all of one size, a few at a time and again and again. A page gives one
+/// picture, and the next page cuts its own to another shape. Most of what such an app
+/// sends is the room, the lunch and the boots, so of those pictures only the ones with
+/// somebody in them come in, and only if nothing about them looks saved.
 enum PageSizes {
     static let ofALink = 1_200
     static let ofANetwork = 1_080
     /// So many of one size on one day are an album.
     static let album = 12
+    /// Pictures that came no further apart than this came together.
+    static let together: TimeInterval = 60
+    /// On so many days somebody gives, and does not save a few by chance.
+    static let deliveries = 3
+    /// Surer than one in fifty is not worth more anywhere (`FullerFeed`). Of a hundred
+    /// pictures of people that were saved off pages in a real library none came so far.
+    static let sureNotSaved = 0.02
     /// What cameras make, and what an app of the reader's own cuts their pictures to.
     private static let photographs = [1, 5.0 / 4, 4.0 / 3, 3.0 / 2, 16.0 / 9]
     /// From here on upright is the screen of a phone.
@@ -24,7 +38,11 @@ enum PageSizes {
 
     /// Whether this still has such a size and nothing that speaks for a camera.
     static func isOne(_ asset: AssetRecord) -> Bool {
-        guard asset.mediaType == .photo, !asset.isScreenshot, !asset.isFavorite,
+        !asset.isFavorite && isOfSuchASize(asset)
+    }
+
+    private static func isOfSuchASize(_ asset: AssetRecord) -> Bool {
+        guard asset.mediaType == .photo, !asset.isScreenshot,
               !asset.provenance.headerAttested, asset.coordinate == nil,
               asset.pixelWidth > 0, asset.pixelHeight > 0
         else { return false }
@@ -37,10 +55,63 @@ enum PageSizes {
     }
 
     /// The stills that came off a page: of such a size, looked at for a camera's name
-    /// without finding one, and not part of an album.
+    /// without finding one, and neither part of an album nor given.
     static func saved(among assets: [AssetRecord]) -> Set<String> {
-        Set(batches(of: assets).filter { $0.count < album }.joined()
-            .filter(\.provenance.headerProvenAbsent).map(\.stableID))
+        let given = given(among: assets)
+        return Set(nobodySigned(among: assets).map(\.stableID)).subtracting(given)
+    }
+
+    /// The same once the pictures were looked at: of what was given, only what shows
+    /// somebody is kept. A finished feed asks the question above, because it holds none
+    /// of the others.
+    static func saved(
+        among assets: [AssetRecord], signals: [String: VisionSignals],
+        configuration: TuningConfiguration
+    ) -> Set<String> {
+        let given = given(among: assets)
+        return Set(nobodySigned(among: assets).filter { asset in
+            !given.contains(asset.stableID) || signals[asset.stableID].map {
+                showsSomebody($0, in: asset, configuration: configuration)
+            } != true
+        }.map(\.stableID))
+    }
+
+    private static func nobodySigned(among assets: [AssetRecord]) -> [AssetRecord] {
+        batches(of: assets).filter { $0.count < album }.joined()
+            .filter(\.provenance.headerProvenAbsent)
+    }
+
+    /// Somebody is in the picture, and the junk probe is sure of it by the picture alone:
+    /// that nobody signed it is known of all of these.
+    private static func showsSomebody(
+        _ signal: VisionSignals, in asset: AssetRecord, configuration: TuningConfiguration
+    ) -> Bool {
+        guard !signal.faceRects.isEmpty,
+              let junk = configuration.junkProbe?.probabilityWithoutTheHeader(
+                  embedding: signal.featureVector,
+                  scalars: JunkProbe.assetScalars(asset: asset, signal: signal)
+              )
+        else { return false }
+        return junk <= sureNotSaved
+    }
+
+    /// What somebody gives the reader again and again: of one size and in a phone's
+    /// shape, and most of it came a few at a time. A picture with a heart counts here,
+    /// or the heart would take the others out.
+    private static func given(among assets: [AssetRecord]) -> Set<String> {
+        let sizes = Dictionary(grouping: assets.lazy.filter {
+            isOfSuchASize($0) && CaptureShapes.isAPhonesPhotograph($0)
+        }) { [max($0.pixelWidth, $0.pixelHeight), min($0.pixelWidth, $0.pixelHeight)] }
+        return Set(sizes.values.filter { pictures in
+            let dates = pictures.map(\.creationDate).sorted()
+            let notAlone = dates.indices.filter {
+                $0 > 0 && dates[$0].timeIntervalSince(dates[$0 - 1]) <= together
+                    || $0 + 1 < dates.count
+                        && dates[$0 + 1].timeIntervalSince(dates[$0]) <= together
+            }
+            return Set(notAlone.map { day(of: dates[$0]) }).count >= deliveries
+                && notAlone.count * 2 > dates.count
+        }.joined().map(\.stableID))
     }
 
     /// These posts without such pictures. A finished feed keeps its stories whatever is
@@ -67,10 +138,15 @@ enum PageSizes {
         }
     }
 
-    /// The albums. Only their number shows what they are, so whoever looks at a part of
-    /// a library has to look at all of an album.
+    /// The albums, and what was given. Only their number shows what they are, so whoever
+    /// looks at a part of a library has to look at all of them.
     static func albums(in assets: [AssetRecord]) -> Set<String> {
         Set(batches(of: assets).filter { $0.count >= album }.joined().map(\.stableID))
+            .union(given(among: assets))
+    }
+
+    private static func day(of date: Date) -> Int {
+        Int((date.timeIntervalSince1970 / 86_400).rounded(.down))
     }
 
     /// Those of one size on one day, whether or not their files have been read.
@@ -78,7 +154,7 @@ enum PageSizes {
         struct Batch: Hashable { let day, long, short: Int }
         return Array(Dictionary(grouping: assets.lazy.filter(isOne)) {
             Batch(
-                day: Int(($0.creationDate.timeIntervalSince1970 / 86_400).rounded(.down)),
+                day: day(of: $0.creationDate),
                 long: max($0.pixelWidth, $0.pixelHeight),
                 short: min($0.pixelWidth, $0.pixelHeight)
             )

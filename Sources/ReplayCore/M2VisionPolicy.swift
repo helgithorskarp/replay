@@ -881,7 +881,9 @@ public enum CoreDedupePolicy {
         }
 
         let offAPage = RuleSwitches.isDisabled("wall.savedImage")
-            ? [] : PageSizes.saved(among: sortedAssets)
+            ? [] : PageSizes.saved(
+                among: sortedAssets, signals: signals, configuration: configuration
+            )
 
         var dispositions: [String: AssetDisposition] = [:]
         // Frames the probe convicted with nothing to corroborate it, reported for audit.
