@@ -18,6 +18,8 @@ extension PostSpec {
         switch archetype {
         case .heroShot: minimum = 1
         case .thenAndNow: minimum = 2
+        case .montage where wasOnePicture && kept.first == orderedAssetIDs.first:
+            minimum = 1
         default:
             // A post that was already smaller than this shipped whole, and
             // stops being itself as soon as one photograph goes.
@@ -30,6 +32,7 @@ extension PostSpec {
 
         var post = self
         post.orderedAssetIDs = kept
+        if kept.count == 1, wasOnePicture { post.archetype = .heroShot }
         for id in gone {
             post.cropRects.removeValue(forKey: id)
             post.videoTrims.removeValue(forKey: id)
@@ -65,6 +68,12 @@ extension PostSpec {
         post.captionFamily = caption.copy.family
         post.captionNamesNothing = caption.namesNothing
         return post
+    }
+
+    /// Whether this began as one good picture and was given others of its minute. The
+    /// name it was made under says so, and that one stays the picture it opens on.
+    private var wasOnePicture: Bool {
+        provenance.candidateID.contains(":\(PostArchetype.heroShot.rawValue):")
     }
 
     /// This post after more pictures of its own minutes have joined it. They show the same

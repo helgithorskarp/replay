@@ -327,6 +327,39 @@ struct VisitOrderTests {
         #expect(without(["1", "2"], hero) == nil)
     }
 
+    /// One good picture that was given others of its minute is a post by itself again when
+    /// they go. Without that picture the others are none.
+    @Test
+    func aLonePictureOutlivesTheCompanyItWasGiven() {
+        func joined(_ ids: [String], bornAs archetype: PostArchetype) -> PostSpec {
+            var grown = post("day", assets: ids)
+            grown.provenance.candidateID = "day:\(archetype.rawValue):v0:7"
+            grown.layout = .carousel
+            return grown
+        }
+        func without(_ gone: Set<String>, _ post: PostSpec) -> PostSpec? {
+            post.removing(
+                gone, assets: records([post]), deviceTimeZone: zone,
+                configuration: .default
+            )
+        }
+        let pair = joined(["good", "blurry"], bornAs: .heroShot)
+        let alone = without(["blurry"], pair)
+        #expect(alone?.orderedAssetIDs == ["good"])
+        #expect(alone?.archetype == .heroShot)
+        #expect(alone?.drawnLayout == .single)
+        #expect(alone?.id == pair.id)
+        #expect(without(["good"], pair) == nil)
+        #expect(without(["good", "blurry"], pair) == nil)
+
+        let three = joined(["good", "blurry", "clip"], bornAs: .heroShot)
+        #expect(without(["blurry"], three)?.orderedAssetIDs == ["good", "clip"])
+        #expect(without(["blurry"], three)?.archetype == .montage)
+        #expect(without(["blurry", "clip"], three)?.orderedAssetIDs == ["good"])
+        // Two pictures that were only a post together still are.
+        #expect(without(["blurry"], joined(["good", "blurry"], bornAs: .montage)) == nil)
+    }
+
     @Test
     func theCaptionIsWrittenAgainFromWhatIsLeft() throws {
         var trip = post("trip", assets: ["1", "2", "3", "4"])
