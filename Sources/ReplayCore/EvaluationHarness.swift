@@ -322,7 +322,7 @@ public enum EvaluationHarnessError: Error, LocalizedError {
         case .invalidTrack(let id, let reason):
             "Music track '\(id)' is invalid: \(reason)."
         case .unreadableSnapshot:
-            "The index snapshot is not valid Replay JSON."
+            "The index snapshot is not valid JSON for this app."
         case .unsupportedSnapshotSchema(let version):
             "Index snapshot schema \(version) is unsupported."
         }

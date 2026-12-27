@@ -41,7 +41,7 @@ struct WelcomeView: View {
     private var pitch: some View {
         PageWords(
             title: "Do you remember?",
-            detail: "That’s what Manstu means in Icelandic.\nIt turns your camera roll into posts.",
+            detail: "That’s what Manstu means in Icelandic.\nThe app turns your camera roll into posts.",
             // It would be a shadow on the cream of the icon.
             isOverNight: isEarthWhole || typeSize.isAccessibilitySize
         ) {

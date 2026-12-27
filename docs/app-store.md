@@ -31,8 +31,9 @@ stores of sixteen countries was called that, and there was no trademark in TMvie
 or in the Icelandic register. App Store Connect has the last word when the app is
 created. The second choice is "Manstu: Camera Roll Feed".
 
-The name under the icon is "Manstu". The code, the bundle id and the app's own
-folder on the phone keep the first name, Replay. Nobody sees those.
+The name under the icon is "Manstu", and so is the folder in the Files app. The
+code, the bundle id and the hidden folder where the app keeps its notes still say
+Replay, the first name. People meet it only in the project's address on GitHub.
 
 ## Subtitle
 
