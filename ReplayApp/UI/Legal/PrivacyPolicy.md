@@ -16,11 +16,15 @@ Manstu never changes, moves or deletes anything in your photo library.
 
 ## What Manstu keeps on your iPhone
 
-To build your feed, Manstu keeps notes about your photos: the date and place, what seems to be in the picture, whether there are faces and where (never whose they are), and words that can be read in it. It also keeps the feed itself, the posts you loved or hid, your settings, any songs you added, and a short record of how long its own work took.
+To build your feed, Manstu keeps notes about your photos and videos: the date and place, what seems to be in the picture, and words that can be read in it. It also keeps the feed itself, the posts you loved or hid, your settings, any songs you added, and a short record of how long its own work took.
+
+About faces it notes where they are in the picture and how well they came out. Where you took several photos of one moment, it also notes how many people smile, laugh, have their eyes shut or look away, only to choose among those photos. It never works out who somebody is, and it never sends any of this to anybody.
+
+To know the same picture again, Manstu also keeps a very small grey copy of nearly every photo and video it has looked at, 96 pixels along the longer side, and a row of numbers that describes how it looks. People can still be recognised in such a copy. Both stay on your iPhone and out of your backups. When you delete a photo, its small copy and its numbers can stay behind. Start over, at the bottom of Settings, removes them all.
 
 The names of places come from a list inside the app. Manstu does not look your locations up anywhere.
 
-If you back up your iPhone, what you loved and hid, how far you have read, your settings and any songs you added are part of that backup. The notes about your photos are left out, because Manstu can make them again.
+If you back up your iPhone, the backup holds what you loved and hid, with Manstu’s notes on those posts, how far you have read, your settings and any songs you added. It also holds a list of the posts Manstu has made: their headings, which are places and dates, and the identifiers Photos gives to the pictures in them. The pictures themselves are not in it, and all other notes about your photos are left out, because Manstu can make them again.
 
 ## When Manstu uses the internet
 
@@ -30,11 +34,11 @@ Manstu never contacts anybody but Apple. The links in Settings, such as the one 
 
 ## When you share
 
-You choose what to share and where it goes. Manstu leaves the location out of the copy it hands over. A page with several photos goes out as one new picture, and its file says it was made with Manstu. Your own songs are never part of it. After that, the app or person you sent it to decides what happens to it.
+You choose what to share and where it goes. Manstu leaves the location out of the photos and videos it hands over. The picture of the earth that you can share from the last page is different: it shows a light at each place in your feed, without its name. A page with several photos goes out as one new picture, and its file says it was made with Manstu. Your own songs are never part of it. After that, the app or person you sent it to decides what happens to it.
 
 ## How to delete it all
 
-Start over, at the bottom of Settings in Manstu, clears your feed, what you loved or hid, your settings and all the notes above. The songs you added stay until you delete them, in Settings or in the Files app. Deleting Manstu removes everything, songs included. Your photo library is not touched either way.
+Start over, at the bottom of Settings in Manstu, clears your feed, what you loved or hid, your settings and all the notes and small copies above. The songs you added stay until you delete them, in Settings or in the Files app. Deleting Manstu removes everything, songs included. Your photo library is not touched either way.
 
 ## Children
 

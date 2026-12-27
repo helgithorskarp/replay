@@ -50,15 +50,15 @@ Replay, the first name. People meet it only in the project's address on GitHub.
 <!-- limit 4000 -->
 > You took a hundred photos that morning. Three of them are worth a post, and you will never go and look for them. Manstu does.
 >
-> It goes through your camera roll, puts the photos that belong together into one post, keeps the best of them and leaves out the rest: the screenshots, the receipts and the nine that look the same. A weekend away, a dinner, a year of the same walk, each with its place and its date. What comes out is a feed made only of your own life.
+> It goes through your camera roll, puts the photos that belong together into one post, keeps the best of them and leaves out the rest: the screenshots, the receipts and the nine that look the same. A weekend away, a dinner, a Sunday walk, each with its date, and its place when the photo knows it. What comes out is a feed made only of your own life.
 >
 > Manstu is Icelandic for “do you remember?”.
 >
-> Swipe up for the next memory. Swipe sideways for the rest of that day.
+> Swipe up for the next memory. Where a post has more pages, swipe sideways.
 >
 > MADE FOR LOOKING
 > • Full screen, one memory at a time
-> • Every photo as you took it, with no filters
+> • No filters, and nothing in your photos is changed. Hold a photo that fills the screen to see all of it
 > • Videos play where they belong, with their own sound when you tap
 > • Quiet music picked to suit each memory, or your own songs
 >
@@ -66,7 +66,7 @@ Replay, the first name. People meet it only in the project's address on GitHub.
 > • Everything happens on your iPhone
 > • No account, no ads, no tracking, no analytics
 > • Your photos are never uploaded
-> • Works in Airplane Mode
+> • Works in Airplane Mode, with the photos that are on your iPhone
 >
 > KEEP, HIDE, SHARE
 > • Double tap to keep a post in Loved
@@ -75,7 +75,7 @@ Replay, the first name. People meet it only in the project's address on GitHub.
 >
 > Manstu works with all your photos or only the ones you pick. It never changes or deletes anything in your library.
 >
-> Needs an iPhone with iOS 26. The first look through a large library takes a few minutes. Photos kept only in iCloud are downloaded by Apple’s photo library: over Wi-Fi to join your feed, and as you reach them.
+> Needs an iPhone with iOS 26. Your feed opens with its first posts and grows while Manstu looks through the rest. With a very large library that can take twenty minutes or more. Photos kept only in iCloud are downloaded by Apple’s photo library: over Wi-Fi to join your feed, and as you reach them.
 
 If the unlock is switched on, add as the second paragraph:
 
@@ -87,7 +87,7 @@ Words already in the name and subtitle count on their own, so they are not
 repeated here.
 
 <!-- limit 100 -->
-> memories,recap,feed,album,gallery,slideshow,diary,journal,throwback,flashback,travel,family,private
+> memories,recap,feed,album,gallery,nostalgia,diary,journal,throwback,flashback,travel,family,private
 
 ## Category
 
@@ -105,8 +105,11 @@ Answer: **Data Not Collected**.
 Apple counts data as collected when it leaves the phone and the developer or a
 partner can read it. Nothing the app reads or writes leaves the phone that way:
 
-- Photos, places, faces and text in pictures are read on the phone and stored
-  in the app's own folder.
+- Photos are read on the phone. What the app notes about them (places, faces,
+  text) and a very small grey copy of nearly each one are stored in the app's
+  own folder.
+- What the person loved and hid, and the headings of the posts, go into their
+  own backup of the phone, if they make one. The developer cannot read it.
 - Photos kept in iCloud are downloaded by Apple's photo library from the
   person's own account. The developer is not part of it.
 - With the unlock on, the App Store tells the app that a purchase was made.
@@ -134,23 +137,40 @@ Expected result: 4+.
 
 | Question | Answer |
 | --- | --- |
-| Parental controls, age assurance | No |
+| Parental controls | No |
+| Age assurance | No |
 | Unrestricted web access | No |
-| User-generated content shown to others | No. People see only their own library. |
-| Messaging and chat | No |
+| User-generated content | No. People see only their own library, and nothing is distributed. |
+| Social media | No. "Feed" and "post" mean somebody's own photos, on their own phone. Nobody else sees them, and there is nobody to follow or to answer. |
+| Social media disabled for users under 13 | Does not apply, there is none. |
+| Messaging and chat | No. Sharing opens the system's share sheet. |
+| Shared location | No. Shared photos carry no location, and the app never asks where the phone is. |
 | Advertising | No |
-| Profanity, horror, alcohol, drugs, sexual content, nudity, violence, weapons | None. The app brings no such content. |
-| Medical or wellness topics | No |
-| Contests, gambling, loot boxes | No |
+| Profanity or crude humor, horror or fear themes | None. The app brings no such content. |
+| Alcohol, tobacco or drug use or references | None |
+| Dating and relationships | None |
+| Medical or treatment information, health or wellness topics | No |
+| Mature or suggestive themes | None |
+| Sexual content or nudity, graphic sexual content and nudity | None |
+| Cartoon, realistic, or prolonged graphic violence | None |
+| Guns or other weapons | None |
+| Gambling, simulated gambling | No |
+| Contests, loot boxes | No |
+
+The questions are those of Apple's page on 27 December 2026
+(developer.apple.com/help/app-store-connect/reference/app-information/age-ratings-values-and-definitions).
+They ask about what the app brings and spreads, not about what somebody has in
+their own photo library.
 
 ## Other declarations
 
 - **Encryption:** none beyond Apple's own. `ITSAppUsesNonExemptEncryption` is
   already set to false.
-- **Content rights:** yes, the app contains third-party content, and yes, there
-  are rights to it: 47 songs under CC0 and CC BY, place names from GeoNames
-  under CC BY 4.0, map data from Natural Earth in the public domain. All are
-  credited in Settings, Credits and licences. The two files of weights
+- **Content rights:** yes, the app contains third-party content: 47 songs under
+  CC0 and CC BY, place names from GeoNames under CC BY 4.0, map data from
+  Natural Earth in the public domain. All are credited in Settings, Credits and
+  licences. **Whether there are all the rights Apple asks for is open for the
+  songs; see the last section before answering.** The two files of weights
   (`InterestHead`, `JunkProbe`) were made for this app and hold numbers, no
   pictures. The app brings no photographs and no videos of its own.
 - **Sign-in:** none, so no demo account.
@@ -169,16 +189,20 @@ Expected result: 4+.
 > Manstu builds a feed out of the photos on the phone, so on a phone with an empty library there is nothing to show. Please use a device with at least 200 photos and videos taken by its own camera over several months. Screenshots and saved pictures are left out on purpose.
 >
 > 1. Open the app, tap "Make my feed" and allow access to photos. Limited access works too; picking 50 or more photos gives a better result.
-> 2. The app reads the library, with a count and the time left. This takes a few minutes on a large library. Please keep the app open.
-> 3. Swipe up for the next post and sideways for more of the same post. Double tap keeps a post. The menu at the top right holds Loved, Settings, another song and the two ways to hide. It leaves while you read; tap a photo to bring it back.
+> 2. The app reads the library, with a count and, when it takes minutes, the time left. Please keep the app open. The feed opens with its first posts, after about half a minute on a new iPhone. The rest is looked at behind it, and more posts join. With 15,000 photos that took 18 minutes.
+> 3. Swipe up for the next post. Where a post has more pages, swipe sideways. Double tap keeps a post. The menu at the top right holds Loved, Settings, another song and the two ways to hide. It leaves while you read; tap a photo to bring it back.
 >
-> There is no account and no server. The app works in Airplane Mode. Its only network use is Apple's photo library fetching photos that are kept in iCloud.
+> "Feed" and "post" mean the person's own photos. Only the owner of the phone sees them. Nothing is published, and there is no content from other people.
 >
-> The background task "is.replay.app.index-library" goes on reading the library while the phone charges. It does nothing else.
+> There is no account and no server. The app works in Airplane Mode with the photos that are on the phone. Its only network use is Apple's photo library fetching photos that are kept only in iCloud, so a library that is all in iCloud needs Wi-Fi for its first feed.
+>
+> The background task "is.replay.app.index-library" goes on reading the library while the phone charges, with the photos that wait in iCloud when there is Wi-Fi. It does nothing else.
+>
+> The app contains the code for one purchase, is.replay.app.unlock. It is switched off in this version: nothing is for sale, no page or button for it can be reached, and the App Store is not contacted.
 >
 > The privacy policy and all licences are in the app, under Settings.
 
-With the unlock on, add:
+With the unlock on, put this in place of the paragraph about the purchase:
 
 > The page after the tenth post offers one non-consumable purchase, is.replay.app.unlock. It appears only when at least ten more posts are waiting. The first ten stay readable without paying. Restore purchase is on that page and in Settings.
 
@@ -193,9 +217,25 @@ Answers that are true of the code, ready to send.
 
 > It reads them on the phone to choose, group and order them into a feed. Apple's Vision framework does the reading. No photo, and nothing learned from one, is sent to us or to anybody else. The app has no server.
 
-**Does it use face data?**
+**Does it use face data? Which, and what for?**
 
-> It finds out whether there is a face in a photo and where in the picture it is, with Apple's Vision framework. It uses that to choose photos and to lay out pages. It does not recognise who anybody is, and it does not compare faces. The positions are kept in the app's own folder on the phone until the person chooses Start over in Settings or deletes the app. They are never shared, with anybody. The privacy policy says this under What Manstu keeps on your iPhone.
+> Yes, on the phone only. With Apple's Vision framework the app finds where the faces in a photo are and how well they came out. It uses that to choose photos and to lay out pages without cutting through a face. Where somebody took several photos of one moment, it also looks, with Vision and Core Image, whether the people in them smile, laugh, have their eyes shut or look away, only to choose among those photos. It never works out who somebody is, and it never compares faces to tell whether two of them are the same person.
+
+**What of it is stored, and where?**
+
+> For each photo: the positions of the faces, one number for how well they came out, and, for photos of one moment that were compared, how many people smile, laugh, have their eyes shut or look away. The outline of the eyes and lips is used while a photo is looked at and is not stored. The app also keeps a very small grey copy of nearly every photo, 96 pixels along the longer side, and a row of numbers that describes the whole picture, to know a repeat again. People can be recognised in such a copy. All of this is in the app's own folder on the phone and is left out of backups. With the notes on posts the person loved or hid, which are part of their own backup, goes how many people were seen in them.
+
+**How long is it kept?**
+
+> The notes on a photo go when it has been deleted and the app has read the library again. Its grey copy and its row of numbers can stay longer. Start over in Settings, or deleting the app, removes everything at once.
+
+**Is it shared with anybody?**
+
+> No. The app has no server and contacts no third party. Neither we nor anybody else receives any of it.
+
+**Where does the privacy policy say so?**
+
+> Under What Manstu keeps on your iPhone, in the paragraphs that begin "About faces" and "To know the same picture again". The policy is in the app, under Settings, and at the address given in App Store Connect.
 
 **Does it send personal data to a third-party AI service?**
 
@@ -207,13 +247,15 @@ Answers that are true of the code, ready to send.
 
 **Why the background mode "processing"?**
 
-> Reading a large library takes time. The rest of it is read by one BGProcessingTask while the phone charges. The app does nothing else in the background, and plays no sound there.
+> Reading a large library takes time. The rest of it is read by one BGProcessingTask while the phone charges, with the photos that wait in iCloud when there is Wi-Fi. The app does nothing else in the background, and plays no sound there.
 
 **Why is the app's folder visible in the Files app?**
 
 > People can add their own songs there, in the folder Music, and the feed plays those instead. Nothing else is in it. The songs are never part of what is shared.
 
 **Do you have the rights to the music?**
+
+Open: true of the licences, but see the last section before sending it.
 
 > Yes. All 47 songs are published under CC0 or Creative Commons Attribution, which allow use in an app. Title, artist, source and licence of each are in Settings, Credits and licences.
 
@@ -285,7 +327,29 @@ a local App Store that charges nothing.
   which is a placeholder and not a proposal.
 - **Seller details.** The name shown as the seller, the copyright line, and for
   the European Union whether you act as a trader, which publishes an address.
-- **Countries.** The app is in English only.
+- **Countries (the owner decides).** Proposed for 1.0: all but China mainland. An
+  app offered there has to complete two declarations on the App Compliance page,
+  on AI-generated content and on a security assessment, and is not available
+  there until Apple has verified them. It may also need an ICP filing number,
+  which is not settled. The other countries do not wait for any of it. The app
+  is in English only.
+- **Age assurance (the owner decides).** Texas and Brazil have rules on the age of
+  people who use apps, and California from 1 January 2027
+  (developer.apple.com/support/age-assurance). Apple's way to follow them is its
+  Declared Age Range API, and for Texas also a parent's consent to a significant
+  change. This app does not ask for an age: it has no account, sells nothing,
+  shows nothing by other people and is the same for everybody. Whether it has to
+  ask all the same is a question of law and is not settled.
+- **The songs (the owner decides, before the content rights question).** For an app
+  offered outside the United States, Apple's developer agreement, 3.3.4 A (i),
+  asks for music that is owned by the developer or licensed to this app alone,
+  and that no collecting society looks after, now or later. None of the 47 songs
+  meets that to the letter: CC0 and CC BY are open to everybody. What would settle it: songs of one's own in place of the 47, or
+  written permission from their makers that meets the clause.
+  In the same place belongs Apple's standard licence agreement: it forbids copying
+  and changing the app, while CC BY lets anybody copy and change those songs. It
+  makes an exception for open-source components and names no songs, and the
+  credits in the app do not say that the songs stay under their own licences.
 - **Contact for App Review:** a name, a telephone number and an email address.
   Only Apple sees them.
 - **The line under the project's name on GitHub.** It still says that a language
