@@ -58,6 +58,75 @@ struct OpeningSurvivesTheScanTests {
         })
     }
 
+    /// A picture was alone when the feed opened, and another one of its minute is looked at
+    /// later. It may join as long as nobody has been to the post.
+    @Test("a post that was read gets no company behind the reader")
+    func noCompanyForWhatWasRead() throws {
+        var (assets, signals) = InventedRoll.days(12, framesPerDay: 2)
+        for at in assets.indices {
+            assets[at].hasCameraMetadata = true
+            assets[at].isFavorite = true
+            signals[assets[at].stableID]?.featureVector = Roll.print(at + 1, off: 0)
+        }
+        let first = ReplayPipeline.run(
+            InventedRoll.input(assets: assets, signals: signals)
+        ).state
+        var shown = Array(first.queue.prefix(6))
+        try #require(shown.count == 6)
+        // Two of the days have one picture, and another of its minute that nobody had
+        // looked at.
+        for place in [0, 2] {
+            let id = shown[place].orderedAssetIDs[0]
+            let others = Set(shown[place].orderedAssetIDs.dropFirst())
+            shown[place].orderedAssetIDs = [id]
+            assets.removeAll { others.contains($0.stableID) }
+            var soon = try #require(assets.first { $0.stableID == id })
+            soon.stableID = "soon-\(place)"
+            soon.creationDate += 45
+            assets.append(soon)
+            var signal = try #require(signals[id])
+            signal.assetID = soon.stableID
+            signal.featureVector = Roll.print(200 + place, off: 0)
+            signals[soon.stableID] = signal
+        }
+
+        func feed(seen: Int, isStillOpening: Bool = true) -> [[String]] {
+            var input = InventedRoll.input(assets: assets, signals: signals)
+            // Every picture is worth as much as the next, and none is junk.
+            let nothing = [Double](repeating: 0, count: 32 + 11)
+            input.configuration.worthinessProbe = JunkProbe(weights: nothing, bias: 1)
+            input.configuration.junkProbe = JunkProbe(weights: nothing, bias: -4)
+            var state = FeedState().carryingPipelineResult(first)
+            state.queue = shown
+            if isStillOpening {
+                var reveal = StreamingRevealState()
+                reveal.isOpen = true
+                reveal.revealedPostIDs = shown.map(\.id)
+                reveal.seenDepth = seen
+                state.streamingReveal = reveal
+            } else {
+                state = TellingHistory.markSeen(
+                    postIDs: Set(shown.prefix(seen).map(\.id)), at: input.referenceDate, in: state
+                )
+            }
+            input.feedState = state
+            input.retainedQueueIsLocked = true
+            input.retainedQueueIsFinished = !isStillOpening
+            return ReplayPipeline.run(input).state.queue.prefix(6).map(\.orderedAssetIDs)
+        }
+        let before = shown.map(\.orderedAssetIDs)
+        func joined(_ now: [[String]]) -> [Int] {
+            now.indices.filter { now[$0] != before[$0] }
+        }
+        // The first one is on the screen before anybody turns a page.
+        #expect(joined(feed(seen: 0)) == [2])
+        #expect(joined(feed(seen: 2)) == [2])
+        #expect(joined(feed(seen: 3)).isEmpty)
+        // And so it is when photographs come to a feed that was finished.
+        #expect(joined(feed(seen: 1, isStillOpening: false)) == [2])
+        #expect(joined(feed(seen: 3, isStillOpening: false)).isEmpty)
+    }
+
     /// The shown photo lost its place to a sharper twin, and still it is what
     /// the reader sees. A forward of it, saved a year on, is that picture.
     @Test("a copy of a shown photo stays out even after a twin outranked the photo")

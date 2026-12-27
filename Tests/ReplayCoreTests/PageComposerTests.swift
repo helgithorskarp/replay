@@ -98,12 +98,41 @@ private func check(
             words, sourceLocation: sourceLocation)
 }
 
+/// How much of a person the crop of a page takes away, along the side that is cropped.
+private func lost(_ person: NormalizedRect, _ crop: NormalizedRect) -> Double {
+    let left = max(0, crop.x - person.x), top = max(0, crop.y - person.y)
+    let right = max(0, person.x + person.width - crop.x - crop.width)
+    let foot = max(0, person.y + person.height - crop.y - crop.height)
+    return max((left + right) / person.width, (top + foot) / person.height)
+}
+
 @Suite("One picture on a page")
 struct OnePictureTests {
     private func page(_ frame: TemplateFrame, on page: PageSize = .reference) throws -> PageComposition {
         let composition = try #require(PageComposer.compose([frame], shape: .full, on: page))
         check(composition, of: [frame], on: page, "\(frame.aspect)")
         return composition
+    }
+
+    /// A small phone takes a tenth off the side of an upright photograph to fill the glass
+    /// above the words, and somebody can stand in just that tenth, with a face that has to
+    /// stay in at the other side.
+    @Test("Nobody at the edge is cut down to a slice", arguments: phones)
+    func noSlices(phone: PageSize) throws {
+        for aspect in [0.6, 2.0 / 3, 0.75, 0.8] {
+            for width in [0.05, 0.08, 0.104, 0.15, 0.25] {
+                for start in [0.02, 0.98 - width] {
+                    let person = box(start, 0.19, width, 0.79)
+                    let frame = TemplateFrame.made(
+                        aspect, across: 0...1, down: 0...1,
+                        faces: [box(start < 0.5 ? 0.8 : 0.02, 0.3, 0.18, 0.15)], people: [person]
+                    )
+                    let composition = try page(frame, on: phone)
+                    #expect(lost(person, composition.crops[0]) <= 2.0 / 3 + 1e-9,
+                            "\(composition.name) \(aspect) \(person) on \(phone)")
+                }
+            }
+        }
     }
 
     @Test("It fills the phone when its subject stays in", arguments: phones)

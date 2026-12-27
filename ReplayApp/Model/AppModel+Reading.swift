@@ -293,11 +293,15 @@ extension AppModel {
         Set(persisted.feedState.streamingReveal?.revealedPostIDs ?? [])
     }
 
-    /// Puts back the posts somebody turned to while `output` was being made.
+    /// Puts back the posts somebody turned to while `output` was being made, and leaves
+    /// those it knew as the reader saw them.
     private func keepWhatWasReached(
         since promised: Set<String>, in output: inout ReplayPipelineOutput
     ) {
         guard let reveal = persisted.feedState.streamingReveal else { return }
+        output.state.queue = StreamingRevealPolicy.withoutCompany(
+            forReached: persisted.feedState.queue, in: output.state.queue, state: reveal
+        )
         let late = Set(reveal.revealedPostIDs).subtracting(promised)
         guard !late.isEmpty else { return }
         output.state.queue = StreamingRevealPolicy.keeping(

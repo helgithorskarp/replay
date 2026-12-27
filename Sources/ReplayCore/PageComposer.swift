@@ -124,7 +124,7 @@ public enum PageComposer {
         ] {
             let shape = page.width / height
             let window = CropWindow.solve(frame, aspect: shape, keeping: keptAboveTheWords)
-                ?? CropWindow.trimmed(frame, aspect: shape, by: trimAlone)
+                ?? trimmed(frame, aspect: shape, by: trimAlone)
             if let page = drawn(name, shape, window), isClearOfTheCamera(page) { return page }
         }
         if frame.aspect < PageMetrics.panorama {
@@ -263,7 +263,7 @@ public enum PageComposer {
                 let shape = box.width / box.height
                 guard let window = CropWindow.solve(frame, aspect: shape, keeping: keptInARow)
                     ?? (factor == nearly
-                        ? CropWindow.trimmed(frame, aspect: shape, by: trimInARow) : nil),
+                        ? trimmed(frame, aspect: shape, by: trimInARow) : nil),
                     factor != nearly || CropWindow.sparesFaces(of: frame, window.rect),
                     isSharp(frame, window.rect, width: box.width) else { break }
                 crops.append(window.rect)
@@ -304,6 +304,31 @@ public enum PageComposer {
         return PageBox(
             x: (page.width - width) / 2, y: page.top(ofBlock: height), width: width, height: height
         )
+    }
+
+    /// The window that takes a thin frame of ground away, unless it takes most of
+    /// somebody with it: on a small phone a tenth of a picture can be all there is of a
+    /// person at its edge.
+    private static func trimmed(
+        _ frame: TemplateFrame, aspect: Double, by most: Double
+    ) -> CropWindow.Solved? {
+        guard let window = CropWindow.trimmed(frame, aspect: aspect, by: most) else { return nil }
+        let people = frame.isVideo ? [] : frame.framing?.people ?? []
+        let tallest = people.map(\.height).max() ?? 0
+        let crop = window.rect
+        /// How much of a length inside the picture lies outside the window.
+        func lost(_ start: Double, _ length: Double, _ from: Double, _ kept: Double) -> Double {
+            let low = max(0, start), high = min(1, start + length)
+            guard high > low else { return 0 }
+            return 1 - max(0, min(high, from + kept) - max(low, from)) / (high - low)
+        }
+        // Those `CropWindow` looks after in every other crop.
+        let isCut = people.contains {
+            $0.height >= 0.45 * tallest && $0.width * $0.height > 0.015
+                && max(lost($0.x, $0.width, crop.x, crop.width),
+                       lost($0.y, $0.height, crop.y, crop.height)) > 2.0 / 3
+        }
+        return isCut ? nil : window
     }
 
     private static func isSharp(

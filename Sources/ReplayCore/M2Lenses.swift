@@ -260,7 +260,11 @@ public struct BurstStoryLens: ReplayLens {
         var groups: [[AssetRecord]] = Dictionary(
             grouping: context.assets.filter { $0.burstID != nil },
             by: { $0.burstID! }
-        ).values.filter { $0.count >= 2 }
+        ).values.filter { $0.count >= 2 }.map { burst in
+            // In the order they were taken: which of two bursts of one minute is called
+            // the second may not hang on the order a dictionary gives them out in.
+            (first: burst.map { ($0.creationDate, $0.stableID) }.min { $0 < $1 }!, burst: burst)
+        }.sorted { $0.first < $1.first }.map(\.burst)
 
         for session in context.sessions {
             let assets = session.assetIDs.compactMap { assetsByID[$0] }.sorted {

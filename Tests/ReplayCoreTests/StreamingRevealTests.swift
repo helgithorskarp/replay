@@ -605,6 +605,34 @@ struct StreamingRevealTests {
         #expect(wholeIDs.contains(unreadAgain.id))
     }
 
+    /// The last rebuild of a scan takes long, and somebody reads on meanwhile. What joined
+    /// the posts they came to since goes out again; what lies ahead of them keeps it.
+    @Test
+    func whatWasReachedMeanwhileStaysAsItWasSeen() {
+        let shown = ["a", "b", "c", "d"].map { streamingRevealPost(id: $0) }
+        let rebuilt = shown.map { post in
+            var post = post
+            post.orderedAssetIDs.insert("new-\(post.id)", at: 1)
+            return post
+        }
+        func unchanged(_ state: StreamingRevealState) -> [String] {
+            let after = StreamingRevealPolicy.withoutCompany(
+                forReached: shown, in: rebuilt, state: state
+            )
+            #expect(after.map(\.id) == rebuilt.map(\.id))
+            return zip(after, shown).filter { $0 == $1 }.map(\.1.id)
+        }
+        #expect(unchanged(openState(locked: ["a", "b", "c", "d"], seenDepth: 3)) == ["a", "b", "c"])
+        #expect(unchanged(openState(locked: ["a", "b", "c", "d"], seenDepth: 0)) == ["a"])
+        #expect(unchanged(StreamingRevealState()).isEmpty)
+        // One that lost a picture because it may not be shown is not brought back.
+        var refused = shown[0]
+        refused.orderedAssetIDs = ["other"]
+        #expect(StreamingRevealPolicy.withoutCompany(
+            forReached: shown, in: [refused], state: openState(locked: ["a"], seenDepth: 1)
+        ) == [refused])
+    }
+
     /// `RuleSwitches` reads `REPLAY_DISABLE` once per process, so the disabled branch is
     /// exercised through the function the run calls. `rank.lockIsTheSeenPrefix` off puts
     /// the waiver back across the whole retained queue.

@@ -47,6 +47,12 @@ public struct StreamingRevealState: Codable, Hashable, Sendable {
         prunedPostCount = 0
     }
 
+    /// The posts the reader has been to. The one a feed opens on is on the screen before
+    /// anybody turns a page.
+    public var reachedPostIDs: Set<String> {
+        isOpen ? Set(revealedPostIDs.prefix(max(1, seenDepth))) : []
+    }
+
     // Hand-written so an older snapshot still decodes: a state that had locked
     // posts was, by definition, open.
     public init(from decoder: Decoder) throws {
@@ -259,6 +265,25 @@ public enum StreamingRevealPolicy {
             state: state,
             fallback: Dictionary(reached.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         )
+    }
+
+    /// Pictures may join a promised post while nobody has been to it. A rebuild cannot know
+    /// how far the reader came while it was made, so what joined a post they reached in the
+    /// meantime is taken out of it again.
+    public static func withoutCompany(
+        forReached shown: [PostSpec], in assembled: [PostSpec], state: StreamingRevealState
+    ) -> [PostSpec] {
+        let reached = state.reachedPostIDs
+        let asSeen = Dictionary(
+            shown.lazy.filter { reached.contains($0.id) }.map { ($0.id, $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        return assembled.map { post in
+            guard let seen = asSeen[post.id], seen.orderedAssetIDs != post.orderedAssetIDs,
+                  Set(seen.orderedAssetIDs).isSubset(of: post.orderedAssetIDs)
+            else { return post }
+            return seen
+        }
     }
 
     /// The queue with everything locked pinned to the front in its locked

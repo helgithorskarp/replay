@@ -4,6 +4,31 @@ import Testing
 
 @Suite
 struct M2LensVisionTests {
+    /// Somebody holds the button down twelve times in one minute. Which burst gets which
+    /// name must not hang on the order a dictionary gives them out in.
+    @Test
+    func burstsOfOneMinuteKeepTheirNames() {
+        let assets = (0..<12).flatMap { burst in
+            (0..<2).map { shot in
+                AssetRecord(
+                    stableID: "b\(burst)-\(shot)",
+                    creationDate: m2LVDate(2024, 10, 1, 12)
+                        .addingTimeInterval(Double(burst * 4 + shot)),
+                    burstID: "burst-\(burst)"
+                )
+            }
+        }
+        func named(_ assets: [AssetRecord]) -> [String: [String]] {
+            Dictionary(uniqueKeysWithValues: BurstStoryLens().discover(
+                in: LensContext(assets: assets, sessions: [])
+            ).map { ($0.id, $0.assetIDs) })
+        }
+        let first = named(assets)
+        #expect(first.count == 12)
+        #expect(first.first { !$0.key.dropFirst(6).contains("-") }?.value == ["b0-0", "b0-1"])
+        for _ in 0..<5 { #expect(named(assets.reversed()) == first) }
+    }
+
     @Test
     func heroBurstAndCustomLensesEmit() {
         let zone = TimeZone(identifier: "Atlantic/Reykjavik") ?? .gmt
