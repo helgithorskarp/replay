@@ -230,6 +230,24 @@ struct PlaceNamerTests {
             == "Le Donjon de Bayport")
     }
 
+    /// The price of that, and it is accepted: a zoo or a theme park in a town is told by
+    /// the town on a day when nobody took a picture of an animal, a ride or a sign.
+    @Test func aZooInATownIsNamedByItsAnimals() throws {
+        let kinds: [(PlaceNameResolver.VenueKind, String)] = [(.zoo, "elephant"), (.amusementPark, "carousel")]
+        for (kind, label) in kinds {
+            let rows = [
+                Fixture.town("Bayport", 37.77493, -132.41942, population: 827_526),
+                Fixture.venue("Harbour Gardens", kind, 37.80824, -132.41479),
+            ]
+            let path = Frame(latitude: 37.80851, longitude: -132.41479)
+            #expect(try name(rows, [path, path, path])
+                == PlaceNamer.Name(venue: nil, town: "Bayport"))
+            var seen = path
+            seen.labels = [label]
+            #expect(try name(rows, [path, path, seen]).venue == "Harbour Gardens")
+        }
+    }
+
     /// A stadium stands in its town, and its middle is its own.
     @Test func aStadiumInATownNeedsNone() throws {
         let rows = [
@@ -382,6 +400,30 @@ struct PlaceNamerTests {
             == PlaceNamer.Name())
         #expect(try name(rows, [kitchen, kitchen], home: livingAt(41.7950, -88.0100))
             == PlaceNamer.Name())
+    }
+
+    /// A house at the edge of one's own city that somebody goes to all the time, a
+    /// parent's or a friend's, is not a day out in the green beside it.
+    @Test func aParkBesideAHouseOneGoesToAllTheTimeSaysNothing() throws {
+        let rows = [
+            Fixture.town("Albuquerque", 35.08449, -106.65114, population: 559_121),
+            Fixture.venue("Carlos Rey Park", .park, 35.0700, -106.7350),
+        ]
+        let kitchen = Frame(latitude: 35.0709, longitude: -106.7350, labels: ["food"])
+        func home(visits: Int) -> PlaceIdentity {
+            var identity = livingAt(35.08449, -106.65114)
+            let days = (1...visits).map { 100 * $0 }
+            identity.places.append(.init(
+                centre: Coordinate(latitude: 35.0709, longitude: -106.7350),
+                dayIndices: days, visitStarts: days
+            ))
+            return identity
+        }
+        #expect(try name(rows, [kitchen, kitchen], home: home(visits: 8))
+            == PlaceNamer.Name())
+        // Been to once, it is an outing, and the park is the only name there is.
+        #expect(try name(rows, [kitchen, kitchen], home: home(visits: 1)).venue
+            == "Carlos Rey Park")
     }
 
     /// Between two towns nobody can say which one it was. The green there is still no

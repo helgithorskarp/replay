@@ -344,7 +344,9 @@ public final class PlaceNamer: @unchecked Sendable {
         if looksLikeOne(ground, on: days) { return true }
         guard let core = ground.kind.coreKilometres else { return false }
         // The map files a wax museum and a hotel's garden as what a theme park is. In a
-        // town the middle of such a one is the street outside.
+        // town the middle of such a one is the street outside. The price is accepted: the
+        // two in five zoos and theme parks that stand in one are told by the town on a day
+        // without a sign or a telling label, and people there nearly always bring one home.
         let around = town(at: ground.centre)
         guard ground.kind == .stadium ? !around.isDowntown : !around.isInATown
         else { return false }
@@ -373,13 +375,15 @@ public final class PlaceNamer: @unchecked Sendable {
             }
     }
 
-    /// Off its ground, in the suburbs of the town one lives in, and not among the streets
-    /// around the house. That town is never said, so a park there takes nothing from it.
+    /// Off its ground, in the suburbs of the town one lives in, and neither among the
+    /// streets around the house nor at a place one goes to all the time, like a parent's
+    /// kitchen. That town is never said, so a park there takes nothing from it.
     private func isOutsideOnesOwnTown(_ frame: AssetRecord) -> Bool {
         guard let spot = Self.position(of: frame), let home = homeTown else { return false }
         return !town(at: spot).isInATown
             && settledTown(of: frame) == home
             && !isHome(spot, within: PlaceNameResolver.nextDoor)
+            && !placeIdentity.isRegularGround(spot)
     }
 
     /// How far from its middle the photographs of those days stood that were

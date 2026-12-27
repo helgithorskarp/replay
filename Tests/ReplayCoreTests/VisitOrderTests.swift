@@ -360,6 +360,36 @@ struct VisitOrderTests {
         #expect(without(["blurry"], joined(["good", "blurry"], bornAs: .montage)) == nil)
     }
 
+    /// The feed may open such a post on another of its pictures. The one it was made of is
+    /// still the one it stands on, wherever it comes.
+    @Test
+    func aLonePictureOutlivesTheOpenerItWasGiven() {
+        func joined(_ ids: [String], cluster: String) -> PostSpec {
+            var grown = post("day", assets: ids)
+            grown.provenance.clusterID = cluster
+            grown.provenance.candidateID = "hero:founder:heroShot:v0:7"
+            return grown
+        }
+        func without(_ gone: Set<String>, _ post: PostSpec) -> PostSpec? {
+            post.removing(
+                gone, assets: records([post]), deviceTimeZone: zone,
+                configuration: .default
+            )
+        }
+        let turned = joined(["dog", "founder"], cluster: "hero:founder")
+        #expect(without(["dog"], turned)?.orderedAssetIDs == ["founder"])
+        #expect(without(["dog"], turned)?.archetype == .heroShot)
+        #expect(without(["founder"], turned) == nil)
+        let three = joined(["dog", "founder", "cat"], cluster: "hero:founder")
+        #expect(without(["dog", "cat"], three)?.orderedAssetIDs == ["founder"])
+        #expect(without(["dog"], three)?.orderedAssetIDs == ["founder", "cat"])
+
+        // Two lone pictures told as one: the other opens it, and was a post by itself too.
+        let both = joined(["other", "founder"], cluster: "occasion:hero:founder:folded")
+        #expect(without(["other"], both)?.orderedAssetIDs == ["founder"])
+        #expect(without(["founder"], both)?.orderedAssetIDs == ["other"])
+    }
+
     @Test
     func theCaptionIsWrittenAgainFromWhatIsLeft() throws {
         var trip = post("trip", assets: ["1", "2", "3", "4"])

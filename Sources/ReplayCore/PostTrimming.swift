@@ -18,7 +18,7 @@ extension PostSpec {
         switch archetype {
         case .heroShot: minimum = 1
         case .thenAndNow: minimum = 2
-        case .montage where wasOnePicture && kept.first == orderedAssetIDs.first:
+        case .montage where !founders.isDisjoint(with: kept):
             minimum = 1
         default:
             // A post that was already smaller than this shipped whole, and
@@ -32,7 +32,7 @@ extension PostSpec {
 
         var post = self
         post.orderedAssetIDs = kept
-        if kept.count == 1, wasOnePicture { post.archetype = .heroShot }
+        if kept.count == 1, !founders.isEmpty { post.archetype = .heroShot }
         for id in gone {
             post.cropRects.removeValue(forKey: id)
             post.videoTrims.removeValue(forKey: id)
@@ -70,10 +70,19 @@ extension PostSpec {
         return post
     }
 
-    /// Whether this began as one good picture and was given others of its minute. The
-    /// name it was made under says so, and that one stays the picture it opens on.
-    private var wasOnePicture: Bool {
-        provenance.candidateID.contains(":\(PostArchetype.heroShot.rawValue):")
+    /// The pictures this post can stand on alone: none, unless it began as one good
+    /// picture and was given others of its minute. The name it was made under says so.
+    ///
+    /// Its cluster mostly says which picture that was, and the feed may open the post on
+    /// another. Where it does not say, it is the one the post opens on. Where a second lone
+    /// picture was taken in, and that one opens the post, it is either.
+    private var founders: Set<String> {
+        guard provenance.candidateID.contains(":\(PostArchetype.heroShot.rawValue):"),
+              let opener = orderedAssetIDs.first else { return [] }
+        let minted = CandidateProvenance.mintedClusterID(provenance.clusterID)
+        guard let named = orderedAssetIDs.first(where: { minted == "hero:\($0)" })
+        else { return [opener] }
+        return minted == provenance.clusterID ? [named] : [named, opener]
     }
 
     /// This post after more pictures of its own minutes have joined it. They show the same
