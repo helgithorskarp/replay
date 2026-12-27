@@ -1073,12 +1073,18 @@ public enum CoreDedupePolicy {
         // A picture that lies on a mount came off a screen: a photo viewer with black
         // bars, or a saved story. The walls above often have nothing to read on it,
         // and the copy would otherwise stand beside the picture itself.
+        // Nor is one a photograph any more that somebody wrote across (`LetteredBand`),
+        // whoever is in it, unless a camera or a place says that the writing was there.
         if !RuleSwitches.isDisabled("wall.pictureOnAMount") {
             for asset in sortedAssets
-            where asset.mediaType == .photo && !asset.isFavorite
-                && (asset.isScreenshot || Self.mayBeASavedStory(asset)) {
+            where asset.mediaType == .photo && !asset.isFavorite {
+                let mayLieOnAMount = asset.isScreenshot || Self.mayBeASavedStory(asset)
+                let mayBeWrittenOn = !asset.isScreenshot && !asset.provenance.isWitnessed
                 guard case .available? = dispositions[asset.stableID],
-                      plates[asset.stableID]?.liesOnAMount == true
+                      mayLieOnAMount || mayBeWrittenOn,
+                      let plate = plates[asset.stableID],
+                      mayLieOnAMount && plate.liesOnAMount
+                          || mayBeWrittenOn && plate.carriesALetteredBand
                 else { continue }
                 dispositions[asset.stableID] = .junk(
                     reason: asset.isScreenshot ? .screenshot : .savedImage
