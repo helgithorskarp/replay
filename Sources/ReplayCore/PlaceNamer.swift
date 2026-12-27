@@ -257,7 +257,10 @@ public final class PlaceNamer: @unchecked Sendable {
                     return near == far ? $0.key < $1.key : near < far
                 }
             if let named = candidates.first(where: { name, standing in
-                isWitnessed(name, standing: standing, members: members, voters: voters)
+                isWitnessed(
+                    name, standing: standing, members: members,
+                    located: located, voters: voters
+                )
                     && isGroundOfAll(standing, members: members)
             }) {
                 return named.key
@@ -294,8 +297,8 @@ public final class PlaceNamer: @unchecked Sendable {
     }
 
     /// Nearness alone is not presence: lunch a hundred metres from a lighthouse is
-    /// not at the lighthouse. So a name needs a second witness, with the town to
-    /// fall back on:
+    /// not at the lighthouse. So a name needs a second witness. Without one the
+    /// post says the town, or only its date where the town is not to be said:
     ///
     ///   * a frame says the name, on a sign or a ticket or a wall;
     ///   * or, for a stadium, zoo, theme park or airport, something seen beside it
@@ -303,13 +306,16 @@ public final class PlaceNamer: @unchecked Sendable {
     ///   * or the post, or that day, stood in the middle of a ground one enters on
     ///     purpose, a stadium out of a crowded town centre, a zoo or a theme park out
     ///     of town altogether;
-    ///   * or it is a park in open country.
+    ///   * or it is a park in open country, or on the outskirts of one's own town and
+    ///     well away from the house.
     ///
-    /// The last two not where somebody in the library lives next door.
+    /// The last two not where somebody in the library lives next door. A place they go
+    /// to all the time takes a park its name only where the post can say a town.
     private func isWitnessed(
         _ name: String,
         standing: [Standing],
         members: [AssetRecord],
+        located: [AssetRecord],
         voters: Int
     ) -> Bool {
         if RuleSwitches.isDisabled("gen.landmarkNeedsEvidence") { return true }
@@ -327,9 +333,12 @@ public final class PlaceNamer: @unchecked Sendable {
         if ground.kind == .park {
             let outThere = fixes.filter {
                 Self.position(of: $0.frame).map(isInOpenCountry) == true
+                    || isOutsideOnesOwnTown($0.frame)
             }
             return outThere.count * 2 > voters
-                && !placeIdentity.isRegularGround(ground.centre)
+                && !isHome(ground.centre, within: PlaceIdentity.membershipRadiusKilometres)
+                && (!placeIdentity.isRegularGround(ground.centre)
+                    || town(of: members, located: located, voters: voters) == nil)
         }
         let days = Set(members.compactMap(day(of:)))
         if looksLikeOne(ground, on: days) { return true }
@@ -354,12 +363,23 @@ public final class PlaceNamer: @unchecked Sendable {
     private static let suburbs = 2.0 / 3
 
     /// Off every town's own ground, and out of the suburbs of the one this would be.
+    /// Where two towns could be it, the suburbs of either count: a green between them is
+    /// far more often a green than a day out, and a wrong name is worse than a date.
     private func isInOpenCountry(_ spot: Coordinate) -> Bool {
         let answer = town(at: spot)
         return !answer.isInATown
             && !([answer.name].compactMap(\.self) + answer.rivals).contains {
                 resolver.town($0, reaches: spot, stretch: Self.suburbs)
             }
+    }
+
+    /// Off its ground, in the suburbs of the town one lives in, and not among the streets
+    /// around the house. That town is never said, so a park there takes nothing from it.
+    private func isOutsideOnesOwnTown(_ frame: AssetRecord) -> Bool {
+        guard let spot = Self.position(of: frame), let home = homeTown else { return false }
+        return !town(at: spot).isInATown
+            && settledTown(of: frame) == home
+            && !isHome(spot, within: PlaceNameResolver.nextDoor)
     }
 
     /// How far from its middle the photographs of those days stood that were
@@ -508,14 +528,19 @@ public final class PlaceNamer: @unchecked Sendable {
     /// Only the home this roll discovers for itself, and only when somebody
     /// plainly lives there. A second city visited often keeps its name.
     private func isHome(_ located: [AssetRecord]) -> Bool {
-        guard let home = placeIdentity.livedInHome else { return false }
+        guard placeIdentity.livedInHome != nil else { return false }
         let near = located.filter { frame in
             Self.position(of: frame).map {
-                ReplayGeography.distanceKilometers(from: $0, to: home.centre)
-                    <= PlaceIdentity.membershipRadiusKilometres
+                isHome($0, within: PlaceIdentity.membershipRadiusKilometres)
             } == true
         }
         return near.count * 2 >= located.count
+    }
+
+    private func isHome(_ spot: Coordinate, within kilometres: Double) -> Bool {
+        placeIdentity.livedInHome.map {
+            ReplayGeography.distanceKilometers(from: spot, to: $0.centre) <= kilometres
+        } == true
     }
 
     /// A front door between two towns still belongs to the one with the

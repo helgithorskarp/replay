@@ -361,6 +361,71 @@ struct PlaceNamerTests {
             == "Yosemite National Park")
     }
 
+    /// The town that would be said instead is home, and home is never said. A park well
+    /// away from the house keeps its name then, a green among its streets does not.
+    @Test func aParkOutsideOnesOwnCityKeepsItsName() throws {
+        let rows = [
+            Fixture.town("Albuquerque", 35.08449, -106.65114, population: 559_121),
+            Fixture.venue("Petroglyph National Monument", .park, 35.13964, -106.74910),
+            Fixture.town("Downers Grove", 41.80892, -88.01117, population: 49_732),
+            Fixture.venue("Northside Park", .park, 41.82809, -88.01729),
+        ]
+        let trail = Frame(latitude: 35.13965, longitude: -106.74915, labels: ["rocks"])
+        #expect(try name(rows, [trail, trail], home: livingAt(35.08, -106.6))
+            == PlaceNamer.Name(venue: "Petroglyph National Monument", town: nil))
+        #expect(try name(rows, [trail, trail], home: livingAt(35.12, -106.72))
+            == PlaceNamer.Name())
+        #expect(try name(rows, [trail, trail])
+            == PlaceNamer.Name(venue: nil, town: "Albuquerque"))
+        let kitchen = Frame(latitude: 41.82899, longitude: -88.01729, labels: ["food"])
+        #expect(try name(rows, [kitchen, kitchen], home: livingAt(41.82899, -88.01729))
+            == PlaceNamer.Name())
+        #expect(try name(rows, [kitchen, kitchen], home: livingAt(41.7950, -88.0100))
+            == PlaceNamer.Name())
+    }
+
+    /// Between two towns nobody can say which one it was. The green there is still no
+    /// more than a green, and the post says its date, unless the days around tell.
+    @Test func aParkBetweenTwoTownsSaysNeither() throws {
+        let rows = [
+            Fixture.town("Westbury", 41.80, -88.05, population: 40_000),
+            Fixture.town("Eastbury", 41.80, -87.99, population: 40_000),
+            Fixture.venue("Meadow Park", .park, 41.80, -88.02),
+        ]
+        let picnic = Frame(latitude: 41.8002, longitude: -88.02, labels: ["grass"])
+        #expect(try name(rows, [picnic, picnic]) == PlaceNamer.Name())
+        let hotel = Frame(latitude: 41.80, longitude: -88.049, day: 1)
+        #expect(try name(rows, [picnic, picnic], elsewhere: [hotel])
+            == PlaceNamer.Name(venue: nil, town: "Westbury"))
+        let sign = Frame(latitude: 41.8002, longitude: -88.02, sign: "Meadow Park")
+        #expect(try name(rows, [sign]).venue == "Meadow Park")
+    }
+
+    /// Going back often does not take a park its name. Only where a town can be said
+    /// instead is a place somebody is at all the time told by the town.
+    @Test func aParkOneReturnsToKeepsItsName() throws {
+        let woods = Coordinate(latitude: 37.89658, longitude: -132.5808)
+        let rows = [Fixture.venue("Tall Woods National Monument", .park, 37.89658, -132.5808)]
+        let city = Fixture.town("Bayport", 37.77493, -132.41942, population: 827_526)
+        func home(at latitude: Double, _ longitude: Double, visits: Int) -> PlaceIdentity {
+            var identity = livingAt(latitude, longitude)
+            let days = (1...visits).map { 100 * $0 }
+            identity.places.append(.init(centre: woods, dayIndices: days, visitStarts: days))
+            return identity
+        }
+        let trail = Frame(latitude: 37.8966, longitude: -132.5809, labels: ["tree"])
+        for visits in [7, 8] {
+            let atHomeInTheCity = home(at: 37.7599, -132.4148, visits: visits)
+            #expect(try name(rows + [city], [trail], home: atHomeInTheCity)
+                == PlaceNamer.Name(venue: "Tall Woods National Monument", town: nil))
+        }
+        let fromAbroad = home(at: 51.5, -0.1, visits: 8)
+        #expect(try name(rows + [city], [trail], home: fromAbroad)
+            == PlaceNamer.Name(venue: nil, town: "Bayport"))
+        let besideIt = home(at: 37.9100, -132.5809, visits: 8)
+        #expect(try name(rows, [trail], home: besideIt) == PlaceNamer.Name())
+    }
+
     /// The map knows a park by one point, and its paths go on. Where nothing else is
     /// near, the post may open on a photograph taken further up one of them.
     @Test func aParkInOpenCountryIsAsLongAsItsPaths() throws {
