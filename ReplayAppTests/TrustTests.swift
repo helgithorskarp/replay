@@ -103,6 +103,9 @@ final class TrustTests: XCTestCase {
         }
         XCTAssertTrue(names.text.contains("GeoNames"))
         XCTAssertTrue(names.text.contains("data was changed"))
+        // Some outlines in `Tools/loop/gazetteer-marks.py` follow its borders.
+        let borders = try XCTUnwrap(Credits.load().notices.first { $0.title == "Borders" })
+        XCTAssertTrue(borders.text.contains("© OpenStreetMap contributors"))
     }
 
     // MARK: Addresses

@@ -9,6 +9,15 @@
     ]
   },
   {
+    "title": "Borders",
+    "files": ["ReplayGazetteer.bin"],
+    "text": "Next to a few borders, OpenStreetMap’s border line decides which town a photograph belongs to. © OpenStreetMap contributors. The lines were simplified.",
+    "links": [
+      {"name": "OpenStreetMap", "address": "https://www.openstreetmap.org/copyright"},
+      {"name": "ODbL 1.0", "address": "https://opendatacommons.org/licenses/odbl/1-0/"}
+    ]
+  },
+  {
     "title": "The globe",
     "files": ["GlobeDots.bin"],
     "text": "The land on the globe is drawn from Natural Earth’s map data. Made with Natural Earth.",
