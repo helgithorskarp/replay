@@ -129,6 +129,45 @@ final class PlaybackSoundTests: XCTestCase {
         XCTAssertEqual(log, ["take ambient", "release"])
     }
 
+    /// The files are not equally loud, so each is turned down by what the manifest
+    /// says. `SongLoudnessTests` listens to whether those numbers are right.
+    func testEverySongPlaysAsLoudAsTheManifestSays() async throws {
+        struct Manifest: Decodable {
+            struct Track: Decodable {
+                let id: String
+                let gainDB: Float
+            }
+            let tracks: [Track]
+        }
+        let place = try XCTUnwrap(
+            Bundle.main.url(forResource: "manifest", withExtension: "json", subdirectory: "Music")
+                ?? Bundle.main.url(forResource: "manifest", withExtension: "json")
+        )
+        let tracks = try JSONDecoder().decode(Manifest.self, from: Data(contentsOf: place)).tracks
+        let songs = try MusicLibrary.load()
+        let playback = makeController()
+        for track in [
+            try XCTUnwrap(tracks.min { $0.gainDB < $1.gainDB }),
+            try XCTUnwrap(tracks.max { $0.gainDB < $1.gainDB }),
+        ] {
+            let url = try XCTUnwrap(songs.song(id: track.id)).url
+            playback.transitionMusic(to: url)
+            let loudness = pow(10, track.gainDB / 20)
+            try await until {
+                self.opened.last?.url == url
+                    && self.opened.last?.song.volume ?? 0 >= loudness - 0.001
+            }
+            await wait(300)
+            XCTAssertEqual(try XCTUnwrap(opened.last).song.volume, loudness, accuracy: 0.001)
+        }
+        XCTAssertEqual(opened.count, 2)
+
+        // A song the reader brought is played as it is, whatever it is called.
+        let name = try XCTUnwrap(opened.last).url.lastPathComponent
+        playback.transitionMusic(to: URL(filePath: "/own/\(name)"))
+        try await until { self.opened.count == 3 && self.opened.last?.song.volume == 1 }
+    }
+
     /// The best part of a song is where it begins, and few songs go round many posts.
     func testEveryPageStartsItsSongFromTheBeginning() async throws {
         let playback = makeController()

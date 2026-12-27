@@ -292,7 +292,7 @@ final class PlaybackController {
     private func applySongs() {
         for (url, song) in songs {
             if hasVoice(.song(url)) {
-                song.volume = desk.gain(of: .song(url))
+                song.volume = desk.gain(of: .song(url)) * SongLoudness.gain(of: url)
             } else {
                 song.volume = 0
                 if url == desk.wantedSong { songPositions[url] = song.currentTime }

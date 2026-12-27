@@ -17,6 +17,7 @@
       "energy": 0.283,
       "valence": 0.6,
       "loopable": true,
+      "gainDB": -2.2,
       "license": "CC0-1.0: https://archive.org/details/lofi-ambient-songs",
       "attribution": "\"Sugar and Coffee\" by Loyalty Freak Music (CC0 1.0, from \"LOFI AMBIENT SONGS !\") \u2014 excerpt, level-matched"
     },
@@ -36,6 +37,7 @@
       "energy": 0.407,
       "valence": 0.66,
       "loopable": true,
+      "gainDB": -3.4,
       "license": "CC0-1.0: https://archive.org/details/lofi-ambient-songs",
       "attribution": "\"I’m Glad You Are Here With Me\" by Loyalty Freak Music (CC0 1.0, from \"LOFI AMBIENT SONGS !\") \u2014 excerpt, level-matched"
     },
@@ -55,6 +57,7 @@
       "energy": 0.471,
       "valence": 0.55,
       "loopable": true,
+      "gainDB": -3.0,
       "license": "CC0-1.0: https://archive.org/details/lofi-ambient-songs",
       "attribution": "\"Aeroplane\" by Loyalty Freak Music (CC0 1.0, from \"LOFI AMBIENT SONGS !\") \u2014 excerpt, level-matched"
     },
@@ -74,6 +77,7 @@
       "energy": 0.468,
       "valence": 0.63,
       "loopable": true,
+      "gainDB": -3.3,
       "license": "CC0-1.0: https://archive.org/details/lofi-ambient-songs",
       "attribution": "\"Dancing in the Street\" by Loyalty Freak Music (CC0 1.0, from \"LOFI AMBIENT SONGS !\") \u2014 excerpt, level-matched"
     },
@@ -93,6 +97,7 @@
       "energy": 0.355,
       "valence": 0.34,
       "loopable": true,
+      "gainDB": -3.1,
       "license": "CC0-1.0: https://archive.org/details/lofi-ambient-songs",
       "attribution": "\"This Pain Is Soft but Here\" by Loyalty Freak Music (CC0 1.0, from \"LOFI AMBIENT SONGS !\") \u2014 excerpt, level-matched"
     },
@@ -112,6 +117,7 @@
       "energy": 0.352,
       "valence": 0.28,
       "loopable": true,
+      "gainDB": -2.5,
       "license": "CC0-1.0: https://archive.org/details/lofi-ambient-songs",
       "attribution": "\"Crying Those Tears I’ve Kept So Long\" by Loyalty Freak Music (CC0 1.0, from \"LOFI AMBIENT SONGS !\") \u2014 excerpt, level-matched"
     },
@@ -131,6 +137,7 @@
       "energy": 0.291,
       "valence": 0.58,
       "loopable": true,
+      "gainDB": -3.5,
       "license": "CC0-1.0: https://archive.org/details/loyalty-freak-music-chill-for-real",
       "attribution": "\"Where I’m High\" by Loyalty Freak Music (CC0 1.0, from \"CHILL FOR REAL !\") \u2014 excerpt, level-matched"
     },
@@ -150,6 +157,7 @@
       "energy": 0.319,
       "valence": 0.68,
       "loopable": true,
+      "gainDB": -3.2,
       "license": "CC0-1.0: https://archive.org/details/loyalty-freak-music-chill-for-real",
       "attribution": "\"Happy Sadie\" by Loyalty Freak Music (CC0 1.0, from \"CHILL FOR REAL !\") \u2014 excerpt, level-matched"
     },
@@ -169,6 +177,7 @@
       "energy": 0.293,
       "valence": 0.6,
       "loopable": true,
+      "gainDB": -2.8,
       "license": "CC0-1.0: https://archive.org/details/loyalty-freak-music-chill-for-real",
       "attribution": "\"Soft as a Dry Pillow\" by Loyalty Freak Music (CC0 1.0, from \"CHILL FOR REAL !\") \u2014 excerpt, level-matched"
     },
@@ -188,6 +197,7 @@
       "energy": 0.328,
       "valence": 0.62,
       "loopable": true,
+      "gainDB": -2.6,
       "license": "CC0-1.0: https://archive.org/details/loyalty-freak-music-chill-for-real",
       "attribution": "\"Vroom Vroom Heart Heart\" by Loyalty Freak Music (CC0 1.0, from \"CHILL FOR REAL !\") \u2014 excerpt, level-matched"
     },
@@ -207,6 +217,7 @@
       "energy": 0.642,
       "valence": 0.72,
       "loopable": true,
+      "gainDB": -3.1,
       "license": "CC0-1.0: https://archive.org/details/LoyaltyFreakMusic-INSTRUMENTALRBBEATSTOSINGORRAPON",
       "attribution": "\"Sunglasses\" by Loyalty Freak Music (CC0 1.0, from \"INSTRUMENTAL R&B BEATS TO SING OR RAP ON\") \u2014 excerpt, level-matched"
     },
@@ -226,6 +237,7 @@
       "energy": 0.66,
       "valence": 0.68,
       "loopable": true,
+      "gainDB": -2.7,
       "license": "CC0-1.0: https://archive.org/details/LoyaltyFreakMusic-INSTRUMENTALRBBEATSTOSINGORRAPON",
       "attribution": "\"Friend to Friend\" by Loyalty Freak Music (CC0 1.0, from \"INSTRUMENTAL R&B BEATS TO SING OR RAP ON\") \u2014 excerpt, level-matched"
     },
@@ -245,6 +257,7 @@
       "energy": 0.465,
       "valence": 0.34,
       "loopable": true,
+      "gainDB": -0.8,
       "license": "CC0-1.0: https://archive.org/details/LoyaltyFreakMusic-INSTRUMENTALRBBEATSTOSINGORRAPON",
       "attribution": "\"Sensual Melancholia\" by Loyalty Freak Music (CC0 1.0, from \"INSTRUMENTAL R&B BEATS TO SING OR RAP ON\") \u2014 excerpt, level-matched"
     },
@@ -264,6 +277,7 @@
       "energy": 0.5,
       "valence": 0.52,
       "loopable": true,
+      "gainDB": -1.1,
       "license": "CC0-1.0: https://archive.org/details/LoyaltyFreakMusic-INSTRUMENTALRBBEATSTOSINGORRAPON",
       "attribution": "\"Talk to Me\" by Loyalty Freak Music (CC0 1.0, from \"INSTRUMENTAL R&B BEATS TO SING OR RAP ON\") \u2014 excerpt, level-matched"
     },
@@ -283,6 +297,7 @@
       "energy": 0.652,
       "valence": 0.66,
       "loopable": true,
+      "gainDB": -2.9,
       "license": "CC0-1.0: https://archive.org/details/LoyaltyFreakMusic-INSTRUMENTALRBBEATSTOSINGORRAPON",
       "attribution": "\"Dancing Fool\" by Loyalty Freak Music (CC0 1.0, from \"INSTRUMENTAL R&B BEATS TO SING OR RAP ON\") \u2014 excerpt, level-matched"
     },
@@ -302,6 +317,7 @@
       "energy": 0.654,
       "valence": 0.6,
       "loopable": true,
+      "gainDB": -2.7,
       "license": "CC0-1.0: https://archive.org/details/LoyaltyFreakMusic-INSTRUMENTALRBBEATSTOSINGORRAPON",
       "attribution": "\"Slow Pogo\" by Loyalty Freak Music (CC0 1.0, from \"INSTRUMENTAL R&B BEATS TO SING OR RAP ON\") \u2014 excerpt, level-matched"
     },
@@ -321,6 +337,7 @@
       "energy": 0.513,
       "valence": 0.64,
       "loopable": true,
+      "gainDB": -2.9,
       "license": "CC0-1.0: https://archive.org/details/LoyaltyFreakMusic-INSTRUMENTALRBBEATSTOSINGORRAPON",
       "attribution": "\"Walking Shoes\" by Loyalty Freak Music (CC0 1.0, from \"INSTRUMENTAL R&B BEATS TO SING OR RAP ON\") \u2014 excerpt, level-matched"
     },
@@ -340,6 +357,7 @@
       "energy": 0.579,
       "valence": 0.78,
       "loopable": true,
+      "gainDB": -2.8,
       "license": "CC0-1.0: https://archive.org/details/LoyaltyFreakMusic-INSTRUMENTALRBBEATSTOSINGORRAPON",
       "attribution": "\"Summer Pride\" by Loyalty Freak Music (CC0 1.0, from \"INSTRUMENTAL R&B BEATS TO SING OR RAP ON\") \u2014 excerpt, level-matched"
     },
@@ -359,6 +377,7 @@
       "energy": 0.409,
       "valence": 0.74,
       "loopable": true,
+      "gainDB": -3.7,
       "license": "CC0-1.0: https://archive.org/details/LoyaltyFreakMusicMELODIESWITHABEAT2018030251947223",
       "attribution": "\"Sweet You\" by Loyalty Freak Music (CC0 1.0, from \"MELODIES WITH A BEAT\") \u2014 excerpt, level-matched"
     },
@@ -378,6 +397,7 @@
       "energy": 0.467,
       "valence": 0.76,
       "loopable": true,
+      "gainDB": -1.8,
       "license": "CC0-1.0: https://archive.org/details/LoyaltyFreakMusicMELODIESWITHABEAT2018030251947223",
       "attribution": "\"Beach\" by Loyalty Freak Music (CC0 1.0, from \"MELODIES WITH A BEAT\") \u2014 excerpt, level-matched"
     },
@@ -397,6 +417,7 @@
       "energy": 0.33,
       "valence": 0.5,
       "loopable": true,
+      "gainDB": -1.8,
       "license": "CC0-1.0: https://archive.org/details/LoyaltyFreakMusicMELODIESWITHABEAT2018030251947223",
       "attribution": "\"Shoepop\" by Loyalty Freak Music (CC0 1.0, from \"MELODIES WITH A BEAT\") \u2014 excerpt, level-matched"
     },
@@ -416,6 +437,7 @@
       "energy": 0.371,
       "valence": 0.44,
       "loopable": true,
+      "gainDB": -1.8,
       "license": "CC0-1.0: https://archive.org/details/LoyaltyFreakMusicMELODIESWITHABEAT2018030251947223",
       "attribution": "\"Hangover\" by Loyalty Freak Music (CC0 1.0, from \"MELODIES WITH A BEAT\") \u2014 excerpt, level-matched"
     },
@@ -435,6 +457,7 @@
       "energy": 0.779,
       "valence": 0.7,
       "loopable": true,
+      "gainDB": -0.7,
       "license": "CC0-1.0: https://archive.org/details/ROBOTDANCE",
       "attribution": "\"High Technologic Beat Explosion\" by Loyalty Freak Music (CC0 1.0, from \"ROBOT DANCE !\") \u2014 excerpt, level-matched"
     },
@@ -454,6 +477,7 @@
       "energy": 0.711,
       "valence": 0.66,
       "loopable": true,
+      "gainDB": -1.2,
       "license": "CC0-1.0: https://archive.org/details/ROBOTDANCE",
       "attribution": "\"After Party\" by Loyalty Freak Music (CC0 1.0, from \"ROBOT DANCE !\") \u2014 excerpt, level-matched"
     },
@@ -473,6 +497,7 @@
       "energy": 0.623,
       "valence": 0.74,
       "loopable": true,
+      "gainDB": -2.5,
       "license": "CC0-1.0: https://archive.org/details/ROBOTDANCE",
       "attribution": "\"Everyone Is So Alive\" by Loyalty Freak Music (CC0 1.0, from \"ROBOT DANCE !\") \u2014 excerpt, level-matched"
     },
@@ -492,6 +517,7 @@
       "energy": 0.377,
       "valence": 0.55,
       "loopable": true,
+      "gainDB": -1.8,
       "license": "CC0-1.0: https://archive.org/details/LoyaltyFreakMusic-minimalAmbientBounce",
       "attribution": "\"One Cool Minute\" by Loyalty Freak Music (CC0 1.0, from \"Minimal Ambient Bounce\") \u2014 excerpt, level-matched"
     },
@@ -511,6 +537,7 @@
       "energy": 0.205,
       "valence": 0.4,
       "loopable": true,
+      "gainDB": -1.7,
       "license": "CC0-1.0: https://archive.org/details/LoyaltyFreakMusic-minimalAmbientBounce",
       "attribution": "\"No Cadillac\" by Loyalty Freak Music (CC0 1.0, from \"Minimal Ambient Bounce\") \u2014 excerpt, level-matched"
     },
@@ -530,6 +557,7 @@
       "energy": 0.657,
       "valence": 0.6,
       "loopable": true,
+      "gainDB": -2.6,
       "license": "CC-BY-3.0: https://archive.org/details/DirectionlessEP",
       "attribution": "\"Night Owl\" by Broke For Free (CC BY 3.0, from \"Directionless EP\") \u2014 excerpt, level-matched"
     },
@@ -549,6 +577,7 @@
       "energy": 0.533,
       "valence": 0.62,
       "loopable": true,
+      "gainDB": -3.1,
       "license": "CC-BY-3.0: https://archive.org/details/DirectionlessEP",
       "attribution": "\"My Always Mood\" by Broke For Free (CC BY 3.0, from \"Directionless EP\") \u2014 excerpt, level-matched"
     },
@@ -568,6 +597,7 @@
       "energy": 0.293,
       "valence": 0.7,
       "loopable": true,
+      "gainDB": -3.2,
       "license": "CC-BY-3.0: https://archive.org/details/DirectionlessEP",
       "attribution": "\"Day Bird\" by Broke For Free (CC BY 3.0, from \"Directionless EP\") \u2014 excerpt, level-matched"
     },
@@ -587,6 +617,7 @@
       "energy": 0.707,
       "valence": 0.64,
       "loopable": true,
+      "gainDB": -3.0,
       "license": "CC-BY-3.0: https://archive.org/details/DirectionlessEP",
       "attribution": "\"Only Instrumental\" by Broke For Free (CC BY 3.0, from \"Directionless EP\") \u2014 excerpt, level-matched"
     },
@@ -606,6 +637,7 @@
       "energy": 0.725,
       "valence": 0.72,
       "loopable": true,
+      "gainDB": -2.7,
       "license": "CC-BY-3.0: https://archive.org/details/BrokeForFreeLayers",
       "attribution": "\"Knock Knock\" by Broke For Free (CC BY 3.0, from \"Layers\") \u2014 excerpt, level-matched"
     },
@@ -625,6 +657,7 @@
       "energy": 0.646,
       "valence": 0.78,
       "loopable": true,
+      "gainDB": -2.2,
       "license": "CC-BY-3.0: https://archive.org/details/BrokeForFreeLayers",
       "attribution": "\"As Colourful As Ever\" by Broke For Free (CC BY 3.0, from \"Layers\") \u2014 excerpt, level-matched"
     },
@@ -644,6 +677,7 @@
       "energy": 0.772,
       "valence": 0.72,
       "loopable": true,
+      "gainDB": -3.3,
       "license": "CC-BY-3.0: https://archive.org/details/Slam_Funk-7603",
       "attribution": "\"Caught In The Beat\" by Broke For Free (CC BY 3.0, from \"Slam Funk\") \u2014 excerpt, level-matched"
     },
@@ -663,6 +697,7 @@
       "energy": 0.75,
       "valence": 0.66,
       "loopable": true,
+      "gainDB": -3.0,
       "license": "CC-BY-3.0: https://archive.org/details/Slam_Funk-7603",
       "attribution": "\"Living In Reverse\" by Broke For Free (CC BY 3.0, from \"Slam Funk\") \u2014 excerpt, level-matched"
     },
@@ -682,6 +717,7 @@
       "energy": 0.574,
       "valence": 0.68,
       "loopable": true,
+      "gainDB": -3.0,
       "license": "CC-BY-4.0: https://archive.org/details/leerosevere_musicforpodcasts_5",
       "attribution": "\"Start the Day\" by Lee Rosevere (CC BY 4.0, from \"Music For Podcasts 5\") \u2014 excerpt, level-matched"
     },
@@ -701,6 +737,7 @@
       "energy": 0.321,
       "valence": 0.6,
       "loopable": true,
+      "gainDB": -2.9,
       "license": "CC-BY-4.0: https://archive.org/details/leerosevere_musicforpodcasts_5",
       "attribution": "\"Everywhere\" by Lee Rosevere (CC BY 4.0, from \"Music For Podcasts 5\") \u2014 excerpt, level-matched"
     },
@@ -720,6 +757,7 @@
       "energy": 0.425,
       "valence": 0.52,
       "loopable": true,
+      "gainDB": -3.4,
       "license": "CC-BY-4.0: https://archive.org/details/leerosevere_musicforpodcasts_6",
       "attribution": "\"Thought Bubbles\" by Lee Rosevere (CC BY 4.0, from \"Music For Podcasts 6\") \u2014 excerpt, level-matched"
     },
@@ -739,6 +777,7 @@
       "energy": 0.586,
       "valence": 0.55,
       "loopable": true,
+      "gainDB": -2.4,
       "license": "CC-BY-4.0: https://archive.org/details/leerosevere_musicforpodcasts_6",
       "attribution": "\"Going In Circles\" by Lee Rosevere (CC BY 4.0, from \"Music For Podcasts 6\") \u2014 excerpt, level-matched"
     },
@@ -758,6 +797,7 @@
       "energy": 0.306,
       "valence": 0.55,
       "loopable": true,
+      "gainDB": -3.4,
       "license": "CC-BY-4.0: https://www.scottbuckley.com.au/library/",
       "attribution": "\"Reverie\" by Scott Buckley (CC BY 4.0, from \"Creative Commons Music Library\") \u2014 excerpt, level-matched"
     },
@@ -777,6 +817,7 @@
       "energy": 0.397,
       "valence": 0.7,
       "loopable": true,
+      "gainDB": -3.5,
       "license": "CC-BY-4.0: https://www.scottbuckley.com.au/library/",
       "attribution": "\"Luminance\" by Scott Buckley (CC BY 4.0, from \"Creative Commons Music Library\") \u2014 excerpt, level-matched"
     },
@@ -796,6 +837,7 @@
       "energy": 0.398,
       "valence": 0.8,
       "loopable": true,
+      "gainDB": -3.5,
       "license": "CC-BY-4.0: https://www.scottbuckley.com.au/library/",
       "attribution": "\"Aurora\" by Scott Buckley (CC BY 4.0, from \"Creative Commons Music Library\") \u2014 excerpt, level-matched"
     },
@@ -815,6 +857,7 @@
       "energy": 0.598,
       "valence": 0.56,
       "loopable": true,
+      "gainDB": -3.2,
       "license": "CC-BY-4.0: https://www.scottbuckley.com.au/library/",
       "attribution": "\"Electric Dreams\" by Scott Buckley (CC BY 4.0, from \"Creative Commons Music Library\") \u2014 excerpt, level-matched"
     },
@@ -834,6 +877,7 @@
       "energy": 0.469,
       "valence": 0.74,
       "loopable": true,
+      "gainDB": -3.2,
       "license": "CC-BY-4.0: https://www.scottbuckley.com.au/library/",
       "attribution": "\"Wanderlust\" by Scott Buckley (CC BY 4.0, from \"Creative Commons Music Library\") \u2014 excerpt, level-matched"
     },
@@ -853,6 +897,7 @@
       "energy": 0.35,
       "valence": 0.46,
       "loopable": true,
+      "gainDB": -4.2,
       "license": "CC-BY-4.0: https://www.scottbuckley.com.au/library/",
       "attribution": "\"Petrichor\" by Scott Buckley (CC BY 4.0, from \"Creative Commons Music Library\") \u2014 excerpt, level-matched"
     },
@@ -872,6 +917,7 @@
       "energy": 0.294,
       "valence": 0.42,
       "loopable": true,
+      "gainDB": -3.8,
       "license": "CC-BY-4.0: https://www.scottbuckley.com.au/library/",
       "attribution": "\"Solace\" by Scott Buckley (CC BY 4.0, from \"Creative Commons Music Library\") \u2014 excerpt, level-matched"
     },
@@ -891,6 +937,7 @@
       "energy": 0.2,
       "valence": 0.4,
       "loopable": true,
+      "gainDB": -3.6,
       "license": "CC-BY-4.0: https://www.scottbuckley.com.au/library/",
       "attribution": "\"Hiraeth\" by Scott Buckley (CC BY 4.0, from \"Creative Commons Music Library\") \u2014 excerpt, level-matched"
     }
