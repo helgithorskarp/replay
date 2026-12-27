@@ -180,6 +180,28 @@ struct PageSizesTests {
         #expect(keptOnceSeen(deliveries(5, of: 2) + habit).isEmpty)
     }
 
+    @Test("What was given years ago does not become a stranger by what is saved later")
+    func whatIsGivenAndThenAHabit() throws {
+        let sent = deliveries(8, of: 4)
+        let later = (0..<40).map { still("later-\($0)", 1_200, 900, day: 100 + Double($0)) }
+        // A finished feed that shows one of them keeps it, and gives up the others.
+        #expect(PageSizes.saved(among: sent + later) == Set(later.map(\.stableID)))
+        // Also when only a part of a large library is arranged, and there as well nobody
+        // new comes in.
+        let camera = (0..<400).map {
+            still("camera-\($0)", 4_032, 3_024, header: true, day: 200 + Double($0))
+        }
+        let part = try #require(Surroundings.of(
+            ["camera-399"], shown: ["child-3-0"], in: sent + later + camera, reach: 20
+        ))
+        let arranged = (sent + later).filter { part.contains($0.stableID) }
+        #expect(PageSizes.saved(among: arranged) == Set(later.map(\.stableID)))
+        #expect(keptOnceSeen(arranged).isEmpty)
+        // A few that were found together do not make a habit of single ones a gift.
+        let twice = deliveries(PageSizes.deliveries - 1, of: 2)
+        #expect(PageSizes.saved(among: twice + later).count == twice.count + later.count)
+    }
+
     @Test("A heart on one picture does not cost the others their place")
     func aHeartAmongWhatIsGiven() {
         let sent = deliveries(PageSizes.deliveries, of: 2).map { asset in

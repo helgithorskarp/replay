@@ -55,10 +55,12 @@ enum PageSizes {
     }
 
     /// The stills that came off a page: of such a size, looked at for a camera's name
-    /// without finding one, and neither part of an album nor given.
+    /// without finding one, and neither part of an album nor given. What came together
+    /// once stays given here, however many are saved one by one in later years.
     static func saved(among assets: [AssetRecord]) -> Set<String> {
-        let given = given(among: assets)
-        return Set(nobodySigned(among: assets).map(\.stableID)).subtracting(given)
+        let given = sent(among: assets).flatMap { $0.isMostOfAll ? $0.all : $0.together }
+        return Set(nobodySigned(among: assets).map(\.stableID))
+            .subtracting(given.map(\.stableID))
     }
 
     /// The same once the pictures were looked at: of what was given, only what shows
@@ -68,7 +70,9 @@ enum PageSizes {
         among assets: [AssetRecord], signals: [String: VisionSignals],
         configuration: TuningConfiguration
     ) -> Set<String> {
-        let given = given(among: assets)
+        let given = Set(
+            sent(among: assets).filter(\.isMostOfAll).flatMap(\.all).map(\.stableID)
+        )
         return Set(nobodySigned(among: assets).filter { asset in
             !given.contains(asset.stableID) || signals[asset.stableID].map {
                 showsSomebody($0, in: asset, configuration: configuration)
@@ -95,23 +99,30 @@ enum PageSizes {
         return junk <= sureNotSaved
     }
 
+    /// The pictures of one size, and those of them that came a few at a time.
+    private struct Sent {
+        var all, together: [AssetRecord]
+        var isMostOfAll: Bool { together.count * 2 > all.count }
+    }
+
     /// What somebody gives the reader again and again: of one size and in a phone's
-    /// shape, and most of it came a few at a time. A picture with a heart counts here,
+    /// shape, and a few at a time on enough days. A picture with a heart counts here,
     /// or the heart would take the others out.
-    private static func given(among assets: [AssetRecord]) -> Set<String> {
-        let sizes = Dictionary(grouping: assets.lazy.filter {
+    private static func sent(among assets: [AssetRecord]) -> [Sent] {
+        Dictionary(grouping: assets.lazy.filter {
             isOfSuchASize($0) && CaptureShapes.isAPhonesPhotograph($0)
         }) { [max($0.pixelWidth, $0.pixelHeight), min($0.pixelWidth, $0.pixelHeight)] }
-        return Set(sizes.values.filter { pictures in
-            let dates = pictures.map(\.creationDate).sorted()
-            let notAlone = dates.indices.filter {
-                $0 > 0 && dates[$0].timeIntervalSince(dates[$0 - 1]) <= together
-                    || $0 + 1 < dates.count
-                        && dates[$0 + 1].timeIntervalSince(dates[$0]) <= together
+            .values.compactMap { pictures in
+                let all = pictures.sorted { $0.creationDate < $1.creationDate }
+                let dates = all.map(\.creationDate)
+                let together = all.indices.filter {
+                    $0 > 0 && dates[$0].timeIntervalSince(dates[$0 - 1]) <= Self.together
+                        || $0 + 1 < dates.count
+                            && dates[$0 + 1].timeIntervalSince(dates[$0]) <= Self.together
+                }.map { all[$0] }
+                let days = Set(together.map { day(of: $0.creationDate) })
+                return days.count >= deliveries ? Sent(all: all, together: together) : nil
             }
-            return Set(notAlone.map { day(of: dates[$0]) }).count >= deliveries
-                && notAlone.count * 2 > dates.count
-        }.joined().map(\.stableID))
     }
 
     /// These posts without such pictures. A finished feed keeps its stories whatever is
@@ -142,7 +153,7 @@ enum PageSizes {
     /// looks at a part of a library has to look at all of them.
     static func albums(in assets: [AssetRecord]) -> Set<String> {
         Set(batches(of: assets).filter { $0.count >= album }.joined().map(\.stableID))
-            .union(given(among: assets))
+            .union(sent(among: assets).flatMap(\.all).map(\.stableID))
     }
 
     private static func day(of date: Date) -> Int {
