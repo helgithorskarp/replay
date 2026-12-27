@@ -139,6 +139,54 @@ final class PageInFrontTests: XCTestCase {
         }
     }
 
+    /// The heart and share are back while the photograph still opens out of its light.
+    /// The words turn it round then, and the buttons at their end do not.
+    func testWhileThePhotographOpensTheButtonsAreNotTheWords() async throws {
+        let name = "The old lighthouse at the far end of the long harbour"
+        for text in [UIContentSizeCategory.large, .accessibilityMedium, .accessibilityLarge] {
+            let model = model([post("far", photographs: 1, place: name)])
+            let window = try open(model, at: text)
+            let glass = window.bounds
+            let line = glass.height - ReplayStyle.footCentre
+            let onTheWords = CGPoint(x: 30, y: line)
+            var press: CaptionPress?
+            let isThere = try await until {
+                press = pagers(in: window).first?.gestureRecognizers?
+                    .compactMap { $0 as? CaptionPress }.first
+                return press.map { answers($0, at: onTheWords) } == true
+            }
+            XCTAssertTrue(isThere, "the words lead to the earth at \(text.rawValue)")
+            let words = try XCTUnwrap(press)
+            let look = try XCTUnwrap(look(of: pagers(in: window)[0]))
+
+            words.perform(Selector(("recognised")))
+            let visit = try XCTUnwrap(look.visit)
+            let isAway = try await until { visit.stage == .standing }
+            XCTAssertTrue(isAway, "the earth stands at \(text.rawValue)")
+            visit.open()
+            let isOpening = try await until { visit.stage == .opening }
+            XCTAssertTrue(isOpening)
+            XCTAssertNotNil(look.visit, "it still opens")
+            XCTAssertFalse(look.isAway, "the heart and share are back")
+
+            XCTAssertTrue(answers(words, at: onTheWords), "the words at \(text.rawValue)")
+            let share = glass.width - ReplayStyle.margin - ReplayStyle.button / 2
+            for (button, x) in [("share", share), ("heart", share - ReplayStyle.button)] {
+                XCTAssertFalse(
+                    answers(words, at: CGPoint(x: x, y: line)), "\(button) at \(text.rawValue)"
+                )
+            }
+            window.isHidden = true
+        }
+    }
+
+    private func look(of pager: PagerCollectionView) -> FeedLook? {
+        func part(_ name: String, of whole: Any) -> Any? {
+            Mirror(reflecting: whole).children.first { $0.label == name }?.value
+        }
+        return pager.delegate.flatMap { part("parent", of: $0) as? FeedPagerView }?.look
+    }
+
     /// Whether a finger that lands there is on the words.
     private func answers(_ press: CaptionPress, at point: CGPoint) -> Bool {
         let finger = Finger(at: point)

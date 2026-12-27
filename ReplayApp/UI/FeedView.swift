@@ -546,21 +546,23 @@ struct FeedPagerView: UIViewRepresentable {
         /// heart given while the photographs move could go to the wrong one, and
         /// share stands where the way back from the earth was a moment ago.
         private func isAButton(at point: CGPoint) -> Bool {
-            guard let collectionView, let parent, !parent.look.isClear,
-                  parent.look.visit == nil, isStill
+            guard let parent, !parent.look.isClear, parent.look.visit == nil, isStill
             else { return false }
-            let page = collectionView.bounds.size
+            if activeState.front != nil, isAtTheCapsule(point) { return true }
+            return activeState.message(of: parent.look)?.action != nil
+                && activeState.messageFrame?.contains(point) == true
+        }
+
+        /// Where the heart and share stand, whether or not they can be pressed now.
+        private func isAtTheCapsule(_ point: CGPoint) -> Bool {
+            guard let page = collectionView?.bounds.size else { return false }
             let line = page.height - ReplayStyle.footCentre, size = ReplayStyle.capsule
             let capsule = CGRect(
                 x: page.width - ReplayStyle.margin - size.width,
                 y: line - size.height / 2, width: size.width, height: size.height
             )
             // A finger that just misses a button did not mean the photograph.
-            if activeState.front != nil, capsule.insetBy(dx: -8, dy: -8).contains(point) {
-                return true
-            }
-            return activeState.message(of: parent.look)?.action != nil
-                && activeState.messageFrame?.contains(point) == true
+            return capsule.insetBy(dx: -8, dy: -8).contains(point)
         }
 
         private func nudge(_ axis: Axis) async -> Bool {
@@ -625,8 +627,9 @@ struct FeedPagerView: UIViewRepresentable {
 
             collectionView.addGestureRecognizer(CaptionPress { [weak self] point in
                 // At the accessibility sizes the room of the words reaches under
-                // the heart and share.
-                guard let self, let parent = self.parent, !isAButton(at: point) else { return nil }
+                // the heart and share, also while they are only coming back.
+                guard let self, let parent = self.parent, !isAtTheCapsule(point)
+                else { return nil }
                 return activeState.caption(at: point, over: parent.look, in: parent.model)
             } tapped: { [weak self] in
                 guard let parent = self?.parent, let front = self?.activeState.front else { return }
