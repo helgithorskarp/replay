@@ -807,9 +807,15 @@ public enum ReplayPipeline {
         print("lone-card long-side bar: \(generationContext.lonePostLongSideBar)"
               + " (library large long side \(generationContext.largeLongSide),"
               + " absolute \(input.configuration.lonePostMinimumLongSide))")
+        // A feed still being made has told what stands in it, and nothing else. Whatever
+        // more was read was read in one that is gone. It stays in the history for the
+        // order of a visit, and here it would keep the posts somebody knows out of the
+        // new feed of a very large library.
+        var told = workingFeedState
+        if !feedIsFinished { told.tellingHistory = [:] }
         let generationClusters = prioritizedGenerationClusters(
             cohesiveClusters,
-            feedState: workingFeedState,
+            feedState: told,
             limit: generationClusterLimit(
                 cohesiveClusterCount: cohesiveClusters.count,
                 configuration: input.configuration

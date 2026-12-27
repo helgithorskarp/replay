@@ -203,6 +203,56 @@ struct FeedParityExclusionTests {
         )))
     }
 
+    /// Of a very large library only some occasions are told, and those already told wait
+    /// for the others. In a feed made anew nothing has been told, whatever was read in the
+    /// old one, or the very posts somebody has read could not come back.
+    @Test
+    func whatWasReadComesBackIntoAFeedMadeAnew() {
+        let (assets, signals) = library(days: 24)
+        func made(_ state: FeedState, again: Bool) -> ReplayPipelineOutput {
+            var given = input(
+                assets: assets, signals: signals, feedState: state,
+                locked: again, finished: again
+            )
+            given.configuration.postGenerationMaximumClusters = 12
+            given.configuration.postGenerationClusterCeiling = 12
+            return ReplayPipeline.run(given)
+        }
+        func pictures(_ output: ReplayPipelineOutput) -> [[String]] {
+            output.state.queue.map(\.orderedAssetIDs)
+        }
+        let first = made(FeedState(), again: false)
+        #expect(first.state.queue.count > 5)
+        #expect(first.generationClusterIDs.count < first.cohesiveClusters.count)
+        for depth in [first.state.queue.count / 3, first.state.queue.count] {
+            var old = TellingHistory.markSeen(throughDepth: depth, in: first.state)
+            old.rulesEpoch = PipelineRules.epoch - 1
+            let again = made(old, again: true)
+            #expect(pictures(again) == pictures(first))
+            // It is still known what they have read: a visit begins with the rest.
+            #expect(VisitOrder.readDates(
+                queue: again.state.queue, tellingHistory: again.state.tellingHistory
+            ).count >= depth)
+
+            // One that is still being made is made in several goes, and only the first of
+            // them finds the old rules.
+            var draft = again.state
+            draft.queue = []
+            #expect(pictures(made(draft, again: false)) == pictures(first))
+
+            // From some year on, and back to all of them.
+            let years = [DateRange(start: .distantPast, end: assets[30].creationDate)]
+            old.excludedDateRanges = years
+            old.rulesEpoch = nil
+            let since = made(old, again: true)
+            #expect(pictures(since) == pictures(made(FeedState(excludedDateRanges: years), again: false)))
+            var back = TellingHistory.markSeen(throughDepth: depth, in: since.state)
+            back.excludedDateRanges = []
+            back.rulesEpoch = nil
+            #expect(pictures(made(back, again: true)) == pictures(first))
+        }
+    }
+
     /// A feed has a length, and whoever has all of it goes on taking photographs. Each new
     /// day finds its place behind it, and nothing old does.
     @Test
