@@ -24,6 +24,10 @@ Made with Natural Earth. [Source and terms](https://www.naturalearthdata.com/abo
 
 GeoNames geographical database, by GeoNames contributors, licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). [GeoNames](https://www.geonames.org/) · [Database download](https://download.geonames.org/export/dump/) · [About and attribution](https://www.geonames.org/about.html).
 
+Next to a few borders, OpenStreetMap's border line decides which town a photograph belongs to. `Tools/loop/gazetteer-marks.py` holds these lines, thinned out and rounded, and adds them to the file together with the countries of the towns beside them.
+
+© OpenStreetMap contributors, licensed [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). [Copyright and licence](https://www.openstreetmap.org/copyright).
+
 ## Software
 
 Manstu uses no third-party packages. It is built on Apple's own frameworks only.

@@ -24,27 +24,27 @@ Built by Helgi Þór Skarphéðinsson. A personal iOS project, in active develop
 
 ## How it works
 
-1. **It looks.** Apple's Vision framework reads each photo on the device: faces, how good a picture it is, what is in it, and a print of how it looks.
-2. **It leaves things out.** Screenshots, saved memes, receipts, papers and bank cards are kept out of the feed.
-3. **It finds the days.** Photos that belong together by time, place and look become one post: an evening, a trip, a birthday, the dog growing up.
-4. **It chooses.** Of almost equal frames it prefers the one where people laugh. Each post opens on its best photo and is laid out for the photos it actually has.
-5. **It orders the feed** so that no two neighbours are the same day, the same place or the same picture, and it stops while the posts are still good.
+1. **It looks.** Apple's Vision framework reads nearly every photo on the device: faces, how good a picture it is, what is in it, and a print of how it looks.
+2. **It leaves things out.** Most screenshots, saved memes and receipts are kept out of the feed, and so are the papers and bank cards it recognises.
+3. **It finds the days.** Photos are put together into posts by time, place and look: an evening, a trip, a birthday, the dog growing up.
+4. **It chooses.** Of almost equal frames it prefers the one where people laugh. Each post opens on a strong photo, with somebody in it where it can, and is laid out for the photos it actually has.
+5. **It orders the feed** so that neighbours seldom tell the same day, the same place or the same picture, and it leaves weak posts off the end.
 
-While Manstu reads your library, the lights of an earth at night show where your photos were taken, and photos open out of them until the feed opens the same way. The last page is that earth again, with the places in your feed lit. Tap the place name on any post and its photo closes into its own light there. Tap once more and it opens again.
+While Manstu reads your library, the lights of an earth at night show where your photos were taken. In a larger library a few photos come up out of it before the feed opens the same way. The last page is that earth again, with the places in your feed lit. Tap the place name on a post whose photos have a location, and its photo closes into its light there. Tap once more and it opens again.
 
-A heart and a share button stay at the foot of the screen. From four loved posts on, Loved is a wall of first pictures, and each grows into its post. Every post plays a song that fits it, and the next one always plays another. The speaker at the top or the silent switch turns it off. The song says its name for a moment, and "Another song" is in the menu.
+A heart and a share button stay at the foot of the screen. From four loved posts on, Loved is a wall with one picture of each post, and each opens into its post. Every post gets a song: one chosen to suit it, or one of your own. The next post plays another, unless you added only one. The speaker at the top turns it off, and so does the silent switch, unless you turned the sound on in the app. While music plays in the feed, "Another song" is in the menu, and the new song says its name for a moment.
 
-A photo is shared as its original and a page exactly as it looks. Neither says where it was taken.
+A photo is shared in full size, and a page of several photos as one picture, laid out as you see it but without the words. A page carries no location, and Manstu takes it out of a photo's own details.
 
 ## Privacy
 
-Everything above happens on the phone. There is no account, no analytics, no server and no third-party code. The app makes one kind of network request: when a photo exists only in your own iCloud library, it asks Photos to fetch it.
+Everything above happens on the phone. There is no account, no analytics, no server and no third-party code. The app makes one kind of network request: when a photo or video exists only in your own iCloud library, it asks Photos to fetch it.
 
-To know the same picture again, the app keeps a print and a small grey copy, 96 pixels along the longer side, of nearly every photo and video it has looked at. People can be recognised in such a copy. Both stay on the phone and out of backups. Those of a deleted photo can stay behind for a while; Start over, at the bottom of Settings, clears them all.
+To know the same picture again, the app keeps a print and a small grey copy, 96 pixels along the longer side, of nearly every photo and video it has looked at. People can be recognised in such a copy. Both stay on the phone and out of backups. Those of a deleted photo can stay behind; Start over, at the bottom of Settings, clears them all.
 
-Of the app, a backup holds `reader-v1.json` and the copy before it, `reader-v1.earlier.json`: what you loved, hid and chose, and the headings and photo identifiers of the posts made, deleted photos included. It also holds your settings and your own songs. None of these files holds a photo.
+Of the app, a backup holds `reader-v1.json` and the copy before it, `reader-v1.earlier.json`: what you loved, hid and chose, with the app's notes on those posts, how far and when you read, and the headings and photo identifiers of the posts made, deleted photos included. It also holds your settings and your own songs. None of these files holds a photo.
 
-The picture of the earth that you can share from the last page shows a light at each place in your feed, without its name.
+The picture of the earth that you can share from the last page shows lights at the places in your feed on one side of the earth, without their names.
 
 ## Structure
 
@@ -56,9 +56,9 @@ The app was called Replay first, and the code still is.
 | `ReplayApp` | The SwiftUI app: feed, Metal globe, PhotoKit and Vision adapters, playback and sharing |
 | `Tests/ReplayCoreTests` | Tests for the core |
 | `ReplayAppTests`, `ReplayUITests` | App, layout and gesture tests |
-| `Sources/ReplayDiag` and the other tools | Run the same pipeline over a saved library on a Mac and explain every decision |
-| `Tools/simmirror` | Runs the real app in the simulator over a folder of photos, renders an invented library for it, and photographs every screen |
-| `Tools/globe`, `Tools/loop/gazetteer-build.py` | Build the globe and the place-name table from public data |
+| `Sources/ReplayDiag` and the other tools | Make test libraries on a Mac, run the same pipeline over them and show why posts were made or turned down |
+| `Tools/simmirror` | Runs the real app in the simulator over a folder of photos, renders an invented library for it, and photographs its main screens |
+| `Tools/globe`, `Tools/loop/gazetteer-build.py`, `Tools/loop/gazetteer-marks.py` | Build the land of the globe and the place-name table from public data |
 | `Music` | 47 credited excerpts and their licences |
 
 ## Build and run
@@ -71,7 +71,7 @@ open Replay.xcodeproj
 
 Choose the **Replay** scheme and run. For a real phone, pick your own team and bundle identifier under Signing & Capabilities.
 
-A simulator has no photo library worth a feed, and it cannot run every Vision request. This draws a library, measures on the Mac what a crop of each picture may not lose, and builds a copy of the app that reads both:
+A simulator has no photo library worth a feed, and it cannot run every Vision request. With numpy and Pillow installed, this draws a library, measures on the Mac what a crop of each picture may not lose, and makes a copy of the app that reads both:
 
 ```sh
 python3 Tools/simmirror/invent.py /tmp/invented --drawn
@@ -80,7 +80,7 @@ python3 Tools/simmirror/simmirror.py /tmp/replay-mirror /tmp/invented
 open /tmp/replay-mirror/Replay.xcodeproj
 ```
 
-`--drawn` takes seconds and gives plain drawings. Without it the library is rendered like the one in the pictures above, which takes about 40 minutes on an M1 Max.
+`--drawn` is quick and gives plain drawings. Without it the library is rendered like the one in the pictures above, which takes about 40 minutes on an M1 Max.
 
 ## Test
 
@@ -88,7 +88,7 @@ open /tmp/replay-mirror/Replay.xcodeproj
 swift test -c release -Xswiftc -enable-testing
 ```
 
-Release mode matters: the suite takes seconds instead of minutes.
+Release mode matters: once built, the whole suite takes about half a minute.
 
 To build the app without signing:
 
@@ -97,10 +97,10 @@ xcodebuild -project Replay.xcodeproj -scheme Replay \
   -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
 ```
 
-Tests that need a real photo library are left out of this repository, and so is every personal photo, index and rendering.
+Tests that need the owner's own photo library are left out of this repository, and so is every personal photo, index and rendering.
 
 ## Credits and rights
 
-Music keeps its own CC0 or Creative Commons Attribution licences, listed track by track in [Music/README.md](Music/README.md). The globe is drawn from Natural Earth (public domain) and place names are adapted from GeoNames (CC BY 4.0). Details are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Music keeps its own CC0 or Creative Commons Attribution licences, listed track by track in [Music/README.md](Music/README.md). The globe is drawn from Natural Earth (public domain) and place names are adapted from GeoNames (CC BY 4.0), with a few borders from OpenStreetMap (ODbL 1.0). Details are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 The source is shared to be read. No open-source licence is granted for Manstu's own code or branding.
