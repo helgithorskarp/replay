@@ -90,9 +90,7 @@ struct PaperTests {
 
     @Test("The README names everything that goes into a backup")
     func backup() throws {
-        let says = try Self.paragraph(
-            of: "README.md", from: "## Privacy and persistence", to: "## Device verification"
-        )
+        let says = try Self.paragraph(of: "README.md", from: "## Privacy", to: " ## ")
         // `next` is there only between a write and its move.
         let files = try Self.text("ReplayApp/Infrastructure/ReaderFile.swift")
             .matches(of: /"(reader-v1[\w.]*\.json)"/).map { String($0.1) }

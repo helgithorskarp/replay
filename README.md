@@ -40,6 +40,12 @@ A photo is shared as its original and a page exactly as it looks. Neither says w
 
 Everything above happens on the phone. There is no account, no analytics, no server and no third-party code. The app makes one kind of network request: when a photo exists only in your own iCloud library, it asks Photos to fetch it.
 
+To know the same picture again, the app keeps a print and a small grey copy, 96 pixels along the longer side, of nearly every photo and video it has looked at. People can be recognised in such a copy. Both stay on the phone and out of backups. Those of a deleted photo can stay behind for a while; Start over, at the bottom of Settings, clears them all.
+
+Of the app, a backup holds `reader-v1.json` and the copy before it, `reader-v1.earlier.json`: what you loved, hid and chose, and the headings and photo identifiers of the posts made, deleted photos included. It also holds your settings and your own songs. None of these files holds a photo.
+
+The picture of the earth that you can share from the last page shows a light at each place in your feed, without its name.
+
 ## Structure
 
 The app was called Replay first, and the code still is.
