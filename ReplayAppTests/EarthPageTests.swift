@@ -91,7 +91,7 @@ struct EarthPageTests {
 
         let folder = try ShareFolder.make()
         defer { ShareFolder.remove(folder) }
-        let file = try ExportService.write(lit, at: folder.appending(path: "Replay"))
+        let file = try ExportService.write(lit, at: folder.appending(path: ReplayMark.software))
         let source = try #require(CGImageSourceCreateWithURL(file as CFURL, nil))
         let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil)
         let known = try #require(properties as? [CFString: Any])

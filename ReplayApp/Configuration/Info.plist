@@ -9,7 +9,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Replay</string>
+	<string>Manstu</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -17,7 +17,7 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>$(PRODUCT_NAME)</string>
+	<string>Manstu</string>
 	<key>CFBundlePackageType</key>
 	<string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
 	<key>CFBundleShortVersionString</key>
@@ -33,9 +33,9 @@
 	<key>UIFileSharingEnabled</key>
 	<true/>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>Replay adds a photo or video to your library only when you choose to save one.</string>
+	<string>Manstu adds a photo or video to your library only when you choose to save one.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Replay looks through your photos and videos on this iPhone to build your feed. Nothing is uploaded.</string>
+	<string>Manstu looks through your photos and videos on this iPhone to build your feed. Nothing is uploaded.</string>
 	<key>PHPhotoLibraryPreventAutomaticLimitedAccessAlert</key>
 	<true/>
 	<key>UIApplicationSupportsIndirectInputEvents</key>

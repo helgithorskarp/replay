@@ -12,4 +12,4 @@ Apple takes the payment and decides about refunds. You can ask for one from your
 
 ## The app itself
 
-Replay is licensed to you under Apple’s standard licence agreement for apps.
+Manstu is licensed to you under Apple’s standard licence agreement for apps.

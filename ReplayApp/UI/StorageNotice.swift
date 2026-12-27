@@ -9,7 +9,7 @@ struct StorageNotice: View {
     var body: some View {
         if model.storageIsFull {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Your iPhone is almost full. Replay can’t save its progress until you free up some space.")
+                Text("Your iPhone is almost full. Manstu can’t save its progress until you free up some space.")
                     .font(ReplayStyle.body)
                     .foregroundStyle(ReplayStyle.ink)
                     .fixedSize(horizontal: false, vertical: true)

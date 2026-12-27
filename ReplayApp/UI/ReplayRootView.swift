@@ -62,7 +62,7 @@ struct ReplayRootView: View {
         #if DEBUG
         // Only the inspector's export fails out loud like this.
         .alert(
-            "Replay couldn’t finish that",
+            "Manstu couldn’t finish that",
             isPresented: Binding(
                 get: { model.presentedError != nil },
                 set: { if !$0 { model.presentedError = nil } }

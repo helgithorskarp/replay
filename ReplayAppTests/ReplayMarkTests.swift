@@ -10,20 +10,23 @@ final class ReplayMarkTests: XCTestCase {
     func testAPageWrittenWithTheMarkIsRecognised() throws {
         XCTAssertTrue(ReplayMark.isPresent(in: try head(ReplayMark.properties)))
         XCTAssertFalse(ReplayMark.isPresent(in: try head([:])))
-        XCTAssertFalse(ReplayMark.isPresent(in: try head([
-            kCGImagePropertyTIFFDictionary: [
-                kCGImagePropertyTIFFSoftware: "26.0", kCGImagePropertyTIFFOrientation: 1,
-            ] as [CFString: Any],
-        ])))
+        // What a page said before the app was called Manstu.
+        XCTAssertTrue(ReplayMark.isPresent(in: try head(named("Replay"))))
+        XCTAssertFalse(ReplayMark.isPresent(in: try head(named("Replay 2"))))
+        XCTAssertFalse(ReplayMark.isPresent(in: try head(named("26.0"))))
     }
 
     func testTheNameOfASharedFile() {
-        for name in ["Replay.jpg", "Replay 03.jpg", "replay 12.JPEG", "Replay (1).jpg",
+        for name in ["Manstu.jpg", "Manstu 03.jpg", "manstu 12.JPEG", "Manstu (1).jpg",
+                     "Manstu.mov", "Manstu 2025-07-04.jpg", "Manstu 2025-07-04 03.mp4",
+                     // Shared before the app had this name.
+                     "Replay.jpg", "Replay 03.jpg", "replay 12.JPEG", "Replay (1).jpg",
                      "Replay.mov", "Replay 02.mp4", "Replay 2025-07-04.jpg",
                      "Replay 2025-07-04 03.jpg", "Replay 2025-07-04 (1).mov"] {
             XCTAssertTrue(ReplayMark.isNamed(name), name)
         }
-        for name in ["IMG_0001.JPG", "Replay party.jpg", "My Replay.jpg", "Replay.png", ""] {
+        for name in ["IMG_0001.JPG", "Manstu party.jpg", "My Manstu.jpg", "Manstu.png",
+                     "Manstu Replay.jpg", "Replay party.jpg", ""] {
             XCTAssertFalse(ReplayMark.isNamed(name), name)
         }
     }
@@ -74,14 +77,14 @@ final class ReplayMarkTests: XCTestCase {
         let page = try await origin(of: "IMG_1.jpg")
         XCTAssertEqual(page, .madeByReplay, "the mark")
 
-        try write("Replay 02.jpg", [:])
-        let bare = try await origin(of: "Replay 02.jpg")
+        try write("Manstu 02.jpg", [:])
+        let bare = try await origin(of: "Manstu 02.jpg")
         XCTAssertEqual(bare, .madeByReplay, "the name, where the mark was dropped")
 
-        try write("Replay.jpg", [kCGImagePropertyTIFFDictionary: [
+        try write("Manstu.jpg", [kCGImagePropertyTIFFDictionary: [
             kCGImagePropertyTIFFMake: "Maker", kCGImagePropertyTIFFOrientation: 1,
         ] as [CFString: Any]])
-        let photograph = try await origin(of: "Replay.jpg")
+        let photograph = try await origin(of: "Manstu.jpg")
         XCTAssertNil(photograph, "a shared photograph is still a photograph")
 
         try write("IMG_2.jpg", [:])
@@ -97,6 +100,12 @@ final class ReplayMarkTests: XCTestCase {
     }
 
     private final class SavedID: @unchecked Sendable { var value: String? }
+
+    private func named(_ software: String) -> [CFString: Any] {
+        [kCGImagePropertyTIFFDictionary: [
+            kCGImagePropertyTIFFSoftware: software, kCGImagePropertyTIFFOrientation: 1,
+        ] as [CFString: Any]]
+    }
 
     /// The properties a small JPEG written with `extra` is read back with.
     private func head(_ extra: [CFString: Any]) throws -> [CFString: Any] {

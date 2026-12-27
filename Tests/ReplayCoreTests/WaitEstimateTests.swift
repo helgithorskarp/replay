@@ -117,7 +117,7 @@ struct WaitEstimateTests {
         _ = run(&long, from: &clock, count: 200, secondsEach: 0.1, remaining: &left)
         #expect(line(unknown) == .reading)
         #expect(line(long) == .minutesLeft(15))
-        #expect(line(long).text == "About 15 minutes left. Keep Replay open.")
+        #expect(line(long).text == "About 15 minutes left. Keep Manstu open.")
         #expect(line(long, warm: true) == .warm)
         #expect(line(long, resumed: true, warm: true) == .resuming)
         #expect(line(long, finishing: true, resumed: true) == .finishing)

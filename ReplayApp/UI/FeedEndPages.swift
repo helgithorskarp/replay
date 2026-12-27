@@ -40,7 +40,7 @@ struct FinPageView: View {
         guard !model.isLookingAtPhotos else { return .looking(other: backToTop) }
         return .init(
             title: "That’s everything you picked",
-            detail: "Add more photos and Replay will build more posts.",
+            detail: "Add more photos and Manstu will build more posts.",
             action: .init("Add more photos") { model.presentLimitedLibraryPicker() },
             other: backToTop
         )
@@ -85,7 +85,7 @@ struct EmptyFeedView: View {
         case .nothingChosen:
             return .init(
                 title: "No photos picked yet",
-                detail: "Pick some, and Replay will make a feed from them.",
+                detail: "Pick some, and Manstu will make a feed from them.",
                 action: .init("Pick photos") { model.presentLimitedLibraryPicker() },
                 other: settings
             )
@@ -93,7 +93,7 @@ struct EmptyFeedView: View {
             return .init(
                 title: "Nothing to show yet",
                 // One photograph is enough for a post, so it is not how many.
-                detail: "Replay couldn’t make a post from the \(model.librarySays(count)) you picked. It leaves out screenshots, saved pictures and photos of documents.",
+                detail: "Manstu couldn’t make a post from the \(model.librarySays(count)) you picked. It leaves out screenshots, saved pictures and photos of documents.",
                 action: .init("Add more photos") { model.presentLimitedLibraryPicker() },
                 other: settings
             )
@@ -113,25 +113,25 @@ struct EmptyFeedView: View {
         case let .nothingUsable(count):
             return .init(
                 title: "Nothing to show yet",
-                detail: "Replay looked through \(model.librarySays(count)) and couldn’t make a post from \(count == 1 ? "it" : "them"). It leaves out screenshots, saved pictures, photos of documents, and anything without a date.",
+                detail: "Manstu looked through \(model.librarySays(count)) and couldn’t make a post from \(count == 1 ? "it" : "them"). It leaves out screenshots, saved pictures, photos of documents, and anything without a date.",
                 other: settings
             )
         case .nothingSince:
             return .init(
                 title: "No posts since \(model.firstYear?.formatted(.dateTime.year()) ?? "then")",
-                detail: "Replay couldn’t make a post from what you took since then.",
+                detail: "Manstu couldn’t make a post from what you took since then.",
                 action: .init("Go back to the beginning") { model.begin(with: nil) },
                 other: undo ?? settings
             )
         case let .inICloud(most):
             guard let hasWiFi else { return nil }
-            let found = most ? "" : "Replay couldn’t make a post from the ones on this iPhone. "
+            let found = most ? "" : "Manstu couldn’t make a post from the ones on this iPhone. "
             let them = most ? "them" : "the rest"
             return .init(
                 title: most ? "Your photos are in iCloud" : "Some of your photos are in iCloud",
                 detail: found + (hasWiFi
-                    ? "Replay can fetch \(them) over Wi‑Fi to build your feed. This can take a while."
-                    : "Connect to Wi‑Fi and Replay \(model.joinByThemselves ? "will" : "can") fetch \(them) to build your feed."),
+                    ? "Manstu can fetch \(them) over Wi‑Fi to build your feed. This can take a while."
+                    : "Connect to Wi‑Fi and Manstu \(model.joinByThemselves ? "will" : "can") fetch \(them) to build your feed."),
                 action: hasWiFi
                     ? .init("Fetch over Wi‑Fi") { Task { await model.fetchWaitingPhotos() } }
                     : nil,

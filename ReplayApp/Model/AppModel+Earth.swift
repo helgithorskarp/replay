@@ -22,7 +22,7 @@ extension AppModel {
             guard let picture = await EarthPicture.draw(survey, words: words),
                   !Task.isCancelled, let folder = try? ShareFolder.make() else { return }
             let file = await Task.detached(priority: .userInitiated) {
-                try? ExportService.write(picture, at: folder.appending(path: "Replay"))
+                try? ExportService.write(picture, at: folder.appending(path: ReplayMark.software))
             }.value
             await ShareSheet.untilTheFeedIsFree()
             guard let file, !Task.isCancelled else { return ShareFolder.remove(folder) }

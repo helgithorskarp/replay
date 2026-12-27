@@ -111,7 +111,7 @@ extension AppModel {
         if isOutOfRoom(error) {
             return "Your iPhone is out of storage. Free up some space, then try again."
         }
-        return "What Replay saved can’t be read right now."
+        return "What Manstu saved can’t be read right now."
     }
 
     /// The failure screen's button: the launch again, from the beginning.

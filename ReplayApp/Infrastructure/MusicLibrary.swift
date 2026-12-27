@@ -170,7 +170,7 @@ struct MusicLibrary: Sendable {
             manifest.tracks.allSatisfy {
                 ReplayCore.MusicLicensePolicy.isAllowed($0.license)
             },
-            "Every Replay track must declare an allowed redistribution license."
+            "Every track that ships must declare an allowed redistribution license."
         )
         #endif
 

@@ -19,11 +19,11 @@ struct PermissionDeniedView: View {
                 detail: "To change it, open Settings, Screen Time, Content & Privacy Restrictions, then Photos."
             )
         }
-        // The button opens Replay's own page in Settings, and on iOS 27 it may only
+        // The button opens the app's own page in Settings, and on iOS 27 it may only
         // open Settings. The whole way there is right in both cases.
         return .init(
-            title: "Replay needs your photos",
-            detail: "In Settings, open Apps, Replay, Photos, then choose Full or Limited Access.\nEverything stays on this iPhone.",
+            title: "Manstu needs your photos",
+            detail: "In Settings, open Apps, Manstu, Photos, then choose Full or Limited Access.\nEverything stays on this iPhone.",
             action: .init("Open Settings") {
                 guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
                 openURL(url)
@@ -38,7 +38,7 @@ struct FailureView: View {
 
     var body: some View {
         MessageScreen(
-            title: "Replay couldn’t open your feed",
+            title: "Manstu couldn’t open your feed",
             detail: "\(message) Your photos are not affected.",
             // Leaves this screen at once, so a second tap finds nothing.
             action: .init("Try again") { Task { await model.retryAfterFailure() } },

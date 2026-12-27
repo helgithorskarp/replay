@@ -2,7 +2,7 @@
   {
     "title": "Place names",
     "files": ["ReplayGazetteer.bin"],
-    "text": "Place names come from the GeoNames geographical database, by GeoNames and its contributors. The data was changed: Replay keeps a selection of places and only the names and details it needs.",
+    "text": "Place names come from the GeoNames geographical database, by GeoNames and its contributors. The data was changed: Manstu keeps a selection of places and only the names and details it needs.",
     "links": [
       {"name": "GeoNames", "address": "https://www.geonames.org/"},
       {"name": "CC BY 4.0", "address": "https://creativecommons.org/licenses/by/4.0/"}

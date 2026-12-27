@@ -40,8 +40,8 @@ struct WelcomeView: View {
     /// then they scroll.
     private var pitch: some View {
         PageWords(
-            title: "Your life, as a feed",
-            detail: "Replay turns your camera roll into posts.",
+            title: "Do you remember?",
+            detail: "That’s what Manstu means in Icelandic.\nIt turns your camera roll into posts.",
             // It would be a shadow on the cream of the icon.
             isOverNight: isEarthWhole || typeSize.isAccessibilitySize
         ) {

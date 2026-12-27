@@ -89,7 +89,7 @@ private struct StorageSection: View {
 
     var body: some View {
         Section {
-            Text("Your iPhone is almost full. Replay can’t save until you free up some space.")
+            Text("Your iPhone is almost full. Manstu can’t save until you free up some space.")
             Button {
                 isTrying = true
                 Task {

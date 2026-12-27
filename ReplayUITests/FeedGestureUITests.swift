@@ -294,14 +294,14 @@ final class FeedGestureUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Menu"].isHittable, "and so did the top, on the way up")
     }
 
-    func testReplayGoesBackToTheTopFromNearAndFar() {
+    func testTheNameGoesBackToTheTopFromNearAndFar() {
         for steps in [1, 5] {
             for step in 1...steps {
                 app.swipeUp(velocity: .fast)
                 assertSettledPage(step)
             }
             app.bringTheTop()
-            app.buttons["Replay, back to the top"].tap()
+            app.buttons["Manstu, back to the top"].tap()
             assertSettledPage(0, "from \(steps) away")
         }
         app.swipeUp()
@@ -310,8 +310,8 @@ final class FeedGestureUITests: XCTestCase {
 
     /// The name is back half way through a swipe down, and a quick thumb is on it
     /// before the page has landed. Then it goes to the top all the same.
-    func testReplayPressedBeforeThePageHasLanded() {
-        let name = app.buttons["Replay, back to the top"].frame
+    func testTheNamePressedBeforeThePageHasLanded() {
+        let name = app.buttons["Manstu, back to the top"].frame
         let (width, height) = (app.frame.width, app.frame.height)
         for step in 1...3 {
             app.swipeUp(velocity: .fast)

@@ -24,7 +24,7 @@ struct FeedHeader: View {
     }
 
     var body: some View {
-        TopLine(title: "Replay", backToTop: backToTop) {
+        TopLine(title: Wordmark.name, backToTop: backToTop) {
             ControlCapsule {
                 SpeakerButton(isMuted: isMuted, song: song, toggle: toggleMuted)
                 menu
@@ -154,7 +154,7 @@ private struct SpeakerButton: View {
     let toggle: () -> Void
 
     var body: some View {
-        let label = isMuted ? "Unmute Replay" : "Mute Replay"
+        let label = isMuted ? "Unmute \(Wordmark.name)" : "Mute \(Wordmark.name)"
         let symbol = isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill"
         Button(action: toggle) {
             ControlSign(systemImage: symbol)

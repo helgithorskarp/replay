@@ -2,7 +2,7 @@
 
 <!-- Written by Tools/music-readme.py from manifest.json. Edit the manifest, then run the script. -->
 
-Replay ships 47 instrumental tracks: 27 under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/), 8 under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), 12 under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+Manstu ships 47 instrumental tracks: 27 under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/), 8 under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), 12 under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 Every file is an excerpt, cut to length and matched in loudness; the
 recordings are otherwise unchanged. The app shows the same credits in
 Settings, Credits and licences.

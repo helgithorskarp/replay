@@ -285,8 +285,8 @@ struct NeverShowWording: Equatable {
             ? "Never show this \(noun)?"
             : "Never show these \(count) \(noun)?"
         explanation = count == 1
-            ? "It stays in your photo library. Replay just stops using it."
-            : "They stay in your photo library. Replay just stops using them."
+            ? "It stays in your photo library. Manstu just stops using it."
+            : "They stay in your photo library. Manstu just stops using them."
     }
 }
 

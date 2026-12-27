@@ -288,7 +288,7 @@ final class ShareExportTests: XCTestCase {
         }
         let files = try await ExportService().export(
             widths.map { .photo(assetID: "\($0)") }, from: source,
-            named: "Replay 2001-02-03", into: folder
+            named: "Manstu 2001-02-03", into: folder
         )
         let sizes = files.compactMap { url -> Int? in
             CGImageSourceCreateWithURL(url as CFURL, nil).flatMap {
@@ -296,7 +296,7 @@ final class ShareExportTests: XCTestCase {
             }?["PixelWidth"] as? Int
         }
         XCTAssertEqual(sizes, widths)
-        XCTAssertEqual(files.first?.lastPathComponent, "Replay 2001-02-03 01.jpeg")
+        XCTAssertEqual(files.first?.lastPathComponent, "Manstu 2001-02-03 01.jpeg")
         XCTAssertEqual(
             files.map(\.lastPathComponent), files.map(\.lastPathComponent).sorted()
         )
@@ -399,8 +399,8 @@ final class ShareExportTests: XCTestCase {
             )
         }
         // The day of what is sent, not of the first photograph of the story.
-        XCTAssertEqual(model.shareName(for: items(1, .page)), "Replay 2025-07-04")
-        XCTAssertEqual(model.shareName(for: items(0, .page)), "Replay 2024-01-02")
+        XCTAssertEqual(model.shareName(for: items(1, .page)), "Manstu 2025-07-04")
+        XCTAssertEqual(model.shareName(for: items(0, .page)), "Manstu 2024-01-02")
         // What the head of the sheet says: a day, and how many when it is several.
         XCTAssertEqual(model.shareTitle(for: items(0, .page)),
                        SpokenDate.day(Date(timeIntervalSince1970: 1_704_196_800)))

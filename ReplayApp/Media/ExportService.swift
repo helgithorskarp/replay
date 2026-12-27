@@ -101,7 +101,7 @@ actor ExportService {
     func export(
         _ items: [ShareItem],
         from source: any ShareSource,
-        named name: String = "Replay",
+        named name: String = ReplayMark.software,
         into folder: URL,
         progress: @escaping ShareSource.Progress = { _ in }
     ) async throws -> [URL] {

@@ -45,7 +45,7 @@ struct EarthPicture: View {
                 }
                 HStack(spacing: 8) {
                     IconHalves()
-                    Text("Replay")
+                    Text(Wordmark.name)
                         .font(ReplayStyle.wordmark)
                         .tracking(ReplayStyle.wordmarkTracking)
                         .foregroundStyle(ReplayStyle.ink)

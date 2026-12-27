@@ -8,7 +8,9 @@ decide.
 
 1. Read the last section. All of it can be answered while filling in the form.
 2. In App Store Connect, create the app: iOS, English, bundle id
-   `is.replay.app`. The SKU is private and can be `replay`.
+   `is.replay.app`. The SKU is private and can be `manstu`. The bundle id can
+   never change after the first upload, and an app with another one starts over
+   on every phone that has this one.
 3. In Xcode, choose Any iOS Device, then Product, Archive.
 4. Run `Tools/audit-offline.sh` on the app inside the archive
    (`Replay.xcarchive/Products/Applications/Replay.app`).
@@ -21,17 +23,16 @@ decide.
 
 ## Name
 
-These were judged for clarity only. Nobody has checked whether a name is free
-in the App Store or registered as a trademark; App Store Connect says the first
-when the app is created.
+<!-- limit 30 -->
+> Manstu: Your Life in Posts
 
-| Name | Why |
-| --- | --- |
-| Replay: Your Life in Posts | Says what sets it apart: it makes the posts for you. The first choice. |
-| Replay: Camera Roll Feed | Clear, but others show a camera roll as a feed, photo by photo, and one is called nearly that. |
-| Replay Photo Memories | Easiest to find by searching, least distinct. |
+Manstu is Icelandic for "do you remember?". On 27 December 2026 no app in the
+stores of sixteen countries was called that, and there was no trademark in TMview
+or in the Icelandic register. App Store Connect has the last word when the app is
+created. The second choice is "Manstu: Camera Roll Feed".
 
-The name under the icon stays "Replay".
+The name under the icon is "Manstu". The code, the bundle id and the app's own
+folder on the phone keep the first name, Replay. Nobody sees those.
 
 ## Subtitle
 
@@ -41,14 +42,16 @@ The name under the icon stays "Replay".
 ## Promotional text
 
 <!-- limit 170 -->
-> A hundred photos of one morning, three worth posting. Replay finds them and makes the post. Your camera roll becomes a feed of your own life. Nothing is uploaded.
+> A hundred photos of one morning, three worth posting. Manstu finds them and makes the post. Your camera roll becomes a feed of your own life. Nothing is uploaded.
 
 ## Description
 
 <!-- limit 4000 -->
-> You took a hundred photos that morning. Three of them are worth a post, and you will never go and look for them. Replay does.
+> You took a hundred photos that morning. Three of them are worth a post, and you will never go and look for them. Manstu does.
 >
 > It goes through your camera roll, puts the photos that belong together into one post, keeps the best of them and leaves out the rest: the screenshots, the receipts and the nine that look the same. A weekend away, a dinner, a year of the same walk, each with its place and its date. What comes out is a feed made only of your own life.
+>
+> Manstu is Icelandic for “do you remember?”.
 >
 > Swipe up for the next memory. Swipe sideways for the rest of that day.
 >
@@ -69,7 +72,7 @@ The name under the icon stays "Replay".
 > • Hide a post, or never show certain photos again
 > • Share a photo, a clip or the whole post, without its location
 >
-> Replay works with all your photos or only the ones you pick. It never changes or deletes anything in your library.
+> Manstu works with all your photos or only the ones you pick. It never changes or deletes anything in your library.
 >
 > Needs an iPhone with iOS 26. The first look through a large library takes a few minutes. Photos kept only in iCloud are downloaded by Apple’s photo library: over Wi-Fi to join your feed, and as you reach them.
 
@@ -99,7 +102,7 @@ Photo & Video, then Lifestyle.
 Answer: **Data Not Collected**.
 
 Apple counts data as collected when it leaves the phone and the developer or a
-partner can read it. Nothing Replay reads or writes leaves the phone that way:
+partner can read it. Nothing the app reads or writes leaves the phone that way:
 
 - Photos, places, faces and text in pictures are read on the phone and stored
   in the app's own folder.
@@ -147,7 +150,7 @@ Expected result: 4+.
   are rights to it: 47 songs under CC0 and CC BY, place names from GeoNames
   under CC BY 4.0, map data from Natural Earth in the public domain. All are
   credited in Settings, Credits and licences. The two files of weights
-  (`InterestHead`, `JunkProbe`) were made for Replay and hold numbers, no
+  (`InterestHead`, `JunkProbe`) were made for this app and hold numbers, no
   pictures. The app brings no photographs and no videos of its own.
 - **Sign-in:** none, so no demo account.
 - **Licence agreement:** Apple's standard one, which the Terms in the app name too.
@@ -162,7 +165,7 @@ Expected result: 4+.
 
 ## Notes for App Review
 
-> Replay builds a feed out of the photos on the phone, so on a phone with an empty library there is nothing to show. Please use a device with at least 200 photos and videos taken by its own camera over several months. Screenshots and saved pictures are left out on purpose.
+> Manstu builds a feed out of the photos on the phone, so on a phone with an empty library there is nothing to show. Please use a device with at least 200 photos and videos taken by its own camera over several months. Screenshots and saved pictures are left out on purpose.
 >
 > 1. Open the app, tap "Make my feed" and allow access to photos. Limited access works too; picking 50 or more photos gives a better result.
 > 2. The app reads the library, with a count and the time left. This takes a few minutes on a large library. Please keep the app open.
@@ -191,7 +194,7 @@ Answers that are true of the code, ready to send.
 
 **Does it use face data?**
 
-> It finds out whether there is a face in a photo and where in the picture it is, with Apple's Vision framework. It uses that to choose photos and to lay out pages. It does not recognise who anybody is, and it does not compare faces. The positions are kept in the app's own folder on the phone until the person chooses Start over in Settings or deletes the app. They are never shared, with anybody. The privacy policy says this under What Replay keeps on your iPhone.
+> It finds out whether there is a face in a photo and where in the picture it is, with Apple's Vision framework. It uses that to choose photos and to lay out pages. It does not recognise who anybody is, and it does not compare faces. The positions are kept in the app's own folder on the phone until the person chooses Start over in Settings or deletes the app. They are never shared, with anybody. The privacy policy says this under What Manstu keeps on your iPhone.
 
 **Does it send personal data to a third-party AI service?**
 
@@ -279,7 +282,6 @@ a local App Store that charges nothing.
 - **Privacy policy address:** the one above, or your own.
 - **The price,** if the unlock is ever turned on. The local test file says $4.99,
   which is a placeholder and not a proposal.
-- **The name**, after a search for others who use it.
 - **Seller details.** The name shown as the seller, the copyright line, and for
   the European Union whether you act as a trader, which publishes an address.
 - **Countries.** The app is in English only.

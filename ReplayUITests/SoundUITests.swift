@@ -39,40 +39,40 @@ final class SoundUITests: XCTestCase {
         XCTAssertTrue(
             app.otherElements["feed-page-0"].waitForExistence(timeout: 90)
         )
-        if speaker("Mute Replay").waitForExistence(timeout: 5) {
-            speaker("Mute Replay").tap()
+        if speaker("Mute Manstu").waitForExistence(timeout: 5) {
+            speaker("Mute Manstu").tap()
         }
-        XCTAssertTrue(speaker("Unmute Replay").waitForExistence(timeout: 5))
+        XCTAssertTrue(speaker("Unmute Manstu").waitForExistence(timeout: 5))
         app.terminate()
 
         // Muted is remembered, and the clip that opens the feed offers itself.
         app.launch()
-        XCTAssertTrue(speaker("Unmute Replay").waitForExistence(timeout: 90))
+        XCTAssertTrue(speaker("Unmute Manstu").waitForExistence(timeout: 90))
         sleep(2)
         keep("4 muted, offered")
 
         // One tap is heard, and a second puts the muted feed back.
         photograph.tap()
-        XCTAssertTrue(speaker("Mute Replay").waitForExistence(timeout: 5))
+        XCTAssertTrue(speaker("Mute Manstu").waitForExistence(timeout: 5))
         keep("5 clip heard")
         photograph.tap()
-        XCTAssertTrue(speaker("Unmute Replay").waitForExistence(timeout: 5))
+        XCTAssertTrue(speaker("Unmute Manstu").waitForExistence(timeout: 5))
         keep("6 muted again")
 
         // Muted straight after a page turn, and still muted a while later.
-        speaker("Unmute Replay").tap()
-        XCTAssertTrue(speaker("Mute Replay").waitForExistence(timeout: 5))
+        speaker("Unmute Manstu").tap()
+        XCTAssertTrue(speaker("Mute Manstu").waitForExistence(timeout: 5))
         app.swipeUp()
         app.bringTheTop()
-        speaker("Mute Replay").tap()
-        XCTAssertTrue(speaker("Unmute Replay").waitForExistence(timeout: 5))
+        speaker("Mute Manstu").tap()
+        XCTAssertTrue(speaker("Unmute Manstu").waitForExistence(timeout: 5))
         sleep(2)
-        XCTAssertTrue(speaker("Unmute Replay").exists)
+        XCTAssertTrue(speaker("Unmute Manstu").exists)
 
         // The next launch opens where this one ends, and needs the clip.
         app.swipeDown()
         sleep(2)
-        XCTAssertTrue(speaker("Unmute Replay").exists)
+        XCTAssertTrue(speaker("Unmute Manstu").exists)
     }
 
     /// Whatever covered the clip gives it back: still there, still answering.
@@ -85,16 +85,16 @@ final class SoundUITests: XCTestCase {
         XCTAssertTrue(
             app.otherElements["feed-page-0"].waitForExistence(timeout: 90)
         )
-        if speaker("Mute Replay").waitForExistence(timeout: 5) {
-            speaker("Mute Replay").tap()
+        if speaker("Mute Manstu").waitForExistence(timeout: 5) {
+            speaker("Mute Manstu").tap()
         }
         func assertItAnswers(_ when: String) {
             sleep(1)
             photograph.tap()
-            XCTAssertTrue(speaker("Mute Replay").waitForExistence(timeout: 5), when)
+            XCTAssertTrue(speaker("Mute Manstu").waitForExistence(timeout: 5), when)
             keep("8 \(when)")
             photograph.tap()
-            XCTAssertTrue(speaker("Unmute Replay").waitForExistence(timeout: 5), when)
+            XCTAssertTrue(speaker("Unmute Manstu").waitForExistence(timeout: 5), when)
         }
         assertItAnswers("at first")
 

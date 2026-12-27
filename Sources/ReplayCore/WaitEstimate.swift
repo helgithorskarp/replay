@@ -11,7 +11,7 @@ public enum WaitLine: Equatable, Sendable {
     public var text: String {
         switch self {
         case .reading: "Choosing your first posts"
-        case .minutesLeft(let minutes): "About \(minutes) minutes left. Keep Replay open."
+        case .minutesLeft(let minutes): "About \(minutes) minutes left. Keep Manstu open."
         case .warm: "Your phone is warm, so this is taking a little longer."
         case .resuming: "Picking up where it left off."
         case .finishing: "Finishing your feed"

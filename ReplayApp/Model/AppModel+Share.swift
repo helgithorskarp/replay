@@ -138,17 +138,17 @@ extension AppModel {
         sharing = share
     }
 
-    /// "Replay 2025-07-04": the day of the first photograph sent, where it was
+    /// "Manstu 2025-07-04": the day of the first photograph sent, where it was
     /// taken. `ReplayMark.isNamed` knows these names again.
     func shareName(for items: [ShareItem]) -> String {
         guard let id = items.first?.assetIDs.first,
-              let record = assetRecord(for: id) else { return "Replay" }
+              let record = assetRecord(for: id) else { return ReplayMark.software }
         let zone = record.timeZoneIdentifier
             .flatMap { TimeZone(identifier: $0) } ?? .current
         let day = record.creationDate.formatted(
             Date.ISO8601FormatStyle(timeZone: zone).year().month().day()
         )
-        return "Replay \(day)"
+        return "\(ReplayMark.software) \(day)"
     }
 
     /// "5 July 2025", or "5 photos, 5 July 2025": the head of the share sheet.
@@ -156,7 +156,7 @@ extension AppModel {
     func shareTitle(for items: [ShareItem]) -> String {
         let records = items.flatMap(\.assetIDs).compactMap { assetRecord(for: $0) }
         let days = records.map(\.creationDate)
-        guard let first = days.min(), let last = days.max() else { return "Replay" }
+        guard let first = days.min(), let last = days.max() else { return ReplayMark.software }
         let zone = records.first?.timeZoneIdentifier
             .flatMap { TimeZone(identifier: $0) } ?? .current
         let date = SpokenDate.span(first, last, timeZone: zone)

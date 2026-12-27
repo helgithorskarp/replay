@@ -1,6 +1,6 @@
 import Foundation
 
-/// Where readers can reach the people behind Replay. A row that would lead
+/// Where readers can reach the people behind the app. A row that would lead
 /// nowhere is not drawn. This repository is public: never put a personal
 /// address here.
 enum AppLinks {
@@ -27,7 +27,7 @@ enum AppLinks {
         var components = URLComponents()
         components.scheme = "mailto"
         components.path = address
-        components.queryItems = [URLQueryItem(name: "subject", value: "Replay")]
+        components.queryItems = [URLQueryItem(name: "subject", value: Wordmark.name)]
         return components.url
     }
 
