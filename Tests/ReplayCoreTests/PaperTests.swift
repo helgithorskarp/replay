@@ -25,13 +25,14 @@ struct PaperTests {
     private static func stateAfterDeleting() throws -> FeedState {
         let day = Date(timeIntervalSince1970: 1_700_000_000)
         let post = PostSpec(
-            id: "post", archetype: .heroShot, orderedAssetIDs: ["deleted"], cropRects: [:],
+            id: "post", archetype: .heroShot, orderedAssetIDs: ["deleted"],
+            cropRects: ["deleted": NormalizedRect(x: 0.1, y: 0.2, width: 0.5, height: 0.6)],
             headline: "Kitchen", subhead: "", trackID: "track", seed: 1,
             provenance: PostProvenance(lens: .hero, clusterID: "cluster", candidateID: "candidate"),
             cohesionScore: 1,
             captionInputs: CaptionInputs(
                 startDate: day, endDate: day, season: .autumn, assetCount: 1,
-                peopleCount: 3, largestFaceArea: 0.25
+                peopleCount: 3, largestFaceArea: 0.25, leadFaceCount: 2
             )
         )
         var state = TellingHistory.record(post, in: FeedState(queue: [post]), wasSeen: true)
@@ -56,6 +57,8 @@ struct PaperTests {
             #expect(post.orderedAssetIDs == ["deleted"])
             #expect(post.captionInputs?.peopleCount == 3)
             #expect(post.captionInputs?.largestFaceArea == 0.25)
+            #expect(post.captionInputs?.leadFaceCount == 2)
+            #expect(post.cropRects["deleted"] != nil)
         }
         let stored = try Self.paragraph(
             of: "docs/app-store.md", from: "**What of it is stored", to: "**How long is it kept"
@@ -63,10 +66,13 @@ struct PaperTests {
         let howLong = try Self.paragraph(
             of: "docs/app-store.md", from: "**How long is it kept", to: "**Is it shared"
         )
-        #expect(stored.contains("how large the largest face is"))
+        for note in ["how large the largest face is", "the picture it opens on", "which part of a photo", "photo and video"] {
+            #expect(stored.contains(note), "\(note)")
+        }
         #expect(howLong.contains("loved or hid"))
         #expect(howLong.contains("how many people"))
         #expect(howLong.contains("largest face"))
+        #expect(howLong.contains("which part of each photo"))
     }
 
     @Test("The policy names all that stays of a deleted photo")

@@ -105,9 +105,9 @@ Answer: **Data Not Collected**.
 Apple counts data as collected when it leaves the phone and the developer or a
 partner can read it. Nothing the app reads or writes leaves the phone that way:
 
-- Photos are read on the phone. What the app notes about them (places, faces,
-  text) and a very small grey copy of nearly each one are stored in the app's
-  own folder.
+- Photos and videos are read on the phone. What the app notes about them
+  (places, faces, text) and a very small grey copy of nearly each one are stored
+  in the app's own folder.
 - What the person loved and hid, and the headings of the posts, go into their
   own backup of the phone, if they make one. The developer cannot read it.
 - Photos kept in iCloud are downloaded by Apple's photo library from the
@@ -223,11 +223,11 @@ Answers that are true of the code, ready to send.
 
 **What of it is stored, and where?**
 
-> For each photo: the positions of the faces, one number for how well they came out, and, for photos of one moment that were compared, how many people smile, laugh, have their eyes shut or look away. The outline of the eyes and lips is used while a photo is looked at and is not stored. The app also keeps a very small grey copy of nearly every photo, 96 pixels along the longer side, and a row of numbers that describes the whole picture, to know a repeat again. People can be recognised in such a copy. All of this is in the app's own folder on the phone and is left out of backups. For each post it notes how many people were seen in it and how large the largest face is. For the posts the person loved or hid, these two numbers are part of their own backup.
+> For each photo, and for the moments of a video that the app looked at: the positions of the faces and one number for how well they came out. For photos of one moment that were compared, also how many people smile, laugh, have their eyes shut or look away. The outline of the eyes and lips is used while a photo is looked at and is not stored. The app also keeps a very small grey copy of nearly every photo and video, 96 pixels along the longer side, and a row of numbers that describes the whole picture, to know a repeat again. People can be recognised in such a copy. All of this is in the app's own folder on the phone and is left out of backups. For each post it notes how many people were seen in it, how many faces the picture it opens on has, how large the largest face is, and which part of a photo a page shows, which is chosen so that it holds the faces. For the posts the person loved or hid, these notes are part of their own backup.
 
 **How long is it kept?**
 
-> The notes on a photo go when it has been deleted and the app has read the library again. Its grey copy and its row of numbers can stay longer. So can the notes on a post that held it, and if the person loved or hid that post they stay even when all its photos have been deleted: which photos were in it, how many people were seen and how large the largest face is. Start over in Settings, or deleting the app, removes all of it from the phone at once.
+> The notes on a photo or video go when it has been deleted and the app has read the library again. Its grey copy and its row of numbers can stay longer. So can the notes on a post that held it, and if the person loved or hid that post they stay even when all its photos have been deleted: which photos were in it, how many people were seen, how many faces the opening picture has, how large the largest face is and which part of each photo was shown. Start over in Settings, or deleting the app, removes all of it from the phone at once.
 
 **Is it shared with anybody?**
 
