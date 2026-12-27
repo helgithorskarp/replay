@@ -90,6 +90,48 @@ struct PlaceOnEarthTests {
         )
     }
 
+    /// The same numbers at every run.
+    private struct Dice: RandomNumberGenerator {
+        var state: UInt64 = 7
+        mutating func next() -> UInt64 {
+            state &+= 0x9E37_79B9_7F4A_7C15
+            var mixed = (state ^ (state >> 30)) &* 0xBF58_476D_1CE4_E5B9
+            mixed = (mixed ^ (mixed >> 27)) &* 0x94D0_49BB_1331_11EB
+            return mixed ^ (mixed >> 31)
+        }
+    }
+
+    @Test("Without \"nearby\", the number is that of the photographs from this town")
+    func numberOfATown() throws {
+        var dice = Dice()
+        func near(_ place: Coordinate, _ degrees: Double) -> Coordinate {
+            Coordinate(
+                latitude: place.latitude + .random(in: -degrees...degrees, using: &dice),
+                longitude: place.longitude + .random(in: -degrees...degrees, using: &dice)
+            )
+        }
+        var said = 0
+        for _ in 0..<300 {
+            // Towns in the open sea, some of them next door to each other.
+            let towns = (0..<Int.random(in: 1...4, using: &dice)).map { _ in
+                near(Coordinate(latitude: 12, longitude: -38), 0.4)
+            }
+            let records = (0..<Int.random(in: 2...30, using: &dice)).map { index in
+                record("\(index)", near(towns.randomElement(using: &dice) ?? towns[0], 0.01))
+            }
+            let words = try #require(PlaceLight(
+                of: "0", among: records, isWhole: true, isTown: true
+            )).words
+            guard !words.contains("nearby"), let here = records[0].coordinate else { continue }
+            said += 1
+            let fromHere = records.count {
+                ReplayGeography.distanceKilometers(from: here, to: $0.coordinate ?? here) <= 5.1
+            }
+            #expect(words.hasPrefix("\(fromHere) photo"), "\(words)")
+        }
+        #expect(said > 50, "\(said)")
+    }
+
     @Test("Here is what the light stands for, without what the reader has hidden")
     func here() async throws {
         let records = [
