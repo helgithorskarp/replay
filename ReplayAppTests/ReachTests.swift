@@ -195,6 +195,32 @@ final class ReachTests: XCTestCase {
         XCTAssertEqual(model.deferredAssetCount, 1)
     }
 
+    // MARK: What comes down while nobody looks
+
+    /// They come back to the page they left, and the new memories are the next ones.
+    @MainActor
+    func testWhatCameFromICloudFollowsThePageTheReaderComesBackTo() {
+        let current = ["read-1", "read-2", "place", "old-1", "read-3", "old-2"].map(Self.post)
+        let result = ["read-1", "read-2", "place", "read-3", "new-1", "new-2"].map(Self.post)
+        func order(place: String?) -> [String] {
+            let kept = ["read-1", "read-2", "place", "read-3"].map { "post-\($0)" }
+            return AppModel.redrafted(
+                result, keeping: Set(kept), place: place, in: current
+            ).map { String($0.id.dropFirst(5)) }
+        }
+        XCTAssertEqual(
+            order(place: "post-place"),
+            ["read-1", "read-2", "place", "new-1", "new-2", "read-3"]
+        )
+        // No page to come back to: the feed begins with what nobody has read.
+        for nowhere in [nil, "post-gone"] {
+            XCTAssertEqual(
+                order(place: nowhere),
+                ["new-1", "new-2", "read-1", "read-2", "place", "read-3"]
+            )
+        }
+    }
+
     // MARK: One picture of a post
 
     /// A finished feed with one post. What is not in `unread` has long been read.

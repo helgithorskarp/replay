@@ -472,9 +472,21 @@ extension AppModel {
         // Somebody came back while it worked. They keep the feed they have,
         // which already holds the new photographs.
         guard !isSceneActive, !Task.isCancelled else { return }
-        apply(output) { result, _ in
-            result.filter { !keptIDs.contains($0.id) }
-                + result.filter { keptIDs.contains($0.id) }
+        apply(output) { result, current in
+            Self.redrafted(result, keeping: keptIDs, place: place, in: current)
         }
+    }
+
+    /// The reader comes back to `place`. What stood before it stays there, what was
+    /// ranked anew follows it, and what they have read comes after that.
+    static func redrafted(
+        _ result: [PostSpec], keeping keptIDs: Set<String>, place: String?,
+        in current: [PostSpec]
+    ) -> [PostSpec] {
+        let end = current.firstIndex { $0.id == place }.map { $0 + 1 } ?? 0
+        let before = keptIDs.intersection(current.prefix(end).map(\.id))
+        return result.filter { before.contains($0.id) }
+            + result.filter { !keptIDs.contains($0.id) }
+            + result.filter { keptIDs.contains($0.id) && !before.contains($0.id) }
     }
 }
