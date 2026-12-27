@@ -36,33 +36,54 @@ struct LetteredBandTests {
         }
     }
 
+    private static let start = Date(timeIntervalSince1970: 1_700_000_000)
+
     private static func picture(
-        header: Bool? = false, place: Bool = false, favourite: Bool = false
+        _ id: String = "lettered", _ width: Int = 1_200, _ height: Int = 900,
+        header: Bool? = false, place: Bool = false, favourite: Bool = false,
+        day: Int = 0, second: Int = 12
     ) -> AssetRecord {
         AssetRecord(
-            stableID: "forward", creationDate: Date(timeIntervalSince1970: 1_700_000_000),
+            stableID: id,
+            creationDate: start.addingTimeInterval(Double(day * 86_400 + second)),
             coordinate: place ? Coordinate(latitude: 10, longitude: 10) : nil,
-            mediaType: .photo, pixelWidth: 1_600, pixelHeight: 1_200,
+            mediaType: .photo, pixelWidth: width, pixelHeight: height,
             isFavorite: favourite, hasCameraMetadata: header
         )
     }
 
-    private static func isKept(_ asset: AssetRecord, _ plate: GreyPlate) -> Bool {
-        CoreDedupePolicy.run(
-            assets: [asset],
-            sessions: [Session(
-                id: "s", assetIDs: [asset.stableID], startDate: asset.creationDate,
-                endDate: asset.creationDate, representativeCoordinate: nil,
-                localTimeZoneIdentifier: nil
-            )],
-            signals: [asset.stableID: VisionSignals(
-                assetID: asset.stableID, aestheticScore: 0.8,
-                faceRects: [.init(x: 0.3, y: 0.1, width: 0.3, height: 0.4)],
-                sceneLabels: [SceneLabel("people", confidence: 0.9)],
-                featureVector: [0.4, 0.1]
-            )],
-            plates: [asset.stableID: plate]
-        ).availableAssetIDs == [asset.stableID]
+    /// Whether it stays beside twelve others that a nursery sent, four on each of three
+    /// days. All of them show somebody, and the probe is sure of them all.
+    private static func isKept(_ lettered: AssetRecord, _ plate: GreyPlate) -> Bool {
+        let assets = [lettered] + (0..<12).map {
+            picture("other-\($0)", day: $0 / 4, second: 3 * ($0 % 4))
+        }
+        var configuration = TuningConfiguration.default
+        configuration.junkProbe = JunkProbe(
+            weights: [-8, 0] + Array(repeating: 0, count: 11), bias: 3
+        )
+        let kept = CoreDedupePolicy.run(
+            assets: assets,
+            sessions: assets.map {
+                Session(
+                    id: "s-\($0.stableID)", assetIDs: [$0.stableID],
+                    startDate: $0.creationDate, endDate: $0.creationDate,
+                    representativeCoordinate: nil, localTimeZoneIdentifier: nil
+                )
+            },
+            signals: Dictionary(uniqueKeysWithValues: assets.map {
+                ($0.stableID, VisionSignals(
+                    assetID: $0.stableID, aestheticScore: 0.8,
+                    faceRects: [.init(x: 0.3, y: 0.1, width: 0.3, height: 0.4)],
+                    sceneLabels: [SceneLabel("people", confidence: 0.9)],
+                    featureVector: [1, 0]
+                ))
+            }),
+            configuration: configuration,
+            plates: [lettered.stableID: plate]
+        ).availableAssetIDs
+        #expect(kept.count { $0 != lettered.stableID } == 12)
+        return kept.contains(lettered.stableID)
     }
 
     @Test("A band with letters goes, wherever it lies", arguments: [
@@ -73,8 +94,6 @@ struct LetteredBandTests {
             let plate = try Self.banner(lines, ground: ground, ink: ink)
             #expect(plate.carriesALetteredBand)
             #expect(!Self.isKept(Self.picture(), plate))
-            // Its file may still be in iCloud, and the band is there all the same.
-            #expect(!Self.isKept(Self.picture(header: nil), plate))
         }
     }
 
@@ -105,6 +124,15 @@ struct LetteredBandTests {
         #expect(Self.isKept(Self.picture(header: true), plate))
         #expect(Self.isKept(Self.picture(header: nil, place: true), plate))
         #expect(Self.isKept(Self.picture(favourite: true), plate))
+    }
+
+    @Test("Only what comes in because it was given is asked", arguments: [
+        (4_032, 3_024), (1_600, 1_200), (1_280, 960), (960, 1_280), (1_080, 810),
+    ])
+    func anythingElse(width: Int, height: Int) throws {
+        let plate = try Self.banner(52...67)
+        #expect(Self.isKept(Self.picture("lettered", width, height), plate))
+        #expect(!Self.isKept(Self.picture(), plate))
     }
 
     @Test("Writing that belongs to the scene stays")

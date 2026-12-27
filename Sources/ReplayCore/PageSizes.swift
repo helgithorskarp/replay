@@ -17,7 +17,8 @@ import Foundation
 /// takes them in, all of one size, a few at a time and again and again. A page gives one
 /// picture, and the next page cuts its own to another shape. Most of what such an app
 /// sends is the room, the lunch and the boots, so of those pictures only the ones with
-/// somebody in them come in, and only if nothing about them looks saved.
+/// somebody in them come in, and only if nothing about them looks saved and nobody wrote
+/// across them (`LetteredBand`).
 enum PageSizes {
     static let ofALink = 1_200
     static let ofANetwork = 1_080
@@ -68,15 +69,16 @@ enum PageSizes {
     /// of the others.
     static func saved(
         among assets: [AssetRecord], signals: [String: VisionSignals],
-        configuration: TuningConfiguration
+        plates: [String: GreyPlate], configuration: TuningConfiguration
     ) -> Set<String> {
         let given = Set(
             sent(among: assets).filter(\.isMostOfAll).flatMap(\.all).map(\.stableID)
         )
         return Set(nobodySigned(among: assets).filter { asset in
-            !given.contains(asset.stableID) || signals[asset.stableID].map {
-                showsSomebody($0, in: asset, configuration: configuration)
-            } != true
+            guard given.contains(asset.stableID), let signal = signals[asset.stableID]
+            else { return true }
+            return !showsSomebody(signal, in: asset, configuration: configuration)
+                || plates[asset.stableID]?.carriesALetteredBand == true
         }.map(\.stableID))
     }
 
@@ -128,19 +130,26 @@ enum PageSizes {
     /// These posts without such pictures. A finished feed keeps its stories whatever is
     /// learned later, but a stranger is no part of them, and a feed made before anybody
     /// could tell can hold one. With a heart on it, it is no stranger.
+    ///
+    /// Nor is it one if the picture itself would let it in among others that were given:
+    /// those may be gone, because the bowls and the boots beside the child were deleted.
     static func removed(
-        from queue: [PostSpec], assets: [AssetRecord], choices: ReaderChoices,
-        deviceTimeZone: TimeZone, configuration: TuningConfiguration
+        from queue: [PostSpec], assets: [AssetRecord], signals: [String: VisionSignals],
+        choices: ReaderChoices, deviceTimeZone: TimeZone, configuration: TuningConfiguration
     ) -> [PostSpec] {
-        let strangers = saved(among: assets)
         let shown = Set(queue.lazy.flatMap(\.orderedAssetIDs))
-        guard !RuleSwitches.isDisabled("wall.savedImage"),
-              !strangers.isDisjoint(with: shown)
-        else { return queue }
         let byID = Dictionary(
             assets.lazy.filter { shown.contains($0.stableID) }.map { ($0.stableID, $0) },
             uniquingKeysWith: { first, _ in first }
         )
+        let strangers = saved(among: assets).filter { id in
+            guard let asset = byID[id] else { return false }
+            guard CaptureShapes.isAPhonesPhotograph(asset), let signal = signals[id]
+            else { return true }
+            return !showsSomebody(signal, in: asset, configuration: configuration)
+        }
+        guard !RuleSwitches.isDisabled("wall.savedImage"), !strangers.isEmpty
+        else { return queue }
         return queue.compactMap { post in
             choices.isLoved(post) ? post : post.removing(
                 strangers, assets: byID, deviceTimeZone: deviceTimeZone,

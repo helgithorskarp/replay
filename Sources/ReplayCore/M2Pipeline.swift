@@ -592,7 +592,7 @@ public enum ReplayPipeline {
             from: workingFeedState.queue, signals: input.signals
         )
         workingFeedState.queue = PageSizes.removed(
-            from: workingFeedState.queue, assets: input.assets,
+            from: workingFeedState.queue, assets: input.assets, signals: input.signals,
             choices: workingFeedState.readerChoices,
             deviceTimeZone: input.deviceTimeZone, configuration: input.configuration
         )

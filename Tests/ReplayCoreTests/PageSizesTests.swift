@@ -129,12 +129,16 @@ struct PageSizesTests {
         }
     }
 
-    private func keptOnceSeen(_ assets: [AssetRecord]) -> Set<String> {
+    private var sureOfTheChild: TuningConfiguration {
         var configuration = TuningConfiguration.default
         configuration.junkProbe = JunkProbe(
             weights: [-8, 0] + Array(repeating: 0, count: 11), bias: 3
         )
-        let signals = Dictionary(uniqueKeysWithValues: assets.map { asset in
+        return configuration
+    }
+
+    private func looks(of assets: [AssetRecord]) -> [String: VisionSignals] {
+        Dictionary(uniqueKeysWithValues: assets.map { asset in
             let isSeen = !asset.stableID.hasPrefix("bowl")
             return (asset.stableID, VisionSignals(
                 assetID: asset.stableID, aestheticScore: 0.8,
@@ -142,8 +146,12 @@ struct PageSizesTests {
                 featureVector: asset.stableID.hasPrefix("doubt") ? [0.7, 0.7] : [1, 0]
             ))
         })
-        return Set(assets.map(\.stableID)).subtracting(PageSizes.saved(
-            among: assets, signals: signals, configuration: configuration
+    }
+
+    private func keptOnceSeen(_ assets: [AssetRecord]) -> Set<String> {
+        Set(assets.map(\.stableID)).subtracting(PageSizes.saved(
+            among: assets, signals: looks(of: assets), plates: [:],
+            configuration: sureOfTheChild
         ))
     }
 
@@ -245,7 +253,7 @@ struct PageSizesTests {
         let queue = [post("mixed", own + ["page"]), post("alone", ["page"]), post("own", own)]
         func left(_ choices: ReaderChoices = ReaderChoices()) -> [PostSpec] {
             PageSizes.removed(
-                from: queue, assets: day + [page], choices: choices,
+                from: queue, assets: day + [page], signals: [:], choices: choices,
                 deviceTimeZone: .gmt, configuration: TuningConfiguration()
             )
         }
@@ -257,6 +265,59 @@ struct PageSizesTests {
         choices.love(queue[1], at: page.creationDate)
         #expect(left(choices).map(\.id) == ["mixed", "alone", "own"])
         #expect(left(choices)[0].orderedAssetIDs == own)
+    }
+
+    /// The feed of these, made anew or, after a state, finished and gone over once more.
+    private func arranged(_ assets: [AssetRecord], after state: FeedState? = nil) -> [PostSpec] {
+        feed(of: assets, after: state).queue
+    }
+
+    private func feed(of assets: [AssetRecord], after state: FeedState? = nil) -> FeedState {
+        ReplayPipeline.run(ReplayPipelineInput(
+            assets: assets, signals: looks(of: assets),
+            referenceDate: Self.start.addingTimeInterval(400 * 86_400), deviceTimeZone: .gmt,
+            musicTracks: [MusicTrack(
+                id: "t", filename: "t.m4a", moodTags: ["chill"], bpm: 90,
+                energy: 0.5, valence: 0.5, loopable: true, license: "CC0"
+            )],
+            feedState: state ?? FeedState(), configuration: sureOfTheChild,
+            visionScoringComplete: true,
+            retainedQueueIsLocked: state != nil, retainedQueueIsFinished: state != nil
+        )).state
+    }
+
+    private var ownCamera: [AssetRecord] {
+        (0..<12).map {
+            still("own-\($0)", 4_032, 3_024, header: true, place: true, day: 20 + 3 * Double($0))
+        }
+    }
+
+    @Test("A nursery's posts are still there when the bowls beside them were deleted")
+    func aFinishedFeedAfterTidyingUp() {
+        let all = deliveries(8, of: 4) + ownCamera
+        let before = feed(of: all)
+        let shown = Set(before.queue.flatMap(\.orderedAssetIDs))
+        #expect(shown.filter { $0.hasPrefix("child") }.count == 8)
+        // Everything goes that is not in the feed.
+        let kept = all.filter { shown.contains($0.stableID) }
+        let after = arranged(kept, after: before)
+        #expect(Array(after.prefix(before.queue.count)) == before.queue)
+    }
+
+    @Test("What a nursery sent one at a time stays too, whatever is saved later", arguments: [
+        12, 40,
+    ])
+    func aFinishedFeedAndThenAHabit(count: Int) {
+        let single = (0..<6).map { still("child-single-\($0)", 1_200, 900, day: 60 + 3 * Double($0)) }
+        let all = deliveries(8, of: 2) + single + ownCamera
+        let before = feed(of: all)
+        let shown = Set(before.queue.flatMap(\.orderedAssetIDs))
+        #expect(shown.isSuperset(of: single.map(\.stableID)))
+        let later = (0..<count).map { still("later-\($0)", 1_200, 900, day: 100 + 3 * Double($0)) }
+        let after = arranged(all + later, after: before)
+        #expect(Array(after.prefix(before.queue.count)) == before.queue)
+        // And nobody new comes in with them.
+        #expect(!after.flatMap(\.orderedAssetIDs).contains { $0.hasPrefix("later") })
     }
 
     @Test("An album is still one when only a part of a large library is arranged")
