@@ -223,11 +223,11 @@ Answers that are true of the code, ready to send.
 
 **What of it is stored, and where?**
 
-> For each photo: the positions of the faces, one number for how well they came out, and, for photos of one moment that were compared, how many people smile, laugh, have their eyes shut or look away. The outline of the eyes and lips is used while a photo is looked at and is not stored. The app also keeps a very small grey copy of nearly every photo, 96 pixels along the longer side, and a row of numbers that describes the whole picture, to know a repeat again. People can be recognised in such a copy. All of this is in the app's own folder on the phone and is left out of backups. With the notes on posts the person loved or hid, which are part of their own backup, goes how many people were seen in them.
+> For each photo: the positions of the faces, one number for how well they came out, and, for photos of one moment that were compared, how many people smile, laugh, have their eyes shut or look away. The outline of the eyes and lips is used while a photo is looked at and is not stored. The app also keeps a very small grey copy of nearly every photo, 96 pixels along the longer side, and a row of numbers that describes the whole picture, to know a repeat again. People can be recognised in such a copy. All of this is in the app's own folder on the phone and is left out of backups. For each post it notes how many people were seen in it and how large the largest face is. For the posts the person loved or hid, these two numbers are part of their own backup.
 
 **How long is it kept?**
 
-> The notes on a photo go when it has been deleted and the app has read the library again. Its grey copy and its row of numbers can stay longer. Start over in Settings, or deleting the app, removes everything at once.
+> The notes on a photo go when it has been deleted and the app has read the library again. Its grey copy and its row of numbers can stay longer. So can the notes on a post that held it, and if the person loved or hid that post they stay even when all its photos have been deleted: which photos were in it, how many people were seen and how large the largest face is. Start over in Settings, or deleting the app, removes all of it from the phone at once.
 
 **Is it shared with anybody?**
 

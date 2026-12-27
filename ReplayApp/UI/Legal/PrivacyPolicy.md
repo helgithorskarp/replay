@@ -20,11 +20,11 @@ To build your feed, Manstu keeps notes about your photos and videos: the date an
 
 About faces it notes where they are in the picture and how well they came out. Where you took several photos of one moment, it also notes how many people smile, laugh, have their eyes shut or look away, only to choose among those photos. It never works out who somebody is, and it never sends any of this to anybody.
 
-To know the same picture again, Manstu also keeps a very small grey copy of nearly every photo and video it has looked at, 96 pixels along the longer side, and a row of numbers that describes how it looks. People can still be recognised in such a copy. Both stay on your iPhone and out of your backups. When you delete a photo, its small copy and its numbers can stay behind. Start over, at the bottom of Settings, removes them all.
+To know the same picture again, Manstu also keeps a very small grey copy of nearly every photo and video it has looked at, 96 pixels along the longer side, and a row of numbers that describes how it looks. People can still be recognised in such a copy. Both stay on your iPhone and out of your backups. When you delete a photo, its small copy and its numbers can stay behind, and so can its entry in the list of posts Manstu has made and in the notes on posts you loved or hid. Start over, at the bottom of Settings, removes them all.
 
 The names of places come from a list inside the app. Manstu does not look your locations up anywhere.
 
-If you back up your iPhone, the backup holds what you loved and hid, with Manstu’s notes on those posts, how far you have read, your settings and any songs you added. It also holds a list of the posts Manstu has made: their headings, which are places and dates, and the identifiers Photos gives to the pictures in them. The pictures themselves are not in it, and all other notes about your photos are left out, because Manstu can make them again.
+If you back up your iPhone, the backup holds what you loved and hid, with Manstu’s notes on those posts, how far you have read, your settings and any songs you added. It also holds a list of the posts Manstu has made: their headings, which are places and dates, and the identifiers Photos gives to the pictures in them, also to those you have deleted since. The pictures themselves are not in it, and all other notes about your photos are left out, because Manstu can make them again.
 
 ## When Manstu uses the internet
 

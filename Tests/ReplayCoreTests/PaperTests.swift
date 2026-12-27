@@ -1,0 +1,100 @@
+import Foundation
+import ReplayCore
+import Testing
+
+/// What the papers say about a deleted photo and about backups, beside what the code does.
+@Suite("What we say is kept")
+struct PaperTests {
+    private static let root = URL(filePath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+
+    /// Without line breaks, so a sentence is found wherever it is broken.
+    private static func text(_ path: String) throws -> String {
+        try String(contentsOf: root.appending(path: path), encoding: .utf8)
+            .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+
+    private static func paragraph(of path: String, from start: String, to end: String) throws -> String {
+        let text = try text(path)
+        let from = try #require(text.range(of: start))
+        let to = try #require(text.range(of: end, range: from.upperBound..<text.endIndex))
+        return String(text[from.lowerBound..<to.lowerBound])
+    }
+
+    /// A loved, a hidden and a told post, all of one photo that is deleted afterwards.
+    private static func stateAfterDeleting() throws -> FeedState {
+        let day = Date(timeIntervalSince1970: 1_700_000_000)
+        let post = PostSpec(
+            id: "post", archetype: .heroShot, orderedAssetIDs: ["deleted"], cropRects: [:],
+            headline: "Kitchen", subhead: "", trackID: "track", seed: 1,
+            provenance: PostProvenance(lens: .hero, clusterID: "cluster", candidateID: "candidate"),
+            cohesionScore: 1,
+            captionInputs: CaptionInputs(
+                startDate: day, endDate: day, season: .autumn, assetCount: 1,
+                peopleCount: 3, largestFaceArea: 0.25
+            )
+        )
+        var state = TellingHistory.record(post, in: FeedState(queue: [post]), wasSeen: true)
+        state.readerChoices.love(post, at: day)
+        state.readerChoices.hide(HiddenChoice(post: post, hiddenAt: day, isStory: true))
+        // All the app does about it: the photo leaves the queue, and is not shown in Loved.
+        state.queue = state.queue.compactMap {
+            $0.removing(["deleted"], assets: [:], deviceTimeZone: .gmt, configuration: .init())
+        }
+        #expect(state.queue.isEmpty)
+        #expect(state.readerChoices.readableLoved { $0 != "deleted" }.isEmpty)
+        return try JSONDecoder().decode(FeedState.self, from: JSONEncoder().encode(state))
+    }
+
+    @Test("The answer to Apple says what stays of a face when its photo is deleted")
+    func faces() throws {
+        let state = try Self.stateAfterDeleting()
+        let kept = try [
+            #require(state.readerChoices.loved.first).post, #require(state.readerChoices.hidden.first).post,
+        ]
+        for post in kept {
+            #expect(post.orderedAssetIDs == ["deleted"])
+            #expect(post.captionInputs?.peopleCount == 3)
+            #expect(post.captionInputs?.largestFaceArea == 0.25)
+        }
+        let stored = try Self.paragraph(
+            of: "docs/app-store.md", from: "**What of it is stored", to: "**How long is it kept"
+        )
+        let howLong = try Self.paragraph(
+            of: "docs/app-store.md", from: "**How long is it kept", to: "**Is it shared"
+        )
+        #expect(stored.contains("how large the largest face is"))
+        #expect(howLong.contains("loved or hid"))
+        #expect(howLong.contains("how many people"))
+        #expect(howLong.contains("largest face"))
+    }
+
+    @Test("The policy names all that stays of a deleted photo")
+    func policy() throws {
+        let told = try Self.stateAfterDeleting().tellingHistory.values.flatMap(\.self)
+        #expect(told.map(\.assetIDs) == [["deleted"]])
+        #expect(told.map(\.headline) == ["Kitchen"])
+        let deleted = try Self.paragraph(
+            of: "ReplayApp/UI/Legal/PrivacyPolicy.md", from: "When you delete a photo", to: "The names of places"
+        )
+        for left in ["small copy", "numbers", "list of posts", "loved or hid", "Start over"] {
+            #expect(deleted.contains(left), "\(left)")
+        }
+    }
+
+    @Test("The README names everything that goes into a backup")
+    func backup() throws {
+        let says = try Self.paragraph(
+            of: "README.md", from: "## Privacy and persistence", to: "## Device verification"
+        )
+        // `next` is there only between a write and its move.
+        let files = try Self.text("ReplayApp/Infrastructure/ReaderFile.swift")
+            .matches(of: /"(reader-v1[\w.]*\.json)"/).map { String($0.1) }
+            .filter { !$0.contains(".next.") }
+        #expect(files.count == 2)
+        for file in files { #expect(says.contains(file), "\(file)") }
+        #expect(says.contains("settings"))
+        #expect(says.contains("own songs"))
+        #expect(!says.contains("one file that goes into a backup"))
+    }
+}
