@@ -1,6 +1,6 @@
 # Third-party notices
 
-These notices apply to the named third-party materials; they do not license Replay's original source code.
+These notices apply to the named third-party materials; they do not license Manstu's original source code.
 
 ## Music
 
@@ -10,7 +10,7 @@ The 47 files in `Music/` are excerpts, level-matched from the works credited in 
 - [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)
 - [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
 
-The source pages' license declarations were checked against their current metadata on 17 October 2026. No claim is made that Replay authored the underlying recordings.
+The source pages' license declarations were checked against their current metadata on 17 October 2026. No claim is made that Manstu authored the underlying recordings.
 
 ## Globe geometry
 
@@ -26,4 +26,4 @@ GeoNames geographical database, by GeoNames contributors, licensed [CC BY 4.0](h
 
 ## Software
 
-Replay uses no third-party packages. It is built on Apple's own frameworks only.
+Manstu uses no third-party packages. It is built on Apple's own frameworks only.
