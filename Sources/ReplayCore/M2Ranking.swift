@@ -571,10 +571,10 @@ public enum FeedRanker {
             evidenceComplete: context.evidenceFraction >= 1,
             configuration: context.configuration
         )
-        let selectionCapacity = max(
-            0,
-            evidenceCap - context.feedState.queue.count
-        )
+        let room = max(0, evidenceCap - context.feedState.queue.count)
+        // The last of these are only for what was photographed since.
+        let selectionCapacity = max(room, context.postsBehindAFullFeed)
+        let since = selectionCapacity > room ? context.photographedSince() : []
         let openingTarget = min(openingSlots, eligible.count, selectionCapacity)
         let retainedHeroCount = context.feedState.queue.filter {
             $0.archetype == .heroShot
@@ -1087,7 +1087,13 @@ public enum FeedRanker {
             }
         }
         var mayHaveLost: Set<Int>?
-        while !remaining.isEmpty, selected.count < selectionCapacity {
+        while selected.count < selectionCapacity {
+            if selected.count >= room {
+                remaining.removeAll {
+                    since.isDisjoint(with: prepared[$0.index].spec.orderedAssetIDs)
+                }
+            }
+            guard !remaining.isEmpty else { break }
             // Shrink on overlap. The single-use rule would refuse a large telling because
             // a small burst shipped a few of its frames first; re-cutting it to the unshown
             // frames is better. The shrunken-story floor prevents stubs, and heroes and

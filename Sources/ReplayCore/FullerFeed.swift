@@ -670,15 +670,20 @@ extension FeedRanker {
             signals: context.signals, assets: context.assets,
             faceAreaBar: context.faceAreaBar, worthByID: context.worthByID
         )
-        /// A feed has an end.
+        /// A feed has an end, and life goes on behind it.
         let free = context.configuration.maximumFeedPosts - posts.count
+        let most = max(free, context.postsBehindAFullFeed - selected.count)
+        let since = most > free ? context.photographedSince() : []
         var new: [(index: Int, value: Double)] = []
+        func hasRoom(for ids: [String]) -> Bool {
+            new.count < free || new.count < most && !since.isDisjoint(with: ids)
+        }
         /// The new posts of an occasion.
         var born: [String: [Int]] = [:]
         /// Makes a post of these, the best of them first and the others as they came.
         func tell(_ event: String, _ whole: [String]) {
             let isCaredFor = whole.count == 1 && left.isCaredFor(whole[0])
-            guard new.count < free, !closed.contains(event),
+            guard hasRoom(for: whole), !closed.contains(event),
                   isCaredFor || left.hasAReason(whole), !left.areNobodysDay(whole)
             else { return }
             let stills = whole.filter { !desk.isClip($0) }
@@ -814,7 +819,7 @@ extension FeedRanker {
 
         // Of an occasion that has one picture to stop for, that one is enough, as long
         // as the feed stays one of stories and has not shown the scene before.
-        if isComplete, new.count < free {
+        if isComplete, new.count < most {
             let feed = context.feedState.queue + (selected + new.map(\.index)).map { prepared[$0].spec }
             let lone = Double(feed.count { $0.orderedAssetIDs.count == 1 })
             let before = Double(max(1, feed.count - new.count))
@@ -827,7 +832,8 @@ extension FeedRanker {
                 }.map { (event: event, id: $0) }
             }.sorted { left.isBetter($0.id, $1.id) }
             for (event, id) in candidates
-            where seats > 0 && told[event] == nil && !left.isKnown(id, among: shown) {
+            where seats > 0 && told[event] == nil && hasRoom(for: [id])
+                && !left.isKnown(id, among: shown) {
                 let count = new.count
                 tell(event, [id])
                 seats -= new.count - count

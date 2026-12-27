@@ -290,6 +290,30 @@ public enum PipelineRules {
     }
 }
 
+extension RankingContext {
+    /// How many posts a full feed takes in at a time, each of them with something
+    /// photographed since (`photographedSince`).
+    ///
+    /// `maximumFeedPosts` is how long a first feed may be, and somebody who has all of
+    /// those goes on taking photographs. A tenth of it is what one year of ten has in a
+    /// full feed, so whoever comes back after a year finds it told like the others.
+    var postsBehindAFullFeed: Int {
+        feedIsFinished && evidenceFraction >= 1
+            ? max(1, configuration.maximumFeedPosts / 10) : 0
+    }
+
+    /// The pictures taken after the newest one a finished feed shows. A date that is
+    /// still to come is a wrong clock, and says nothing about either.
+    func photographedSince() -> Set<String> {
+        let shown = Set(feedState.queue.flatMap(\.orderedAssetIDs))
+        let taken = assets.filter { $0.creationDate <= referenceDate }
+        guard let newest = taken.lazy.filter({ shown.contains($0.stableID) })
+            .map(\.creationDate).max()
+        else { return [] }
+        return Set(taken.lazy.filter { $0.creationDate > newest }.map(\.stableID))
+    }
+}
+
 public enum ReplayPipeline {
     /// Executes the pure Core pipeline. Invalid music is reported in
     /// `pipelineErrors` and yields no new posts rather than crashing a streaming
@@ -320,11 +344,31 @@ public enum ReplayPipeline {
         // why this is a shared function rather than two lines here.
         let input = rawInput.normalized()
 
+        // The rules are part of the post. A retained post's grouping is frozen at
+        // mint, so a queue carried across a rule change would show old defects beside
+        // new fixes. When the epoch differs the whole queue retires and this run mints
+        // it again. This outranks the lock: the lock's promise is within a session,
+        // and a bump fires once, after an install has already relaunched the app.
+        // History, likes and hides live in their own fields and survive.
+        //
+        // It retires before anything reads it. What stood in it is as welcome in the
+        // new feed as anything else, and the new one is as long and ends as early as a
+        // first one.
+        var workingFeedState = input.feedState
+        let isMadeAnew = PipelineRules.retiresQueue(input.feedState)
+        let feedIsFinished = input.retainedQueueIsFinished && !isMadeAnew
+        if isMadeAnew {
+            workingFeedState.queue = []
+            workingFeedState.rulesEpoch = PipelineRules.epoch
+        }
+
         let prefilterStart = ProcessInfo.processInfo.systemUptime
         let prefilter = MetadataPrefilter.run(
             assets: input.assets,
             exclusions: MetadataExclusions(feedState: input.feedState),
-            configuration: input.configuration
+            configuration: input.configuration,
+            shown: feedIsFinished
+                ? Set(workingFeedState.queue.flatMap(\.orderedAssetIDs)) : []
         )
         finishStage("metadataPrefilter", since: prefilterStart)
         let includedAssetIDs = Set(prefilter.includedAssets.map(\.stableID))
@@ -345,28 +389,17 @@ public enum ReplayPipeline {
         let includedAssetsByID = Dictionary(
             uniqueKeysWithValues: prefilter.includedAssets.map { ($0.stableID, $0) }
         )
-        var workingFeedState = input.feedState
         // When `retainedQueueIsLocked`, the retained queue is the feed the reader is
         // holding and its head is what they have already looked at. A locked post
         // leaves only when its media is gone (excluded, hidden, condemned by the
         // walls or deduped away); it is never re-ranked, moved, or evicted by a rule
         // about shape. Moving one would misalign every locked position after it,
         // because `StreamingReveal` prunes by set membership.
-        // The rules are part of the post. A retained post's grouping is frozen at
-        // mint, so a queue carried across a rule change would show old defects beside
-        // new fixes. When the epoch differs the whole queue retires and this run mints
-        // it again. This outranks the lock: the lock's promise is within a session,
-        // and a bump fires once, after an install has already relaunched the app.
-        // History, likes and hides live in their own fields and survive.
-        if PipelineRules.retiresQueue(workingFeedState) {
-            workingFeedState.queue = []
-            workingFeedState.rulesEpoch = PipelineRules.epoch
-        }
         let lockIsAPromise = input.retainedQueueIsLocked
             && input.configuration.streamingLockIsAPromise
             && !RuleSwitches.isDisabled("stream.lockIsAPromise")
         let lockedInputIDs: Set<String> = lockIsAPromise
-            ? Set(input.feedState.queue.map(\.id))
+            ? Set(workingFeedState.queue.map(\.id))
             : []
         // The repair waiver covers only what the reader has seen
         // (`rank.lockIsTheSeenPrefix`). `repairRetainedQueue` skips the quality guards
@@ -903,7 +936,7 @@ public enum ReplayPipeline {
                     : Double(input.signals.count)
                         / Double(max(1, input.assets.count)),
                 isFirstChapter: input.isFirstChapter,
-                feedIsFinished: input.retainedQueueIsFinished,
+                feedIsFinished: feedIsFinished,
                 // The same places generation used, handed over rather than
                 // rebuilt: ranking's re-cut passes have to re-derive a place
                 // claim from the frames a post is left holding, and a second

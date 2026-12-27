@@ -156,6 +156,111 @@ struct FeedParityExclusionTests {
         #expect(second.state.queue.allSatisfy { offAPage.isDisjoint(with: $0.orderedAssetIDs) })
     }
 
+    /// Other rules, or another year in Settings, make the feed anew. What stood in the old
+    /// one is as welcome in the new one as anything else, and the plain posts it ended
+    /// before stay out of the new one too.
+    @Test
+    func aFeedMadeAnewIsTheOneSomebodyElseWouldGet() {
+        let (assets, signals) = library(days: 24)
+        func made(_ state: FeedState, again: Bool) -> ReplayPipelineOutput {
+            ReplayPipeline.run(input(
+                assets: assets, signals: signals, feedState: state,
+                locked: again, finished: again
+            ))
+        }
+        func pictures(_ output: ReplayPipelineOutput) -> [[String]] {
+            output.state.queue.map(\.orderedAssetIDs)
+        }
+        let first = made(FeedState(), again: false)
+        #expect(first.state.queue.count > 5)
+        // They read some of it before the update came.
+        var old = TellingHistory.markSeen(throughDepth: 4, in: first.state)
+        old.rulesEpoch = PipelineRules.epoch - 1
+        #expect(pictures(made(old, again: true)) == pictures(first))
+
+        // From some year on, and back to all of them.
+        let years = [DateRange(start: .distantPast, end: assets[30].creationDate)]
+        old.excludedDateRanges = years
+        old.rulesEpoch = nil
+        let since = made(old, again: true)
+        #expect(pictures(since) == pictures(made(FeedState(excludedDateRanges: years), again: false)))
+        #expect(since.state.queue.count > 5)
+        var back = since.state
+        back.excludedDateRanges = []
+        back.rulesEpoch = nil
+        #expect(pictures(made(back, again: true)) == pictures(first))
+
+        // What they put away stays away, as from a feed that never held it.
+        let victim = first.state.queue[1]
+        var choices = ReaderChoices()
+        choices.hide(HiddenChoice(post: victim, hiddenAt: .distantPast, isStory: true))
+        choices.love(first.state.queue[2], at: .distantPast)
+        old.excludedDateRanges = []
+        old.hiddenPostIDs = [victim.id]
+        old.readerChoices = choices
+        #expect(pictures(made(old, again: true)) == pictures(made(
+            FeedState(hiddenPostIDs: [victim.id], readerChoices: choices), again: false
+        )))
+    }
+
+    /// A feed has a length, and whoever has all of it goes on taking photographs. Each new
+    /// day finds its place behind it, and nothing old does.
+    @Test
+    func aFullFeedTakesInEveryNewDay() {
+        let (assets, signals) = library(days: 24)
+        func made(
+            days: Int, around state: FeedState = FeedState(), limit: Int = 400, finished: Bool
+        ) -> FeedState {
+            var given = input(
+                assets: Array(assets.prefix(days * 4)), signals: signals, feedState: state,
+                locked: finished, finished: finished
+            )
+            given.configuration.maximumFeedPosts = limit
+            return ReplayPipeline.run(given).state
+        }
+        // Full before everything that is worth it was told.
+        let limit = made(days: 20, finished: false).queue.count - 4
+        var state = made(days: 20, limit: limit, finished: false)
+        #expect(state.queue.count == limit)
+        #expect(made(days: 20, around: state, limit: limit, finished: true).queue == state.queue)
+        for day in 21...24 {
+            let next = made(days: day, around: state, limit: limit, finished: true)
+            #expect(Array(next.queue.prefix(state.queue.count)) == state.queue)
+            let new = next.queue.dropFirst(state.queue.count)
+            #expect(!new.isEmpty)
+            #expect(new.allSatisfy { $0.orderedAssetIDs.contains { $0.hasPrefix("fpx-\(day - 1)-") } })
+            state = next
+        }
+        // Made anew it is a first feed again.
+        state.rulesEpoch = nil
+        #expect(made(days: 24, around: state, limit: limit, finished: true).queue.count <= limit)
+    }
+
+    /// Of a very large library only a part is arranged again for a new photograph. There
+    /// the pictures of an old small camera stand among today's large ones.
+    @Test
+    func anOldSmallPictureStaysInTheFeedWhenAPartIsArranged() {
+        var (assets, signals) = library(days: 24)
+        for at in assets.indices {
+            assets[at].pixelWidth = at < 48 ? 320 : 4_032
+            assets[at].pixelHeight = at < 48 ? 240 : 3_024
+        }
+        var state = ReplayPipeline.run(input(assets: assets, signals: signals)).state
+        let old = Set(assets.prefix(48).map(\.stableID))
+        func isOld(_ post: PostSpec) -> Bool { !old.isDisjoint(with: post.orderedAssetIDs) }
+        // Of those years the feed shows a single day.
+        let day = state.queue.first(where: isOld)
+        #expect(day != nil)
+        state.queue.removeAll { isOld($0) && $0.id != day?.id }
+        #expect(state.queue.count > 5)
+        let shown = Set(state.queue.flatMap(\.orderedAssetIDs))
+        let next = ReplayPipeline.run(input(
+            assets: assets.filter { shown.contains($0.stableID) || !old.contains($0.stableID) },
+            signals: signals, feedState: state, locked: true, finished: true
+        ))
+        #expect(Array(next.state.queue.prefix(state.queue.count)) == state.queue)
+    }
+
     /// Hiding a post costs only that post: the ranker fills the slot.
     @Test
     func hidingAPostBackfillsItsSlotRatherThanLeavingAHole() {

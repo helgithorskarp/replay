@@ -45,10 +45,14 @@ public struct MetadataPrefilterResult: Codable, Hashable, Sendable {
 /// memory: screenshots, insufficient pixel area, and corrupt zero-duration
 /// videos. User exclusions have precedence over junk reasons.
 public enum MetadataPrefilter {
+    /// `shown` are the pictures of a finished feed. Whether one of them is small for its
+    /// time was answered when the feed was made. Asked again of a part of the library
+    /// (`Surroundings`), an old one stands among this year's, and its post would go.
     public static func run(
         assets: [AssetRecord],
         exclusions: MetadataExclusions = MetadataExclusions(),
-        configuration: TuningConfiguration = .default
+        configuration: TuningConfiguration = .default,
+        shown: Set<String> = []
     ) -> MetadataPrefilterResult {
         let orderedAssets = assets.sorted(by: deterministicAssetOrder)
         var includedAssets: [AssetRecord] = []
@@ -62,9 +66,9 @@ public enum MetadataPrefilter {
         // spreadsheet. Screen recordings stay terminal (the capture pipeline defines
         // them), as do corrupt videos.
         let probeCanRescue = configuration.junkProbe != nil
-        let ordinarySmall = !probeCanRescue || assets.contains(where: {
+        let ordinarySmall = (!probeCanRescue || assets.contains(where: {
             isBelowHardFloor($0, configuration: configuration)
-        }) ? ordinarySmallStills(in: assets, configuration: configuration) : []
+        }) ? ordinarySmallStills(in: assets, configuration: configuration) : []).union(shown)
 
         for asset in orderedAssets {
             let disposition: AssetDisposition
