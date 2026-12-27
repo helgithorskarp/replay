@@ -113,7 +113,7 @@ struct PageSizesTests {
         #expect(PageSizes.saved(among: habit).count == 40)
     }
 
-    @Test("A post somebody has loses the stranger and keeps the rest")
+    @Test("A post somebody has loses the stranger and keeps the rest, unless they love it")
     func aPostThatIsAlreadyThere() {
         let day = (0..<6).map { still("own-\($0)", 4_032, 3_024, header: true) }
         let page = still("page", 900, 1_200)
@@ -129,12 +129,21 @@ struct PageSizesTests {
             )
         }
         let own = day.map(\.stableID)
-        let left = PageSizes.removed(
-            from: [post("mixed", own + ["page"]), post("alone", ["page"]), post("own", own)],
-            assets: day + [page], deviceTimeZone: .gmt, configuration: TuningConfiguration()
-        )
-        #expect(left.map(\.id) == ["mixed", "own"])
-        #expect(left.allSatisfy { $0.orderedAssetIDs == own })
+        let queue = [post("mixed", own + ["page"]), post("alone", ["page"]), post("own", own)]
+        func left(_ choices: ReaderChoices = ReaderChoices()) -> [PostSpec] {
+            PageSizes.removed(
+                from: queue, assets: day + [page], choices: choices,
+                deviceTimeZone: .gmt, configuration: TuningConfiguration()
+            )
+        }
+        #expect(left().map(\.id) == ["mixed", "own"])
+        #expect(left().allSatisfy { $0.orderedAssetIDs == own })
+
+        // Whoever put a heart on it knows whose picture it is.
+        var choices = ReaderChoices()
+        choices.love(queue[1], at: page.creationDate)
+        #expect(left(choices).map(\.id) == ["mixed", "alone", "own"])
+        #expect(left(choices)[0].orderedAssetIDs == own)
     }
 
     @Test("An album is still one when only a part of a large library is arranged")

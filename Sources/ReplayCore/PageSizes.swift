@@ -45,9 +45,9 @@ enum PageSizes {
 
     /// These posts without such pictures. A finished feed keeps its stories whatever is
     /// learned later, but a stranger is no part of them, and a feed made before anybody
-    /// could tell can hold one.
+    /// could tell can hold one. With a heart on it, it is no stranger.
     static func removed(
-        from queue: [PostSpec], assets: [AssetRecord],
+        from queue: [PostSpec], assets: [AssetRecord], choices: ReaderChoices,
         deviceTimeZone: TimeZone, configuration: TuningConfiguration
     ) -> [PostSpec] {
         let strangers = saved(among: assets)
@@ -59,8 +59,8 @@ enum PageSizes {
             assets.lazy.filter { shown.contains($0.stableID) }.map { ($0.stableID, $0) },
             uniquingKeysWith: { first, _ in first }
         )
-        return queue.compactMap {
-            $0.removing(
+        return queue.compactMap { post in
+            choices.isLoved(post) ? post : post.removing(
                 strangers, assets: byID, deviceTimeZone: deviceTimeZone,
                 configuration: configuration
             )
