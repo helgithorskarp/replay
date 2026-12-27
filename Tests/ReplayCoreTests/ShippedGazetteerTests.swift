@@ -33,10 +33,37 @@ struct ShippedGazetteerTests {
         #expect(try town(latitude, longitude).name == name)
     }
 
-    /// Between two middles nobody can say which side of the river this is.
+    /// The land ends at the border and not halfway to the next town's middle: whole
+    /// quarters stand nearer to the middle of the town across the river.
     @Test(arguments: [
-        ("Windsor", 42.3149, -83.0364), ("Windsor", 42.3200, -83.0400),
-        ("San Diego", 32.5520, -117.0430), ("Tijuana", 32.5330, -117.1220),
+        ("N'Djamena", 12.0400, 15.1100), ("N'Djamena", 12.0350, 15.1000),
+        ("N'Djamena", 12.0700, 15.0600), ("N'Djamena", 12.1253, 14.9881),
+        ("Zhuhai", 22.1120, 113.5020), ("Zhuhai", 22.1200, 113.4900),
+        ("Zhuhai", 22.1400, 113.4700), ("Zhuhai", 22.1010, 113.5310),
+        ("Tijuana", 32.5345, -117.0352), ("Tijuana", 32.5330, -117.0370),
+        ("Kinshasa", -4.3060, 15.3000), ("Kinshasa", -4.3090, 15.2960),
+        ("Windsor", 42.3149, -83.0364), ("Lomé", 6.1780, 1.1770),
+        ("Macau", 22.1976, 113.5409), ("Macau", 22.1860, 113.5312),
+    ])
+    func aQuarterBesideTheBorderIsInItsOwnCity(
+        _ name: String, _ latitude: Double, _ longitude: Double
+    ) throws {
+        #expect(try town(latitude, longitude).name == name)
+    }
+
+    /// San Ysidro has no row of its own; which of the towns around it is said is another
+    /// question, but none of them is in Mexico.
+    @Test func theLastStreetsBeforeTheBorderAreNotAcrossIt() throws {
+        let answer = try town(32.5520, -117.0430)
+        #expect(answer.name != "Tijuana")
+        #expect(!answer.rivals.contains("Tijuana"))
+        #expect(answer.name == "San Diego" || answer.rivals.contains("San Diego"))
+    }
+
+    /// On the line itself nobody can say which side a photograph was taken on.
+    @Test(arguments: [
+        ("Windsor", 42.3220, -83.0450), ("Tijuana", 32.5340, -117.1220),
+        ("Macau", 22.2155, 113.5490), ("Aflao", 6.1200, 1.1990),
     ])
     func onTheBorderNobodyIsNamed(
         _ rival: String, _ latitude: Double, _ longitude: Double

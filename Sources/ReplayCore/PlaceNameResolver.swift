@@ -122,10 +122,6 @@ public final class PlaceNameResolver: @unchecked Sendable {
     /// photograph this near may say which.
     static let nextDoor = 5.0
 
-    /// The border runs somewhere between the nearest town of each country, and
-    /// the middle half of the way from one to the other could be either's.
-    private static let eitherSide = 0.5
-
     /// Past this nobody names a spot, however big the city.
     static let ringKilometres = 30.0
 
@@ -140,6 +136,7 @@ public final class PlaceNameResolver: @unchecked Sendable {
     private let populations: [UInt32]
     /// The two letters of a town's country, 0 where the file does not say.
     private let countries: [UInt16]
+    private let borders: [Border]
     private let nameRanges: [Range<Int>]
     private let nameBytes: [UInt8]
     private let townCells: [Int64: [Int32]]
@@ -193,6 +190,21 @@ public final class PlaceNameResolver: @unchecked Sendable {
             offset += length
             ranges.append(start..<names.count)
         }
+        var outlines: [Border] = []
+        for _ in 0..<(version == 2 ? try read(UInt32.self) : 0) {
+            func degrees() throws -> Double { Double(try read(Int32.self)) / 1e5 }
+            let south = try degrees(), north = try degrees()
+            let west = try degrees(), east = try degrees()
+            guard south <= north, west <= east else { throw CocoaError(.fileReadCorruptFile) }
+            outlines.append(Border(
+                latitudes: south...north, longitudes: west...east,
+                inside: try read(UInt16.self), outside: try read(UInt16.self),
+                kilometresOff: Double(try read(UInt16.self)) / 1_000,
+                outline: try (0..<(try read(UInt16.self))).map { _ in
+                    Coordinate(latitude: try degrees(), longitude: try degrees())
+                }
+            ))
+        }
         var towns: [Int64: [Int32]] = [:]
         var venues: [Int64: [Int32]] = [:]
         for i in 0..<count {
@@ -211,6 +223,7 @@ public final class PlaceNameResolver: @unchecked Sendable {
         kinds = kin
         populations = pops
         countries = lands
+        borders = outlines
         nameRanges = ranges
         nameBytes = names
         townCells = towns
@@ -283,7 +296,7 @@ public final class PlaceNameResolver: @unchecked Sendable {
         let claims = towns
             .filter { $0.kilometres <= $0.reach }
             .sorted { $0.pull == $1.pull ? $0.index < $1.index : $0.pull < $1.pull }
-        let sides = countries(at: settlements)
+        let sides = countries(at: spot)
         let standing = sides.isEmpty
             ? self.standing(claims, among: towns)
             : sides.flatMap { side in
@@ -308,27 +321,12 @@ public final class PlaceNameResolver: @unchecked Sendable {
         )
     }
 
-    /// The countries this spot may be in, likeliest first. Empty where no town
-    /// around says.
-    private func countries(at settlements: [Row]) -> [UInt16] {
-        // Nearest first, and a hamlet nobody counted still says whose land it is.
-        var nearest: [Row] = []
-        for row in settlements where row.country != 0 {
-            if !nearest.contains(where: { $0.country == row.country }) {
-                nearest.append(row)
-            }
-        }
-        guard let here = nearest.first else { return [] }
-        return nearest.filter { other in
-            let apart = ReplayGeography.distanceKilometers(
-                from: here.centre, to: other.centre
-            )
-            // How far the spot is from the halfway line, as a share of the way.
-            return other.country == here.country
-                || other.kilometres * other.kilometres
-                    - here.kilometres * here.kilometres
-                    < Self.eitherSide * apart * apart
-        }.map(\.country)
+    /// The countries this spot may be in, likeliest first. Empty where the file has
+    /// drawn no border around.
+    private func countries(at spot: Coordinate) -> [UInt16] {
+        borders.first {
+            $0.latitudes.contains(spot.latitude) && $0.longitudes.contains(spot.longitude)
+        }?.sides(of: spot) ?? []
     }
 
     /// The claims that hold beside the strongest one, which comes first.
@@ -395,7 +393,7 @@ public final class PlaceNameResolver: @unchecked Sendable {
         _ name: String, reaches spot: Coordinate, stretch: Double = 1
     ) -> Bool {
         let around = rows(of: townCells, around: spot, within: Self.ringKilometres)
-        let sides = countries(at: around)
+        let sides = countries(at: spot)
         return around.contains {
             $0.population > 0 && $0.kilometres <= stretch * $0.reach
                 && (sides.isEmpty || $0.country == 0 || sides.contains($0.country))
@@ -414,6 +412,44 @@ public final class PlaceNameResolver: @unchecked Sendable {
                 .map(\.population).max() ?? 0
         }
         return people(city) >= Self.muchLarger * people(town)
+    }
+
+    // MARK: - Borders
+
+    /// A stretch of border as the file draws it: around the land of one of the two
+    /// countries, and good for every spot in the box.
+    private struct Border {
+        var latitudes: ClosedRange<Double>
+        var longitudes: ClosedRange<Double>
+        var inside: UInt16
+        var outside: UInt16
+        /// The outline is no survey. This near to it a spot may be on either side.
+        var kilometresOff: Double
+        var outline: [Coordinate]
+
+        func sides(of spot: Coordinate) -> [UInt16] {
+            // Flat ground with the spot in the middle, in kilometres.
+            let up = 111.32, along = up * cos(spot.latitude * .pi / 180)
+            let corners = outline.map {
+                (x: ($0.longitude - spot.longitude) * along,
+                 y: ($0.latitude - spot.latitude) * up)
+            }
+            var isInside = false
+            var isNear = false
+            for (a, b) in zip(corners, corners.dropFirst() + corners.prefix(1)) {
+                let step = (x: b.x - a.x, y: b.y - a.y)
+                if (a.y > 0) != (b.y > 0), a.x - a.y * step.x / step.y > 0 {
+                    isInside.toggle()
+                }
+                let length = max(step.x * step.x + step.y * step.y, .ulpOfOne)
+                let share = min(1, max(0, -(a.x * step.x + a.y * step.y) / length))
+                if hypot(a.x + share * step.x, a.y + share * step.y) < kilometresOff {
+                    isNear = true
+                }
+            }
+            let sides = isInside ? [inside, outside] : [outside, inside]
+            return isNear ? sides : [sides[0]]
+        }
     }
 
     // MARK: - Rows

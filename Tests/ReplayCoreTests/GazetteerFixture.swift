@@ -17,6 +17,16 @@ enum GazetteerFixture {
         var country = ""
     }
 
+    /// A border along a parallel: `north` above it, `south` below, for the ground of
+    /// one degree around.
+    struct Border {
+        var latitude: Double
+        var longitude: Double
+        var north: String
+        var south: String
+        var metresOff: UInt16
+    }
+
     static func town(
         _ name: String, _ latitude: Double, _ longitude: Double,
         population: UInt32, country: String = "", isQuarter: Bool = false
@@ -34,7 +44,7 @@ enum GazetteerFixture {
             population: 0, kind: kind.rawValue)
     }
 
-    static func resolver(_ rows: [Row]) throws -> PlaceNameResolver {
+    static func resolver(_ rows: [Row], borders: [Border] = []) throws -> PlaceNameResolver {
         var data = Data("RGAZ".utf8)
         func append<T: FixedWidthInteger>(_ value: T) {
             withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) }
@@ -55,6 +65,21 @@ enum GazetteerFixture {
             let blob = Array(row.name.utf8)
             append(UInt16(blob.count))
             data.append(contentsOf: blob)
+        }
+        append(UInt32(borders.count))
+        for border in borders {
+            func degrees(_ value: Double) { append(Int32((value * 1e5).rounded())) }
+            let (latitude, longitude) = (border.latitude, border.longitude)
+            for edge in [latitude - 1, latitude + 1, longitude - 1, longitude + 1] {
+                degrees(edge)
+            }
+            data.append(contentsOf: Array(border.north.utf8) + Array(border.south.utf8))
+            append(border.metresOff)
+            append(UInt16(4))
+            for (north, east) in [(0.0, -2.0), (0, 2), (2, 2), (2, -2)] {
+                degrees(latitude + north)
+                degrees(longitude + east)
+            }
         }
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("gazetteer-\(UUID().uuidString).bin")

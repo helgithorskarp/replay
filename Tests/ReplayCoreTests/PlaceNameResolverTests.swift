@@ -186,37 +186,50 @@ struct PlaceNameResolverTests {
         #expect(try name("BB") == "Smallton")
     }
 
-    /// Halfway between them nobody knows whose land it is, on either side of the line.
-    @Test func halfwayToACityAbroadNamesNeither() throws {
-        let rows = [Self.bigton, Self.smallton("BB")]
-        for latitude in [48.0270, 48.0350, 48.0430] {
-            let answer = try town(rows, at: latitude, 8.0010)
-            #expect(answer.name == nil)
-            #expect(Set(answer.rivals) == ["Bigton", "Smallton"])
+    /// The border as the file draws it, 5.6 km from Bigton and 2.2 km from Smallton.
+    private static let border = Fixture.Border(
+        latitude: 48.0500, longitude: 8.0000, north: "BB", south: "AA", metresOff: 300
+    )
+
+    /// The land ends at the border, however near the middle of the town over there is.
+    @Test func theBorderAndNotHalfwayDecides() throws {
+        let resolver = try Fixture.resolver(
+            [Self.bigton, Self.smallton("BB")], borders: [Self.border]
+        )
+        func answer(_ latitude: Double) -> PlaceNameResolver.TownAnswer {
+            resolver.town(at: Coordinate(latitude: latitude, longitude: 8.0010))
         }
-        #expect(try town(rows, at: 48.0050, 8.0010).name == "Bigton")
-        #expect(try town(rows, at: 48.0660, 8.0010).name == "Smallton")
+        for latitude in [48.0050, 48.0350, 48.0460] {
+            #expect(answer(latitude).name == "Bigton", "\(latitude)")
+        }
+        for latitude in [48.0540, 48.0660] {
+            #expect(answer(latitude).name == "Smallton", "\(latitude)")
+        }
+        for latitude in [48.0480, 48.0520] {
+            #expect(answer(latitude).name == nil, "\(latitude)")
+            #expect(Set(answer(latitude).rivals) == ["Bigton", "Smallton"])
+        }
     }
 
-    /// A hamlet nobody counted names nothing and says whose land it is. The city over
-    /// the border does not name that land for want of a town.
+    /// The city over the border does not name the land for want of a town.
     @Test func aCityDoesNotNameTheLandOverTheBorder() throws {
-        let hamlet = Fixture.town("Hamlet", 48.1500, 8.0000, population: 0, country: "BB")
-        let answer = try town([Self.bigton, hamlet], at: 48.1490, 8.0010)
-        #expect(answer.name == nil)
-        #expect(answer.rivals.isEmpty)
-        #expect(try town([Self.bigton], at: 48.1490, 8.0010).name == "Bigton")
+        func answer(_ borders: [Fixture.Border]) throws -> PlaceNameResolver.TownAnswer {
+            try Fixture.resolver([Self.bigton], borders: borders)
+                .town(at: Coordinate(latitude: 48.1490, longitude: 8.0010))
+        }
+        #expect(try answer([Self.border]).name == nil)
+        #expect(try answer([Self.border]).rivals.isEmpty)
+        #expect(try answer([]).name == "Bigton")
     }
 
     /// Nor is it read under a picture that was taken over there.
     @Test func aCitysReachEndsAtTheBorder() throws {
-        let there = Coordinate(latitude: 48.0710, longitude: 8.0010)
-        func reaches(_ country: String) throws -> Bool {
-            try Fixture.resolver([Self.bigton, Self.smallton(country)])
-                .town("Bigton", reaches: there)
+        func reaches(_ borders: [Fixture.Border]) throws -> Bool {
+            try Fixture.resolver([Self.bigton, Self.smallton("BB")], borders: borders)
+                .town("Bigton", reaches: Coordinate(latitude: 48.0710, longitude: 8.0010))
         }
-        #expect(try reaches("AA"))
-        #expect(try !reaches("BB"))
+        #expect(try reaches([]))
+        #expect(try !reaches([Self.border]))
     }
 
     // MARK: - a marked quarter
