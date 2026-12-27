@@ -87,7 +87,7 @@ Words already in the name and subtitle count on their own, so they are not
 repeated here.
 
 <!-- limit 100 -->
-> memories,feed,album,gallery,slideshow,diary,journal,throwback,flashback,travel,family,private
+> memories,recap,feed,album,gallery,slideshow,diary,journal,throwback,flashback,travel,family,private
 
 ## Category
 
