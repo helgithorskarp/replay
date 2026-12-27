@@ -624,9 +624,10 @@ struct FeedPagerView: UIViewRepresentable {
             )
 
             collectionView.addGestureRecognizer(CaptionPress { [weak self] point in
-                self?.parent.flatMap {
-                    self?.activeState.caption(at: point, over: $0.look, in: $0.model)
-                }
+                // At the accessibility sizes the room of the words reaches under
+                // the heart and share.
+                guard let self, let parent = self.parent, !isAButton(at: point) else { return nil }
+                return activeState.caption(at: point, over: parent.look, in: parent.model)
             } tapped: { [weak self] in
                 guard let parent = self?.parent, let front = self?.activeState.front else { return }
                 parent.look.showOnTheEarth(front, of: parent.kind, in: parent.model)

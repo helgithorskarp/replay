@@ -280,4 +280,33 @@ final class PlaceOnEarthUITests: XCTestCase {
         back.tap()
         assertBack(at: before)
     }
+
+    /// The room of a long date reaches under the heart at these sizes. Where a tap just
+    /// beside the capsule leads to the earth, it does.
+    func testAtLargeTextTheHeartIsOnlyAHeart() throws {
+        launch(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])
+        var tried = 0
+        for _ in 0..<14 where tried < 4 {
+            let before = page
+            let heart = app.buttons.matching(
+                NSPredicate(format: "label IN {'Love', 'Remove from Loved'}")
+            ).firstMatch
+            let beside = app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: heart.frame.minX - 13, dy: heart.frame.midY))
+            if isAway(beside) {
+                tried += 1
+                back.tap()
+                assertBack(at: before)
+                for _ in 0..<2 {
+                    let was = heart.label
+                    heart.tap()
+                    XCTAssertFalse(back.waitForExistence(timeout: 1.5), "the earth came")
+                    XCTAssertNotEqual(heart.label, was)
+                }
+            }
+            app.swipeUp()
+            sleep(1)
+        }
+        if tried == 0 { throw XCTSkip("no words that reach so far among the first") }
+    }
 }

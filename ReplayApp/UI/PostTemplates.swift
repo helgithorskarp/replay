@@ -98,6 +98,9 @@ struct PostTemplate: View {
         .onChange(of: isActive) { _, active in
             guard active else { return }
             normalizeSelection()
+            // The same post may have been on another page in Loved meanwhile, and
+            // share and the earth go by the page that is remembered.
+            model.recordCarouselPage(selectedIndex, for: post.id)
             prepareVisibleMedia()
         }
     }
