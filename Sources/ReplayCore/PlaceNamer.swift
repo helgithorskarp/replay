@@ -301,9 +301,11 @@ public final class PlaceNamer: @unchecked Sendable {
     ///   * or, for a stadium, zoo, theme park or airport, something seen beside it
     ///     that day looks like one;
     ///   * or the post, or that day, stood in the middle of a ground one enters on
-    ///     purpose, out of a crowded town centre, and nobody in the library lives
-    ///     next door;
-    ///   * or it is a park in open country, where there is no town to name.
+    ///     purpose, a stadium out of a crowded town centre, a zoo or a theme park out
+    ///     of town altogether;
+    ///   * or it is a park in open country.
+    ///
+    /// The last two not where somebody in the library lives next door.
     private func isWitnessed(
         _ name: String,
         standing: [Standing],
@@ -323,22 +325,41 @@ public final class PlaceNamer: @unchecked Sendable {
         })?.venue else { return false }
 
         if ground.kind == .park {
-            let inOpenCountry = fixes.filter {
-                Self.position(of: $0.frame).map { !town(at: $0).isInATown } == true
+            let outThere = fixes.filter {
+                Self.position(of: $0.frame).map(isInOpenCountry) == true
             }
-            return inOpenCountry.count * 2 > voters
+            return outThere.count * 2 > voters
+                && !placeIdentity.isRegularGround(ground.centre)
         }
         let days = Set(members.compactMap(day(of:)))
         if looksLikeOne(ground, on: days) { return true }
         guard let core = ground.kind.coreKilometres else { return false }
+        // The map files a wax museum and a hotel's garden as what a theme park is. In a
+        // town the middle of such a one is the street outside.
+        let around = town(at: ground.centre)
+        guard ground.kind == .stadium ? !around.isDowntown : !around.isInATown
+        else { return false }
         return [
             fixes.map(\.venue.kilometres),
             distances(from: ground, on: days),
         ].contains {
             !$0.isEmpty && $0.sorted()[$0.count / 2] <= core
         }
-            && !town(at: ground.centre).isDowntown
             && !placeIdentity.isRegularGround(ground.centre)
+    }
+
+    /// The share of its reach out to which a town's streets may still go on. For most
+    /// towns it is twice the radius its people would fill in a city, because a suburb
+    /// is built a quarter as densely.
+    private static let suburbs = 2.0 / 3
+
+    /// Off every town's own ground, and out of the suburbs of the one this would be.
+    private func isInOpenCountry(_ spot: Coordinate) -> Bool {
+        let answer = town(at: spot)
+        return !answer.isInATown
+            && !([answer.name].compactMap(\.self) + answer.rivals).contains {
+                resolver.town($0, reaches: spot, stretch: Self.suburbs)
+            }
     }
 
     /// How far from its middle the photographs of those days stood that were

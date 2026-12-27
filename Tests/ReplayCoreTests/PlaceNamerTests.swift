@@ -211,6 +211,35 @@ struct PlaceNamerTests {
         #expect(try name(rows, [square], elsewhere: [ride]).venue == "Tivoli Gardens")
     }
 
+    /// A wax museum is filed as what a theme park is, and in a town the famous street
+    /// it stands on is as near to its point as its own rooms are.
+    @Test func anAttractionInATownNeedsAWitness() throws {
+        let rows = [
+            Fixture.town("Bayport", 37.77493, -132.41942, population: 827_526),
+            Fixture.venue("Le Donjon de Bayport", .amusementPark, 37.80824, -132.41479),
+        ]
+        let wharf = Frame(latitude: 37.8080, longitude: -132.4177, labels: ["harbour"])
+        #expect(try name(rows, [wharf, wharf])
+            == PlaceNamer.Name(venue: nil, town: "Bayport"))
+        let ticket = Frame(
+            latitude: 37.8080, longitude: -132.4177, sign: "LE DONJON DE BAYPORT"
+        )
+        #expect(try name(rows, [ticket]).venue == "Le Donjon de Bayport")
+        let ride = Frame(latitude: 37.8083, longitude: -132.4149, labels: ["carousel"])
+        #expect(try name(rows, [wharf], elsewhere: [ride]).venue
+            == "Le Donjon de Bayport")
+    }
+
+    /// A stadium stands in its town, and its middle is its own.
+    @Test func aStadiumInATownNeedsNone() throws {
+        let rows = [
+            Fixture.town("Old Harbour", 53.45756, -12.28818, population: 21_447),
+            Fixture.venue("Old Harbour", .stadium, 53.4630, -12.2910),
+        ]
+        let seat = Frame(latitude: 53.4631, longitude: -12.2914)
+        #expect(try name(rows, [seat]).venue == "Old Harbour")
+    }
+
     /// Half a kilometre out could be the hotel. A roller coaster seen the same
     /// day beside the park, in this post or not, settles it.
     @Test func itsEdgeNeedsSomethingSeenThatDay() throws {
@@ -293,6 +322,43 @@ struct PlaceNamerTests {
             [Frame(latitude: 37.8485, longitude: -119.5571)]
         )
         #expect(yosemite.venue == "Yosemite National Park")
+    }
+
+    /// A suburb is built more loosely than a city, and most of its streets lie outside
+    /// the circle its people would fill there. The green round the corner is still not
+    /// where the day was.
+    @Test func aParkInASuburbIsNotOpenCountry() throws {
+        let rows = [
+            Fixture.town("Downers Grove", 41.80892, -88.01117, population: 49_732),
+            Fixture.venue("Northside Park", .park, 41.82809, -88.01729),
+        ]
+        let kitchen = Frame(latitude: 41.82899, longitude: -88.01729, labels: ["food"])
+        #expect(try name(rows, [kitchen, kitchen])
+            == PlaceNamer.Name(venue: nil, town: "Downers Grove"))
+        #expect(try name(rows, [kitchen, kitchen], home: livingAt(41.82899, -88.01729))
+            == PlaceNamer.Name())
+        let sign = Frame(latitude: 41.82899, longitude: -88.01729, sign: "Northside Park")
+        #expect(try name(rows, [sign]).venue == "Northside Park")
+    }
+
+    /// Far out, a city that can still name the road does not take a wood its own name.
+    @Test func aParkBeyondTheSuburbsKeepsItsName() throws {
+        let rows = [
+            Fixture.town("Bayport", 37.77493, -132.41942, population: 827_526),
+            Fixture.venue("Tall Woods National Monument", .park, 37.89658, -132.5808),
+        ]
+        let trail = Frame(latitude: 37.8966, longitude: -132.5809, labels: ["tree"])
+        #expect(try name(rows, [trail]).venue == "Tall Woods National Monument")
+    }
+
+    /// Whoever lives beside a wood is at home there, however far the next town is.
+    @Test func aParkBesideHomeIsHome() throws {
+        let rows = [Fixture.venue("Yosemite National Park", .park, 37.84835, -119.55696)]
+        let garden = Frame(latitude: 37.8485, longitude: -119.5571)
+        #expect(try name(rows, [garden], home: livingAt(37.8490, -119.5575))
+            == PlaceNamer.Name())
+        #expect(try name(rows, [garden], home: livingAt(37.7000, -119.5575)).venue
+            == "Yosemite National Park")
     }
 
     /// The map knows a park by one point, and its paths go on. Where nothing else is
