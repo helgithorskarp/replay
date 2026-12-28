@@ -98,6 +98,9 @@ public enum RuleSwitches {
         "gen.staticRetake", "gen.strayPosts", "gen.worthVouches",
         "gen.subSceneChapters", "gen.subSceneGates",
         "gen.tripsCorroborate", "gen.twoGoodPictures",
+        // people who show no face (2): in what a day is worth, and in a picture that is
+        // a post by itself.
+        "full.peopleCarry", "segment.peopleCount",
         // generation (1)
         "generation.eventClaimHonesty",
         // layout (2)

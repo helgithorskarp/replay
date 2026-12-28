@@ -309,9 +309,15 @@ extension FeedRanker {
                     $0.confidence >= bar && names.contains($0.label.lowercased())
                 }
             }
+            /// Seen from behind, or covered: nobody whose face was found.
+            func showsSomebody() -> Bool {
+                desk.presence(id) == 0 && (shows(["people"], 0.6)
+                    || !RuleSwitches.isDisabled("full.peopleCarry")
+                        && EventWorthiness.showsSomebody(signal))
+            }
             return desk.presence(id) >= 1.5 || CoreDedupePolicy.isExperienceMoment(signal)
                 || shows(["child", "baby"], 0.6)
-                || isSure && desk.presence(id) == 0 && shows(["people"], 0.6)
+                || isSure && showsSomebody()
                 || shows(["outdoor"], 0.7) && (isSure || desk.appeal(id) >= good + 0.04)
                 || desk.appeal(id) >= loneLeftoverBar
         }

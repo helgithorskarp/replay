@@ -711,6 +711,25 @@ struct FullerFeedTests {
         #expect(!after.joined().contains("one"))
     }
 
+    /// Somebody bent over a table, with no face to be found. A page that Vision calls
+    /// people just as surely is none.
+    @Test func somebodySeenFromBehindIsMoreThanATable() {
+        func isTold(_ people: Double, _ more: [SceneLabel] = []) -> Bool {
+            let table = SceneLabel("tableware", confidence: 0.69)
+            let picture = Frame(
+                id: "x", day: 100, axis: 56, worth: 0.55, faces: 0,
+                labels: more + [table, SceneLabel("people", confidence: people)]
+            )
+            return feed(pairs, leaving: [picture]).contains(["x"])
+        }
+        #expect(isTold(0.65))
+        #expect(isTold(0.52))
+        #expect(!isTold(0.45))
+        #expect(!isTold(0.52, [
+            SceneLabel("document", confidence: 0.6), SceneLabel("printed_page", confidence: 0.6),
+        ]))
+    }
+
     /// Whoever took it has marked it, which is more than a judge can say.
     /// A small bird in a big hedge.
     @Test func whatSomebodyTookAgainAndAgainIsAPost() {
