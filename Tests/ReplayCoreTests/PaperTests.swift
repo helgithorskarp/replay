@@ -88,6 +88,23 @@ struct PaperTests {
         }
     }
 
+    /// All three papers say that the small copy goes, and when it does not.
+    @Test("The small copy of a deleted photo goes, unless only some photos are allowed")
+    func smallCopy() throws {
+        let code = try Self.text("ReplayApp/Infrastructure/AppPersistence.swift")
+        #expect(code.contains("authorizationStatus == .authorized else { return nil }"))
+        #expect(code.contains("embeddings.keepOnly(all") && code.contains("plates.keepOnly(all"))
+        let policy = try Self.text("ReplayApp/UI/Legal/PrivacyPolicy.md")
+        #expect(policy.contains("its small copy and its numbers go soon after"))
+        #expect(policy.contains("unless you let it see only some of your photos"))
+        let answer = try Self.text("docs/app-store.md")
+        #expect(answer.contains("Its grey copy and its row of numbers go shortly after"))
+        #expect(answer.contains("unless the app may see only some of the photos"))
+        let readme = try Self.text("README.md")
+        #expect(readme.contains("records of a deleted photo are taken out"))
+        #expect(readme.contains("with limited access they stay"))
+    }
+
     @Test("The README names everything that goes into a backup")
     func backup() throws {
         let says = try Self.paragraph(of: "README.md", from: "## Privacy", to: " ## ")

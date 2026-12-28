@@ -15,9 +15,18 @@ struct ReaderPart: Codable, Equatable, Sendable {
     /// all this too, and after a kill between the two writes the higher number
     /// is the later one.
     var generation: Int
+    /// Posts that were hidden and are in the feed again, while the index on disk
+    /// does not have them. Hidden no longer and nowhere else, they would be gone.
+    private(set) var broughtBack: [BroughtBack] = []
+    /// The feed itself, which those are picked from. Never written.
+    private var feed: [PostSpec] = []
+
+    struct BroughtBack: Codable, Equatable, Sendable { var post: PostSpec, after: String? }
+    private enum CodingKeys: CodingKey { case feedState, preferences, generation, broughtBack }
 
     init(of state: PersistedReplayState) {
         feedState = state.feedState
+        feed = feedState.queue
         feedState.queue = []
         preferences = state.preferences
         generation = state.generation
@@ -32,23 +41,33 @@ struct ReaderPart: Codable, Equatable, Sendable {
             UserPreferences.self, forKey: .preferences
         )) ?? nil) ?? UserPreferences()
         generation = ((try? container.decodeIfPresent(Int.self, forKey: .generation)) ?? nil) ?? 0
+        broughtBack = (try? container.decode([BroughtBack].self, forKey: .broughtBack)) ?? []
+    }
+
+    /// `missing` are posts that were hidden, and that the index was last saved without.
+    mutating func keepWhatCameBack(of missing: Set<String>) {
+        broughtBack = feed.indices.filter { missing.contains(feed[$0].id) }
+            .map { BroughtBack(post: feed[$0], after: $0 > 0 ? feed[$0 - 1].id : nil) }
     }
 
     /// Puts it back beside the index that was read, or beside an empty one when
     /// there was none to read.
     func restore(into state: inout PersistedReplayState, indexSurvived: Bool) {
         guard !indexSurvived || generation >= state.generation else { return }
-        let posts = state.feedState
+        var posts = state.feedState
+        // Without an index the feed is made again, and they with it.
+        for back in broughtBack where indexSurvived { posts.insert(back.post, after: back.after) }
         state.feedState = feedState
         // These describe the posts, so they stay with the posts.
         state.feedState.queue = posts.queue
         // They were made of other years than the reader has chosen since, or were not.
         state.feedState.rulesEpoch =
             posts.excludedDateRanges == feedState.excludedDateRanges ? posts.rulesEpoch : nil
-        // How far they have read is theirs. That there is a feed to read is
+        // How far they have read is theirs. Whether there is a feed to read is
         // not: opened a moment before a kill, or on a full iPhone, it never
-        // reached the index, and a feed believed open is not made again.
-        if posts.streamingReveal?.isOpen != true {
+        // reached the index, and a feed believed open is not made again. One
+        // finished in such a moment is there, and believed closed it is not shown.
+        if posts.streamingReveal?.isOpen != true || feedState.streamingReveal?.isOpen != true {
             state.feedState.streamingReveal = posts.streamingReveal
         }
         state.preferences = preferences
@@ -98,6 +117,7 @@ struct ReaderFile {
     mutating func save(_ part: ReaderPart, encoder: JSONEncoder) throws {
         let data = try encoder.encode(part)
         guard data != written else { return }
+        written = nil // Stopped half-way, the newest copy lies under the other name.
         try data.write(
             to: nextURL,
             options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]

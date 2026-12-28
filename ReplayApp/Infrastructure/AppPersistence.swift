@@ -1,5 +1,6 @@
 import Foundation
 import ReplayCore
+import UIKit
 
 struct IndexCheckpoint: Codable, Hashable, Sendable {
     var libraryFingerprint = ""
@@ -245,10 +246,24 @@ actor AppPersistence {
     private var reader: ReaderFile
     /// The number on the last index written or read.
     private var generation = 0
+    /// Posts that were hidden and are not in that index. See `ReaderPart.broughtBack`.
+    private var hiddenOutsideIndex: Set<String> = []
 
-    /// `root` is for tests; the app's own folder is the default.
-    init(fileManager: FileManager = .default, root: URL? = nil) {
+    private let library: @Sendable () async -> Set<String>?
+    private let somebodyScrolls: @Sendable () -> Bool
+    private let quiet: Duration
+    /// The end of the pass after which the deleted photos were last taken out.
+    private var takenOutAfter: Date?
+    private(set) var takingOut: Task<Void, Never>?
+
+    /// `root` and what follows it are for tests; the app's own are the defaults.
+    init(
+        fileManager: FileManager = .default, root: URL? = nil, quiet: Duration = .seconds(5),
+        somebodyScrolls: @escaping @Sendable () -> Bool = AppPersistence.mainThreadScrolls,
+        library: @escaping @Sendable () async -> Set<String>? = AppPersistence.wholeLibrary
+    ) {
         self.fileManager = fileManager
+        (self.library, self.somebodyScrolls, self.quiet) = (library, somebodyScrolls, quiet)
         let root = root ?? fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask)
             .first?
             .appending(path: "Replay", directoryHint: .isDirectory)
@@ -317,6 +332,8 @@ actor AppPersistence {
         }
         let readerPart = try reader.load(decoder: decoder)
         readerPart?.restore(into: &state, indexSurvived: indexWasRead)
+        hiddenOutsideIndex = Set(state.feedState.readerChoices.hidden.map(\.id))
+            .union((readerPart?.broughtBack ?? []).map(\.post.id))
         generation = state.generation
         leaveOutOfBackup(stateURL)
         if readerPart == nil, indexWasRead {
@@ -324,6 +341,7 @@ actor AppPersistence {
             // into it, before anything can go wrong with either.
             try? saveReader(ReaderPart(of: state))
         }
+        takeOutDeletedSoon(after: state.checkpoint.lastCompletedAt)
         return state
     }
 
@@ -336,6 +354,8 @@ actor AppPersistence {
         try ensureDirectory(stateURL.deletingLastPathComponent())
         var part = part
         part.generation = generation
+        hiddenOutsideIndex.formUnion(part.feedState.readerChoices.hidden.map(\.id))
+        part.keepWhatCameBack(of: hiddenOutsideIndex)
         // What was read of the photographs up to here goes with it. A page whose
         // words are not on disk is kept back at the next launch, and somebody who
         // was on it would be sent to the first one.
@@ -387,6 +407,7 @@ actor AppPersistence {
         // snapshot); a save is simply a good moment to land buffered vectors.
         try? embeddings.flush()
         try? plates.flush()
+        takeOutDeletedSoon(after: state.checkpoint.lastCompletedAt)
     }
 
     private func saveIndex(_ state: PersistedReplayState) throws {
@@ -415,15 +436,57 @@ actor AppPersistence {
         }
         leaveOutOfBackup(stateURL)
         generation = state.generation
+        hiddenOutsideIndex.subtract(state.feedState.queue.map(\.id))
+    }
+
+    // MARK: - Deleted photos
+
+    /// Every photo there is, or nil when nobody can say: with access to some of them a
+    /// deleted one looks like one out of reach, and a library not ready looks empty.
+    static let wholeLibrary: @Sendable () async -> Set<String>? = {
+        let photos = await PhotoLibraryAdapter()
+        guard await photos.authorizationStatus == .authorized else { return nil }
+        let all = await photos.assetIdentifiers()
+        return all.isEmpty ? nil : all
+    }
+
+    /// A finger on the feed, or the feed still gliding.
+    static let mainThreadScrolls: @Sendable () -> Bool = {
+        CFRunLoopCopyCurrentMode(CFRunLoopGetMain())?.rawValue as String?
+            == RunLoop.Mode.tracking.rawValue
+    }
+
+    /// The print and the grey copy of a deleted photo leave their files, a moment
+    /// after a start with a finished feed and after every finished pass.
+    private func takeOutDeletedSoon(after pass: Date?) {
+        guard let pass, pass != takenOutAfter else { return }
+        takenOutAfter = pass
+        takingOut?.cancel()
+        takingOut = Task(priority: .utility) {
+            do { repeat { try await Task.sleep(for: quiet) } while try await !takeOutDeleted() }
+            // A full iPhone, most likely. The next save asks again.
+            catch { if !Task.isCancelled { takenOutAfter = nil } }
+        }
+    }
+
+    /// False when somebody scrolls, and it has to be tried again.
+    private func takeOutDeleted() async throws -> Bool {
+        guard !somebodyScrolls() else { return false }
+        guard let all = await library() else { return true }
+        do {
+            try embeddings.keepOnly(all, unless: somebodyScrolls)
+            try plates.keepOnly(all, unless: somebodyScrolls)
+            return true
+        } catch is CancellationError { return false }
     }
 
     // MARK: - Grey plates
 
     /// Photos with no plate are judged by clock and print, so a file that did
     /// not open costs one session some repeats and never a rescan.
-    func loadPlates(wanted: Set<String> = []) -> [String: GreyPlate] {
+    func loadPlates(wanted _: Set<String> = []) -> [String: GreyPlate] {
         try? plates.flush()
-        return (plates.load(wanted: wanted) ?? [:]).mapValues(GreyPlate.init(encoded:))
+        return (plates.load() ?? [:]).mapValues(GreyPlate.init(encoded:))
     }
 
     func appendPlate(assetID: String, plate: GreyPlate) throws {
@@ -444,13 +507,14 @@ actor AppPersistence {
     /// Full-fidelity Vision feature prints, stored as float16 outside the JSON
     /// snapshot, one record per photo.
     ///
-    /// `only` is for somebody who wants a few of them.
+    /// `only` is for somebody who wants a few of them. `wanted` decides nothing: with
+    /// access to some photos it is not all that may be kept.
     func loadEmbeddings(
-        wanted: Set<String> = [], only: Set<String>? = nil
+        wanted _: Set<String> = [], only: Set<String>? = nil
     ) -> EmbeddingSidecar {
         // Read more than once in a launch, so what is waiting goes in first.
         try? embeddings.flush()
-        guard var records = embeddings.load(wanted: wanted) else {
+        guard var records = embeddings.load() else {
             return EmbeddingSidecar(couldNotBeRead: true)
         }
         if let only { records = records.filter { only.contains($0.key) } }
@@ -498,6 +562,9 @@ actor AppPersistence {
         plates.remove(includingSetAside: true)
         reader.remove()
         generation = 0
+        hiddenOutsideIndex = []
+        takingOut?.cancel()
+        takenOutAfter = nil
         // The whole folder and not a list of names: a file added later must not
         // survive a wipe because nobody remembered to add it here.
         try? fileManager.removeItem(at: stateURL.deletingLastPathComponent())

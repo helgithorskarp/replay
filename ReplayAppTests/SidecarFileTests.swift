@@ -80,4 +80,32 @@ struct SidecarFileTests {
         writer.remove(includingSetAside: true)
         #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).isEmpty)
     }
+
+    @Test("Interrupted half-way, or killed there, the old file is whole and the next try does it")
+    func takenOutInPieces() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        var writer = file
+        let big = Data(repeating: 1, count: 60_000)
+        for at in 0..<60 { try writer.append(id: "photo-\(at)", payload: big) }
+        try writer.flush()
+        let before = try Data(contentsOf: writer.url)
+        var asked = 0
+        #expect(throws: CancellationError.self) {
+            try writer.keepOnly(Set(["photo-1"]).union((10..<60).map { "photo-\($0)" })) {
+                asked += 1
+                return asked == 2
+            }
+        }
+        #expect(try Data(contentsOf: writer.url) == before)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path) == ["plates.bin"])
+
+        try Data([1, 2]).write(to: writer.url.appendingPathExtension("next"))
+        var next = file
+        #expect(next.load()?.count == 60)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path) == ["plates.bin"])
+        try next.keepOnly(["photo-1", "new"], unless: { false })
+        try append(["new"], to: &next)
+        var after = file
+        #expect(after.load() == ["photo-1": big, "new": Data("new".utf8)])
+    }
 }

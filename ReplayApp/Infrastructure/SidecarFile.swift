@@ -14,9 +14,8 @@ import ReplayCore
 ///   as there being nothing in it, so nothing is cut or appended until it has
 ///   been read; what is waiting stays in memory for the next try.
 ///
-/// Appending also means that a photo read twice is in the file twice and a
-/// deleted one stays for good, so a file that has grown to more than twice what
-/// is still wanted is written again without the rest.
+/// Appending also means that a photo read twice is in the file twice, so a file with
+/// over twice as many records as photos is written again. For deleted ones see `keepOnly`.
 struct SidecarFile {
     let url: URL
     /// Bytes per counted unit in a record's payload.
@@ -36,13 +35,10 @@ struct SidecarFile {
 
     /// Where a file set aside with an unreadable index is kept.
     var setAsideURL: URL { url.appendingPathExtension("unreadable") }
+    private var nextURL: URL { url.appendingPathExtension("next") } // A kill can leave it behind.
 
     /// Every record on disk, or nil when there is a file and it did not open.
-    ///
-    /// `wanted` is the photos still in the library, when that is known. It only
-    /// decides whether the file is worth writing again: every whole record is
-    /// returned whatever it says.
-    mutating func load(wanted: Set<String> = []) -> [String: Data]? {
+    mutating func load() -> [String: Data]? {
         guard fileManager.fileExists(atPath: url.path) else {
             intactLength = 0
             return [:]
@@ -57,30 +53,53 @@ struct SidecarFile {
         let found = SidecarRecords.read(data, unit: unit)
         intactLength = found.intact
         leaveOutOfBackup(url)
+        try? fileManager.removeItem(at: nextURL)
         if found.intact < data.count { cutBack(to: found.intact) }
-        let live = wanted.isEmpty
-            ? found.payloads
-            : found.payloads.filter { wanted.contains($0.key) }
-        if !live.isEmpty, found.records > 2 * live.count { rewrite(live) }
+        if found.records > 2 * found.payloads.count { try? rewrite(found.payloads) }
         return found.payloads
     }
 
+    /// Takes out every photo that is not in `library`, which has to be all of it. When
+    /// it throws the file is as it was; `CancellationError` is `isBusy` saying not now.
+    mutating func keepOnly(_ library: Set<String>, unless isBusy: () -> Bool) throws {
+        try? fileManager.removeItem(at: setAsideURL) // All read again by the time a feed is finished.
+        try flush()
+        guard fileManager.fileExists(atPath: url.path) else { return }
+        let data = try Data(contentsOf: url, options: .alwaysMapped)
+        let found = SidecarRecords.read(data, unit: unit).payloads
+        let live = found.filter { library.contains($0.key) }
+        if live.count < found.count { try rewrite(live, unless: isBusy) }
+    }
+
     /// Whole or not at all: the replacement is written beside the file and
-    /// swapped in, so a kill or a full disk leaves the fat file as it was.
-    private mutating func rewrite(_ live: [String: Data]) {
-        var packed = Data()
-        for (id, payload) in live.sorted(by: { $0.key < $1.key }) {
-            guard let record = SidecarRecords.record(
-                id: id, payload: payload, unit: unit
-            ) else { return }
-            packed.append(record)
+    /// swapped in, so a kill or a full disk leaves the old file as it was. A piece
+    /// at a time, because sixty thousand photos are hundreds of megabytes.
+    private mutating func rewrite(_ live: [String: Data], unless isBusy: () -> Bool = { false }) throws {
+        let size = live.reduce(0) { $0 + 4 + $1.key.utf8.count + $1.value.count }
+        try requireRoomForTheReader(besides: size, at: url)
+        defer { try? fileManager.removeItem(at: nextURL) }
+        try Data().write(to: nextURL, options: .completeFileProtectionUntilFirstUserAuthentication)
+        leaveOutOfBackup(nextURL)
+        let handle = try FileHandle(forWritingTo: nextURL)
+        defer { try? handle.close() }
+        var piece = Data()
+        func land() throws {
+            if isBusy() { throw CancellationError() }
+            try handle.write(contentsOf: piece)
+            piece.removeAll(keepingCapacity: true)
         }
-        guard (try? packed.write(
-            to: url,
-            options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
-        )) != nil else { return }
-        intactLength = packed.count
-        leaveOutOfBackup(url)
+        for (id, payload) in live.sorted(by: { $0.key < $1.key }) {
+            guard let record = SidecarRecords.record(id: id, payload: payload, unit: unit)
+            else { throw CocoaError(.fileWriteUnknown) }
+            piece.append(record)
+            if piece.count >= 1 << 20 { try land() }
+        }
+        try land()
+        try handle.synchronize()
+        guard rename(nextURL.path, url.path) == 0 else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+        intactLength = size
     }
 
     private func cutBack(to length: Int) {
@@ -146,7 +165,7 @@ struct SidecarFile {
     }
 
     mutating func remove(includingSetAside: Bool = false) {
-        try? fileManager.removeItem(at: url)
+        for file in [url, nextURL] { try? fileManager.removeItem(at: file) }
         if includingSetAside { try? fileManager.removeItem(at: setAsideURL) }
         forget()
     }
