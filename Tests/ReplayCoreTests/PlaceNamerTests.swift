@@ -591,10 +591,10 @@ struct PlaceNamerTests {
         let trail = Frame(latitude: 35.13965, longitude: -106.74915, labels: ["rocks"])
         #expect(try name(rows, [trail, trail], home: livingAt(35.08, -106.6))
             == PlaceNamer.Name(venue: "Petroglyph National Monument", town: nil))
-        #expect(try name(rows, [trail, trail], home: livingAt(35.12, -106.72))
+        #expect(try name(rows, [trail, trail], home: livingAt(35.13, -106.73))
             == PlaceNamer.Name())
         #expect(try name(rows, [trail, trail])
-            == PlaceNamer.Name(venue: nil, town: "Albuquerque"))
+            == PlaceNamer.Name(venue: "Petroglyph National Monument", town: "Albuquerque"))
         let kitchen = Frame(latitude: 41.82899, longitude: -88.01729, labels: ["food"])
         #expect(try name(rows, [kitchen, kitchen], home: livingAt(41.82899, -88.01729))
             == PlaceNamer.Name())
@@ -643,8 +643,7 @@ struct PlaceNamerTests {
         #expect(try name(rows, [sign]).venue == "Meadow Park")
     }
 
-    /// Going back often does not take a park its name. Only where a town can be said
-    /// instead is a place somebody is at all the time told by the town.
+    /// Going back often does not take a park its name, whichever town could be said.
     @Test func aParkOneReturnsToKeepsItsName() throws {
         let woods = Coordinate(latitude: 37.89658, longitude: -132.5808)
         let rows = [Fixture.venue("Tall Woods National Monument", .park, 37.89658, -132.5808)]
@@ -663,7 +662,7 @@ struct PlaceNamerTests {
         }
         let fromAbroad = home(at: 51.5, -0.1, visits: 8)
         #expect(try name(rows + [city], [trail], home: fromAbroad)
-            == PlaceNamer.Name(venue: nil, town: "Bayport"))
+            == PlaceNamer.Name(venue: "Tall Woods National Monument", town: "Bayport"))
         let besideIt = home(at: 37.9100, -132.5809, visits: 8)
         #expect(try name(rows, [trail], home: besideIt) == PlaceNamer.Name())
     }
@@ -701,6 +700,127 @@ struct PlaceNamerTests {
         #expect(answer == PlaceNamer.Name(venue: nil, town: "Uttoxeter"))
         // Opened on the ride, it is under neither name.
         #expect(try name(Self.waterPark, [inside, town, town]) == PlaceNamer.Name())
+    }
+
+    // MARK: - parks a state has named
+
+    /// A town in the open sea, `kilometres` north of it a spot.
+    private static func north(_ kilometres: Double, day: Int = 0, _ label: String = "outdoor") -> Frame {
+        Frame(latitude: 41.80 + kilometres / 111.19, longitude: -42.0, day: day, labels: [label])
+    }
+    private static func park(_ name: String, _ kilometres: Double) -> Fixture.Row {
+        Fixture.venue(name, .park, 41.80 + kilometres / 111.19, -42.0)
+    }
+    private static func town(_ name: String, _ kilometres: Double, people: UInt32) -> Fixture.Row {
+        Fixture.town(name, 41.80 + kilometres / 111.19, -42.0, population: people)
+    }
+    /// Lives in one place and has been to another on so many separate days.
+    private func living(_ home: Double, visiting away: Double, times: Int) -> PlaceIdentity {
+        var identity = livingAt(41.80 + home / 111.19, -42.0)
+        let days = (1...times).map { 100 * $0 }
+        identity.places.append(.init(
+            centre: Coordinate(latitude: 41.80 + away / 111.19, longitude: -42.0),
+            dayIndices: days, visitStarts: days
+        ))
+        return identity
+    }
+
+    /// Between two small towns a green is a green. What a state has named is a day out, and
+    /// its name says so in any language.
+    @Test(arguments: [
+        ("Fort Meadow National Monument", true), ("Bill Meadow Cape State Park", true),
+        ("Meadow State Historic Site", true), ("Meadow Bay State Beach", true),
+        ("MEADOW PROVINCIAL PARK", true), ("Meadow Hills Country Park", true),
+        ("Nationalpark Hohe Wiese", true), ("Parc Naturel Régional de la Prairie", true),
+        ("Parque Nacional del Prado", true), ("Parco nazionale del Prato", true),
+        ("Niityn Kansallispuisto", true), ("Çayır Milli Parkı", true),
+        ("Łąkowski Park Narodowy", true), ("Gan Le’ummi Meadow", true),
+        ("Meadow Park", false), ("Meadow Memorial Park", false),
+        ("Nationals Park", false), ("United States Parkway", false),
+        ("National Avenue Park", false), ("Parque Natural Municipal do Prado", false),
+        ("Meadow State Public Shooting Area", false),
+    ])
+    func aParkAStateHasNamedIsADayOutBetweenTwoTowns(_ park: String, _ isNamed: Bool) throws {
+        let rows = [
+            Self.town("Westbury", -2.5, people: 40_000), Self.town("Eastbury", 2.5, people: 40_000),
+            Self.park(park, 0),
+        ]
+        let walk = Self.north(0.05)
+        #expect(try name(rows, [walk, walk])
+            == PlaceNamer.Name(venue: isNamed ? park : nil, town: nil))
+        // In the streets of one of them it is a corner of the town.
+        let streets = [Self.town("Westbury", 0.5, people: 40_000), Self.park(park, 0)]
+        #expect(try name(streets, [walk, walk]) == PlaceNamer.Name(venue: nil, town: "Westbury"))
+    }
+
+    /// A house in the middle of a small town is not next door to the park outside it.
+    @Test func aStateParkOutsideOnesOwnSmallTownKeepsItsName() throws {
+        let rows = [
+            Self.town("Smallton", 0, people: 15_000), Self.park("Presque Rock State Park", 3.7),
+        ]
+        let trail = Self.north(3.75)
+        #expect(try name(rows, [trail, trail], home: livingAt(41.80, -42.0))
+            == PlaceNamer.Name(venue: "Presque Rock State Park", town: nil))
+        // Around the house itself it is.
+        #expect(try name(rows, [trail, trail], home: livingAt(41.80 + 1.5 / 111.19, -42.0))
+            == PlaceNamer.Name())
+    }
+
+    /// A few hundred people do not give their name to what a nation has named, nor a few
+    /// more to a wood an hour's walk away.
+    @Test func aVillageDoesNotNameTheParkOutsideIt() throws {
+        let site = [
+            Self.town("Hamlet", 0, people: 600), Self.park("Saint Brendan National Historic Site", 1.2),
+        ]
+        #expect(try name(site, [Self.north(1.25)]).venue == "Saint Brendan National Historic Site")
+        func wood(_ kilometres: Double) throws -> PlaceNamer.Name {
+            try name(
+                [Self.town("Village", 0, people: 2_400), Self.park("Tall Woods", kilometres)],
+                [Self.north(kilometres + 0.05)]
+            )
+        }
+        #expect(try wood(2.5).venue == "Tall Woods")
+        #expect(try wood(1.2) == PlaceNamer.Name(venue: nil, town: "Village"))
+    }
+
+    /// Eight walks in a wood are eight walks. The city twenty kilometres away was not where
+    /// they were, and it is not said of a house beside the wood either.
+    @Test func aWoodOneOftenWalksInKeepsItsName() throws {
+        let rows = [
+            Self.town("Bayport", 0, people: 827_526), Self.town("Hillside", 42, people: 120_000),
+            Self.park("Tall Woods", 18),
+        ]
+        for times in [7, 8, 30] {
+            let home = living(42, visiting: 18, times: times)
+            #expect(try name(rows, [Self.north(18.05)], home: home).venue == "Tall Woods", "\(times)")
+        }
+        let often = living(42, visiting: 18, times: 8)
+        let (walk, dinner) = (Self.north(18.05), Self.north(18.05, "food"))
+        #expect(try name(rows, [dinner, walk, walk], home: often).venue == "Tall Woods")
+        #expect(try name(rows, [dinner, walk], home: often) == PlaceNamer.Name())
+        // Dinner in its suburbs is dinner in the city.
+        let near = [rows[0], rows[1], Self.park("Tall Woods", 15.9)]
+        #expect(try name(
+            near, [Self.north(15.95, "food")], home: living(42, visiting: 15.95, times: 8)
+        ) == PlaceNamer.Name(venue: nil, town: "Bayport"))
+    }
+
+    /// Outside one's own city a park has no other name: the city is home. Often is no
+    /// reason to say less, a kitchen is.
+    @Test func aParkOutsideOnesOwnCityKeepsItsNameHoweverOften() throws {
+        for park in ["Stone Pictures National Monument", "Stone Mesa"] {
+            let rows = [Self.town("Dukeport", 0, people: 559_121), Self.park(park, 10)]
+            let home = living(1, visiting: 10, times: 12)
+            let (walk, dinner) = (Self.north(10.05), Self.north(10.05, "interior_room"))
+            #expect(try name(rows, [walk, walk], home: home) == PlaceNamer.Name(venue: park, town: nil))
+            #expect(try name(rows, [walk, walk, dinner], home: home).venue == park)
+            // A tree is no room.
+            #expect(try name(rows, [Self.north(10.05, "tree")], home: home).venue == park)
+        }
+        let green = [Self.town("Dukeport", 0, people: 559_121), Self.park("Stone Mesa", 10)]
+        let dinner = Self.north(10.05, "food")
+        #expect(try name(green, [dinner, dinner], home: living(1, visiting: 10, times: 12))
+            == PlaceNamer.Name())
     }
 
     // MARK: - the town

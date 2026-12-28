@@ -85,6 +85,18 @@ public final class PlaceNameResolver: @unchecked Sendable {
         public var size: Double? = nil
 
         var holdsTheSpot: Bool { size.map { kilometres <= $0 } == true }
+
+        /// A park a state has named, by the words it carries. Those are a day out; most of
+        /// the others are greens.
+        var isDesignated: Bool {
+            guard kind == .park else { return false }
+            let words = name
+                .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+                .split { !$0.isLetter && !$0.isNumber }
+            let said = " \(words.joined(separator: " ")) "
+            return !said.contains(" municipal ")
+                && PlaceNameResolver.designations.contains { said.contains(" \($0) ") }
+        }
     }
 
     public struct TownAnswer: Equatable, Sendable {
@@ -124,6 +136,9 @@ public final class PlaceNameResolver: @unchecked Sendable {
     /// name a road an hour's walk away.
     private static let hamletRadii = 10.0
 
+    /// A place of fewer people is a village.
+    private static let villagers = 2_500.0
+
     /// Claims within a quarter of each other are too close to call.
     private static let tooClose = 1.25
 
@@ -138,6 +153,40 @@ public final class PlaceNameResolver: @unchecked Sendable {
     /// A town the file marks as a quarter of the city around it (gazetteer-marks.py).
     private static let quarterKind: UInt8 = 1
 
+    /// The words a state puts into the name of a park, counted in the file, thirty of each
+    /// looked at. Left out is what greens are called too ("nature park", "forest park",
+    /// "historic site" alone) and what is only for hunters.
+    private static let designations: Set<String> = {
+        let pairs: KeyValuePairs = [
+            "national": """
+                park parks monument memorial historic historical seashore lakeshore \
+                recreation recreational battlefield military preserve reserve forest marine \
+                scenic river wildlife estuarine natural conservation wild volcanic and
+                """,
+            "state": """
+                park beach historic historical recreation recreational reserve natural \
+                nature forest marine memorial monument preserve conservation
+                """,
+            "provincial": "park", "regional": "park", "territorial": "park",
+            "country": "park", "conservation": "park", "natural": "park", "nature": "reserve",
+        ]
+        let english = pairs.flatMap { first, second in
+            second.split(separator: " ").map { "\(first) \($0)" }
+        }
+        return Set(english + [
+            "nationalpark", "naturpark", "naturschutzpark", "nationaal park", "nasjonalpark",
+            "kansallispuisto", "parc national", "parc naturel", "parc regional",
+            "parque nacional", "parque natural", "parque estadual", "parque regional",
+            "reserva nacional", "reserva natural", "monumento natural", "parco nazionale",
+            "parco naturale", "parco regionale", "riserva naturale", "park narodowy",
+            "nacionalni park", "nacionalen park", "nacionalais", "natsional nyy park",
+            "natsionalnyi park", "nemzeti park", "milli parkı", "taman nasional",
+            "taman negara", "vuon quoc gia", "utthayan haeng chat", "gan le ummi",
+            "guojia gongyuan", "guojia senlin", "kokuritsu koen", "kokutei koen",
+        ])
+    }()
+
+    /// Five cells to a degree.
     private static let cellDegrees = 0.2
 
     private let latitudes: [Int32]
@@ -241,9 +290,12 @@ public final class PlaceNameResolver: @unchecked Sendable {
     }
 
     private static func cell(latitude: Double, longitude: Double) -> Int64 {
-        let latBin = Int64((latitude + 90) / cellDegrees)
-        let lonBin = Int64((longitude + 180) / cellDegrees)
-        return latBin << 32 | (lonBin & 0xFFFF_FFFF)
+        cell(row: Int64((latitude * 5).rounded(.down)),
+             column: Int64((longitude * 5).rounded(.down)))
+    }
+
+    private static func cell(row: Int64, column: Int64) -> Int64 {
+        row << 32 | (column & 0xFFFF_FFFF)
     }
 
     // MARK: - Asking
@@ -294,7 +346,8 @@ public final class PlaceNameResolver: @unchecked Sendable {
     /// only as far out as the city names the spot itself.
     ///
     /// Nothing is part of a town in another country, however large, and near a
-    /// border only the towns of this side are asked (`countries(at:)`).
+    /// border only the towns of this side are asked (`countries(at:)`). Too near for
+    /// the outline to be sure, the other side is asked where this one has no town.
     public func town(at spot: Coordinate) -> TownAnswer {
         let settlements = rows(
             of: townCells, around: spot, within: Self.ringKilometres
@@ -322,12 +375,12 @@ public final class PlaceNameResolver: @unchecked Sendable {
         let sides = countries(at: spot)
         let standing = sides.isEmpty
             ? self.standing(claims, among: towns)
-            : sides.flatMap { side in
+            : sides.lazy.map { side in
                 self.standing(
                     claims.filter { $0.country == side || $0.country == 0 },
                     among: towns
                 )
-            }
+            }.first { !$0.isEmpty } ?? []
         var names: [String] = []
         for claim in standing {
             if let name = spokenName(at: claim.index, isTown: true),
@@ -335,7 +388,7 @@ public final class PlaceNameResolver: @unchecked Sendable {
                 names.append(name)
             }
         }
-        let isClear = names.count == 1 && sides.count < 2
+        let isClear = names.count == 1
         return TownAnswer(
             name: isClear ? names.first : nil,
             rivals: isClear ? [] : names,
@@ -352,7 +405,8 @@ public final class PlaceNameResolver: @unchecked Sendable {
         }?.sides(of: spot) ?? []
     }
 
-    /// The claims that hold beside the strongest one, which comes first.
+    /// The claims that hold beside the strongest one, which comes first. Where that is a
+    /// quarter that steps back, its city speaks: the largest town that reaches the spot.
     private func standing(_ claims: [Row], among towns: [Row]) -> [Row] {
         var standing: [Row] = []
         for claim in claims {
@@ -375,7 +429,14 @@ public final class PlaceNameResolver: @unchecked Sendable {
                         yields ? larger.reach : Self.denseShare * larger.radius
                     )
             }
-            if !isPartOfAnother { standing.append(claim) }
+            if !isPartOfAnother {
+                standing.append(claim)
+            } else if isQuarter, standing.isEmpty,
+                      let city = claims
+                        .filter({ kinds[Int($0.index)] != Self.quarterKind })
+                        .max(by: { $0.population < $1.population }) {
+                return [city]
+            }
         }
         return standing
     }
@@ -422,6 +483,21 @@ public final class PlaceNameResolver: @unchecked Sendable {
                 && (sides.isEmpty || $0.country == 0 || sides.contains($0.country))
                 && spokenName(at: $0.index, isTown: true) == name
         }
+    }
+
+    /// Whether this spot is in the suburbs of a town of this name, where a park is most
+    /// likely a green. They go on for two thirds of its reach. For most towns that is twice
+    /// the radius its people would fill in a city, because a suburb is built a quarter as
+    /// densely. A village has only a road or two more than that.
+    public func town(_ name: String, hasInItsSuburbs spot: Coordinate) -> Bool {
+        let share = 2.0 / 3
+        return town(name, reaches: spot, stretch: share)
+            && rows(of: townCells, around: spot, within: Self.ringKilometres).contains {
+                let isVillage = (1..<Self.villagers).contains($0.population)
+                return $0.kilometres <= min(
+                    share * $0.reach, isVillage ? max(2 * $0.radius, 1.5) : .infinity
+                ) && spokenName(at: $0.index, isTown: true) == name
+            }
     }
 
     /// Whether one of these two towns is so much larger that it is the one
@@ -519,13 +595,14 @@ public final class PlaceNameResolver: @unchecked Sendable {
             (ring / (max(1, kilometresPerDegree * cos(spot.latitude * .pi / 180))
                 * Self.cellDegrees)).rounded(.up)
         )
+        // Whole cells are counted. Steps with a fraction add up to one cell too few or
+        // too many for a spot on the line between two.
+        let middle = Self.cell(latitude: spot.latitude, longitude: spot.longitude)
+        let (row, column) = (middle >> 32, Int64(Int32(truncatingIfNeeded: middle)))
         var out: [Row] = []
         for dLat in -latSpan...latSpan {
             for dLon in -lonSpan...lonSpan {
-                let key = Self.cell(
-                    latitude: spot.latitude + Double(dLat) * Self.cellDegrees,
-                    longitude: spot.longitude + Double(dLon) * Self.cellDegrees
-                )
+                let key = Self.cell(row: row + Int64(dLat), column: column + Int64(dLon))
                 for index in cells[key] ?? [] {
                     let latitude = Double(latitudes[Int(index)]) / 1e5
                     // A degree of latitude is never shorter than this, so a

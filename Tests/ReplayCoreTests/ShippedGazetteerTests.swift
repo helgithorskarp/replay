@@ -111,17 +111,63 @@ struct ShippedGazetteerTests {
         #expect(answer.name == "San Diego" || answer.rivals.contains("San Diego"))
     }
 
-    /// On the line itself nobody can say which side a photograph was taken on.
+    /// A crossing, a beach and a riverside are in the town they are in, a few steps from
+    /// the next country.
     @Test(arguments: [
-        ("Windsor", 42.3220, -83.0450), ("Tijuana", 32.5340, -117.1220),
-        ("Macau", 22.2165, 113.5490), ("Aflao", 6.1200, 1.1990),
+        ("Windsor", 42.3220, -83.0450), ("Aflao", 6.1200, 1.1990),
+        ("Shenzhen", 22.5330, 114.1180), ("Shenzhen", 22.5318, 114.1157),
+        ("Shenzhen", 22.5325, 114.1165), ("Shenzhen", 22.5355, 114.1185),
+        ("Fanling", 22.5015, 114.1280), ("Zhuhai", 22.2190, 113.5490),
+        ("Tijuana", 32.5323, -117.1235), ("Tijuana", 32.5328, -117.1215),
+        ("Tecate", 32.5735, -116.6300), ("N'Djamena", 12.1070, 15.0350),
+        ("N'Djamena", 12.1040, 15.0400), ("Kousséri", 12.0770, 15.0300),
     ])
-    func onTheBorderNobodyIsNamed(
-        _ rival: String, _ latitude: Double, _ longitude: Double
+    func besideTheLineAPlaceIsInItsOwnTown(
+        _ name: String, _ latitude: Double, _ longitude: Double
     ) throws {
-        let answer = try town(latitude, longitude)
-        #expect(answer.name == nil)
-        #expect(answer.rivals.contains(rival))
+        #expect(try town(latitude, longitude).name == name)
+    }
+
+    /// Quarters in the east of Las Vegas, which nobody away from there has heard of.
+    @Test(arguments: [(36.2111, -115.0731), (36.0983, -115.0363), (36.2026, -115.0479)])
+    func theEastOfLasVegasIsLasVegas(_ latitude: Double, _ longitude: Double) throws {
+        #expect(try town(latitude, longitude).name == "Las Vegas")
+    }
+
+    /// Two rows for one place say one name.
+    @Test(arguments: [
+        ("SeaWorld", 28.40945, -81.46208), ("SeaWorld", 28.41110, -81.46110),
+        ("Prague Zoo", 50.11694, 14.40611), ("Prague Zoo", 50.11666, 14.41102),
+        ("Sendaviva", 42.18816, -1.57950), ("Sendaviva", 42.19113, -1.57926),
+        ("Legoland California", 33.12621, -117.31161),
+        ("Saint-Gaudens National Historic Site", 43.49813, -72.37870),
+    ])
+    func aPlaceThatIsInTheFileTwiceHasOneName(
+        _ name: String, _ latitude: Double, _ longitude: Double
+    ) throws {
+        let spot = Coordinate(latitude: latitude, longitude: longitude)
+        #expect(try Self.shipped.get().venues(at: spot).first?.name == name)
+    }
+
+    /// Off every town's own ground, and in the suburbs of one or two.
+    @Test(arguments: [
+        ("Fort Sumter National Monument", 32.7541, -79.8793),
+        ("Bill Baggs Cape Florida State Park", 25.6767, -80.1573),
+        ("Minute Man National Historical Park", 42.4539, -71.2960),
+        ("Noosa National Park", -26.4487, 153.0889),
+    ])
+    func aParkEverybodyKnowsKeepsItsNameBesideATown(
+        _ park: String, _ latitude: Double, _ longitude: Double
+    ) throws {
+        let walk = AssetRecord(
+            stableID: "walk", creationDate: Date(timeIntervalSince1970: 1_717_243_200),
+            coordinate: Coordinate(latitude: latitude, longitude: longitude)
+        )
+        let namer = PlaceNamer(
+            resolver: try Self.shipped.get(), assets: [walk], signals: [:],
+            placeIdentity: .empty, deviceTimeZone: .gmt
+        )
+        #expect(namer.name(for: [walk]).venue == park)
     }
 
     @Test(arguments: [

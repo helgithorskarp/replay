@@ -205,10 +205,20 @@ struct PlaceNameResolverTests {
         for latitude in [48.0540, 48.0660] {
             #expect(answer(latitude).name == "Smallton", "\(latitude)")
         }
-        for latitude in [48.0480, 48.0520] {
-            #expect(answer(latitude).name == nil, "\(latitude)")
-            #expect(Set(answer(latitude).rivals) == ["Bigton", "Smallton"])
+    }
+
+    /// Near the line its own side is asked first, and the other one only where that has no
+    /// town at all.
+    @Test func atTheBorderThePictureIsOnTheSideItWasTakenOn() throws {
+        func answer(_ rows: [Fixture.Row], _ latitude: Double) throws -> PlaceNameResolver.TownAnswer {
+            try Fixture.resolver(rows, borders: [Self.border])
+                .town(at: Coordinate(latitude: latitude, longitude: 8.0010))
         }
+        let both = [Self.bigton, Self.smallton("BB")]
+        #expect(try answer(both, 48.0480).name == "Bigton")
+        #expect(try answer(both, 48.0520).name == "Smallton")
+        #expect(try answer([Self.bigton], 48.0520).name == "Bigton")
+        #expect(try answer([Self.bigton], 48.0540).name == nil)
     }
 
     /// The city over the border does not name the land for want of a town.
@@ -250,6 +260,38 @@ struct PlaceNameResolverTests {
         }
         #expect(try name(isQuarter: false) == "Paradise")
         #expect(try name(isQuarter: true) == "Las Vegas")
+    }
+
+    /// The middle of a marked quarter whose neighbour stands nearer than its city does.
+    @Test func whenAQuarterStepsBackItsCitySpeaks() throws {
+        let rows = [
+            Fixture.town("Bigton", 36.1750, -42.1372, population: 641_903),
+            Fixture.town("North Bigton", 36.1989, -42.1175, population: 262_527),
+            Fixture.town("Eastgate", 36.2111, -42.0731, population: 205_618, isQuarter: true),
+        ]
+        for (latitude, longitude) in [(36.2111, -42.0731), (36.2000, -42.0700), (36.2050, -42.0850)] {
+            #expect(try town(rows, at: latitude, longitude).name == "Bigton")
+        }
+        #expect(try town(rows, at: 36.2000, -42.1190).name == "North Bigton")
+        // Without its city it is the town it is.
+        #expect(try town(Array(rows.dropFirst(2)), at: 36.2111, -42.0731).name == "Eastgate")
+    }
+
+    // MARK: - the cells of the file
+
+    /// The file is read in cells of a fifth of a degree, and a photograph may stand on
+    /// the very line between two.
+    @Test func aTownIsFoundFromEveryEdgeOfACell() throws {
+        for edge in -450...450 {
+            let latitude = Double(edge) / 5
+            for away in [-0.21, -0.03, 0.03, 0.21] where abs(latitude + away) < 90 {
+                let resolver = try Fixture.resolver([
+                    Fixture.town("Bigton", latitude + away, -42.0, population: 5_000_000),
+                ])
+                let answer = resolver.town(at: Coordinate(latitude: latitude, longitude: -42.0))
+                #expect(answer.name == "Bigton", "\(latitude), \(away)")
+            }
+        }
     }
 
     // MARK: - the words

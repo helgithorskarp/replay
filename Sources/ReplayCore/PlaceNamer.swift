@@ -137,10 +137,27 @@ public final class PlaceNamer: @unchecked Sendable {
     ) -> Name {
         let located = voters.filter { Self.position(of: $0) != nil }
         guard !located.isEmpty else { return Name() }
-        return Name(
-            venue: venue(of: members, located: located, voters: voters.count),
-            town: town(of: members, located: located, voters: voters.count)
-        )
+        let venue = venue(of: members, located: located, voters: voters.count)
+        let town = town(of: members, located: located, voters: voters.count)
+        if venue == nil, let town, isFarFrom(town, atAParkOneGoesToOften: located) {
+            return Name()
+        }
+        return Name(venue: venue, town: town)
+    }
+
+    /// Indoors beside a wood one goes to all the time the post is not called after the wood,
+    /// and not after a city beyond whose suburbs all of it was taken either.
+    private func isFarFrom(
+        _ town: String, atAParkOneGoesToOften located: [AssetRecord]
+    ) -> Bool {
+        let spots = located.compactMap(Self.position)
+        let beside = located.filter { frame in
+            venues(at: frame, in: .max).contains {
+                $0.kind == .park && placeIdentity.isRegularGround($0.centre)
+            }
+        }
+        return beside.count * 2 > located.count
+            && !spots.contains { resolver.town(town, hasInItsSuburbs: $0) }
     }
 
     /// The same question, for a post whose frames have just changed.
@@ -346,10 +363,12 @@ public final class PlaceNamer: @unchecked Sendable {
     ///     purpose, a stadium out of a crowded town centre, a zoo or a theme park out
     ///     of town altogether;
     ///   * or it is a park in open country, or on the outskirts of one's own town and
-    ///     well away from the house.
+    ///     well away from the house;
+    ///   * or it is one a state has named, anywhere off a town's own ground.
     ///
-    /// The last three not where somebody in the library lives next door. A place they go
-    /// to all the time takes a park its name only where the post can say a town.
+    /// The last four not where somebody in the library lives next door. A place they go
+    /// to all the time takes a park its name only where the post can say a town, and
+    /// not where most of it was taken out of doors.
     private func isWitnessed(
         _ name: String,
         standing: [Standing],
@@ -370,13 +389,16 @@ public final class PlaceNamer: @unchecked Sendable {
         })?.venue else { return false }
 
         if ground.kind == .park {
-            let outThere = fixes.filter {
-                Self.position(of: $0.frame).map(isInOpenCountry) == true
-                    || isOutsideOnesOwnTown($0.frame)
+            let isOutdoors = isMostlyOutdoors(members)
+            let outThere = fixes.filter { standing in
+                guard let spot = Self.position(of: standing.frame) else { return false }
+                return standing.venue.isDesignated && !town(at: spot).isInATown
+                    || isInOpenCountry(spot)
+                    || isOutsideOnesOwnTown(standing.frame, isOutdoors: isOutdoors)
             }
             return outThere.count * 2 > voters
                 && !isHome(ground.centre, within: PlaceIdentity.membershipRadiusKilometres)
-                && (!placeIdentity.isRegularGround(ground.centre)
+                && (isOutdoors || !placeIdentity.isRegularGround(ground.centre)
                     || town(of: members, located: located, voters: voters) == nil)
         }
         let days = Set(members.compactMap(day(of:)))
@@ -403,10 +425,27 @@ public final class PlaceNamer: @unchecked Sendable {
             && !isNextDoor
     }
 
-    /// The share of its reach out to which a town's streets may still go on. For most
-    /// towns it is twice the radius its people would fill in a city, because a suburb
-    /// is built a quarter as densely.
-    private static let suburbs = 2.0 / 3
+    /// What is only seen under a roof. A dinner is one of them: a kitchen is told by its
+    /// plates more often than by its walls.
+    private static let roomWords: Set<String> = [
+        "interior", "indoor", "room", "kitchen", "bedroom", "bathroom", "restaurant",
+        "furniture", "table", "tableware", "sofa", "bed", "bedding", "cabinet", "curtain",
+        "food", "cake", "candle",
+    ]
+
+    /// Most of the post says it was out of doors, or at least of no room. A picture nobody
+    /// has looked at says nothing.
+    private func isMostlyOutdoors(_ members: [AssetRecord]) -> Bool {
+        members.count { frame in
+            guard let labels = signals[frame.stableID]?.sceneLabels, !labels.isEmpty
+            else { return false }
+            return labels.contains { $0.label == "outdoor" && $0.confidence >= 0.5 }
+                || !labels.contains {
+                    $0.confidence >= 0.3
+                        && !Self.roomWords.isDisjoint(with: Self.words(in: $0.label))
+                }
+        } * 2 > members.count
+    }
 
     /// Off every town's own ground, and out of the suburbs of the one this would be.
     /// Where two towns could be it, the suburbs of either count: a green between them is
@@ -415,19 +454,19 @@ public final class PlaceNamer: @unchecked Sendable {
         let answer = town(at: spot)
         return !answer.isInATown
             && !([answer.name].compactMap(\.self) + answer.rivals).contains {
-                resolver.town($0, reaches: spot, stretch: Self.suburbs)
+                resolver.town($0, hasInItsSuburbs: spot)
             }
     }
 
     /// Off its ground, in the suburbs of the town one lives in, and neither among the
-    /// streets around the house nor at a place one goes to all the time, like a parent's
-    /// kitchen. That town is never said, so a park there takes nothing from it.
-    private func isOutsideOnesOwnTown(_ frame: AssetRecord) -> Bool {
+    /// streets around the house nor indoors at a place one goes to all the time, like a
+    /// parent's kitchen. That town is never said, so a park there takes nothing from it.
+    private func isOutsideOnesOwnTown(_ frame: AssetRecord, isOutdoors: Bool) -> Bool {
         guard let spot = Self.position(of: frame), let home = homeTown else { return false }
         return !town(at: spot).isInATown
             && settledTown(of: frame) == home
             && !isHome(spot, within: PlaceNameResolver.nextDoor)
-            && !placeIdentity.isRegularGround(spot)
+            && (isOutdoors || !placeIdentity.isRegularGround(spot))
     }
 
     /// How far from its middle the photographs of those days stood that were

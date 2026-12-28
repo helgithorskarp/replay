@@ -6,7 +6,7 @@ import Foundation
 /// A sign can name the place exactly, but raw OCR also produces confident
 /// misreadings, slogans and interface text, so the gate refuses almost
 /// everything. Its main argument is that a misread does not repeat: every token
-/// of a spoken phrase must be corroborated by a second, independent read in the
+/// of a spoken phrase must be corroborated by a read in a second picture of the
 /// same post. No recognized line is printed verbatim; the output is a phrase
 /// rebuilt from agreeing tokens, stripped of greeting words, capped in length
 /// and re-cased, or nothing.
@@ -46,15 +46,11 @@ public enum RecognizedTextGate {
         }
     }
 
-    /// One readable line, with the original observations it was built from.
-    ///
-    /// A merged run and the single words it was merged from are one reading of one
-    /// sign, so they must not corroborate each other.
+    /// One readable line.
     struct Line {
         var frame: Int
         var tokens: [String]
         var confidence: Double
-        var sources: Set<Int>
     }
 
     // MARK: - Tuning
@@ -101,11 +97,12 @@ public enum RecognizedTextGate {
         "airport", "terminal", "station", "depot",
         "plaza", "square", "mall", "centre", "center", "tower", "bridge",
         "castle", "palace", "fort", "lighthouse", "observatory",
-        "studios", "world", "village", "valley", "canyon", "falls",
+        "studios", "village", "valley", "canyon", "falls",
         "avenue", "boulevard", "street", "road", "lane",
         "hall", "lounge", "club",
         // Left out on purpose: `works`, `way`, `stand`, `court`, `track` and
-        // `trail` are common nouns before they are venues.
+        // `trail` are common nouns before they are venues, and `world` is on more
+        // shirts than gates.
         // What you go for.
         "session", "ceremony", "graduation", "festival", "fair", "carnival",
         "championship", "championships", "marathon", "expo", "convention",
@@ -113,14 +110,15 @@ public enum RecognizedTextGate {
         "premiere", "reunion", "retreat", "workshop", "programme"
     ]
 
-    /// A phrase containing one of these is a sentence, a slogan or an instruction,
-    /// never a name.
+    /// A phrase containing one of these is a sentence, a slogan or an instruction, or
+    /// is about something that drives, never a name.
     static let notNameParts: Set<String> = [
         "what", "why", "how", "when", "where", "which", "who",
         "could", "would", "should", "must", "can", "will", "shall",
         "again", "from", "than", "then", "very", "more", "less",
         "great", "best", "better", "buy", "save", "get", "sale", "free",
-        "today", "tomorrow", "yesterday", "hours", "hour", "min", "mins"
+        "today", "tomorrow", "yesterday", "hours", "hour", "min", "mins",
+        "bus", "buses", "car", "cars", "taxi", "van", "truck", "coach", "ambulance"
     ]
 
     /// Never a name, whatever the confidence: the vocabulary of shopfront
@@ -143,22 +141,17 @@ public enum RecognizedTextGate {
         }
         guard !speakable.isEmpty else { return .none }
 
-        // Every line worth anything, tagged with the frame it came from and
-        // the original observations behind it.
+        // Every line worth anything, tagged with the frame it came from.
         var lines: [Line] = []
-        var nextSource = 0
         for (index, frame) in speakable.enumerated() {
-            let base = nextSource
-            nextSource += frame.lines.count
-            for merged in mergedLines(of: frame.lines, firstSourceID: base) {
+            for merged in mergedLines(of: frame.lines) {
                 let tokens = tokenize(merged.text)
                 guard !tokens.isEmpty else { continue }
                 lines.append(
                     Line(
                         frame: index,
                         tokens: tokens,
-                        confidence: merged.confidence,
-                        sources: merged.sources
+                        confidence: merged.confidence
                     )
                 )
             }
@@ -180,31 +173,23 @@ public enum RecognizedTextGate {
     struct Merged {
         var text: String
         var confidence: Double
-        var sources: Set<Int>
     }
 
-    static func mergedLines(
-        of raw: [RecognizedTextLine],
-        firstSourceID: Int
-    ) -> [Merged] {
+    static func mergedLines(of raw: [RecognizedTextLine]) -> [Merged] {
         var out: [Merged] = []
         var run: [String] = []
-        var runSources: Set<Int> = []
         func flush() {
             if run.count >= 2 {
                 out.append(
                     Merged(
                         text: run.joined(separator: " "),
-                        confidence: speakingConfidence,
-                        sources: runSources
+                        confidence: speakingConfidence
                     )
                 )
             }
             run = []
-            runSources = []
         }
-        for (offset, line) in raw.enumerated() {
-            let id = firstSourceID + offset
+        for line in raw {
             let text = line.text.trimmingCharacters(in: .whitespacesAndNewlines)
             // A chevron or pipe between words marks navigation or other interface text.
             // Rendered text repeats verbatim across frames, so corroboration cannot
@@ -215,9 +200,7 @@ public enum RecognizedTextGate {
                 flush()
                 continue
             }
-            out.append(
-                Merged(text: text, confidence: line.confidence, sources: [id])
-            )
+            out.append(Merged(text: text, confidence: line.confidence))
             let isSingleWord = !text.contains(" ")
             let usable = line.confidence >= speakingConfidence
                 && isSingleWord
@@ -226,7 +209,6 @@ public enum RecognizedTextGate {
                 && text == text.uppercased()
             if usable {
                 run.append(text)
-                runSources.insert(id)
                 if run.count == maximumPhraseWords { flush() }
             } else {
                 flush()
@@ -244,8 +226,7 @@ public enum RecognizedTextGate {
     }
 
     static func placePhrase(in lines: [Line]) -> Admitted? {
-        // Which lines each token appears in. Distinct lines rather than distinct
-        // frames: a sign repeated within one photograph is strong evidence.
+        // Which lines each token appears in.
         var occurrences: [String: [Int]] = [:]
         for (index, line) in lines.enumerated() {
             for token in Set(line.tokens) {
@@ -292,13 +273,13 @@ public enum RecognizedTextGate {
             billFrames.formUnion(monthFrames.intersection(yearFrames))
         }
 
+        // What is written twice in one picture is a shirt or a wrapper as often as a gate.
         func independent(_ candidates: [Int], of line: Line) -> Bool {
-            candidates.contains { lines[$0].sources.isDisjoint(with: line.sources) }
+            candidates.contains { lines[$0].frame != line.frame }
         }
 
         func corroborated(_ token: String, in line: Line) -> Bool {
-            // The same characters read a second time, by an observation that
-            // is not part of this one.
+            // The same characters read a second time, in another picture.
             if independent(occurrences[token] ?? [], of: line) { return true }
             // Or the same word cut short by the frame edge (`RLD` for `WORLD`). A
             // crop leaves a shared run at one end; a misread usually does not.
