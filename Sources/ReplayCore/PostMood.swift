@@ -20,6 +20,9 @@ enum PostMood {
         let lively = share(Self.lively)
         let tender = share(Self.tender)
         let open = share(Self.open)
+        // Vision calls a wreath a celebration, on a grave too.
+        let pictures = words.map(HardDays.Picture.init(words:))
+        let isHard = pictures.contains(where: \.isAtAGrave) || HardDays.isHard(pictures)
         let festive = share(Self.festive)
         let histogram = features.localHourHistogram
         let night = Double(
@@ -28,15 +31,20 @@ enum PostMood {
             }
         ) / Double(max(1, histogram.reduce(0, +)))
 
+        // A dance floor gets livelier with the hour. A supper, a bandaged hand and a
+        // sleeping child get quieter, and most songs of the night are for dancing.
+        let nightOut = night * min(1, lively + festive)
+        let nightIn = night - nightOut
+
         return MusicMoodVector(
             // A stadium, a dance floor or a ski slope is lively at any hour; a baby
             // asleep and an empty beach are not, however many pictures were taken.
-            energy: ReplayMath.clamp01(
-                0.34 + 0.34 * lively + 0.12 * festive + 0.12 * night
+            energy: isHard ? 0 : ReplayMath.clamp01(
+                0.34 + 0.34 * lively + 0.12 * festive + 0.12 * nightOut
                     + 0.12 * min(1, features.pace / 8) + 0.10 * features.videoShare
-                    - 0.18 * tender - 0.12 * open
+                    - 0.18 * tender - 0.12 * open - 0.20 * nightIn
             ),
-            valence: ReplayMath.clamp01(
+            valence: isHard ? 0 : ReplayMath.clamp01(
                 0.40 + 0.20 * features.peopleDensity + 0.18 * festive + 0.12 * tender
                     + 0.10 * lively + 0.10 * open * (1 - night)
             ),

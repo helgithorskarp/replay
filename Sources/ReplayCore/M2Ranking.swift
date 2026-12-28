@@ -1950,9 +1950,13 @@ public enum FeedRanker {
                     + "is not one of this stage's outputs."
             )
         }
+        let hardDays = HardDays(assets: assetsByID, signals: context.signals)
+        let gentle = context.feedIsFinished ? selected : HardDays.later(
+            selected, behind: context.feedState.queue.count
+        ) { hardDays.isHard(prepared[$0].spec) }
         return result(
             prepared: prepared,
-            selected: selected,
+            selected: gentle,
             base: base,
             dynamicByIndex: dynamicByIndex,
             rejectionReasons: rejectionReasons,
@@ -1960,7 +1964,9 @@ public enum FeedRanker {
             mintedIndices: coherence.mintedIndices + fuller.told,
             // One or two posts have no storefront, and what puts short posts first there
             // must not turn them round because one has grown.
-            arrangedOpening: max(storefront, fuller.grown + fuller.told.count),
+            arrangedOpening: max(
+                storefront, fuller.grown + fuller.told.count, gentle == selected ? 0 : 1
+            ),
             unaskedTakes: repeats.unasked,
             fullerTakes: repeats.fuller,
             worth: context.worths(of: selected.flatMap { prepared[$0].spec.orderedAssetIDs }),

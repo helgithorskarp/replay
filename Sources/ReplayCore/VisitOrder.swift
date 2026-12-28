@@ -6,7 +6,8 @@ import Foundation
 /// reading: a post from this day in an earlier year, then the posts holding
 /// photographs taken since they were last here, then everything they have not
 /// read in the order it already had, then what they have read, longest ago
-/// first.
+/// first. A hard day keeps its place in this and never opens the visit
+/// (`HardDays`).
 ///
 /// Everything here is a pure function of its arguments. No post is lost and
 /// none is doubled, and the same input always gives the same order.
@@ -80,6 +81,7 @@ public enum VisitOrder {
     public static func arrange(
         queue: [PostSpec],
         assets: [String: AssetRecord],
+        signals: [String: VisionSignals] = [:],
         tellingHistory: [String: [TellingRecord]],
         lastVisitAt: Date?,
         now: Date,
@@ -87,8 +89,9 @@ public enum VisitOrder {
     ) -> [PostSpec] {
         guard !RuleSwitches.isDisabled("feed.visitOrder") else { return queue }
         let readAt = readDates(queue: queue, tellingHistory: tellingHistory)
+        let hardDays = HardDays(assets: assets, signals: signals)
         let anniversary = anniversaryPost(
-            in: queue, assets: assets, readAt: readAt,
+            in: queue, assets: assets, hardDays: hardDays, readAt: readAt,
             now: now, deviceTimeZone: deviceTimeZone
         )
         var recent: [PostSpec] = []
@@ -120,6 +123,9 @@ public enum VisitOrder {
         }
         result += older
         result += read.map(\.post)
+        if let opener = result.firstIndex(where: { !hardDays.isHard($0) }), opener > 0 {
+            result.insert(result.remove(at: opener), at: 0)
+        }
         return result
     }
 
@@ -127,10 +133,12 @@ public enum VisitOrder {
     ///
     /// One day told in one post, so its caption and the calendar agree. An
     /// unread one comes first, then the one read longest ago; one already
-    /// read today is not offered twice on the same day.
+    /// read today is not offered twice on the same day. Nobody is reminded of a
+    /// hard day by its date.
     static func anniversaryPost(
         in queue: [PostSpec],
         assets: [String: AssetRecord],
+        hardDays: HardDays,
         readAt: [String: Date],
         now: Date,
         deviceTimeZone: TimeZone
@@ -159,7 +167,7 @@ public enum VisitOrder {
                 }
                 year = captured
             }
-            guard isThisDay else { continue }
+            guard isThisDay, !hardDays.isHard(post) else { continue }
             guard let date = readAt[post.id] else { return post.id }
             guard date < device.startOfDay(for: now) else { continue }
             if best.map({ date < $0.date }) ?? true { best = (date, post.id) }

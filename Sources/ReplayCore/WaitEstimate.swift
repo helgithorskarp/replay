@@ -129,7 +129,10 @@ public enum WaitStories {
         // feed is going to open with those, so there is nothing to tell yet.
         guard queue.count > kept * 2 else { return [] }
         let half = queue.dropFirst(max(kept, queue.count / 2))
-            .filter { told.isDisjoint(with: $0.orderedAssetIDs) }
+            .filter { post in
+                told.isDisjoint(with: post.orderedAssetIDs)
+                    && !post.orderedAssetIDs.contains { gladness($0) == -.infinity }
+            }
         let glad = half.map { post -> Double in
             post.orderedAssetIDs.map(gladness).max() ?? 0
         }
@@ -141,10 +144,11 @@ public enum WaitStories {
 
     /// How glad somebody would be to see this photograph come out of the earth: as the
     /// feed itself likes it (`RankingResult.worth`), and more when there is a face to
-    /// see again, or an animal.
+    /// see again, or an animal. Never of a hard day, and then nothing of its post is told.
     public static func gladness(
         of signal: VisionSignals, worth: Double?, isClip: Bool
     ) -> Double {
+        guard !HardDays.Picture(signal).isHard else { return -.infinity }
         let hasSomebody = !signal.faceRects.isEmpty || signal.framing?.people.isEmpty == false
         let hasAnimal = signal.framing?.animals.isEmpty == false
         return (worth ?? signal.aestheticScore) + (hasSomebody ? 0.2 : hasAnimal ? 0.1 : 0)

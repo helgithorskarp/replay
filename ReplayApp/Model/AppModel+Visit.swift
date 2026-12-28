@@ -158,6 +158,7 @@ extension AppModel {
         VisitOrder.arrange(
             queue: queue,
             assets: assetsByStableID,
+            signals: persisted.signals,
             tellingHistory: persisted.feedState.tellingHistory,
             lastVisitAt: lastVisitAt,
             now: now,

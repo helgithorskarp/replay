@@ -65,11 +65,15 @@ struct VisitOrderTests {
         _ posts: [PostSpec],
         daysAgo: [String: Double] = [:],
         read: [(PostSpec, Double?)] = [],
-        lastVisitDaysAgo: Double? = 1
+        lastVisitDaysAgo: Double? = 1,
+        words: [String: String] = [:]
     ) -> [PostSpec] {
         VisitOrder.arrange(
             queue: posts,
             assets: records(posts, daysAgo: daysAgo),
+            signals: Dictionary(uniqueKeysWithValues: words.map {
+                ($0.key, HardDaysTests.signal($0.key, [$0.value: 0.6]))
+            }),
             tellingHistory: history(read),
             lastVisitAt: lastVisitDaysAgo.map {
                 now.addingTimeInterval(-$0 * day)
@@ -129,6 +133,36 @@ struct VisitOrderTests {
             arranged(posts, daysAgo: ["c": days], read: [(posts[2], 0)])
                 .map(\.id) == ["a", "b", "d", "c"]
         )
+    }
+
+    /// A year after a funeral nobody is met by the grave, read or unread. Another
+    /// post of that date still opens the visit.
+    @Test
+    func aHardDayNeverOpensTheVisit() {
+        let posts = "abcd".map { post(String($0)) }
+        let grave = ["c-b": "grave"]
+        #expect(
+            arranged(posts, daysAgo: ["c": 730], words: grave).map(\.id)
+                == ["a", "b", "c", "d"]
+        )
+        #expect(
+            arranged(posts, daysAgo: ["c": 730], read: posts.map { ($0, 3) }, words: grave)
+                .map(\.id) == ["a", "b", "c", "d"]
+        )
+        #expect(
+            arranged(posts, daysAgo: ["c": 730, "d": 365], words: grave).map(\.id)
+                == ["d", "a", "b", "c"]
+        )
+        // Photographs of yesterday come first, and here they are of a ward.
+        #expect(
+            arranged(posts, daysAgo: ["b": 0.5, "c": 0.5], words: ["b-a": "hospital"])
+                .map(\.id) == ["c", "b", "a", "d"]
+        )
+        #expect(
+            arranged(posts, daysAgo: ["b": 0.5], words: ["b-a": "hospital"]).map(\.id)
+                == ["a", "b", "c", "d"]
+        )
+        #expect(arranged([posts[0]], words: ["a-a": "grave"]).map(\.id) == ["a"])
     }
 
     @Test

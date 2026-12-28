@@ -230,6 +230,104 @@ struct MusicSequencePlannerTests {
         #expect(mood([]).energy.isFinite)
     }
 
+    private func mood(
+        _ words: [[String]], hour: Int = 14, season: Season = .autumn
+    ) -> MusicMoodVector {
+        var hours = Array(repeating: 0, count: 24)
+        hours[hour] = words.count
+        return PostMood.mood(
+            words: words, features: ClusterFeatures(localHourHistogram: hours), season: season
+        )
+    }
+
+    /// Vision says "celebration" of a wreath as surely as "wreath".
+    @Test
+    func aHardDayIsNeitherLivelyNorGlad() {
+        let plain = mood([["material"]])
+        let funeral = mood([["carnation"], ["people", "adult", "tree", "fence", "foliage",
+            "structure", "plant", "wood_natural", "monument", "grave"],
+            ["celebration", "wreath", "grave"]])
+        #expect(funeral.energy < plain.energy - 0.2)
+        #expect(funeral.valence < plain.valence - 0.2)
+        let ward = mood([["interior_room", "hospital", "bed"]], hour: 23)
+        #expect(ward.energy < plain.energy - 0.2 && ward.valence < plain.valence - 0.2)
+        // One grave in an ordinary post is enough for a quiet song.
+        let walk = mood(Array(repeating: ["people", "crowd"], count: 7) + [["grave"]])
+        #expect(walk.energy < plain.energy && walk.valence < plain.valence)
+        // Advent and a birth stay as glad as they were.
+        #expect(mood([["celebration", "wreath"]]).valence > plain.valence)
+        #expect(mood([["hospital", "people", "baby"]]).valence > plain.valence)
+    }
+
+    @Test
+    func nightAloneMakesNothingLively() {
+        for quiet in [["food", "table"], ["people", "adult"], ["baby", "bed"]] {
+            #expect(mood([quiet], hour: 1).energy < mood([quiet], hour: 14).energy)
+        }
+        #expect(mood([["dancing", "crowd"]], hour: 1).energy
+            > mood([["dancing", "crowd"]], hour: 14).energy)
+        #expect(mood([["fireworks"]], hour: 23).energy > mood([["fireworks"]], hour: 14).energy)
+    }
+
+    /// One night in a feed of days: a supper, a bandaged hand and a sleeping child are
+    /// quiet, a dance floor is not.
+    @Test
+    func theNightHasItsOwnQuietSongs() throws {
+        let tracks = try MusicManifest.decode(
+            Data(contentsOf: musicDirectory().appending(path: "manifest.json"))
+        ).tracks
+        let middle = tracks.map(\.energy).sorted()[tracks.count / 2]
+        let days = [
+            mood([["people"]]), mood([["beach", "sky"]]), mood([["baby"]]),
+            mood([["snow"]], season: .winter), mood([["dog"], ["garden"]]), mood([["material"]]),
+        ]
+        func energy(of night: MusicMoodVector, at place: Int) throws -> Double {
+            let posts = (0..<40).map(sequencePost)
+            let moods = Dictionary(uniqueKeysWithValues: posts.enumerated().map {
+                ($1.provenance.candidateID, $0 == place ? night : days[($0 * 5 + $0 / 7) % 6])
+            })
+            let song = try MusicSequencePlanner.assign(
+                posts: posts, moodsByCandidateID: moods, tracks: tracks
+            )[place].trackID
+            return try #require(tracks.first { $0.id == song }).energy
+        }
+        for place in stride(from: 0, to: 40, by: 3) {
+            for quiet in [["food", "table"], ["people", "adult", "jacket"], ["baby", "bed"]] {
+                #expect(try energy(of: mood([quiet], hour: 1), at: place) <= middle, "\(quiet)")
+            }
+            #expect(try energy(of: mood([["dancing", "crowd"]], hour: 1), at: place) > middle)
+        }
+    }
+
+    /// Wherever it stands in a long feed, whatever was played before it.
+    @Test
+    func aHardDayGetsACalmSongOfTheShippedOnes() throws {
+        let tracks = try MusicManifest.decode(
+            Data(contentsOf: musicDirectory().appending(path: "manifest.json"))
+        ).tracks
+        let energies = tracks.map(\.energy).sorted()
+        let valences = tracks.map(\.valence).sorted()
+        let songs = Dictionary(uniqueKeysWithValues: tracks.map { ($0.id, $0) })
+        let ordinary = [
+            mood([["people"]]), mood([["beach", "sky"]]), mood([["baby"]]),
+            mood([["food"]], hour: 22), mood([["snow"]], season: .winter),
+            mood([["dancing"]], hour: 23), mood([["dog"], ["garden"]]), mood([["material"]]),
+        ]
+        let grave = mood([["flower"], ["grave", "wreath", "celebration"]])
+        for place in 0..<60 {
+            let posts = (0..<60).map(sequencePost)
+            let moods = Dictionary(uniqueKeysWithValues: posts.enumerated().map {
+                ($1.provenance.candidateID, $0 == place ? grave : ordinary[($0 * 5 + $0 / 7) % 8])
+            })
+            let assigned = try MusicSequencePlanner.assign(
+                posts: posts, moodsByCandidateID: moods, tracks: tracks
+            )
+            let song = try #require(songs[assigned[place].trackID])
+            #expect(song.energy <= energies[tracks.count / 2], "\(place): \(song.id)")
+            #expect(song.valence < valences[tracks.count * 2 / 3], "\(place): \(song.id)")
+        }
+    }
+
     /// An audio file without a manifest entry has no licence record.
     @Test
     func shippedManifestAndBundledAudioDescribeTheSameCatalogue() throws {

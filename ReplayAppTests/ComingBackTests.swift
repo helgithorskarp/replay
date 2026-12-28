@@ -161,6 +161,22 @@ final class ComingBackTests: XCTestCase {
         XCTAssertEqual(model.launchOpening(in: ids(model)), .top)
     }
 
+    /// The photographs of yesterday are of a funeral. They keep their place, and the
+    /// app opens on something else.
+    @MainActor
+    func testAVisitNeverOpensOnAHardDay() {
+        let model = finishedModel(addedYesterday: [4])
+        for index in 0..<4 {
+            model.persisted.signals["asset-4-\(index)"]?.sceneLabels = [
+                SceneLabel("grave", confidence: 0.5)
+            ]
+        }
+        model.beginVisitIfDue(lastVisitAt: .now.addingTimeInterval(-72 * hour))
+        XCTAssertEqual(
+            ids(model), ["post-0", "post-4", "post-1", "post-2", "post-3", "post-5"]
+        )
+    }
+
     /// Jumping to a page does not read the ones above it.
     @MainActor
     func testOnlyThePageOnScreenIsRead() {

@@ -1,0 +1,174 @@
+import Foundation
+import Testing
+@testable import ReplayCore
+
+/// A funeral is part of a life, and its post stays in the feed. Nobody is met by it.
+@Suite("Hard days")
+struct HardDaysTests {
+    private func picture(_ words: [String: Double], faces: Int = 0) -> HardDays.Picture {
+        HardDays.Picture(Self.signal("a", words, faces: faces))
+    }
+
+    static func signal(
+        _ id: String, _ words: [String: Double], faces: Int = 0
+    ) -> VisionSignals {
+        VisionSignals(
+            assetID: id, aestheticScore: 0.7,
+            faceRects: Array(
+                repeating: NormalizedRect(x: 0.4, y: 0.4, width: 0.2, height: 0.2), count: faces
+            ),
+            sceneLabels: words.sorted { $0.value > $1.value }
+                .map { SceneLabel($0.key, confidence: $0.value) }
+        )
+    }
+
+    private func isHard(_ pictures: [HardDays.Picture]) -> Bool { HardDays.isHard(pictures) }
+
+    @Test func aFuneralAndAWardAreHardDays() {
+        let flowers = picture(["flower": 0.84])
+        let family = picture(["people": 0.89, "grave": 0.51])
+        let wreaths = picture(["celebration": 0.45, "wreath": 0.45, "grave": 0.4])
+        #expect(isHard([flowers, family, wreaths]))
+        #expect(isHard([picture(["interior_room": 0.91, "hospital": 0.91])]))
+        #expect(isHard([picture(["stretcher": 0.6]), picture(["outdoor": 0.9])]))
+    }
+
+    @Test func aBirthIsNot() {
+        let ward = picture(["hospital": 0.7])
+        let mother = picture(["people": 0.92, "hospital": 0.74], faces: 2)
+        let child = picture(["people": 0.9, "baby": 0.9, "hospital": 0.73], faces: 1)
+        #expect(!isHard([ward, mother, child]))
+    }
+
+    @Test func aDayAtWorkInAHospitalIsNot() {
+        let friends = picture(["people": 0.8, "hospital": 0.6], faces: 3)
+        let lunch = picture(["food": 0.9])
+        #expect(!isHard([friends, friends, lunch]))
+        #expect(isHard([friends, lunch, lunch]))
+        #expect(isHard([friends, friends, picture(["hospital": 0.9])]))
+    }
+
+    @Test func whatOnlyLooksLikeOneIsNot() {
+        let sea = picture(["beach": 0.9])
+        #expect(!isHard([]))
+        #expect(!isHard([sea, sea, sea, sea, picture(["grave": 0.8])]))
+        #expect(!isHard([picture(["wreath": 0.9, "celebration": 0.9])]))
+        #expect(!isHard([picture(["wheelchair": 0.9])]))
+        #expect(!isHard([picture(["crutch": 0.9])]))
+        #expect(!isHard([picture(["hospital": 0.2, "office_supplies": 0.3])]))
+        #expect(!isHard([picture(["grave": 0.11, "rocks": 0.4])]))
+    }
+
+    /// Vision says "grave" of one take and only "flower" of the next.
+    @Test func aPictureKnowsWhatWasTakenBesideIt() {
+        func asset(_ id: String, minutes: Double) -> AssetRecord {
+            AssetRecord(
+                stableID: id,
+                creationDate: Date(timeIntervalSince1970: 1_700_000_000 + minutes * 60)
+            )
+        }
+        let assets = ["grave": 0.0, "flowers": 1, "chapel": -50, "supper": 300]
+        let days = HardDays(
+            assets: Dictionary(uniqueKeysWithValues: assets.map {
+                ($0.key, asset($0.key, minutes: $0.value))
+            }),
+            signals: [
+                "grave": Self.signal("grave", ["snow": 0.82, "grave": 0.23]),
+                "flowers": Self.signal("flowers", ["snow": 0.77, "carnation": 0.51]),
+                "chapel": Self.signal("chapel", ["door": 0.96]),
+                "supper": Self.signal("supper", ["food": 0.9]),
+            ]
+        )
+        #expect(days.isHard(Self.post("flowers")))
+        #expect(days.isHard(Self.post("chapel")))
+        #expect(!days.isHard(Self.post("supper")))
+        #expect(!days.isHard(Self.post("not known")))
+    }
+
+    static func post(_ id: String) -> PostSpec {
+        PostSpec(
+            id: id, archetype: .heroShot, orderedAssetIDs: [id], cropRects: [:],
+            headline: "", subhead: "", trackID: "t", seed: 1,
+            provenance: PostProvenance(lens: .day, clusterID: id, candidateID: id),
+            cohesionScore: 1
+        )
+    }
+
+    @Test func aNewFeedDoesNotBeginWithThem() {
+        func later(_ count: Int, _ hard: Set<Int>, behind shown: Int = 0) -> [Int] {
+            HardDays.later(Array(1...count), behind: shown) { hard.contains($0) }
+        }
+        #expect(later(60, [3, 30]) == [1, 2] + Array(4...21) + [3] + Array(22...60))
+        #expect(later(60, [2, 9]).firstIndex(of: 2) == 20)
+        #expect(later(60, [2, 9]).firstIndex(of: 9) == 21)
+        #expect(later(60, [21, 50]) == Array(1...60))
+        // The second half of a short feed.
+        #expect(later(18, [7]).firstIndex(of: 7) == 9)
+        #expect(later(23, [7]).firstIndex(of: 7) == 12)
+        // Posts that are there already count.
+        #expect(later(30, [1], behind: 15).firstIndex(of: 1) == 5)
+        #expect(later(30, [1], behind: 40) == Array(1...30))
+        // Nothing is lost when there is little else.
+        #expect(later(3, [1, 2, 3]) == [1, 2, 3])
+        #expect(HardDays.later([Int](), behind: 0) { _ in true }.isEmpty)
+    }
+
+    /// The ranker likes the picture of the grave best.
+    @Test func theRankerPutsAHardDayBehindTheFirstHalf() throws {
+        let track = MusicTrack(
+            id: "t", filename: "t.m4a", moodTags: ["warm"], bpm: 100, energy: 0.5,
+            valence: 0.5, loopable: true, license: "generated"
+        )
+        let lenses: [LensType] = [.trip, .outing, .season]
+        func ranked(words: [String: Double]) throws -> [String] {
+            var assets: [AssetRecord] = [], clusters: [ClusterCandidate] = []
+            var candidates: [PostCandidate] = []
+            var signals: [String: VisionSignals] = [:]
+            for index in 0..<12 {
+                let id = "p\(index)"
+                let asset = AssetRecord(
+                    stableID: id,
+                    creationDate: Date(
+                        timeIntervalSince1970: 1_600_000_000 + Double(index) * 31 * 86_400
+                    )
+                )
+                assets.append(asset)
+                signals[id] = Self.signal(id, index == 5 ? words : [:])
+                signals[id]?.aestheticScore = index == 5 ? 0.99 : 0.6
+                let cluster = ClusterCandidate(
+                    id: "c\(index)", assetIDs: [id], lens: lenses[index % 3], confidence: 0.8,
+                    features: ClusterFeatures(), cohesionScore: 0.9
+                )
+                clusters.append(cluster)
+                candidates.append(PostCandidate(
+                    id: "k\(index)", clusterID: cluster.id, lens: cluster.lens,
+                    archetype: .heroShot, orderedAssetIDs: [id],
+                    cropHints: [id: CropHint(frame: .fullBleed9x16)],
+                    captionInputs: CaptionInputs(
+                        startDate: asset.creationDate, endDate: asset.creationDate,
+                        season: .summer, labels: ["city"], assetCount: 1
+                    ),
+                    musicMood: MusicMoodVector(
+                        energy: 0.5, valence: 0.5, warmth: 0.5, night: 0.2
+                    ),
+                    cohesionScore: 0.9, noveltySeed: UInt64(index + 100)
+                ))
+            }
+            return FeedRanker.rank(
+                try PostMaterializer.prepare(candidates: candidates, tracks: [track]),
+                context: RankingContext(
+                    assets: assets, signals: signals, clusters: clusters,
+                    feedState: FeedState(),
+                    referenceDate: Date(timeIntervalSince1970: 1_700_000_000),
+                    deviceTimeZone: .gmt, configuration: .default, seed: 33
+                )
+            ).posts.map { $0.orderedAssetIDs[0] }
+        }
+        let usual = try ranked(words: ["flower": 0.8])
+        let gentle = try ranked(words: ["flower": 0.8, "grave": 0.6])
+        let place = try #require(usual.firstIndex(of: "p5"))
+        #expect(place * 2 < usual.count, "it is among the first otherwise")
+        #expect(try #require(gentle.firstIndex(of: "p5")) * 2 >= gentle.count)
+        #expect(Set(gentle) == Set(usual))
+    }
+}

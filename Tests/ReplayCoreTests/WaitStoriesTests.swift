@@ -51,6 +51,24 @@ struct WaitStoriesTests {
         #expect(gladness(faces: 2, worth: 0.9, isClip: true) < gladness(faces: 0, worth: 0.2))
     }
 
+    @Test func theGlobeNeverTellsAHardDay() {
+        func gladness(_ words: [String: Double], faces: Int = 0) -> Double {
+            WaitStories.gladness(
+                of: HardDaysTests.signal("a", words, faces: faces), worth: 0.9, isClip: false
+            )
+        }
+        #expect(gladness(["grave": 0.4, "wreath": 0.5]) == -.infinity)
+        #expect(gladness(["hospital": 0.9]) == -.infinity)
+        #expect(gladness(["hospital": 0.7, "baby": 0.9], faces: 1) > 0.9)
+        let told = WaitStories.tellable(queue(21)) {
+            $0 == "photo-15" ? -.infinity : $0 == "photo-16" ? -10 : 0.5
+        }
+        #expect(told.map(\.id) == ["post-10", "post-11", "post-12", "post-13", "post-14", "post-17"])
+        #expect(!WaitStories.tellable(queue(22), told: Set((17...21).map { "photo-\($0)" })) {
+            $0 == "photo-15" ? -.infinity : -10
+        }.map(\.id).contains("post-15"))
+    }
+
     /// What the globe tells is held back from the opening, so an early arrangement
     /// with nothing but the best posts in it must not be told.
     @Test func aShortFeedIsKeptForTheFeed() {
