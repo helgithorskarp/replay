@@ -58,11 +58,15 @@ extension AppModel {
         let line = WaitLine.current(
             isFinishing: waitSaidFinishing,
             hasJustResumed: waitResumedUntil.map { $0 > .now } ?? false,
-            isWarm: ProcessInfo.processInfo.thermalState.rawValue
-                >= ProcessInfo.ThermalState.serious.rawValue,
+            isWarm: PhoneState.isHot,
             isStandingStill: isCoolingDown,
             estimate: waitEstimate
         )
+        #if DEBUG
+        if line != waitLine {
+            Task { await FirstOpenTrace.shared.mark("wait.line", text: ["line": line.text]) }
+        }
+        #endif
         if line != waitLine { waitLine = line }
     }
 

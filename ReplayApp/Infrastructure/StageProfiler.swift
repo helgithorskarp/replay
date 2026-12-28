@@ -141,8 +141,8 @@ actor FirstOpenTrace {
             "wall": Date().timeIntervalSince1970,
             "up": ProcessInfo.processInfo.systemUptime,
             "cpu": Self.processCPUSeconds(),
-            "therm": Double(ProcessInfo.processInfo.thermalState.rawValue),
-            "lowpwr": ProcessInfo.processInfo.isLowPowerModeEnabled ? 1.0 : 0.0,
+            "therm": Double(PhoneState.heat.rawValue),
+            "lowpwr": PhoneState.isSavingPower ? 1.0 : 0.0,
             "mem": Self.footprintMegabytes(),
         ]
         for (key, value) in fields { line[key] = value }

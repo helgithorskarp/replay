@@ -603,8 +603,7 @@ actor AppPersistence {
 
     #if DEBUG
     /// The screens that speak about a full iPhone, without filling one.
-    private static let pretendsToBeFull =
-        ProcessInfo.processInfo.environment["REPLAY_DISK_FULL"] == "1"
+    private static var pretendsToBeFull: Bool { PhoneState.told("REPLAY_DISK_FULL") == "1" }
     #endif
 
     private func ensureDirectory(_ directory: URL) throws {

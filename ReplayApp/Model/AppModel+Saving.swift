@@ -1,11 +1,6 @@
 import Foundation
 import ReplayCore
 
-extension ProcessInfo {
-    /// Hot enough that the system is already holding the phone back.
-    var isHot: Bool { thermalState == .serious || thermalState == .critical }
-}
-
 /// What is written to disk, and when.
 ///
 /// Two files with two rhythms. What the reader did is small and cannot be made
@@ -130,7 +125,7 @@ extension AppModel {
     /// again every few seconds; a pass that is cancelled goes on and unwinds.
     /// - Parameter isEnough: whatever it stands still for does not need it any more.
     func coolDownIfNeeded(until isEnough: () -> Bool = { false }) async {
-        guard ProcessInfo.processInfo.thermalState == .critical else { return }
+        guard PhoneState.heat == .critical else { return }
         isCoolingDown = true
         updateWaitLine()
         defer {
@@ -141,7 +136,7 @@ extension AppModel {
         }
         await FirstOpenTrace.shared.mark("scan.cooling")
         var asked = 0
-        while asked % 20 != 0 || ProcessInfo.processInfo.thermalState == .critical,
+        while asked % 20 != 0 || PhoneState.heat == .critical,
               !isEnough(), !Task.isCancelled {
             // Standing still on purpose is not a scan that hangs.
             notePassHeartbeat()

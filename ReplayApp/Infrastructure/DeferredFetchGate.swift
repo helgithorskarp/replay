@@ -45,7 +45,11 @@ final class DeferredFetchGate {
     #if DEBUG
     /// What a test, or the simulator, says instead: a simulator has the network of the
     /// Mac and no battery.
-    var pretended: Reading? { didSet { tellIfItChanged() } }
+    var pretended: Reading? {
+        get { PhoneState.reading(over: given) }
+        set { given = newValue; tellIfItChanged() }
+    }
+    private var given: Reading?
     #endif
 
     private init() {}
@@ -140,8 +144,8 @@ final class DeferredFetchGate {
             hasUnmeteredNetwork: pathIsUnmetered ?? false,
             hasExternalPower: Self.isOnExternalPower,
             hasEnoughBattery: UIDevice.current.batteryLevel > 0.2,
-            isSavingPower: ProcessInfo.processInfo.isLowPowerModeEnabled,
-            isHot: ProcessInfo.processInfo.isHot
+            isSavingPower: PhoneState.isSavingPower,
+            isHot: PhoneState.isHot
         )
     }
 

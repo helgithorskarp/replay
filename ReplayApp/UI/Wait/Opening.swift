@@ -237,10 +237,7 @@ final class Opening {
     /// How long a photograph stands. A phone that saves its battery or is hot
     /// flies less.
     private var stand: Double {
-        let process = ProcessInfo.processInfo
-        let isSaving = process.isLowPowerModeEnabled
-            || process.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue
-        return isCalm ? 3 : isSaving ? 3.6 : 2.2
+        isCalm ? 3 : PhoneState.isSavingPower || PhoneState.isHot ? 3.6 : 2.2
     }
 
     private func tour(_ model: AppModel) async {

@@ -17,8 +17,8 @@ extension AppModel {
             full: phase == .indexing
                 ? DeviceFeedDefaults.visionScoringWidth
                 : DeviceFeedDefaults.visionScoringWidthSettled,
-            isHot: ProcessInfo.processInfo.isHot,
-            isSavingPower: ProcessInfo.processInfo.isLowPowerModeEnabled,
+            isHot: PhoneState.isHot,
+            isSavingPower: PhoneState.isSavingPower,
             isWaitedFor: isSceneActive && (phase == .indexing || isAtTheLastReadPost)
         )
     }
@@ -104,7 +104,10 @@ extension AppModel {
                     let network = mayStillFetch()
                     let leavesIt = leavesCopies && !mayFetchToRead
                     group.addTask {
-                        await AppModel.scoreAsset(
+                        #if DEBUG
+                        await PhoneState.holdALane()
+                        #endif
+                        return await AppModel.scoreAsset(
                             sequence: sequence, record: record, prefetched: pixels,
                             photoLibrary: library, vision: scorer,
                             allowNetworkFetch: network,
@@ -161,7 +164,7 @@ extension AppModel {
                         "looks": Double(looks),
                         "scored": Double(persisted.checkpoint.scoredAssetIDs.count),
                         "left": Double(line.count),
-                        "thermal": Double(ProcessInfo.processInfo.thermalState.rawValue),
+                        "thermal": Double(PhoneState.heat.rawValue),
                     ])
                 }
                 return await afterEach(completed)

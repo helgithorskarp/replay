@@ -21,7 +21,7 @@ struct GlobeStage: View {
     let resting: Bool
     /// Reduce Motion: it moves only when it is told to.
     let still: Bool
-    @State private var savesPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+    @State private var savesPower = PhoneState.isSavingPower
     /// How long the drawn halves take to cover the plain ones.
     static let takingOver = 0.2
 
@@ -38,7 +38,7 @@ struct GlobeStage: View {
                     .publisher(for: .NSProcessInfoPowerStateDidChange)
                     .receive(on: RunLoop.main)
             ) { _ in
-                savesPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+                savesPower = PhoneState.isSavingPower
             }
     }
 }

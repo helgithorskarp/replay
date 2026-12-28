@@ -1,0 +1,316 @@
+#if DEBUG
+import ReplayCore
+import SwiftUI
+import XCTest
+@testable import Replay
+
+/// The app on a phone that is hot, saves power, is full or has no Wi-Fi. The words are those
+/// of the environment (`PhoneState`), and most of them change while the app is at work.
+@MainActor
+final class PhoneStateTests: XCTestCase {
+    override func tearDown() async throws {
+        PhoneState.tell()
+        DeferredFetchGate.shared.pretended = nil
+        PretendPhone.removeLibraryFile()
+    }
+
+    /// Photographs of the fullest days. A few days make a few posts: with eight of them a
+    /// phone that has to stand still opens the feed instead (`OpeningDoor.stands`).
+    private func phone(with count: Int) async throws -> PretendPhone {
+        let records = await PhotoLibraryAdapter().fetchMetadata()
+            .filter { $0.mediaType == .photo && !$0.isScreenshot }
+        try XCTSkipIf(records.count < count, "only over a folder of photographs")
+        let days = Dictionary(grouping: records) {
+            Calendar.current.startOfDay(for: $0.creationDate)
+        }.sorted { ($0.value.count, $0.key) > ($1.value.count, $1.key) }
+        let phone = try PretendPhone()
+        phone.readsNothing = true
+        phone.inLibrary = Set(
+            days.flatMap { $0.value.sorted { $0.stableID < $1.stableID } }
+                .prefix(count).map(\.stableID)
+        )
+        phone.writeLibrary()
+        return phone
+    }
+
+    private func looked(_ phone: PretendPhone) -> Int {
+        phone.model.persisted.checkpoint.scoredAssetIDs.count
+    }
+
+    private func wait(
+        _ seconds: Double, for what: String, line: UInt = #line, until isTrue: () -> Bool
+    ) async {
+        let end = ContinuousClock.now + .seconds(seconds)
+        while !isTrue(), ContinuousClock.now < end {
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertTrue(isTrue(), what, line: line)
+    }
+
+    /// Photographs looked at in a second.
+    private func pace(of phone: PretendPhone, over seconds: Double) async -> Double {
+        // What was given to a lane before is still on its way.
+        try? await Task.sleep(for: .seconds(1.2))
+        let before = looked(phone), began = ContinuousClock.now
+        try? await Task.sleep(for: .seconds(seconds))
+        return Double(looked(phone) - before) / ((ContinuousClock.now - began) / .seconds(1))
+    }
+
+    // MARK: The wait
+
+    func testTheWaitOnAPhoneThatGetsHotStandsStillAndGoesOn() async throws {
+        let phone = try await phone(with: 90)
+        PhoneState.tell(["REPLAY_PACE": "8", "REPLAY_HEAT": "nominal"])
+        await phone.open()
+        let model = phone.model
+        await wait(30, for: "it looks at photographs") { looked(phone) > 0 }
+        let cool = await pace(of: phone, over: 2.5)
+        XCTAssertGreaterThan(cool, 5, "four lanes")
+        XCTAssertLessThan(cool, 9.5, "and no more than the pace")
+        XCTAssertEqual(model.waitLine, .reading)
+
+        PhoneState.tell(["REPLAY_PACE": "8", "REPLAY_HEAT": "serious"])
+        let hot = await pace(of: phone, over: 3)
+        XCTAssertGreaterThan(hot, 2, "somebody waits, so it goes on")
+        XCTAssertLessThan(hot, 5, "with two lanes")
+        XCTAssertEqual(model.phase, .indexing)
+        XCTAssertEqual(model.waitLine, .warm)
+
+        // By itself, five seconds from now, it is cooler.
+        PhoneState.tell(["REPLAY_PACE": "8", "REPLAY_HEAT": "critical,5:fair"])
+        await wait(2, for: "it stands still") { model.isCoolingDown }
+        let still = looked(phone)
+        try await Task.sleep(for: .seconds(2.2))
+        XCTAssertEqual(looked(phone), still)
+        XCTAssertEqual(model.waitLine, .warm)
+        XCTAssertEqual(model.waitLine.text, "Your phone is warm, so this is taking a little longer.")
+        await wait(11, for: "and goes on") { looked(phone) > still }
+        XCTAssertFalse(model.isCoolingDown)
+        XCTAssertNotEqual(model.waitLine, .warm)
+        PhoneState.tell()
+        let isResting = await phone.rest(within: 60)
+        XCTAssertTrue(isResting)
+        XCTAssertEqual(model.phase, .ready)
+        XCTAssertEqual(looked(phone), 90)
+        try await phone.end()
+    }
+
+    /// It has enough to open a feed with, and nobody knows how long it stays hot.
+    func testAPhoneTooHotToGoOnOpensWithWhatItHas() async throws {
+        let phone = try await phone(with: 700)
+        PhoneState.tell(["REPLAY_PACE": "40", "REPLAY_HEAT": "nominal,7:critical"])
+        await phone.open()
+        await wait(60, for: "a feed") { phone.look(); return phone.model.phase == .ready }
+        XCTAssertLessThan(looked(phone), 700)
+        XCTAssertGreaterThanOrEqual(phone.posts.count, 3)
+        // Those that were in a lane when the feed opened are still written down.
+        try await Task.sleep(for: .seconds(1.5))
+        await wait(10, for: "it stands still behind the feed") { phone.model.isCoolingDown }
+        let still = looked(phone)
+        try await Task.sleep(for: .seconds(2))
+        XCTAssertEqual(looked(phone), still)
+        PhoneState.tell(["REPLAY_PACE": "40", "REPLAY_HEAT": "fair"])
+        await wait(12, for: "and goes on") { looked(phone) > still }
+        try await phone.end()
+    }
+
+    /// The same work with the screen on for twice as long would save nothing.
+    func testAPhoneThatSavesPowerUsesEveryLaneWhileSomebodyWaits() async throws {
+        let phone = try await phone(with: 60)
+        PhoneState.tell(["REPLAY_PACE": "8", "REPLAY_LOW_POWER": "1"])
+        await phone.open()
+        let model = phone.model
+        await wait(30, for: "it looks at photographs") { looked(phone) > 0 }
+        let saving = await pace(of: phone, over: 2.5)
+        XCTAssertGreaterThan(saving, 5)
+        XCTAssertEqual(model.waitLine, .reading)
+        PhoneState.tell(["REPLAY_LOW_POWER": "1"])
+        let isResting = await phone.rest(within: 60)
+        XCTAssertTrue(isResting)
+        // Behind the feed nobody waits for it.
+        XCTAssertEqual(model.phase, .ready)
+        XCTAssertEqual(model.scoringWidth, 1)
+        PhoneState.tell(["REPLAY_HEAT": "serious"])
+        XCTAssertEqual(model.scoringWidth, 1)
+        PhoneState.tell(["REPLAY_HEAT": "fair", "REPLAY_LOW_POWER": "0"])
+        XCTAssertEqual(model.scoringWidth, DeviceFeedDefaults.visionScoringWidthSettled)
+        try await phone.end()
+    }
+
+    // MARK: iCloud
+
+    func testNothingComesOutOfICloudWhileThePhoneCannotSpareItAndThenItDoes() async throws {
+        let phone = try await phone(with: 30)
+        let good = ["REPLAY_NETWORK": "wifi", "REPLAY_POWER": "battery"]
+        PhoneState.tell(good)
+        await phone.open()
+        let isResting = await phone.rest(within: 60)
+        XCTAssertTrue(isResting)
+        let model = phone.model
+        for (state, course) in [
+            ("REPLAY_HEAT", "serious,3:fair"), ("REPLAY_LOW_POWER", "1,3:0"),
+            ("REPLAY_NETWORK", "mobile,3:wifi"), ("REPLAY_NETWORK", "none,3:wifi"),
+            ("REPLAY_POWER", "low,3:charging"),
+        ] {
+            let shown = Set(model.persisted.feedState.queue.flatMap(\.orderedAssetIDs))
+            let away = try XCTUnwrap(phone.inLibrary.subtracting(shown).min() ?? shown.min())
+            PhoneState.tell(good.merging([state: course]) { $1 })
+            model.persisted.signals[away] = nil
+            model.persisted.ioFailureReasons[away] = AppModel.deferredFetchReason
+            XCTAssertEqual(model.deferredAssetCount, 1)
+            model.fetchWhatWaits()
+            try await Task.sleep(for: .seconds(2))
+            XCTAssertNil(model.passLaunchInFlight, "\(state)=\(course)")
+            XCTAssertFalse(model.isIndexing, "\(state)=\(course)")
+            XCTAssertEqual(model.deferredAssetCount, 1, "\(state)=\(course)")
+            // Nobody touches anything.
+            await wait(20, for: "\(state)=\(course): it comes by itself") {
+                model.deferredAssetCount == 0 && model.persisted.signals[away] != nil
+            }
+            let isResting = await phone.rest(within: 60)
+            XCTAssertTrue(isResting)
+        }
+        try await phone.end()
+    }
+
+    // MARK: The earth
+
+    func testTheEarthMovesByItselfOnlyWhileNobodySavesPower() async throws {
+        let globe = GlobeModel()
+        globe.show(LibrarySurvey(records: (0..<20).map {
+            AssetRecord(
+                stableID: "\($0)", creationDate: .now.addingTimeInterval(Double($0) * 86_400),
+                coordinate: Coordinate(latitude: 40, longitude: -38), mediaType: .photo
+            )
+        }))
+        globe.faceTheLights()
+        globe.globeAlpha = 1
+        PhoneState.tell(["REPLAY_LOW_POWER": "0"])
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(
+            rootView: GlobeStage(model: globe, shown: true, resting: false, still: false)
+        )
+        window.isHidden = false
+        defer { window.isHidden = true }
+        func turned(in seconds: Double) async -> Double {
+            let before = globe.spinLongitude
+            try? await Task.sleep(for: .seconds(seconds))
+            return abs(globe.spinLongitude - before)
+        }
+        await wait(20, for: "it is drawn and moves") { globe.spinLongitude != 0 && !globe.still }
+        let moving = await turned(in: 2)
+        XCTAssertGreaterThan(moving, 0.5)
+
+        // Nothing is asked again before the phone says that it has changed.
+        PhoneState.tell(["REPLAY_LOW_POWER": "0,1:1,6:0"])
+        await wait(4, for: "it saves power") { globe.still }
+        try await Task.sleep(for: .seconds(0.3))
+        let saving = await turned(in: 2)
+        XCTAssertEqual(saving, 0)
+        await wait(6, for: "it does not any more") { !globe.still }
+        let again = await turned(in: 2)
+        XCTAssertGreaterThan(again, 0.5)
+    }
+
+    /// Fewer flights: a photograph stands 3.6 seconds instead of 2.2.
+    func testAPhotographStandsLongerOnAPhoneThatIsHotOrSavesPower() async throws {
+        let model = AppModel(photoLibrary: PhotoLibraryAdapter())
+        var state = PersistedReplayState()
+        for id in 0..<12 {
+            state.assets.append(AssetRecord(
+                stableID: "\(id)", creationDate: .now.addingTimeInterval(Double(id) * 86_400),
+                coordinate: Coordinate(latitude: 40, longitude: -38), mediaType: .photo
+            ))
+            var signals = VisionSignals(
+                assetID: "\(id)", aestheticScore: 0.5,
+                sceneLabels: [SceneLabel("beach", confidence: 0.9)]
+            )
+            signals.textReadLongestSide = 1_024
+            signals.framing = PhotoFraming()
+            state.signals["\(id)"] = signals
+        }
+        model.replacePersistedStateForTesting(state)
+        model.phase = .indexing
+        model.waitStories = state.assets.map {
+            PostSpec(
+                id: "post-\($0.stableID)", archetype: .montage, orderedAssetIDs: [$0.stableID],
+                cropRects: [:], headline: "Northport", subhead: "A day", trackID: "track", seed: 1,
+                provenance: PostProvenance(lens: .outing, clusterID: "c", candidateID: "c"),
+                cohesionScore: 1
+            )
+        }
+        for record in state.assets { model.photographWasDrawn(record.stableID) }
+        let opening = Opening()
+        opening.start(for: model, calm: false)
+        defer {
+            model.phase = .ready
+            opening.stop()
+        }
+        /// How long the next photograph is open.
+        func stand() async -> Double {
+            await wait(20, for: "none is open") { !opening.shown.contains(where: \.isOpen) }
+            await wait(20, for: "one opens") { opening.shown.contains(where: \.isOpen) }
+            let opened = ContinuousClock.now
+            await wait(10, for: "and closes") { !opening.shown.contains(where: \.isOpen) }
+            return (ContinuousClock.now - opened) / .seconds(1) - IrisMove.opening
+        }
+        for (words, seconds) in [
+            (["REPLAY_HEAT": "nominal"], 2.2), (["REPLAY_HEAT": "serious"], 3.6),
+            (["REPLAY_LOW_POWER": "1", "REPLAY_HEAT": "nominal"], 3.6),
+        ] {
+            PhoneState.tell(words)
+            let stood = await stand()
+            XCTAssertEqual(stood, seconds, accuracy: 0.6, "\(words)")
+        }
+    }
+
+    // MARK: No room
+
+    func testAPhoneIsFullAndThenHasRoomAgain() async throws {
+        let phone = try await phone(with: 20)
+        await phone.open()
+        let isResting = await phone.rest(within: 60)
+        XCTAssertTrue(isResting)
+        let model = phone.model, here = phone.folder.appending(path: "anything")
+        PhoneState.tell(["REPLAY_DISK_FULL": "1,2:0"])
+        model.indexNeedsSaving = true
+        await model.checkpointNow()
+        XCTAssertTrue(model.storageIsFull)
+        XCTAssertThrowsError(try requireRoomForTheReader(besides: 1, at: here)) {
+            XCTAssertTrue(AppModel.isOutOfRoom($0))
+        }
+        try await Task.sleep(for: .seconds(2.1))
+        await model.checkpointNow()
+        XCTAssertFalse(model.storageIsFull)
+        XCTAssertNoThrow(try requireRoomForTheReader(besides: 1, at: here))
+        try await phone.end()
+    }
+
+    // MARK: The words
+
+    /// The simulator's library sets a network too, and its script changes it.
+    func testAStayingNetworkIsLeftToTheSimulatorsLibrary() {
+        let gate = DeferredFetchGate.shared
+        gate.pretended = .init(hasUnmeteredNetwork: false, hasExternalPower: false)
+        PhoneState.tell(["REPLAY_NETWORK": "wifi", "REPLAY_HEAT": "serious"])
+        XCTAssertFalse(gate.lastKnownReading.hasUnmeteredNetwork)
+        XCTAssertTrue(gate.lastKnownReading.isHot, "what it does not know comes from here")
+        PhoneState.tell(["REPLAY_NETWORK": "wifi,900:none"])
+        XCTAssertTrue(gate.lastKnownReading.hasUnmeteredNetwork)
+        PhoneState.tell()
+        XCTAssertEqual(
+            gate.lastKnownReading, .init(hasUnmeteredNetwork: false, hasExternalPower: false)
+        )
+    }
+
+    func testWhatNobodyIsToldIsThePhonesOwn() {
+        PhoneState.tell(["REPLAY_HEAT": "lukewarm"])
+        XCTAssertEqual(PhoneState.heat, ProcessInfo.processInfo.thermalState)
+        PhoneState.tell(["REPLAY_HEAT": "900:critical"])
+        XCTAssertEqual(PhoneState.heat, ProcessInfo.processInfo.thermalState, "not yet")
+        PhoneState.tell()
+        XCTAssertEqual(PhoneState.isSavingPower, ProcessInfo.processInfo.isLowPowerModeEnabled)
+    }
+}
+#endif
