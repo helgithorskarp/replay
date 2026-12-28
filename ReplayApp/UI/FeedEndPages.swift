@@ -51,7 +51,7 @@ private extension MessageScreen.Words {
     /// A few photographs were just picked, and it is not known yet whether they
     /// make a post.
     static func looking(other: MessageScreen.Action? = nil) -> Self {
-        .init(title: "Looking through your photos", detail: "New posts appear here by themselves.", other: other)
+        .init(title: "Looking through your photos", detail: "Any new post appears here by itself.", other: other)
     }
 }
 
@@ -113,7 +113,7 @@ struct EmptyFeedView: View {
         case let .nothingUsable(count):
             return .init(
                 title: "Nothing to show yet",
-                detail: "Manstu couldn’t make a post from the \(model.librarySays(count)) in your library. It leaves out screenshots, saved pictures and photos of documents.",
+                detail: "Manstu couldn’t make a post from the \(model.librarySays(count)) in your library. It leaves out screenshots, saved pictures, photos of documents and anything without a date.",
                 other: settings
             )
         case .nothingSince:
