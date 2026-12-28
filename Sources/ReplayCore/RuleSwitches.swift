@@ -104,6 +104,8 @@ public enum RuleSwitches {
         "layout.momentPacking", "layout.pagePacking",
         // pack (1)
         "pack.opensOnAPicture",
+        // people (1): somebody stands in for faces where a library's faces do not show.
+        "people.standIn",
         // plan (2)
         "plan.finishStartedMoments", "plan.momentComplete",
         // provenance (2)

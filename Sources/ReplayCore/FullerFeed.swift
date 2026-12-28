@@ -311,7 +311,8 @@ extension FeedRanker {
             }
             return desk.presence(id) >= 1.5 || CoreDedupePolicy.isExperienceMoment(signal)
                 || shows(["child", "baby"], 0.6)
-                || isSure && desk.presence(id) == 0 && shows(["people"], 0.6)
+                || isSure && shows(["people"], 0.6)
+                    && (desk.presence(id) == 0 || signal.peopleWithoutAFace > 0)
                 || shows(["outdoor"], 0.7) && (isSure || desk.appeal(id) >= good + 0.04)
                 || desk.appeal(id) >= loneLeftoverBar
         }

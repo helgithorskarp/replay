@@ -149,7 +149,7 @@ public struct HeroLens: ReplayLens {
             // reflection or a face across the room behind the whisk. Portraits
             // whose leading label is the eyewear rather than the person are
             // the camera describing an object it recognised, not a moment.
-            return !signal.faceRects.contains { $0.width * $0.height >= 0.02 }
+            return !signal.hasSomebody(filling: 0.02)
         }
         func qualifies(_ signal: VisionSignals, bar: Double) -> Bool {
             guard !signal.isUtility, signal.aestheticScore >= bar,

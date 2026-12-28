@@ -132,7 +132,7 @@ public enum SameShot {
         if gap <= onePress, let distance, distance <= onePressDistance,
            !left.provenance.headerProvenAbsent, !right.provenance.headerProvenAbsent,
            !RuleSwitches.isDisabled("shot.sitting") { return true }
-        let faces = (one?.faceCount ?? 0, two?.faceCount ?? 0)
+        let faces = (one?.faceRects.count ?? 0, two?.faceRects.count ?? 0)
         let newCast = isNewCast(one, two)
         if !newCast, let distance, !RuleSwitches.isDisabled("shot.sitting") {
             if gap <= retakeWindow, distance <= retakeDistance { return true }
@@ -259,7 +259,7 @@ public enum SameShot {
     /// it is as near as the others: somebody walking past behind two friends
     /// does not make a second picture of them. Two more are company.
     static func isNewCast(_ a: VisionSignals?, _ b: VisionSignals?) -> Bool {
-        let all = (a?.faceCount ?? 0, b?.faceCount ?? 0)
+        let all = (a?.faceRects.count ?? 0, b?.faceRects.count ?? 0)
         return isNewCast(all.0, all.1)
             && (abs(all.0 - all.1) != 1 || mainFaces(a) != mainFaces(b))
     }

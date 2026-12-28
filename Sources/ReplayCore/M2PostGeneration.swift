@@ -390,7 +390,7 @@ public enum PostCandidateGenerator {
         guard !asset.isFavorite else { return false }
         guard let signal = context.signals[asset.stableID] else { return false }
         let bar = faceAreaBar(context: context)
-        guard !signal.faceRects.contains(where: { $0.width * $0.height >= bar })
+        guard !signal.hasSomebody(filling: bar)
         else { return false }
         if EventWorthiness.isDocumentationScene(signal, strict: true) { return true }
         return EventWorthiness.topLabelMassIsUtility(signal)
@@ -405,7 +405,7 @@ public enum PostCandidateGenerator {
         let bar = faceAreaBar(context: context)
         return assets.contains { asset in
             guard let signal = context.signals[asset.stableID] else { return false }
-            return signal.faceRects.contains { $0.width * $0.height >= bar }
+            return signal.hasSomebody(filling: bar)
         }
     }
 
@@ -1202,7 +1202,7 @@ public enum PostCandidateGenerator {
             guard asset.mediaType != .video, asset.asFound == asset else { continue }
             subjectFrames[subject, default: 0] += 1
             if let signal = context.signals[id],
-               signal.faceRects.contains(where: { $0.width * $0.height >= 0.01 }) {
+               signal.hasSomebody(filling: 0.01) {
                 peopledFrames[subject, default: 0] += 1
             }
             byEra[subject, default: [:]][eraIndex(asset), default: []].append(asset)
@@ -1700,9 +1700,7 @@ public enum PostCandidateGenerator {
             for id in candidate.orderedAssetIDs {
                 entry.total += 1
                 let isVideo = assetsByID[id]?.mediaType == .video
-                let hasFace = signals[id]?.faceRects.contains {
-                    $0.width * $0.height >= 0.01
-                } ?? false
+                let hasFace = signals[id]?.hasSomebody(filling: 0.01) ?? false
                 if isVideo || hasFace { entry.alive += 1 }
             }
             frames[key] = entry
@@ -3162,7 +3160,7 @@ public enum PostCandidateGenerator {
             scored += 1
             // A frame is about people only when a face is present at human scale: a "people"
             // label over a buffet counter may be an elbow in the background.
-            if signal.faceRects.contains(where: { $0.width * $0.height >= 0.01 }) {
+            if signal.hasSomebody(filling: 0.01) {
                 peopleFrames += 1
             }
             // Label mass across the leading labels, not only the top one: buffet trays
@@ -3195,7 +3193,7 @@ public enum PostCandidateGenerator {
         // stadium or a stage still count.
         let faceBar = faceAreaBar(context: context)
         if let signal,
-           signal.faceRects.contains(where: { $0.width * $0.height >= faceBar }) {
+           signal.hasSomebody(filling: faceBar) {
             return true
         }
         guard asset.mediaType == .video else { return false }
@@ -6154,7 +6152,7 @@ public enum PostCandidateGenerator {
                   ) else { return false }
             if let top = signal.sceneLabels.first,
                subjectOnly.contains(top.label.lowercased()),
-               !signal.faceRects.contains(where: { $0.width * $0.height >= 0.02 }) {
+               !signal.hasSomebody(filling: 0.02) {
                 return false
             }
             // A single frame is the whole post, so it gets the strictest screen and caption
@@ -6184,7 +6182,7 @@ public enum PostCandidateGenerator {
                    ($0.label == "soccer" || $0.label == "ballgames")
                        && $0.confidence >= 0.6
                }),
-               !signal.faceRects.contains(where: { $0.width * $0.height >= 0.018 }) {
+               !signal.hasSomebody(filling: 0.018) {
                 return false
             }
             let labels = Set(signal.sceneLabels.map(\.label))

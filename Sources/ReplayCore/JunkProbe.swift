@@ -86,7 +86,7 @@ public struct JunkProbe: Codable, Hashable, Sendable {
     ) -> [Double] {
         [
             signal.aestheticScore,
-            min(1, Double(signal.faceRects.count) / 3),
+            min(1, Double(signal.faceCount) / 3),
             min(1, Double(signal.textRegionCount ?? 0) / 12),
             signal.textRegionCoverage ?? 0,
             asset.mediaType == .video ? 1 : 0,

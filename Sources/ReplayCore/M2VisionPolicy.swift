@@ -839,7 +839,7 @@ public enum CoreDedupePolicy {
             for signal: VisionSignals,
             configuration: TuningConfiguration
         ) -> Double {
-            signal.faceRects.isEmpty
+            signal.faceCount == 0
                 ? min(configuration.junkProbeFacelessKeepThreshold,
                       configuration.junkProbeKeepThreshold)
                 : configuration.junkProbeKeepThreshold
@@ -1168,10 +1168,9 @@ public enum CoreDedupePolicy {
             // people are in frame. Loosening the area bar or counting faces of any size
             // floods pools and displaces better material. The knob exists for ablation.
             let peopled = group.contains { id in
-                signals[id]?.faceRects.contains {
-                    $0.width * $0.height
-                        >= configuration.dedupePeopledMinimumFaceArea
-                } ?? false
+                signals[id]?.hasSomebody(
+                    filling: configuration.dedupePeopledMinimumFaceArea
+                ) ?? false
             }
             let ordered = group.sorted { lhs, rhs in
                 let lhsScore = dedupeScore(lhs)

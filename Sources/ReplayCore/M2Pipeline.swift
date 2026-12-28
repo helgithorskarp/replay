@@ -138,8 +138,8 @@ public struct ReplayPipelineInput: Sendable {
     }
 
     /// This input with every stage-independent substitution made: the sidecar
-    /// embeddings folded into the signals, the camera-header gap resolved by
-    /// `CameraHeaderPrior`, and the missing headers that say nothing withheld by
+    /// embeddings folded into the signals, people counted who show no face
+    /// (`FacesThatDoNotShow`), the camera-header gap resolved by `CameraHeaderPrior`, and the missing headers that say nothing withheld by
     /// `LostHeaders`. Every entry point must call this, or one path judges posts by
     /// different rules from another. On a fully attested library this equals
     /// `resolvedSignals()`.
@@ -147,6 +147,19 @@ public struct ReplayPipelineInput: Sendable {
         var input = self
         input.signals = resolvedSignals()
         input.assets = CameraClocks.corrected(input.assets, signals: input.signals)
+        if FacesThatDoNotShow.areTheRule(
+            in: input.assets, signals: input.signals, configuration: input.configuration
+        ) {
+            func counted(_ signals: [String: VisionSignals]) -> [String: VisionSignals] {
+                signals.mapValues {
+                    FacesThatDoNotShow.counted($0, configuration: input.configuration)
+                }
+            }
+            input.signals = counted(input.signals)
+            input.calibration = input.calibration.map {
+                CalibrationPopulation(assets: $0.assets, signals: counted($0.signals))
+            }
+        }
         // Both read the headers as they are, before either says anything about one.
         let prior = CameraHeaderPrior(
             assets: input.assets, configuration: input.configuration

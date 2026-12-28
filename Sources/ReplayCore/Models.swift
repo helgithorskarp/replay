@@ -339,6 +339,10 @@ public struct VisionSignals: Codable, Hashable, Sendable {
     /// it is shown, or behind the reader.
     public var isGlance: Bool?
 
+    /// How many people stand in for faces in a library whose faces do not show
+    /// (`FacesThatDoNotShow`). It lives as long as one arrangement and is in no file.
+    var peopleWithoutAFace = 0
+
     private enum CodingKeys: String, CodingKey {
         case assetID, aestheticScore, isUtility, faceRects, sceneLabels
         case look = "featureVector"
@@ -438,7 +442,18 @@ public struct VisionSignals: Codable, Hashable, Sendable {
         self.faceQuality = faceQuality.flatMap { $0.isFinite ? $0 : nil }
     }
 
-    public var faceCount: Int { faceRects.count }
+    /// How many people it shows, as far as faces tell. Whoever asks where a face is,
+    /// how large, or whether two pictures show the same faces, asks `faceRects`.
+    public var faceCount: Int {
+        faceRects.isEmpty ? peopleWithoutAFace : faceRects.count
+    }
+
+    /// Somebody whose face fills this share of the frame, or who shows none in a library
+    /// where nobody does: how near they are, nobody can say.
+    func hasSomebody(filling area: Double) -> Bool {
+        peopleWithoutAFace > 0
+            || faceRects.contains { $0.width * $0.height >= area }
+    }
 
     /// The fraction of the frame a face has to fill to count as someone in the room
     /// rather than a face that happens to be in the picture. An area and not a

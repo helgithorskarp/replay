@@ -105,7 +105,7 @@ extension FeedRanker {
         func company(_ id: String) -> Double {
             (signals[id]?.faceRects ?? [])
                 .map { $0.width * $0.height }.filter { $0 >= faceBar }
-                .reduce(0) { $0 + min(1, $1 / medianFace) }
+                .reduce(standIns(id)) { $0 + min(1, $1 / medianFace) }
         }
 
         func isInTheLens(_ id: String) -> Bool {
@@ -122,7 +122,7 @@ extension FeedRanker {
         /// table of friends is five. A face cut by the frame edge is nobody.
         func presence(_ id: String) -> Double {
             guard let signal = signals[id] else { return 0 }
-            return signal.faceRects.reduce(0) { sum, rect in
+            return signal.faceRects.reduce(standIns(id)) { sum, rect in
                 let area = rect.width * rect.height
                 guard area >= faceBar, rect.x >= 0, rect.y >= 0,
                       rect.x + rect.width <= 1, rect.y + rect.height <= 1
@@ -142,9 +142,12 @@ extension FeedRanker {
         }
 
         func hasFace(_ id: String) -> Bool {
-            signals[id]?.faceRects.contains {
-                $0.width * $0.height >= faceBar
-            } ?? false
+            signals[id]?.hasSomebody(filling: faceBar) ?? false
+        }
+
+        /// Whoever shows no face, where nobody does, is one usual face each.
+        private func standIns(_ id: String) -> Double {
+            Double(signals[id]?.peopleWithoutAFace ?? 0)
         }
 
         /// The interest head's word for this frame; a favourite needs none.

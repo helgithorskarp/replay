@@ -8839,7 +8839,7 @@ enum RecurringSubjectBudget {
             for assetID in assetIDs {
                 guard let signal = signals[assetID] else { continue }
                 scored += 1
-                if signal.faceRects.contains(where: { $0.width * $0.height >= 0.01 }) {
+                if signal.hasSomebody(filling: 0.01) {
                     peopleFrames += 1
                 }
                 // All labels, not the leading three: Vision can rank the actual
