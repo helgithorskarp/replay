@@ -117,7 +117,9 @@ public struct CameraHeaderPrior: Hashable, Sendable {
         if provenance.headerWasRead { return provenance.headerAttested ? 1 : 0 }
         let cell = Cell(asset)
         guard let overall else { return cell.isWitnessed ? Self.witnessed : nil }
-        return cells[cell] ?? overall
+        let guess = cells[cell] ?? overall
+        // The midpoint means that nobody asked (`LostHeaders`), and this is an answer.
+        return guess == JunkProbe.headerWithheldValue ? guess.nextUp : guess
     }
 
     /// Stamp the estimate onto every asset whose header is unknown. Run once

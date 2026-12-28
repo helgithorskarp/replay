@@ -918,6 +918,12 @@ public enum CoreDedupePolicy {
                 dispositions[asset.stableID] = .junk(reason: .savedImage)
                 continue
             }
+            if LetteredPicture.isOne(
+                asset, signal: signal, plate: plates[asset.stableID]
+            ) {
+                dispositions[asset.stableID] = .junk(reason: .savedImage)
+                continue
+            }
             // Provenance tiers the condemnation bar as faces tier the rescue bar: a frame
             // with no camera header is usually saved content, so the probe needs less
             // conviction.
