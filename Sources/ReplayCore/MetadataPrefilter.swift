@@ -59,7 +59,8 @@ public enum MetadataPrefilter {
         assets: [AssetRecord],
         exclusions: MetadataExclusions = MetadataExclusions(),
         configuration: TuningConfiguration = .default,
-        shown: Set<String> = []
+        shown: Set<String> = [],
+        today: Date = Date()
     ) -> MetadataPrefilterResult {
         let orderedAssets = assets.sorted(by: deterministicAssetOrder)
         var includedAssets: [AssetRecord] = []
