@@ -51,7 +51,8 @@ ADDRESS_FILES = {
     'ReplayApp/UI/Legal/AppLinks.swift': None,
     'ReplayApp/UI/Legal/Credits.swift': {'creativecommons.org'},
     'ReplayApp/UI/Legal/Notices.json': {
-        'creativecommons.org', 'www.geonames.org', 'www.naturalearthdata.com'},
+        'creativecommons.org', 'opendatacommons.org', 'www.geonames.org',
+        'www.naturalearthdata.com', 'www.openstreetmap.org'},
     'Music/manifest.json': {'archive.org', 'www.scottbuckley.com.au'},
 }
 # Who may open an address at all.
