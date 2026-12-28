@@ -235,6 +235,29 @@ import Testing
         #expect(left?.headline == "December 31, 2023")
     }
 
+    /// Somebody puts the date of the pictures right in Photos, and later deletes one of them.
+    @Test func aNameDoesNotFollowThePicturesToAnotherDay() throws {
+        func left(_ library: Library, _ name: String, movedBy hours: Double) throws -> String? {
+            var library = library
+            library.varied()
+            let post = try #require(library.posts().max { $0.orderedAssetIDs.count < $1.orderedAssetIDs.count })
+            try #require(post.headline == name)
+            for at in library.assets.indices { library.assets[at].creationDate += hours * 3_600 }
+            let moved = Dictionary(uniqueKeysWithValues: library.assets.map { ($0.stableID, $0) })
+            let gone = try #require(post.orderedAssetIDs.last)
+            return post.removing([gone], assets: moved, deviceTimeZone: .gmt, configuration: .default)?.headline
+        }
+        let tree = Library("2023-12-25T12:00:00Z", shown: "christmas_tree")
+        #expect(try left(tree, "Christmas 2023", movedBy: -170 * 24) == "July 8, 2023")
+        #expect(try left(tree, "Christmas 2023", movedBy: 366 * 24) == "Christmas 2024")
+        let costume = Library("2023-10-31T12:00:00Z", shown: "costume")
+        #expect(try left(costume, "Halloween 2023", movedBy: 3 * 24) == "November 3, 2023")
+        let eve = Library("2023-12-31T20:00:00Z")
+        #expect(try left(eve, "New Year's Eve 2023", movedBy: 26) == "New Year's Day 2024")
+        // Half of the pictures are now of the day after.
+        #expect(try left(eve, "New Year's Eve 2023", movedBy: 2.6) == "December 31 to January 1, 2024")
+    }
+
     @Test func aFinishedFeedKeepsADayThatHasNotCome() throws {
         var library = Library("2024-05-25T12:00:00Z")
         var state = FeedState()

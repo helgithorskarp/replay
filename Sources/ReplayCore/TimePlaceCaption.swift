@@ -291,7 +291,7 @@ public enum TimePlaceCaption {
     }
 
     /// A post's first and last dates, each read on its own clock.
-    private static func localEnds(
+    static func localEnds(
         _ inputs: CaptionInputs
     ) -> (start: DateComponents, end: DateComponents) {
         let zones = inputs.captionZones

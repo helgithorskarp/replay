@@ -48,6 +48,7 @@ extension PostSpec {
             deviceTimeZone: deviceTimeZone,
             neighborZoneIdentifier: { _ in zone }
         )
+        let ends = TimePlaceCaption.localEnds(inputs)
         let wasOneDay = TimePlaceCaption.localDays(inputs) == 1
         let feast = inputs.holiday
         inputs.assetCount = kept.count
@@ -63,8 +64,9 @@ extension PostSpec {
         inputs.hasFramePastMidnight = facts.hasFramePastMidnight
         inputs.memberLocalYearMonths = facts.memberLocalYearMonths
         CaptionOccasionFacts.restate(&inputs)
-        // It is the same day, and somebody has read what it is called.
-        if wasOneDay { inputs.holiday = feast }
+        // Somebody has read what the day is called. It keeps that name while it is the same
+        // day, which it is not when the pictures have been given another date since.
+        if wasOneDay, TimePlaceCaption.localEnds(inputs) == ends { inputs.holiday = feast }
         let caption = TimePlaceCaption.write(inputs: inputs)
         post.captionInputs = inputs
         post.headline = caption.copy.headline
