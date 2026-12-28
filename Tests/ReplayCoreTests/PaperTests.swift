@@ -126,7 +126,7 @@ struct PaperTests {
         #expect(answer.contains("once the phone has room for a new file without them"))
         #expect(answer.contains("If every photo and video has been deleted, all of this stays"))
         let readme = try Self.paragraph(of: "README.md", from: "## Privacy", to: " ## ")
-        #expect(readme.contains("once there is room to write the file anew"))
+        #expect(readme.contains("once the first feed is finished and there is room to write the file anew"))
         #expect(readme.contains("when nothing is left everything stays, the notes too"))
     }
 
