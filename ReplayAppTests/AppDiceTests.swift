@@ -179,6 +179,9 @@ struct DiceEvent: Equatable {
         case away, ended, killed, nextDay, nextDayOpen
         case pause, rest
 
+        /// What a reader has decided and expects to find again.
+        var isAChoice: Bool { [.heart, .unheart, .hide, .undo, .never, .unhide].contains(self) }
+
         /// How often out of all of them.
         var weight: Int {
             switch self {
@@ -207,7 +210,7 @@ struct DiceEvent: Equatable {
         let bag = Kind.allCases.flatMap { Array(repeating: $0, count: $0.weight) }
         // Some never wait, and some take their time.
         let hurry = numbers.below(3)
-        return (0..<length).map { _ in
+        var row = (0..<length).map { _ in
             let wait = numbers.below(10)
             return DiceEvent(
                 kind: bag[numbers.below(bag.count)], pick: numbers.below(10_000),
@@ -215,6 +218,12 @@ struct DiceEvent: Equatable {
                     ? numbers.below(120) : numbers.below(1_200)
             )
         }
+        // Nearly every other event writes the reader's file along the way. What somebody has
+        // just decided must be on the disk without them, so sometimes the app is killed next.
+        for at in row.indices.dropLast() where row[at].kind.isAChoice && numbers.below(5) == 0 {
+            row[at + 1] = DiceEvent(kind: .killed, pick: 0, milliseconds: 0)
+        }
+        return row
     }
 
     static func words(_ row: [DiceEvent]) -> String {
