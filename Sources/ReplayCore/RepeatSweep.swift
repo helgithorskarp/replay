@@ -21,6 +21,15 @@ extension FeedRanker {
         /// By the picture shown: takes that are as good and may fill the phone, when it
         /// does not, or nobody knows.
         var fuller: [String: [String]] = [:]
+        /// Pictures the feed shows for a copy that somebody marked. They have its heart.
+        var loved: Set<String> = []
+
+        /// These records, in which whoever asks later finds that heart.
+        func handingOnHearts(
+            to assetsByID: [String: AssetRecord]
+        ) -> [String: AssetRecord] {
+            loved.reduce(into: assetsByID) { $0[$1]?.isFavorite = true }
+        }
     }
 
     static func takeDownRepeats(
@@ -70,6 +79,17 @@ extension FeedRanker {
         }
         let withdrawn = Set(outcome.withdrawn)
         selected.removeAll { withdrawn.contains($0) }
+        // Of what is shown now, the file that a marked copy was made of has its heart, if
+        // it came in for the copy or the copy left for it. Another take has not.
+        let shot = context.sameShot
+        let shown = Set(queue.flatMap(\.orderedAssetIDs)
+            + selected.flatMap { prepared[$0].spec.orderedAssetIDs })
+        let left = leaving.flatMap { $0 }.compactMap { shot.assets[$0] }
+        outcome.loved = shown.filter { id in
+            (left + (loved.contains(id) ? shot.copies(of: id) : [])).contains {
+                $0.isFavorite && SameShot.isMade(id, of: $0.stableID, in: shot)
+            }
+        }
         return outcome
     }
 

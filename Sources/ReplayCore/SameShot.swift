@@ -119,11 +119,14 @@ public enum SameShot {
                 )
             }
             let all = with(lost)
-            return with(lost.filter { id, _ in
-                marked.contains {
-                    isCopy(id, $0.stableID, in: all) && outranks(id, $0.stableID, in: all)
-                }
-            })
+            var originals: [String: GreyPlate] = [:]
+            for (file, copy) in pairsAlike(
+                lost.keys.sorted().compactMap { assets[$0] }, marked, in: all
+            ) where originals[file.stableID] == nil && isCopy(file, copy, in: all)
+                && source(among: [file, copy], in: all) == file.stableID {
+                originals[file.stableID] = lost[file.stableID]
+            }
+            return with(originals)
         }
 
         func isLoved(_ id: String) -> Bool {
@@ -258,6 +261,11 @@ public enum SameShot {
         return PlateDesk.shared.match(first, second).fine >= wholeFile
     }
 
+    /// Two files of one picture, and nothing was cut off or taken a second later.
+    static func isMade(_ a: String, of b: String, in context: Context) -> Bool {
+        isCopy(a, b, in: context) && isWholeFile(a, of: b, in: context)
+    }
+
     /// Two files of one picture: saved again later, or with the same date to
     /// the instant.
     ///
@@ -285,6 +293,43 @@ public enum SameShot {
         guard let left = context.assets[a], let right = context.assets[b]
         else { return false }
         return isCopy(left, right, in: context)
+    }
+
+    /// The pairs of these files whose prints may be as near as those of two copies, and
+    /// none that are is missing. A large library has millions of pairs, so each print is
+    /// opened once.
+    private static func pairsAlike(
+        _ many: [AssetRecord], _ few: [AssetRecord], in context: Context
+    ) -> [(AssetRecord, AssetRecord)] {
+        func print(_ file: AssetRecord) -> [Float] {
+            context.signals[file.stableID]?.featureVector.map { Float($0) } ?? []
+        }
+        let prints = few.map(print)
+        return many.flatMap { file in
+            let own = print(file)
+            return few.indices.filter { mayBeCopies(own, prints[$0]) }.map { (file, few[$0]) }
+        }
+    }
+
+    /// Says no only when `isWithin` does. It counts in steps of sixteen numbers and leaves
+    /// out what is over, which makes no two prints look further apart than they are.
+    private static func mayBeCopies(_ one: [Float], _ two: [Float]) -> Bool {
+        let steps = min(one.count, two.count) / 16
+        // A little more than the bar, for what short numbers lose in the sum.
+        let bar = Float(copyPrintDistance * copyPrintDistance * 1.001)
+        return steps > 0 && one.withUnsafeBytes { one in
+            two.withUnsafeBytes { two in
+                var sums = SIMD16<Float>.zero
+                for at in 0..<steps {
+                    let from = at * MemoryLayout<SIMD16<Float>>.size
+                    let apart = one.loadUnaligned(fromByteOffset: from, as: SIMD16<Float>.self)
+                        - two.loadUnaligned(fromByteOffset: from, as: SIMD16<Float>.self)
+                    sums += apart * apart
+                    if at % 4 == 3, sums.sum() > bar { return false }
+                }
+                return sums.sum() <= bar
+            }
+        }
     }
 
     /// Asked of a whole roll for every picture that is up, so it stops as soon

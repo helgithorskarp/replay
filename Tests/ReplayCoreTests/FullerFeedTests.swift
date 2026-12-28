@@ -394,6 +394,22 @@ struct FullerFeedTests {
         }
         #expect(supper(moved: 0) == ["two"])
         #expect(supper(moved: 0.75) == ["two", "next"])
+        // The very shot, pixel on pixel, is no other moment because the reader of faces
+        // missed somebody in it. That may be a clip, or a file with the same date.
+        for (seconds, faces, clip) in [
+            (1.0, 2, false), (1, 1, false), (1, 0, false), (1, 0, true), (0, 1, false),
+        ] {
+            let two = Frame(id: "two", day: 0, axis: 0, faces: 2, plate: Scene(5).plate())
+            let next = Frame(
+                id: "next", day: 0, minute: 28 / 60, axis: 0, turned: off(0.68), faces: 2,
+                plate: Scene(1).plate()
+            )
+            let seen = Frame(
+                id: "seen", day: 0, minute: (28 + seconds) / 60, axis: 0, turned: off(0.70),
+                faces: faces, clip: clip, plate: Scene(1).plate(gain: 0.97)
+            )
+            #expect(feed([[two], [seen, told[1]]] + others, leaving: [next])[0] == ["two"])
+        }
 
         let table = Scene(1).plate()
         let evening = [

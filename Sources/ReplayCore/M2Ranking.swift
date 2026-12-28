@@ -1856,9 +1856,10 @@ public enum FeedRanker {
             rejectionReasons[prepared[index].candidate.id, default: []]
                 .insert("same-shot-already-shown")
         }
+        let withHearts = repeats.handingOnHearts(to: assetsByID)
         for index in withdrawLeftAlone(
             selected: &selected, approved: approved, takes: repeats.betterTakes,
-            postBar: edit.postBar, prepared: prepared, assetsByID: assetsByID, context: context
+            postBar: edit.postBar, prepared: prepared, assetsByID: withHearts, context: context
         ) {
             rejectionReasons[prepared[index].candidate.id, default: []]
                 .insert("editor-nothing-left-to-stop-for")
@@ -1866,7 +1867,7 @@ public enum FeedRanker {
         let fuller = tellMore(
             selected: &selected, prepared: &prepared, descriptors: &descriptors,
             candidateAssetSets: &candidateAssetSets, candidateRecipes: &candidateRecipes,
-            assetsByID: assetsByID, assetSubjectKeys: assetSubjectKeys,
+            assetsByID: withHearts, assetSubjectKeys: assetSubjectKeys,
             looseBar: attachBar, gone: best.gone, pageLaw: pageLaw, context: context
         )
         // They did not compete for a place, so there is no score to report.

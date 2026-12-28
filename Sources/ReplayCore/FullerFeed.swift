@@ -468,7 +468,9 @@ extension FeedRanker {
                       post.allSatisfy { isAnotherTake(id, of: $0) }
                   }),
                   !elsewhere.contains(where: {
-                      SameShot.isSame(next, $0, in: context.sameShot) && !hasMoved(next, $0)
+                      SameShot.isSame(next, $0, in: context.sameShot)
+                          && (SameShot.coincide(next, $0, in: context.sameShot)
+                              || !hasMoved(next, $0))
                   }) {
                 post.append(next)
             }

@@ -426,6 +426,61 @@ struct SameShotTests {
         }
     }
 
+    /// The other picture of the post is up elsewhere, and what is left is a plain one. A
+    /// plain picture alone does not run, unless somebody marked it, or a copy of it.
+    @Test("What was marked stays when the original has to stand alone")
+    func theHeartHoldsThePost() throws {
+        func shown(_ post: [String], loved: Bool) throws -> [[String]] {
+            var roll = Roll()
+            let day = 50_000_000.0
+            roll.add("original", at: day, print: 1, camera: true, plate: Scene(1).plate())
+            roll.add("copy", at: day + 3_600, print: 1, off: 0.1, size: 3_000, star: loved,
+                     camera: false, plate: Scene(1).plate(gain: 0.95))
+            // The first picture of the first full post, saved again.
+            roll.add("again", at: day + 1_800, print: 11, off: 0.5, size: 3_000,
+                     camera: false, plate: Scene(2).plate(gain: 0.95))
+            var worth = ["original": 0.1, "copy": 0.1, "again": 0.6], tellings = [post]
+            for post in 0..<16 {
+                let ids = (0..<3).map { "full\(post)-\($0)" }
+                for (at, id) in ids.enumerated() {
+                    roll.add(id, at: 90_000 * Double(post) + 4_000 * Double(at),
+                             print: 11 + 3 * post + at, camera: true,
+                             plate: post + at == 0 ? Scene(2).plate() : nil)
+                    worth[id] = 0.7
+                }
+                tellings.append(ids)
+            }
+            return try roll.rank(tellings.map { ($0[0], $0) }, worth: worth).posts
+                .map(\.orderedAssetIDs).filter { !$0[0].hasPrefix("full") }
+        }
+        for post in [["copy", "again"], ["original", "copy"], ["copy", "original"]] {
+            #expect(try shown(post, loved: true) == [["original"]])
+            #expect(try shown(post, loved: false) == [])
+        }
+    }
+
+    /// The original is of another year than the rest of these posts and has none. Of its
+    /// two copies the one that was there first stays, and has the heart of the other.
+    @Test("A marked copy that leaves hands its heart to the copy that stays")
+    func theHeartOfTheCopyThatLeft() throws {
+        func hearts(loved: Bool) throws -> [String] {
+            var roll = Roll()
+            let day = 50_000_000.0, plate = Scene(1).plate(gain: 0.95)
+            roll.add("original", at: 0, print: 1, camera: true, plate: Scene(1).plate())
+            roll.add("earlier", at: day, print: 1, off: 0.1, camera: false, plate: plate)
+            roll.add("copy", at: day + 9_000, print: 1, off: 0.1, star: loved,
+                     camera: false, plate: plate)
+            for at in 0...1 {
+                roll.add("other\(at)", at: day + 20_000 * Double(at), print: 2 + at, camera: true)
+            }
+            let (posts, assets) = try roll.lastLook([["earlier", "other0"], ["copy", "other1"]])
+            #expect(posts == [["earlier", "other0"], ["other1"]])
+            return assets.values.filter(\.isFavorite).map(\.stableID).sorted()
+        }
+        #expect(try hearts(loved: true) == ["copy", "earlier"])
+        #expect(try hearts(loved: false) == [])
+    }
+
     /// At the duplicate wall the original gave way to the take a second later. What
     /// somebody marked months on is still the original, and it has the true day.
     @Test("A loved copy leads to its original even when that lost to another take")
@@ -475,6 +530,51 @@ struct SameShotTests {
         #expect(!loved.contains("copy") && !loved.contains("next take"))
         // Nobody marked it: what lost is not asked for, and no post moves.
         #expect(try shown(loved: false) == shown(loved: false, plate: false))
+    }
+
+    /// Somebody with a large library has marked hundreds of pictures that friends sent, and
+    /// this is asked whenever the feed is arranged.
+    @Test("What marked copies were made of is found quickly, and nothing else is let in")
+    func manyMarkedCopies() {
+        func print(_ seed: Int, off: Double = 0) -> [Double] {
+            Roll.print(seed, off: off, count: 768)
+        }
+        var assets: [String: AssetRecord] = [:], signals: [String: VisionSignals] = [:]
+        func add(_ id: String, at seconds: Double, _ print: [Double], star: Bool = false) {
+            var asset = AssetRecord(
+                stableID: id, creationDate: Date(timeIntervalSince1970: seconds),
+                isFavorite: star
+            )
+            asset.hasCameraMetadata = !star
+            assets[id] = asset
+            signals[id] = VisionSignals(assetID: id, aestheticScore: 0.8, featureVector: print)
+        }
+        let marked = Scene(1).plate(), other = Scene(2).plate()
+        var plates: [String: GreyPlate] = [:], lost: [String: GreyPlate] = [:]
+        for at in 0..<300 {
+            add("marked-\(at)", at: 1e9 + 1_000 * Double(at), print(at), star: true)
+            plates["marked-\(at)"] = marked
+        }
+        for at in 0..<15_000 {
+            add("lost-\(at)", at: 500 * Double(at), print(1_000 + at))
+            lost["lost-\(at)"] = other
+        }
+        // What one of them was made of, a picture that only has its print, one that only
+        // has its pixels, and one whose print is shorter.
+        add("original", at: 77, print(7, off: 0.5))
+        add("alike", at: 78, print(7, off: 0.5))
+        add("aligned", at: 79, print(7, off: 0.7))
+        add("short", at: 80, Array(print(8).prefix(512)))
+        for id in ["original", "aligned", "short"] { lost[id] = Scene(1).plate(gain: 0.95) }
+        lost["alike"] = other
+        let context = SameShot.Context(
+            assets: assets, signals: signals, configuration: .default, plates: plates
+        )
+        let start = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+        let admitted = context.admitting(lost)
+        let seconds = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - start) / 1e9
+        #expect(Set(admitted.plates.keys).subtracting(plates.keys) == ["original", "short"])
+        #expect(seconds < 0.5, "\(seconds) s")
     }
 
     @Test("The heart decides between two takes of a view whose headers nobody has read")
@@ -1233,6 +1333,25 @@ struct Roll {
         )
     }
 
+    /// These posts after the last look, and the records it hands on.
+    func lastLook(_ tellings: [[String]]) throws -> ([[String]], [String: AssetRecord]) {
+        var prepared = try PostMaterializer.prepare(
+            candidates: tellings.map { candidate($0[0], $0) }, tracks: [Self.track]
+        )
+        let byID = Dictionary(uniqueKeysWithValues: assets.map { ($0.stableID, $0) })
+        var selected = Array(prepared.indices)
+        let repeats = FeedRanker.takeDownRepeats(
+            selected: &selected, prepared: &prepared, assetsByID: byID,
+            context: RankingContext(
+                assets: assets, signals: signals, clusters: [], sameShot: context
+            )
+        )
+        return (
+            selected.map { prepared[$0].spec.orderedAssetIDs },
+            repeats.handingOnHearts(to: byID)
+        )
+    }
+
     /// What is left of these posts when each thing has one.
     func join(
         _ tellings: [[String]], events: [String]? = nil,
@@ -1306,17 +1425,17 @@ struct Roll {
     }
 
     /// Two unit vectors at angle t are 2 sin(t/2) apart.
-    static func print(_ seed: Int, off: Double) -> [Double] {
-        let home = unit(seed), away = unit(seed + 1_000)
+    static func print(_ seed: Int, off: Double, count: Int = 32) -> [Double] {
+        let home = unit(seed, count), away = unit(seed + 1_000, count)
         let along = zip(home, away).reduce(0) { $0 + $1.0 * $1.1 }
         let square = normalized(zip(away, home).map { $0 - along * $1 })
         let angle = 2 * asin(off / 2)
         return zip(home, square).map { cos(angle) * $0 + sin(angle) * $1 }
     }
 
-    private static func unit(_ seed: Int) -> [Double] {
+    private static func unit(_ seed: Int, _ count: Int) -> [Double] {
         var state = UInt64(truncatingIfNeeded: seed) &* 2_654_435_761 &+ 1
-        return normalized((0..<32).map { _ in
+        return normalized((0..<count).map { _ in
             state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
             return Double(state >> 11) / Double(UInt64(1) << 53) - 0.5
         })
