@@ -177,6 +177,52 @@ final class ComingBackTests: XCTestCase {
         )
     }
 
+    /// The rules have changed and the feed is made anew. What was read of it goes to the
+    /// end, and that alone would bring the funeral to the front.
+    @MainActor
+    func testAFeedMadeAnewKeepsAHardDayBehindItsFirstHalf() async throws {
+        let model = finishedModel(posts: 16, photosEach: 1)
+        model.musicLibrary = try MusicLibrary.load()
+        for index in 0..<16 {
+            let id = "asset-\(index)-0"
+            model.persisted.assets[index].creationDate
+                = .now.addingTimeInterval(-(500 + 40 * Double(index)) * 24 * hour)
+            model.persisted.assets[index].hasCameraMetadata = true
+            model.persisted.signals[id]?.featureVector = (0..<64).map { $0 == index ? 1 : 0 }
+            model.persisted.signals[id]?.framing = PhotoFraming()
+            model.persisted.signals[id]?.aestheticScore = 0.8
+            model.persisted.signals[id]?.sceneLabels = [
+                SceneLabel("mountain", confidence: 0.9),
+                SceneLabel(index == 5 ? "grave" : "sky", confidence: 0.8),
+            ]
+            model.persisted.checkpoint.scoredAssetIDs.insert(id)
+        }
+        model.rebuildAssetIndex()
+        func madeAnew() async -> [PostSpec] {
+            model.persisted.feedState.rulesEpoch = PipelineRules.epoch - 1
+            await model.catchUp(
+                reason: .libraryChange, passGen: model.passGeneration, isOwed: false
+            )
+            return model.persisted.feedState.queue
+        }
+        func place(in feed: [PostSpec]) throws -> Int {
+            try XCTUnwrap(feed.firstIndex { $0.orderedAssetIDs == ["asset-5-0"] })
+        }
+        let first = await madeAnew()
+        XCTAssertGreaterThanOrEqual(first.count, 12)
+        XCTAssertGreaterThanOrEqual(try place(in: first) * 2, first.count)
+
+        let read = first.prefix(first.count / 2)
+        model.persisted.feedState = TellingHistory.markSeen(
+            postIDs: Set(read.map(\.id)), at: .now, in: model.persisted.feedState
+        )
+        let second = await madeAnew()
+        XCTAssertEqual(second.count, first.count)
+        XCTAssertGreaterThanOrEqual(try place(in: second) * 2, second.count)
+        // It still opens on something they have not read.
+        XCTAssertFalse(read.contains { $0.orderedAssetIDs == second[0].orderedAssetIDs })
+    }
+
     /// Jumping to a page does not read the ones above it.
     @MainActor
     func testOnlyThePageOnScreenIsRead() {

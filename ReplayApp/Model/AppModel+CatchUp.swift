@@ -449,7 +449,11 @@ extension AppModel {
         // Its first posts are read before it opens, the others behind it.
         guard let output = await rebuiltFeed(
             readingThrough: DeviceFeedDefaults.openingPosts, passGen: passGen,
-            placing: { self.inVisitOrder($0, lastVisitAt: lastVisitAt) }
+            placing: {
+                // Posts that were read go to the end, which brings a hard day forward.
+                HardDays(assets: self.assetsByStableID, signals: self.persisted.signals)
+                    .later(self.inVisitOrder($0, lastVisitAt: lastVisitAt))
+            }
         ) else { return false }
         apply(output)
         openVisit()

@@ -1058,10 +1058,17 @@ public enum ReplayPipeline {
                 // A post cut from another one was made while they were ranked.
                 let candidates = prepared.map(\.candidate)
                     + (rankingResult.mintedCandidates ?? [])
-                let moodsByCandidateID = Dictionary(
+                var moodsByCandidateID = Dictionary(
                     candidates.map { ($0.id, $0.musicMood) },
                     uniquingKeysWith: { first, _ in first }
                 )
+                // A mood is from before a grave joined the post, and nobody who made it knew
+                // of the other takes that were put aside.
+                let hardDays = HardDays(assets: includedAssetsByID, signals: input.signals)
+                for post in rankingResult.posts where hardDays.isHard(post) {
+                    moodsByCandidateID[post.provenance.candidateID]?.energy = 0
+                    moodsByCandidateID[post.provenance.candidateID]?.valence = 0
+                }
                 rankingResult.posts = try MusicSequencePlanner.assign(
                     posts: rankingResult.posts,
                     moodsByCandidateID: moodsByCandidateID,

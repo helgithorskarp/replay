@@ -147,6 +147,43 @@ struct HardDaysTests {
         #expect(!quiet.isEmpty && quiet.allSatisfy { $0 == 0 })
     }
 
+    /// The better of two takes gets a post, and only of the other one does Vision say what
+    /// it is of. That one was put aside before any post was made.
+    @Test func aPictureTakenSecondsAfterAGraveGetsAQuietSong() throws {
+        func song(ofTheOtherTake words: [String: Double]) throws -> Double {
+            var assets: [AssetRecord] = [], signals: [String: VisionSignals] = [:]
+            func add(_ id: String, minutes: Double, words: [String: Double], looks: Int, worth: Double) {
+                assets.append(Self.asset(id, minutes: minutes))
+                signals[id] = Self.signal(id, words)
+                signals[id]?.aestheticScore = worth
+                signals[id]?.featureVector = (0..<64).map { $0 == looks ? 1 : 0 }
+            }
+            for index in 0..<16 {
+                add("p\(index)", minutes: Double(index) * 40 * 1_440,
+                    words: index == 9 ? ["fireworks": 0.8, "concert": 0.8] : ["mountain": 0.9],
+                    looks: index, worth: 0.8)
+            }
+            add("other", minutes: 9 * 40 * 1_440 + 0.15, words: words, looks: 9, worth: 0.5)
+            let tracks = (0..<10).map { index in
+                MusicTrack(
+                    id: "\(index)", filename: "\(index).m4a", moodTags: ["warm"], bpm: 100,
+                    energy: Double(index) / 10, valence: Double(index) / 10, loopable: true,
+                    license: "generated"
+                )
+            }
+            let queue = ReplayPipeline.run(ReplayPipelineInput(
+                assets: assets, signals: signals,
+                referenceDate: Self.asset("now", minutes: 1_000 * 1_440).creationDate,
+                deviceTimeZone: .gmt, musicTracks: tracks, seed: 1
+            )).state.queue
+            #expect(!queue.contains { $0.orderedAssetIDs.contains("other") })
+            let post = try #require(queue.first { $0.orderedAssetIDs == ["p9"] })
+            return try #require(tracks.first { $0.id == post.trackID }).energy
+        }
+        #expect(try song(ofTheOtherTake: ["concert": 0.8]) > 0.5)
+        #expect(try song(ofTheOtherTake: ["grave": 0.55]) < 0.3)
+    }
+
     /// Two friends met an hour after the flowers were laid.
     @Test func somebodyInThePictureIsNotAGrave() {
         let days = HardDays(
