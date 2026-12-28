@@ -174,11 +174,14 @@ public enum OpeningScanPlan {
         /// Screenshots, recordings and saved pictures. They are looked at like
         /// everything else, only not first.
         private(set) var doubtful: [AssetRecord] = []
+        /// Of a page's size and no part of an album.
+        private let offAPage: Set<String>
 
         struct Place: Hashable { var x: Int; var y: Int }
         struct Size: Hashable { var long: Int; var short: Int }
 
         init(_ assets: [AssetRecord]) {
+            offAPage = PageSizes.doubtful(among: assets)
             var days: [Place: Set<Int>] = [:]
             var sizes: [Size: Int] = [:]
             let photographed = assets.count { $0.coordinate != nil || $0.mediaType == .livePhoto }
@@ -190,7 +193,7 @@ public enum OpeningScanPlan {
                     days[Self.place(coordinate), default: []].insert(
                         Int((asset.creationDate.timeIntervalSince1970 / 86_400).rounded(.down))
                     )
-                } else if knowsItsCameras || Self.isFromAScreen(asset) {
+                } else if knowsItsCameras || isFromAScreen(asset) {
                     continue
                 }
                 sizes[Self.size(asset), default: 0] += 1
@@ -233,13 +236,14 @@ public enum OpeningScanPlan {
         /// this. A place or a Live Photo settles it; failing that, a size this
         /// library keeps producing with a place is probably the same phone.
         func cameraLikeness(_ asset: AssetRecord) -> Double {
-            if Self.isFromAScreen(asset) { return 0 }
+            if isFromAScreen(asset) { return 0 }
             if asset.coordinate != nil || asset.mediaType == .livePhoto { return 1 }
             return cameraSizes.contains(Self.size(asset)) ? 0.7 : 0.25
         }
 
-        private static func isFromAScreen(_ asset: AssetRecord) -> Bool {
-            asset.isScreenshot || PageSizes.isOne(asset)
+        private func isFromAScreen(_ asset: AssetRecord) -> Bool {
+            asset.isScreenshot
+                || PageSizes.isOne(asset) && offAPage.contains(asset.stableID)
                 || !asset.sourceHints.isDisjoint(with: [.screenRecording, .savedFromWeb])
         }
 

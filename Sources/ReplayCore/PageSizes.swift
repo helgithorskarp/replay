@@ -10,7 +10,7 @@ import Foundation
 /// phones and the messengers most people use write other sizes.
 ///
 /// A photographer hands an album out like that as well. So a size of which a dozen came
-/// on one day is somebody's day, and says nothing.
+/// without a long pause is somebody's day, and says nothing.
 ///
 /// And so does a nursery, a school or a club that writes to the family through an app of
 /// its own. What it sends is seen by the way it comes: photographs in the shape a phone
@@ -22,8 +22,16 @@ import Foundation
 enum PageSizes {
     static let ofALink = 1_200
     static let ofANetwork = 1_080
-    /// So many of one size on one day are an album.
+    /// So many of one size are an album, if no pause between them is longer than the
+    /// longest one. The calendar has no part in it: a wedding ends after midnight, and
+    /// midnight is at another hour in every country.
     static let album = 12
+    static let longestPause: TimeInterval = 6 * 3_600
+    /// So many are still one in a feed that is there: whoever deletes the doubles of an
+    /// album does not mean its posts.
+    private static var leftOfAnAlbum: Int {
+        RuleSwitches.isDisabled("sizes.finishedAlbums") ? album : 6
+    }
     /// Pictures that came no further apart than this came together.
     static let together: TimeInterval = 60
     /// On so many days somebody gives, and does not save a few by chance.
@@ -43,10 +51,13 @@ enum PageSizes {
     }
 
     private static func isOfSuchASize(_ asset: AssetRecord) -> Bool {
-        guard asset.mediaType == .photo, !asset.isScreenshot,
-              !asset.provenance.headerAttested, asset.coordinate == nil,
-              asset.pixelWidth > 0, asset.pixelHeight > 0
-        else { return false }
+        // The size is asked first: it settles nearly every picture of a large library.
+        isAPagesSize(asset) && asset.mediaType == .photo && !asset.isScreenshot
+            && !asset.provenance.headerAttested && asset.coordinate == nil
+    }
+
+    private static func isAPagesSize(_ asset: AssetRecord) -> Bool {
+        guard asset.pixelWidth > 0, asset.pixelHeight > 0 else { return false }
         if max(asset.pixelWidth, asset.pixelHeight) == ofALink { return true }
         guard asset.pixelWidth == ofANetwork else { return false }
         let shape = Double(max(asset.pixelWidth, asset.pixelHeight))
@@ -58,10 +69,21 @@ enum PageSizes {
     /// The stills that came off a page: of such a size, looked at for a camera's name
     /// without finding one, and neither part of an album nor given. What came together
     /// once stays given here, however many are saved one by one in later years.
-    static func saved(among assets: [AssetRecord]) -> Set<String> {
+    static func saved(among assets: [AssetRecord], album: Int = album) -> Set<String> {
+        notGiven(nobodySigned(among: assets, album: album), among: assets)
+    }
+
+    /// The same before anybody has looked for a camera's name: what will be asked for one.
+    static func doubtful(among assets: [AssetRecord]) -> Set<String> {
+        let sized = assets.filter(isOfSuchASize)
+        return notGiven(strangers(among: sized, album: album), among: sized)
+    }
+
+    private static func notGiven(
+        _ strangers: [AssetRecord], among assets: [AssetRecord]
+    ) -> Set<String> {
         let given = sent(among: assets).flatMap { $0.isMostOfAll ? $0.all : $0.together }
-        return Set(nobodySigned(among: assets).map(\.stableID))
-            .subtracting(given.map(\.stableID))
+        return Set(strangers.map(\.stableID)).subtracting(given.map(\.stableID))
     }
 
     /// The same once the pictures were looked at: of what was given, only what shows
@@ -74,7 +96,7 @@ enum PageSizes {
         let given = Set(
             sent(among: assets).filter(\.isMostOfAll).flatMap(\.all).map(\.stableID)
         )
-        return Set(nobodySigned(among: assets).filter { asset in
+        return Set(nobodySigned(among: assets, album: album).filter { asset in
             guard given.contains(asset.stableID), let signal = signals[asset.stableID]
             else { return true }
             return !showsSomebody(signal, in: asset, configuration: configuration)
@@ -82,9 +104,17 @@ enum PageSizes {
         }.map(\.stableID))
     }
 
-    private static func nobodySigned(among assets: [AssetRecord]) -> [AssetRecord] {
-        batches(of: assets).filter { $0.count < album }.joined()
-            .filter(\.provenance.headerProvenAbsent)
+    private static func nobodySigned(
+        among assets: [AssetRecord], album: Int
+    ) -> [AssetRecord] {
+        strangers(among: assets, album: album).filter(\.provenance.headerProvenAbsent)
+    }
+
+    /// Those that are not part of an album. A heart makes a picture no stranger.
+    private static func strangers(
+        among assets: [AssetRecord], album: Int
+    ) -> [AssetRecord] {
+        batches(of: assets).filter { $0.count < album }.joined().filter { !$0.isFavorite }
     }
 
     /// Somebody is in the picture, and the junk probe is sure of it by the picture alone:
@@ -142,7 +172,7 @@ enum PageSizes {
             assets.lazy.filter { shown.contains($0.stableID) }.map { ($0.stableID, $0) },
             uniquingKeysWith: { first, _ in first }
         )
-        let strangers = saved(among: assets).filter { id in
+        let strangers = saved(among: assets, album: leftOfAnAlbum).filter { id in
             guard let asset = byID[id] else { return false }
             guard CaptureShapes.isAPhonesPhotograph(asset), let signal = signals[id]
             else { return true }
@@ -158,10 +188,10 @@ enum PageSizes {
         }
     }
 
-    /// The albums, and what was given. Only their number shows what they are, so whoever
-    /// looks at a part of a library has to look at all of them.
+    /// The albums and what is left of them, and what was given. Only their number shows
+    /// what they are, so whoever looks at a part of a library has to look at all of them.
     static func albums(in assets: [AssetRecord]) -> Set<String> {
-        Set(batches(of: assets).filter { $0.count >= album }.joined().map(\.stableID))
+        Set(batches(of: assets).filter { $0.count >= leftOfAnAlbum }.joined().map(\.stableID))
             .union(sent(among: assets).flatMap(\.all).map(\.stableID))
     }
 
@@ -169,15 +199,28 @@ enum PageSizes {
         Int((date.timeIntervalSince1970 / 86_400).rounded(.down))
     }
 
-    /// Those of one size on one day, whether or not their files have been read.
+    /// Those of one size that came without a long pause, whether or not their files have
+    /// been read. One with a heart counts, or the heart would take the others out.
     private static func batches(of assets: [AssetRecord]) -> [[AssetRecord]] {
-        struct Batch: Hashable { let day, long, short: Int }
-        return Array(Dictionary(grouping: assets.lazy.filter(isOne)) {
-            Batch(
-                day: day(of: $0.creationDate),
-                long: max($0.pixelWidth, $0.pixelHeight),
-                short: min($0.pixelWidth, $0.pixelHeight)
+        struct Size: Hashable { let long, short: Int }
+        let byPause = !RuleSwitches.isDisabled("sizes.albumsByPause")
+        let isCounted = RuleSwitches.isDisabled("sizes.heartsCount") ? isOne : isOfSuchASize
+        var batches: [[AssetRecord]] = []
+        var latest: [Size: Int] = [:]
+        for picture in assets.filter(isCounted).sorted(by: { $0.creationDate < $1.creationDate }) {
+            let date = picture.creationDate
+            let size = Size(
+                long: max(picture.pixelWidth, picture.pixelHeight),
+                short: min(picture.pixelWidth, picture.pixelHeight)
             )
-        }.values)
+            if let batch = latest[size], let last = batches[batch].last?.creationDate,
+               byPause ? date.timeIntervalSince(last) <= longestPause : day(of: date) == day(of: last) {
+                batches[batch].append(picture)
+            } else {
+                latest[size] = batches.count
+                batches.append([picture])
+            }
+        }
+        return batches
     }
 }

@@ -113,6 +113,43 @@ struct PageSizesTests {
         #expect(PageSizes.saved(among: habit).count == 40)
     }
 
+    /// Pictures of one size, so many hours after the start.
+    private func handedOver(_ hours: [Double], hearts: Int = 0) -> [AssetRecord] {
+        hours.enumerated().map { number, hour in
+            still("photo-\(number)", 1_200, 800, favourite: number < hearts, day: hour / 24)
+        }
+    }
+
+    @Test("An album is as long as the party, in every country", arguments: [
+        // The evening of London, the evening of New York, the middle of the day.
+        1.0, 6, 14,
+    ])
+    func anAlbumOverMidnight(from start: Double) {
+        // The clock of the start is 22:13 in London.
+        let evening = handedOver((0..<16).map { start + Double($0) / 4 })
+        #expect(PageSizes.saved(among: evening).isEmpty)
+        // Most of them before midnight and a few after it, or the other way round.
+        let late = handedOver((0..<13).map { start + Double($0) / 7 })
+        #expect(PageSizes.saved(among: late).isEmpty)
+        // From two in the afternoon to three at night, with a long dinner.
+        let wedding = [0, 1, 2, 3, 4, 4.5, 10, 11, 11.5, 12, 12.5, 13].map { start + $0 }
+        #expect(PageSizes.saved(among: handedOver(wedding)).isEmpty)
+        // A night's sleep lies between two lots, and neither is large enough.
+        let twoLots = (0..<16).map { start + Double($0) / 4 + ($0 < 8 ? 0 : 7) }
+        #expect(PageSizes.saved(among: handedOver(twoLots)).count == 16)
+    }
+
+    @Test("A heart on the best of an album takes nobody away")
+    func heartsInAnAlbum() {
+        let hours = (0..<20).map { Double($0) / 10 }
+        for hearts in [1, 9, 19] {
+            #expect(PageSizes.saved(among: handedOver(hours, hearts: hearts)).isEmpty)
+        }
+        // They do not make an album of a few, and are no strangers among them.
+        let few = handedOver(Array(hours.prefix(PageSizes.album - 1)), hearts: 3)
+        #expect(PageSizes.saved(among: few) == Set(few.dropFirst(3).map(\.stableID)))
+    }
+
     /// Deliveries a day apart, in each somebody in the first picture and a bowl in the
     /// others, or somebody the probe is not sure of.
     private func deliveries(
@@ -320,6 +357,70 @@ struct PageSizesTests {
         #expect(!after.flatMap(\.orderedAssetIDs).contains { $0.hasPrefix("later") })
     }
 
+    /// An album of twelve, from morning to night of one day and with somebody in every
+    /// picture, and the feed that was made of it.
+    private func anAlbumInAFeed() -> (all: [AssetRecord], before: FeedState, album: [String]) {
+        let album = (0..<PageSizes.album).map {
+            still("child-\($0)", 1_200, 800, day: 60 + (2 + 1.8 * Double($0)) / 24)
+        }
+        let all = album + ownCamera
+        return (all, feed(of: all), album.map(\.stableID))
+    }
+
+    /// A finished feed after these were deleted in Photos: its posts lose them, and then it
+    /// is gone over once more.
+    private func arranged(_ assets: [AssetRecord], without gone: Set<String>, after state: FeedState)
+        -> [PostSpec] {
+        let left = assets.filter { !gone.contains($0.stableID) }
+        let byID = Dictionary(uniqueKeysWithValues: left.map { ($0.stableID, $0) })
+        var state = state
+        state.queue = state.queue.compactMap {
+            $0.removing(
+                gone, assets: byID, deviceTimeZone: .gmt, configuration: sureOfTheChild
+            )
+        }
+        return arranged(left, after: state)
+    }
+
+    @Test("Whoever deletes the doubles of an album keeps its posts", arguments: [1, 3, 6])
+    func aFinishedFeedAfterDoublesWereDeleted(count: Int) {
+        let (all, before, album) = anAlbumInAFeed()
+        let shown = Set(before.queue.flatMap(\.orderedAssetIDs))
+        #expect(!shown.isDisjoint(with: album))
+        // First what the feed does not show, then what it does.
+        let gone = Set((album.filter { !shown.contains($0) } + album.filter(shown.contains))
+            .prefix(count))
+        let after = arranged(all, without: gone, after: before)
+        let expected = shown.intersection(album).subtracting(gone)
+        #expect(!expected.isEmpty)
+        #expect(Set(after.flatMap(\.orderedAssetIDs)).isSuperset(of: expected))
+        // A feed made now would not have them.
+        let anew = arranged(all.filter { !gone.contains($0.stableID) })
+        #expect(Set(anew.flatMap(\.orderedAssetIDs)).isDisjoint(with: album))
+    }
+
+    @Test("Five of one size that somebody saved still leave a finished feed")
+    func aFinishedFeedWithAFewSaved() {
+        let (all, before, album) = anAlbumInAFeed()
+        let shown = before.queue.flatMap(\.orderedAssetIDs).filter(album.contains)
+        let kept = Set((shown + album.filter { !shown.contains($0) }).prefix(5))
+        #expect(!kept.isDisjoint(with: shown))
+        let after = arranged(all, without: Set(album).subtracting(kept), after: before)
+        #expect(Set(after.flatMap(\.orderedAssetIDs)).isDisjoint(with: album))
+    }
+
+    @Test("What is left of an album is seen whole when only a part of a library is arranged")
+    func whatIsLeftOfAnAlbumInALargeLibrary() throws {
+        let album = (0..<7).map { still("photo-\($0)", 1_200, 800) }
+        let camera = (0..<400).map {
+            still("camera-\($0)", 4_032, 3_024, header: true, day: 10 + Double($0))
+        }
+        let part = try #require(Surroundings.of(
+            ["camera-399"], shown: ["photo-3"], in: album + camera, reach: 20
+        ))
+        #expect(part.isSuperset(of: album.map(\.stableID)))
+    }
+
     @Test("An album is still one when only a part of a large library is arranged")
     func anAlbumInALargeLibrary() throws {
         let album = (0..<20).map { still("photo-\($0)", 1_200, 800) }
@@ -341,5 +442,30 @@ struct PageSizesTests {
         }
         let first = OpeningScanPlan.order(assets: pages + camera, limit: 12)
         #expect(first.allSatisfy { $0.hasPrefix("camera") })
+    }
+
+    @Test("An album is looked at in its turn, and what was saved one by one after everything", arguments: [
+        true, false,
+    ])
+    func anAlbumHasItsTurn(placed: Bool) {
+        // Nobody has read a header yet.
+        func album(_ width: Int, _ height: Int) -> [AssetRecord] {
+            (0..<20).map {
+                still("album-\($0)", width, height, header: nil, day: 40 + Double($0) / 100)
+            }
+        }
+        let pages = (0..<30).map { still("page-\($0)", 1_200, 800, header: nil, day: Double($0)) }
+        let camera = (0..<60).map {
+            still(
+                "camera-\($0)", 4_032, 3_024, header: nil, place: placed,
+                day: 50 + Double($0 / 5) + Double($0 % 5) / 100
+            )
+        }
+        let order = OpeningScanPlan.order(assets: pages + album(1_200, 800) + camera, limit: 500)
+        #expect(order.count == 110)
+        #expect(order.suffix(30).allSatisfy { $0.hasPrefix("page") })
+        // Exactly as if the photographer had used another size.
+        let other = OpeningScanPlan.order(assets: pages + album(1_600, 1_067) + camera, limit: 500)
+        #expect(order == other)
     }
 }
