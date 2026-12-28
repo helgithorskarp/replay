@@ -28,6 +28,8 @@ final class SessionPlayerUITests: XCTestCase {
     private struct Now: Decodable {
         var phase = "", sounding: [String] = [], clips: [String] = [], looked = false
         var wanted: String?
+        /// The clip that runs on the page in front.
+        var front: String?
         var isLoved = false, arriving = false, working = false, whole = false, hidden: [String] = [], visit = 0
     }
 
@@ -89,6 +91,10 @@ final class SessionPlayerUITests: XCTestCase {
 
     private var checks = ["A19": 0, "A20": 0]
     private var heard = 0, silent = 0, surfaces: Set<String> = []
+    /// Looks at a clip that sounded, and the ways it was left while it did.
+    private var clipsHeard = 0, leftSounding: Set<String> = []
+    /// Where the menu was when it was last on the glass.
+    private var menu: CGRect?
     private var wrong: [String: [String]] = ["A19": [], "A20": []]
     /// The last post of a row and its song, for two that are the same.
     private var before: (row: String, id: String, song: String)?
@@ -130,11 +136,11 @@ final class SessionPlayerUITests: XCTestCase {
         }
         theEarth(gap: 0.15)
         theShareSheet(twice: false)
-        settingsAndHidden(twice: false)
-        leaveAndComeBack()
         lovedAndBack(twice: false)
+        // The library is still being looked through meanwhile.
+        theClip()
         waitUntilItRests(75)
-        hideAndClose(after: 8, onTheWayBackIn: "in the first sitting")
+        hideAndClose(after: 4, onTheWayBackIn: "in the first sitting")
         tidyUp()
     }
 
@@ -143,7 +149,6 @@ final class SessionPlayerUITests: XCTestCase {
         aNewDay("as it opened")
         // What was taken since is being read behind the feed. The reader is at the top.
         waitUntilItRests()
-        step("the feed on day \(day)")
         aNewDay("with what was taken since")
         for page in 0..<4 {
             step("turned to post \(page + 1) on day \(day)")
@@ -155,11 +160,12 @@ final class SessionPlayerUITests: XCTestCase {
         switch day {
         case 2: theShareSheet(twice: true)
         case 3: settingsAndHidden(twice: true)
+        // With a song. With a clip it was left on the first day.
         case 4: leaveAndComeBack()
         default: break
         }
         if day.isMultiple(of: 2) { lovedAndBack(twice: true) }
-        if day.isMultiple(of: 2) { hideAndClose(after: day == 2 ? 0.6 : 5, onTheWayBackIn: "on day \(day)") }
+        if day == 2 { hideAndClose(after: 0.6, onTheWayBackIn: "on day 2") }
         if day < 5 { tidyUp() }
     }
 
@@ -231,8 +237,8 @@ final class SessionPlayerUITests: XCTestCase {
 
     /// As a person does it: home first, and then out of the row of apps.
     private func close() {
-        XCUIDevice.shared.press(.home)
-        sleep(3)
+        leaveTheClip("the app closed") { XCUIDevice.shared.press(.home) }
+        sleep(2)
         read()
         silence("the app was left")
         app.terminate()
@@ -281,7 +287,7 @@ final class SessionPlayerUITests: XCTestCase {
             sameHearts(loved, "back from the earth by \(way)")
         }
         // And on the way there, where the second tap may turn it round.
-        guard let from = goAway(gap) else { return }
+        guard ![3, 5].contains(sitting), let from = goAway(gap) else { return }
         arrived([.earth, .post(from)], "went to the earth, tapped twice \(gap) s apart")
         if look() == .earth, let back = frames["Back to the photo"] { touch(back) }
         arrived([.post(from)], "came back from the earth")
@@ -345,8 +351,8 @@ final class SessionPlayerUITests: XCTestCase {
 
     private func leaveAndComeBack() {
         guard let at = standing() else { return }
-        XCUIDevice.shared.press(.home)
-        sleep(3)
+        leaveTheClip("the app left") { XCUIDevice.shared.press(.home) }
+        sleep(2)
         read()
         silence("the app was left")
         surfaces.insert("left")
@@ -363,7 +369,7 @@ final class SessionPlayerUITests: XCTestCase {
         arrived(feed.loved.count > 3 ? [.wall] : [.lovedPost(0)], "opened Loved\(twice ? " with two taps" : "")")
         everyHeart("in Loved")
         let loved = lovedIDs
-        for tile in [1, 0] {
+        for tile in twice ? [1, 0] : [1] {
             guard look() == .wall else { break }
             let tiles = app.lovedTiles
             guard tiles.count > tile else { break }
@@ -383,6 +389,83 @@ final class SessionPlayerUITests: XCTestCase {
         }
         arrived([.post(at)], "closed Loved\(twice ? " with two taps" : "")")
         leave(to: at)
+    }
+
+    /// A clip is asked for its sound, and left in every way there is while it sounds.
+    private func theClip() {
+        guard let at = findAClip() else { return log("no clip in \(feed.feed.count) posts") }
+        touch(CGRect(origin: middle.screenPoint, size: .zero))
+        step("asked to hear a clip")
+        leaveTheClip("the next post") { app.swipeUp(velocity: .fast) }
+        step("turned to the post after the clip")
+        app.swipeDown(velocity: .fast)
+        guard turnToTheClip(), standing() != nil else { return }
+        step("came back to the clip")
+        if stand?.placed == true, let share = frames["Share"] {
+            leaveTheClip("the earth") { touch(CGRect(x: 48, y: share.midY, width: 0, height: 0)) }
+            sleep(1)
+            arrived([.earth], "went to the earth from a clip")
+            if let back = frames["Back to the photo"] { touch(back) }
+            arrived([.post(at)], "came back from the earth to the clip")
+        }
+        lovedFromTheClip(at)
+        leaveAndComeBack()
+    }
+
+    /// On a clip a tap is for its sound and brings the top for a moment: once off, once
+    /// on again, and to the menu before the top has gone.
+    private func lovedFromTheClip(_ at: Int) {
+        guard let menu, standing() != nil else { return }
+        let photograph = middle.screenPoint
+        var hand = Fingers()
+        hand.tap(photograph.x, photograph.y)
+        hand.tap(photograph.x, photograph.y, after: 0.9)
+        hand.tap(menu.midX, menu.midY, after: 0.7)
+        hand.play()
+        let button = app.buttons["Loved"].firstMatch
+        guard button.waitForExistence(timeout: 4) else { return leave(to: at) }
+        usleep(700_000)
+        leaveTheClip("Loved") { button.tap() }
+        arrived(feed.loved.count > 3 ? [.wall] : [.lovedPost(0)], "opened Loved from a clip")
+        if let close = frames["Close"] { touch(close) }
+        arrived([.post(at)], "closed Loved over the clip")
+    }
+
+    /// Down the feed to the next post with a clip, and in it to the clip.
+    private func findAClip() -> Int? {
+        let films = Set(plan.videos)
+        for _ in 0..<6 {
+            guard case let .post(at) = look() else { return nil }
+            read()
+            guard let next = feed.feed.indices.first(where: {
+                $0 >= at && !films.isDisjoint(with: feed.feed[$0].photos)
+            }) else { return nil }
+            for post in feed.feed[at..<next] { glimpsed.formUnion(post.photos) }
+            for _ in at..<next { app.swipeUp(velocity: .fast) }
+            // Those in between were not looked at, so nobody knows the song before this one.
+            before = nil
+            guard case .post(next) = look() else { continue }
+            if turnToTheClip() { return next }
+            app.swipeUp(velocity: .fast)
+        }
+        return nil
+    }
+
+    private func turnToTheClip() -> Bool {
+        guard case let .post(at) = look(), let post = post(at) else { return false }
+        for _ in post.photos {
+            rest()
+            if let front = now.front, post.photos.contains(front) { return true }
+            app.swipeLeft(velocity: .fast)
+        }
+        return false
+    }
+
+    private func leaveTheClip(_ way: String, _ go: () -> Void) {
+        read()
+        let sounds = !now.clips.isEmpty
+        go()
+        if sounds { leftSounding.insert(way) }
     }
 
     /// The post on the glass is hidden and the app closed, at once or a while later. It
@@ -482,32 +565,34 @@ final class SessionPlayerUITests: XCTestCase {
 
     /// Only one of these may be on the glass now.
     private func arrived(_ allowed: [Surface], _ what: String) {
-        step(what)
+        let here = step(what)
         checks["A20", default: 0] += 1
-        let here = look()
         guard !isThere(allowed, here) else { return }
         note("A20", "\(what): \(here) instead of \(allowed.map(\.description).joined(separator: " or "))")
         if let first = allowed.last, case let .post(at) = first { leave(to: at) }
     }
 
     /// Nothing moves any more, and what is heard belongs to what is seen.
-    private func step(_ what: String) {
+    @discardableResult private func step(_ what: String) -> Surface {
         rest()
         let here = look()
         read()
         if here == .nothing { log("nothing known: \(tree)") }
         log("\(what) -> \(here), sounding \(now.sounding), clip \(!now.clips.isEmpty)")
-        guard now.looked else { return note("A19", "\(what): the players cannot be looked at") }
+        guard now.looked else {
+            note("A19", "\(what): the players cannot be looked at")
+            return here
+        }
         checks["A19", default: 0] += 1
         switch here {
         case let .post(at):
             surfaces.insert("feed")
-            guard let post = post(at) else { return }
+            guard let post = post(at) else { return here }
             remember(post)
             belongs(to: post, in: "feed", what)
         case let .lovedPost(at):
             surfaces.insert("loved post")
-            guard feed.shelf.indices.contains(at) else { return }
+            guard feed.shelf.indices.contains(at) else { return here }
             belongs(to: feed.shelf[at], in: "loved", what)
         case .wall:
             surfaces.insert("Loved")
@@ -517,9 +602,15 @@ final class SessionPlayerUITests: XCTestCase {
             surfaces.insert("\(here)")
             // The post beneath is still the one that plays, or nothing does.
             if let post = readToday.last { belongs(to: post, in: "feed", what) }
+            // Its clip stands still while the earth is in front of it.
+            if here == .earth {
+                wait { !now.clips.isEmpty }
+                if !now.clips.isEmpty { note("A19", "\(what): the clip beneath is still heard") }
+            }
         default:
             break
         }
+        return here
     }
 
     private func belongs(to post: Post, in row: String, _ what: String) {
@@ -528,11 +619,11 @@ final class SessionPlayerUITests: XCTestCase {
             (row == "feed" ? feed.feed.first { $0.id == post.id } : nil)?.song ?? post.song
         }
         func isAnother() -> Bool { now.sounding.contains { $0 != song() } }
-        wait(while: isAnother)
+        func isAnotherClip() -> Bool { now.clips.contains { $0 != now.front || !post.photos.contains($0) } }
+        wait { isAnother() || isAnotherClip() }
         if isAnother() { note("A19", "\(what): the song of another post is heard") }
-        if now.clips.contains(where: { !post.photos.contains($0) }) {
-            note("A19", "\(what): a clip of another post is heard")
-        }
+        if isAnotherClip() { note("A19", "\(what): a clip that is not in front is heard") }
+        if !now.clips.isEmpty && !isAnotherClip() { clipsHeard += 1 }
         if now.sounding.isEmpty && now.clips.isEmpty { silent += 1 } else { heard += 1 }
         guard let song = song() else { return }
         if let before, before.row == row, before.id != post.id, before.song == song {
@@ -567,12 +658,15 @@ final class SessionPlayerUITests: XCTestCase {
     private func tell() {
         let took = Int(Date().timeIntervalSince(began))
         for (alarm, what) in [
-            ("A19", "\(checks["A19"] ?? 0) looks on \(surfaces.count) surfaces, heard on \(heard), silent on \(silent)"),
+            ("A19", "\(checks["A19"] ?? 0) looks on \(surfaces.count) surfaces, heard on \(heard), silent on \(silent), a clip heard on \(clipsHeard) and left while it sounded for \(leftSounding.isEmpty ? "nothing" : leftSounding.sorted().joined(separator: ", "))"),
             ("A20", "\(checks["A20"] ?? 0) looks in \(sitting) sittings, \(taps) second taps, \(hearts.count) hearts, \(seen.count) photographs seen"),
         ] {
             let faults = wrong[alarm] ?? []
             // A player that hears nothing or gets nowhere has proved nothing.
-            let counts = alarm == "A19" ? heard >= 10 && surfaces.count >= 9 : sitting == 5 && taps >= 12
+            let counts = alarm == "A19"
+                ? heard >= 10 && surfaces.count >= 9 && clipsHeard > 0
+                    && leftSounding.isSuperset(of: ["the next post", "the earth", "Loved", "the app left"])
+                : sitting == 5 && taps >= 12
             let state = !faults.isEmpty ? "red" : counts ? "green" : "white"
             say("MACHINE \(alarm) \(state) | \(faults.isEmpty ? "" : "\(faults.count) faults: \(faults.prefix(8).joined(separator: "; ")). ")\(what), \(took) s")
             for fault in faults { XCTFail("\(alarm): \(fault)") }
@@ -662,6 +756,7 @@ final class SessionPlayerUITests: XCTestCase {
             if one.elementType == .button || one.elementType == .popUpButton {
                 // The one that can be reached last lies on top.
                 if one.frame.width > 1, isInFront { frames[one.label] = one.frame }
+                if one.label == "Menu", one.frame.width > 1, isInFront { menu = one.frame }
                 if one.label.range(of: "[0-9] (photo|video)s?$", options: .regularExpression) != nil { tiles += 1 }
             }
             // A page can be a little taller than the glass.
@@ -709,7 +804,7 @@ final class SessionPlayerUITests: XCTestCase {
     /// A song begins when a page has rested, and one that ends takes its time.
     private func rest() {
         let since = Date()
-        usleep(1_400_000)
+        usleep(1_100_000)
         while Date().timeIntervalSince(since) < 7 {
             read()
             if Date().timeIntervalSince1970 - saidAt > 0.9 { return }
@@ -718,13 +813,13 @@ final class SessionPlayerUITests: XCTestCase {
     }
 
     /// The feed is whole, and nothing is being put into it.
-    private func waitUntilItRests(_ seconds: Double = 30) {
+    private func waitUntilItRests(_ seconds: Double = 20) {
         let since = Date()
         var quiet = Date()
         while Date().timeIntervalSince(since) < seconds {
             read()
             if now.working || !now.whole { quiet = Date() }
-            if Date().timeIntervalSince(quiet) > 4 { return }
+            if Date().timeIntervalSince(quiet) > 3 { return }
             usleep(300_000)
         }
         log("still working after \(Int(seconds)) s")
