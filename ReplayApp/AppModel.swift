@@ -1158,8 +1158,9 @@ final class AppModel {
             }
             noteWaitReturned(after: away)
             // A pass behind a finished feed can give up during a glance at Control
-            // Center, and nothing else begins it again.
-            if phase == .indexing, !isIndexing, passLaunchInFlight == nil { checkLibrary() }
+            // Center, and nothing else begins it again. It may still be on its way out,
+            // so the next one is asked for whether or not one runs.
+            if phase == .indexing { checkLibrary() }
         } else {
             // The way back passes through `.inactive` too, and that is not
             // leaving again.
@@ -2372,12 +2373,14 @@ final class AppModel {
         if phase != .ready {
             if firstFeedGateSatisfied {
                 arrive()
-            } else if persisted.checkpoint.lastCompletedAt == nil {
+            } else if persisted.checkpoint.lastCompletedAt == nil
+                        || !persisted.feedState.queue.isEmpty {
+                // Behind a finished feed there are posts, and a pass reads them:
+                // the one that runs, or the one `rerankCurrentIndex` asks for.
                 phase = .indexing
             }
-            // Behind a finished feed the wait belongs to the pass that put it up, and
-            // ends with it. A refill that finds nothing, because every post is hidden,
-            // has nobody who would end one: the page that says so stays.
+            // A refill that finds nothing, because every post is hidden, has nobody who
+            // would end a wait: the page that says so stays.
         }
 
         for (stage, seconds) in output.stageTimings {

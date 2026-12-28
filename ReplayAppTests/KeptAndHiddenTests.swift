@@ -355,6 +355,36 @@ final class KeptAndHiddenTests: XCTestCase {
         model.libraryCheck?.cancel()
     }
 
+    /// The refill can bring a post that nobody has read for words yet. Until it is read
+    /// the page must not say that every post is hidden.
+    func testARefillThatIsStillReadIsWaitedFor() async {
+        let only = post("only", ["1"]), next = post("next", ["2"])
+        let model = model([only, next]) {
+            $0.feedState.rulesEpoch = PipelineRules.epoch
+            $0.signals["2"]?.textReadLongestSide = nil
+        }
+        model.photoAuthorization = .authorized
+        model.phase = .ready
+        model.hide(post: only)
+        model.refillTask?.cancel()
+        model.justHidden = nil
+        model.completePassForTesting()
+        XCTAssertEqual(model.phase, .emptyLibrary)
+        await model.rerankCurrentIndex()
+        XCTAssertEqual(model.persisted.feedState.queue.map(\.id), ["next"])
+        XCTAssertTrue(model.posts.isEmpty, "the test needs one that is unread")
+        XCTAssertEqual(model.phase, .indexing)
+        XCTAssertNotNil(model.libraryCheck, "a wait that nobody ends")
+        model.libraryCheck?.cancel()
+
+        // The pass that was asked for reads it, and its end lets the reader in.
+        model.persisted.signals["2"]?.textReadLongestSide = 1_024
+        model.unmeasurableAssetIDs = ["2"]
+        model.completePassForTesting()
+        XCTAssertEqual(model.phase, .ready)
+        XCTAssertEqual(model.posts.map(\.id), ["next"])
+    }
+
     /// A pass behind a finished feed can stop while Control Center is open. The wait it
     /// had put up is somebody's again when they are back.
     func testAWaitWithoutAPassIsTakenUpAgain() {
@@ -366,6 +396,35 @@ final class KeptAndHiddenTests: XCTestCase {
         model.setSceneActive(true)
         XCTAssertNotNil(model.libraryCheck)
         model.libraryCheck?.cancel()
+    }
+
+    /// A pass that has given up still finishes its looks and writes the index. Whoever is
+    /// back before that is waiting for the next one.
+    func testAWaitIsTakenUpAgainWhileItsPassIsLeaving() async throws {
+        let model = model([]) {
+            $0.checkpoint.hasDeferredLibraryChange = true
+            $0.assets = [AssetRecord(stableID: "1", creationDate: .now)]
+        }
+        model.photoAuthorization = .authorized
+        model.phase = .indexing
+        model.launchIndex(reason: .libraryChange)
+        // A pass gives up over a photograph, so it knows the library by then.
+        while !model.passHasReadTheLibrary { await Task.yield() }
+        XCTAssertTrue(model.isIndexing)
+        XCTAssertEqual(model.phase, .indexing)
+        let leaving = model.indexTask
+        let passes = model.passesEnteredThisProcess
+        model.setSceneActive(false)
+        model.setSceneActive(true)
+        model.ensurePassAlive()
+        leaving?.cancel()
+        await leaving?.value
+        for _ in 0..<100 where model.passesEnteredThisProcess == passes {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertGreaterThan(model.passesEnteredThisProcess, passes, "a wait that nobody ends")
+        model.libraryCheck?.cancel()
+        model.indexTask?.cancel()
     }
 
     /// A pass that began before a story was hidden tells it again under another id.
