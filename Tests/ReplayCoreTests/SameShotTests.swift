@@ -494,6 +494,28 @@ struct SameShotTests {
         #expect(try hearts(loved: false) == [])
     }
 
+    /// Two takes twelve seconds apart came back through a chat together, and one of the
+    /// copies is marked.
+    @Test("A heart goes to the take whose copy has it", arguments: [true, nil])
+    func theHeartIsOfThatTake(camera: Bool?) throws {
+        func left(marked: String?) throws -> [[String]] {
+            var roll = Roll()
+            let one = Scene(1).plate(), two = Scene(1).plate(x: 0.02, side: 0.97)
+            roll.add("take 1", at: 0, print: 1, faces: 1, camera: camera, plate: one)
+            roll.add("take 2", at: 12, print: 1, off: 0.1, faces: 1, camera: camera, plate: two)
+            roll.add("copy 1", at: 1_800, print: 1, off: 0.02, faces: 1, size: 2_048,
+                     star: marked == "copy 1", camera: false, plate: Scene(1).plate(gain: 0.95))
+            roll.add("copy 2", at: 1_805, print: 1, off: 0.11, faces: 1, size: 2_048,
+                     star: marked == "copy 2", camera: false,
+                     plate: Scene(1).plate(x: 0.02, side: 0.97, gain: 0.95))
+            let (posts, assets) = try roll.lastLook([["copy 1"], ["copy 2"]])
+            return posts + [assets.values.filter(\.isFavorite).map(\.stableID).sorted()]
+        }
+        #expect(try left(marked: "copy 2") == [["take 2"], ["copy 2", "take 2"]])
+        #expect(try left(marked: "copy 1") == [["take 1"], ["copy 1", "take 1"]])
+        #expect(try left(marked: nil) == [["take 1"], []])
+    }
+
     /// What is left of this post beside sixteen full ones. "again" is the first picture of
     /// the first of them, saved again.
     private func besideAFullFeed(_ post: [String], of roll: Roll) throws -> [[String]] {

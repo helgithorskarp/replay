@@ -90,7 +90,7 @@ extension FeedRanker {
         outcome.loved = shown.filter { id in
             let others = left + (loved.contains(id) ? shot.copies(of: id) : [])
             return hearts.contains(id) || others.contains {
-                ($0.isFavorite || hearts.contains($0.stableID))
+                (shot.isLoved($0.stableID) || hearts.contains($0.stableID))
                     && SameShot.isMade(id, of: $0.stableID, in: shot)
             }
         }
@@ -127,7 +127,10 @@ extension FeedRanker {
                 let found = SameShot.source(of: id, in: shot), source = found.id
                 guard source != id else { continue }
                 if found.hasTheirHeart { hearts.insert(source) }
-                if shot.copies(of: source).contains(where: \.isFavorite) {
+                // The takes seconds beside it count as copies too, and have hearts of their own.
+                if shot.copies(of: source).contains(where: {
+                    $0.isFavorite && SameShot.isMade(source, of: $0.stableID, in: shot)
+                }) {
                     loved.insert(source)
                 }
                 // Already up in another post: the last look takes this copy out.
