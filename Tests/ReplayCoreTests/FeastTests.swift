@@ -1,0 +1,182 @@
+import Foundation
+import Testing
+@testable import ReplayCore
+
+/// A day carries the name of a feast only when somebody kept it, and a date only when
+/// the camera knew it.
+@Suite struct FeastTests {
+    /// Eight ordinary days, and one more that a test decides about.
+    private struct Library {
+        var assets: [AssetRecord]
+        var signals: [String: VisionSignals]
+        let day: Set<String>
+
+        /// - Parameter shown: what the reader of pictures saw on the pictures of the day.
+        init(_ date: String, shown: String? = nil, sure: Double = 0.9, zoneless: Bool = false) {
+            (assets, signals) = InventedRoll.days(9, framesPerDay: 6)
+            // Away from every feast, whatever day the test asks about.
+            for at in assets.indices { assets[at].creationDate -= 200 * 86_400 }
+            let start = ISO8601DateFormatter().date(from: date)!
+            day = Set((0..<6).map { "roll-4-\($0)" })
+            for shot in 0..<6 {
+                let at = 24 + shot
+                assets[at].creationDate = start.addingTimeInterval(Double(shot) * 600)
+                if zoneless {
+                    assets[at].coordinate = nil
+                    assets[at].timeZoneIdentifier = nil
+                }
+                signals[assets[at].stableID]?.aestheticScore = 0.9
+                if let shown {
+                    signals[assets[at].stableID]?.sceneLabels
+                        .append(SceneLabel(shown, confidence: sure))
+                }
+            }
+        }
+
+        /// The first ordinary day, moved and given something to show.
+        mutating func also(_ date: String, shows label: String, as change: (inout AssetRecord) -> Void = { _ in }) {
+            for shot in 0..<6 {
+                assets[shot].creationDate = ISO8601DateFormatter().date(from: date)!
+                    .addingTimeInterval(Double(shot) * 600)
+                signals[assets[shot].stableID]?.sceneLabels.append(SceneLabel(label, confidence: 0.9))
+                change(&assets[shot])
+            }
+        }
+
+        /// Six different pictures, so that one post tells them all.
+        mutating func varied() {
+            for shot in 0..<6 {
+                signals["roll-4-\(shot)"]?.featureVector = (0..<16).map { $0 == shot ? 1 : 0 }
+            }
+        }
+
+        func feed(_ zone: TimeZone = .gmt, after state: FeedState = FeedState()) -> [PostSpec] {
+            var input = InventedRoll.input(assets: assets, signals: signals)
+            input.deviceTimeZone = zone
+            input.feedState = state
+            input.retainedQueueIsLocked = !state.queue.isEmpty
+            input.retainedQueueIsFinished = !state.queue.isEmpty
+            return ReplayPipeline.run(input).state.queue
+        }
+
+        func posts(_ zone: TimeZone = .gmt) -> [PostSpec] {
+            feed(zone).filter { !day.isDisjoint(with: $0.orderedAssetIDs) }
+        }
+
+        /// What the posts of that day are headed with.
+        func said(_ zone: TimeZone = .gmt) -> Set<String> { Set(posts(zone).map(\.headline)) }
+    }
+
+    @Test func anOrdinaryDayHasADate() {
+        #expect(Library("2024-02-14T12:00:00Z").said() == ["February 14, 2024"])
+        #expect(Library("2023-10-31T12:00:00Z").said() == ["October 31, 2023"])
+        #expect(Library("2023-12-25T12:00:00Z").said() == ["December 25, 2023"])
+        #expect(Library("2023-12-31T08:00:00Z").said() == ["December 31, 2023"])
+    }
+
+    @Test func aFeastSomebodyKeptHasItsName() {
+        #expect(Library("2024-02-14T12:00:00Z", shown: "bouquet").said() == ["Valentine's Day 2024"])
+        #expect(Library("2023-10-31T12:00:00Z", shown: "costume").said() == ["Halloween 2023"])
+        #expect(Library("2023-12-24T12:00:00Z", shown: "christmas_tree").said() == ["Christmas 2023"])
+        #expect(Library("2023-12-31T18:00:00Z").said() == ["New Year's Eve 2023"])
+        #expect(Library("2023-12-31T08:00:00Z", shown: "sparkler").said() == ["New Year's Eve 2023"])
+        #expect(Library("2024-01-01T12:00:00Z").said() == ["New Year's Day 2024"])
+        // A guess is not a sign, and neither is the sign of another day.
+        #expect(Library("2023-10-31T12:00:00Z", shown: "costume", sure: 0.4).said() == ["October 31, 2023"])
+        #expect(Library("2023-10-31T12:00:00Z", shown: "bouquet").said() == ["October 31, 2023"])
+    }
+
+    /// The soup on Christmas Eve shows no tree. The library of somebody who has one does.
+    @Test func aLibraryKeepsChristmasOrDoesNot() {
+        var library = Library("2023-12-24T12:00:00Z")
+        library.also("2021-12-18T12:00:00Z", shows: "christmas_tree")
+        #expect(library.said() == ["Christmas 2023"])
+
+        // A tree in June is a tree, and a card somebody sent is their Christmas.
+        library = Library("2023-12-24T12:00:00Z")
+        library.also("2021-06-18T12:00:00Z", shows: "christmas_tree")
+        #expect(library.said() == ["December 24, 2023"])
+        library = Library("2023-12-24T12:00:00Z")
+        library.also("2021-12-18T12:00:00Z", shows: "christmas_tree") {
+            $0.hasCameraMetadata = false
+            $0.sourceHints = [.shared]
+        }
+        #expect(library.said() == ["December 24, 2023"])
+        library = Library("2023-12-24T12:00:00Z")
+        library.also("2021-12-18T12:00:00Z", shows: "christmas_tree") { $0.isScreenshot = true }
+        #expect(library.said() == ["December 24, 2023"])
+    }
+
+    /// Half past nine in the morning of New Year's Day in Japan, by a camera that says
+    /// neither where nor on which clock. In New York it is still the evening before.
+    @Test func aFeastNeedsTheSameDayOnEveryClockTheLibraryKnows() throws {
+        let newYork = try #require(TimeZone(identifier: "America/New_York"))
+        var library = Library("2024-01-01T00:30:00Z", zoneless: true)
+        for at in library.assets.indices where !library.day.contains(library.assets[at].stableID) {
+            library.assets[at].coordinate = Coordinate(latitude: 35.68, longitude: 139.76)
+            library.assets[at].timeZoneIdentifier = "Asia/Tokyo"
+        }
+        #expect(library.said(newYork) == ["December 31, 2023"])
+        // Once the day is known it has its name.
+        for at in library.assets.indices { library.assets[at].timeZoneIdentifier = "GMT+0900" }
+        #expect(library.said(newYork) == ["New Year's Day 2024"])
+    }
+
+    /// What somebody has read stays, whichever picture is deleted, and also in a feed that
+    /// was made before anybody asked about feasts.
+    @Test func aPostKeepsTheNameItWasReadWith() throws {
+        var library = Library("2023-10-31T12:00:00Z")
+        for id in library.day { library.signals[id]?.sceneLabels.append(SceneLabel("costume", confidence: 0.3)) }
+        library.varied()
+        let sign = "roll-4-2"
+        library.signals[sign]?.sceneLabels.append(SceneLabel("jack_o_lantern", confidence: 0.9))
+        let post = try #require(library.posts().first { $0.orderedAssetIDs.contains(sign) && $0.orderedAssetIDs.count > 2 })
+        #expect(post.headline == "Halloween 2023")
+        let known = Dictionary(uniqueKeysWithValues: library.assets.map { ($0.stableID, $0) })
+        func without(_ gone: Set<String>, of post: PostSpec) -> PostSpec? {
+            post.removing(gone, assets: known, deviceTimeZone: .gmt, configuration: .default)
+        }
+        #expect(without([sign], of: post)?.headline == "Halloween 2023")
+
+        var old = post
+        old.captionInputs?.dayWitness = nil
+        #expect(old.caption(for: Locale(identifier: "en_US")).date == "Halloween 2023")
+        #expect(without([sign], of: old)?.headline == "Halloween 2023")
+
+        // A chapter that was cut off before anybody saw it says what it shows itself.
+        var part = try #require(post.captionInputs)
+        let time = try #require(known[sign]?.creationDate)
+        part.startDate = time + 1
+        part.endDate = max(part.endDate, time + 2)
+        CaptionOccasionFacts.restate(&part)
+        #expect(part.holiday == nil)
+        #expect(part.weekday == "Tuesday")
+    }
+
+    /// From four in the afternoon, and not because the morning was deleted.
+    @Test func aDateStaysADate() throws {
+        // Where these pictures are taken it is an hour later.
+        var library = Library("2023-12-31T14:35:00Z")
+        library.varied()
+        let post = try #require(library.posts().max { $0.orderedAssetIDs.count < $1.orderedAssetIDs.count })
+        #expect(post.headline == "December 31, 2023")
+        let known = Dictionary(uniqueKeysWithValues: library.assets.map { ($0.stableID, $0) })
+        let morning = Set(["roll-4-0", "roll-4-1", "roll-4-2"])
+        let left = post.removing(morning, assets: known, deviceTimeZone: .gmt, configuration: .default)
+        #expect(left?.headline == "December 31, 2023")
+    }
+
+    @Test func anOldSheetIsReadWithoutTheWitness() throws {
+        let post = try #require(Library("2023-10-31T12:00:00Z").posts().first)
+        let sheet = try #require(post.captionInputs)
+        #expect(sheet.dayWitness != nil)
+        let written = try JSONEncoder().encode(sheet)
+        #expect(try JSONDecoder().decode(CaptionInputs.self, from: written) == sheet)
+        var old = try #require(JSONSerialization.jsonObject(with: written) as? [String: Any])
+        #expect(old.removeValue(forKey: "dayWitness") != nil)
+        let read = try JSONDecoder().decode(
+            CaptionInputs.self, from: JSONSerialization.data(withJSONObject: old)
+        )
+        #expect(read.dayWitness == nil)
+    }
+}

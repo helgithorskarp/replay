@@ -70,6 +70,10 @@ public struct PostGenerationContext: Sendable {
     /// trip is not dated in the device's zone. Captions only; clustering and day
     /// bucketing never read this.
     public var captionZoneTimeline: [(date: Date, identifier: String)]
+    /// Every zone of that timeline once, and whether the library's owner keeps Christmas.
+    /// Read once, for the captions of all posts.
+    let knownZones: [TimeZone]
+    let keepsChristmas: Bool
     /// The interest floor, computed once per context: the frames allowed to be the
     /// whole page. A full-bleed card claims the picture is worth the whole screen.
     /// Dull frames from the user's own camera must not be judged junk by what they
@@ -243,6 +247,11 @@ public struct PostGenerationContext: Sendable {
                     .map { (date: asset.creationDate, identifier: $0) }
             }
             .sorted { $0.date < $1.date }
+        knownZones = Set(captionZoneTimeline.map(\.identifier))
+            .compactMap(TimeZone.init(identifier:))
+        keepsChristmas = CaptionOccasionFacts.keepsChristmas(
+            assets, signals: signals, deviceTimeZone: deviceTimeZone
+        )
         if let head = configuration.worthinessProbe {
             let looks = RuleSwitches.isDisabled("interest.scenery")
                 ? [] : assets.compactMap { signals[$0.stableID]?.aestheticScore }.sorted()
@@ -6422,15 +6431,10 @@ public enum PostCandidateGenerator {
         )
         let anchorDate = earliestAsset?.creationDate ?? context.referenceDate
         let zone = timeFacts.anchorZone
-        let parts = ReplayMath.localComponents(
-            anchorDate,
-            timeZone: zone,
-            components: [.month, .day]
-        )
         // What the place is called. The same ladder is asked by every pass that changes
         // these frames. See `PlaceNamer`.
         let named = context.placeNamer?.name(for: assets)
-        return CaptionInputs(
+        var inputs = CaptionInputs(
             startDate: anchorDate,
             endDate: latestAsset?.creationDate ?? context.referenceDate,
             // The season is a fact about the frames the post ships, derived from the same
@@ -6457,10 +6461,6 @@ public enum PostCandidateGenerator {
             longestVideoSeconds: videos.map(\.duration).max() ?? 0,
             isAfterDark: timeFacts.isAfterDark,
             weekday: CaptionOccasionFacts.weekday(anchorDate, timeZone: zone),
-            holiday: CaptionOccasionFacts.holiday(
-                month: parts.month ?? 0, day: parts.day ?? 0,
-                zoneIdentifier: timeFacts.startZoneIdentifier
-            ),
             hasFramePastMidnight: timeFacts.hasFramePastMidnight,
             memberLocalYearMonths: timeFacts.memberLocalYearMonths,
             spanSeconds: spanSeconds,
@@ -6479,8 +6479,14 @@ public enum PostCandidateGenerator {
             placeIsFar: placeFacts?.isFar ?? false,
             placeFirstVisit: placeFacts?.firstVisit ?? false,
             placeEverReturned: placeFacts?.everReturned ?? false,
-            placeHomecomingAfterDays: placeFacts?.homecomingAfterDays
+            placeHomecomingAfterDays: placeFacts?.homecomingAfterDays,
+            dayWitness: CaptionOccasionFacts.witness(
+                of: assets, zoneIdentifier: timeFacts.startZoneIdentifier, zone: zone,
+                context: context
+            )
         )
+        inputs.holiday = CaptionOccasionFacts.feast(of: inputs)
+        return inputs
     }
 
     // Weekday and holiday names come from `CaptionOccasionFacts`, because every pass

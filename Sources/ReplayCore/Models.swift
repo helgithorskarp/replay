@@ -917,6 +917,9 @@ public struct CaptionInputs: Codable, Hashable, Sendable {
     public var memberLocalYearMonths: [Int]
     public var weekday: String?
     public var holiday: String?
+    /// What was known about the day when the post was made. A post without it was made
+    /// before anybody asked, and keeps the words it has.
+    public var dayWitness: DayWitness?
 
     // MARK: - Facts measured when the post is built
 
@@ -1029,7 +1032,8 @@ public struct CaptionInputs: Codable, Hashable, Sendable {
         placeIsFar: Bool = false,
         placeFirstVisit: Bool = false,
         placeEverReturned: Bool = false,
-        placeHomecomingAfterDays: Int? = nil
+        placeHomecomingAfterDays: Int? = nil,
+        dayWitness: DayWitness? = nil
     ) {
         self.startDate = startDate
         self.endDate = endDate
@@ -1068,6 +1072,7 @@ public struct CaptionInputs: Codable, Hashable, Sendable {
         self.placeFirstVisit = placeFirstVisit
         self.placeEverReturned = placeEverReturned
         self.placeHomecomingAfterDays = placeHomecomingAfterDays
+        self.dayWitness = dayWitness
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -1109,6 +1114,7 @@ public struct CaptionInputs: Codable, Hashable, Sendable {
         case placeFirstVisit
         case placeEverReturned
         case placeHomecomingAfterDays
+        case dayWitness
     }
 
     public init(from decoder: Decoder) throws {
@@ -1214,6 +1220,9 @@ public struct CaptionInputs: Codable, Hashable, Sendable {
         placeHomecomingAfterDays = try container.decodeIfPresent(
             Int.self, forKey: .placeHomecomingAfterDays
         )
+        dayWitness = try container.decodeIfPresent(
+            DayWitness.self, forKey: .dayWitness
+        )
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -1274,6 +1283,7 @@ public struct CaptionInputs: Codable, Hashable, Sendable {
         try container.encodeIfPresent(
             placeHomecomingAfterDays, forKey: .placeHomecomingAfterDays
         )
+        try container.encodeIfPresent(dayWitness, forKey: .dayWitness)
     }
 }
 

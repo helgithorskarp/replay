@@ -446,11 +446,95 @@ enum CaptionOccasionFacts {
             inputs.holiday = nil
             return
         }
+        inputs.weekday = weekday(inputs.startDate, timeZone: inputs.captionZones.start)
+        inputs.holiday = feast(of: inputs)
+    }
+
+    /// The name of the post's day, if somebody kept it. Without a witness, which is a post
+    /// made before anybody asked, the calendar decides.
+    static func feast(of inputs: CaptionInputs) -> String? {
         let zone = inputs.captionZones.start
-        inputs.weekday = weekday(inputs.startDate, timeZone: zone)
-        inputs.holiday = holiday(
-            inputs.startDate, timeZone: zone,
-            zoneIdentifier: inputs.startTimeZoneIdentifier
+        func name(_ date: Date, _ zone: TimeZone) -> String? {
+            holiday(date, timeZone: zone, zoneIdentifier: inputs.startTimeZoneIdentifier)
+        }
+        guard let feast = name(inputs.startDate, zone) else { return nil }
+        guard let witness = inputs.dayWitness else { return feast }
+        // On a clock nobody knows, the day has to be this one on all the clocks there are.
+        if inputs.startTimeZoneIdentifier == nil {
+            for clock in witness.clocks.compactMap(TimeZone.init(secondsFromGMT:))
+            where name(inputs.startDate, clock) != feast || name(inputs.endDate, clock) != feast {
+                return nil
+            }
+        }
+        guard !RuleSwitches.isDisabled("caption.feastShown") else { return feast }
+        let isShown = witness.shown.contains { inputs.startDate <= $0 && $0 <= inputs.endDate }
+        switch feast {
+        case "Christmas": return isShown || witness.keepsChristmas ? feast : nil
+        case "Halloween", "Valentine's Day": return isShown ? feast : nil
+        case "New Year's Eve":
+            let hour = ReplayMath.localComponents(
+                inputs.startDate, timeZone: zone, components: [.hour]
+            ).hour ?? 0
+            return isShown || hour >= 16 ? feast : nil
+        default: return feast
+        }
+    }
+
+    /// What a picture of the feast shows, in the words of the system's reader of pictures.
+    private static let signs: [String: Set<String>] = [
+        "Christmas": ["christmas_tree", "christmas_decoration", "santa_claus"],
+        "Halloween": ["jack_o_lantern", "costume", "skeleton", "spiderweb", "pumpkin"],
+        "Valentine's Day": ["bouquet", "rose", "gift"],
+        "New Year's Eve": ["fireworks", "sparkler", "sparkling_wine"],
+    ]
+
+    /// One bar for all these words. Of the pictures of thirteen invented people every wrong
+    /// one lies below .37 (dancers as costumes, a wedding as a Christmas tree, a staircase
+    /// as a bouquet) and all from .43 on are right.
+    private static let certain = 0.5
+
+    private static func shows(_ feast: String, _ signal: VisionSignals?) -> Bool {
+        guard let signal, let words = signs[feast] else { return false }
+        return signal.sceneLabels.contains { $0.confidence >= certain && words.contains($0.label) }
+    }
+
+    /// Whether a picture of the library's owner, of any year, shows Christmas at Christmas
+    /// time. One that somebody sent shows only that somebody else keeps it.
+    static func keepsChristmas(
+        _ assets: [AssetRecord], signals: [String: VisionSignals], deviceTimeZone: TimeZone
+    ) -> Bool {
+        assets.contains { asset in
+            guard shows("Christmas", signals[asset.stableID]),
+                  !asset.sourceHints.contains(.shared),
+                  !asset.provenance.headerProvenAbsent,
+                  SavedContentProvenance.mayDescribe(asset) else { return false }
+            let day = ReplayMath.localComponents(
+                asset.creationDate,
+                timeZone: ReplayMath.timeZone(for: asset, fallback: deviceTimeZone),
+                components: [.month, .day]
+            )
+            return day.month == 12 || day.month == 1 && (day.day ?? 31) <= 6
+        }
+    }
+
+    /// What is known about the day of these pictures. `zoneIdentifier` is their own clock.
+    static func witness(
+        of assets: [AssetRecord], zoneIdentifier: String?, zone: TimeZone,
+        context: PostGenerationContext
+    ) -> DayWitness {
+        let shown = assets.filter { asset in
+            holiday(asset.creationDate, timeZone: zone, zoneIdentifier: zoneIdentifier)
+                .map { shows($0, context.signals[asset.stableID]) } ?? false
+        }
+        var clocks: [Int] = []
+        if zoneIdentifier == nil, let first = assets.map(\.creationDate).min(),
+           !RuleSwitches.isDisabled("caption.offsetZone") {
+            let all = context.knownZones.map { $0.secondsFromGMT(for: first) }
+            clocks = [all.min(), all.max()].compactMap(\.self)
+        }
+        return DayWitness(
+            keepsChristmas: context.keepsChristmas,
+            shown: shown.map(\.creationDate).sorted(), clocks: clocks
         )
     }
 
@@ -523,6 +607,18 @@ enum CaptionOccasionFacts {
         return zones.contains(identifier)
             || families.contains(where: identifier.hasPrefix)
     }
+}
+
+/// What was known about a post's day when it was made. It goes with the post, so its words
+/// do not change while somebody reads it, whatever the library shows later.
+public struct DayWitness: Codable, Hashable, Sendable {
+    /// A picture of the library shows that its owner keeps Christmas.
+    var keepsChristmas: Bool
+    /// When the pictures were taken that show the feast of their day.
+    var shown: [Date]
+    /// The library's clocks furthest west and furthest east, in seconds from Greenwich,
+    /// where the pictures do not say which is theirs.
+    var clocks: [Int]
 }
 
 struct CaptionZones {
