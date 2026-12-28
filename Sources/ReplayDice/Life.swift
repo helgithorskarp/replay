@@ -20,6 +20,8 @@ struct Life {
     var log: [String] = []
     /// What was on screen, kept apart from the feed's own memory.
     var read: [(photographs: Set<String>, at: Date)] = []
+    /// The stories that were on screen. One told again with other photographs is not new.
+    var readStories: Set<String> = []
     var checks: Checks
     var slowest = (seconds: 0.0, photographs: 0)
     let page: PageSize
@@ -164,10 +166,13 @@ struct Life {
         }
     }
 
-    /// Read before, by the photographs and not by what the app wrote down.
+    /// Read before, by the photographs and not by what the app wrote down: at least half of
+    /// them were on the screen, in one post or in several.
     func wasRead(_ post: PostSpec) -> Bool {
+        if readStories.contains(post.id) { return true }
         let own = Set(post.orderedAssetIDs)
-        return read.contains { $0.photographs.intersection(own).count * 2 >= own.count }
+        let seen = read.reduce(into: Set<String>()) { $0.formUnion($1.photographs.intersection(own)) }
+        return seen.count * 2 >= own.count
     }
 
     /// A visit on some day: the order it is read in.
@@ -277,6 +282,7 @@ struct Life {
             let posts = state.queue.prefix(depth)
             state = TellingHistory.markSeen(postIDs: Set(posts.map(\.id)), at: library.now, in: state)
             read += posts.map { (Set($0.orderedAssetIDs), library.now) }
+            readStories.formUnion(posts.map(\.id))
             lastVisit = library.now
             library.now += maker.dice.pick([7, 26, 24 * 90, 24 * 365]) * 3_600
             arrange()

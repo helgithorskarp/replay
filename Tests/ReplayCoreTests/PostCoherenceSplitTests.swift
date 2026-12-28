@@ -262,6 +262,66 @@ struct PostCoherenceSplitTests {
         #expect(ranked.posts.first?.orderedAssetIDs.count == 2)
     }
 
+    /// Two strangers on a page of leftovers, told as two posts.
+    private func strangers(
+        _ first: AssetRecord, _ second: AssetRecord, state: FeedState = FeedState()
+    ) throws -> [PostSpec] {
+        let assets = [first, second]
+        let cluster = ClusterCandidate(
+            id: "quarter:2025-Q3:residue", assetIDs: assets.map(\.stableID), lens: .season,
+            confidence: 0.9, features: ClusterFeatures(span: 77 * 86_400), cohesionScore: 0.9
+        )
+        var configuration = TuningConfiguration.default
+        configuration.openingCount = 0
+        configuration.maximumFeedPosts = 40
+        configuration.maximumHeroFraction = 0.9
+        return FeedRanker.rank(
+            try PostMaterializer.prepare(
+                candidates: [csCandidate("residue", cluster: cluster, assets: assets)],
+                tracks: [csTrack()]
+            ),
+            context: RankingContext(
+                assets: assets,
+                signals: Dictionary(uniqueKeysWithValues: assets.map {
+                    ($0.stableID, VisionSignals(
+                        assetID: $0.stableID, aestheticScore: 0.8,
+                        sceneLabels: [SceneLabel("outdoor", confidence: 0.85)]
+                    ))
+                }),
+                clusters: [cluster], feedState: state, referenceDate: csDate(2026, 1, 1),
+                configuration: configuration
+            )
+        ).posts
+    }
+
+    /// Other photographs under the id of a part somebody hid would go with it, and under that
+    /// of a loved one they would wear its heart.
+    @Test(arguments: [true, false])
+    func aPartNeverTakesTheIDOfWhatSomebodyChose(isHidden: Bool) throws {
+        let one = csAsset("baby-iceland", csDate(2025, 7, 4))
+        let other = csAsset("baby-california", csDate(2025, 9, 19))
+        let part = try #require(try strangers(one, other).first { $0.id.contains("#part") })
+        var state = FeedState()
+        if isHidden {
+            state.readerChoices.hide(
+                HiddenChoice(post: part, hiddenAt: csDate(2025, 12, 1), isStory: true)
+            )
+        } else {
+            state.readerChoices.love(part, at: csDate(2025, 12, 1))
+        }
+
+        let others = try strangers(
+            csAsset("baby-iceland-2", csDate(2025, 7, 6)),
+            csAsset("baby-greece", csDate(2025, 9, 21)), state: state
+        )
+        #expect(others.count == 2)
+        #expect(!others.contains { $0.id == part.id })
+        #expect(!others.contains(where: state.readerChoices.hasAHeart))
+
+        // The very same part is still known by its id.
+        #expect(try strangers(one, other, state: state).contains { $0.id == part.id })
+    }
+
     /// A rerun may not mint a part id the queue already holds: duplicate identifiers crash
     /// the feed's diffable snapshot.
     @Test

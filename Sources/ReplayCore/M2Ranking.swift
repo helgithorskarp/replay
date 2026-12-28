@@ -5599,6 +5599,13 @@ public enum FeedRanker {
             return prepared[index].spec.provenance.clusterID.contains("subject:\(pet)")
         }
 
+        /// The photographs of every post somebody hid or loved, by the id they know it under.
+        let choices = context.feedState.readerChoices
+        let chosen = Dictionary(
+            (choices.loved.map(\.post) + choices.hidden.map(\.post))
+                .map { ($0.id, Set($0.orderedAssetIDs)) },
+            uniquingKeysWith: { $0.union($1) }
+        )
         var builtDesk: EditorDesk?
         /// What a page of loose ends about several things is split into: the parts that
         /// may stand alone and the frames that may not. What a month merge gathered had
@@ -5798,10 +5805,17 @@ public enum FeedRanker {
             // A part id is positional and a bag's membership can drift between streamed
             // reruns, while the retained queue may still hold the earlier part. Two posts
             // with one id crash the feed's diffable snapshot, so a retained id is skipped.
+            // So is the id of a part somebody hid or loved, unless this is that part again:
+            // other photographs would be hidden with it, or wear its heart.
             let retainedIDs = Set(context.feedState.queue.map(\.id))
             var nextPartOffset = 1
-            func claimPartID() -> String {
-                while retainedIDs.contains("post:\(baseCandidateID)#part\(nextPartOffset)") {
+            func claimPartID(for part: [String]) -> String {
+                func isTaken(_ id: String) -> Bool {
+                    if retainedIDs.contains(id) { return true }
+                    guard let theirs = chosen[id] else { return false }
+                    return part.count(where: theirs.contains) * 2 < part.count
+                }
+                while isTaken("post:\(baseCandidateID)#part\(nextPartOffset)") {
                     nextPartOffset += 1
                 }
                 defer { nextPartOffset += 1 }
@@ -5828,7 +5842,7 @@ public enum FeedRanker {
                     child.candidate.eventIDs = broughtIn
                     child.spec.provenance.eventIDs = broughtIn
                 }
-                child.candidate.id = claimPartID()
+                child.candidate.id = claimPartID(for: partIDs)
                 child.candidate.orderedAssetIDs = partIDs
                 // A deterministic re-seed, so the exposure ledger counts the part as a
                 // telling of its own.
