@@ -69,12 +69,37 @@ public enum CropWindow {
             return isSliver ? Solved(rect: window(at: (1 - keep) / 2), pull: 1) : nil
         }
 
-        let held = musts(of: frame, framing, sideways: sideways, isTrim: isTrim)
+        var best: Place?, gentlest: Place?
+        for place in places(
+            for: keep, of: frame, framing, sideways: sideways, isTrim: isTrim, isSliver: isSliver
+        ) {
+            if place.score > best?.score ?? -.infinity { best = place }
+            if place.pull >= least,
+               gentlest.map({ (place.cut, -place.score) < ($0.cut, -$0.score) }) ?? true {
+                gentlest = place
+            }
+        }
+        // The best place decides: a worse one with more pull in it would be a
+        // way round the refusal.
+        guard let best, best.pull >= least || isSliver else { return nil }
+        // Where there is one, of those that keep enough the one that cuts no head.
+        let place = gentlest ?? best
+        return Solved(rect: window(at: place.start), pull: place.pull)
+    }
+
+    private typealias Place = (start: Double, score: Double, pull: Double, cut: Int)
+
+    /// Where a window of the share `keep` may start.
+    private static func places(
+        for keep: Double, of frame: TemplateFrame, _ framing: PhotoFraming,
+        sideways: Bool, isTrim: Bool, isSliver: Bool, holding more: [ClosedRange<Double>] = []
+    ) -> [Place] {
+        let held = musts(of: frame, framing, sideways: sideways, isTrim: isTrim) + more
         let first = held.map(\.lowerBound).min() ?? 1
         let last = held.map(\.upperBound).max() ?? 0
         var low = max(0, last - keep), high = min(1 - keep, first)
         if low > high {
-            guard isSliver else { return nil }
+            guard isSliver else { return [] }
             low = min(max(0, (low + high) / 2), 1 - keep)
             high = low
         }
@@ -86,14 +111,12 @@ public enum CropWindow {
         let heads = !sideways ? [] : facesThatMatter(framing.faces + frame.faces).map {
             span($0, sideways: true, before: 0.35, after: 0.35)
         }
-        typealias Place = (start: Double, score: Double, pull: Double, cut: Int)
-        var best: Place?, gentlest: Place?
-        for step in 0...steps {
+        return (0...steps).compactMap { step in
             let start = low + (high - low) * Double(step) / Double(steps)
             let end = start + keep
             if !isSliver, letters.contains(where: { line in
                 line.contains(start) && start > 0.002 || line.contains(end) && end < 0.998
-            }) { continue }
+            }) { return nil }
             let looked = attention.share(from: start, to: end)
             let stood = objects.share(from: start, to: end)
             // Of two windows that show as much, the one whose edges pass beside
@@ -102,21 +125,47 @@ public enum CropWindow {
             let cut = (start > 0.01 ? objects.height(at: start) : 0)
                 + (end < 0.99 ? objects.height(at: end) : 0)
             let score = (looked + stood) / 2 - 0.1 * cut - 0.15 * abs(start + keep / 2 - 0.5)
-            let place: Place = (start, score, min(looked, stood), heads.count {
+            return (start, score, min(looked, stood), heads.count {
                 $0.lowerBound < start - 1e-9 || $0.upperBound > end + 1e-9
             })
-            if score > best?.score ?? -.infinity { best = place }
-            if place.pull >= least,
-               gentlest.map({ (place.cut, -score) < ($0.cut, -$0.score) }) ?? true {
-                gentlest = place
-            }
         }
-        // The best place decides: a worse one with more pull in it would be a
-        // way round the refusal.
-        guard let best, best.pull >= least || isSliver else { return nil }
-        // Where there is one, of those that keep enough the one that cuts no head.
-        let place = gentlest ?? best
-        return Solved(rect: window(at: place.start), pull: place.pull)
+    }
+
+    /// The windows with the share `keep` of the height of what a page shows of a
+    /// photograph, the best first. None cuts what `solve` would not cut, and there is
+    /// none of a photograph that nobody measured.
+    public static func lower(
+        _ frame: TemplateFrame, in shown: NormalizedRect, to keep: Double
+    ) -> [Solved] {
+        guard keep < 1 - 1e-6 else { return [Solved(rect: shown, pull: 1)] }
+        let part = frame.part(shown)
+        guard let framing = part.framing else { return [] }
+        // A small face may be a newborn's, not one in the crowd.
+        let faces = (framing.faces + part.faces).map { span($0, sideways: false, before: 0.35, after: 0.15) }
+        return places(
+            for: keep, of: part, framing, sideways: false, isTrim: false, isSliver: false,
+            holding: subjects(in: framing.attentionRows) + faces
+        ).sorted { $0.score > $1.score }.map {
+            Solved(rect: NormalizedRect(
+                x: shown.x, y: shown.y + $0.start * shown.height,
+                width: shown.width, height: keep * shown.height
+            ), pull: $0.pull)
+        }
+    }
+
+    /// What people look at: every rise of the pull to two fifths of the strongest, down
+    /// to half of its own height. What somebody holds is often one under the face.
+    private static func subjects(in bins: [UInt8]) -> [ClosedRange<Double>] {
+        let most = Double(bins.max() ?? 0)
+        return bins.indices.compactMap { index in
+            let own = Double(bins[index])
+            guard own > 0, own >= 0.4 * most else { return nil }
+            var low = index, high = index
+            while low > 0, Double(bins[low - 1]) > own / 2 { low -= 1 }
+            while high < bins.count - 1, Double(bins[high + 1]) > own / 2 { high += 1 }
+            guard bins[low...high].max() == bins[index] else { return nil }
+            return Double(low) / Double(bins.count)...Double(high + 1) / Double(bins.count)
+        }
     }
 
     /// Whether this window leaves every face all but a tenth of what the
@@ -241,6 +290,38 @@ public enum CropWindow {
             let bin = min(Int(place), sums.count - 2)
             return sums[bin] + (place - Double(bin)) * (sums[bin + 1] - sums[bin])
         }
+    }
+}
+
+private extension TemplateFrame {
+    /// What a page shows of it, as a photograph of its own.
+    func part(_ shown: NormalizedRect) -> TemplateFrame {
+        func seen(_ boxes: [NormalizedRect]) -> [NormalizedRect] {
+            boxes.map {
+                NormalizedRect(
+                    x: ($0.x - shown.x) / shown.width, y: ($0.y - shown.y) / shown.height,
+                    width: $0.width / shown.width, height: $0.height / shown.height
+                )
+            }.filter { $0.x < 1 && $0.x + $0.width > 0 && $0.y < 1 && $0.y + $0.height > 0 }
+        }
+        func rows(_ bins: [UInt8]) -> [UInt8] {
+            bins.indices.map { index in
+                let row = shown.y + (Double(index) + 0.5) / Double(bins.count) * shown.height
+                return bins[min(bins.count - 1, Int(row * Double(bins.count)))]
+            }
+        }
+        // Of a clip nobody looked at, the faces the scan found are known.
+        let known = framing ?? (isVideo ? PhotoFraming() : nil)
+        return TemplateFrame(
+            aspect: aspect * shown.width / shown.height, faces: seen(faces),
+            framing: known.map {
+                PhotoFraming(
+                    faces: seen($0.faces), people: seen($0.people), animals: seen($0.animals),
+                    words: seen($0.words),
+                    attentionRows: rows($0.attentionRows), objectRows: rows($0.objectRows)
+                )
+            }
+        )
     }
 }
 

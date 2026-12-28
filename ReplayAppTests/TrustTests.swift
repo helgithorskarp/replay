@@ -20,6 +20,8 @@ final class TrustTests: XCTestCase {
         XCTAssertNotNil(day?.wholeMatch(of: /[A-Z][a-z]+ \d+, 20\d\d/), day ?? "no date")
         XCTAssertTrue(words.contains("no analytics"))
         XCTAssertTrue(words.contains("iCloud"))
+        XCTAssertTrue(words.contains("without the location"))
+        XCTAssertTrue(words.contains("can name the place"), "a post shows its words")
         XCTAssertFalse(words.contains("payment"), "nothing is for sale")
         XCTAssertFalse(words.contains("##"))
         XCTAssertFalse(words.contains("http"))

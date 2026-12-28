@@ -16,6 +16,9 @@ struct EarthPicture: View {
         }
     }
 
+    /// The words over the numbers, and over the picture in the share sheet.
+    static let title = "Your life, so far"
+
     /// In points, and three pixels to each.
     static let size = CGSize(width: 360, height: 640)
     nonisolated static let scale: CGFloat = 3
@@ -32,7 +35,7 @@ struct EarthPicture: View {
             Image(decorative: earth, scale: Self.scale)
                 .position(x: Self.size.width / 2, y: Self.middle)
             VStack(alignment: .leading, spacing: 0) {
-                Text("Your life, so far")
+                Text(Self.title)
                     .font(.system(size: 30, weight: .bold))
                     .tracking(ReplayStyle.titleTracking)
                     .foregroundStyle(ReplayStyle.ink)

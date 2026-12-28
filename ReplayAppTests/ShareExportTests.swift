@@ -278,18 +278,18 @@ final class ShareExportTests: XCTestCase {
 
     private static func post(
         _ pictures: [PagePicture], faces: [String: [NormalizedRect]] = [:],
+        framings: [String: PhotoFraming] = [:], scan: [String: [NormalizedRect]] = [:],
         on phone: PageSize = phone, place: String? = "Porto", date: String = "2025"
     ) -> SharedPost {
         SharedPost(
             page: SharedPage(
                 pictures: pictures, mount: PlateColor(red: 0.1, green: 0.06, blue: 0.03)
             ),
-            faces: faces,
-            heads: Dictionary(uniqueKeysWithValues: pictures.map {
-                let aspect = $0.drawnWidth / $0.drawnHeight
-                return ($0.assetID, SharedPost.heads(of: TemplateFrame(
-                    aspect: aspect, faces: faces[$0.assetID] ?? []
-                )))
+            frames: Dictionary(uniqueKeysWithValues: pictures.map {
+                ($0.assetID, TemplateFrame(
+                    aspect: $0.drawnWidth / $0.drawnHeight, faces: scan[$0.assetID] ?? [],
+                    framing: framings[$0.assetID] ?? PhotoFraming(faces: faces[$0.assetID] ?? [])
+                ))
             }),
             place: place, date: date
         ).laidOut(from: phone)
@@ -445,10 +445,10 @@ final class ShareExportTests: XCTestCase {
         line: UInt = #line
     ) {
         for picture in post.page.pictures {
-            let crop = picture.crop, shape = picture.drawnWidth / picture.drawnHeight
+            let crop = picture.crop
             for face in faces[picture.assetID] ?? [] {
                 XCTAssertLessThanOrEqual(
-                    crop.y, max(0.02, face.y - 0.35 * face.width * shape) + 1e-6,
+                    crop.y, max(0.02, face.y - 0.35 * face.height) + 1e-6,
                     "\(name) \(picture.assetID)", line: line
                 )
                 XCTAssertGreaterThanOrEqual(
@@ -509,18 +509,48 @@ final class ShareExportTests: XCTestCase {
         XCTAssertEqual(alone.page.pictures.first?.crop, .full)
     }
 
-    /// The head of somebody seen from behind, and an animal but for its paws.
-    func testWhatMayNotBeCutIsKnownWithoutAFace() {
-        let person = NormalizedRect(x: 0.2, y: 0.1, width: 0.3, height: 0.8)
-        let dog = NormalizedRect(x: 0.6, y: 0.2, width: 0.3, height: 0.5)
-        let heads = SharedPost.heads(of: TemplateFrame(
-            aspect: 1.33, framing: PhotoFraming(people: [person], animals: [dog])
-        ))
-        XCTAssertEqual(heads.map(\.x), [0.2, 0.6])
-        XCTAssertEqual(heads[0].y, 0.076, accuracy: 1e-9)
-        XCTAssertEqual(heads[0].y + heads[0].height, 0.22, accuracy: 1e-9)
-        XCTAssertEqual(heads[1].y, 0.2, accuracy: 1e-9)
-        XCTAssertEqual(heads[1].height, 0.435, accuracy: 1e-9)
+    /// The head of somebody seen from behind, and a dog. Then all of the page is above
+    /// the words, as wide as it can be there.
+    func testTheWordsStandOnNobodysHead() {
+        let dog = PhotoFraming(animals: [NormalizedRect(x: 0.05, y: 0.45, width: 0.25, height: 0.35)])
+        let person = PhotoFraming(people: [NormalizedRect(x: 0.4, y: 0.55, width: 0.2, height: 0.4)])
+        for (name, framing, foot) in [("dog", dog, 0.87), ("person", person, 0.15)] {
+            let post = Self.post(Self.stack(), framings: ["c": framing])
+            let box = (framing.animals + framing.people)[0], picture = post.page.pictures[2]
+            let top = picture.y + (box.y - picture.crop.y) * picture.drawnHeight
+            XCTAssertTrue(
+                top + foot * box.height * picture.drawnHeight <= SharedPost.glass.captionTop
+                    || top >= SharedPost.glass.captionFoot, "the words are on the \(name)"
+            )
+            XCTAssertGreaterThan(post.page.bounds.width, 330, name)
+        }
+        // Where the page on the phone has its own words on the dog, nothing changes.
+        let low = PhotoFraming(animals: [NormalizedRect(x: 0.2, y: 0.5, width: 0.6, height: 0.5)])
+        XCTAssertEqual(Self.post([Self.filling("a")], framings: ["a": low]).page.bounds.height, 640)
+    }
+
+    /// Everything the app knows of a photograph holds an edge back.
+    func testALowerPhotographKeepsWhatIsKnownOfIt() {
+        // A line of letters is not cut through.
+        let line = PhotoFraming(words: [NormalizedRect(x: 0.2, y: 0.07, width: 0.6, height: 0.08)])
+        let sign = Self.post(Self.stack(), framings: ["a": line, "b": line, "c": line])
+        XCTAssertEqual(sign.page.bounds.width, 360, accuracy: 0.01)
+        for crop in sign.page.pictures.map(\.crop) {
+            XCTAssertFalse((0.075...0.145).contains(crop.y), "\(crop.y)")
+        }
+        // A face that only the scan found.
+        let faces = ["b": [NormalizedRect(x: 0.5, y: 0.76, width: 0.14, height: 0.18)]]
+        assertWhole(faces, in: Self.post(Self.stack(), framings: ["b": PhotoFraming()], scan: faces))
+        // What a child holds, a second place where people look, under the face.
+        var toy = PhotoFraming(faces: [NormalizedRect(x: 0.35, y: 0.1, width: 0.28, height: 0.37)])
+        toy.attentionRows = (0..<32).map { $0 < 14 ? 255 : (23...27).contains($0) ? 127 : 30 }
+        let child = Self.post(Self.stack(), framings: ["b": toy])
+        XCTAssertGreaterThanOrEqual(child.page.pictures[1].crop.y + child.page.pictures[1].crop.height, 0.86)
+        XCTAssertEqual(child.page.bounds.width, 360, accuracy: 0.01, "the others give more")
+        // Nobody measured it: it stays whole.
+        let page = SharedPage(pictures: Self.stack(), mount: PlateColor(red: 0, green: 0, blue: 0))
+        let blind = SharedPost(page: page, frames: [:], place: nil, date: nil).laidOut(from: Self.phone)
+        XCTAssertEqual(blind.page.pictures.map(\.crop), Self.stack().map(\.crop))
     }
 
     func testAPostCutsNoHeadAndWritesOnNoFace() throws {
@@ -678,24 +708,65 @@ final class ShareExportTests: XCTestCase {
         XCTAssertEqual(items(1, .page), [.clip(assetID: "clip")])
         XCTAssertEqual(items(2, .page), [.photo(assetID: "c")])
         XCTAssertEqual(items(3, .page), [], "a page that is not there")
-        // The page with its words, whatever is on it; the head of the sheet is the same.
+        // Every page with its words, whatever is on it and whichever is on the screen.
+        XCTAssertEqual(items(0, .post).count, 3)
+        XCTAssertEqual(items(2, .post), items(0, .post))
+        XCTAssertEqual(model.shareTitle(for: items(1, .post)), "3 pictures, 2024 to 2025")
         for (index, ids) in [["a", "b"], ["clip"], ["c"]].enumerated() {
-            guard case let .post(sent)? = items(index, .post).first else {
+            guard case let .post(sent) = items(0, .post)[index] else {
                 return XCTFail("page \(index) is one picture")
             }
             XCTAssertEqual(sent.page.pictures.map(\.assetID), ids)
             XCTAssertEqual(sent.page.mount, pages[index].mount)
-            XCTAssertEqual(Set(sent.heads.keys), Set(ids), "no edge knows what it may not cut")
+            XCTAssertEqual(Set(sent.frames.keys), Set(ids), "no edge knows what it may not cut")
             XCTAssertEqual(sent.date, post.caption().date)
-            XCTAssertEqual(
-                model.shareTitle(for: items(index, .post)), model.shareTitle(for: items(index, .page))
-            )
         }
         XCTAssertEqual(items(3, .post), [])
         XCTAssertEqual(items(1, .all), [
             .photo(assetID: "a"), .photo(assetID: "b"),
             .clip(assetID: "clip"), .photo(assetID: "c"),
         ])
+        // One page: one picture, and the head of the sheet is its day, as it was.
+        model.pagePlans[post] = [pages[2]]
+        XCTAssertEqual(items(0, .post).count, 1)
+        XCTAssertEqual(model.shareTitle(for: items(0, .post)), model.shareTitle(for: items(0, .page)))
+        // Social apps take ten.
+        model.pagePlans[post] = Array(repeating: pages[2], count: 14)
+        XCTAssertEqual(items(12, .post).count, 10)
+        XCTAssertEqual(items(12, .all).count, 14)
+    }
+
+    /// The menu and VoiceOver offer the same, the post first and on the page of a clip
+    /// the clip.
+    @MainActor
+    func testThePostIsOfferedFirstAndOnAClipTheClip() {
+        for kind in [AppModel.SharePageKind.photo, .page] {
+            XCTAssertEqual(AppModel.shareScopes(for: kind, pages: 1), [.post, .page])
+            XCTAssertEqual(AppModel.shareScopes(for: kind, pages: 3), [.post, .page, .all])
+        }
+        XCTAssertEqual(AppModel.shareScopes(for: .clip, pages: 1), [.page, .post])
+        XCTAssertEqual(AppModel.shareScopes(for: .clip, pages: 3), [.page, .post, .all])
+        func spoken(_ pages: Int) -> [String] {
+            AppModel.shareScopes(for: .photo, pages: pages).map { PostSpeech.words(for: $0, pages: pages) }
+        }
+        XCTAssertEqual(spoken(1), ["Share post", "Share"])
+        XCTAssertEqual(spoken(3), ["Share post", "Share this page", "Share all"])
+    }
+
+    /// Ten pages at once would be a hundred megabytes: each is in its file before the
+    /// next one is fetched.
+    func testAPageIsWrittenBeforeTheNextIsDrawn() async throws {
+        let folder = try XCTUnwrap(folder), seen = Recorder()
+        let source = TestSource { _ in
+            seen.add(Double((try? FileManager.default.contentsOfDirectory(atPath: folder.path).count) ?? -1))
+            return .zero
+        }
+        let page = Self.post([Self.filling("blue")])
+        let files = try await ExportService().export(
+            Array(repeating: .post(page), count: 4), from: source, into: folder
+        )
+        XCTAssertEqual(files.map(\.lastPathComponent), (1...4).map { "Manstu 0\($0).jpg" })
+        XCTAssertEqual(seen.values, [0, 1, 2, 3])
     }
 
     // MARK: Stopping
@@ -826,6 +897,7 @@ private struct TestSource: ShareSource {
     func sharedPicture(
         assetID: String, longestSide: Double, progress: @escaping ShareSource.Progress
     ) async throws -> CGImage {
+        try await Task.sleep(for: delay(assetID))
         // The white one is upright, 3 by 4, as the page was told.
         let context = try XCTUnwrap(
             assetID == "white" ? ShareExportTests.context(width: 300, height: 400)

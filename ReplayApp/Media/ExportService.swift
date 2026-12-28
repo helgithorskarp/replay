@@ -128,7 +128,9 @@ actor ExportService {
                     return (index, url)
                 }
             }
-            for _ in 0..<Self.width { start() }
+            // A page is in its file before the next is drawn.
+            let isPages = if case .post = items[0] { true } else { false }
+            for _ in 0..<(isPages ? 1 : Self.width) { start() }
             while let (index, url) = try await group.next() {
                 files[index] = url
                 start()

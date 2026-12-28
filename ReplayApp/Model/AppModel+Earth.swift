@@ -24,9 +24,11 @@ extension AppModel {
             let file = await Task.detached(priority: .userInitiated) {
                 try? ExportService.write(picture, at: folder.appending(path: ReplayMark.software))
             }.value
+            guard let file else { return ShareFolder.remove(folder) }
+            let head = await ShareSheet.head(EarthPicture.title, for: file)
             await ShareSheet.untilTheFeedIsFree()
-            guard let file, !Task.isCancelled else { return ShareFolder.remove(folder) }
-            ShareSheet.present([file]) { ShareFolder.remove(folder) }
+            guard !Task.isCancelled else { return ShareFolder.remove(folder) }
+            ShareSheet.present([file], head: head) { ShareFolder.remove(folder) }
         }
     }
 }

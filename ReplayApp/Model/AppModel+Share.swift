@@ -15,7 +15,7 @@ struct ActiveShare: Equatable {
 /// Sending what is on screen.
 extension AppModel {
     enum ShareScope: Equatable {
-        /// The page the reader is looking at, as one picture with its words.
+        /// The post as its pages, each one picture with its words.
         case post
         /// The page the reader is looking at.
         case page
@@ -33,6 +33,14 @@ extension AppModel {
         let clip = page.clip { assetRecord(for: $0)?.mediaType == .video }
         return clip == nil ? .photo : .clip
     }
+
+    /// What can be sent of a post of so many pages, in the order it is offered.
+    static func shareScopes(for kind: SharePageKind, pages: Int) -> [ShareScope] {
+        (kind == .clip ? [.page, .post] : [.post, .page]) + (pages > 1 ? [.all] : [])
+    }
+
+    /// Social apps take no more pictures than this in one post.
+    static let mostSharedPages = 10
 
     /// "5 photos and videos": everything on these pages.
     func shareWords(for pages: [PlannedPage]) -> String {
@@ -53,26 +61,27 @@ extension AppModel {
         if scope == .all { return pages.flatMap(\.assetIDs).map(item) }
 
         guard pages.indices.contains(index) else { return [] }
-        let page = pages[index]
-        if scope == .page, sharePageKind(of: page) != .page {
-            return page.assetIDs.prefix(1).map(item)
-        }
         let phone = PageSize(pageSize)
-        let shared = SharedPage(pictures: page.pictures(on: phone), mount: page.mount)
-        guard scope == .post else { return [.page(shared)] }
-        var faces: [String: [NormalizedRect]] = [:], heads = faces
-        for case let record? in page.assetIDs.map(assetRecord) {
-            let frame = TemplateFrame(record: record, signals: persisted.signals[record.stableID])
-            faces[record.stableID] = frame.framing?.faces ?? frame.faces
-            heads[record.stableID] = SharedPost.heads(of: frame)
+        func shared(_ page: PlannedPage) -> SharedPage {
+            SharedPage(pictures: page.pictures(on: phone), mount: page.mount)
         }
-        // Then and now have a date for each page; see `PageCaption`.
-        let day = post.archetype == .thenAndNow && pages.count > 1
-            ? shareTitle(for: page.assetIDs.prefix(1).map(item)) : nil
-        return [.post(SharedPost(
-            page: shared, faces: faces, heads: heads,
-            place: post.caption().place, date: day ?? post.caption().date
-        ).laidOut(from: phone))]
+        guard scope == .post else {
+            return sharePageKind(of: pages[index]) == .page
+                ? [.page(shared(pages[index]))] : pages[index].assetIDs.prefix(1).map(item)
+        }
+        return pages.prefix(Self.mostSharedPages).map { page in
+            var frames: [String: TemplateFrame] = [:]
+            for case let record? in page.assetIDs.map(assetRecord) {
+                frames[record.stableID] = TemplateFrame(record: record, signals: persisted.signals[record.stableID])
+            }
+            // Then and now have a date for each page; see `PageCaption`.
+            let day = post.archetype == .thenAndNow && pages.count > 1
+                ? shareTitle(for: page.assetIDs.prefix(1).map(item)) : nil
+            return .post(SharedPost(
+                page: shared(page), frames: frames,
+                place: post.caption().place, date: day ?? post.caption().date
+            ).laidOut(from: phone))
+        }
     }
 
     /// Prepares the files and opens the system sheet. Starting a share always
@@ -167,8 +176,8 @@ extension AppModel {
         return "\(ReplayMark.software) \(day)"
     }
 
-    /// "5 July 2025", or "5 photos, 5 July 2025": the head of the share sheet.
-    /// Never the place, because the location does not go out either.
+    /// "5 July 2025", or "5 photos, 5 July 2025": the head of the share sheet. Never
+    /// the place, which no file carries.
     func shareTitle(for items: [ShareItem]) -> String {
         let records = items.flatMap(\.assetIDs).compactMap { assetRecord(for: $0) }
         let days = records.map(\.creationDate)
@@ -177,6 +186,7 @@ extension AppModel {
             .flatMap { TimeZone(identifier: $0) } ?? .current
         let date = SpokenDate.span(first, last, timeZone: zone)
         guard items.count > 1 else { return date }
+        if case .post = items[0] { return "\(Self.counted(items.count, "picture")), \(date)" }
         let videos = records.count { $0.mediaType == .video }
         return "\(Self.counted(photos: records.count - videos, videos: videos)), \(date)"
     }

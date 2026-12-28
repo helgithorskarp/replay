@@ -15,8 +15,10 @@ struct PostSpeech: ViewModifier {
     @Binding var selectedPage: Int
 
     func body(content: Content) -> some View {
-        let pages = model.plannedPages(for: post).count
+        let planned = model.plannedPages(for: post), pages = planned.count
         let page = max(0, min(selectedPage, pages - 1))
+        let scopes = planned.isEmpty
+            ? [] : AppModel.shareScopes(for: model.sharePageKind(of: planned[page]), pages: pages)
         content
             .accessibilityElement(children: .ignore)
             .accessibilityIdentifier(pages > 1 ? "post-carousel" : "post-photo")
@@ -44,11 +46,10 @@ struct PostSpeech: ViewModifier {
                 Button(model.isLiked(post) ? "Remove from Loved" : "Love") {
                     model.toggleLike(post)
                 }
-                Button(pages > 1 ? "Share this page" : "Share") {
-                    model.share(post, page: page, scope: .page)
-                }
-                if pages > 1 {
-                    Button("Share all") { model.share(post, page: page, scope: .all) }
+                ForEach(scopes, id: \.self) { scope in
+                    Button(Self.words(for: scope, pages: pages)) {
+                        model.share(post, page: page, scope: scope)
+                    }
                 }
                 if model.photographOnEarth(of: post) != nil {
                     Button("Show on the earth", action: showOnTheEarth)
@@ -57,6 +58,10 @@ struct PostSpeech: ViewModifier {
                     Button("Hide this post") { model.hide(post: post) }
                 }
             }
+    }
+
+    static func words(for scope: AppModel.ShareScope, pages: Int) -> String {
+        scope == .post ? "Share post" : scope == .all ? "Share all" : pages > 1 ? "Share this page" : "Share"
     }
 
     private var sentence: String {

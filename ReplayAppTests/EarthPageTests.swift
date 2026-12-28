@@ -175,4 +175,23 @@ struct EarthPageTests {
             Int(bytes[$0]) - Int(bytes[$0 + 2]) > 30
         }
     }
+
+    /// The sheet says what the picture is, not the kind and the size of a file.
+    @Test("The sheet of the earth says the words on the picture")
+    func headOfTheSheet() async throws {
+        let model = AppModel(photoLibrary: PhotoLibraryAdapter())
+        model.shareTheEarth()
+        let window = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }.flatMap(\.windows).first(where: \.isKeyWindow)
+        let root = try #require(window?.rootViewController)
+        var sheet: UIActivityViewController?
+        for _ in 0..<300 where sheet == nil {
+            try await Task.sleep(for: .milliseconds(100))
+            sheet = root.presentedViewController as? UIActivityViewController
+        }
+        let shown = try #require(sheet)
+        let item = (shown.value(forKey: "activityItems") as? [Any])?.first as? UIActivityItemSource
+        #expect(item?.activityViewControllerLinkMetadata?(shown)?.title == "Your life, so far")
+        await withCheckedContinuation { done in root.dismiss(animated: false) { done.resume() } }
+    }
 }

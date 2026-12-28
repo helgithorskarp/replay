@@ -71,7 +71,7 @@ Replay, the first name. People meet it only in the project's address on GitHub.
 > KEEP, HIDE, SHARE
 > • Double tap to keep a post in Loved
 > • Hide a post, or never show certain photos again
-> • Share a photo, a clip or the whole post, without its location
+> • Share a photo, a clip or the whole post. The file never carries the location
 >
 > Manstu works with all your photos or only the ones you pick. It never changes or deletes anything in your library.
 >

@@ -34,7 +34,7 @@ Manstu never contacts anybody but Apple. The links in Settings, such as the one 
 
 ## When you share
 
-You choose what to share and where it goes. Manstu leaves the location out of the photos and videos it hands over. The picture of the earth that you can share from the last page is different: it shows a light at each place in your feed, without its name. A page with several photos goes out as one new picture, and its file says it was made with Manstu. Your own songs are never part of it. After that, the app or person you sent it to decides what happens to it.
+You choose what to share and where it goes. Every file Manstu hands over is without the location. The picture of the earth that you can share from the last page is different: it shows a light at each place in your feed, without its name. A post, or a page with several photos, goes out as new pictures, one for each page, and their files say they were made with Manstu. A post shows the words of its page, and those can name the place. Your own songs are never part of it. After that, the app or person you sent it to decides what happens to it.
 
 ## How to delete it all
 

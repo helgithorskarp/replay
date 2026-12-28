@@ -130,7 +130,7 @@ private struct ShareButton: View {
             } else if pages.indices.contains(page) {
                 ShareMenu(
                     postID: post.id, page: page,
-                    kind: model.sharePageKind(of: pages[page]),
+                    kind: model.sharePageKind(of: pages[page]), pages: pages.count,
                     everything: pages.count > 1 ? model.shareWords(for: pages) : nil
                 ) { model.share(post, page: page, scope: $0) }
                     .equatable()
@@ -150,13 +150,14 @@ private struct ShareMenu: View, Equatable {
     let postID: String
     let page: Int
     let kind: AppModel.SharePageKind
+    let pages: Int
     /// "5 photos and videos".
     let everything: String?
     let share: (AppModel.ShareScope) -> Void
 
     nonisolated static func == (a: Self, b: Self) -> Bool {
         a.postID == b.postID && a.page == b.page && a.kind == b.kind
-            && a.everything == b.everything
+            && a.pages == b.pages && a.everything == b.everything
     }
 
     var body: some View {
@@ -165,12 +166,16 @@ private struct ShareMenu: View, Equatable {
         case .clip: ("This video", "video")
         case .page: ("This page", "rectangle.split.1x2")
         }
+        let count = min(pages, AppModel.mostSharedPages)
         Menu {
-            Button("Post", systemImage: "text.below.photo") { share(.post) }
-                .accessibilityLabel("Post, one picture with its words")
-            Button(title, systemImage: symbol) { share(.page) }
-            if let everything {
-                Button("All \(everything)", systemImage: "photo.stack") { share(.all) }
+            ForEach(AppModel.shareScopes(for: kind, pages: pages), id: \.self) { scope in
+                switch scope {
+                case .post:
+                    Button("Post", systemImage: "text.below.photo") { share(.post) }
+                        .accessibilityLabel("Post, \(count == 1 ? "one picture" : "\(count) pictures") with its words")
+                case .page: Button(title, systemImage: symbol) { share(.page) }
+                case .all: Button("All \(everything ?? "")", systemImage: "photo.stack") { share(.all) }
+                }
             }
         } label: {
             ControlSign(systemImage: ShareButton.glyph, lift: 1)
