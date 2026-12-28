@@ -467,31 +467,13 @@ public enum EventWorthiness {
 
     /// One frame's utility verdict for share computations: a utility top
     /// label, or a documentation *scene* Vision only names by co-occurrence.
-    /// `withSomebody`: somebody is in it, so it is not a picture of a thing.
-    static func isUtilityFrame(
-        _ signal: VisionSignals, withSomebody: Bool = false
-    ) -> Bool {
+    static func isUtilityFrame(_ signal: VisionSignals) -> Bool {
         if let top = signal.sceneLabels.first,
            utilitySubjects.contains(top.label)
-               || !withSomebody && domesticSubjects.contains(top.label) {
+               || domesticSubjects.contains(top.label) {
             return true
         }
-        return isDocumentationScene(signal, strict: false, withSomebody: withSomebody)
-    }
-
-    /// Where Vision's word "people" means somebody. Read off the pictures without a
-    /// found face in two libraries: from 0.5 up they showed somebody or were pages,
-    /// from 0.4 to 0.5 most were pages and things.
-    static let somebodyBar = 0.5
-
-    /// Somebody is there although no face was found: covered, turned away, seen from
-    /// behind. Pages, lectures and matches on a television show people who are not there.
-    static func showsSomebody(_ signal: VisionSignals) -> Bool {
-        signal.faceCount == 0
-            && signal.sceneLabels.contains {
-                $0.label == "people" && $0.confidence >= somebodyBar
-            }
-            && !isUtilityFrame(signal, withSomebody: true)
+        return isDocumentationScene(signal, strict: false)
     }
 
     /// Work-site progress shots, lecture slides, price tags: Vision names these
@@ -500,13 +482,9 @@ public enum EventWorthiness {
     /// asset-discard bar and guards real memories that share the vocabulary:
     /// furnished interiors, outdoor ruins, pets on blankets. The loose form only
     /// feeds event-level utility shares, where mixed events dilute it.
-    ///
-    /// `withSomebody` leaves out what makes a picture one of a thing (a room, a doorway,
-    /// a cable, cloth) and asks only for pages, lectures and televisions.
     static func isDocumentationScene(
         _ signal: VisionSignals,
-        strict: Bool,
-        withSomebody: Bool = false
+        strict: Bool
     ) -> Bool {
         func confidence(_ name: String) -> Double {
             signal.sceneLabels.first { $0.label == name }?.confidence ?? 0
@@ -518,7 +496,7 @@ public enum EventWorthiness {
         // and Vision can hallucinate document labels on flash-lit groups, so groups
         // are spared.
         if signal.faceCount <= 2,
-           withSomebody || peopleConfidence < 0.85,
+           peopleConfidence < 0.85,
            confidence("document") >= (strict ? 0.20 : 0.18),
            max(
                confidence("screenshot"), confidence("printed_page"),
@@ -530,7 +508,7 @@ public enum EventWorthiness {
         // For everything below, a face with real frame area — someone
         // actually in the room — or a people-led scene protects the photo.
         guard !signal.hasBigFace,
-              withSomebody || peopleConfidence < 0.85
+              peopleConfidence < 0.85
         else { return false }
         // Any animal presence, even faint: a dog on a wooden floor came back
         // structure:0.73/wood_processed:0.73 with canine trailing at 0.17 and
@@ -546,7 +524,7 @@ public enum EventWorthiness {
         // cooked in) keep furniture/table labels and stay out of the strict
         // wall; the loose share still counts them so a pure-documentation
         // event cannot hide behind one armchair.
-        if !withSomebody, confidence("structure") >= bar, confidence("wood_processed") >= bar {
+        if confidence("structure") >= bar, confidence("wood_processed") >= bar {
             if !strict { return true }
             if confidence("furniture") < 0.3, confidence("table") < 0.3,
                outdoorish < 0.25, animal < 0.15 {
@@ -555,21 +533,21 @@ public enum EventWorthiness {
         }
         // Doorway/window documentation. Outdoor guards keep stone ruins and
         // arches photographed on real days out.
-        if !withSomebody, confidence("conveyance") >= bar, confidence("portal") >= bar {
+        if confidence("conveyance") >= bar, confidence("portal") >= bar {
             if !strict { return true }
             if outdoorish < 0.25,
                max(confidence("wood_processed"), confidence("interior_room")) >= 0.3 {
                 return true
             }
         }
-        if !withSomebody, confidence("interior_room") >= 0.3,
+        if confidence("interior_room") >= 0.3,
            max(
                confidence("bathroom"), confidence("washbasin"),
                confidence("cabinet"), confidence("bathroom_faucet")
            ) >= 0.3 {
             return true
         }
-        if !withSomebody, confidence("cord") >= (strict ? 0.5 : 0.3) { return true }
+        if confidence("cord") >= (strict ? 0.5 : 0.3) { return true }
         if confidence("classroom") >= (strict ? 0.6 : 0.5) { return true }
         if confidence("whiteboard") >= 0.25 || confidence("podium") >= 0.35 {
             return !strict || confidence("people") < 0.5
@@ -578,7 +556,7 @@ public enum EventWorthiness {
         // blankets. A high-quality frame shot ON living furniture is someone
         // photographing a moment there (a white dog lost in a white blanket
         // carries no animal label at all) — inventories are shot on floors.
-        if !withSomebody, confidence("material") >= (strict ? 0.6 : 0.45),
+        if confidence("material") >= (strict ? 0.6 : 0.45),
            confidence("textile") >= (strict ? 0.6 : 0.45),
            animal < 0.2,
            !(strict && signal.aestheticScore >= 0.7
@@ -657,26 +635,11 @@ public enum EventWorthiness {
         return true
     }
 
-    /// A day is paperwork or clutter when most of its pictures are and nobody is in
-    /// them. Only then are the people asked for who show no face: every other day is
-    /// worth what it was.
     public static func score(
         _ assets: [AssetRecord],
         signals: [String: VisionSignals]
     ) -> Double {
-        let found = score(assets, signals: signals, countsFaceless: false)
-        guard found.isClutter, !RuleSwitches.isDisabled("segment.peopleCount")
-        else { return found.score }
-        let all = score(assets, signals: signals, countsFaceless: true)
-        return all.isClutter ? found.score : all.score
-    }
-
-    private static func score(
-        _ assets: [AssetRecord],
-        signals: [String: VisionSignals],
-        countsFaceless: Bool
-    ) -> (score: Double, isClutter: Bool) {
-        guard !assets.isEmpty else { return (0, false) }
+        guard !assets.isEmpty else { return 0 }
         var faceAssets = 0.0
         var utilityTop = 0.0
         var experienceAny = 0.0
@@ -688,14 +651,13 @@ public enum EventWorthiness {
             guard let signal = signals[asset.stableID] else { continue }
             scored += 1
             aestheticSum += signal.aestheticScore
-            let hasSomebody = countsFaceless && showsSomebody(signal)
-            if hasSomebody || countsPeople(signal) { faceAssets += 1 }
+            if countsPeople(signal) { faceAssets += 1 }
             // Documentation scenes count as utility even when their top label
             // is a co-occurrence pattern ("people" over a dark lecture hall,
             // "structure" over a bare room) — and such a frame must never
             // also earn experience credit, which is how six projected slides
             // once scored as a worthy outing.
-            if !hasSomebody, isUtilityFrame(signal) {
+            if isUtilityFrame(signal) {
                 utilityTop += 1
             } else {
                 // Fail open on vocabulary: any scene that is not a known
@@ -703,7 +665,7 @@ public enum EventWorthiness {
                 experienceAny += 1
             }
         }
-        guard scored > 0 else { return (0.5, false) }
+        guard scored > 0 else { return 0.5 }
         let count = Double(assets.count)
         let people = faceAssets / scored
         let experience = experienceAny / scored
@@ -714,10 +676,9 @@ public enum EventWorthiness {
             + 0.28 * quality
             + 0.12 * favorite
         let utilityShare = utilityTop / scored
-        let isClutter = utilityShare >= 0.5 && people < 0.15
-        if isClutter {
+        if utilityShare >= 0.5, people < 0.15 {
             score *= 0.25
         }
-        return (ReplayMath.clamp01(score), isClutter)
+        return ReplayMath.clamp01(score)
     }
 }
