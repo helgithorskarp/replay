@@ -78,6 +78,8 @@ public enum RuleSwitches {
         "feed.endsWhileGood", "feed.visitOrder",
         // opening (1): when a first feed opens. It touches no feed that is up.
         "opening.slowPhone", "opening.wholeDays",
+        // foreign (1), lost (1): what a missing camera's name says, and how often.
+        "foreign.enough", "lost.once",
         // gen (34): `kindPartitionDrawFloor` and `kindWholePartitionPacing` are seams
         // on the kind-split redesign, exempt from the budget. They retire with it.
         "gen.bagsAreYourOwnFilm",

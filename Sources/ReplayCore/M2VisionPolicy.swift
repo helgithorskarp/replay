@@ -607,8 +607,15 @@ public enum CoreDedupePolicy {
     /// header. A known header sits at one end; an unread one gets a bar in
     /// proportion to the library's prior, so an unattested library is not simply
     /// judged leniently.
+    ///
+    /// The missing name is also the second witness that condemns. Where it is not known
+    /// that this library's pictures keep theirs, it does not count twice against
+    /// somebody's face with no writing, screen or paper about it: that is how a family's
+    /// pictures come out of a chat.
     static func condemnBar(
         for asset: AssetRecord,
+        signal: VisionSignals? = nil,
+        headerIsNorm: Bool = true,
         configuration: TuningConfiguration
     ) -> Double {
         let ordinary = configuration.junkProbeJunkThreshold
@@ -617,6 +624,12 @@ public enum CoreDedupePolicy {
         // `cameraConfidence` is 1 or 0 for a read header and the library's prior for an
         // unread one; nil is no opinion and takes the lenient bar.
         guard let camera = asset.provenance.cameraConfidence else {
+            return ordinary
+        }
+        if !headerIsNorm, let signal, asset.mediaType == .photo,
+           asset.provenance.headerProvenAbsent, hasCompanyInFrame(signal),
+           !statesScreenOrSaved(asset, signal: signal, configuration: configuration),
+           !RuleSwitches.isDisabled("lost.once") {
             return ordinary
         }
         return ordinary + (headerless - ordinary) * (1 - camera)
@@ -927,7 +940,10 @@ public enum CoreDedupePolicy {
             // Provenance tiers the condemnation bar as faces tier the rescue bar: a frame
             // with no camera header is usually saved content, so the probe needs less
             // conviction.
-            let condemnBar = Self.condemnBar(for: asset, configuration: configuration)
+            let condemnBar = Self.condemnBar(
+                for: asset, signal: signal, headerIsNorm: headerIsNorm,
+                configuration: configuration
+            )
             // The three-way wall. A high score is a suspicion: it condemns only when
             // evidence about where the file came from agrees. Uncorroborated, the frame is
             // unsure, keeps every post it could join, and gets no page of its own.
