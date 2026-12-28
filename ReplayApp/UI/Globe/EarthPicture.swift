@@ -132,3 +132,19 @@ struct IconHalves: View {
         }
     }
 }
+
+/// The same two halves as one outline, for one plain colour.
+struct IconOutline: Shape {
+    func path(in rect: CGRect) -> Path {
+        let radius = rect.width / 2
+        var path = Path()
+        for (start, top) in [(-90.0, 0), (90, rect.width / 3)] {
+            path.addArc(
+                center: CGPoint(x: rect.midX, y: rect.minY + top + radius), radius: radius,
+                startAngle: .degrees(start), endAngle: .degrees(start + 180), clockwise: false
+            )
+        }
+        path.closeSubpath()
+        return path
+    }
+}

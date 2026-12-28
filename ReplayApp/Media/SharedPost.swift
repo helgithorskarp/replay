@@ -2,8 +2,8 @@ import ReplayCore
 import SwiftUI
 
 /// A page of the feed as one picture to send: its ground, its photographs, its
-/// words, and the name of the app where the heart was. In points, three pixels to
-/// each: 1080 by 1920 from every phone and at every text size.
+/// words, and the sign and name of the app where the heart was. In points, three
+/// pixels to each: 1080 by 1920 from every phone and at every text size.
 struct SharedPost: Sendable, Equatable {
     static let glass = PageSize(width: 360, height: 640)
     static let scale = 3.0
@@ -247,9 +247,14 @@ struct SharedPost: Sendable, Equatable {
             }
             HStack(alignment: .lastTextBaseline, spacing: 14) {
                 FeedPostCopy(place: place, date: date, isOnAPicture: isUnderWords)
-                Text(Wordmark.name).font(ReplayStyle.small.weight(.heavy))
-                    .foregroundStyle(ReplayStyle.ink).fixedSize()
-                    .shadow(color: .black.opacity(isUnderWords ? 0.35 : 0), radius: 6, y: 1)
+                HStack(spacing: 4) {
+                    IconOutline().frame(width: 10, height: 40 / 3)
+                    Text(Wordmark.name).font(ReplayStyle.small.weight(.heavy)).fixedSize()
+                }
+                .foregroundStyle(ReplayStyle.ink)
+                // One shadow under both, or that of the name would lie on the sign.
+                .compositingGroup()
+                .shadow(color: .black.opacity(isUnderWords ? 0.35 : 0), radius: 6, y: 1)
             }
             .alignmentGuide(.bottom) { @Sendable in
                 CaptionPlace.top(ofWords: $0.height, isLarge: false, on: Self.glass)

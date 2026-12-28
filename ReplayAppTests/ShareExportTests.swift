@@ -331,12 +331,25 @@ final class ShareExportTests: XCTestCase {
             let (file, image) = try await sent(Self.post([square], place: place))
             XCTAssertEqual([image.width, image.height], [1_080, 1_920])
             let words = letters(in: CGRect(x: 0, y: 1_690, width: 540, height: 230), of: image)
-            let name = letters(in: CGRect(x: 540, y: 1_690, width: 540, height: 230), of: image)
+            let name = letters(in: CGRect(x: 872, y: 1_690, width: 208, height: 230), of: image)
             XCTAssertEqual(words.minX, 54, accuracy: 6)
             XCTAssertEqual(name.maxX, 1_080 - 54, accuracy: 6)
             XCTAssertEqual(words.maxY, name.maxY, accuracy: 2, "one baseline")
             // The date alone is as high as the name; the place stands over it.
             XCTAssertEqual(words.height, place == nil ? name.height : name.height + 60, accuracy: 8)
+
+            // The icon's outline before the name: the left half a third of its width lower.
+            let sign = letters(in: CGRect(x: 540, y: 1_690, width: 332, height: 230), of: image)
+            guard !sign.isNull else { return XCTFail("no sign before the name") }
+            XCTAssertEqual(sign.width, 30, accuracy: 2)
+            XCTAssertEqual(sign.height, 40, accuracy: 2)
+            XCTAssertEqual(name.minX - sign.maxX, 15, accuracy: 3)
+            XCTAssertEqual(sign.midY, name.midY, accuracy: 2)
+            let half = CGRect(x: sign.minX, y: 1_690, width: sign.width / 2 - 2, height: 230)
+            let left = letters(in: half, of: image)
+            let right = letters(in: half.offsetBy(dx: sign.width / 2 + 2, dy: 0), of: image)
+            XCTAssertEqual(left.minY - right.minY, 10, accuracy: 2)
+            XCTAssertEqual(left.maxY - right.maxY, 10, accuracy: 2)
 
             // Nothing of the photographs but their pixels.
             let source = try XCTUnwrap(CGImageSourceCreateWithURL(file as CFURL, nil))
