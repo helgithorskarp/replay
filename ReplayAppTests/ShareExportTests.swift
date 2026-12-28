@@ -272,6 +272,162 @@ final class ShareExportTests: XCTestCase {
         }
     }
 
+    // MARK: Posts
+
+    private static let phone = PageSize(width: 440, height: 956)
+
+    private static func post(
+        _ pictures: [PagePicture], faces: [String: [NormalizedRect]] = [:],
+        on phone: PageSize = phone, place: String? = "Porto", date: String = "2025"
+    ) -> SharedPost {
+        SharedPost(
+            page: SharedPage(
+                pictures: pictures, mount: PlateColor(red: 0.1, green: 0.06, blue: 0.03)
+            ),
+            faces: faces, place: place, date: date
+        ).laidOut(from: phone)
+    }
+
+    /// A photograph of 3 by 4 that fills the phone from edge to edge.
+    private static func filling(_ id: String, on phone: PageSize = phone) -> PagePicture {
+        let width = phone.aspect / 0.75
+        return PagePicture(
+            assetID: id, x: 0, y: 0, width: phone.width, height: phone.height,
+            crop: NormalizedRect(x: (1 - width) / 2, y: 0, width: width, height: 1)
+        )
+    }
+
+    private func sent(_ post: SharedPost) async throws -> (file: URL, image: CGImage) {
+        let files = try await ExportService().export(
+            [.post(post)], from: TestSource(), named: UUID().uuidString, into: folder
+        )
+        let file = try XCTUnwrap(files.first)
+        let source = try XCTUnwrap(CGImageSourceCreateWithURL(file as CFURL, nil))
+        return (file, try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil)))
+    }
+
+    /// The rows and columns of white letters in one part of the picture.
+    private func letters(in area: CGRect, of image: CGImage) -> CGRect {
+        let bitmap = Bitmap(image)
+        var found = CGRect.null
+        for y in Int(area.minY)..<Int(area.maxY) {
+            for x in Int(area.minX)..<Int(area.maxX) where bitmap.brightness(x: x, y: y) > 200 {
+                found = found.union(CGRect(x: x, y: y, width: 1, height: 1))
+            }
+        }
+        return found
+    }
+
+    func testAPostHasItsWordsAndTheNameOfTheAppOnOneLine() async throws {
+        let square = PagePicture(assetID: "blue", x: 0, y: 258, width: 440, height: 440)
+        for place in [nil, "Porto"] {
+            let (file, image) = try await sent(Self.post([square], place: place))
+            XCTAssertEqual([image.width, image.height], [1_080, 1_920])
+            let words = letters(in: CGRect(x: 0, y: 1_690, width: 540, height: 230), of: image)
+            let name = letters(in: CGRect(x: 540, y: 1_690, width: 540, height: 230), of: image)
+            XCTAssertEqual(words.minX, 54, accuracy: 6)
+            XCTAssertEqual(name.maxX, 1_080 - 54, accuracy: 6)
+            XCTAssertEqual(words.maxY, name.maxY, accuracy: 2, "one baseline")
+            // The date alone is as high as the name; the place stands over it.
+            XCTAssertEqual(words.height, place == nil ? name.height : name.height + 60, accuracy: 8)
+
+            // Nothing of the photographs but their pixels.
+            let source = try XCTUnwrap(CGImageSourceCreateWithURL(file as CFURL, nil))
+            let properties = try XCTUnwrap(
+                CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+            )
+            XCTAssertNil(properties[kCGImagePropertyGPSDictionary])
+            XCTAssertNil(properties[kCGImagePropertyMakerAppleDictionary])
+            XCTAssertTrue(ReplayMark.isPresent(in: properties), "it would come back as a memory")
+            // The ground and the photograph are the page's.
+            let bitmap = Bitmap(image)
+            XCTAssertTrue(bitmap.isClose(to: (26, 15, 8), x: 540, y: 100, within: 8))
+            XCTAssertTrue(bitmap.isClose(to: (0, 0, 255), x: 540, y: 960, within: 40))
+        }
+    }
+
+    /// White type needs 4.5 to 1, over a white photograph too, and under the name as
+    /// much as under the words.
+    func testTheWordsOfAPostReadOverAWhitePhotograph() async throws {
+        let post = Self.post([Self.filling("white")])
+        XCTAssertEqual(post.page.bounds, CGRect(x: 0, y: 0, width: 360, height: 640))
+        let bitmap = Bitmap(try await sent(post).image)
+        for y in [1_722, 1_776, 1_830] {
+            for x in [20, 540, 700, 1_060] {
+                let light = pow((bitmap.brightness(x: x, y: y) / 255 + 0.055) / 1.055, 2.4)
+                XCTAssertGreaterThanOrEqual(1.05 / (light + 0.05), 4.5, "\(x) \(y)")
+            }
+        }
+        XCTAssertGreaterThan(bitmap.brightness(x: 540, y: 900), 250, "and the rest stays white")
+    }
+
+    /// Every phone: what its page shows of a photograph, the post shows too.
+    func testAPostShowsAllThatThePageShows() throws {
+        for phone in [Self.phone, PageSize(width: 375, height: 667), PageSize(width: 402, height: 874)] {
+            let full = Self.filling("a", on: phone)
+            let half = (phone.height - 2) / 2
+            let pages: [[PagePicture]] = [
+                [full],
+                // Whole, in the room above the words.
+                [PagePicture(assetID: "a", x: 0, y: 100, width: phone.width, height: phone.width)],
+                // Two that fill the phone and have nothing more to show.
+                [0, half + 2].enumerated().map {
+                    PagePicture(assetID: "\($0)", x: 0, y: $1, width: phone.width, height: half)
+                },
+                // One across, two side by side.
+                [
+                    PagePicture(assetID: "a", x: 0, y: 120, width: phone.width, height: 240),
+                    PagePicture(assetID: "b", x: 0, y: 362, width: phone.width / 2 - 1, height: 160),
+                    PagePicture(
+                        assetID: "c", x: phone.width / 2 + 1, y: 362,
+                        width: phone.width / 2 - 1, height: 160
+                    ),
+                ],
+            ]
+            for (index, pictures) in pages.enumerated() {
+                let post = Self.post(pictures, on: phone), box = post.page.bounds
+                let name = "page \(index) of \(phone.height)"
+                XCTAssertEqual(post.page.pictures.map(\.assetID), pictures.map(\.assetID), name)
+                XCTAssertTrue(
+                    CGRect(x: -0.5, y: -0.5, width: 361, height: 641).contains(box), "\(name) \(box)"
+                )
+                XCTAssertEqual(box.midX, 180, accuracy: 0.01, name)
+                for (new, old) in zip(post.page.pictures, pictures) {
+                    XCTAssertLessThanOrEqual(new.crop.x, old.crop.x + 1e-9, name)
+                    XCTAssertGreaterThanOrEqual(
+                        new.crop.x + new.crop.width, old.crop.x + old.crop.width - 1e-9, name
+                    )
+                    XCTAssertEqual(new.crop.y, old.crop.y, name)
+                    XCTAssertEqual(new.crop.height, old.crop.height, name)
+                    // Never pulled out of shape.
+                    XCTAssertEqual(
+                        new.drawnWidth / new.drawnHeight, old.drawnWidth / old.drawnHeight,
+                        accuracy: 0.01, name
+                    )
+                }
+                // Under all of the words or clear of them.
+                let glass = SharedPost.glass
+                XCTAssertTrue(
+                    box.maxY <= glass.captionTop || box.maxY >= glass.captionFoot && box.width > 359,
+                    "\(name) \(box)"
+                )
+            }
+        }
+    }
+
+    func testAPostCutsNoHeadAndWritesOnNoFace() throws {
+        // A second person whom the page leaves out: half of them is worse than none.
+        let beside = NormalizedRect(x: 0.86, y: 0.3, width: 0.1, height: 0.1)
+        let post = Self.post([Self.filling("a")], faces: ["a": [beside]])
+        let crop = try XCTUnwrap(post.page.pictures.first?.crop)
+        let right = crop.x + crop.width
+        XCTAssertTrue(right <= 0.825 + 1e-6 || right >= 0.995 - 1e-6, "\(right)")
+        // A chin on the line of the name: the photograph ends above it.
+        let low = NormalizedRect(x: 0.6, y: 0.82, width: 0.15, height: 0.12)
+        let lifted = Self.post([Self.filling("a")], faces: ["a": [low]])
+        XCTAssertLessThanOrEqual(lifted.page.bounds.maxY, SharedPost.glass.captionTop)
+    }
+
     // MARK: All
 
     func testAllKeepsTheOrderOfThePost() async throws {
@@ -414,6 +570,19 @@ final class ShareExportTests: XCTestCase {
         XCTAssertEqual(items(1, .page), [.clip(assetID: "clip")])
         XCTAssertEqual(items(2, .page), [.photo(assetID: "c")])
         XCTAssertEqual(items(3, .page), [], "a page that is not there")
+        // The page with its words, whatever is on it; the head of the sheet is the same.
+        for (index, ids) in [["a", "b"], ["clip"], ["c"]].enumerated() {
+            guard case let .post(sent)? = items(index, .post).first else {
+                return XCTFail("page \(index) is one picture")
+            }
+            XCTAssertEqual(sent.page.pictures.map(\.assetID), ids)
+            XCTAssertEqual(sent.page.mount, pages[index].mount)
+            XCTAssertEqual(sent.date, post.caption().date)
+            XCTAssertEqual(
+                model.shareTitle(for: items(index, .post)), model.shareTitle(for: items(index, .page))
+            )
+        }
+        XCTAssertEqual(items(3, .post), [])
         XCTAssertEqual(items(1, .all), [
             .photo(assetID: "a"), .photo(assetID: "b"),
             .clip(assetID: "clip"), .photo(assetID: "c"),
@@ -548,15 +717,20 @@ private struct TestSource: ShareSource {
     func sharedPicture(
         assetID: String, longestSide: Double, progress: @escaping ShareSource.Progress
     ) async throws -> CGImage {
-        let context = try XCTUnwrap(ShareExportTests.context(width: 400, height: 200))
+        // The white one is upright, 3 by 4, as the page was told.
+        let context = try XCTUnwrap(
+            assetID == "white" ? ShareExportTests.context(width: 300, height: 400)
+                : ShareExportTests.context(width: 400, height: 200)
+        )
         func fill(_ red: CGFloat, _ green: CGFloat, _ blue: CGFloat, x: Int = 0) {
             context.setFillColor(CGColor(srgbRed: red, green: green, blue: blue, alpha: 1))
-            context.fill(CGRect(x: x, y: 0, width: 400, height: 200))
+            context.fill(CGRect(x: x, y: 0, width: 400, height: 400))
         }
         switch assetID {
         case "red": fill(1, 0, 0)
         case "green": fill(0, 1, 0)
         case "blue": fill(0, 0, 1)
+        case "white": fill(1, 1, 1)
         case "half":
             fill(1, 0, 0)
             fill(0, 1, 0, x: 200)

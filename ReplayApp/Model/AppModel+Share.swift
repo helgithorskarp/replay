@@ -15,6 +15,8 @@ struct ActiveShare: Equatable {
 /// Sending what is on screen.
 extension AppModel {
     enum ShareScope: Equatable {
+        /// The page the reader is looking at, as one picture with its words.
+        case post
         /// The page the reader is looking at.
         case page
         /// Every photograph and clip of the post, one by one, in order.
@@ -52,11 +54,23 @@ extension AppModel {
 
         guard pages.indices.contains(index) else { return [] }
         let page = pages[index]
-        if sharePageKind(of: page) != .page {
+        if scope == .page, sharePageKind(of: page) != .page {
             return page.assetIDs.prefix(1).map(item)
         }
-        let pictures = page.pictures(on: PageSize(pageSize))
-        return [.page(SharedPage(pictures: pictures, mount: page.mount))]
+        let phone = PageSize(pageSize)
+        let shared = SharedPage(pictures: page.pictures(on: phone), mount: page.mount)
+        guard scope == .post else { return [.page(shared)] }
+        var faces: [String: [NormalizedRect]] = [:]
+        for case let record? in page.assetIDs.map(assetRecord) {
+            let frame = TemplateFrame(record: record, signals: persisted.signals[record.stableID])
+            faces[record.stableID] = frame.framing?.faces ?? frame.faces
+        }
+        // Then and now have a date for each page; see `PageCaption`.
+        let day = post.archetype == .thenAndNow && pages.count > 1
+            ? shareTitle(for: page.assetIDs.prefix(1).map(item)) : nil
+        return [.post(SharedPost(
+            page: shared, faces: faces, place: post.caption().place, date: day ?? post.caption().date
+        ).laidOut(from: phone))]
     }
 
     /// Prepares the files and opens the system sheet. Starting a share always

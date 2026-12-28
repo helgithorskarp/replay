@@ -14,11 +14,14 @@ enum ShareItem: Sendable, Equatable {
     case clip(assetID: String)
     /// Several photographs as one picture, laid out as on screen.
     case page(SharedPage)
+    /// The page with its words and the name of the app.
+    case post(SharedPost)
 
     var assetIDs: [String] {
         switch self {
         case let .photo(id), let .clip(id): [id]
         case let .page(page): page.pictures.map(\.assetID)
+        case let .post(post): post.page.pictures.map(\.assetID)
         }
     }
 }
@@ -155,6 +158,17 @@ actor ExportService {
             return try await write(clip, at: base) { progress(0.8 + $0 * 0.2) }
         case let .page(page):
             let image = try await draw(page, from: source) { progress($0 * 0.95) }
+            return try Self.write(image, at: base)
+        case let .post(post):
+            let tally = ShareTally(count: post.page.pictures.count, report: progress)
+            var images: [CGImage] = []
+            for (index, picture) in post.page.pictures.enumerated() {
+                let side = max(picture.drawnWidth, picture.drawnHeight) * SharedPost.scale
+                images.append(try await source.sharedPicture(
+                    assetID: picture.assetID, longestSide: side
+                ) { tally.set($0 * 0.95, at: index) })
+            }
+            guard let image = await post.draw(images) else { throw ShareError.failed }
             return try Self.write(image, at: base)
         }
     }

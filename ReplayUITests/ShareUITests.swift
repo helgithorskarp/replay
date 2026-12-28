@@ -42,6 +42,10 @@ final class ShareUITests: XCTestCase {
             .firstMatch
     }
 
+    private var menuPost: XCUIElement {
+        app.buttons["Post, one picture with its words"].firstMatch
+    }
+
     private var sheet: XCUIElement {
         app.otherElements["ActivityListView"].firstMatch
     }
@@ -53,20 +57,15 @@ final class ShareUITests: XCTestCase {
         add(shot)
     }
 
-    /// Swipes until Share asks which, or until it does not.
+    /// Swipes until Share offers everything in the post, or until it does not. The
+    /// menu stays open.
     private func findPost(withSeveralPages several: Bool) throws {
         for _ in 0..<10 {
             let share = try XCTUnwrap(waitForVisible("Share"))
             share.tap()
-            let asked = menuAll.waitForExistence(timeout: 1.5)
-            if asked == several { return }
-            if asked {
-                app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.2)).tap()
-            } else {
-                // What is still being fetched ends here, or its sheet does.
-                if let ring = visible("Cancel sharing") { ring.tap() }
-                closeSheet()
-            }
+            XCTAssertTrue(menuPost.waitForExistence(timeout: 3))
+            if menuAll.exists == several { return }
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.2)).tap()
             sleep(1)
             app.swipeUp()
             sleep(1)
@@ -81,9 +80,16 @@ final class ShareUITests: XCTestCase {
         XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
     }
 
-    func testOnePageOpensTheSheet() throws {
+    func testOnePageIsSentAsAPostOrByItself() throws {
         launch()
         try findPost(withSeveralPages: false)
+        snapshot("one-page-menu")
+        menuPost.tap()
+        XCTAssertTrue(sheet.waitForExistence(timeout: 10))
+        snapshot("post-sheet")
+        closeSheet()
+        try XCTUnwrap(waitForVisible("Share")).tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'This '")).firstMatch.tap()
         XCTAssertTrue(sheet.waitForExistence(timeout: 10))
         snapshot("one-page-sheet")
         closeSheet()
@@ -97,11 +103,8 @@ final class ShareUITests: XCTestCase {
         for index in 0..<5 {
             snapshot("post-\(index)")
             try XCTUnwrap(waitForVisible("Share")).tap()
-            if menuAll.waitForExistence(timeout: 1.5) {
-                app.buttons.matching(
-                    NSPredicate(format: "label BEGINSWITH 'This '")
-                ).firstMatch.tap()
-            }
+            XCTAssertTrue(menuPost.waitForExistence(timeout: 3))
+            menuPost.tap()
             XCTAssertTrue(sheet.waitForExistence(timeout: 20), "post \(index)")
             sleep(2)
             snapshot("post-\(index)-sheet")
@@ -161,7 +164,8 @@ final class ShareUITests: XCTestCase {
     func testOfflineSaysSoAndSendsNothing() throws {
         launch(["REPLAY_SHARE_OFFLINE": "1"])
         try XCTUnwrap(waitForVisible("Share")).tap()
-        if menuAll.waitForExistence(timeout: 1.5) { menuAll.tap() }
+        XCTAssertTrue(menuPost.waitForExistence(timeout: 3))
+        menuPost.tap()
         let alert = app.alerts["Some of this is still in iCloud"]
         XCTAssertTrue(alert.waitForExistence(timeout: 5))
         XCTAssertTrue(
@@ -180,14 +184,9 @@ final class ShareUITests: XCTestCase {
     /// The message comes at once, while the menu is still closing.
     func testAFailureRightAfterTheMenuIsStillSaid() throws {
         launch(["REPLAY_SHARE_OFFLINE": "1"])
-        for _ in 0..<10 {
-            try XCTUnwrap(waitForVisible("Share")).tap()
-            if menuAll.waitForExistence(timeout: 1.5) { break }
-            app.alerts.buttons.firstMatch.tap()
-            app.swipeUp()
-            sleep(1)
-        }
-        menuAll.tap()
+        try XCTUnwrap(waitForVisible("Share")).tap()
+        XCTAssertTrue(menuPost.waitForExistence(timeout: 3))
+        menuPost.tap()
         let alert = app.alerts["Some of this is still in iCloud"]
         XCTAssertTrue(alert.waitForExistence(timeout: 5))
         alert.buttons["Cancel"].tap()
@@ -222,7 +221,8 @@ final class ShareUITests: XCTestCase {
         app.buttons["Loved"].firstMatch.tap()
         app.openALovedPost()
         try XCTUnwrap(waitForVisible("Share")).tap()
-        if menuAll.waitForExistence(timeout: 1.5) { menuAll.tap() }
+        XCTAssertTrue(menuPost.waitForExistence(timeout: 3))
+        menuPost.tap()
         XCTAssertTrue(sheet.waitForExistence(timeout: 20))
         snapshot("loved-sheet")
         closeSheet()

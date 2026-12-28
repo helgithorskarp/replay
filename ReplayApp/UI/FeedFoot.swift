@@ -102,7 +102,7 @@ struct HeartButton: View {
     }
 }
 
-/// Sends the page on screen. A post of several pages asks which: this one, or
+/// Sends the page on screen, with its words or without them, and of several pages
 /// everything in it. While the files are fetched the button is the way out.
 private struct ShareButton: View {
     @Environment(AppModel.self) private var model
@@ -127,17 +127,13 @@ private struct ShareButton: View {
                     share.progress.formatted(.percent.precision(.fractionLength(0)))
                 )
                 .transition(.opacity)
-            } else if pages.count > 1 {
+            } else if pages.indices.contains(page) {
                 ShareMenu(
                     postID: post.id, page: page,
                     kind: model.sharePageKind(of: pages[page]),
-                    everything: model.shareWords(for: pages)
+                    everything: pages.count > 1 ? model.shareWords(for: pages) : nil
                 ) { model.share(post, page: page, scope: $0) }
                     .equatable()
-                    .transition(.opacity)
-            } else {
-                Button { model.share(post, page: page, scope: .page) } label: { sign }
-                    .accessibilityLabel("Share")
                     .transition(.opacity)
             }
         }
@@ -146,8 +142,6 @@ private struct ShareButton: View {
             Label("Share", systemImage: Self.glyph)
         }
     }
-
-    private var sign: some View { ControlSign(systemImage: Self.glyph, lift: 1) }
 }
 
 /// Compared by what it says and sends, because the feed redraws whenever the
@@ -157,7 +151,7 @@ private struct ShareMenu: View, Equatable {
     let page: Int
     let kind: AppModel.SharePageKind
     /// "5 photos and videos".
-    let everything: String
+    let everything: String?
     let share: (AppModel.ShareScope) -> Void
 
     nonisolated static func == (a: Self, b: Self) -> Bool {
@@ -172,8 +166,12 @@ private struct ShareMenu: View, Equatable {
         case .page: ("This page", "rectangle.split.1x2")
         }
         Menu {
+            Button("Post", systemImage: "text.below.photo") { share(.post) }
+                .accessibilityLabel("Post, one picture with its words")
             Button(title, systemImage: symbol) { share(.page) }
-            Button("All \(everything)", systemImage: "photo.stack") { share(.all) }
+            if let everything {
+                Button("All \(everything)", systemImage: "photo.stack") { share(.all) }
+            }
         } label: {
             ControlSign(systemImage: ShareButton.glyph, lift: 1)
         }
