@@ -21,13 +21,20 @@ struct CaptureShapes: Sendable {
     private let withoutCamera: [Double]
     /// Stills as tall and narrow as a phone's screen that no camera wrote.
     let offAScreen: [AssetRecord]
-    /// Stills in which somebody looked for a camera's name and found none, by date.
+    /// Stills in which somebody looked for a camera's name and found none, by date. That an
+    /// old print has none says nothing about it, so it is judged as if nobody had looked.
     private let unsigned: [AssetRecord]
+    /// The afternoons on which old prints were scanned.
+    private let scannings: [SavingSession]
 
     init(assets: [AssetRecord]) {
+        let scannings = RuleSwitches.isDisabled("gen.savingSession")
+            ? [] : SavingSession.all(in: assets)
+        self.scannings = scannings
         offAScreen = assets.filter(Self.isOffAScreen)
         unsigned = assets.map(\.asFound)
             .filter { $0.mediaType != .video && $0.provenance.headerProvenAbsent }
+            .map { SavingSession.judged($0, in: scannings) }
             .sorted { $0.creationDate < $1.creationDate }
         var stills: [Double] = []
         var everything: [Double] = []
@@ -100,6 +107,12 @@ struct CaptureShapes: Sendable {
         guard let share = Self.share(of: asset, among: everything) else { return false }
         return share < Self.rareShare
             && (Self.share(of: asset, among: withoutCamera) ?? 0) < Self.batchShare
+    }
+
+    /// Whether it is an old print out of a box. Its shape is the paper's, however few of them
+    /// there are. What else was saved that afternoon is none.
+    func isPrint(_ asset: AssetRecord) -> Bool {
+        scannings.contains { $0.isPrint(asset) }
     }
 
     /// Whether the still camera does not make this shape. A phone films in the
@@ -228,7 +241,7 @@ extension FeedRanker {
 
     /// No camera, no Live Photo and no place vouches for this frame, somebody
     /// looked for the camera's name and it is not there, and it has a shape
-    /// the reader's cameras do not make. Three people near the lens are
+    /// the reader's cameras do not make, nor the scanner. Three people near the lens are
     /// company whoever took the picture, and a baby is somebody's own.
     static func isUnwitnessed(
         _ id: String, shapes: CaptureShapes, desk: EditorDesk
@@ -237,7 +250,7 @@ extension FeedRanker {
         else { return false }
         let origin = asset.provenance
         return !origin.isWitnessed && origin.headerProvenAbsent
-            && shapes.isForeign(asset)
+            && shapes.isForeign(asset) && !shapes.isPrint(asset)
             && CoreDedupePolicy.companyFaceCount(signal) < 3
             && !signal.sceneLabels.contains { $0.label == "baby" && $0.confidence >= 0.3 }
     }

@@ -215,6 +215,27 @@ struct OwnLifeTests {
         #expect(kept([("day:a", [saved])], beside: prints(150, of: (900, 1200)))[0] == nil)
     }
 
+    @Test("A box of forty prints is one as well, and speaks for nothing else saved that hour")
+    func aSmallBoxOfPrints() {
+        /// Prints of six by four inches, one a minute, of which every third was opened.
+        func box(_ size: (Int, Int), every minutes: Double = 1) -> [Frame] {
+            (0..<40).map {
+                Frame(id: "print-\($0)", day: Double($0) * minutes / 1_440, axis: $0,
+                      size: size, header: $0 % 3 == 0 ? false : nil)
+            }
+        }
+        func runs(_ size: (Int, Int), in box: [Frame]) -> Bool {
+            let one = Frame(id: "one", day: 10.5 / 1_440, worth: 0.6, size: size, header: false)
+            return kept([("day:a", [one])], beside: box)[0] != nil
+        }
+        #expect(runs((1_800, 1_200), in: box((1_800, 1_200))))
+        #expect(runs((1_200, 1_800), in: box((1_800, 1_200))), "an upright one")
+        #expect(!runs((1_080, 1_080), in: box((1_800, 1_200))), "a joke between two envelopes")
+        #expect(!runs((1_188, 792), in: box((1_800, 1_200))), "a press photograph of that shape")
+        #expect(!runs((1_188, 792), in: box((1_188, 792))), "too small for the scan of a print")
+        #expect(!runs((1_800, 1_200), in: box((1_800, 1_200), every: 0.1)), "saved in one go")
+    }
+
     @Test("Clips nobody has read yet still say what shape this phone films in")
     func unreadClips() {
         func clips(_ header: Bool?) -> [Frame] {

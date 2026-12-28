@@ -401,4 +401,52 @@ struct ScannedPrintsTests {
             if opened >= 30 { #expect(words == ["Saved in March 2026"]) }
         }
     }
+
+    // MARK: - A small box
+
+    @Test("Forty prints of six by four inches lose no occasion beside a phone's own pictures")
+    func aSmallBox() throws {
+        func told(opened: Set<Int>) throws -> [(Set<String>, String?)] {
+            var built = Self.box(occasions: 4, each: 10, long: 1_800)
+            for index in built.indices {
+                built[index].0.pixelHeight = 1_200
+                built[index].0.hasCameraMetadata = opened.contains(index) ? false : nil
+                built[index].1.faceRects = built[10].1.faceRects.dropLast()
+                built[index].1.sceneLabels.append(
+                    SceneLabel(String(built[index].0.stableID.prefix(7)), confidence: 0.9)
+                )
+            }
+            built[21].1.featureVector[7] = 0.1
+            for week in 1...60 {
+                built += pictures(
+                    2, "own\(week)", at: Double(-week) * 7 * 24 * 60, showing: 8 + week % 12
+                )
+            }
+            var configuration = TuningConfiguration.default
+            let scalars = JunkProbe.assetScalars(asset: built[0].0, signal: built[0].1).count
+            // A faded print is worth a little less than what the phone takes.
+            configuration.worthinessProbe = JunkProbe(
+                weights: (0..<64 + scalars).map { $0 < 4 ? -0.25 : 0 }, bias: 1
+            )
+            // One faded print looks like clutter, but only for want of a camera's name.
+            configuration.junkProbe = JunkProbe(
+                weights: (0..<63 + scalars).map { $0 == 7 ? 26 : 0 } + [-4], bias: -1
+            )
+            return try self.told(ReplayPipeline.run(ReplayPipelineInput(
+                assets: built.map(\.0), signals: Self.signals(built),
+                referenceDate: Self.afternoon.addingTimeInterval(90 * 86_400),
+                deviceTimeZone: Self.chicago,
+                musicTracks: [MusicTrack(
+                    id: "song", filename: "song.m4a", moodTags: ["warm"], bpm: 105, energy: 0.6,
+                    valence: 0.6, loopable: true, license: "generated"
+                )],
+                configuration: configuration
+            )))
+        }
+        for opened in [Set(0..<40), Set(stride(from: 0, to: 40, by: 3))] {
+            let told = try told(opened: opened)
+            #expect(Set(told.flatMap(\.0)) == Set((0..<4).map { "print-\($0)" }))
+            #expect(Set(told.map(\.1)) == ["Saved in March 2026"])
+        }
+    }
 }
