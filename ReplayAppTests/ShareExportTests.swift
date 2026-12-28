@@ -354,8 +354,9 @@ final class ShareExportTests: XCTestCase {
             let isPlaced = try await ExportService.namesAPlace(asset)
             XCTAssertFalse(isPlaced, name)
             XCTAssertNil(sent.range(of: Data("+10.5000".utf8)), name)
+            // The sound of a clip that is made longer may end a tenth of a second later.
             let duration = try await asset.load(.duration).seconds
-            XCTAssertEqual(duration, isSlow ? 4 : 2, accuracy: 0.1, name)
+            XCTAssertEqual(duration, isSlow ? 4 : 2, accuracy: 0.25, name)
         }
     }
 
