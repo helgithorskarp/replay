@@ -41,16 +41,12 @@ struct ForeignWitnessArmingTests {
         #expect(!ForeignWitness.headerIsNorm(attested: 0, probed: 0))
     }
 
-    /// All-true collapses to n/(n + z^2), so the bound alone arms from n = 6. Six photographs
-    /// of the reader's own are no norm among everything a family sends.
+    /// All-true collapses to n/(n + z^2), so the implied floor is n = 6, derived rather than typed.
     @Test
-    func aHandfulIsNoNormHoweverPerfect() {
-        #expect(ForeignWitness.trueRateLowerBound(attested: 5, probed: 5) < 0.6)
-        #expect(ForeignWitness.trueRateLowerBound(attested: 6, probed: 6) > 0.6)
-        guard bound, !RuleSwitches.isDisabled("foreign.enough") else { return }
-        #expect(!ForeignWitness.headerIsNorm(attested: 6, probed: 6))
-        #expect(!ForeignWitness.headerIsNorm(attested: 40, probed: 40))
-        #expect(ForeignWitness.headerIsNorm(attested: 41, probed: 41))
+    func theImpliedFloorIsSixPerfectFrames() {
+        guard bound else { return }
+        #expect(!ForeignWitness.headerIsNorm(attested: 5, probed: 5))
+        #expect(ForeignWitness.headerIsNorm(attested: 6, probed: 6))
     }
 
     /// 140 of 200 arms (bound 0.633). The same 70% on 50 frames (0.562) is undecided.

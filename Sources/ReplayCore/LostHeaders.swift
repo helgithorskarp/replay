@@ -108,7 +108,7 @@ struct LostHeaders: Sendable {
             && !asset.provenance.statesAcquisition
     }
 
-    private static func isShapedLikeAPhotograph(_ asset: AssetRecord) -> Bool {
+    static func isShapedLikeAPhotograph(_ asset: AssetRecord) -> Bool {
         let size = Size(asset)
         return Double(size.long) < tallestPhotograph * Double(size.short)
     }

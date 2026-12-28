@@ -12,20 +12,34 @@ public enum ForeignWitness {
     ///
     /// A rate is judged by a lower confidence bound and not by a sample count:
     /// 45 of 45 is far stronger evidence of a true rate of 60% than 30 of 50.
-    ///
-    /// And a handful is no norm, however perfect. Only large pictures are asked, and what
-    /// a family sends through a chat is small: six photographs of the reader's own say
-    /// nothing about the hundred that others took.
     public static func headerIsNorm(attested: Int, probed: Int) -> Bool {
         if RuleSwitches.isDisabled("wall.evidenceArmsTheNorm") {
             return headerIsNormByCount(attested: attested, probed: probed)
         }
-        guard probed > aHandful || RuleSwitches.isDisabled("foreign.enough")
-        else { return false }
         return trueRateLowerBound(attested: attested, probed: probed) > 0.6
     }
 
-    static let aHandful = 40
+    /// Whether clearly more of the pictures here were sent than taken.
+    ///
+    /// The norm asks only large pictures, and what a family sends through a chat is small:
+    /// a few photographs of the reader's own say nothing about the hundreds beside them.
+    /// So the unsigned ones in the shape of a photograph are counted at every size against
+    /// all that may be the reader's own, unread ones among them. "Clearly" is the bound
+    /// again, at one half.
+    static func mostWereSent(_ assets: [AssetRecord]) -> Bool {
+        guard !RuleSwitches.isDisabled("foreign.enough") else { return false }
+        var sent = 0, own = 0
+        for asset in assets where asset.mediaType != .video {
+            let origin = asset.provenance
+            if origin.statesAcquisition { continue }
+            if !origin.headerProvenAbsent {
+                own += 1
+            } else if LostHeaders.isShapedLikeAPhotograph(asset) {
+                sent += 1
+            }
+        }
+        return trueRateLowerBound(attested: sent, probed: sent + own) > 0.5
+    }
 
     /// The absolute-count gate, kept whole so the ablation sweep can price
     /// the bound against what it replaced.
@@ -37,8 +51,8 @@ public enum ForeignWitness {
     ///
     ///     L = (p + z²/2n − z·√(p(1−p)/n + z²/4n²)) / (1 + z²/n),   p = k/n
     ///
-    /// The bound alone would let a perfect sample arm from n = 6 (L = 0.610), which is
-    /// what `aHandful` is for. The point rate
+    /// The bound refuses samples too small to know anything, so no separate count
+    /// is needed: a perfect sample can arm from n = 6 (L = 0.610). The point rate
     /// needed to arm falls with the sample (about 0.74 at n = 50, 0.63 at n =
     /// 1000), so a small library between 60% and 74% stands the wall down: the
     /// wall convicts a headerless frame on the claim that this library's cameras

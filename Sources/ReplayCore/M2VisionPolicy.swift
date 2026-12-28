@@ -698,10 +698,17 @@ public enum CoreDedupePolicy {
         // a library whose probed capture-sized photos overwhelmingly carry one.
         // `ForeignWitness.headerIsNorm` is the single gate.
         let probedLarge = largePhotos.filter { $0.provenance.headerWasRead }
-        let headerIsNorm = ForeignWitness.headerIsNorm(
+        let ownKeepTheirHeaders = ForeignWitness.headerIsNorm(
             attested: probedLarge.filter { $0.provenance.headerAttested }.count,
             probed: probedLarge.count
         )
+        // Where clearly more was sent than taken, that says nothing about a picture with
+        // somebody in it. A landscape or a thing without a header is still a saved one.
+        let mostWereSent = ownKeepTheirHeaders && ForeignWitness.mostWereSent(sortedAssets)
+        func headerIsNorm(for signal: VisionSignals) -> Bool {
+            ownKeepTheirHeaders && !(mostWereSent && (hasCompanyInFrame(signal)
+                || FacesThatDoNotShow.showsPeople(signal, configuration: configuration)))
+        }
         // What a download looks like is relative to what this library's camera
         // produces: notably smaller than its own photos. A fixed pixel width would
         // condemn a library shot on older cameras.
@@ -941,7 +948,7 @@ public enum CoreDedupePolicy {
             // with no camera header is usually saved content, so the probe needs less
             // conviction.
             let condemnBar = Self.condemnBar(
-                for: asset, signal: signal, headerIsNorm: headerIsNorm,
+                for: asset, signal: signal, headerIsNorm: headerIsNorm(for: signal),
                 configuration: configuration
             )
             // The three-way wall. A high score is a suspicion: it condemns only when
@@ -1075,7 +1082,7 @@ public enum CoreDedupePolicy {
                 gpsIsNorm: gpsIsNorm,
                 nearRealCapture: nearRealCapture(asset),
                 sessionCompanions: sessionCompanions(asset),
-                headerIsNorm: headerIsNorm,
+                headerIsNorm: headerIsNorm(for: signal),
                 typicalLongSide: typicalLongSide,
                 configuration: configuration
             ) {
