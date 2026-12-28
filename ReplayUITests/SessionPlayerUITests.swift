@@ -111,6 +111,8 @@ final class SessionPlayerUITests: XCTestCase {
     /// The last post of a row and its song, for two that are the same.
     private var before: (row: String, id: String, song: String)?
     private var began = Date()
+    /// The step that is being taken, for when the app is gone in the middle of it.
+    private var doing = ""
 
     override func setUpWithError() throws {
         continueAfterFailure = true
@@ -151,6 +153,11 @@ final class SessionPlayerUITests: XCTestCase {
         lovedAndBack(twice: false)
         // The library is still being looked through meanwhile.
         theClip()
+        for _ in 6..<14 where !hasReadEnough {
+            app.swipeUp(velocity: .fast)
+            step("read on below the clip")
+            readThePost()
+        }
         waitUntilItRests(75)
         hideAndClose(after: 4, onTheWayBackIn: "in the first sitting")
         tidyUp()
@@ -170,7 +177,7 @@ final class SessionPlayerUITests: XCTestCase {
                 waitUntilItRests(30)
                 aNewDay("with what was taken since")
             }
-            if page == 13 || whole[day, default: 0] >= 3 && part[day, default: 0] >= 3 { break }
+            if page == 13 || hasReadEnough { break }
             app.swipeUp(velocity: .fast)
         }
         let gaps = [0.1, 0.22, 0.3, 0.42]
@@ -218,6 +225,7 @@ final class SessionPlayerUITests: XCTestCase {
         }
         before = nil
         clipsLeft = [:]
+        doing = "opened the app"
         log("opens")
         app.launch()
         if day == 1 {
@@ -272,6 +280,9 @@ final class SessionPlayerUITests: XCTestCase {
     }
 
     // MARK: Steps
+
+    /// Three posts of every day are read to their end and three only in part.
+    private var hasReadEnough: Bool { whole[sitting, default: 0] >= 3 && part[sitting, default: 0] >= 3 }
 
     /// Reads the post in front as somebody does who has time for some posts and not for
     /// others: to its last page, or not that far.
@@ -619,6 +630,7 @@ final class SessionPlayerUITests: XCTestCase {
 
     /// Nothing moves any more, and what is heard belongs to what is seen.
     @discardableResult private func step(_ what: String) -> Surface {
+        doing = what
         rest()
         let here = look()
         read()
@@ -708,13 +720,26 @@ final class SessionPlayerUITests: XCTestCase {
     }
 
     private func silence(_ what: String) {
+        doing = what
+        endIfTheAppIsGone()
         checks["A19", default: 0] += 1
         clipsEnd(what)
         wait { !now.sounding.isEmpty }
         if !now.sounding.isEmpty || !now.clips.isEmpty { note("A19", "\(what): something is still heard") }
     }
 
+    /// An app that is gone is no fault of the feed: one line says so, and the walk is over
+    /// without a word on any alarm. `parts/player.sh` asks for a second one then.
+    private func endIfTheAppIsGone(_ error: String = "") {
+        guard app.state == .notRunning || error.contains("Lost connection to the application") else { return }
+        let time = Date().formatted(Date.FormatStyle(date: .omitted, time: .standard, locale: Locale(identifier: "en_GB")))
+        log("THE APP WAS GONE at \(doing), \(time)")
+        continueAfterFailure = false
+        XCTFail("the app was gone at \(doing)")
+    }
+
     private func note(_ alarm: String, _ what: String) {
+        endIfTheAppIsGone()
         log("\(alarm) RED \(what)")
         guard wrong[alarm]?.contains(what) != true else { return }
         wrong[alarm, default: []].append(what)
@@ -734,7 +759,7 @@ final class SessionPlayerUITests: XCTestCase {
                 ? heard >= 10 && surfaces.count >= 9 && clipsHeard > 0
                     && leftSounding.isSuperset(of: ["the next post", "the earth", "Loved", "the app left"])
                 : sitting == 5 && taps >= 12
-                    && (2...5).allSatisfy { whole[$0, default: 0] >= 3 && part[$0, default: 0] >= 3 }
+                    && (1...5).allSatisfy { whole[$0, default: 0] >= 3 && part[$0, default: 0] >= 3 }
             let state = !faults.isEmpty ? "red" : counts ? "green" : "white"
             say("MACHINE \(alarm) \(state) | \(faults.isEmpty ? "" : "\(faults.count) faults: \(faults.prefix(8).joined(separator: "; ")). ")\(what), \(took) s")
             for fault in faults { XCTFail("\(alarm): \(fault)") }
@@ -808,6 +833,7 @@ final class SessionPlayerUITests: XCTestCase {
         let top: XCUIElementSnapshot
         do { top = try app.snapshot() } catch {
             tree = "\(error)"
+            endIfTheAppIsGone(tree)
             return .nothing
         }
         var elements = 0, pages: [String] = []
