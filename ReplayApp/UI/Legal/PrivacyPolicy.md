@@ -24,7 +24,7 @@ To know the same picture again, Manstu also keeps a very small grey copy of near
 
 The names of places come from a list inside the app, or from a sign in your photos. Manstu does not look your locations up anywhere.
 
-If you back up your iPhone, the backup holds what you loved and hid, with Manstu’s notes on those posts, how far you have read, your settings and any songs you added. It also holds a list of the posts Manstu has made: their headings, which are places and dates, and the identifiers Photos gives to the pictures in them, also to those you have deleted since. The pictures themselves are not in it, and all other notes about your photos are left out, because Manstu can make them again.
+If you back up your iPhone, the backup holds what you loved and hid, with Manstu’s notes on those posts, how far you have read, your settings and any songs you added. It also holds a list of the posts Manstu has made: their headings, which are places and dates, and the identifiers Photos gives to the pictures in them, also to those you have deleted since. For each photo and video in a post you loved or hid, it also holds when it was taken, to a fraction of a second, its size, whether it is a photo, a Live Photo or a video, and how long it runs, so that Manstu finds it again on a new iPhone. The pictures themselves are not in it, and all other notes about your photos are left out, because Manstu can make them again.
 
 ## When Manstu uses the internet
 

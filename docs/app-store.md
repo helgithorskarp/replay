@@ -108,8 +108,9 @@ partner can read it. Nothing the app reads or writes leaves the phone that way:
 - Photos and videos are read on the phone. What the app notes about them
   (places, faces, text) and a very small grey copy of nearly each one are stored
   in the app's own folder.
-- What the person loved and hid, and the headings of the posts, go into their
-  own backup of the phone, if they make one. The developer cannot read it.
+- What the person loved and hid, the time, size, kind and length of the photos
+  and videos in it, and the headings of the posts go into their own backup of
+  the phone, if they make one. The developer cannot read it.
 - Photos kept in iCloud are downloaded by Apple's photo library from the
   person's own account. The developer is not part of it.
 - With the unlock on, the App Store tells the app that a purchase was made.
