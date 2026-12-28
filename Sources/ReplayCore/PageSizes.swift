@@ -10,7 +10,7 @@ import Foundation
 /// phones and the messengers most people use write other sizes.
 ///
 /// A photographer hands an album out like that as well. So a size of which a dozen came
-/// without a long pause is somebody's day, and says nothing.
+/// without a long pause, or within a day and a night, is somebody's day, and says nothing.
 ///
 /// And so does a nursery, a school or a club that writes to the family through an app of
 /// its own. What it sends is seen by the way it comes: photographs in the shape a phone
@@ -27,8 +27,8 @@ enum PageSizes {
     /// midnight is at another hour in every country.
     static let album = 12
     static let longestPause: TimeInterval = 6 * 3_600
-    /// In a feed that is there so many within a day and a night are one too, whatever
-    /// pause lies between the church and the party.
+    /// So many within a day and a night are one too, whatever pause lies between the
+    /// church and the party.
     static let aDay: TimeInterval = 86_400
     /// So many are still one in a feed that is there: whoever deletes the doubles of an
     /// album does not mean its posts.
@@ -210,7 +210,7 @@ enum PageSizes {
     ) -> (albums: [[AssetRecord]], others: [[AssetRecord]]) {
         struct Size: Hashable { let long, short: Int }
         let byPause = !RuleSwitches.isDisabled("sizes.albumsByPause")
-        let inADay = byPause && finished && !RuleSwitches.isDisabled("sizes.albumsInADay")
+        let inADay = byPause && !RuleSwitches.isDisabled("sizes.albumsInADay")
         let isCounted = RuleSwitches.isDisabled("sizes.heartsCount") ? isOne : isOfSuchASize
         let enough = finished ? leftOfAnAlbum : album
         var batches: [[AssetRecord]] = []

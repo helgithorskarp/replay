@@ -134,9 +134,16 @@ struct PageSizesTests {
         // From two in the afternoon to three at night, with a long dinner.
         let wedding = [0, 1, 2, 3, 4, 4.5, 10, 11, 11.5, 12, 12.5, 13].map { start + $0 }
         #expect(PageSizes.saved(among: handedOver(wedding)).isEmpty)
-        // A night's sleep lies between two lots, and neither is large enough.
-        let twoLots = (0..<16).map { start + Double($0) / 4 + ($0 < 8 ? 0 : 7) }
-        #expect(PageSizes.saved(among: handedOver(twoLots)).count == 16)
+        // The church in the morning and the party at night: the lots are one day, and neither
+        // is large enough alone.
+        func twoLots(_ count: Int, pause: Double) -> [AssetRecord] {
+            handedOver((0..<count).map { start + Double($0) / 4 + ($0 < count / 2 ? 0 : pause) })
+        }
+        #expect(PageSizes.saved(among: twoLots(16, pause: 7)).isEmpty)
+        #expect(PageSizes.saved(among: twoLots(12, pause: 18)).isEmpty)
+        // Not so a few of either, or a day and more between them.
+        #expect(PageSizes.saved(among: twoLots(11, pause: 7)).count == 11)
+        #expect(PageSizes.saved(among: twoLots(16, pause: 25)).count == 16)
     }
 
     @Test("A heart on the best of an album takes nobody away")
