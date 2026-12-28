@@ -30,6 +30,8 @@ final class SessionPlayerUITests: XCTestCase {
         var wanted: String?
         /// The clip that runs on the page in front.
         var front: String?
+        /// The earth is in front of that clip, or the app is not on the screen.
+        var covered = false, away = false
         var isLoved = false, arriving = false, working = false, whole = false, hidden: [String] = [], visit = 0
     }
 
@@ -80,12 +82,17 @@ final class SessionPlayerUITests: XCTestCase {
     private var tree = ""
 
     /// Photographs of every post that was on the glass, of every heart, and deleted.
-    private var seen: Set<String> = [], deleted: Set<String> = [], gone: Set<String> = []
+    /// `old` is what was seen before this day began.
+    private var seen: Set<String> = [], old: Set<String> = [], deleted: Set<String> = [], gone: Set<String> = []
     /// Of posts that stood there for a moment after another was hidden: no news, and
     /// nothing that anybody has read either.
     private var glimpsed: Set<String> = []
     private var hearts: [Post] = []
     private var readToday: [Post] = []
+    /// How many posts of each day were read to their last page, and how many not.
+    private var whole: [Int: Int] = [:], part: [Int: Int] = [:]
+    /// Later days have begun, and what was said of a post on one is not said again.
+    private var isLaterDay = false, told: Set<String> = []
     private var stand: Post?
     private var frames: [String: CGRect] = [:]
 
@@ -93,6 +100,11 @@ final class SessionPlayerUITests: XCTestCase {
     private var heard = 0, silent = 0, surfaces: Set<String> = []
     /// Looks at a clip that sounded, and the ways it was left while it did.
     private var clipsHeard = 0, leftSounding: Set<String> = []
+    /// Clips that still sound though they are no longer in front, by the door's clock
+    /// since when. How long the slowest took, and one that took too long.
+    private var clipsLeft: [String: Double] = [:], slowestClip = 0.0, lateClip: Double?
+    /// The page of the post in front, and how many it has.
+    private var page: (at: Int, of: Int)?
     /// Where the menu was when it was last on the glass.
     private var menu: CGRect?
     private var wrong: [String: [String]] = ["A19": [], "A20": []]
@@ -131,7 +143,7 @@ final class SessionPlayerUITests: XCTestCase {
         for page in 0..<6 {
             step("turned to post \(page + 1)")
             if [0, 2, 3, 5].contains(page) { giveAHeart(byTouch: page == 2) }
-            if page == 1 { sideways() }
+            readThePost()
             if page < 5 { app.swipeUp(velocity: .fast) }
         }
         theEarth(gap: 0.15)
@@ -146,14 +158,20 @@ final class SessionPlayerUITests: XCTestCase {
 
     private func laterDay(_ day: Int) {
         rest()
+        isLaterDay = true
         aNewDay("as it opened")
-        // What was taken since is being read behind the feed. The reader is at the top.
-        waitUntilItRests()
-        aNewDay("with what was taken since")
-        for page in 0..<4 {
+        for page in 0..<10 {
             step("turned to post \(page + 1) on day \(day)")
             if page == day - 2 { giveAHeart(byTouch: day.isMultiple(of: 2)) }
-            if page < 3 { app.swipeUp(velocity: .fast) }
+            readThePost()
+            // What was taken since is being read behind the feed, and comes in below
+            // the reader, who is still at the top.
+            if page == 0 {
+                waitUntilItRests(30)
+                aNewDay("with what was taken since")
+            }
+            if page == 9 || whole[day, default: 0] >= 3 && part[day, default: 0] >= 3 { break }
+            app.swipeUp(velocity: .fast)
         }
         let gaps = [0.1, 0.22, 0.3, 0.42]
         theEarth(gap: gaps[(day - 2) % 4])
@@ -165,6 +183,9 @@ final class SessionPlayerUITests: XCTestCase {
         default: break
         }
         if day.isMultiple(of: 2) { lovedAndBack(twice: true) }
+        // On a busy Mac what was taken since comes in as late as this.
+        waitUntilItRests()
+        aNewDay("at its end")
         if day == 2 { hideAndClose(after: 0.6, onTheWayBackIn: "on day 2") }
         if day < 5 { tidyUp() }
     }
@@ -190,10 +211,13 @@ final class SessionPlayerUITests: XCTestCase {
         if sitting == 1 { app.launchEnvironment["REPLAY_ACCESS"] = day == 1 ? "ask" : "" }
         if let day, day > 1 {
             readToday = []
+            old = seen
+            isLaterDay = false
             let away = Date().timeIntervalSince1970 - plan.days[day - 2].left
             app.launchEnvironment["REPLAY_DOOR_AWAY"] = "\(Int(away))"
         }
         before = nil
+        clipsLeft = [:]
         log("opens")
         app.launch()
         if day == 1 {
@@ -249,10 +273,27 @@ final class SessionPlayerUITests: XCTestCase {
 
     // MARK: Steps
 
-    private func sideways() {
-        guard case .post = look() else { return }
-        app.swipeLeft(velocity: .fast)
-        step("turned sideways")
+    /// Reads the post in front as somebody does who has time for some posts and not for
+    /// others: to its last page, or not that far.
+    private func readThePost() {
+        guard case let .post(at) = look(), let post = post(at) else { return }
+        guard let first = page else { return log("no pages can be counted: \(tree)") }
+        // One with a single page is always read whole.
+        let isInPart = first.of > 1 && part[sitting, default: 0] < whole[sitting, default: 0]
+        let goal = isInPart ? first.of / 2 : first.of
+        // The first page has been looked at for a while already.
+        usleep(700_000)
+        var turns = 0
+        while let now = page, now.at < goal, turns < goal + 2 {
+            app.swipeLeft(velocity: .fast)
+            usleep(1_500_000)
+            look()
+            turns += 1
+        }
+        if turns > 0 { step("turned sideways") }
+        guard let last = page else { return }
+        if last.at == last.of { whole[sitting, default: 0] += 1 } else { part[sitting, default: 0] += 1 }
+        log("read post \(at + 1) of \(feed.feed.count) \(last.at == last.of ? "whole" : "in part"): page \(last.at) of \(last.of), \(post.photos.count) photographs")
     }
 
     private func giveAHeart(byTouch: Bool) {
@@ -502,7 +543,7 @@ final class SessionPlayerUITests: XCTestCase {
         everyHeart("after closing")
     }
 
-    /// Between two sittings most photographs of two posts that were read are deleted.
+    /// Between two sittings most photographs of some posts that were read are deleted.
     private func tidyUp() {
         close()
         let kept = Set(hearts.flatMap(\.photos)), films = Set(plan.videos)
@@ -510,25 +551,29 @@ final class SessionPlayerUITests: XCTestCase {
             $0.photos.count > 2 && kept.isDisjoint(with: $0.photos) && films.isDisjoint(with: $0.photos)
                 && gone.isDisjoint(with: $0.photos)
         }
-        for (post, left) in zip(several.reversed(), [1, 2]) { deleted.formUnion(post.photos.dropFirst(left)) }
+        for (post, left) in zip(several.reversed(), [1, 2, 1, 2]) {
+            deleted.formUnion(post.photos.dropFirst(left))
+            log("deletes all but \(left) of \(post.photos.count) photographs of a post that was read")
+        }
     }
 
     // MARK: What must hold
 
-    /// Among the first five posts nothing is read and nothing left of what was read,
-    /// as long as there is something else.
+    /// Among the first twelve posts nothing was read before today and nothing is left of
+    /// what was, as long as there is something else.
     private func aNewDay(_ when: String) {
         read()
         let row = feed.feed
         func isOld(_ post: Post) -> Bool {
-            post.photos.count { seen.contains($0) } * 2 >= post.photos.count
+            post.photos.count { old.contains($0) } * 2 >= post.photos.count
         }
         checks["A20", default: 0] += 1
         guard let unread = row.lastIndex(where: { !isOld($0) && glimpsed.isDisjoint(with: $0.photos) }) else { return }
-        for (at, post) in row.prefix(5).enumerated() where at < unread && isOld(post) {
+        for (at, post) in row.prefix(12).enumerated() where at < unread && isOld(post) {
             // What was read this morning is read, whatever stands before it.
-            if readToday.contains(where: { $0.id == post.id }) { continue }
-            note("A20", "day \(sitting), \(when): post \(at + 1) was read before, and \(row.count { !isOld($0) }) were not"
+            if readToday.contains(where: { $0.id == post.id }) || !told.insert("\(sitting) \(post.id)").inserted { continue }
+            let known = post.photos.count { old.contains($0) }
+            note("A20", "day \(sitting), \(when): post \(at + 1) was read before (\(known) of its \(post.photos.count) photographs), and \(row.count { !isOld($0) }) were not"
                 + (now.whole ? "" : " (the library was not looked through yet)"))
         }
     }
@@ -584,6 +629,9 @@ final class SessionPlayerUITests: XCTestCase {
             return here
         }
         checks["A19", default: 0] += 1
+        clipsEnd(what)
+        // What was taken since can come in at any step of a later day.
+        if isLaterDay { aNewDay(what) }
         switch here {
         case let .post(at):
             surfaces.insert("feed")
@@ -603,10 +651,7 @@ final class SessionPlayerUITests: XCTestCase {
             // The post beneath is still the one that plays, or nothing does.
             if let post = readToday.last { belongs(to: post, in: "feed", what) }
             // Its clip stands still while the earth is in front of it.
-            if here == .earth {
-                wait { !now.clips.isEmpty }
-                if !now.clips.isEmpty { note("A19", "\(what): the clip beneath is still heard") }
-            }
+            if here == .earth, !now.clips.isEmpty { note("A19", "\(what): the clip beneath is still heard") }
         default:
             break
         }
@@ -620,7 +665,7 @@ final class SessionPlayerUITests: XCTestCase {
         }
         func isAnother() -> Bool { now.sounding.contains { $0 != song() } }
         func isAnotherClip() -> Bool { now.clips.contains { $0 != now.front || !post.photos.contains($0) } }
-        wait { isAnother() || isAnotherClip() }
+        wait { isAnother() }
         if isAnother() { note("A19", "\(what): the song of another post is heard") }
         if isAnotherClip() { note("A19", "\(what): a clip that is not in front is heard") }
         if !now.clips.isEmpty && !isAnotherClip() { clipsHeard += 1 }
@@ -641,9 +686,31 @@ final class SessionPlayerUITests: XCTestCase {
         }
     }
 
+    /// A clip may sound for one second after it was left, by the door's own clock.
+    private func clipsEnd(_ what: String) {
+        while let left = clipsLeft.values.min(), Date().timeIntervalSince1970 - left < 3.5 {
+            usleep(100_000)
+            read()
+        }
+        if let late = lateClip { note("A19", "\(what): a clip was heard for \(String(format: "%.1f", late)) s after it was left") }
+        if !clipsLeft.isEmpty { note("A19", "\(what): a clip is still heard after it was left") }
+        lateClip = nil
+    }
+
+    private func follow(_ now: Now, _ at: Double) {
+        func isInFront(_ clip: String) -> Bool { clip == now.front && !now.covered && !now.away }
+        for clip in now.clips where !isInFront(clip) && clipsLeft[clip] == nil { clipsLeft[clip] = at }
+        for (clip, left) in clipsLeft where !now.clips.contains(clip) || isInFront(clip) {
+            slowestClip = max(slowestClip, at - left)
+            if at - left > 1 { lateClip = max(lateClip ?? 0, at - left) }
+            clipsLeft[clip] = nil
+        }
+    }
+
     private func silence(_ what: String) {
         checks["A19", default: 0] += 1
-        wait { !now.sounding.isEmpty || !now.clips.isEmpty }
+        clipsEnd(what)
+        wait { !now.sounding.isEmpty }
         if !now.sounding.isEmpty || !now.clips.isEmpty { note("A19", "\(what): something is still heard") }
     }
 
@@ -658,8 +725,8 @@ final class SessionPlayerUITests: XCTestCase {
     private func tell() {
         let took = Int(Date().timeIntervalSince(began))
         for (alarm, what) in [
-            ("A19", "\(checks["A19"] ?? 0) looks on \(surfaces.count) surfaces, heard on \(heard), silent on \(silent), a clip heard on \(clipsHeard) and left while it sounded for \(leftSounding.isEmpty ? "nothing" : leftSounding.sorted().joined(separator: ", "))"),
-            ("A20", "\(checks["A20"] ?? 0) looks in \(sitting) sittings, \(taps) second taps, \(hearts.count) hearts, \(seen.count) photographs seen"),
+            ("A19", "\(checks["A19"] ?? 0) looks on \(surfaces.count) surfaces, heard on \(heard), silent on \(silent), a clip heard on \(clipsHeard) and left while it sounded for \(leftSounding.isEmpty ? "nothing" : leftSounding.sorted().joined(separator: ", ")), silent at most \(String(format: "%.2f", slowestClip)) s later"),
+            ("A20", "\(checks["A20"] ?? 0) looks in \(sitting) sittings, \(taps) second taps, \(hearts.count) hearts, \(seen.count) photographs seen, posts read whole and in part on each day \((1...5).map { "\(whole[$0, default: 0])+\(part[$0, default: 0])" }.joined(separator: " "))"),
         ] {
             let faults = wrong[alarm] ?? []
             // A player that hears nothing or gets nowhere has proved nothing.
@@ -667,6 +734,7 @@ final class SessionPlayerUITests: XCTestCase {
                 ? heard >= 10 && surfaces.count >= 9 && clipsHeard > 0
                     && leftSounding.isSuperset(of: ["the next post", "the earth", "Loved", "the app left"])
                 : sitting == 5 && taps >= 12
+                    && (2...5).allSatisfy { whole[$0, default: 0] >= 3 && part[$0, default: 0] >= 3 }
             let state = !faults.isEmpty ? "red" : counts ? "green" : "white"
             say("MACHINE \(alarm) \(state) | \(faults.isEmpty ? "" : "\(faults.count) faults: \(faults.prefix(8).joined(separator: "; ")). ")\(what), \(took) s")
             for fault in faults { XCTFail("\(alarm): \(fault)") }
@@ -734,8 +802,9 @@ final class SessionPlayerUITests: XCTestCase {
         readToday.append(post)
     }
 
-    private func look() -> Surface {
+    @discardableResult private func look() -> Surface {
         frames = [:]
+        page = nil
         let top: XCUIElementSnapshot
         do { top = try app.snapshot() } catch {
             tree = "\(error)"
@@ -745,11 +814,20 @@ final class SessionPlayerUITests: XCTestCase {
         defer { tree = "\(elements) elements, pages \(pages)" }
         var ids: Set<String> = [], bars: Set<String> = [], isAlert = false, tiles = 0
         var posts: [(Int, CGRect)] = [], loved: [(Int, CGRect)] = [], isEnd = false
+        var nearest = CGFloat.infinity
         let screen = top.frame
         func walk(_ one: XCUIElementSnapshot) {
             ids.insert(one.identifier)
             elements += 1
-            if one.identifier.contains("-page-") { pages.append("\(one.identifier) \(one.frame)") }
+            if one.identifier.contains("-page-") || one.identifier.hasPrefix("post-") { pages.append("\(one.identifier) \(one.frame)") }
+            // A picture can be larger than the glass and stand to one side of it.
+            if one.identifier == "post-photo" || one.identifier == "post-carousel",
+               one.frame.contains(CGPoint(x: screen.midX, y: screen.midY)),
+               abs(one.frame.midY - screen.midY) < nearest {
+                nearest = abs(one.frame.midY - screen.midY)
+                let numbers = ((one.value as? String) ?? "").split(separator: " ").compactMap { Int($0) }
+                page = numbers.count == 2 ? (numbers[0], numbers[1]) : (1, 1)
+            }
             if one.elementType == .navigationBar { bars.insert(one.identifier) }
             if one.elementType == .alert, one.label.isEmpty == false { isAlert = true }
             let isInFront = abs(one.frame.midY - screen.midY) < screen.height / 2 - 2
@@ -796,7 +874,7 @@ final class SessionPlayerUITests: XCTestCase {
         readTo += UInt64(end - data.startIndex + 1)
         for line in data[...end].split(separator: 10) {
             guard let line = try? JSONDecoder().decode(Line.self, from: line) else { continue }
-            if let said = line.now { now = said.now; saidAt = said.at }
+            if let said = line.now { now = said.now; saidAt = said.at; follow(now, saidAt) }
             if let said = line.feed { feed = said.now }
         }
     }
