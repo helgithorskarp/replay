@@ -14,14 +14,14 @@ struct FacesDoNotShowTests {
     ]
 
     /// `days` afternoons at the door of a house, a week and more apart. `showsFace` says
-    /// of each picture whether its face was found; every fifth has nobody in it.
+    /// of each picture whether its face was found; of five the last ones have nobody in them.
     private static func family(
-        days: Int, shots: Int = 5, showsFace: (_ day: Int, _ shot: Int) -> Bool
+        days: Int, shots: Int = 5, peopled: Int = 4, showsFace: (_ day: Int, _ shot: Int) -> Bool
     ) -> ([AssetRecord], [String: VisionSignals]) {
         var (assets, signals) = InventedRoll.days(days, framesPerDay: shots)
         for (at, asset) in assets.enumerated() {
             let (day, shot) = (at / shots, at % shots)
-            let isEmpty = shot == 4
+            let isEmpty = shot % 5 >= peopled
             assets[at].hasCameraMetadata = true
             signals[asset.stableID] = VisionSignals(
                 assetID: asset.stableID,
@@ -157,10 +157,13 @@ struct FacesDoNotShowTests {
         #expect(!Self.isOn(Self.arranged(long)))
     }
 
-    /// The pictures come in the order the app looks at them. Once the library has said
-    /// that its faces do not show it does not take it back, and what is up stays up.
+    /// Two pictures of five show people, and they come in the order the app looks at them.
+    /// After thirty nobody can say; then the library says that its faces do not show and
+    /// does not take it back, and what is up stays up.
     @Test func theAnswerStaysWhileTheLibraryIsRead() throws {
-        let (assets, signals) = Self.family(days: 50) { day, shot in day % 25 == 3 && shot == 0 }
+        let (assets, signals) = Self.family(days: 50, peopled: 2) { day, shot in
+            day % 25 == 3 && shot == 0
+        }
         var state = FeedState()
         var answers: [Bool] = []
         for count in [30, 100, 250] {
@@ -175,6 +178,7 @@ struct FacesDoNotShowTests {
             input.retainedQueueIsLocked = true
             answers.append(Self.isOn(input.normalized()))
             let shown = Array(state.queue.prefix(8))
+            #expect(count == 30 || !shown.isEmpty)
             var reveal = StreamingRevealState()
             reveal.isOpen = true
             reveal.revealedPostIDs = shown.map(\.id)
@@ -184,7 +188,7 @@ struct FacesDoNotShowTests {
                 == shown.map(\.orderedAssetIDs))
             state = FeedState().carryingPipelineResult(now)
         }
-        #expect(answers == [true, true, true])
+        #expect(answers == [false, true, true])
         #expect(state.queue.count >= 20)
     }
 
