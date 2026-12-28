@@ -261,8 +261,11 @@ struct ScannedPrintsTests {
     // MARK: - What else happened that day
 
     /// The feed of a library with the box, a phone that signs its pictures, and these.
-    private func feed(with others: [(AssetRecord, VisionSignals)]) -> ReplayPipelineOutput {
+    private func feed(
+        with others: [(AssetRecord, VisionSignals)], unread: Set<Int> = []
+    ) -> ReplayPipelineOutput {
         var built = Self.box(occasions: 5) + others
+        for index in unread { built[index].0.hasCameraMetadata = nil }
         // One face in one place, picture after picture, would be somebody before a mirror.
         let company = built[12].1.faceRects
         for index in built.indices {
@@ -347,5 +350,55 @@ struct ScannedPrintsTests {
         #expect(!alone.isEmpty)
         #expect(names(feed(with: pictures(16, "dinner", at: 40))) == alone)
         #expect(names(feed(with: pictures(1, "coffee", at: 88))) == alone)
+    }
+
+    // MARK: - Originals in iCloud
+
+    /// The prints of a box in the order in which their files are opened.
+    private func order(_ draw: UInt64) -> [Int] {
+        var state = draw
+        return (0..<60).map { index in
+            state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return (state >> 33, index)
+        }.sorted { $0 < $1 }.map(\.1)
+    }
+
+    /// The envelopes in each post of prints, with its words.
+    private func told(_ output: ReplayPipelineOutput) throws -> [(Set<String>, String?)] {
+        try output.state.queue.compactMap { post in
+            let envelopes = post.orderedAssetIDs.filter { $0.hasPrefix("print") }
+                .map { String($0.prefix(7)) }
+            guard !envelopes.isEmpty else { return nil }
+            return (Set(envelopes), TimePlaceCaption.display(
+                inputs: try #require(post.captionInputs), locale: Locale(identifier: "en_US")
+            ).date)
+        }
+    }
+
+    @Test("With half of the box unopened every envelope is one post, under one heading",
+          arguments: [1, 2, 3] as [UInt64])
+    func halfOfTheBoxIsUnread(draw: UInt64) throws {
+        let whole = try told(feed(with: []))
+        let half = try told(feed(with: [], unread: Set(order(draw).prefix(30))))
+        #expect(half.map(\.0) == whole.map(\.0))
+        #expect(half.allSatisfy { $0.0.count == 1 && $0.1 == "Saved in March 2026" })
+    }
+
+    @Test("A box whose files are opened a few at a time is never told in two halves")
+    func theBoxIsReadLittleByLittle() throws {
+        let order = order(4)
+        var before: [(Set<String>, String?)] = []
+        for opened in stride(from: 0, through: 60, by: 6) {
+            let told = try told(feed(with: [], unread: Set(order.dropFirst(opened))))
+            if opened == 0 { before = told }
+            // One occasion as it always was, or the box it is, and nothing between.
+            let words = Set(told.compactMap(\.1))
+            #expect(words.count == 1, "\(opened): \(words)")
+            #expect(told.count >= before.count, "\(opened)")
+            #expect(
+                told.map(\.0.count).max() ?? 0 <= before.map(\.0.count).max() ?? 0, "\(opened)"
+            )
+            if opened >= 30 { #expect(words == ["Saved in March 2026"]) }
+        }
     }
 }

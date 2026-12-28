@@ -10,6 +10,9 @@ import Foundation
 /// Where a phone's own pictures lost its name, a feast looks the same. There somebody's life
 /// lies on many days, and a box of prints is most of what there is (`isOwnLife`). A phone that
 /// signs what it takes needs no such question, however often its owner sits at the scanner.
+///
+/// Where the originals lie in iCloud only some of a box are ever opened. Those show what the
+/// afternoon was, and to it belongs whatever nobody has opened and is as large as they are.
 public struct SavingSession: Codable, Hashable, Sendable {
     var start, end: Date
     /// The longer side of the prints, in pixels.
@@ -19,6 +22,8 @@ public struct SavingSession: Codable, Hashable, Sendable {
     static let sentSizes: Set<Int> = [1_600, 2_048, 2_560, 4_096]
     /// Among lost headers: what lies on so many days is somebody's life.
     static let daysOfOnesOwn = 10
+    /// Whoever scans has found the next envelope by then.
+    static let longestPause: TimeInterval = 3_600
     /// June 2007. Nothing was put into a phone before, so somebody set an older date by hand.
     static let firstPhone = Date(timeIntervalSince1970: 1_183_075_200)
 
@@ -61,13 +66,26 @@ public struct SavingSession: Codable, Hashable, Sendable {
         var sittings: [[AssetRecord]] = []
         for still in assets.filter(mayBeSaved).sorted(by: { $0.creationDate < $1.creationDate }) {
             if let last = sittings.last?.last?.creationDate,
-               still.creationDate.timeIntervalSince(last) <= 3_600 {
+               still.creationDate.timeIntervalSince(last) <= longestPause {
                 sittings[sittings.count - 1].append(still)
             } else {
                 sittings.append([still])
             }
         }
-        return sittings.compactMap(SavingSession.init)
+        return sittings.compactMap(SavingSession.init).map { $0.reaching(over: assets) }
+    }
+
+    /// The sitting from its first print to its last, opened or not.
+    private func reaching(over assets: [AssetRecord]) -> SavingSession {
+        var whole = self
+        let dates = assets.filter { asset in
+            hasTheirSize(asset) && (Self.mayBeSaved(asset) || Self.isUnopened(asset))
+        }.map(\.creationDate).sorted()
+        for date in dates where date > whole.end
+            && date.timeIntervalSince(whole.end) <= Self.longestPause { whole.end = date }
+        for date in dates.reversed() where date < whole.start
+            && whole.start.timeIntervalSince(date) <= Self.longestPause { whole.start = date }
+        return whole
     }
 
     /// Whether these may be photographs that lost their headers. Those of a week of parties
@@ -92,17 +110,22 @@ public struct SavingSession: Codable, Hashable, Sendable {
               sitting.count(where: isPrint) * 10 >= sitting.count * 9 else { return nil }
     }
 
-    /// Whatever came without a camera in those hours came in this sitting. A second for
-    /// what a date loses when it is written to the file.
+    /// Whatever came without a camera in those hours came in this sitting, and so did what
+    /// is as large as the prints and unopened: half an envelope is none. A second for what a
+    /// date loses when it is written to the file.
     func holds(_ asset: AssetRecord) -> Bool {
         asset.creationDate.timeIntervalSince(start) > -1
-            && asset.creationDate.timeIntervalSince(end) < 1 && Self.mayBeSaved(asset)
+            && asset.creationDate.timeIntervalSince(end) < 1
+            && (Self.mayBeSaved(asset) || hasTheirSize(asset) && Self.isUnopened(asset))
     }
 
-    /// Whether it is one of the prints. A screen is narrower than any.
-    func isPrint(_ asset: AssetRecord) -> Bool {
+    /// Whether it is one of the prints.
+    func isPrint(_ asset: AssetRecord) -> Bool { hasTheirSize(asset) && holds(asset) }
+
+    /// As long as the prints, and in the shape of one. A screen is narrower than any.
+    private func hasTheirSize(_ asset: AssetRecord) -> Bool {
         let short = Double(min(asset.pixelWidth, asset.pixelHeight))
-        return Self.length(asset) == longSide && holds(asset)
+        return Self.length(asset) == longSide
             && Double(longSide) <= LostHeaders.tallestPhotograph * short
     }
 
@@ -132,8 +155,7 @@ public struct SavingSession: Codable, Hashable, Sendable {
     private static func mayBeSaved(_ asset: AssetRecord) -> Bool {
         guard asset.mediaType == .photo, asset.creationDate >= firstPhone else { return false }
         let origin = asset.provenance
-        return cameWithoutCamera(asset) && !origin.statesAcquisition
-            && !origin.hasCaptureCoordinate
+        return !origin.statesAcquisition && !origin.hasCaptureCoordinate
     }
 
     /// The header as it was found. Where hardly anything is signed `LostHeaders` leaves the

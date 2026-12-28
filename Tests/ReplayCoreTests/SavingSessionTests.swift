@@ -130,6 +130,41 @@ struct SavingSessionTests {
         #expect(!SavingSession.made([], in: sittings(prints)))
     }
 
+    @Test("What lies in iCloud unopened belongs to the box when it is as large as its prints")
+    func theUnreadPartOfABox() throws {
+        // An afternoon of sixty, of which every fourth has been opened.
+        let box = Box.box(occasions: 5).map(\.0).enumerated().map { index, asset in
+            var asset = asset
+            if index % 4 != 2 { asset.hasCameraMetadata = nil }
+            return asset
+        }
+        let found = SavingSession.all(in: box)
+        #expect(found.count == 1)
+        #expect(SavingSession.areAll(box, in: found))
+        #expect(SavingSession.prints(of: found, among: box).count == 60)
+        // Too few to say what that afternoon was.
+        #expect(SavingSession.all(in: Array(box.prefix(44))).isEmpty)
+
+        func belongs(_ minute: Double, _ change: (inout AssetRecord) -> Void) -> Bool {
+            var other = box[0]
+            other.stableID = "other"
+            other.creationDate = Box.afternoon.addingTimeInterval(minute * 60)
+            change(&other)
+            return SavingSession.areAll([other], in: SavingSession.all(in: box + [other]))
+        }
+        // The last print came after 95 minutes and three quarters.
+        for (minute, isPrint) in [(40.0, true), (150, true), (170, false), (-50, true), (-70, false)] {
+            #expect(belongs(minute) { _ in } == isPrint, "\(minute)")
+        }
+        #expect(belongs(40) { $0.pixelWidth = 1_800; $0.pixelHeight = 2_400 })
+        #expect(!belongs(40) { $0.hasCameraMetadata = true })
+        #expect(!belongs(40) { $0.pixelWidth = 4_032; $0.pixelHeight = 3_024 })
+        #expect(!belongs(40) { $0.pixelHeight = 1_100 })
+        #expect(!belongs(40) { $0.coordinate = Coordinate(latitude: 41.9, longitude: -87.6) })
+        #expect(!belongs(40) { $0.isScreenshot = true })
+        #expect(!belongs(40) { $0.mediaType = .video })
+    }
+
     // MARK: - Whose size it is
 
     /// Two pictures a day from a phone.
