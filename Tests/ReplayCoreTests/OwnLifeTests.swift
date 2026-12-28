@@ -32,7 +32,7 @@ struct OwnLifeTests {
     /// camera took and twelve good posts made of them.
     private func kept(
         _ posts: [(cluster: String, frames: [Frame])], library: Int = 120,
-        beside others: [Frame] = []
+        beside others: [Frame] = [], missingName: Double = 0
     ) -> [[String]?] {
         var assets: [AssetRecord] = []
         var signals: [String: VisionSignals] = [:]
@@ -77,6 +77,8 @@ struct OwnLifeTests {
         var configuration = TuningConfiguration.default
         var weights = [Double](repeating: 0, count: 64 + 11)
         weights[63] = 10
+        // Unless a test wants to know what the missing name of a camera costs.
+        weights[74] = -missingName
         configuration.junkProbe = JunkProbe(weights: weights, bias: -5)
         let byID = Dictionary(uniqueKeysWithValues: assets.map { ($0.stableID, $0) })
         let context = RankingContext(
@@ -276,6 +278,34 @@ struct OwnLifeTests {
             $0.header = nil; $0.worth = 0.55
             $0.labels = [SceneLabel("screenshot", confidence: 0.25)]
         })
+    }
+
+    @Test("A portrait out of a box of prints stays in its post without a camera's name")
+    func aPrintIsNotMadeOnAScreen() {
+        func left(_ change: (inout Frame) -> Void) -> Bool {
+            let box = (0..<40).map {
+                Frame(id: "print-\($0)", day: Double($0) / 1_440, axis: $0,
+                      size: (1_800, 1_200), header: $0 % 3 == 0 ? false : nil)
+            }
+            let good = Frame(
+                id: "good", day: 10.2 / 1_440, worth: 0.9, axis: 1, size: (1_800, 1_200),
+                header: false, faces: 1
+            )
+            // Clutter more than it is worth, but only for want of the name.
+            var plain = Frame(
+                id: "plain", day: 20.2 / 1_440, worth: 0.45, axis: 3, size: (1_800, 1_200),
+                header: false, junk: 0.55, faces: 1
+            )
+            change(&plain)
+            let post = kept([("day:a", [good, plain])], beside: box, missingName: 4)[0]
+            #expect(post?.first == "good")
+            return post == ["good"]
+        }
+        #expect(!left { _ in })
+        #expect(!left { $0.size = (1_200, 1_800) }, "an upright one")
+        #expect(left { $0.faces = 0 }, "a view may be anybody's wallpaper")
+        #expect(left { $0.size = (1_188, 792) }, "saved from a page that afternoon")
+        #expect(left { $0.junk = 0.9; $0.worth = 0.6 }, "it looks like clutter by itself")
     }
 
     @Test("Words on a picture as large as a phone's screen settle it, however good it is")

@@ -335,7 +335,10 @@ extension FeedRanker {
         else { return false }
         let absent = asset.provenance.headerProvenAbsent
         let facts = JunkProbe.assetScalars(asset: asset, signal: signal)
-        guard let junk = absent
+        // The missing name of a camera says nothing against somebody's portrait on an old
+        // print. A view among them may be a wallpaper, and there it still counts.
+        let isPortrait = signal.faceCount > 0 && shapes.isPrint(asset)
+        guard let junk = absent && !isPortrait
             ? probe.probability(embedding: signal.featureVector, scalars: facts)
             : probe.probabilityWithoutTheHeader(
                 embedding: signal.featureVector, scalars: facts
