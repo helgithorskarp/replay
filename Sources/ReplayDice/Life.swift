@@ -20,7 +20,7 @@ struct Life {
     var log: [String] = []
     /// What was on screen, kept apart from the feed's own memory.
     var read: [(photographs: Set<String>, at: Date)] = []
-    /// The stories that were on screen. One told again with other photographs is not new.
+    /// The stories that were on screen.
     var readStories: Set<String> = []
     var checks: Checks
     var slowest = (seconds: 0.0, photographs: 0)
@@ -169,11 +169,14 @@ struct Life {
     /// Read before, by the photographs and not by what the app wrote down: at least half of
     /// them were on the screen, in one post or in several.
     func wasRead(_ post: PostSpec) -> Bool {
-        if readStories.contains(post.id) { return true }
         let own = Set(post.orderedAssetIDs)
         let seen = read.reduce(into: Set<String>()) { $0.formUnion($1.photographs.intersection(own)) }
         return seen.count * 2 >= own.count
     }
+
+    /// Not read, and no story that was read either: of one that got other photographs since,
+    /// both answers are right.
+    func isNew(_ post: PostSpec) -> Bool { !wasRead(post) && !readStories.contains(post.id) }
 
     /// A visit on some day: the order it is read in.
     mutating func arrange() {
@@ -186,7 +189,7 @@ struct Life {
         // Only this day in another year may stand in front although it was read.
         var sawRead = false
         for post in after.dropFirst() {
-            if wasRead(post) { sawRead = true } else if sawRead {
+            if wasRead(post) { sawRead = true } else if sawRead, isNew(post) {
                 fail("read post before an unread one", post.id)
                 break
             }
@@ -219,7 +222,7 @@ struct Life {
         if kept != before.map(\.id) {
             fail("a catch-up moves or loses a post", "\(before.count) to \(kept.count)")
         }
-        let lastUnread = state.queue.lastIndex { !wasRead($0) } ?? -1
+        let lastUnread = state.queue.lastIndex(where: isNew) ?? -1
         for (place, post) in state.queue.enumerated()
         where place < lastUnread && !ids.contains(post.id) && wasRead(post)
             && new.isDisjoint(with: post.orderedAssetIDs) {
