@@ -78,11 +78,10 @@ extension PhoneState {
         }
     }
 
-    /// - Parameter given: by a test, or by the simulator's library. That one knows a network
-    ///   that stays the same, and may have changed it by its script.
+    /// - Parameter given: by a test, or by the simulator's library. That one asks `told` for
+    ///   its network every second, and may have overruled it by its script.
     static func reading(over given: DeferredFetchGate.Reading?) -> DeferredFetchGate.Reading? {
-        let changes = script.withLock { $0.courses["REPLAY_NETWORK"]?.count ?? 0 } > 1
-        let network = given == nil || changes ? told("REPLAY_NETWORK") : nil
+        let network = given == nil ? told("REPLAY_NETWORK") : nil
         let power = told("REPLAY_POWER")
         guard given != nil || network != nil || power != nil else { return nil }
         var reading = given ?? .init(hasUnmeteredNetwork: true, hasExternalPower: false)

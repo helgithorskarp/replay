@@ -289,19 +289,52 @@ final class PhoneStateTests: XCTestCase {
 
     // MARK: The words
 
-    /// The simulator's library sets a network too, and its script changes it.
-    func testAStayingNetworkIsLeftToTheSimulatorsLibrary() {
+    /// The simulator's library goes by the same words, unless its script overrules them.
+    func testTheNetworkIsLeftToTheSimulatorsLibrary() {
         let gate = DeferredFetchGate.shared
         gate.pretended = .init(hasUnmeteredNetwork: false, hasExternalPower: false)
         PhoneState.tell(["REPLAY_NETWORK": "wifi", "REPLAY_HEAT": "serious"])
         XCTAssertFalse(gate.lastKnownReading.hasUnmeteredNetwork)
         XCTAssertTrue(gate.lastKnownReading.isHot, "what it does not know comes from here")
         PhoneState.tell(["REPLAY_NETWORK": "wifi,900:none"])
-        XCTAssertTrue(gate.lastKnownReading.hasUnmeteredNetwork)
+        XCTAssertFalse(gate.lastKnownReading.hasUnmeteredNetwork, "also when it changes")
         PhoneState.tell()
         XCTAssertEqual(
             gate.lastKnownReading, .init(hasUnmeteredNetwork: false, hasExternalPower: false)
         )
+    }
+
+    /// Without this a page that is stuck without a network would look fine. Wants photographs
+    /// that are in iCloud: `REPLAY_KIND=icloud`.
+    func testICloudAnswersOnlyWhileThereIsANetwork() async throws {
+        try XCTSkipUnless(
+            ProcessInfo.processInfo.environment["REPLAY_KIND"] == "icloud",
+            "only over photographs that are in iCloud"
+        )
+        let library = PhotoLibraryAdapter()
+        func comes(_ record: AssetRecord) async -> Bool {
+            await library.readablePicture(
+                assetID: record.stableID, longestSide: 512, allowNetwork: true
+            ) != nil
+        }
+        let away = await library.fetchMetadata().filter { $0.mediaType == .photo }
+        try XCTSkipIf(away.count < 4, "only over a folder of photographs")
+        PhoneState.tell(["REPLAY_NETWORK": "none,2:wifi"])
+        let offline = await comes(away[0])
+        XCTAssertFalse(offline)
+        try await Task.sleep(for: .seconds(2.1))
+        let online = await comes(away[0])
+        XCTAssertTrue(online)
+        // What has come stays, so each is asked for once.
+        PhoneState.tell(["REPLAY_NETWORK": "2:none"])
+        let before = await comes(away[1])
+        XCTAssertTrue(before, "nothing is said of the first two seconds")
+        try await Task.sleep(for: .seconds(2.1))
+        let after = await comes(away[2])
+        XCTAssertFalse(after)
+        PhoneState.tell(["REPLAY_NETWORK": "mobile"])
+        let mobile = await comes(away[3])
+        XCTAssertTrue(mobile, "somebody who turns to the page gets it")
     }
 
     func testWhatNobodyIsToldIsThePhonesOwn() {

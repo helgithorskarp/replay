@@ -272,9 +272,9 @@ final class PhotoLibraryAdapter: NSObject {
     /// `REPLAY_FETCH_MS=700` is how long iCloud takes over a photograph.
     nonisolated private static let fetchPause: Duration =
         .milliseconds(ProcessInfo.processInfo.environment["REPLAY_FETCH_MS"].flatMap(Int.init) ?? 0)
-    /// `REPLAY_NETWORK=wifi|none` is the network in place of the one of the Mac. The
-    /// script can change it.
-    nonisolated private static let network = ProcessInfo.processInfo.environment["REPLAY_NETWORK"]
+    /// `REPLAY_NETWORK=wifi|mobile|none`, or a course like `none,60:wifi`, is the network in
+    /// place of the one of the Mac. The script overrules it.
+    nonisolated private static var network: String? { PhoneState.told("REPLAY_NETWORK") }
     /// `REPLAY_BATTERY=low|charging`, or `battery` in the script. Half full otherwise.
     nonisolated private static let battery = ProcessInfo.processInfo.environment["REPLAY_BATTERY"]
 

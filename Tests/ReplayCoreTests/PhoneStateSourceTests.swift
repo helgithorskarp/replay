@@ -47,4 +47,25 @@ struct PhoneStateSourceTests {
         #expect(read > 150, "the folders are where they were")
         #expect(askers.sorted() == ["PhoneState.swift"])
     }
+
+    /// Each of these can change while the app runs. Whoever reads the word itself, and not
+    /// what it says now, is told `none,60:wifi` and goes by neither.
+    @Test("What a test build is told is read in PhoneState alone")
+    func words() throws {
+        let word = #/environment\["REPLAY_(HEAT|LOW_POWER|NETWORK|POWER|DISK_FULL|PACE)"\]/#
+        var readers: Set<String> = [], read = 0
+        for folder in ["ReplayApp", "Tools/simmirror"] {
+            let files = try #require(FileManager.default.enumerator(
+                at: Self.root.appending(path: folder), includingPropertiesForKeys: nil
+            ))
+            for case let file as URL in files where file.pathExtension == "swift" {
+                read += 1
+                if try String(contentsOf: file, encoding: .utf8).contains(word) {
+                    readers.insert(file.lastPathComponent)
+                }
+            }
+        }
+        #expect(read > 80, "the folders are where they were")
+        #expect(readers.sorted() == [])
+    }
 }
