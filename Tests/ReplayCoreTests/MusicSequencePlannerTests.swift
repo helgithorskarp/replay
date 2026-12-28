@@ -213,7 +213,8 @@ struct MusicSequencePlannerTests {
             var hours = Array(repeating: 0, count: 24)
             hours[hour] = words.count
             return PostMood.mood(
-                words: words, features: ClusterFeatures(localHourHistogram: hours), season: season
+                words: words, features: ClusterFeatures(localHourHistogram: hours),
+                season: season, isHard: false
             )
         }
         let stadium = mood([["people", "crowd", "stadium"], ["sport", "grass"]])
@@ -231,12 +232,13 @@ struct MusicSequencePlannerTests {
     }
 
     private func mood(
-        _ words: [[String]], hour: Int = 14, season: Season = .autumn
+        _ words: [[String]], hour: Int = 14, season: Season = .autumn, isHard: Bool = false
     ) -> MusicMoodVector {
         var hours = Array(repeating: 0, count: 24)
         hours[hour] = words.count
         return PostMood.mood(
-            words: words, features: ClusterFeatures(localHourHistogram: hours), season: season
+            words: words, features: ClusterFeatures(localHourHistogram: hours),
+            season: season, isHard: isHard
         )
     }
 
@@ -246,14 +248,11 @@ struct MusicSequencePlannerTests {
         let plain = mood([["material"]])
         let funeral = mood([["carnation"], ["people", "adult", "tree", "fence", "foliage",
             "structure", "plant", "wood_natural", "monument", "grave"],
-            ["celebration", "wreath", "grave"]])
+            ["celebration", "wreath", "grave"]], isHard: true)
         #expect(funeral.energy < plain.energy - 0.2)
         #expect(funeral.valence < plain.valence - 0.2)
-        let ward = mood([["interior_room", "hospital", "bed"]], hour: 23)
+        let ward = mood([["interior_room", "hospital", "bed"]], hour: 23, isHard: true)
         #expect(ward.energy < plain.energy - 0.2 && ward.valence < plain.valence - 0.2)
-        // One grave in an ordinary post is enough for a quiet song.
-        let walk = mood(Array(repeating: ["people", "crowd"], count: 7) + [["grave"]])
-        #expect(walk.energy < plain.energy && walk.valence < plain.valence)
         // Advent and a birth stay as glad as they were.
         #expect(mood([["celebration", "wreath"]]).valence > plain.valence)
         #expect(mood([["hospital", "people", "baby"]]).valence > plain.valence)
@@ -313,7 +312,7 @@ struct MusicSequencePlannerTests {
             mood([["food"]], hour: 22), mood([["snow"]], season: .winter),
             mood([["dancing"]], hour: 23), mood([["dog"], ["garden"]]), mood([["material"]]),
         ]
-        let grave = mood([["flower"], ["grave", "wreath", "celebration"]])
+        let grave = mood([["flower"], ["grave", "wreath", "celebration"]], isHard: true)
         for place in 0..<60 {
             let posts = (0..<60).map(sequencePost)
             let moods = Dictionary(uniqueKeysWithValues: posts.enumerated().map {

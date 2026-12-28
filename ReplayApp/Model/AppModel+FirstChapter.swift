@@ -262,7 +262,10 @@ extension AppModel {
                     door.posts = queue.count
                     let placed = OpeningOnThePhone.placing(
                         WaitStories.holdingBack(queue, told: self.photographsOnTheGlobe),
-                        isHere: self.isOnThePhone
+                        isHere: self.isOnThePhone,
+                        hardDays: HardDays(
+                            assets: self.assetsByStableID, signals: self.persisted.signals
+                        )
                     )
                     self.openingPhotographs = placed
                         .prefix(DeviceFeedDefaults.openingPosts)

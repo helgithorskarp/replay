@@ -6,11 +6,14 @@ import Foundation
 /// Only the order between posts matters. `MusicSequencePlanner` compares where a post
 /// stands among the posts with where a song stands among the songs.
 enum PostMood {
-    /// `words` holds what Vision saw in each picture, the surest first.
+    /// `words` holds what Vision saw in each picture, the surest first. A hard day is
+    /// neither lively nor glad (`HardDays`): Vision calls a wreath a celebration, on a
+    /// grave too.
     static func mood(
         words: [[String]],
         features: ClusterFeatures,
-        season: Season
+        season: Season,
+        isHard: Bool
     ) -> MusicMoodVector {
         func share(_ group: Set<String>) -> Double {
             guard !words.isEmpty else { return 0 }
@@ -20,9 +23,6 @@ enum PostMood {
         let lively = share(Self.lively)
         let tender = share(Self.tender)
         let open = share(Self.open)
-        // Vision calls a wreath a celebration, on a grave too.
-        let pictures = words.map(HardDays.Picture.init(words:))
-        let isHard = pictures.contains(where: \.isAtAGrave) || HardDays.isHard(pictures)
         let festive = share(Self.festive)
         let histogram = features.localHourHistogram
         let night = Double(

@@ -111,6 +111,8 @@ public struct PostGenerationContext: Sendable {
     /// and the caption is the date. Passed in for the same reason as `placeIdentity`.
     public var placeNamer: PlaceNamer?
     let assetsByID: [String: AssetRecord]
+    /// Which posts are about a hard day, for their song.
+    let hardDays: HardDays
     /// The face bar, computed once because `isLiveFrame` reads it per asset inside
     /// per-variant loops and it is a percentile over every face in the library. Read
     /// it through `faceAreaBar(context:)`, which honours `gen.subSceneGates`.
@@ -153,6 +155,7 @@ public struct PostGenerationContext: Sendable {
         self.assets = assets
         self.assetsByID = Dictionary(uniqueKeysWithValues: assets.map { ($0.stableID, $0) })
         self.signals = signals
+        hardDays = HardDays(assets: assetsByID, signals: signals)
         self.referenceDate = referenceDate
         self.deviceTimeZone = deviceTimeZone
         self.namedPlaces = namedPlaces
@@ -6522,7 +6525,8 @@ public enum PostCandidateGenerator {
                     .filter { $0.confidence >= 0.3 }.map(\.label)
             },
             features: cluster.features,
-            season: season
+            season: season,
+            isHard: context.hardDays.isHard(selected.map(\.stableID))
         )
     }
 }

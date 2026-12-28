@@ -120,6 +120,33 @@ struct HardDaysTests {
         #expect(!days.isHard(Self.post("6")))
     }
 
+    /// The post shows the take of which Vision says only "plant".
+    @Test func theSongOfAGraveIsQuietWhicheverTakeIsShown() throws {
+        func energies(_ words: [String: Double]) -> [Double] {
+            var assets = [Self.asset("beside", minutes: 0.03)]
+            var signals = ["beside": Self.signal("beside", words)]
+            for index in 0..<6 {
+                let id = "p\(index)"
+                assets.append(Self.asset(id, minutes: Double(index) * 16))
+                signals[id] = Self.signal(id, ["plant": 0.8], faces: index == 0 ? 0 : 1)
+                signals[id]?.featureVector = (0..<32).map { $0 == index * 4 ? 0.8 : 0.1 }
+            }
+            let context = PostGenerationContext(
+                assets: assets, signals: signals, configuration: .default
+            )
+            return PostCandidateGenerator.generate(
+                cluster: ClusterCandidate(
+                    id: "day:2023-11-14", assetIDs: (0..<6).map { "p\($0)" }, lens: .day,
+                    confidence: 0.9, features: ClusterFeatures(), cohesionScore: 0.8
+                ),
+                context: context
+            ).filter { $0.orderedAssetIDs.contains("p0") }.map(\.musicMood.energy)
+        }
+        let usual = energies(["plant": 0.8]), quiet = energies(["plant": 0.8, "grave": 0.23])
+        #expect(!usual.isEmpty && usual.allSatisfy { $0 > 0.2 })
+        #expect(!quiet.isEmpty && quiet.allSatisfy { $0 == 0 })
+    }
+
     /// Two friends met an hour after the flowers were laid.
     @Test func somebodyInThePictureIsNotAGrave() {
         let days = HardDays(
@@ -134,6 +161,103 @@ struct HardDaysTests {
         )
         #expect(days.isHard(Self.post("grave")))
         #expect(!days.isHard(Self.post("friends")))
+    }
+
+    /// A burial is mostly photographed by its people, and Vision sees nothing of it in
+    /// them. The visit a year later, the song and the order all ask the same question.
+    @Test func aBurialWithTheFamilyInItIsAHardDay() throws {
+        for (graves, family, flowers) in [
+            (1, 3, 1), (1, 4, 0), (1, 4, 1), (1, 5, 0), (2, 4, 3), (2, 7, 1), (3, 6, 4), (3, 10, 3),
+        ] {
+            let burial = Self.day(
+                Array(repeating: (["grave": 0.8], 0), count: graves)
+                    + Array(repeating: (["people": 0.9], 2), count: family)
+                    + (0..<flowers).map { index in
+                        ([["flower": 0.8], ["wreath": 0.8, "celebration": 0.8]][index % 2], 0)
+                    },
+                minutesApart: 4
+            )
+            let mix = "\(graves) graves, \(family) of the family, \(flowers) flowers"
+            #expect(burial.days.isHard(burial.post), "\(mix)")
+            #expect(try Self.opener(aYearAfter: burial) != "the day", "\(mix)")
+            let posts = Self.posts(of: burial)
+            #expect(posts.contains { burial.days.isHard(Self.post($0.orderedAssetIDs)) }, "\(mix)")
+            for post in posts {
+                let isHard = burial.days.isHard(Self.post(post.orderedAssetIDs))
+                #expect((post.musicMood.energy == 0) == isHard, "\(mix): \(post.orderedAssetIDs)")
+            }
+        }
+    }
+
+    /// The same day with an old stone behind the church in it, among 8, 20 or 40 pictures.
+    @Test func aWeddingWithTheStoneInItIsNot() throws {
+        for count in [8, 20, 40] {
+            let wedding = Self.day(
+                [(["grass": 0.8, "grave": 0.8], 0)] + (0..<count).map {
+                    $0.isMultiple(of: 2) ? (["people": 0.9, "wedding": 0.8], 2) : (["wedding_cake": 0.8], 0)
+                },
+                minutesApart: 1
+            )
+            #expect(!wedding.days.isHard(wedding.post), "\(count) pictures")
+            #expect(try Self.opener(aYearAfter: wedding) == "the day", "\(count) pictures")
+        }
+    }
+
+    /// One day in one post, its pictures in the order they were taken.
+    private struct Day {
+        var assets: [String: AssetRecord]
+        var signals: [String: VisionSignals]
+        var post: PostSpec
+        var days: HardDays { HardDays(assets: assets, signals: signals) }
+    }
+
+    private static func day(
+        _ pictures: [(words: [String: Double], faces: Int)], minutesApart: Double
+    ) -> Day {
+        var assets: [String: AssetRecord] = [:], signals: [String: VisionSignals] = [:]
+        let ids = pictures.indices.map { "d\($0)" }
+        for (index, picture) in pictures.enumerated() {
+            assets[ids[index]] = asset(ids[index], minutes: Double(index) * minutesApart)
+            signals[ids[index]] = signal(ids[index], picture.words, faces: picture.faces)
+            signals[ids[index]]?.featureVector = (0..<64).map { $0 == index ? 0.9 : 0.1 }
+        }
+        var post = post(ids)
+        post.id = "the day"
+        return Day(assets: assets, signals: signals, post: post)
+    }
+
+    /// What the app opens on, a year later and a day after the last visit. The day is
+    /// post 26, among thirty by the sea.
+    private static func opener(aYearAfter day: Day) throws -> String {
+        var assets = day.assets, signals = day.signals
+        var queue: [PostSpec] = []
+        for index in 0..<30 {
+            let id = "sea\(index)"
+            assets[id] = asset(id, minutes: -Double(index + 40) * 1_440)
+            signals[id] = signal(id, ["beach": 0.9])
+            queue.append(post(id))
+        }
+        queue.insert(day.post, at: 25)
+        let now = try #require(day.assets["d0"]).creationDate.addingTimeInterval(366 * 86_400)
+        return VisitOrder.arrange(
+            queue: queue, assets: assets, signals: signals, tellingHistory: [:],
+            lastVisitAt: now.addingTimeInterval(-86_400), now: now, deviceTimeZone: .gmt
+        )[0].id
+    }
+
+    /// The posts that can be made of this day.
+    private static func posts(of day: Day) -> [PostCandidate] {
+        let ids = day.post.orderedAssetIDs
+        return PostCandidateGenerator.generate(
+            cluster: ClusterCandidate(
+                id: "day:2023-11-14", assetIDs: ids, lens: .day, confidence: 0.9,
+                features: ClusterFeatures(), cohesionScore: 0.8
+            ),
+            context: PostGenerationContext(
+                assets: ids.compactMap { day.assets[$0] }, signals: day.signals,
+                configuration: .default
+            )
+        )
     }
 
     static func asset(_ id: String, minutes: Double) -> AssetRecord {

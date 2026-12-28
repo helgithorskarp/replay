@@ -285,10 +285,11 @@ enum OpeningOnThePhone {
     static let among = DeviceFeedDefaults.openingPosts * 2
 
     /// The feed with the best posts that are on the phone in front, out of the first
-    /// `among`. Nothing else changes its order.
+    /// `among`. A hard day is not brought forward for being on the phone (`HardDays`).
+    /// Nothing else changes its order.
     static func placing(
         _ queue: [PostSpec], opening count: Int = DeviceFeedDefaults.openingPosts,
-        among: Int = among, isHere: (PostSpec) -> Bool
+        among: Int = among, isHere: (PostSpec) -> Bool, hardDays: HardDays
     ) -> [PostSpec] {
         var opening: [PostSpec] = []
         var later: [PostSpec] = []
@@ -299,6 +300,6 @@ enum OpeningOnThePhone {
                 later.append(post)
             }
         }
-        return opening + later + queue.dropFirst(among)
+        return hardDays.later(opening + later + queue.dropFirst(among))
     }
 }

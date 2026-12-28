@@ -484,9 +484,9 @@ final class ReachTests: XCTestCase {
     func testTheFeedOpensWithWhatIsOnThePhone() {
         let queue = (0..<12).map { Self.post(of: "\($0)") }
         func order(here: Set<Int>) -> [Int] {
-            OpeningOnThePhone.placing(queue, opening: 4, among: 8) { post in
+            OpeningOnThePhone.placing(queue, opening: 4, among: 8, isHere: { post in
                 here.contains { "post-\($0)" == post.id }
-            }.compactMap { Int($0.id.dropFirst(5)) }
+            }, hardDays: HardDays(assets: [:], signals: [:])).compactMap { Int($0.id.dropFirst(5)) }
         }
         XCTAssertEqual(order(here: [1, 3, 4, 6, 7]), [1, 3, 4, 6, 0, 2, 5, 7, 8, 9, 10, 11])
         // With too few of them the best of the others stand behind them.
@@ -494,6 +494,34 @@ final class ReachTests: XCTestCase {
         // One far down is no match for the best of the feed.
         XCTAssertEqual(order(here: [9, 10]), Array(0..<12))
         XCTAssertEqual(order(here: Set(0..<12)), Array(0..<12))
+    }
+
+    /// The funeral stands where the ranking put it: behind the first half, or behind twenty.
+    /// It is on the phone and nearly everything before it is in iCloud, or the globe has
+    /// told most of what was before it, or both.
+    func testNoHardDayIsBroughtForward() throws {
+        for count in [10, 18, 24, 30, 40] {
+            let place = min(20, count / 2)
+            let queue = (0..<count).map { Self.post(of: "\($0)") }
+            let days = HardDays(assets: [:], signals: ["\(place)": VisionSignals(
+                assetID: "\(place)", aestheticScore: 0.9,
+                sceneLabels: [SceneLabel("grave", confidence: 0.6)]
+            )])
+            let globe = Set((4..<10).map(String.init))
+            for (told, isAloneHere) in [([], true), (globe, false), (globe, true)] {
+                let feed = OpeningOnThePhone.placing(
+                    WaitStories.holdingBack(queue, told: told),
+                    isHere: { isAloneHere == ($0.id == "post-\(place)") },
+                    hardDays: days
+                ).map(\.id)
+                let now = try XCTUnwrap(feed.firstIndex(of: "post-\(place)"))
+                XCTAssertGreaterThanOrEqual(
+                    now, place, "\(count) posts, \(told.count) told, alone here: \(isAloneHere)"
+                )
+                XCTAssertEqual(feed.count, count)
+                XCTAssertEqual(Set(feed), Set(queue.map(\.id)))
+            }
+        }
     }
 
     // MARK: What is said
