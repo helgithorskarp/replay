@@ -139,25 +139,31 @@ public final class PlaceNamer: @unchecked Sendable {
         guard !located.isEmpty else { return Name() }
         let venue = venue(of: members, located: located, voters: voters.count)
         let town = town(of: members, located: located, voters: voters.count)
-        if venue == nil, let town, isFarFrom(town, atAParkOneGoesToOften: located) {
+        if venue == nil, let town, isFarFrom(
+            town, atAParkOneGoesToOften: located, isOutdoors: isMostlyOutdoors(members)
+        ) {
             return Name()
         }
         return Name(venue: venue, town: town)
     }
 
-    /// Indoors beside a wood one goes to all the time the post is not called after the wood,
-    /// and not after a city beyond whose suburbs all of it was taken either.
+    /// At a park one goes to all the time that does not give the post its name, a city beyond
+    /// whose suburbs all of it was taken does not either. Indoors only a park a state has named
+    /// is asked: beside a green the same house says its town a street further on.
     private func isFarFrom(
-        _ town: String, atAParkOneGoesToOften located: [AssetRecord]
+        _ town: String, atAParkOneGoesToOften located: [AssetRecord], isOutdoors: Bool
     ) -> Bool {
         let spots = located.compactMap(Self.position)
         let beside = located.filter { frame in
             venues(at: frame, in: .max).contains {
-                $0.kind == .park && placeIdentity.isRegularGround($0.centre)
+                $0.kind == .park && (isOutdoors || $0.isDesignated)
+                    && placeIdentity.isRegularGround($0.centre)
             }
         }
         return beside.count * 2 > located.count
-            && !spots.contains { resolver.town(town, hasInItsSuburbs: $0) }
+            && !spots.contains {
+                resolver.town(town, hasInItsSuburbs: $0, ofAHouse: !isOutdoors)
+            }
     }
 
     /// The same question, for a post whose frames have just changed.
@@ -392,11 +398,11 @@ public final class PlaceNamer: @unchecked Sendable {
             let isOutdoors = isMostlyOutdoors(members)
             let outThere = fixes.filter { standing in
                 guard let spot = Self.position(of: standing.frame) else { return false }
-                if isInOpenCountry(spot) { return true }
                 // A house one often visits, like a parent's, stands beside a park as well.
-                guard isOutdoors || !placeIdentity.isRegularGround(spot) else { return false }
-                return standing.venue.isDesignated && !town(at: spot).isInATown
-                    || isOutsideOnesOwnTown(standing.frame)
+                let isHouse = !isOutdoors && placeIdentity.isRegularGround(spot)
+                if isInOpenCountry(spot, asAHouse: isHouse) { return true }
+                return !isHouse && (standing.venue.isDesignated && !town(at: spot).isInATown
+                    || isOutsideOnesOwnTown(standing.frame))
             }
             return outThere.count * 2 > voters
                 && !isHome(ground.centre, within: PlaceIdentity.membershipRadiusKilometres)
@@ -428,23 +434,31 @@ public final class PlaceNamer: @unchecked Sendable {
     }
 
     /// Most of the post was plainly taken out of doors. Vision says so of anything with land
-    /// or sky in it. Of a room it mostly names the people, so silence is no walk.
+    /// or sky in it, but of water and snow only what they are. Of a room it mostly names the
+    /// people, so silence is no walk.
     private func isMostlyOutdoors(_ members: [AssetRecord]) -> Bool {
         members.count { frame in
-            signals[frame.stableID]?.sceneLabels.contains {
-                $0.label == "outdoor" && $0.confidence >= 0.5
-            } == true
+            let seen = Set((signals[frame.stableID]?.sceneLabels ?? [])
+                .filter { $0.confidence >= 0.5 }.map(\.label))
+            return seen.contains("outdoor")
+                || !seen.isDisjoint(with: Self.waterAndSnow) && seen.isDisjoint(with: Self.rooms)
         } * 2 > members.count
     }
+    private static let waterAndSnow: Set<String> = [
+        "ocean", "lake", "river", "waterfall", "water_body", "beach", "shore", "snow",
+    ]
+    private static let rooms: Set<String> = [
+        "interior_room", "interior_shop", "pool", "aquarium", "fishtank",
+    ]
 
     /// Off every town's own ground, and out of the suburbs of the one this would be.
     /// Where two towns could be it, the suburbs of either count: a green between them is
     /// far more often a green than a day out, and a wrong name is worse than a date.
-    private func isInOpenCountry(_ spot: Coordinate) -> Bool {
+    private func isInOpenCountry(_ spot: Coordinate, asAHouse: Bool) -> Bool {
         let answer = town(at: spot)
         return !answer.isInATown
             && !([answer.name].compactMap(\.self) + answer.rivals).contains {
-                resolver.town($0, hasInItsSuburbs: spot)
+                resolver.town($0, hasInItsSuburbs: spot, ofAHouse: asAHouse)
             }
     }
 

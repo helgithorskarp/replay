@@ -786,8 +786,8 @@ struct PlaceNamerTests {
         #expect(try wood(1.2) == PlaceNamer.Name(venue: nil, town: "Village"))
     }
 
-    /// Eight walks in a wood are eight walks. The city twenty kilometres away was not where
-    /// they were, and it is not said of a house beside the wood either.
+    /// Eight walks in a wood are eight walks, and the city twenty kilometres away was not
+    /// where they were.
     @Test func aWoodOneOftenWalksInKeepsItsName() throws {
         let rows = [
             Self.town("Bayport", 0, people: 827_526), Self.town("Hillside", 42, people: 120_000),
@@ -800,7 +800,8 @@ struct PlaceNamerTests {
         let often = living(42, visiting: 18, times: 8)
         let (walk, dinner) = (Self.north(18.05), Self.north(18.05, "food"))
         #expect(try name(rows, [dinner, walk, walk], home: often).venue == "Tall Woods")
-        #expect(try name(rows, [dinner, walk], home: often) == PlaceNamer.Name())
+        #expect(try name(rows, [dinner, walk], home: often)
+            == PlaceNamer.Name(venue: nil, town: "Bayport"))
         // Dinner in its suburbs is dinner in the city.
         let near = [rows[0], rows[1], Self.park("Tall Woods", 15.9)]
         #expect(try name(
@@ -848,6 +849,64 @@ struct PlaceNamerTests {
             #expect(try name(rivals, [room, room], home: away) == PlaceNamer.Name())
             #expect(try name(ownCity, [room, room], home: away)
                 == PlaceNamer.Name(venue: nil, town: "Dukeport"))
+        }
+    }
+
+    /// Vision names the sea, a lake or snow without a word about being out of doors. The
+    /// sets are what it said of real pictures.
+    @Test(arguments: [
+        (["ocean", "water", "water_body", "liquid"], true),
+        (["people", "adult", "eyeglasses", "water_body", "lake"], true),
+        (["water_body", "water", "liquid"], true),
+        (["snow", "frozen", "liquid", "water", "jacket"], true),
+        (["beach", "people"], true), (["shore"], true), (["river"], true), (["waterfall"], true),
+        (["water", "liquid", "food"], false), (["pool", "water", "liquid"], false),
+        (["water_body", "water", "pool"], false), (["ocean", "aquarium", "people"], false),
+        (["water_body", "lake", "interior_room"], false),
+    ])
+    func waterAndSnowAreOutOfDoors(_ labels: [String], _ isOutside: Bool) throws {
+        let rows = [Self.town("Bayport", 0, people: 827_526), Self.park("Barefoot Beach", 18)]
+        var picture = Self.north(18.05)
+        picture.labels = labels
+        #expect(try name(rows, [picture], home: living(90, visiting: 18.05, times: 8)).venue
+            == (isOutside ? "Barefoot Beach" : nil))
+    }
+
+    /// A green beside a house takes nothing from its town: the same house a little further on
+    /// says it too. Beside what a nation has named, a city beyond whose suburbs it lies is not said.
+    @Test func aHouseBesideAGreenKeepsItsTown() throws {
+        let city = Self.town("Bayport", 0, people: 827_526)
+        let often = living(90, visiting: 18.05, times: 8)
+        for labels in ["people", "food"] {
+            let room = Self.north(18.05, labels)
+            #expect(try name([city], [room], home: often).town == "Bayport")
+            #expect(try name([city, Self.park("Gold Park", 18)], [room], home: often)
+                == PlaceNamer.Name(venue: nil, town: "Bayport"))
+            #expect(try name([city, Self.park("Gold National Monument", 18)], [room], home: often)
+                == PlaceNamer.Name())
+        }
+    }
+
+    /// A village's suburbs end sooner for a walk. A house one often visits stays in them, so
+    /// where no town can be said the green beside it does not speak instead.
+    @Test func aHouseOutsideAVillageIsNotHeadedWithTheGreen() throws {
+        for park in ["River Bluff Park", "Sterling State Park"] {
+            let rows = [Self.town("Village", 0, people: 2_400), Self.park(park, 2.5)]
+            let (walk, room) = (Self.north(2.55), Self.north(2.55, "people", "child", "material"))
+            let atHomeThere = living(-1, visiting: 2.55, times: 8)
+            #expect(try name(rows, [walk], home: atHomeThere).venue == park)
+            #expect(try name(rows, [room], home: atHomeThere) == PlaceNamer.Name())
+            // Nor between two villages that could both be the one.
+            let rivals = [
+                Self.town("Westham", 0, people: 2_400), Self.town("Eastham", 5.1, people: 2_400),
+                Self.park(park, 2.5),
+            ]
+            let away = living(90, visiting: 2.55, times: 8)
+            #expect(try name(rivals, [walk], home: away) == PlaceNamer.Name(venue: park, town: nil))
+            #expect(try name(rivals, [room], home: away) == PlaceNamer.Name())
+            // The village itself is said of the house, whatever the park beside it is called.
+            #expect(try name(rows, [room], home: away)
+                == PlaceNamer.Name(venue: nil, town: "Village"))
         }
     }
 

@@ -488,11 +488,15 @@ public final class PlaceNameResolver: @unchecked Sendable {
     /// Whether this spot is in the suburbs of a town of this name, where a park is most
     /// likely a green. They go on for two thirds of its reach. For most towns that is twice
     /// the radius its people would fill in a city, because a suburb is built a quarter as
-    /// densely. A village has only a road or two more than that.
-    public func town(_ name: String, hasInItsSuburbs spot: Coordinate) -> Bool {
+    /// densely. A village has only a road or two more than that, but a house out there is
+    /// in the village: that is asked with `ofAHouse`.
+    public func town(
+        _ name: String, hasInItsSuburbs spot: Coordinate, ofAHouse: Bool
+    ) -> Bool {
         let share = 2.0 / 3
-        return town(name, reaches: spot, stretch: share)
-            && rows(of: townCells, around: spot, within: Self.ringKilometres).contains {
+        guard town(name, reaches: spot, stretch: share) else { return false }
+        return ofAHouse
+            || rows(of: townCells, around: spot, within: Self.ringKilometres).contains {
                 let isVillage = (1..<Self.villagers).contains($0.population)
                 return $0.kilometres <= min(
                     share * $0.reach, isVillage ? max(2 * $0.radius, 1.5) : .infinity

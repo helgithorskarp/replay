@@ -34,6 +34,17 @@ struct RecognizedTextGateTests {
         #expect(reading.placeName == "Silver Willow Gardens")
     }
 
+    /// A painter, an airport and an inn have such a word in their names, and a museum may
+    /// be about cars.
+    @Test(arguments: [
+        "Van Gogh Museum", "Van Nuys Airport", "Van Cortlandt Park", "Coach House Museum",
+        "Classic Car Museum", "London Bus Museum",
+    ])
+    func aNameWithAVehicleInItIsAPlace(_ name: String) {
+        let seen = frame([(name.uppercased(), 1.0)])
+        #expect(RecognizedTextGate.read(frames: [seen, seen]).placeName == name)
+    }
+
     @Test
     func aRunOfCapitalisedFragmentsIsNotAName() {
         let reading = RecognizedTextGate.read(frames: [

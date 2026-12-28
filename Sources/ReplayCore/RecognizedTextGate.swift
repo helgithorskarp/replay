@@ -110,16 +110,22 @@ public enum RecognizedTextGate {
         "premiere", "reunion", "retreat", "workshop", "programme"
     ]
 
-    /// A phrase containing one of these is a sentence, a slogan or an instruction, or
-    /// is about something that drives, never a name.
+    /// A phrase containing one of these is a sentence, a slogan or an instruction,
+    /// never a name.
     static let notNameParts: Set<String> = [
         "what", "why", "how", "when", "where", "which", "who",
         "could", "would", "should", "must", "can", "will", "shall",
         "again", "from", "than", "then", "very", "more", "less",
         "great", "best", "better", "buy", "save", "get", "sale", "free",
-        "today", "tomorrow", "yesterday", "hours", "hour", "min", "mins",
+        "today", "tomorrow", "yesterday", "hours", "hour", "min", "mins"
+    ]
+
+    /// A school bus is no place, and neither is where it stops. A museum may be about cars,
+    /// and Van Gogh drives nowhere.
+    private static let vehicles: Set<String> = [
         "bus", "buses", "car", "cars", "taxi", "van", "truck", "coach", "ambulance"
     ]
+    private static let whereTheyStop: Set<String> = ["park", "station", "stop", "lot", "lane"]
 
     /// Never a name, whatever the confidence: the vocabulary of shopfront
     /// furniture rather than of a place.
@@ -385,6 +391,9 @@ public enum RecognizedTextGate {
         // A slogan, an instruction or a truncation is not a name, however many
         // times it is read correctly.
         guard !words.contains(where: notNameParts.contains) else { return nil }
+        guard !zip(words, words.dropFirst() + ["stop"]).contains(where: {
+            vehicles.contains($0) && whereTheyStop.contains($1)
+        }) else { return nil }
         // A past participle ("finished", "closed", "reserved") describes something
         // done rather than naming it. The length floor keeps "Red"; venue words are
         // exempt.
