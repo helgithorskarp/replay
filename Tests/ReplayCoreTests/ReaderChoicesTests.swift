@@ -105,6 +105,24 @@ struct ReaderChoicesTests {
         #expect(!choices.mostlyRepeatsAHiddenStory([]))
     }
 
+    /// The next press of each of its pictures tells it as well. That is known only while a
+    /// feed is made.
+    @Test func aHiddenStoryIsRecognisedByItsOtherTakes() throws {
+        var hidden = HiddenChoice(
+            post: .sample(id: "day", assetIDs: ["a", "b"]), hiddenAt: day, isStory: true
+        )
+        hidden.otherTakes = ["a again", "b again"]
+        let choices = ReaderChoices(hidden: [hidden])
+        #expect(choices.mostlyRepeatsAHiddenStory(["a again", "b"]))
+        #expect(choices.mostlyRepeatsAHiddenStory(["a again", "b again", "c", "d"]))
+        #expect(!choices.mostlyRepeatsAHiddenStory(["a again", "c", "d"]))
+        let loaded = try JSONDecoder().decode(
+            ReaderChoices.self, from: JSONEncoder().encode(choices)
+        )
+        #expect(loaded.hidden.map(\.assetIDs) == [["a", "b"]])
+        #expect(loaded.hidden.map(\.otherTakes) == [[]])
+    }
+
     /// One hidden portrait does not take the whole day it was taken on.
     @Test func hidingOnePhotographDoesNotHideItsDay() {
         var choices = ReaderChoices()

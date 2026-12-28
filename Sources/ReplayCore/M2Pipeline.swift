@@ -328,6 +328,34 @@ extension RankingContext {
 }
 
 public enum ReplayPipeline {
+    /// Whoever puts a photograph away means the one taken two seconds later as well. What they
+    /// never want to see is barred with its other takes, but for those that stand in the feed
+    /// they hold, and a hidden story is known by its own. Only for this run: the list of what
+    /// was put away is the reader's.
+    private static func putAwayOtherTakes(in input: inout ReplayPipelineInput) {
+        let state = input.feedState
+        let stories = state.readerChoices.hidden.indices.filter {
+            state.readerChoices.hidden[$0].isStory
+        }
+        guard !state.hiddenAssetIDs.isEmpty || !stories.isEmpty,
+              !RuleSwitches.isDisabled("shot.hiddenTakes") else { return }
+        let others = SameShot.others(
+            of: [state.hiddenAssetIDs]
+                + stories.map { Set(state.readerChoices.hidden[$0].assetIDs) },
+            in: SameShot.Context(
+                assets: Dictionary(
+                    input.assets.map { ($0.stableID, $0) }, uniquingKeysWith: { first, _ in first }
+                ),
+                signals: input.signals, configuration: input.configuration, plates: input.plates
+            )
+        )
+        let held = PipelineRules.retiresQueue(state) ? [] : state.queue.flatMap(\.orderedAssetIDs)
+        input.feedState.hiddenAssetIDs.formUnion(others[0].subtracting(held))
+        for (story, takes) in zip(stories, others.dropFirst()) {
+            input.feedState.readerChoices.hidden[story].otherTakes = takes
+        }
+    }
+
     /// Executes the pure Core pipeline. Invalid music is reported in
     /// `pipelineErrors` and yields no new posts rather than crashing a streaming
     /// indexing session; the stricter manifest/matcher APIs remain throwing.
@@ -356,8 +384,10 @@ public enum ReplayPipeline {
         // Sidecar embeddings substituted once, and the camera-header gap
         // resolved once, before any stage reads either. See `normalized()` for
         // why this is a shared function rather than two lines here.
-        let input = rawInput.normalized()
+        var input = rawInput.normalized()
         let movedClocks = MovedClock.between(rawInput.assets, input.assets)
+
+        putAwayOtherTakes(in: &input)
 
         // The rules are part of the post. A retained post's grouping is frozen at
         // mint, so a queue carried across a rule change would show old defects beside
@@ -1095,6 +1125,8 @@ public enum ReplayPipeline {
         finishStage("ranking", since: rankingStart)
 
         var state = workingFeedState
+        state.hiddenAssetIDs = rawInput.feedState.hiddenAssetIDs
+        state.readerChoices = rawInput.feedState.readerChoices
         // More of its own minute may join a post that nobody has been to. While the library
         // is read, one that was read stays as it was, for whoever swipes back to it. In a
         // finished feed it joins that one too: no other post will tell it.

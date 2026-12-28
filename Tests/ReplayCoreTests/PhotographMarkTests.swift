@@ -235,7 +235,8 @@ struct PhotographMarkTests {
         ])
         #expect(fields(state.readerChoices) == ["loved", "hidden", "marks"])
         #expect(fields(state.readerChoices.loved[0]) == ["post", "lovedAt"])
-        #expect(fields(state.readerChoices.hidden[0]) == ["post", "hiddenAt", "isStory"])
+        // The other takes are worked out for each run, and never written down.
+        #expect(fields(state.readerChoices.hidden[0]) == ["post", "hiddenAt", "isStory", "otherTakes"])
         #expect(fields(StreamingRevealState()) == [
             "revealedPostIDs", "violationCount", "isOpen", "seenDepth", "movedPostCount", "prunedPostCount",
         ])

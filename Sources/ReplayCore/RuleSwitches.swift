@@ -160,8 +160,9 @@ public enum RuleSwitches {
         "rank.tripIsOccasion", "rank.verdictAtTheMint",
         // reader (2)
         "reader.navigationChain", "reader.theBillIsNotTheVenue",
-        // shot (6): the witnesses `SameShot` adds to clock and print, and the camera
+        // shot (7): the witnesses `SameShot` adds to clock and print, and the camera
         // whose clock was set to another time zone.
+        "shot.hiddenTakes",
         "shot.oneMoment", "shot.plates", "shot.sceneAgain", "shot.sitting", "shot.still",
         "shot.twoCameraClocks",
         // sizes (4): what makes an album of pictures in the size of a page.

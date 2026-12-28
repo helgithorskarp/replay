@@ -4,6 +4,48 @@ import Testing
 
 @Suite
 struct M2PipelineTests {
+    /// Everything of this library was pressed twice. "Never show these photos" or "Hide this
+    /// post", and the day was back with the other press of each, which nobody can tell from
+    /// what they put away.
+    @Test(arguments: [false, true], [false, true])
+    func whatIsPutAwayDoesNotComeBackAsItsOtherTakes(isStory: Bool, isMadeAnew: Bool) {
+        var roll = Roll()
+        for day in 0..<12 {
+            for picture in 0..<6 {
+                let at = Double(day * 3 * 86_400 + picture * 1_500), look = 6 * day + picture
+                roll.add("\(day) \(picture)", at: at, print: look, faces: 1, camera: true)
+                roll.add("\(day) \(picture) again", at: at + 3, print: look, off: 0.3, faces: 2,
+                         camera: true)
+            }
+        }
+        var input = ReplayPipelineInput(
+            assets: roll.assets, signals: roll.signals, referenceDate: m2PRDate(2026, 1, 1),
+            deviceTimeZone: .gmt, namedPlaces: [:], musicTracks: [m2PRTrack()], seed: 7
+        )
+        /// The pictures of a post, each by its moment.
+        func moments(_ post: PostSpec) -> Set<String> {
+            Set(post.orderedAssetIDs.map { $0.split(separator: " ").prefix(2).joined(separator: " ") })
+        }
+        let feed = ReplayPipeline.run(input).state
+        #expect(feed.queue.count >= 2)
+        for post in feed.queue.prefix(2) {
+            input.feedState = feed
+            input.feedState.queue.removeAll { isMadeAnew || $0.id == post.id }
+            input.feedState.readerChoices.hide(
+                HiddenChoice(post: post, hiddenAt: input.referenceDate, isStory: isStory)
+            )
+            if !isStory { input.feedState.hiddenAssetIDs = Set(post.orderedAssetIDs) }
+            let after = ReplayPipeline.run(input).state
+            for other in after.queue {
+                let again = moments(other).intersection(moments(post)).count
+                #expect(isStory ? again * 2 < other.orderedAssetIDs.count : again == 0)
+            }
+            // Whoever takes it back in Settings has everything back.
+            #expect(after.hiddenAssetIDs == input.feedState.hiddenAssetIDs)
+            #expect(after.readerChoices == input.feedState.readerChoices)
+        }
+    }
+
     @Test
     func pipelineKeepsUnscoredAssetsPendingAndPublishesOnlyScoredMedia() {
         let start = m2PRDate(2023, 3, 1)

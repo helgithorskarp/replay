@@ -25,6 +25,8 @@ struct Life {
     var checks: Checks
     var slowest = (seconds: 0.0, photographs: 0)
     let page: PageSize
+    /// What stood in the feed when somebody last put something away. It stays.
+    var stood: Set<String> = []
     /// How many posts the feed was made with: as many may stand in for ones that left.
     var feedLength = 0
 
@@ -163,7 +165,23 @@ struct Life {
             if !state.hiddenAssetIDs.isDisjoint(with: post.orderedAssetIDs) {
                 fail("hidden photograph is back", post.id)
             }
+            let new = post.orderedAssetIDs.filter { !stood.contains($0) }
+            if new.contains(where: { id in state.hiddenAssetIDs.contains { isOneShot($0, id) } }) {
+                fail("another take of a hidden photograph", post.id)
+            }
+            for choice in state.readerChoices.hidden where choice.isStory && new.count == post.orderedAssetIDs.count {
+                let again = new.count { id in choice.assetIDs.contains { $0 == id || isOneShot($0, id) } }
+                if again * 2 >= new.count { fail("hidden post is back in other takes", post.id) }
+            }
         }
+    }
+
+    /// Two takes of one shot that can be compared: both have the same kind of fingerprint.
+    func isOneShot(_ one: String, _ other: String) -> Bool {
+        guard one != other, let shot = library.shot[one], shot == library.shot[other],
+              (library.embeddings[one] == nil) == (library.embeddings[other] == nil)
+        else { return false }
+        return [one, other].allSatisfy { library.signals[$0]?.featureVector.count == 64 }
     }
 
     /// Read before, by the photographs and not by what the app wrote down: at least half of
@@ -270,6 +288,7 @@ struct Life {
             hiddenPostIDs.insert(post.id)
             state.readerChoices.hide(HiddenChoice(post: post, hiddenAt: library.now, isStory: true))
             state.queue.removeAll { $0.id == post.id }
+            stood = Set(state.queue.flatMap(\.orderedAssetIDs))
             catchUp(new: [], inPart: false)
         case 5:
             guard !state.queue.isEmpty else { return }
@@ -278,6 +297,7 @@ struct Life {
             state.hiddenAssetIDs.formUnion(post.orderedAssetIDs)
             state.readerChoices.hide(HiddenChoice(post: post, hiddenAt: library.now, isStory: false))
             state.queue.removeAll { !state.hiddenAssetIDs.isDisjoint(with: $0.orderedAssetIDs) }
+            stood = Set(state.queue.flatMap(\.orderedAssetIDs))
             catchUp(new: [], inPart: false)
         case 6, 7:
             let depth = maker.dice.pick([1, 3, 10, 500])
@@ -292,6 +312,7 @@ struct Life {
         case 8:
             log.append("new rules")
             state.rulesEpoch = PipelineRules.epoch - 1
+            stood = []
             let before = state
             let output = run(input(state, isFinished: true))
             state = state.carryingPipelineResult(output.state)

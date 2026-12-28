@@ -406,6 +406,23 @@ struct SameShotTests {
         }
     }
 
+    /// Whoever never wants to see a picture means the next press as well, whoever else stepped
+    /// into it, and every file of it. Another table, and the same one ten minutes later with
+    /// others at it, are pictures of their own.
+    @Test func whatIsHiddenTakesItsOtherTakesWithIt() {
+        var roll = Roll()
+        roll.add("gone", at: 1_000, print: 1, faces: 1, camera: true, plate: Scene(1).plate())
+        roll.add("next", at: 1_003, print: 1, off: 0.3, faces: 1, camera: true)
+        roll.add("with her", at: 1_040, print: 1, off: 0.6, faces: 2, camera: true)
+        roll.add("sent back", at: 9_000_000, print: 1, off: 0.1, faces: 1, size: 3_000,
+                 camera: false, plate: Scene(1).plate(gain: 0.95))
+        roll.add("another table", at: 1_030, print: 5, faces: 1, camera: true)
+        roll.add("later", at: 1_600, print: 1, off: 0.6, faces: 2, camera: true)
+        let all = roll.context
+        #expect(SameShot.others(of: [["gone"], [], ["left the library"]], in: all)
+            == [["next", "with her", "sent back"], [], []])
+    }
+
     /// A friend sent the whole series. The copy looks like each of its takes, and its
     /// heart took the seat of the one that was up, under the day of saving.
     @Test("A loved copy takes nobody's seat, its original does")

@@ -129,7 +129,7 @@ public struct ReaderChoices: Codable, Hashable, Sendable {
         guard !assetIDs.isEmpty else { return false }
         return hidden.contains { choice in
             guard choice.isStory else { return false }
-            let known = Set(choice.assetIDs)
+            let known = choice.otherTakes.union(choice.assetIDs)
             return assetIDs.count(where: known.contains) * 2 >= assetIDs.count
         }
     }
@@ -155,6 +155,11 @@ public struct HiddenChoice: Codable, Hashable, Identifiable, Sendable {
     public var isStory: Bool
     public var id: String { post.id }
     public var assetIDs: [String] { post.orderedAssetIDs }
+    /// The other takes of its photographs in this library. A feed made of them is that story
+    /// again. Worked out for each run and written down nowhere.
+    var otherTakes: Set<String> = []
+
+    private enum CodingKeys: String, CodingKey { case post, hiddenAt, isStory }
 
     public init(post: PostSpec, hiddenAt: Date, isStory: Bool) {
         self.post = post

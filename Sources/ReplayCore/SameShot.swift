@@ -72,6 +72,10 @@ public enum SameShot {
     /// Of 435 that are equally sharp they take 24 for such a pair, each of them one view.
     static let softness: Float = 0.90
     static let sameOutline: Float = 0.55
+    /// How far apart the prints of two pictures may lie when everybody in them stands where
+    /// they stood half a minute ago. Of 49 such pairs beyond the bar for a retake, people who
+    /// make posts by hand showed both pictures of one.
+    static let standingDistance = 0.70
 
     /// Everything the question needs, so a caller holding two ids can ask it.
     public struct Context: Sendable {
@@ -194,6 +198,44 @@ public enum SameShot {
         // too, and is another picture.
         return isCopy(match) || ((quick || !newCast) && match.fine >= takeDetail)
             || (gap <= sceneWindow && !newCast && isOneScene(match))
+    }
+
+    /// For each of these groups the other takes of its pictures and the other files of them:
+    /// what somebody means as well who puts a picture away. In a post one more face makes it
+    /// another picture. Here it does not.
+    static func others(of groups: [Set<String>], in context: Context) -> [Set<String>] {
+        guard groups.contains(where: { !$0.isEmpty }) else { return groups }
+        let roll = context.assets.values.sorted {
+            ($0.creationDate, $0.stableID) < ($1.creationDate, $1.stableID)
+        }
+        let looks = roll.map { context.signals[$0.stableID]?.look }
+        // Two pictures out of a camera on two days are no copies of each other.
+        let strangers = roll.indices.filter { !context.fromCamera.contains(roll[$0].stableID) }
+        func others(of asset: AssetRecord) -> Set<String> {
+            guard let signals = context.signals[asset.stableID] else { return [] }
+            let from = asset.creationDate.addingTimeInterval(-stillWindow)
+            let until = asset.creationDate.addingTimeInterval(stillWindow)
+            let hour = roll[roll.partitioningIndex { $0.creationDate >= from }...]
+                .prefix { $0.creationDate <= until }
+                .filter { other in
+                    let gap = abs(other.creationDate.timeIntervalSince(asset.creationDate))
+                    return gap <= retakeWindow
+                        && distance(signals, context.signals[other.stableID]) ?? 2 <= standingDistance
+                        || isSame(asset, other, in: context)
+                }
+            let known = context.fromCamera.contains(asset.stableID) ? strangers : Array(roll.indices)
+            let files = known.lazy.filter { at in
+                looks[at]?.isWithin(copyPrintDistance * copyPrintDistance, of: signals.look) == true
+                    && (isCopy(asset, roll[at], in: context)
+                        || hasSamePrint(asset, roll[at], in: context))
+            }
+            return Set(hour.map(\.stableID)).union(files.map { roll[$0].stableID })
+        }
+        return groups.map { group in
+            group.reduce(into: Set<String>()) {
+                $0.formUnion(context.assets[$1].map(others) ?? [])
+            }.subtracting(group)
+        }
     }
 
     /// The pixels of the two lie on top of each other, whenever they were taken.
