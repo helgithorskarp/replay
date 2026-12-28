@@ -781,7 +781,13 @@ public enum ReplayPipeline {
         // junk could ride into a post. Plates cover survivors only, because two
         // captures of one app's screen look alike as two takes of a sunset do, plus
         // the twins a shown post kept, or the last look cannot see what is already in
-        // front of the reader.
+        // front of the reader. What only lost to another take is handed over beside them:
+        // it may be the original of a copy with a heart, and is asked for nothing else.
+        let barred = Set(dedupe.unsureAssetIDs)
+            .union(dedupe.downloadSessionAssetIDs)
+            .union(unavailableAssetIDs)
+            .union(workingFeedState.hiddenAssetIDs)
+        let otherTakes = Set(dedupe.siblingsByKeptID.values.joined()).subtracting(barred)
         let sameShot = SameShot.Context(
             assets: includedAssetsByID,
             signals: input.signals,
@@ -789,7 +795,7 @@ public enum ReplayPipeline {
             plates: input.plates.filter {
                 visionAvailableIDs.contains($0.key) || heldForShownIDs.contains($0.key)
             }
-        )
+        ).admitting(input.plates.filter { otherTakes.contains($0.key) })
         // Places are built over the whole eligible library, not over `eventAssets`:
         // "how many days of my life happened here" must count days whose only frames
         // were bursts or screenshots.
@@ -937,10 +943,6 @@ public enum ReplayPipeline {
         finishStage("captionAndMusic", since: materializationStart)
 
         let rankingStart = ProcessInfo.processInfo.systemUptime
-        let barred = Set(dedupe.unsureAssetIDs)
-            .union(dedupe.downloadSessionAssetIDs)
-            .union(unavailableAssetIDs)
-            .union(workingFeedState.hiddenAssetIDs)
         let offered = Set(dedupe.availableAssetIDs).subtracting(barred)
         let eventsByID = Dictionary(
             events.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }
@@ -994,10 +996,7 @@ public enum ReplayPipeline {
                 hidden: input.assets.filter {
                     workingFeedState.hiddenAssetIDs.contains($0.stableID)
                 },
-                takes: offered.union(
-                    dedupe.siblingsByKeptID.values.joined()
-                        .filter { !barred.contains($0) }
-                ),
+                takes: offered.union(otherTakes),
                 telling: { event, pictures in
                     guard let event = eventsByID[event],
                           let candidate = PostCandidateGenerator.telling(

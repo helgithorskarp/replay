@@ -85,6 +85,8 @@ public enum SameShot {
         let fromCamera: Set<String>
         /// Pictures that came in for a copy somebody marked, and have its heart.
         var inherited: Set<String> = []
+        /// What the reader does not want to see. It is nobody's original.
+        var hidden: Set<String> = []
 
         /// `plates` should hold survivors of the junk walls only. Two captures
         /// of one app's screen line up as well as two takes of a sunset.
@@ -104,6 +106,26 @@ public enum SameShot {
             )
         }
 
+        /// The same with the plate of what a marked copy was made of, where that is one of
+        /// `lost`, the pictures that lost to another take of their moment. What somebody
+        /// marked is that picture, and the take that won is another.
+        func admitting(_ lost: [String: GreyPlate]) -> Context {
+            let marked = files.filter { $0.isFavorite && $0.provenance.headerProvenAbsent }
+            guard !marked.isEmpty, !lost.isEmpty else { return self }
+            func with(_ more: [String: GreyPlate]) -> Context {
+                Context(
+                    assets: assets, signals: signals, configuration: configuration,
+                    plates: plates.merging(more) { own, _ in own }
+                )
+            }
+            let all = with(lost)
+            return with(lost.filter { id, _ in
+                marked.contains {
+                    isCopy(id, $0.stableID, in: all) && outranks(id, $0.stableID, in: all)
+                }
+            })
+        }
+
         func isLoved(_ id: String) -> Bool {
             assets[id]?.isFavorite == true || inherited.contains(id)
         }
@@ -111,7 +133,10 @@ public enum SameShot {
         /// Every other file of this picture on the roll.
         func copies(of id: String) -> [AssetRecord] {
             guard plates[id] != nil, let asset = assets[id] else { return [] }
-            return files.filter { $0.stableID != id && isCopy(asset, $0, in: self) }
+            return files.filter {
+                $0.stableID != id && !hidden.contains($0.stableID)
+                    && isCopy(asset, $0, in: self)
+            }
         }
     }
 
@@ -330,7 +355,9 @@ public enum SameShot {
     static func outranks(_ a: String, _ b: String, in context: Context) -> Bool {
         guard let left = context.assets[a], let right = context.assets[b]
         else { return false }
-        if isCopy(left, right, in: context) { return isSource(left, of: right, in: context) }
+        if isCopy(left, right, in: context) {
+            return source(among: [left, right], in: context) == a
+        }
         if context.isLoved(a) != context.isLoved(b) { return context.isLoved(a) }
         return (left.mediaType == .video) != (right.mediaType == .video)
             && max(left.pixelWidth, left.pixelHeight)
@@ -479,26 +506,42 @@ public enum SameShot {
         }
     }
 
-    /// Of two files of one picture: the one a camera signed when nobody signed the other,
-    /// else the one that existed first, for a picture saved again carries the day it was
-    /// saved. What has less than a third of the other's pixels came through a chat, and is
-    /// not the one to show. Whoever marked one of them meant the picture, so a heart moves
-    /// to the file it was made of, and to no other take.
-    static func isSource(
-        _ a: AssetRecord, of b: AssetRecord, in context: Context
-    ) -> Bool {
-        if a.isFavorite != b.isFavorite,
-           !isWholeFile(a.stableID, of: b.stableID, in: context) { return a.isFavorite }
+    /// Of all the files of this picture on the roll, the one the others were made of.
+    static func source(of id: String, in context: Context) -> String {
+        guard let asset = context.assets[id],
+              let found = source(among: [asset] + context.copies(of: id), in: context),
+              found != id else { return id }
+        guard let marked = context.assets[found], marked.isFavorite else { return found }
+        // Seconds from its original other takes look like it too. From one of those the
+        // heart leads to the copy, and only from there to what that was made of.
+        return source(among: [marked] + context.copies(of: found), in: context) ?? found
+    }
+
+    /// Of several files of one picture: the one a camera signed, when nobody signed the
+    /// others, else the one that existed first, for a picture saved again carries the day
+    /// it was saved. What has less than a third of the pixels of the largest came through a
+    /// chat, and is not the one to show. Whoever marked one of them meant the picture, so a
+    /// heart moves to the file it was made of, and to no other take. All are asked at once:
+    /// two by two, the old small, the middle and the new large one beat each other in turn.
+    static func source(among files: [AssetRecord], in context: Context) -> String? {
+        func area(_ file: AssetRecord) -> Int { file.pixelWidth * file.pixelHeight }
+        let marked = files.filter(\.isFavorite)
+        var left = marked.isEmpty ? files : files.filter { file in
+            file.isFavorite || marked.contains {
+                isWholeFile(file.stableID, of: $0.stableID, in: context)
+            }
+        }
         // A header nobody has read yet may well be there.
-        let one = a.provenance, two = b.provenance
-        if one.attestsCapture, two.headerProvenAbsent { return true }
-        if two.attestsCapture, one.headerProvenAbsent { return false }
-        let areas = (a.pixelWidth * a.pixelHeight, b.pixelWidth * b.pixelHeight)
-        if min(areas.0, areas.1) * 3 < max(areas.0, areas.1) { return areas.0 > areas.1 }
-        if a.creationDate != b.creationDate { return a.creationDate < b.creationDate }
-        if areas.0 != areas.1 { return areas.0 > areas.1 }
-        if a.isFavorite != b.isFavorite { return a.isFavorite }
-        return a.stableID < b.stableID
+        if left.contains(where: \.provenance.attestsCapture) {
+            left.removeAll(where: \.provenance.headerProvenAbsent)
+        }
+        let largest = left.map(area).max() ?? 0
+        return left.filter { area($0) * 3 >= largest }.min {
+            if $0.creationDate != $1.creationDate { return $0.creationDate < $1.creationDate }
+            if area($0) != area($1) { return area($0) > area($1) }
+            if $0.isFavorite != $1.isFavorite { return $0.isFavorite }
+            return $0.stableID < $1.stableID
+        }?.stableID
     }
 
     /// The score the duplicate wall already picks its keeper by.
@@ -610,13 +653,20 @@ public enum SameShot {
         for (post, telling) in tellings.enumerated() {
             for (place, id) in telling.frames.enumerated() where home[id] == post {
                 let twins = all.twins(of: id)
+                // The file the others were made of, or the next best if that is not up.
+                let copies = twins.filter { isCopy(id, $0, in: context) }
+                var source = copies.isEmpty ? id : Self.source(of: id, in: context)
+                if source != id, !copies.contains(source) {
+                    let up = ([id] + copies).compactMap { context.assets[$0] }
+                    source = Self.source(among: up, in: context) ?? id
+                }
                 // A clip gives way to the sharper photo of the same second
                 // only on its own page. Between posts the better telling wins.
                 let outranked = twins.contains { other in
-                    (isCopy(id, other, in: context)
-                        || (home[other] == post && place != 0))
-                        && outranks(other, id, in: context)
-                        && !(home[other] == post && place == 0)
+                    guard home[other] != post || place != 0 else { return false }
+                    return copies.contains(other)
+                        ? other == source
+                        : home[other] == post && outranks(other, id, in: context)
                 }
                 // Whichever file has the heart, the picture is loved.
                 let isLoved = ([id] + twins).contains {

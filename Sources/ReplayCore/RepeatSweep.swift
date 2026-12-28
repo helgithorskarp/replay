@@ -33,12 +33,13 @@ extension FeedRanker {
         guard !RuleSwitches.isDisabled("rank.sameShotSweep") else { return outcome }
         // Sources first: a source brings its own day along, and on that day the
         // feed may already show another take of it.
+        var context = context
+        context.sameShot.hidden = context.feedState.hiddenAssetIDs
         var loved: Set<String> = []
         outcome.sources = showSources(
             of: selected, prepared: &prepared, assetsByID: assetsByID, context: context,
             loved: &loved
         )
-        var context = context
         context.sameShot.inherited = loved
         showBetterTakes(
             of: selected, prepared: &prepared, assetsByID: assetsByID, context: context,
@@ -79,7 +80,7 @@ extension FeedRanker {
     /// "Shown" is the test and never "exists": refusing a copy because its
     /// source is somewhere on the roll takes the memory out of the feed.
     ///
-    /// - Parameter loved: the sources that came in for a copy with a heart.
+    /// - Parameter loved: the sources of the copies with a heart, wherever they stand.
     private static func showSources(
         of selected: [Int],
         prepared: inout [PreparedPost],
@@ -96,20 +97,15 @@ extension FeedRanker {
             var sources: [String: String] = [:]
             for id in frames {
                 // What the camera wrote is the source.
-                guard let copy = assetsByID[id], !shot.fromCamera.contains(id)
-                else { continue }
-                let better = shot.copies(of: id)
-                    .filter {
-                        SameShot.isSource($0, of: copy, in: shot)
-                            && !context.feedState.hiddenAssetIDs.contains($0.stableID)
-                    }
-                    .reduce(nil as AssetRecord?) { best, next in
-                        best.map { SameShot.isSource(next, of: $0, in: shot) ? next : $0 } ?? next
-                    }
+                guard !shot.fromCamera.contains(id) else { continue }
+                let source = SameShot.source(of: id, in: shot)
+                guard source != id else { continue }
+                if shot.copies(of: source).contains(where: \.isFavorite) {
+                    loved.insert(source)
+                }
                 // Already up in another post: the last look takes this copy out.
-                if let better, !up.contains(better.stableID),
-                   !sources.values.contains(better.stableID) {
-                    sources[id] = better.stableID
+                if !up.contains(source), !sources.values.contains(source) {
+                    sources[id] = source
                 }
             }
             guard !sources.isEmpty else { continue }
@@ -128,7 +124,6 @@ extension FeedRanker {
             guard !sources.isEmpty else { continue }
             swapped += sources.count
             up.formUnion(sources.values)
-            loved.formUnion(sources.filter { shot.isLoved($0.key) }.values)
             exchange(sources, in: &prepared[index], assetsByID: assetsByID, context: context)
         }
         return swapped

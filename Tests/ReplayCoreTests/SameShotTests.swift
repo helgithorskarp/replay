@@ -327,7 +327,7 @@ struct SameShotTests {
             let both = try roll.rank([
                 ("copy", ["loved copy"]), ("day", ["other take", "t1", "t2", "t3"]),
             ]).posts
-            #expect(Set(both.map(\.orderedAssetIDs)) == [["its original"], ["t1", "t2", "t3"]])
+            #expect(both.flatMap(\.orderedAssetIDs).sorted() == ["its original", "t1", "t2", "t3"])
         }
     }
 
@@ -348,6 +348,133 @@ struct SameShotTests {
         }
         #expect(try shown(loved: true) == [["original"]])
         #expect(try shown(loved: false) == [["they smile"]])
+    }
+
+    @Test("The original has the heart of its copy also where it stood on its own day")
+    func theHeartFindsTheOriginal() throws {
+        func shown(loved: Bool, _ day: [String]) throws -> [[String]] {
+            var roll = Roll()
+            roll.add("original", at: 0, print: 1, faces: 1, camera: true,
+                     plate: Scene(1).plate(), quality: 0.4)
+            roll.add("they smile", at: 4, print: 1, off: 0.2, faces: 1, camera: true,
+                     plate: Scene(1).plate(x: 0.02, side: 0.97), quality: 0.6)
+            roll.add("copy", at: 9_000_000, print: 1, off: 0.1, faces: 1, size: 3_000,
+                     star: loved, camera: false, plate: Scene(1).plate(gain: 0.95),
+                     quality: 0.4)
+            for at in 1...3 { roll.add("t\(at)", at: 1_000 * Double(at), print: 10 + at) }
+            return try roll.rank(
+                [("copy", ["copy"]), ("day", day)], takes: ["original", "they smile"]
+            ).posts.map { $0.orderedAssetIDs.sorted() }
+        }
+        #expect(try shown(loved: true, ["original"]) == [["original"]])
+        #expect(try shown(loved: true, ["original", "t1", "t2", "t3"])
+            == [["original", "t1", "t2", "t3"]])
+        // Without a heart the better take still comes in.
+        #expect(try shown(loved: false, ["original"]) == [["they smile"]])
+    }
+
+    @Test("Of three files of one picture the same one is shown, whichever was up")
+    func threeSizesOfOnePicture() throws {
+        for ids in [["a", "b", "c"], ["a", "c", "b"], ["b", "a", "c"],
+                    ["b", "c", "a"], ["c", "a", "b"], ["c", "b", "a"]] {
+            var roll = Roll()
+            for (at, size) in [2_048, 3_024, 4_032].enumerated() {
+                roll.add(ids[at], at: 9_000_000 * Double(at), print: 1, off: at == 0 ? 0 : 0.1,
+                         size: size, camera: false,
+                         plate: Scene(1).plate(gain: 1 - 0.03 * Double(at)))
+            }
+            // The first has less than a third of the pixels of the last.
+            let picture = [[ids[1]]]
+            let context = roll.context
+            for id in ids {
+                #expect(SameShot.source(of: id, in: context) == ids[1])
+                #expect(try roll.rank([("p", [id])]).posts.map(\.orderedAssetIDs) == picture)
+            }
+            for up in [[0, 1], [1, 2], [0, 2], [0, 1, 2]] {
+                let posts = try roll.rank(up.map { (ids[$0], [ids[$0]]) }).posts
+                #expect(posts.map(\.orderedAssetIDs) == picture)
+            }
+            // One the reader hid is no longer asked.
+            var hiding = FeedState()
+            hiding.hiddenAssetIDs = [ids[2]]
+            for up in [[0], [1], [0, 1]] {
+                let posts = try roll.rank(
+                    up.map { (ids[$0], [ids[$0]]) }, feedState: hiding
+                ).posts
+                #expect(posts.map(\.orderedAssetIDs) == [[ids[0]]])
+            }
+        }
+    }
+
+    /// A friend sent the whole series. The copy looks like each of its takes, and its
+    /// heart took the seat of the one that was up, under the day of saving.
+    @Test("A loved copy takes nobody's seat, its original does")
+    func theHeartOnACopyOfTheNextTake() throws {
+        var roll = Roll()
+        roll.add("take", at: 0, print: 1, off: 0.4, faces: 1, camera: false,
+                 plate: Scene(1).plate(x: 0.02, side: 0.97), quality: 0.6)
+        roll.add("original", at: 12, print: 1, faces: 1, camera: false,
+                 plate: Scene(1).plate(), quality: 0.4)
+        roll.add("copy", at: 9_000_000, print: 1, faces: 1, size: 3_000, star: true,
+                 camera: false, plate: Scene(1).plate(gain: 0.95), quality: 0.4)
+        #expect(SameShot.isCopy("take", "copy", in: roll.context))
+        for up in [["take"], ["copy"], ["take", "copy"]] {
+            let posts = try roll.rank(
+                up.map { ($0, [$0]) }, takes: ["take", "original"]
+            ).posts
+            #expect(posts.map(\.orderedAssetIDs) == [["original"]])
+        }
+    }
+
+    /// At the duplicate wall the original gave way to the take a second later. What
+    /// somebody marked months on is still the original, and it has the true day.
+    @Test("A loved copy leads to its original even when that lost to another take")
+    func theOriginalThatLost() throws {
+        func shown(loved: Bool, plate: Bool = true) throws -> [[String]] {
+            var (assets, signals) = InventedRoll.days(30, framesPerDay: 4)
+            for (at, asset) in assets.enumerated() {
+                signals[asset.stableID]?.featureVector = Roll.print(at + 1, off: 0)
+            }
+            let at = try #require(assets.firstIndex {
+                signals[$0.stableID]?.faceRects.isEmpty == true
+            })
+            assets[at].hasCameraMetadata = true
+            let original = assets[at], id = original.stableID
+            func add(_ name: String, after seconds: Double, off: Double, camera: Bool) throws {
+                var asset = AssetRecord(
+                    stableID: name,
+                    creationDate: original.creationDate.addingTimeInterval(seconds),
+                    coordinate: camera ? original.coordinate : nil,
+                    timeZoneIdentifier: "UTC"
+                )
+                asset.hasCameraMetadata = camera
+                asset.isFavorite = !camera && loved
+                assets.append(asset)
+                var signal = try #require(signals[id])
+                signal.assetID = name
+                signal.aestheticScore = 0.99
+                signal.featureVector = Roll.print(at + 1, off: off)
+                signals[name] = signal
+            }
+            try add("next take", after: 1, off: 0.2, camera: true)
+            try add("copy", after: 400 * 86_400, off: 0.35, camera: false)
+            var input = InventedRoll.input(assets: assets, signals: signals)
+            input.plates = [
+                "next take": Scene(1).plate(x: 0.03, side: 0.96),
+                "copy": Scene(1).plate(gain: 0.95),
+            ]
+            if plate { input.plates[id] = Scene(1).plate() }
+            let result = ReplayPipeline.run(input)
+            #expect(!result.dedupeResult.availableAssetIDs.contains(id))
+            return result.state.queue.map { post in
+                post.orderedAssetIDs.map { $0 == id ? "original" : $0 }
+            }
+        }
+        let loved = try shown(loved: true).flatMap { $0 }
+        #expect(loved.contains("original"))
+        #expect(!loved.contains("copy") && !loved.contains("next take"))
+        // Nobody marked it: what lost is not asked for, and no post moves.
+        #expect(try shown(loved: false) == shown(loved: false, plate: false))
     }
 
     @Test("The heart decides between two takes of a view whose headers nobody has read")
