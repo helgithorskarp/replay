@@ -44,6 +44,9 @@ struct LostHeaders: Sendable {
     /// size of its own too, but a smaller one, and few people take it out so often.
     static let daysOfAPhone = 20
     static let smallestSensor = 5_000_000
+    /// What is thought of its photographs: as much as of a witnessed one, and still told
+    /// apart from one that nobody has opened (`AssetRecord.isExcusedForItsHeader`).
+    static let ofAFormerPhone = CameraHeaderPrior.witnessed.nextUp
 
     private struct Size: Hashable {
         let long, short: Int
@@ -130,7 +133,7 @@ struct LostHeaders: Sendable {
         return assets.map { asset in
             guard Self.isUnsigned(asset) else { return asset }
             if formerSizes.contains(Size(asset)) {
-                return asset.withHeaderUnread(CameraHeaderPrior.witnessed)
+                return asset.withHeaderUnread(Self.ofAFormerPhone)
             }
             if nothingIsSigned, Self.isShapedLikeAPhotograph(asset) {
                 return asset.withHeaderUnread()

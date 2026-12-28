@@ -99,7 +99,9 @@ struct ForeignWitnessArmingTests {
     private func disposition(
         of asset: AssetRecord, on roll: [AssetRecord]
     ) -> AssetDisposition? {
-        let assets = roll + [asset]
+        // As the pipeline hands them to the wall.
+        let assets = ReplayPipelineInput(assets: roll + [asset], signals: [:], musicTracks: [])
+            .normalized().assets.map(\.asFound)
         return CoreDedupePolicy.run(
             assets: assets,
             sessions: [],
@@ -160,6 +162,35 @@ struct ForeignWitnessArmingTests {
         // A smaller one without a place could be anybody's.
         let small = roll("small", 60, header: nil, located: false, small: true)
         #expect(disposition(of: save, on: small) == .available)
+    }
+
+    /// Scans, or an export that drops the headers: every file was opened, none names a camera,
+    /// and `LostHeaders` keeps no doubt of them. They still say that headers are not the norm.
+    @Test
+    func openedFilesThatNameNoCameraOutvoteTheOthers() {
+        guard bound else { return }
+        func roll(_ name: String, _ count: Int, header: Bool?, _ media: MediaType, since: Int = 0) -> [AssetRecord] {
+            (0..<count).map {
+                AssetRecord(
+                    stableID: "\(name)-\($0)",
+                    creationDate: Date(timeIntervalSince1970: 1_700_000_000 + Double(since + $0) * 86_400),
+                    mediaType: media, pixelWidth: 4_032, pixelHeight: 3_024, hasCameraMetadata: header
+                )
+            }
+        }
+        var wide = save
+        (wide.pixelWidth, wide.pixelHeight) = (1_920, 1_080)
+        for media in [MediaType.photo, .livePhoto] {
+            let opened = roll("opened", 100, header: false, media)
+            #expect(disposition(of: wide, on: opened) == .available, "\(media)")
+            let unopened = roll("unopened", 30, header: nil, .photo, since: 100)
+            #expect(disposition(of: wide, on: opened + unopened) == .available, "\(media)")
+            // Beside a camera that signs they are the phone before this one, and the norm stands.
+            let signed = roll("signed", 60, header: true, .photo, since: 100)
+            guard !RuleSwitches.isDisabled("wall.probedForeign"),
+                  !RuleSwitches.isDisabled("wall.savedImage") else { continue }
+            #expect(disposition(of: wide, on: opened + signed) == .junk(reason: .savedImage), "\(media)")
+        }
     }
 
     /// What was saved is known by how it differs from the reader's own photographs, and those

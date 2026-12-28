@@ -21,13 +21,18 @@ public enum ForeignWitness {
 
     /// The same over photographs of which some or all have not been opened. Those a camera
     /// probably took count as signed until enough have been, but never as more than a few:
-    /// a library whose own files were opened and name no camera must be able to say so.
+    /// a library whose own files were opened and name no camera must be able to say so, also
+    /// where `LostHeaders` keeps no doubt of them.
     static func headerIsNorm(among photographs: [AssetRecord]) -> Bool {
         let opened = photographs.filter(\.provenance.headerWasRead)
         let signed = opened.count(where: \.provenance.headerAttested)
         let unopened = RuleSwitches.isDisabled("foreign.unopenedAreOwn") ? 0
             : min(12, photographs.count(where: ProvenanceVerdict.isProbablyACameras))
-        return headerIsNorm(attested: signed + unopened, probed: opened.count + unopened)
+        let excused = photographs.count(where: \.isExcusedForItsHeader)
+        return headerIsNorm(attested: signed, probed: opened.count)
+            || headerIsNorm(
+                attested: signed + unopened, probed: opened.count + excused + unopened
+            )
     }
 
     /// Whether clearly more of the pictures here were sent than taken.

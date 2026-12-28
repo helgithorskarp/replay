@@ -108,6 +108,7 @@ public struct ProvenanceVerdict: Hashable, Sendable {
     static func isProbablyACameras(_ asset: AssetRecord) -> Bool {
         let origin = asset.provenance
         return asset.mediaType != .video && !origin.headerWasRead && !origin.statesAcquisition
+            && !asset.isExcusedForItsHeader
             && (asset.coordinate != nil
                 || asset.pixelWidth * asset.pixelHeight >= asLargeAsACamera)
     }
@@ -133,7 +134,7 @@ public struct ProvenanceVerdict: Hashable, Sendable {
         if asset.coordinate != nil { evidence.insert(.captureCoordinate) }
 
         let isSignedByItsOtherHalf = Self.livePhotoIsSigned && asset.mediaType == .livePhoto
-            && (asset.hasCameraMetadata == nil || asset.cameraHeaderLikelihood != nil)
+            && asset.hasCameraMetadata == nil && !asset.isExcusedForItsHeader
             && (asset.coordinate != nil
                 || asset.pixelWidth * asset.pixelHeight > Self.largerThanAScreen)
         self.isSignedByItsOtherHalf = isSignedByItsOtherHalf
@@ -262,6 +263,14 @@ extension AssetRecord {
         var copy = self
         copy.cameraHeaderLikelihood = nil
         return copy
+    }
+
+    /// Whether its file was opened and names no camera, and `LostHeaders` holds that against
+    /// nobody. Only it leaves these two values, so that what was opened is not taken for
+    /// something that nobody has asked.
+    var isExcusedForItsHeader: Bool {
+        cameraHeaderLikelihood == JunkProbe.headerWithheldValue
+            || cameraHeaderLikelihood == LostHeaders.ofAFormerPhone
     }
 
     /// This record as if nobody had looked for a header, with what is thought of it.

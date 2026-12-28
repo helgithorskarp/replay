@@ -148,6 +148,17 @@ struct LostHeadersTests {
         #expect(accused(sent, pictures("small", 30, size: (1200, 1600), header: nil)) == [])
     }
 
+    @Test("A Live Photo that was opened and names no camera is not signed")
+    func anOpenedLivePhoto() {
+        let lost = pictures("lost", 60, header: false, media: .livePhoto)
+        for others in [[], pictures("signed", 80), pictures("signed", 80, since: 70)] {
+            let after = ReplayPipelineInput(assets: lost + others, signals: [:], musicTracks: [])
+                .normalized().assets.filter { $0.mediaType == .livePhoto }
+            #expect(after.allSatisfy { !$0.provenance.headerProvenAbsent })
+            #expect(!after.contains { $0.provenance.headerAttested })
+        }
+    }
+
     @Test("A handful of pictures is no library")
     func tooFewToSay() {
         let saved = pictures("saved", 10, size: (1800, 1200), header: false)
