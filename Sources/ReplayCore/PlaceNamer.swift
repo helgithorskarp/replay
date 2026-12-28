@@ -248,7 +248,7 @@ public final class PlaceNamer: @unchecked Sendable {
         } ?? .max
         let questions: [([PlaceNameResolver.Venue]) -> [PlaceNameResolver.Venue]] = [
             { self.ground(among: $0.filter { $0.kind.coreKilometres != nil }) },
-            { $0.filter(\.holdsTheSpot) },
+            Self.wellKnown,
             { $0.filter { $0.kind.coreKilometres == nil } },
         ]
         for underfoot in questions {
@@ -295,6 +295,15 @@ public final class PlaceNamer: @unchecked Sendable {
         guard let nearest = here.first else { return [] }
         guard nearest.kind != .stadium else { return [nearest] }
         return [here.first(where: \.holdsTheSpot) ?? nearest]
+    }
+
+    /// Those they stood inside. The file has some of them twice, and a picture in both
+    /// is one picture: the nearer row speaks for the name.
+    private static func wellKnown(
+        among here: [PlaceNameResolver.Venue]
+    ) -> [PlaceNameResolver.Venue] {
+        var names: Set<String> = []
+        return here.filter { $0.holdsTheSpot && names.insert($0.name).inserted }
     }
 
     /// How far from the one point the map gives a park its paths still are it,

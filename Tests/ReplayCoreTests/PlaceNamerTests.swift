@@ -368,6 +368,24 @@ struct PlaceNamerTests {
         #expect(try name(rows, [seen(0.05), sent, sent]).venue == nil)
     }
 
+    /// The file has some parks twice, a few hundred metres apart. A picture both of them
+    /// hold is still one picture.
+    @Test func aParkThatStandsInTheFileTwiceHasOneVoteForEachPicture() throws {
+        let rows = [
+            Fixture.town("Bayport", 37.790, -132.42, population: 150_000),
+            Fixture.ground("Ferry Gardens", .amusementPark, 37.8100, -132.42, metres: 200),
+            Fixture.ground("Ferry Gardens", .amusementPark, 37.8110, -132.42, metres: 200),
+        ]
+        let ride = Frame(latitude: 37.8105, longitude: -132.42, labels: ["food"])
+        let dinner = Frame(latitude: 37.8150, longitude: -132.42, labels: ["food"])
+        for post in [[ride, dinner, dinner], [ride, ride, dinner, dinner],
+                     [ride, ride, dinner, dinner, dinner]] {
+            #expect(try name(rows, post) == PlaceNamer.Name(venue: nil, town: "Bayport"))
+        }
+        #expect(try name(rows, [ride]).venue == "Ferry Gardens")
+        #expect(try name(rows, [ride, ride, dinner]).venue == "Ferry Gardens")
+    }
+
     /// A stadium is sold a new name every few years, and one day it is pulled down. A
     /// photograph says what stood there when it was taken.
     @Test func aGroundIsCalledWhatItWasCalledThatYear() throws {

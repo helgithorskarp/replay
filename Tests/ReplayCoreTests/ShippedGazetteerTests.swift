@@ -211,6 +211,28 @@ struct ShippedGazetteerTests {
         #expect(namer.name(for: [lunch]).venue == park)
     }
 
+    /// Nobody knew how far these grounds go, so nobody stands on them by position alone:
+    /// two wharves beside an aquarium in Sydney, a gallery beside the zoo in Rome, a
+    /// showground and a garden in Buenos Aires, and the zoo beside a safari park in Singapore.
+    @Test(arguments: [
+        (-33.8718, 151.2022, "Sydney"), (-33.8675, 151.2019, "Sydney"),
+        (41.9170, 12.4823, "Rome"), (-34.5790, -58.4212, "Buenos Aires"),
+        (-34.5825, -58.4180, "Buenos Aires"), (1.4044, 103.7910, nil),
+    ] as [(Double, Double, String?)])
+    func aGroundOfUnknownSizeDoesNotNameItsNeighbours(
+        _ latitude: Double, _ longitude: Double, _ town: String?
+    ) throws {
+        let walk = AssetRecord(
+            stableID: "walk", creationDate: Date(timeIntervalSince1970: 1_717_243_200),
+            coordinate: Coordinate(latitude: latitude, longitude: longitude)
+        )
+        let namer = PlaceNamer(
+            resolver: try Self.shipped.get(), assets: [walk], signals: [:],
+            placeIdentity: .empty, deviceTimeZone: .gmt
+        )
+        #expect(namer.name(for: [walk]) == PlaceNamer.Name(venue: nil, town: town))
+    }
+
     /// Next door to all of these, and towns of their own.
     @Test(arguments: [
         ("Henderson", 36.0397, -114.9819), ("North Las Vegas", 36.1989, -115.1175),

@@ -15,8 +15,9 @@ be taken for part of their city, and called by its name by everybody who goes th
 
 GROUNDS (gazetteer-grounds.txt, beside this script): a ground's population, which the file does not
 know, holds three numbers instead: in its low half how many metres from its middle a photograph is
-on it whatever it shows, for grounds people name a day after; then a byte each for the first and
-the last year of the name, less 1900. 0 where nothing is said. A ground with a new name has two rows."""
+on it whatever it shows, for grounds people name a day after and whose size is known; then a byte
+each for the first and the last year of the name, less 1900. 0 where nothing is said. A ground
+with a new name has two rows."""
 import collections, os, struct, sys
 
 # south, north, west, east; the side inside the outline, the other one; metres; the outline.
@@ -36,7 +37,6 @@ QUARTERS = [
 ]
 AREAS = [((22.1, 22.6, 113.8, 114.5), "New Territories")]
 GROUND_KINDS = (1, 2, 22)  # stadium, zoo, theme park
-SIZE_UNKNOWN = 300
 GROUNDS = collections.defaultdict(dict)
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "gazetteer-grounds.txt"), encoding="utf-8") as lines:
     for line in lines:
@@ -47,7 +47,7 @@ with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "gazetteer-gr
 
 def names_of(ground, facts):
     """The rows a ground becomes: a name and the number that stands for its population."""
-    size = int(facts["day"][0] or SIZE_UNKNOWN) if "day" in facts else 0
+    size = int(facts["day"][0] or 0) if "day" in facts else 0
     if "gone" in facts:
         year = facts["gone"][0]
         return [(ground, size | int(year) - 1900 << 24)] if year else []

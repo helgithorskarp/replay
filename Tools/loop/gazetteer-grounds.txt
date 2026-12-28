@@ -1,6 +1,6 @@
 # The stadiums, zoos and theme parks of the place file about which more is known than a point and a name. gazetteer-marks.py puts it in.
 # Written down from knowledge by two readers, one asked without the other, and a third where they differed. One line for each fact:
-#   name|latitude|longitude|day|<metres>      people name a day after it; metres from its middle to the nearest edge, empty where nobody knew
+#   name|latitude|longitude|day|<metres>      people name a day after it; metres from its middle to the nearest edge, empty where nobody knew: then position alone does not name it
 #   name|latitude|longitude|now|<name>|<year> it has had another name since that year; "spelling": it never had another one, the file has it wrong
 #   name|latitude|longitude|gone|<year>       closed for good in that year; empty: before anybody took a photograph with a phone, or nobody knew when
 28 March Stadium|32.1018|20.07259|now|Benghazi International Stadium|2025
