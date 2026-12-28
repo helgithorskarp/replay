@@ -90,7 +90,7 @@ struct CaptureShapes: Sendable {
     /// photographs, or upright and as tall as the screen it was taken on. Pages and
     /// newspapers cut theirs to other ones.
     static func isAPhonesPhotograph(_ asset: AssetRecord) -> Bool {
-        guard asset.mediaType == .photo, let shape = shape(of: asset) else { return false }
+        guard asset.mediaType != .video, let shape = shape(of: asset) else { return false }
         return abs(shape - 4.0 / 3) <= tolerance
             || abs(shape - 16.0 / 9) <= tolerance && asset.pixelHeight > asset.pixelWidth
     }
@@ -297,7 +297,7 @@ extension FeedRanker {
         let clutter = company.count { isClutter($0) == true }
         return clutter > 0 && clutter * 2 >= company.count
             && !desk.assetsByID.values.contains {
-                $0.mediaType == .photo && !$0.isScreenshot && isFromThoseMinutes($0)
+                $0.mediaType != .video && !$0.isScreenshot && isFromThoseMinutes($0)
                     && !CaptureShapes.isOffAScreen($0) && isClutter($0) == false
             }
     }

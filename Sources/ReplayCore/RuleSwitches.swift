@@ -113,8 +113,9 @@ public enum RuleSwitches {
         "people.standIn",
         // plan (2)
         "plan.finishStartedMoments", "plan.momentComplete",
-        // provenance (2)
-        "provenance.cameraHeaderPrior", "provenance.lostHeaders",
+        // provenance (4)
+        "provenance.cameraHeaderPrior", "provenance.livePhotoIsSigned", "provenance.lostHeaders",
+        "provenance.placeIsWitness",
         // own life (2): which posts and pictures are not the reader's own.
         "rank.ownLifeFrames", "rank.ownLifePosts",
         // rank (64): `foldFindsRoom` answers one question, "has the target room for

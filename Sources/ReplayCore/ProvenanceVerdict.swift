@@ -92,6 +92,13 @@ public struct ProvenanceVerdict: Hashable, Sendable {
     /// and nil when there is neither, which means no opinion.
     public let cameraConfidence: Double?
 
+    /// On most phones nearly every photograph is a Live Photo, and nobody reads its header.
+    /// The other half, which only a capture writes, says as much.
+    private static let livePhotoIsSigned = !RuleSwitches.isDisabled("provenance.livePhotoIsSigned")
+    private var isSignedByItsOtherHalf: Bool {
+        Self.livePhotoIsSigned && evidence.isSuperset(of: [.livePhotoPairing, .headerUnread])
+    }
+
     /// The one derivation site. Everything else in the tree reads the
     /// accessors below.
     public init(_ asset: AssetRecord) {
@@ -127,7 +134,9 @@ public struct ProvenanceVerdict: Hashable, Sendable {
             confidence = JunkProbe.headerWithheldValue
         case .none:
             evidence.insert(.headerUnread)
-            if let estimated = asset.cameraHeaderLikelihood {
+            if Self.livePhotoIsSigned, asset.mediaType == .livePhoto {
+                confidence = 1
+            } else if let estimated = asset.cameraHeaderLikelihood {
                 evidence.insert(.rollHeaderPrior)
                 confidence = min(1, max(0, estimated))
             }
@@ -157,8 +166,10 @@ public struct ProvenanceVerdict: Hashable, Sendable {
     /// say camera.
     public var statesAcquisition: Bool { standing == .stated }
 
-    /// A reader looked at the header and there was one. Never a guess.
-    public var headerAttested: Bool { evidence.contains(.cameraHeader) }
+    /// A reader looked at the header and there was one, or it is a Live Photo. Never a guess.
+    public var headerAttested: Bool {
+        evidence.contains(.cameraHeader) || isSignedByItsOtherHalf
+    }
 
     /// A reader looked at the header and there was none. This reading convicts,
     /// and an unread header deliberately does not satisfy it.
@@ -168,7 +179,10 @@ public struct ProvenanceVerdict: Hashable, Sendable {
 
     /// Whether anybody has answered the header question at all. The
     /// denominator of every attestation norm in the tree.
-    public var headerWasRead: Bool { !evidence.contains(.headerUnread) }
+    public var headerWasRead: Bool { fileWasOpened || isSignedByItsOtherHalf }
+
+    /// Whether somebody looked into the file itself.
+    var fileWasOpened: Bool { !evidence.contains(.headerUnread) }
 
     /// A GPS fix from the capture device.
     public var hasCaptureCoordinate: Bool {

@@ -69,9 +69,10 @@ struct FullerFeedTests {
                     Double(f.day) * 86_400 + f.minute * 60
                 ),
                 coordinate: f.place ? Coordinate(latitude: 10, longitude: 10) : nil,
-                mediaType: f.clip ? .video : .photo, duration: f.clip ? f.seconds : 0,
+                mediaType: LivePhotoTests.media(clip: f.clip, header: f.header),
+                duration: f.clip ? f.seconds : 0,
                 pixelWidth: f.size.0, pixelHeight: f.size.1,
-                isFavorite: f.favourite, hasCameraMetadata: f.header
+                isFavorite: f.favourite, hasCameraMetadata: LivePhotoTests.read(f.header)
             )
             var vector = [Double](repeating: 0, count: 64)
             vector[f.axis] = cos(f.turned)

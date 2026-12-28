@@ -675,7 +675,7 @@ public enum CoreDedupePolicy {
         // captures almost always carry location, its absence is evidence. Capture
         // times of those photos feed the event-adjacency veto.
         let largePhotos = sortedAssets.filter {
-            $0.mediaType == .photo && !$0.isScreenshot
+            $0.mediaType != .video && !$0.isScreenshot
                 && max($0.pixelWidth, $0.pixelHeight) >= 2400
         }
         let gpsIsNorm = largePhotos.count >= 50
@@ -702,7 +702,7 @@ public enum CoreDedupePolicy {
         // produces: notably smaller than its own photos. A fixed pixel width would
         // condemn a library shot on older cameras.
         let cameraLongSides = sortedAssets
-            .filter { $0.mediaType == .photo && !$0.isScreenshot }
+            .filter { $0.mediaType != .video && !$0.isScreenshot }
             .map { max($0.pixelWidth, $0.pixelHeight) }
             .sorted()
         let typicalLongSide = cameraLongSides.isEmpty

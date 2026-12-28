@@ -69,16 +69,18 @@ struct ForeignWitnessArmingTests {
 
     /// Capture-sized photographs with headers read and naming a camera, an hour apart with no
     /// coordinates, so the header is the only provenance.
-    private func attestedRoll(_ count: Int) -> [AssetRecord] {
+    private func attestedRoll(_ count: Int, located: Bool = false) -> [AssetRecord] {
         (0..<count).map { index in
             AssetRecord(
                 stableID: "attested-\(index)",
                 creationDate: Date(timeIntervalSince1970: 1_723_000_000
                     + Double(index) * 3_600),
-                timeZoneIdentifier: "Atlantic/Reykjavik",
+                coordinate: located ? Coordinate(latitude: 52, longitude: -21) : nil,
+                timeZoneIdentifier: "Atlantic/Azores",
+                mediaType: LivePhotoTests.media(),
                 pixelWidth: 3024,
                 pixelHeight: 4032,
-                hasCameraMetadata: true
+                hasCameraMetadata: LivePhotoTests.read(true)
             )
         }
     }
@@ -127,6 +129,28 @@ struct ForeignWitnessArmingTests {
                 == .junk(reason: .savedImage)
         )
         #expect(disposition(of: save, on: attestedRoll(5)) == .available)
+    }
+
+    /// What was saved is known by how it differs from the reader's own photographs, and those
+    /// are Live Photos on most phones.
+    @Test
+    func whatIsSavedIsAsForeignAmongLivePhotos() {
+        var told: Set<AssetDisposition?> = []
+        for located in [false, true] {
+            for header in [false, nil] {
+                for size in [(3024, 4032), (1200, 1600), (1080, 1920), (900, 700)] {
+                    var saved = save
+                    (saved.hasCameraMetadata, saved.pixelWidth, saved.pixelHeight) = (header, size.0, size.1)
+                    let own = disposition(of: saved, on: attestedRoll(60, located: located))
+                    told.insert(own)
+                    let live = LivePhotoTests.$everywhere.withValue(true) {
+                        disposition(of: saved, on: attestedRoll(60, located: located))
+                    }
+                    #expect(live == own, "\(size), header \(String(describing: header)), located \(located)")
+                }
+            }
+        }
+        #expect(told.count > 1)
     }
 
     // MARK: - The switch

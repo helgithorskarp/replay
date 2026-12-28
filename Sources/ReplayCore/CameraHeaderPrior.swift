@@ -28,10 +28,11 @@ import Foundation
 ///    hard gate that convicts on a missing header (`condemnBar`,
 ///    `screenAcquisitionCorroborated`, `SavedContentProvenance`) keeps its
 ///    conservative reading.
-/// 3. Cells below the sample floor use the library's overall rate. A library that has
-///    not answered yet, as every one on its first evening, has none: there a picture
-///    with a place, and a Live Photo, count as `witnessed`, and nothing is said about
-///    the others.
+/// 3. In a cell below the sample floor what has a place counts as `witnessed`, and the
+///    others use the library's overall rate: most headers that were read belong to
+///    pictures somebody saved, and they say nothing about a clip that knows where it was
+///    filmed. A library that has not answered yet, as every one on its first evening, says
+///    nothing about the others either.
 public struct CameraHeaderPrior: Hashable, Sendable {
     /// The provenance cell an asset falls in. Both coordinates are facts about
     /// how the file arrived, never about what it depicts — the junk doctrine
@@ -87,7 +88,7 @@ public struct CameraHeaderPrior: Hashable, Sendable {
             // questions). `ProvenanceVerdict` is the one place the tri-state is
             // unpacked, including here, where the estimate is born.
             let provenance = asset.provenance
-            guard provenance.headerWasRead else { continue }
+            guard provenance.fileWasOpened else { continue }
             let known = provenance.headerAttested
             let cell = Cell(asset)
             var bucket = attested[cell] ?? (0, 0)
@@ -116,8 +117,10 @@ public struct CameraHeaderPrior: Hashable, Sendable {
         let provenance = asset.provenance
         if provenance.headerWasRead { return provenance.headerAttested ? 1 : 0 }
         let cell = Cell(asset)
-        guard let overall else { return cell.isWitnessed ? Self.witnessed : nil }
-        let guess = cells[cell] ?? overall
+        let isWitnessed = cell.isWitnessed
+            && (overall == nil || !RuleSwitches.isDisabled("provenance.placeIsWitness"))
+        guard let guess = cells[cell] ?? (isWitnessed ? Self.witnessed : overall)
+        else { return nil }
         // The midpoint means that nobody asked (`LostHeaders`), and this is an answer.
         return guess == JunkProbe.headerWithheldValue ? guess.nextUp : guess
     }

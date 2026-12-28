@@ -145,7 +145,7 @@ extension FeedRanker {
                 )
             }
             self.taken = context.assets.filter {
-                $0.mediaType == .photo && !$0.isScreenshot && context.signals[$0.stableID] != nil
+                $0.mediaType != .video && !$0.isScreenshot && context.signals[$0.stableID] != nil
             }.map { ($0.creationDate, $0.stableID) }.sorted { $0.date < $1.date }
             self.moments = context.assets.filter {
                 context.offered.contains($0.stableID) && context.signals[$0.stableID] != nil
