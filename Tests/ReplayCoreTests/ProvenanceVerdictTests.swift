@@ -56,9 +56,29 @@ struct ProvenanceVerdictTests {
         #expect(Self.asset("c", hasCameraMetadata: true).provenance.attestsCapture)
         #expect(Self.asset("l", media: .livePhoto).provenance.attestsCapture)
         #expect(Self.asset("l", media: .livePhoto).provenance.headerAttested)
-        #expect(Self.asset("s", media: .livePhoto, hasCameraMetadata: false).provenance.headerProvenAbsent)
+        let saved = Self.asset("s", media: .livePhoto, hasCameraMetadata: false).provenance
+        #expect(saved.headerProvenAbsent && !saved.attestsCapture && saved.standing == .estimated)
         #expect(!Self.asset("u").provenance.attestsCapture)
         #expect(!Self.asset("f", hasCameraMetadata: false).provenance.attestsCapture)
+    }
+
+    /// Apps make wallpapers that move. They are as large as a screen and know no place.
+    @Test("A Live Photo no larger than a screen has to be asked who made it")
+    func movingWallpaper() {
+        func origin(_ width: Int, _ height: Int, placed: Bool = false) -> ProvenanceVerdict {
+            ProvenanceVerdict(AssetRecord(
+                stableID: "w", creationDate: Date(timeIntervalSince1970: 1_700_000_000),
+                coordinate: placed ? Coordinate(latitude: 52, longitude: -21) : nil,
+                mediaType: .livePhoto, pixelWidth: width, pixelHeight: height
+            ))
+        }
+        for (width, height) in [(1080, 1920), (1290, 2796), (1320, 2868)] {
+            #expect(!origin(width, height).headerWasRead)
+            #expect(origin(width, height).cameraConfidence == nil)
+            #expect(origin(width, height, placed: true).headerAttested)
+        }
+        // The front cameras of older phones.
+        #expect(origin(1932, 2576).headerAttested && origin(2316, 3088).headerAttested)
     }
 
     /// An unread header is a question and a read, absent one is an answer; only the answer

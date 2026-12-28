@@ -55,7 +55,7 @@ enum PageSizes {
 
     private static func isOfSuchASize(_ asset: AssetRecord) -> Bool {
         // The size is asked first: it settles nearly every picture of a large library.
-        isAPagesSize(asset) && asset.mediaType == .photo && !asset.isScreenshot
+        isAPagesSize(asset) && asset.mediaType != .video && !asset.isScreenshot
             && !asset.provenance.headerAttested && asset.coordinate == nil
     }
 

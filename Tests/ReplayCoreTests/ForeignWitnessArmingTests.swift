@@ -147,6 +147,11 @@ struct ForeignWitnessArmingTests {
                         disposition(of: saved, on: attestedRoll(60, located: located))
                     }
                     #expect(live == own, "\(size), header \(String(describing: header)), located \(located)")
+                    // A wallpaper that moves is saved like one that stands still.
+                    saved.mediaType = .livePhoto
+                    if header == false {
+                        #expect(disposition(of: saved, on: attestedRoll(60, located: located)) == own, "\(size)")
+                    }
                 }
             }
         }

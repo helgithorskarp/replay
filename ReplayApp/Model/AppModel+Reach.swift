@@ -166,12 +166,13 @@ extension AppModel {
     ///
     /// A picture that was sent or saved names none, and that is most of what gives it
     /// away. A place says as much as the file does, and so does the other half of a Live
-    /// Photo. Of those with neither, the large ones were nearly all taken by a camera, and
-    /// they are the ones that cost something. What is left is about one shown photograph
-    /// in five, and that keeps nearly as much out of the feed as asking for all.
+    /// Photo larger than a screen. Of those with neither, the large ones were nearly all
+    /// taken by a camera, and they are the ones that cost something. What is left is about
+    /// one shown photograph in five, and that keeps nearly as much out of the feed as asking
+    /// for all.
     nonisolated static func wantsItsCamera(_ record: AssetRecord) -> Bool {
         let origin = record.provenance
-        return record.mediaType == .photo && !origin.headerWasRead
+        return record.mediaType != .video && !origin.headerWasRead
             && !origin.hasCaptureCoordinate && !origin.statesAcquisition
             && record.pixelWidth * record.pixelHeight < 8_000_000
     }

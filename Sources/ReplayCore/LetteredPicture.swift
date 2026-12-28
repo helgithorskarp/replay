@@ -17,7 +17,7 @@ enum LetteredPicture {
     }
 
     private static func nobodySigned(_ asset: AssetRecord) -> Bool {
-        guard asset.mediaType == .photo, !asset.isScreenshot, !asset.isFavorite,
+        guard asset.mediaType != .video, !asset.isScreenshot, !asset.isFavorite,
               asset.coordinate == nil else { return false }
         // `LostHeaders` puts a missing header in question by leaving exactly this in the
         // place of the answer. Of one that nobody has read yet, the library's own rate is

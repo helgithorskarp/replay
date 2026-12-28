@@ -21,24 +21,20 @@ struct LivePhotoTests {
         Self.$everywhere.withValue(true) { FullerFeedTests().whatSomebodyTookAgainAndAgainIsAPost() }
     }
 
-    /// A rule may ask for `.photo` alone only when it asks about a picture that no camera
-    /// signed. Everywhere else that forgets the Live Photo: ask for what is no video.
+    /// Whoever asks for `.photo` forgets the Live Photo: ask for what is no video, and for its
+    /// `ProvenanceVerdict` where it matters who took it.
     @Test func noRuleForgetsThem() throws {
         let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Sources/ReplayCore")
-        var asking: [String: Int] = [:], read = 0
-        for file in try FileManager.default.contentsOfDirectory(at: sources, includingPropertiesForKeys: nil)
-        where file.pathExtension == "swift" {
-            read += 1
-            let lines = try String(contentsOf: file, encoding: .utf8).split(separator: "\n")
-            let count = lines.count { $0.contains("mediaType == .photo") || $0.contains("mediaType != .photo") }
-            if count > 0 { asking[file.lastPathComponent] = count }
+        let files = try FileManager.default
+            .contentsOfDirectory(at: sources, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "swift" }
+        #expect(files.count > 50)
+        let forgetful = try files.filter {
+            let text = try String(contentsOf: $0, encoding: .utf8)
+            return text.contains("mediaType == .photo") || text.contains("mediaType != .photo")
         }
-        #expect(read > 50)
-        #expect(asking == [
-            "LetteredPicture.swift": 1, "LostHeaders.swift": 1, "M2VisionPolicy.swift": 1,
-            "OwnLife.swift": 4, "PageSizes.swift": 1, "SavedContentProvenance.swift": 1,
-        ])
+        #expect(forgetful.map(\.lastPathComponent) == [])
     }
 }

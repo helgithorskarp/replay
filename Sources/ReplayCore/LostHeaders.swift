@@ -104,7 +104,7 @@ struct LostHeaders: Sendable {
     }
 
     private static func isUnsigned(_ asset: AssetRecord) -> Bool {
-        asset.mediaType == .photo && asset.provenance.headerProvenAbsent
+        asset.mediaType != .video && asset.provenance.headerProvenAbsent
             && !asset.provenance.statesAcquisition
     }
 

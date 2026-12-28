@@ -27,7 +27,7 @@ struct CaptureShapes: Sendable {
     init(assets: [AssetRecord]) {
         offAScreen = assets.filter(Self.isOffAScreen)
         unsigned = assets.map(\.asFound)
-            .filter { $0.mediaType == .photo && $0.provenance.headerProvenAbsent }
+            .filter { $0.mediaType != .video && $0.provenance.headerProvenAbsent }
             .sorted { $0.creationDate < $1.creationDate }
         var stills: [Double] = []
         var everything: [Double] = []
@@ -66,7 +66,7 @@ struct CaptureShapes: Sendable {
     static func isOffAScreen(_ asset: AssetRecord) -> Bool {
         let short = min(asset.pixelWidth, asset.pixelHeight)
         let long = max(asset.pixelWidth, asset.pixelHeight)
-        return asset.mediaType == .photo && !asset.isScreenshot
+        return asset.mediaType != .video && !asset.isScreenshot
             && asset.provenance.headerProvenAbsent
             && short * 5 <= long * 3
             && FeedRanker.EditorDesk.phoneScreenHeights.contains(long)
@@ -250,7 +250,7 @@ extension FeedRanker {
     static func cameInWithClutter(
         _ id: String, shapes: CaptureShapes, desk: EditorDesk
     ) -> Bool {
-        guard let asset = desk.assetsByID[id], asset.mediaType == .photo,
+        guard let asset = desk.assetsByID[id], asset.mediaType != .video,
               shapes.isForeign(asset), let probe = desk.configuration.junkProbe
         else { return false }
         return shapes.unsigned(within: sameHours, of: asset.creationDate).contains { other in
@@ -316,7 +316,7 @@ extension FeedRanker {
         if desk.isMadeOnAScreen(id), desk.readsWords(id) { return true }
         if cameOffAScreen(id, shapes: shapes, desk: desk) { return true }
         guard let asset = desk.assetsByID[id], let signal = desk.signals[id],
-              asset.mediaType == .photo, !asset.provenance.attestsCapture,
+              asset.mediaType != .video, !asset.provenance.attestsCapture,
               shapes.isForeignStill(asset),
               let worth = desk.worth[id], let probe = desk.configuration.junkProbe
         else { return false }

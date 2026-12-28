@@ -104,7 +104,7 @@ public enum SavedContentProvenance {
         // convicted. Unknown is never convicted.
         if provenance.headerProvenAbsent,
            let shapes, shapes.isUsable, !shapes.produced(asset),
-           asset.mediaType == .photo {
+           asset.mediaType != .video {
             return .saved
         }
         return .unknown

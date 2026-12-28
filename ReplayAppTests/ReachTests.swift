@@ -332,7 +332,10 @@ final class ReachTests: XCTestCase {
         XCTAssertTrue(wants())
         XCTAssertFalse(wants { $0.hasCameraMetadata = false }, "it has been read")
         XCTAssertFalse(wants { $0.coordinate = Coordinate(latitude: 1, longitude: 1) })
-        XCTAssertFalse(wants { $0.mediaType = .livePhoto })
+        XCTAssertTrue(wants { $0.mediaType = .livePhoto }, "a wallpaper that moves is one too")
+        XCTAssertFalse(wants {
+            ($0.mediaType, $0.pixelWidth, $0.pixelHeight) = (.livePhoto, 2_316, 3_088)
+        }, "no screen is that large")
         XCTAssertFalse(wants { $0.mediaType = .video })
         XCTAssertFalse(wants { $0.isScreenshot = true })
         XCTAssertFalse(wants { $0.sourceHints = [.savedFromWeb] })

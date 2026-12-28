@@ -82,13 +82,16 @@ struct PageSizesTests {
             still("signed", 900, 1_200, header: true),
             still("placed", 900, 1_200, place: true, day: 1),
             still("hearted", 900, 1_200, favourite: true, day: 2),
-            still("alive", 900, 1_200, media: .livePhoto, day: 3),
         ]
         #expect(vouched.filter(PageSizes.isOne).isEmpty)
-        #expect(kept(vouched) == ["signed", "placed", "hearted", "alive"])
+        #expect(kept(vouched) == ["signed", "placed", "hearted"])
         // Nobody has looked for a camera's name yet, so nobody can say it is missing.
         let unread = still("unread", 900, 1_200, header: nil)
         #expect(PageSizes.isOne(unread) && PageSizes.saved(among: [unread]).isEmpty)
+        // A picture that moves is asked like one that stands still.
+        let moving = still("moving", 900, 1_200, header: nil, media: .livePhoto)
+        #expect(PageSizes.isOne(moving) && PageSizes.saved(among: [moving]).isEmpty)
+        #expect(kept([still("made", 900, 1_200, media: .livePhoto)]).isEmpty)
     }
 
     @Test("An album somebody was handed is theirs")

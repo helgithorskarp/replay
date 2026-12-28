@@ -1091,7 +1091,7 @@ public enum CoreDedupePolicy {
         // and the copy would otherwise stand beside the picture itself.
         if !RuleSwitches.isDisabled("wall.pictureOnAMount") {
             for asset in sortedAssets
-            where asset.mediaType == .photo && !asset.isFavorite
+            where asset.mediaType != .video && !asset.isFavorite
                 && (asset.isScreenshot || Self.mayBeASavedStory(asset)) {
                 guard case .available? = dispositions[asset.stableID],
                       plates[asset.stableID]?.liesOnAMount == true

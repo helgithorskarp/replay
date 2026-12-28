@@ -85,7 +85,9 @@ struct LetteredPictureTests {
         #expect(Self.isKept(Self.picture(header: true)))
         #expect(Self.isKept(Self.picture(place: true)))
         #expect(Self.isKept(Self.picture(heart: true)))
-        #expect(Self.isKept(Self.picture(type: .livePhoto, size: (3_024, 4_032))))
+        #expect(Self.isKept(Self.picture(header: nil, type: .livePhoto, size: (3_024, 4_032))))
+        // A greeting that moves is a greeting.
+        #expect(!Self.isKept(Self.picture(type: .livePhoto)))
     }
 
     @Test("A header that nobody has read yet accuses nobody", arguments: [nil, 0.2, 0.9])

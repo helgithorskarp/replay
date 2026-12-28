@@ -13,8 +13,8 @@ import Foundation
 ///
 ///  * `.stated`: the system says the file was acquired (screenshot flag, screen
 ///    recording, web save, computer import). Only this convicts on its own.
-///  * `.attested`: the file carries a camera header, or is a Live Photo, whose
-///    pairing only a capture pipeline produces.
+///  * `.attested`: the file carries a camera header, or is a Live Photo whose file
+///    does not say otherwise.
 ///  * `.estimated`: nothing states anything, which is common when originals
 ///    are in iCloud and unread. `cameraConfidence` carries the library's own
 ///    prior (`CameraHeaderPrior`) if it has one.
@@ -55,7 +55,7 @@ public struct ProvenanceVerdict: Hashable, Sendable {
         public static let headerReadAndAbsent = Evidence(rawValue: 1 << 5)
         /// Nobody has read the header. A question, never an answer.
         public static let headerUnread = Evidence(rawValue: 1 << 6)
-        /// The still/clip pairing a capture pipeline alone produces.
+        /// The still/clip pairing that a capture writes, and an app that makes wallpapers.
         public static let livePhotoPairing = Evidence(rawValue: 1 << 7)
         /// A GPS fix, written by a capture device with Location Services on.
         public static let captureCoordinate = Evidence(rawValue: 1 << 8)
@@ -93,11 +93,12 @@ public struct ProvenanceVerdict: Hashable, Sendable {
     public let cameraConfidence: Double?
 
     /// On most phones nearly every photograph is a Live Photo, and nobody reads its header.
-    /// The other half, which only a capture writes, says as much.
+    /// The other half says as much. A wallpaper that moves has one too, but it is no larger
+    /// than a screen and knows no place: that file has to be asked.
+    private let isSignedByItsOtherHalf: Bool
     private static let livePhotoIsSigned = !RuleSwitches.isDisabled("provenance.livePhotoIsSigned")
-    private var isSignedByItsOtherHalf: Bool {
-        Self.livePhotoIsSigned && evidence.isSuperset(of: [.livePhotoPairing, .headerUnread])
-    }
+    /// More pixels than any phone's screen has, and fewer than its cameras make.
+    private static let largerThanAScreen = 4_500_000
 
     /// The one derivation site. Everything else in the tree reads the
     /// accessors below.
@@ -119,6 +120,12 @@ public struct ProvenanceVerdict: Hashable, Sendable {
         if asset.mediaType == .livePhoto { evidence.insert(.livePhotoPairing) }
         if asset.coordinate != nil { evidence.insert(.captureCoordinate) }
 
+        let isSignedByItsOtherHalf = Self.livePhotoIsSigned && asset.mediaType == .livePhoto
+            && (asset.hasCameraMetadata == nil || asset.cameraHeaderLikelihood != nil)
+            && (asset.coordinate != nil
+                || asset.pixelWidth * asset.pixelHeight > Self.largerThanAScreen)
+        self.isSignedByItsOtherHalf = isSignedByItsOtherHalf
+
         var confidence: Double?
         switch asset.hasCameraMetadata {
         case .some(true):
@@ -134,7 +141,7 @@ public struct ProvenanceVerdict: Hashable, Sendable {
             confidence = JunkProbe.headerWithheldValue
         case .none:
             evidence.insert(.headerUnread)
-            if Self.livePhotoIsSigned, asset.mediaType == .livePhoto {
+            if isSignedByItsOtherHalf {
                 confidence = 1
             } else if let estimated = asset.cameraHeaderLikelihood {
                 evidence.insert(.rollHeaderPrior)
@@ -151,7 +158,7 @@ public struct ProvenanceVerdict: Hashable, Sendable {
             ]
         ) {
             self.standing = .stated
-        } else if !evidence.isDisjoint(with: [.cameraHeader, .livePhotoPairing]) {
+        } else if Self.attestsCapture(evidence) {
             self.standing = .attested
         } else {
             self.standing = .estimated
@@ -189,10 +196,13 @@ public struct ProvenanceVerdict: Hashable, Sendable {
         evidence.contains(.captureCoordinate)
     }
 
-    /// The file itself vouches for a capture: a camera header, or the Live
-    /// Photo pairing that only a capture pipeline produces.
-    public var attestsCapture: Bool {
-        !evidence.isDisjoint(with: [.cameraHeader, .livePhotoPairing])
+    /// The file itself vouches for a capture: a camera header, or the pairing of a Live
+    /// Photo, unless somebody looked and its header names no camera.
+    public var attestsCapture: Bool { Self.attestsCapture(evidence) }
+
+    private static func attestsCapture(_ evidence: Evidence) -> Bool {
+        evidence.contains(.cameraHeader)
+            || evidence.contains(.livePhotoPairing) && !evidence.contains(.headerReadAndAbsent)
     }
 
     /// The same question with the library's prior admitted at a bar the caller
