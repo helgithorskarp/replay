@@ -94,10 +94,16 @@ extension AppModel {
         }
     }
 
+    /// The same story can have been hidden once more under another id. Left hidden
+    /// there, it would not come back.
     private func forgetHiding(postID: String) {
-        persisted.preferences.hiddenPostIDs.remove(postID)
+        let hidden = persisted.feedState.readerChoices.hidden.filter(\.isStory)
+        let story = hidden.first { $0.id == postID }?.post
+        let ids = Set(hidden.filter { story?.tellsTheSameStory(as: $0.post) == true }.map(\.id))
+            .union([postID])
+        persisted.preferences.hiddenPostIDs.subtract(ids)
         persisted.feedState.readerChoices.hidden.removeAll {
-            $0.isStory && $0.id == postID
+            $0.isStory && ids.contains($0.id)
         }
     }
 

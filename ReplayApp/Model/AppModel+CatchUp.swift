@@ -110,6 +110,7 @@ extension AppModel {
     func trimDeletedPhotographs() {
         let held = heldDeletedPostID
         let known = assetsByStableID
+        let before = persisted.feedState.queue.count
         persisted.feedState.queue = persisted.feedState.queue.compactMap { post in
             let gone = Set(post.orderedAssetIDs.filter(isGone))
             guard !gone.isEmpty, post.id != held else { return post }
@@ -118,6 +119,9 @@ extension AppModel {
                 configuration: Self.pipelineConfiguration
             )
         }
+        // Still among the promised ones it would keep a place, and the pages the
+        // reader turns to next would not be held in theirs.
+        if persisted.feedState.queue.count < before { pruneRevealAfterRemoval() }
     }
 
     /// Deleted, whether or not the list of the library has been read again

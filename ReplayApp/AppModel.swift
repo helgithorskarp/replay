@@ -1157,6 +1157,9 @@ final class AppModel {
                 lastPassHeartbeat = min(.now, heartbeat + away)
             }
             noteWaitReturned(after: away)
+            // A pass behind a finished feed can give up during a glance at Control
+            // Center, and nothing else begins it again.
+            if phase == .indexing, !isIndexing, passLaunchInFlight == nil { checkLibrary() }
         } else {
             // The way back passes through `.inactive` too, and that is not
             // leaving again.
@@ -2369,9 +2372,12 @@ final class AppModel {
         if phase != .ready {
             if firstFeedGateSatisfied {
                 arrive()
-            } else {
+            } else if persisted.checkpoint.lastCompletedAt == nil {
                 phase = .indexing
             }
+            // Behind a finished feed the wait belongs to the pass that put it up, and
+            // ends with it. A refill that finds nothing, because every post is hidden,
+            // has nobody who would end one: the page that says so stays.
         }
 
         for (stage, seconds) in output.stageTimings {
@@ -2546,10 +2552,23 @@ final class AppModel {
         let heldPostID = heldDeletedPostID
         let ranges = persisted.feedState.excludedDateRanges
         let hiddenPosts = persisted.preferences.hiddenPostIDs
+        // A pass that began before a story was hidden can bring it back under another
+        // id. Found by one of its photographs: there can be thousands of posts and
+        // hundreds of hidden ones.
+        let hiddenStories = Dictionary(
+            grouping: persisted.feedState.readerChoices.hidden.filter(\.isStory).map(\.post)
+        ) { $0.orderedAssetIDs.min() }
+        func isHidden(_ post: PostSpec) -> Bool {
+            if hiddenPosts.contains(post.id) { return true }
+            guard !hiddenStories.isEmpty else { return false }
+            return hiddenStories[post.orderedAssetIDs.min()]?
+                .contains { $0.tellsTheSameStory(as: post) } == true
+        }
         persisted.feedState.queue = persisted.feedState.queue.compactMap { whole in
             // Nobody could read it, and that is no reason to take the others away.
-            guard !hiddenPosts.contains(whole.id),
+            guard !isHidden(whole),
                   let source = without(whole, unavailableAssets.contains),
+                  !isHidden(source),
                   source.orderedAssetIDs.allSatisfy({ id in
                       guard !hiddenAssets.contains(id) else { return false }
                       guard let asset = assetsByID[id],
@@ -2574,7 +2593,9 @@ final class AppModel {
     }
 
     func enforceHardExclusions() {
+        let before = persisted.feedState.queue.count
         applyCropHintsAndHardFilters()
+        if persisted.feedState.queue.count < before { pruneRevealAfterRemoval() }
     }
 
     func rerankCurrentIndex() async {

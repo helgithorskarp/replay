@@ -328,6 +328,114 @@ final class KeptAndHiddenTests: XCTestCase {
         model.libraryCheck?.cancel()
     }
 
+    /// The refill after the last post was hidden has nothing to show, and nothing runs
+    /// that would end a wait.
+    func testAfterTheLastPostIsHiddenNobodyWaits() async throws {
+        let only = post("only", ["1", "2"])
+        let model = model([only]) { $0.feedState.rulesEpoch = PipelineRules.epoch }
+        model.photoAuthorization = .authorized
+        model.phase = .ready
+        model.hide(post: only)
+        model.refillTask?.cancel()
+        model.justHidden = nil
+        // A look at the library ends in between, and finds that there is no feed.
+        model.completePassForTesting()
+        XCTAssertEqual(model.phase, .emptyLibrary)
+        await model.rerankCurrentIndex()
+        XCTAssertFalse(model.isIndexing)
+        XCTAssertEqual(model.phase, .emptyLibrary)
+        XCTAssertEqual(model.emptyFeed, .allHidden)
+
+        // And the way back is open.
+        model.showAgain(try XCTUnwrap(model.hiddenItems.first))
+        model.refillTask?.cancel()
+        await model.rerankCurrentIndex()
+        XCTAssertEqual(model.phase, .ready)
+        XCTAssertEqual(model.posts.map(\.orderedAssetIDs), [["1", "2"]])
+        model.libraryCheck?.cancel()
+    }
+
+    /// A pass behind a finished feed can stop while Control Center is open. The wait it
+    /// had put up is somebody's again when they are back.
+    func testAWaitWithoutAPassIsTakenUpAgain() {
+        let model = model([]) { $0.checkpoint.hasDeferredLibraryChange = true }
+        model.photoAuthorization = .authorized
+        model.phase = .indexing
+        XCTAssertNil(model.libraryCheck)
+        model.setSceneActive(false)
+        model.setSceneActive(true)
+        XCTAssertNotNil(model.libraryCheck)
+        model.libraryCheck?.cancel()
+    }
+
+    /// A pass that began before a story was hidden tells it again under another id.
+    func testAHiddenStoryStaysHiddenUnderAnotherName() async throws {
+        let story = post("a", ["1", "2"]), other = post("b", ["2", "3"])
+        let model = model([story, other])
+        model.phase = .ready
+        var made = await model.runPipeline()
+        made.state.queue = [post("a-again", ["2", "1"]), other]
+        model.hide(post: story)
+        model.apply(made)
+        XCTAssertEqual(model.persisted.feedState.queue.map(\.id), ["b"])
+
+        model.showAgain(try XCTUnwrap(model.hiddenItems.first))
+        XCTAssertEqual(Set(model.persisted.feedState.queue.map(\.id)), ["a", "b"])
+        model.applyCropHintsAndHardFilters()
+        XCTAssertEqual(model.persisted.feedState.queue.count, 2)
+    }
+
+    /// Hidden twice, because it had come back under another id: shown again once.
+    func testAStoryHiddenUnderTwoNamesComesBack() throws {
+        let story = post("a", ["1", "2"]), again = post("a-again", ["2", "1"])
+        let model = model([again, post("b", ["3"])]) { state in
+            state.preferences.hiddenPostIDs = ["a"]
+            state.feedState.readerChoices.hide(
+                HiddenChoice(post: story, hiddenAt: .now, isStory: true)
+            )
+        }
+        model.hide(post: again)
+        XCTAssertEqual(model.hiddenItems.count, 2)
+        model.showAgain(try XCTUnwrap(model.hiddenItems.last))
+        XCTAssertTrue(model.hiddenItems.isEmpty)
+        XCTAssertTrue(model.persisted.preferences.hiddenPostIDs.isEmpty)
+        XCTAssertEqual(Set(model.posts.map(\.id)), ["a", "b"])
+    }
+
+    /// Asked of every post at every pass, on the thread that also scrolls.
+    func testManyHiddenStoriesCostNothing() {
+        let hidden = (0..<400).map { post("hidden-\($0)", ["h\($0)"]) }
+        let feed = (0..<4_000).map { post("p\($0)", ["a\($0)"]) }
+        let model = model(feed) { state in
+            for post in hidden {
+                state.feedState.readerChoices.hide(
+                    HiddenChoice(post: post, hiddenAt: .now, isStory: true)
+                )
+            }
+        }
+        let filled = ContinuousClock().measure { model.applyCropHintsAndHardFilters() }
+        model.persisted.feedState.readerChoices.hidden = []
+        let empty = ContinuousClock().measure { model.applyCropHintsAndHardFilters() }
+        print("HIDDEN 400 of 4000: \(filled), none: \(empty)")
+        XCTAssertEqual(model.persisted.feedState.queue.count, 4_000)
+        XCTAssertLessThan(filled, empty + .milliseconds(250))
+    }
+
+    /// The choice is on disk before the feed without the story is. What the feed had
+    /// promised of it goes too, or the pages after it would not be held in their place.
+    func testAPostLeftOutAtLaunchIsNoLongerPromised() {
+        let model = model(["a", "b", "c"].map { post($0, [$0]) }) {
+            var reveal = StreamingRevealState()
+            reveal.isOpen = true
+            reveal.revealedPostIDs = ["a", "b"]
+            $0.checkpoint.lastCompletedAt = nil
+            $0.feedState.streamingReveal = reveal
+            $0.preferences.hiddenPostIDs = ["a"]
+        }
+        model.leaveOutWhatWasHidden()
+        XCTAssertEqual(model.persisted.feedState.streamingReveal?.revealedPostIDs, ["b"])
+    }
+
     /// The choice is on disk before the feed without the story is.
     func testAnAppStoppedRightAfterAChoiceStillHonoursIt() {
         let model = model([post("a", ["1"]), post("b", ["2"]), post("c", ["3"])]) {

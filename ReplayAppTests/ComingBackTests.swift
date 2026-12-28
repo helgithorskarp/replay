@@ -284,6 +284,30 @@ final class ComingBackTests: XCTestCase {
         XCTAssertTrue(model.unavailableAssetIDs.isEmpty)
     }
 
+    /// While the feed is still being made, a post that went with its photographs is no
+    /// longer among the promised ones. The pages somebody turns to after it are held.
+    @MainActor
+    func testPagesReadAfterADeletedPostKeepTheirPlace() {
+        let model = finishedModel(posts: 8)
+        var state = model.persisted
+        state.checkpoint.lastCompletedAt = nil
+        var reveal = StreamingRevealState()
+        reveal.isOpen = true
+        reveal.revealedPostIDs = ["post-0", "post-1", "post-2"]
+        state.feedState.streamingReveal = reveal
+        model.replacePersistedStateForTesting(state)
+        model.didShowPost(id: "post-2")
+        model.takeOut(Set((0..<4).map { "asset-1-\($0)" }))
+        XCTAssertEqual(ids(model).prefix(3), ["post-0", "post-2", "post-3"])
+
+        for id in ["post-3", "post-4", "post-5"] {
+            model.didShowPost(id: id)
+            let promised = model.persisted.feedState.streamingReveal?.revealedPostIDs ?? []
+            XCTAssertTrue(promised.contains(id), "\(id) is read and not held: \(promised)")
+            XCTAssertEqual(promised, Array(ids(model).prefix(promised.count)))
+        }
+    }
+
     /// A photograph that would not load just now is not a photograph that is
     /// gone.
     @MainActor
