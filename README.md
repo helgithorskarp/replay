@@ -34,7 +34,7 @@ While Manstu makes your first feed, the lights of an earth at night show where y
 
 A heart and a share button stay at the foot of the screen. From four loved posts on, Loved is a wall with one picture of each post, and each opens into its post. Every post gets a song: one chosen to suit it, or one of your own. The next post plays another, unless you added only one. The speaker at the top turns it off, and so does the silent switch, unless you turned the sound on in the app. While music plays on a post, "Another song" is in the menu, and the new song says its name for a moment.
 
-A photo is shared in full size, and a page of several photos as one picture, laid out as you see it but without the words. A page carries no location, and Manstu takes it out of a photo's own details.
+Share the whole post, and each of its pages goes out as a picture in the shape of a story, with its words, and with the small sign and name of Manstu in one corner. One photo is shared in full size, and one page of several photos as a picture without the words. The pictures made this way carry no location, and Manstu takes it out of a photo's own details.
 
 ## Privacy
 
@@ -44,7 +44,7 @@ To know the same picture again, the app keeps a print and a small grey copy, 96 
 
 Of the app, a backup holds `reader-v1.json` and the copy before it, `reader-v1.earlier.json`: what you loved, hid and chose, with the app's notes on those posts, how far and when you read, and the headings and photo identifiers of the posts made, deleted photos included. It also holds your settings and your own songs. None of these files holds a photo.
 
-The picture of the earth that you can share from the last page shows lights at the places in your feed on one side of the earth, without their names.
+Two of the things you can share show places. A whole post goes out with the words of its pages, and those can name one. The picture of the earth from the last page shows lights at the places in your feed on one side of the earth, without their names.
 
 ## Structure
 
