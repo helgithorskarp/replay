@@ -446,14 +446,16 @@ extension AppModel {
         // In the order of a new visit whatever the hour: there is no old place
         // in a new feed to go back to.
         let lastVisitAt = lastActiveAt
-        // Its first posts are read before it opens, the others behind it.
+        // Its first posts are read before it opens, the others behind it. Of a large library
+        // one arrangement takes long enough, and there would be up to five.
         guard let output = await rebuiltFeed(
             readingThrough: DeviceFeedDefaults.openingPosts, passGen: passGen,
             placing: {
                 // Posts that were read go to the end, which brings a hard day forward.
                 HardDays(assets: self.assetsByStableID, signals: self.persisted.signals)
                     .later(self.inVisitOrder($0, lastVisitAt: lastVisitAt))
-            }
+            },
+            patience: 2
         ) else { return false }
         apply(output)
         openVisit()

@@ -282,9 +282,11 @@ public enum SameShot {
                     && context.fromCamera.contains(b.stableID)),
               let first = context.plates[a.stableID],
               let second = context.plates[b.stableID],
-              let one = context.signals[a.stableID]?.featureVector,
-              let two = context.signals[b.stableID]?.featureVector,
-              isWithin(copyPrintDistance, one, two)
+              let one = context.signals[a.stableID]?.look,
+              let two = context.signals[b.stableID]?.look,
+              // Nearly all are far apart, and that is seen without opening them up.
+              one.isWithin(copyPrintDistance * copyPrintDistance * 1.000_001, of: two),
+              isWithin(copyPrintDistance, one.values, two.values)
         else { return false }
         return isCopy(PlateDesk.shared.match(first, second))
     }
@@ -638,28 +640,48 @@ public enum SameShot {
         /// Every other frame up there that is the same shot as this one.
         func twins(of id: String) -> [String] {
             guard let asset = context.assets[id] else { return [] }
-            let at = Self.sitting(asset)
             var found = Set(frames.filter {
                 $0.stableID != id && hasSamePrint(asset, $0, in: context)
             }.map(\.stableID))
-            for other in context.fromCamera.contains(id) ? loose : all
+            for other in files(against: id)
             where other.stableID != id && isCopy(asset, other, in: context) {
                 found.insert(other.stableID)
             }
-            // With nobody in it a scene is itself for longer than a sitting.
-            let reach = context.signals[id]?.faceCount == 0
-                ? Int(stillWindow / PostCandidateGenerator.sittingChainGap) : 1
-            for sitting in (at - reach)...(at + reach) {
-                for other in sittings[sitting] ?? []
-                where other.stableID != id && !found.contains(other.stableID)
-                    && isSame(asset, other, in: context) {
-                    found.insert(other.stableID)
-                }
+            for other in besides(asset)
+            where !found.contains(other.stableID) && isSame(asset, other, in: context) {
+                found.insert(other.stableID)
             }
             return found.sorted()
         }
 
-        func shows(_ id: String) -> Bool { ids.contains(id) || !twins(of: id).isEmpty }
+        /// Asked of thousands of pictures nobody chose, so one twin is enough, and the
+        /// questions that cost nothing come before the pixels.
+        func shows(_ id: String) -> Bool {
+            guard !ids.contains(id) else { return true }
+            guard let asset = context.assets[id] else { return false }
+            return besides(asset).contains { isSame(asset, $0, in: context) }
+                || frames.contains {
+                    $0.stableID != id && hasSamePrint(asset, $0, in: context)
+                }
+                || files(against: id).contains {
+                    $0.stableID != id && isCopy(asset, $0, in: context)
+                }
+        }
+
+        /// Those that can be a copy of it, or it of them.
+        private func files(against id: String) -> [AssetRecord] {
+            context.fromCamera.contains(id) ? loose : all
+        }
+
+        /// Those of its sitting and the ones around that.
+        private func besides(_ asset: AssetRecord) -> [AssetRecord] {
+            let id = asset.stableID, at = Self.sitting(asset)
+            // With nobody in it a scene is itself for longer than a sitting.
+            let reach = context.signals[id]?.faceCount == 0
+                ? Int(stillWindow / PostCandidateGenerator.sittingChainGap) : 1
+            return ((at - reach)...(at + reach)).flatMap { sittings[$0] ?? [] }
+                .filter { $0.stableID != id }
+        }
 
         private static func sitting(_ asset: AssetRecord) -> Int {
             Int((asset.creationDate.timeIntervalSinceReferenceDate

@@ -17,7 +17,9 @@ struct PlateMatch: Sendable, Equatable {
 /// the detail around the few best places it landed.
 ///
 /// Written with plain loops over eight floats at a time and no frameworks: a
-/// Fourier transform is slower than the direct sum at these sizes.
+/// Fourier transform is slower than the direct sum at these sizes. A feed asks for
+/// thousands of comparisons while somebody waits, so the loops run over plain memory. In
+/// what order they add up is part of the answer.
 enum PlateMatcher {
     /// Long edge of the image that is slid everywhere, at every zoom.
     static let roughEdge: Float = 12
@@ -44,30 +46,56 @@ enum PlateMatcher {
         let width: Int
         let height: Int
         let pixels: [Float]
+        /// Empty where only the spread is asked for: the detail has no light left in it.
         let sums: [Double]
         let squares: [Double]
 
-        init(width: Int, height: Int, pixels: [Float]) {
+        init(width: Int, height: Int, pixels: [Float], hasSums: Bool = true) {
             self.width = width
             self.height = height
             self.pixels = pixels
-            let stride = width + 1
-            var sums = [Double](repeating: 0, count: stride * (height + 1))
-            var squares = sums
-            for y in 0..<height {
-                var row = 0.0, rowSquares = 0.0
-                for x in 0..<width {
-                    let value = Double(pixels[y * width + x])
-                    row += value
-                    rowSquares += value * value
-                    let at = (y + 1) * stride + x + 1
-                    sums[at] = sums[at - stride] + row
-                    squares[at] = squares[at - stride] + rowSquares
+            let stride = width + 1, count = stride * (height + 1)
+            func added(_ number: (Double) -> Double) -> [Double] {
+                [Double](unsafeUninitializedCapacity: count) { all, written in
+                    all.initialize(repeating: 0)
+                    written = count
+                    pixels.withUnsafeBufferPointer { pixels in
+                        for y in 0..<height {
+                            var row = 0.0
+                            for x in 0..<width {
+                                row += number(Double(pixels[y * width + x]))
+                                let at = (y + 1) * stride + x + 1
+                                all[at] = all[at - stride] + row
+                            }
+                        }
+                    }
                 }
             }
-            self.sums = sums
-            self.squares = squares
+            sums = hasSums ? added { $0 } : []
+            squares = added { $0 * $0 }
         }
+
+        /// Its numbers for as long as `body` runs.
+        func read<T>(_ body: (Numbers) -> T) -> T {
+            pixels.withUnsafeBufferPointer { pixels in
+                sums.withUnsafeBufferPointer { sums in
+                    squares.withUnsafeBufferPointer { squares in
+                        body(Numbers(
+                            width: width, height: height, pixels: pixels, sums: sums,
+                            squares: squares
+                        ))
+                    }
+                }
+            }
+        }
+    }
+
+    struct Numbers {
+        let width: Int
+        let height: Int
+        let pixels: UnsafeBufferPointer<Float>
+        let sums: UnsafeBufferPointer<Double>
+        let squares: UnsafeBufferPointer<Double>
     }
 
     /// A plate at every zoom, made once and used for every pair it is in.
@@ -156,6 +184,12 @@ enum PlateMatcher {
     private static func slide(
         _ a: Plane, _ b: Plane, edge: Float, around place: (x: Int, y: Int)? = nil
     ) -> Placement? {
+        a.read { a in b.read { b in slide(a, b, edge: edge, around: place) } }
+    }
+
+    private static func slide(
+        _ a: Numbers, _ b: Numbers, edge: Float, around place: (x: Int, y: Int)?
+    ) -> Placement? {
         let need = max(
             minimumOverlap * Float(min(a.width * a.height, b.width * b.height)),
             minimumArea * edge * edge
@@ -227,21 +261,36 @@ enum PlateMatcher {
                 minimumOverlap * Float(min(a.width * a.height, b.width * b.height)),
                 area
             )
-            for dy in (startY - reach)...(startY + reach) {
-                let y0 = max(0, dy), y1 = min(a.height, dy + b.height)
-                guard y1 > y0 else { continue }
-                for dx in (startX - reach)...(startX + reach) {
-                    let x0 = max(0, dx), x1 = min(a.width, dx + b.width)
-                    guard x1 > x0, Float((x1 - x0) * (y1 - y0)) >= need else { continue }
-                    let energyA = window(a.squares, a.width, x0, y0, x1, y1)
-                    let energyB = window(
-                        b.squares, b.width, x0 - dx, y0 - dy, x1 - dx, y1 - dy
-                    )
-                    let shared = product(a, b, dx, dy, x0, y0, x1, y1)
-                    best = max(best, Float(
-                        shared / (max(energyA, 1e-3) * max(energyB, 1e-3)).squareRoot()
-                    ))
-                }
+            best = max(best, a.read { a in b.read { b in
+                likeness(
+                    a, b, across: (startX - reach)...(startX + reach),
+                    down: (startY - reach)...(startY + reach), need: need
+                )
+            } })
+        }
+        return best
+    }
+
+    /// The best the detail of the two agrees when `b` is moved this far. Zero is none.
+    private static func likeness(
+        _ a: Numbers, _ b: Numbers, across: ClosedRange<Int>, down: ClosedRange<Int>,
+        need: Float
+    ) -> Float {
+        var best: Float = 0
+        for dy in down {
+            let y0 = max(0, dy), y1 = min(a.height, dy + b.height)
+            guard y1 > y0 else { continue }
+            for dx in across {
+                let x0 = max(0, dx), x1 = min(a.width, dx + b.width)
+                guard x1 > x0, Float((x1 - x0) * (y1 - y0)) >= need else { continue }
+                let energyA = window(a.squares, a.width, x0, y0, x1, y1)
+                let energyB = window(
+                    b.squares, b.width, x0 - dx, y0 - dy, x1 - dx, y1 - dy
+                )
+                let shared = product(a, b, dx, dy, x0, y0, x1, y1)
+                best = max(best, Float(
+                    shared / (max(energyA, 1e-3) * max(energyB, 1e-3)).squareRoot()
+                ))
             }
         }
         return best
@@ -251,7 +300,8 @@ enum PlateMatcher {
 
     @inline(__always)
     private static func window(
-        _ sums: [Double], _ width: Int, _ x0: Int, _ y0: Int, _ x1: Int, _ y1: Int
+        _ sums: UnsafeBufferPointer<Double>, _ width: Int,
+        _ x0: Int, _ y0: Int, _ x1: Int, _ y1: Int
     ) -> Double {
         let stride = width + 1
         return sums[y1 * stride + x1] - sums[y0 * stride + x1]
@@ -259,42 +309,40 @@ enum PlateMatcher {
     }
 
     /// Sum of a times b over the part of `a` that `b`, moved by (dx, dy), covers.
+    @inline(__always)
     private static func product(
-        _ a: Plane, _ b: Plane, _ dx: Int, _ dy: Int,
+        _ a: Numbers, _ b: Numbers, _ dx: Int, _ dy: Int,
         _ x0: Int, _ y0: Int, _ x1: Int, _ y1: Int
     ) -> Double {
-        a.pixels.withUnsafeBytes { left in
-            b.pixels.withUnsafeBytes { right in
-                let size = MemoryLayout<Float>.stride
-                let count = x1 - x0
-                var total = 0.0
-                for y in y0..<y1 {
-                    var p = (y * a.width + x0) * size
-                    var q = ((y - dy) * b.width + x0 - dx) * size
-                    var wide = SIMD8<Float>.zero
-                    var done = 0
-                    while done + 8 <= count {
-                        wide.addProduct(
-                            left.loadUnaligned(fromByteOffset: p, as: SIMD8<Float>.self),
-                            right.loadUnaligned(fromByteOffset: q, as: SIMD8<Float>.self)
-                        )
-                        p += 8 * size
-                        q += 8 * size
-                        done += 8
-                    }
-                    var row = wide.sum()
-                    while done < count {
-                        row += left.load(fromByteOffset: p, as: Float.self)
-                            * right.load(fromByteOffset: q, as: Float.self)
-                        p += size
-                        q += size
-                        done += 1
-                    }
-                    total += Double(row)
-                }
-                return total
+        let left = UnsafeRawPointer(a.pixels.baseAddress!)
+        let right = UnsafeRawPointer(b.pixels.baseAddress!)
+        let size = MemoryLayout<Float>.stride
+        let count = x1 - x0
+        var total = 0.0
+        for y in y0..<y1 {
+            var p = left + (y * a.width + x0) * size
+            var q = right + ((y - dy) * b.width + x0 - dx) * size
+            var wide = SIMD8<Float>.zero
+            var done = 0
+            while done + 8 <= count {
+                wide.addProduct(
+                    p.loadUnaligned(as: SIMD8<Float>.self),
+                    q.loadUnaligned(as: SIMD8<Float>.self)
+                )
+                p += 8 * size
+                q += 8 * size
+                done += 8
             }
+            var row = wide.sum()
+            while done < count {
+                row += p.load(as: Float.self) * q.load(as: Float.self)
+                p += size
+                q += size
+                done += 1
+            }
+            total += Double(row)
         }
+        return total
     }
 
     // MARK: Pictures
@@ -312,7 +360,7 @@ enum PlateMatcher {
         for i in pixels.indices { pixels[i] -= light[i] }
         let energy = blurred(pixels.map { $0 * $0 }, width, height, sigma: 3.2)
         for i in pixels.indices { pixels[i] /= (energy[i] + 16).squareRoot() }
-        return Plane(width: width, height: height, pixels: pixels)
+        return Plane(width: width, height: height, pixels: pixels, hasSums: false)
     }
 
     private static func resized(
@@ -321,27 +369,87 @@ enum PlateMatcher {
         let longest = Float(max(source.width, source.height))
         let width = max(6, Int((Float(source.width) * edge / longest).rounded()))
         let height = max(6, Int((Float(source.height) * edge / longest).rounded()))
-        let across = taps(from: source.width, to: width)
-        var narrow = [Float](repeating: 0, count: width * source.height)
-        for y in 0..<source.height {
-            for x in 0..<width {
-                var value: Float = 0
-                for (offset, weight) in across[x].weights.enumerated() {
-                    value += weight
-                        * source.values[y * source.width + across[x].start + offset]
+        let across = Taps.of(from: source.width, to: width)
+        let down = Taps.of(from: source.height, to: height)
+        let narrow = [Float](unsafeUninitializedCapacity: width * source.height) { all, written in
+            source.values.withUnsafeBufferPointer { values in
+                across.weights.withUnsafeBufferPointer { weights in
+                    for y in 0..<source.height {
+                        for x in 0..<width {
+                            let from = y * source.width + across.starts[x]
+                            var value: Float = 0
+                            for at in 0..<across.counts[x] {
+                                value += weights[x * across.most + at] * values[from + at]
+                            }
+                            all.initializeElement(at: y * width + x, to: value)
+                        }
+                    }
                 }
-                narrow[y * width + x] = value
             }
+            written = width * source.height
         }
-        let down = taps(from: source.height, to: height)
         var result = [Float](repeating: 0, count: width * height)
-        for y in 0..<height {
-            for (offset, weight) in down[y].weights.enumerated() {
-                let row = (down[y].start + offset) * width
-                for x in 0..<width { result[y * width + x] += weight * narrow[row + x] }
+        result.withUnsafeMutableBufferPointer { result in
+            narrow.withUnsafeBufferPointer { narrow in
+                for y in 0..<height {
+                    for at in 0..<down.counts[y] {
+                        add(
+                            narrow.baseAddress! + (down.starts[y] + at) * width,
+                            down.weights[y * down.most + at],
+                            to: result.baseAddress! + y * width, count: width
+                        )
+                    }
+                }
             }
         }
         return (width, height, result)
+    }
+
+    /// target += weight * source, for one row.
+    @inline(__always)
+    private static func add(
+        _ source: UnsafePointer<Float>, _ weight: Float,
+        to target: UnsafeMutablePointer<Float>, count: Int
+    ) {
+        for x in 0..<count { target[x] += weight * source[x] }
+    }
+
+    /// Which old pixels a new one is made of, and how much of each. The same few sizes are
+    /// asked for all the time.
+    private final class Taps: Sendable {
+        let starts: [Int]
+        let counts: [Int]
+        /// `most` for every new pixel, though the ones at an edge may have fewer.
+        let weights: [Float]
+        let most: Int
+
+        private init(_ taps: [(start: Int, weights: [Float])]) {
+            starts = taps.map(\.start)
+            counts = taps.map(\.weights.count)
+            let most = counts.max() ?? 0
+            self.most = most
+            weights = taps.flatMap {
+                $0.weights + [Float](repeating: 0, count: most - $0.weights.count)
+            }
+        }
+
+        private struct Sizes: Hashable {
+            let old: Int
+            let new: Int
+        }
+        private static let lock = NSLock()
+        nonisolated(unsafe) private static var known: [Sizes: Taps] = [:]
+
+        static func of(from old: Int, to new: Int) -> Taps {
+            lock.lock()
+            defer { lock.unlock() }
+            let sizes = Sizes(old: old, new: new)
+            if let taps = known[sizes] { return taps }
+            let taps = Taps(PlateMatcher.taps(from: old, to: new))
+            if known.count > 4_000 { known.removeAll() }
+            known[sizes] = taps
+            return taps
+        }
     }
 
     /// Area average going down, linear going up.
@@ -366,36 +474,43 @@ enum PlateMatcher {
         }
     }
 
-    private static func blurred(
-        _ pixels: [Float], _ width: Int, _ height: Int, sigma: Float
-    ) -> [Float] {
+    /// How far each blur reaches, and with which weights.
+    private static let kernels: [Float: [Float]] = Dictionary(
+        uniqueKeysWithValues: [Float(1.6), 3.2].map { ($0, kernel(sigma: $0)) }
+    )
+
+    private static func kernel(sigma: Float) -> [Float] {
         let reach = Int((3 * sigma).rounded(.up))
         var kernel = (-reach...reach).map { exp(-Float($0 * $0) / (2 * sigma * sigma)) }
         let total = kernel.reduce(0, +)
         for i in kernel.indices { kernel[i] /= total }
+        return kernel
+    }
+
+    private static func blurred(
+        _ pixels: [Float], _ width: Int, _ height: Int, sigma: Float
+    ) -> [Float] {
+        let kernel = kernels[sigma] ?? kernel(sigma: sigma)
+        let reach = kernel.count / 2
         func mirrored(_ at: Int, _ count: Int) -> Int {
             let folded = at < 0 ? -at - 1 : at >= count ? 2 * count - 1 - at : at
             return min(count - 1, max(0, folded))
         }
-        /// target += weight * source, for one row.
-        func add(
-            _ source: UnsafePointer<Float>, _ weight: Float,
-            to target: UnsafeMutablePointer<Float>
-        ) {
-            for x in 0..<width { target[x] += weight * source[x] }
-        }
-        var padded = [Float](repeating: 0, count: width + 2 * reach)
+        let from = (0..<width + 2 * reach).map { mirrored($0 - reach, width) }
+        var padded = [Float](repeating: 0, count: from.count)
         var across = [Float](repeating: 0, count: pixels.count)
         var result = across
         across.withUnsafeMutableBufferPointer { across in
-            for y in 0..<height {
-                for x in padded.indices {
-                    padded[x] = pixels[y * width + mirrored(x - reach, width)]
-                }
-                padded.withUnsafeBufferPointer { row in
-                    for (tap, weight) in kernel.enumerated() {
-                        add(row.baseAddress! + tap, weight,
-                            to: across.baseAddress! + y * width)
+            pixels.withUnsafeBufferPointer { pixels in
+                padded.withUnsafeMutableBufferPointer { padded in
+                    for y in 0..<height {
+                        for x in 0..<from.count { padded[x] = pixels[y * width + from[x]] }
+                        for (tap, weight) in kernel.enumerated() {
+                            add(
+                                UnsafePointer(padded.baseAddress!) + tap, weight,
+                                to: across.baseAddress! + y * width, count: width
+                            )
+                        }
                     }
                 }
             }
@@ -404,8 +519,10 @@ enum PlateMatcher {
             result.withUnsafeMutableBufferPointer { result in
                 for y in 0..<height {
                     for (tap, weight) in kernel.enumerated() {
-                        add(across.baseAddress! + mirrored(y + tap - reach, height) * width,
-                            weight, to: result.baseAddress! + y * width)
+                        add(
+                            across.baseAddress! + mirrored(y + tap - reach, height) * width,
+                            weight, to: result.baseAddress! + y * width, count: width
+                        )
                     }
                 }
             }

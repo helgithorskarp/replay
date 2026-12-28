@@ -428,6 +428,59 @@ final class ReachTests: XCTestCase {
         XCTAssertEqual(model.posts.map(\.orderedAssetIDs), [ids])
     }
 
+    /// With thousands of photographs the feed takes long enough to arrange once. Somebody who
+    /// waits for it gets it without the picture that turned out to be nobody's, and the next
+    /// arrangement decides about that one.
+    @MainActor
+    func testNobodyWaitsForASecondLongArrangement() async throws {
+        DeferredFetchGate.shared.pretended = Self.home
+        func made(patience: Double) async throws -> (model: AppModel, feed: [PostSpec]) {
+            let ids = (0..<16).map { $0 == 3 ? "sent" : "own-\($0)" }
+            let model = makeModel(
+                ids, copies: [], cloud: Cloud(cameras: ["sent": false]), sent: ["sent"]
+            )
+            model.musicLibrary = try MusicLibrary.load()
+            for (index, id) in ids.enumerated() {
+                model.persisted.assets[index].creationDate
+                    = .now.addingTimeInterval(-(500 + 40 * Double(index)) * 24 * 3_600)
+                var signals = VisionSignals(
+                    assetID: id, aestheticScore: 0.8,
+                    featureVector: (0..<64).map { $0 == index ? 1 : 0 }
+                )
+                signals.textReadLongestSide = 1_024
+                signals.framing = PhotoFraming()
+                signals.sceneLabels = [
+                    SceneLabel("mountain", confidence: 0.9), SceneLabel("sky", confidence: 0.8),
+                ]
+                model.persisted.signals[id] = signals
+            }
+            model.persisted.feedState.queue = []
+            model.rebuildAssetIndex()
+            let output = await model.rebuiltFeed(
+                readingThrough: 8, passGen: model.passGeneration,
+                // It would be the first thing they see.
+                placing: { $0.filter(Self.isSent) + $0.filter { !Self.isSent($0) } },
+                patience: patience
+            )
+            return (model, try XCTUnwrap(output).state.queue)
+        }
+        let quick = try await made(patience: .infinity)
+        XCTAssertFalse(
+            quick.model.picturesInDoubt.holdsBack("sent", inLatest: true), "arranged again"
+        )
+        XCTAssertNil(quick.model.persisted.checkpoint.unrankedAssetIDs)
+
+        let slow = try await made(patience: -1)
+        XCTAssertGreaterThanOrEqual(slow.feed.count, 11)
+        XCTAssertFalse(slow.feed.contains(where: Self.isSent))
+        XCTAssertTrue(slow.model.picturesInDoubt.holdsBack("sent", inLatest: true))
+        XCTAssertEqual(slow.model.persisted.checkpoint.unrankedAssetIDs, ["sent"])
+    }
+
+    private static func isSent(_ post: PostSpec) -> Bool {
+        post.orderedAssetIDs.contains("sent")
+    }
+
     // MARK: What a feed is made of
 
     @MainActor

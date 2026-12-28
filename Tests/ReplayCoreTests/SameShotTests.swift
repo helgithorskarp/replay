@@ -1112,6 +1112,27 @@ struct GreyPlateTests {
             < SameShot.takeDetail)
     }
 
+    /// More pictures than the desk has places for. An answer does not depend on what was
+    /// asked before, nor on whether the plates were still open.
+    @Test("The desk says the same whatever it has put away meanwhile")
+    func asOnAnEmptyDesk() {
+        let plates = (0..<60).map { Scene($0 % 20).plate(x: 0.01 * Double($0 / 20)) }
+        let pairs = (0..<60).map { ($0, ($0 + 20) % 60) } + (0..<40).map { ($0, $0 + 7) }
+        let desk = PlateDesk()
+        let first = pairs.map { desk.match(plates[$0.0], plates[$0.1]) }
+        #expect(first.prefix(20).allSatisfy { $0.fine >= SameShot.takeDetail })
+        #expect(pairs.map { desk.match(plates[$0.0], plates[$0.1]) } == first)
+        #expect(pairs.reversed().map { pair in
+            let desk = PlateDesk()
+            return desk.match(plates[pair.1], plates[pair.0])
+        } == first.reversed())
+        let cleared = PlateDesk()
+        #expect(pairs.map {
+            cleared.clearBench()
+            return cleared.match(plates[$0.0], plates[$0.1])
+        } == first)
+    }
+
     @Test("A plate is small, keeps its shape and comes back out of its bytes")
     func roundTrip() throws {
         #expect(GreyPlate.size(ofPicture: 3_024, by: 4_032)! == (72, 96))

@@ -343,6 +343,7 @@ public enum ReplayPipeline {
         _ rawInput: ReplayPipelineInput,
         onStage: (@Sendable (String) -> Void)? = nil
     ) -> ReplayPipelineOutput {
+        defer { PlateDesk.shared.clearBench() }
         var timings: [String: TimeInterval] = [:]
         var errors: [String] = []
         // One helper so a stage can never be timed without also being

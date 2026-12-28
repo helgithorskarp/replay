@@ -3288,12 +3288,6 @@ public enum FeedRanker {
                     outcome.refusedDupe += 1
                     continue
                 }
-                // A frame is not missing content when the feed already shows that shot, on
-                // this page or any other.
-                if up.shows(asset.stableID) {
-                    outcome.refusedSameMoment += 1
-                    continue
-                }
                 // The sitting is full. Frames of one sitting can all sit past the same-moment
                 // distance, so once the page holds the scene cap from a sitting, another
                 // stray from it adds a swipe, not content.
@@ -3312,6 +3306,12 @@ public enum FeedRanker {
                                < lookalikeBar
                    }) {
                     outcome.refusedLookalike += 1
+                    continue
+                }
+                // A frame is not missing content when the feed already shows that shot, on
+                // this page or any other. No other question costs as much, so it is last.
+                if up.shows(asset.stableID) {
+                    outcome.refusedSameMoment += 1
                     continue
                 }
                 added.append(asset.stableID)
@@ -3609,11 +3609,11 @@ public enum FeedRanker {
         /// `spentByLookalike`, inverted: whether the feed does not yet show this
         /// moment or this shot.
         func unspent(_ asset: AssetRecord, _ vector: [Double]) -> Bool {
-            !up.shows(asset.stableID) && !(shippedVectorsByDay[dayKey(asset)] ?? []).contains { entry in
+            !(shippedVectorsByDay[dayKey(asset)] ?? []).contains { entry in
                 abs(entry.time.timeIntervalSince(asset.creationDate)) <= lookalikeWindow
                     && (ReplayMath.vectorDistance(vector, entry.vector) ?? .infinity)
                         < lookalikeBar
-            }
+            } && !up.shows(asset.stableID)
         }
 
         var strays: [AssetRecord] = []
@@ -4483,13 +4483,13 @@ public enum FeedRanker {
             ids.forEach { surviving.insert($0) }
         }
         func represented(_ id: String) -> Bool {
-            if surviving.shows(id) { return true }
             guard let asset = assetsByID[id],
                   let vector = context.signals[id]?.featureVector,
                   vector.count >= 16 else { return true }
+            // Whether the shot itself is up costs more, so it is asked last.
             return (survivingByDay[dayKey(asset)] ?? []).contains {
                 (ReplayMath.vectorDistance(vector, $0) ?? .infinity) < coverageBar
-            }
+            } || surviving.shows(id)
         }
 
         /// A fold target may itself have been dropped by the subject pass, so follow

@@ -97,6 +97,9 @@ extension AppModel {
     ///   arrange again than to read on.
     /// - Parameter isEnough: asked while they are read. True when nobody should wait for
     ///   the others. They keep their places and are read later.
+    /// - Parameter patience: how many seconds an arrangement may take for somebody to wait
+    ///   until it has been made once more. When it takes longer, what cannot be shown is
+    ///   left out, and a finished feed owes what the next arrangement may bring.
     /// - Returns: nil when it was outdated, or the pass was called off half way.
     func rebuiltFeed(
         readingThrough depth: Int,
@@ -108,7 +111,8 @@ extension AppModel {
         passGen: Int,
         placing: (([PostSpec]) -> [PostSpec])? = nil,
         isOutdated: () -> Bool = { false },
-        isEnough: () -> Bool = { false }
+        isEnough: () -> Bool = { false },
+        patience: Double = .infinity
     ) async -> ReplayPipelineOutput? {
         // What reading taught is put into the same feed. With the photographs that
         // were looked at meanwhile it would be another one, with an opening of its
@@ -182,17 +186,26 @@ extension AppModel {
                 depth = clearedDepth(of: output.state.queue, isNew: true)
                 break
             }
-            if lesson.isWorthArranging(inRound: round)
-                || !unasked.isEmpty && somebodyIsHappier(in: takes)
+            let happier = unasked.isEmpty ? [] : whereSomebodyIsHappier(in: takes)
+            if lesson.isWorthArranging(inRound: round) || !happier.isEmpty
                 || FeedRanker.somethingFillsThePhone(
                     in: fuller, assetsByID: assetsByStableID, signals: persisted.signals,
                     on: devicePage
                 ) {
+                guard rebuildSeconds <= patience else {
+                    owe(happier)
+                    break
+                }
                 promised = promisedPostIDs
                 output = await arranged()
             }
         }
         guard !Task.isCancelled, passGen == passGeneration else { return nil }
+        // The next arrangement hears what speaks against these, and brings back the others.
+        if persisted.checkpoint.lastCompletedAt != nil {
+            owe(Set(output.state.queue.prefix(max(0, depth)).flatMap(\.orderedAssetIDs)
+                .filter { picturesInDoubt.holdsBack($0, inLatest: true) }))
+        }
         output.state.queue = withoutWhatCannotBeShown(
             output.state.queue, through: depth, had: had
         )
@@ -210,14 +223,14 @@ extension AppModel {
         return takes.filter { shown.contains($0.key) }
     }
 
-    /// Whether looking found a take that could go in the place of the one shown.
-    private func somebodyIsHappier(in takes: [String: [String]]) -> Bool {
-        takes.contains { shown, others in
+    /// The pictures shown for which looking found a take that could go in their place.
+    private func whereSomebodyIsHappier(in takes: [String: [String]]) -> Set<String> {
+        Set(takes.filter { shown, others in
             guard let mine = persisted.signals[shown]?.expression else { return false }
             return others.contains {
                 persisted.signals[$0]?.expression?.maySpeak(against: mine) == true
             }
-        }
+        }.keys)
     }
 
     func unread(among ids: [String]) -> [String] {
