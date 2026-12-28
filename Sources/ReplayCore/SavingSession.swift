@@ -7,8 +7,9 @@ import Foundation
 /// What friends send comes at once, and what is saved off a screen is of every size. The day
 /// such a picture carries is the one on which it was put there.
 ///
-/// Where hardly any picture kept its camera's name, a feast looks the same. But the size of
-/// one's own pictures comes back on many days, and nobody sits at a scanner so often.
+/// Where a phone's own pictures lost its name, a feast looks the same. There somebody's life
+/// lies on many days, and a box of prints is most of what there is (`isOwnLife`). A phone that
+/// signs what it takes needs no such question, however often its owner sits at the scanner.
 public struct SavingSession: Codable, Hashable, Sendable {
     var start, end: Date
     /// The longer side of the prints, in pixels.
@@ -16,13 +17,30 @@ public struct SavingSession: Codable, Hashable, Sendable {
 
     /// What messengers cut photographs to. The day of a party sent over an evening is right.
     static let sentSizes: Set<Int> = [1_600, 2_048, 2_560, 4_096]
-    /// A box is scanned in a few sittings. What comes on so many days is somebody's life.
+    /// Among lost headers: what lies on so many days is somebody's life.
     static let daysOfOnesOwn = 10
     /// June 2007. Nothing was put into a phone before, so somebody set an older date by hand.
     static let firstPhone = Date(timeIntervalSince1970: 1_183_075_200)
 
-    /// The sittings of a library, in the order they took place.
+    /// The sittings of a library, in the order they took place. The records may be as they
+    /// were read or as the pipeline judged them: the answer is the same.
     static func all(in assets: some Collection<AssetRecord>) -> [SavingSession] {
+        let assets = Array(assets)
+        guard !sittings(in: assets).isEmpty else { return [] }
+        let judged = RuleSwitches.isDisabled("provenance.lostHeaders")
+            ? assets : LostHeaders(assets: assets).applied(to: assets)
+        let found = sittings(in: judged)
+        // Signed pictures say nothing here: a phone may well write the size of the prints.
+        // Those of the phone before this one do, though nobody doubts them.
+        let unsigned = judged.filter {
+            (cameWithoutCamera($0) || $0.cameraHeaderLikelihood == CameraHeaderPrior.witnessed)
+                && !$0.provenance.statesAcquisition
+        }
+        let days = Set(unsigned.map { Int($0.creationDate.timeIntervalSince1970 / 86_400) })
+        return found.filter { !$0.isOwnLife(among: unsigned, on: days.count) }
+    }
+
+    private static func sittings(in assets: [AssetRecord]) -> [SavingSession] {
         var sittings: [[AssetRecord]] = []
         for still in assets.filter(mayBeSaved).sorted(by: { $0.creationDate < $1.creationDate }) {
             if let last = sittings.last?.last?.creationDate,
@@ -32,14 +50,18 @@ public struct SavingSession: Codable, Hashable, Sendable {
                 sittings.append([still])
             }
         }
-        let found = sittings.compactMap(SavingSession.init)
-        guard !found.isEmpty else { return [] }
-        var days: [Int: Set<Int>] = [:]
-        for asset in assets where asset.mediaType != .video {
-            days[length(asset), default: []]
-                .insert(Int(asset.creationDate.timeIntervalSince1970 / 86_400))
-        }
-        return found.filter { days[$0.longSide, default: []].count < Self.daysOfOnesOwn }
+        return sittings.compactMap(SavingSession.init)
+    }
+
+    /// Whether these may be photographs that lost their headers. Those of a week of parties
+    /// look the same, but none of them is most of what there is. A box that took two sittings
+    /// is, and a few other pictures beside it change nothing: nine tenths of a half are
+    /// enough. A wrong "Saved in" on somebody's own evening is worse than the day of the
+    /// scanning on a print, so whatever is less keeps its day.
+    private func isOwnLife(among unsigned: [AssetRecord], on days: Int) -> Bool {
+        let own = unsigned.filter(holds)
+        return own.contains { !$0.provenance.headerProvenAbsent }
+            && (days >= Self.daysOfOnesOwn || own.count * 20 < unsigned.count * 9)
     }
 
     private init?(_ sitting: [AssetRecord]) {
@@ -53,9 +75,11 @@ public struct SavingSession: Codable, Hashable, Sendable {
               sitting.count(where: isPrint) * 10 >= sitting.count * 9 else { return nil }
     }
 
-    /// Whatever came without a camera in those hours came in this sitting.
+    /// Whatever came without a camera in those hours came in this sitting. A second for
+    /// what a date loses when it is written to the file.
     func holds(_ asset: AssetRecord) -> Bool {
-        start <= asset.creationDate && asset.creationDate <= end && Self.mayBeSaved(asset)
+        asset.creationDate.timeIntervalSince(start) > -1
+            && asset.creationDate.timeIntervalSince(end) < 1 && Self.mayBeSaved(asset)
     }
 
     /// Whether it is one of the prints. A screen is narrower than any.
@@ -84,12 +108,17 @@ public struct SavingSession: Codable, Hashable, Sendable {
     private static func mayBeSaved(_ asset: AssetRecord) -> Bool {
         guard asset.mediaType == .photo, asset.creationDate >= firstPhone else { return false }
         let origin = asset.provenance
-        // Where hardly anything is signed `LostHeaders` leaves exactly this in the place of
-        // the answer. A header that nobody has read yet looks different.
-        let isAbsent = origin.headerProvenAbsent
+        return cameWithoutCamera(asset) && !origin.statesAcquisition
+            && !origin.hasCaptureCoordinate
+    }
+
+    /// The header as it was found. Where hardly anything is signed `LostHeaders` leaves the
+    /// midpoint in the place of the answer. One that nobody has read yet looks different.
+    private static func cameWithoutCamera(_ asset: AssetRecord) -> Bool {
+        let origin = asset.asFound.provenance
+        return origin.headerProvenAbsent
             || origin.evidence.contains(.rollHeaderPrior)
             && origin.cameraConfidence == JunkProbe.headerWithheldValue
-        return isAbsent && !origin.statesAcquisition && !origin.hasCaptureCoordinate
     }
 
     private static func length(_ asset: AssetRecord) -> Int {

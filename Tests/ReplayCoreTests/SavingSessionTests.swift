@@ -129,4 +129,125 @@ struct SavingSessionTests {
         #expect(SavingSession.made([own, prints[1]], in: sittings(prints)))
         #expect(!SavingSession.made([], in: sittings(prints)))
     }
+
+    // MARK: - Whose size it is
+
+    /// Two pictures a day from a phone.
+    private func phone(_ days: Int, long: Int = 4_032, signed: Bool = true) -> [AssetRecord] {
+        (1...days).flatMap { day in
+            Box.box(
+                occasions: 1, each: 2,
+                from: Box.afternoon.addingTimeInterval(Double(-day) * 86_400 - 40_000),
+                long: long, signed: signed
+            ).map { asset, _ in
+                var asset = asset
+                asset.stableID = "own-\(day)-\(asset.stableID)"
+                return asset
+            }
+        }
+    }
+
+    /// Series of sixteen, half an hour each, on one day after another.
+    private func evenings(_ count: Int, long: Int = 2_400) -> [AssetRecord] {
+        (0..<count * 16).map { index in
+            let (day, place) = index.quotientAndRemainder(dividingBy: 16)
+            var asset = AssetRecord(
+                stableID: "evening-\(day)-\(place)",
+                creationDate: Box.afternoon.addingTimeInterval(
+                    Double(day) * 86_400 + Double(place) * 120
+                )
+            )
+            asset.pixelWidth = long
+            asset.pixelHeight = long * 3 / 4
+            asset.hasCameraMetadata = false
+            return asset
+        }
+    }
+
+    /// The library as it is read, and as the pipeline has it once the headers were judged.
+    private func bothWays(_ assets: [AssetRecord]) -> [Int] {
+        let input = ReplayPipelineInput(
+            assets: assets, signals: [:], deviceTimeZone: Box.chicago, musicTracks: []
+        ).normalized()
+        return [assets, input.assets, input.assets.map(\.asFound)]
+            .map { SavingSession.all(in: $0).count }
+    }
+
+    @Test("Where the phone signs its pictures, prints scanned on many evenings are prints")
+    func manyEveningsAtTheScanner() {
+        #expect(bothWays(evenings(9) + phone(120)) == [9, 9, 9])
+        #expect(bothWays(evenings(12) + phone(120)) == [12, 12, 12])
+    }
+
+    @Test("Prints as long as the phone's own photographs are prints like the others")
+    func printsAsLargeAsThePhonesOwn() {
+        let large = Box.box(occasions: 5, long: 4_032).map(\.0)
+        for days in [5, 30, 60] {
+            #expect(bothWays(large + phone(days)) == [1, 1, 1])
+        }
+    }
+
+    @Test("Where nothing is signed, the evenings of a phone keep their days")
+    func ownEveningsWithoutHeaders() {
+        // The parties have one size, and the other days another.
+        #expect(bothWays(evenings(6) + phone(30, long: 3_088, signed: false)) == [0, 0, 0])
+        // A phone of a week has few days, and no evening of it is most of the library.
+        #expect(bothWays(evenings(8)) == [0, 0, 0])
+        // Most were taken with a phone that has a size of its own, and the parties with another.
+        #expect(bothWays(evenings(1) + phone(30, signed: false)) == [0, 0, 0])
+        // Half of a library came from the same phone and lost its headers on the way.
+        #expect(bothWays(evenings(8, long: 4_032) + phone(120)) == [0, 0, 0])
+        // Two afternoons with the box, and little else.
+        #expect(bothWays(evenings(2)) == [2, 2, 2])
+        #expect(bothWays(evenings(2) + phone(1, long: 1_600, signed: false)) == [2, 2, 2])
+        // The phone before this one: a camera took these whatever became of their headers.
+        #expect(bothWays(evenings(25, long: 4_000) + phone(200)) == [0, 0, 0])
+    }
+
+    // MARK: - Words written again
+
+    @Test("Given their true date in Photos, prints were not saved in the year they show")
+    func theTrueDateOfAPrint() throws {
+        let six = Array(prints.prefix(6))
+        var post = PostSpec(
+            id: "post", archetype: .montage, orderedAssetIDs: six.map(\.stableID),
+            cropRects: [:], headline: "", subhead: "", trackID: "track", seed: 1,
+            provenance: PostProvenance(lens: .day, clusterID: "c", candidateID: "c"),
+            cohesionScore: 1
+        )
+        post.captionInputs = try sheet([202_603])
+        post.captionInputs?.placeName = nil
+        // The 24th of June 1968, around noon in Chicago.
+        func said(given dated: Int, removing gone: Int = 1) throws -> String? {
+            var library = six
+            for index in library.indices.suffix(dated) {
+                library[index].creationDate =
+                    Date(timeIntervalSince1970: -47_977_200 + Double(index) * 60)
+            }
+            let left = try #require(post.removing(
+                Set(six.prefix(gone).map(\.stableID)),
+                assets: Dictionary(uniqueKeysWithValues: library.map { ($0.stableID, $0) }),
+                deviceTimeZone: Box.chicago, configuration: .default
+            ))
+            let caption = TimePlaceCaption.display(
+                inputs: try #require(left.captionInputs), locale: Locale(identifier: "en_US")
+            )
+            #expect(caption.date == left.subhead || caption.date == left.headline)
+            return caption.date
+        }
+        #expect(try said(given: 0) == "Saved in March 2026")
+        #expect(try said(given: 6) == "June 24, 1968")
+        // Only some of them: nothing was saved in 1968 either.
+        #expect(try said(given: 1) == "1968 to 2026")
+        #expect(try said(given: 4) == "1968 to 2026")
+    }
+
+    @Test("A date that lost its fraction of a second in the file is still that of the sitting")
+    func theLastPrintOfTheAfternoon() {
+        var last = prints[35]
+        last.creationDate.addTimeInterval(0.6)
+        #expect(SavingSession.made([last], in: sittings(prints)))
+        last.creationDate.addTimeInterval(60)
+        #expect(!SavingSession.made([last], in: sittings(prints)))
+    }
 }

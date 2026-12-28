@@ -62,6 +62,12 @@ extension PostSpec {
             facts.endZoneIdentifier ?? inputs.endTimeZoneIdentifier
         inputs.isAfterDark = facts.isAfterDark
         inputs.hasFramePastMidnight = facts.hasFramePastMidnight
+        // Old prints that were given another date in Photos were not saved on that one.
+        if let sittings = inputs.savedIn,
+           !SavingSession.made(members, in: sittings)
+            || !Set(facts.memberLocalYearMonths).isSubset(of: inputs.memberLocalYearMonths) {
+            inputs.savedIn = nil
+        }
         inputs.memberLocalYearMonths = facts.memberLocalYearMonths
         CaptionOccasionFacts.restate(&inputs)
         // Somebody has read what the day is called. It keeps that name while it is the same
