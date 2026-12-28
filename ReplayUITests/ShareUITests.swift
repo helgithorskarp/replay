@@ -60,7 +60,7 @@ final class ShareUITests: XCTestCase {
     /// Swipes until Share offers everything in the post, or until it does not. The
     /// menu stays open.
     private func findPost(withSeveralPages several: Bool) throws {
-        for _ in 0..<10 {
+        for _ in 0..<25 {
             let share = try XCTUnwrap(waitForVisible("Share"))
             share.tap()
             XCTAssertTrue(menuPost.waitForExistence(timeout: 3))
@@ -70,7 +70,7 @@ final class ShareUITests: XCTestCase {
             app.swipeUp()
             sleep(1)
         }
-        throw XCTSkip("no such post among the first ten")
+        throw XCTSkip("no such post among the first twenty-five")
     }
 
     private func closeSheet() {
@@ -122,6 +122,13 @@ final class ShareUITests: XCTestCase {
         ).firstMatch
         XCTAssertTrue(this.exists)
         snapshot("menu")
+        XCTAssertTrue(menuPost.label.contains("pictures"), menuPost.label)
+        menuPost.tap()
+        XCTAssertTrue(sheet.waitForExistence(timeout: 20))
+        snapshot("pages-sheet")
+        closeSheet()
+        try XCTUnwrap(waitForVisible("Share")).tap()
+        XCTAssertTrue(menuAll.waitForExistence(timeout: 3))
         menuAll.tap()
         XCTAssertTrue(sheet.waitForExistence(timeout: 20))
         snapshot("all-sheet")
