@@ -191,6 +191,26 @@ struct ShippedGazetteerTests {
         #expect(size(38.53573, -0.11187) == nil)
     }
 
+    /// A smaller ground stands inside this park, an aquarium. All around it, it is still
+    /// the park.
+    @Test(arguments: [
+        ("Linnanmäki", 60.188862, 24.939508), ("Linnanmäki", 60.188745, 24.939670),
+        ("Linnanmäki", 60.18771, 24.94142),
+    ])
+    func aWellKnownParkKeepsItsNameBesideWhatStandsInIt(
+        _ park: String, _ latitude: Double, _ longitude: Double
+    ) throws {
+        let lunch = AssetRecord(
+            stableID: "lunch", creationDate: Date(timeIntervalSince1970: 1_717_243_200),
+            coordinate: Coordinate(latitude: latitude, longitude: longitude)
+        )
+        let namer = PlaceNamer(
+            resolver: try Self.shipped.get(), assets: [lunch], signals: [:],
+            placeIdentity: .empty, deviceTimeZone: .gmt
+        )
+        #expect(namer.name(for: [lunch]).venue == park)
+    }
+
     /// Next door to all of these, and towns of their own.
     @Test(arguments: [
         ("Henderson", 36.0397, -114.9819), ("North Las Vegas", 36.1989, -115.1175),

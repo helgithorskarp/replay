@@ -309,6 +309,65 @@ struct PlaceNamerTests {
         #expect(try name(rows, [seat, seat]).venue == "Gardens Field")
     }
 
+    /// A hall in the park has its own row and its own point. A picture near it that shows
+    /// nothing of a match was still taken in the park.
+    @Test func aHallInsideAWellKnownParkLeavesItItsName() throws {
+        let rows = [
+            Fixture.town("Bayport", 37.811, -132.42, population: 827_526),
+            Fixture.ground("Ferry Gardens", .amusementPark, 37.81, -132.42, metres: 180),
+            Fixture.venue("Gardens Hall", .stadium, 37.81, -132.4190),
+        ]
+        func seen(_ metresEast: Double, _ label: String = "food") -> Frame {
+            Frame(latitude: 37.81, longitude: -132.42 + metresEast / 87_960, labels: [label])
+        }
+        for metres in [0, 60, 100, 150] as [Double] {
+            #expect(try name(rows, [seen(metres)]).venue == "Ferry Gardens")
+        }
+        #expect(try name(rows, [seen(0), seen(0), seen(100), seen(100), seen(100)]).venue
+            == "Ferry Gardens")
+        #expect(try name(rows, [seen(0), seen(100)]).venue == "Ferry Gardens")
+        #expect(try name(rows, [seen(100), seen(100, "stadium")]).venue == "Gardens Hall")
+        // Past the fence neither of them is meant.
+        #expect(try name(rows, [seen(200)]) == PlaceNamer.Name(venue: nil, town: "Bayport"))
+    }
+
+    /// Both are marked. Beside the small one stands whoever is in the large one.
+    @Test func aSmallGroundInsideALargeOneIsOnlyAsLargeAsItIs() throws {
+        let rows = [
+            Fixture.town("Bayport", 37.790, -132.42, population: 150_000),
+            Fixture.ground("Ferry Gardens", .amusementPark, 37.81, -132.42, metres: 200),
+            Fixture.ground("Seal House", .zoo, 37.8110, -132.42, metres: 20),
+        ]
+        func seen(_ latitude: Double) -> Frame {
+            Frame(latitude: latitude, longitude: -132.42, labels: ["food"])
+        }
+        #expect(try name(rows, [seen(37.81136)]).venue == "Ferry Gardens")
+        #expect(try name(rows, [seen(37.8111)]).venue == "Seal House")
+        #expect(try name(rows, [seen(37.8111), seen(37.8095)]).venue == "Ferry Gardens")
+        #expect(try name(rows, [seen(37.8125)])
+            == PlaceNamer.Name(venue: nil, town: "Bayport"))
+    }
+
+    /// Four rides do not make an afternoon in the streets a day in the park.
+    @Test func aWellKnownParkNamesOnlyAPostMostlyTakenInIt() throws {
+        let rows = [
+            Fixture.town("Bayport", 37.790, -132.42, population: 150_000),
+            Fixture.ground("Ferry Gardens", .amusementPark, 37.81, -132.42, metres: 130),
+        ]
+        func seen(_ kilometresNorth: Double) -> Frame {
+            Frame(latitude: 37.81 + kilometresNorth / 111.2, longitude: -132.42, labels: ["food"])
+        }
+        let street = [seen(0.5), seen(0.5)], quarter = Array(repeating: seen(2), count: 4)
+        let rides = Array(repeating: seen(0.05), count: 4)
+        #expect(try name(rows, street + quarter + rides)
+            == PlaceNamer.Name(venue: nil, town: "Bayport"))
+        #expect(try name(rows, street + rides).venue == "Ferry Gardens")
+        // Pictures that do not know where they were ask for half of the post, as everywhere.
+        let sent = Frame(latitude: nil)
+        #expect(try name(rows, [seen(0.05), sent]).venue == "Ferry Gardens")
+        #expect(try name(rows, [seen(0.05), sent, sent]).venue == nil)
+    }
+
     /// A stadium is sold a new name every few years, and one day it is pulled down. A
     /// photograph says what stood there when it was taken.
     @Test func aGroundIsCalledWhatItWasCalledThatYear() throws {

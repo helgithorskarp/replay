@@ -230,8 +230,10 @@ public final class PlaceNamer: @unchecked Sendable {
     ///
     /// Grounds you spend a day inside are asked first, and each frame stands on
     /// the nearest one: the museum inside a theme park does not split the
-    /// park's vote. Landmarks crowd together, a column in a square in front of
-    /// a gallery, so every one in reach is a candidate and the witness picks.
+    /// park's vote. Where nothing speaks for the nearest, a park people name the
+    /// day after is asked, if they stood inside it. Landmarks crowd together, a
+    /// column in a square in front of a gallery, so every one in reach is a
+    /// candidate and the witness picks.
     ///
     /// Grounds get new names, and a post says the one of its newest picture's year.
     private func venue(
@@ -244,13 +246,15 @@ public final class PlaceNamer: @unchecked Sendable {
                 components: [.year]
             ).year
         } ?? .max
-        for isGround in [true, false] {
+        let questions: [([PlaceNameResolver.Venue]) -> [PlaceNameResolver.Venue]] = [
+            { self.ground(among: $0.filter { $0.kind.coreKilometres != nil }) },
+            { $0.filter(\.holdsTheSpot) },
+            { $0.filter { $0.kind.coreKilometres == nil } },
+        ]
+        for underfoot in questions {
             var standing: [String: [Standing]] = [:]
             for frame in located {
-                let here = venues(at: frame, in: year).filter {
-                    ($0.kind.coreKilometres != nil) == isGround
-                }
-                for venue in isGround ? ground(among: here) : here {
+                for venue in underfoot(venues(at: frame, in: year)) {
                     standing[venue.name, default: []].append(
                         Standing(frame: frame, venue: venue)
                     )
@@ -283,13 +287,13 @@ public final class PlaceNamer: @unchecked Sendable {
         return nil
     }
 
-    /// The nearest one. An aquarium filed inside a park people name the day after
-    /// gives way to the park.
+    /// The nearest one. An aquarium inside a park people name the day after gives way
+    /// to the park, unless it is such a place itself and they stood in it.
     private func ground(
         among here: [PlaceNameResolver.Venue]
     ) -> [PlaceNameResolver.Venue] {
         guard let nearest = here.first else { return [] }
-        guard nearest.size == nil, nearest.kind != .stadium else { return [nearest] }
+        guard nearest.kind != .stadium else { return [nearest] }
         return [here.first(where: \.holdsTheSpot) ?? nearest]
     }
 
@@ -368,9 +372,8 @@ public final class PlaceNamer: @unchecked Sendable {
         }
         let days = Set(members.compactMap(day(of:)))
         let isNextDoor = placeIdentity.isRegularGround(ground.centre)
-        if !isNextDoor, fixes.count(where: \.venue.holdsTheSpot) * 2 > fixes.count {
-            return true
-        }
+        let inside = fixes.count(where: \.venue.holdsTheSpot)
+        if !isNextDoor, inside * 2 > located.count, inside * 2 >= voters { return true }
         let around = town(at: ground.centre)
         let isStreet = around.isDowntown
             || isHome(ground.centre, within: PlaceIdentity.membershipRadiusKilometres)
