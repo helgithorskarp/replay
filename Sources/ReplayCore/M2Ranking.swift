@@ -301,7 +301,8 @@ public struct RankingResult: Codable, Hashable, Sendable {
     /// Once what a crop may not lose is measured (`VisionSignals.framing`), the next
     /// arrangement shows one that does.
     public var fullerTakes: [String: [String]]?
-    /// What the head thinks of every photograph shown. Nil without a head.
+    /// What the head thinks of every photograph shown, and below everything for one of
+    /// a hard day (`HardDays`). Nil without either.
     public var worth: [String: Double]?
     /// Posts that were in the feed already and have more of their own minute now.
     public var rejoined: [PostSpec]?
@@ -1969,7 +1970,10 @@ public enum FeedRanker {
             ),
             unaskedTakes: repeats.unasked,
             fullerTakes: repeats.fuller,
-            worth: context.worths(of: selected.flatMap { prepared[$0].spec.orderedAssetIDs }),
+            worth: hardDays.worth(
+                context.worths(of: selected.flatMap { prepared[$0].spec.orderedAssetIDs }),
+                in: selected.map { prepared[$0].spec }
+            ),
             rejoined: fuller.rejoined
         )
     }

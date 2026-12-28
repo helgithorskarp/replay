@@ -61,16 +61,10 @@ struct HardDaysTests {
 
     /// Vision says "grave" of one take and only "flower" of the next.
     @Test func aPictureKnowsWhatWasTakenBesideIt() {
-        func asset(_ id: String, minutes: Double) -> AssetRecord {
-            AssetRecord(
-                stableID: id,
-                creationDate: Date(timeIntervalSince1970: 1_700_000_000 + minutes * 60)
-            )
-        }
         let assets = ["grave": 0.0, "flowers": 1, "chapel": -50, "supper": 300]
         let days = HardDays(
             assets: Dictionary(uniqueKeysWithValues: assets.map {
-                ($0.key, asset($0.key, minutes: $0.value))
+                ($0.key, Self.asset($0.key, minutes: $0.value))
             }),
             signals: [
                 "grave": Self.signal("grave", ["snow": 0.82, "grave": 0.23]),
@@ -85,9 +79,76 @@ struct HardDaysTests {
         #expect(!days.isHard(Self.post("not known")))
     }
 
-    static func post(_ id: String) -> PostSpec {
-        PostSpec(
-            id: id, archetype: .heroShot, orderedAssetIDs: [id], cropRects: [:],
+    /// One old stone behind the church is not a visit to a grave, whatever the post
+    /// shows of the hour: the couple and the guests, or the rings and the cake.
+    @Test func aWeddingBesideAnOldChurchyardIsNot() {
+        for count in [8, 20, 40] {
+            var assets = ["stone": Self.asset("stone", minutes: 5.5)]
+            var signals = ["stone": Self.signal("stone", ["grass": 0.8, "grave": 0.21])]
+            for index in 0..<count {
+                let id = "w\(index)"
+                assets[id] = Self.asset(id, minutes: Double(index))
+                signals[id] = index.isMultiple(of: 2)
+                    ? Self.signal(id, ["people": 0.9, "wedding": 0.8], faces: 2)
+                    : Self.signal(id, ["wedding_cake": 0.8])
+            }
+            let days = HardDays(assets: assets, signals: signals)
+            let guests = stride(from: 0, to: count, by: 2).map { "w\($0)" }
+            let table = stride(from: 1, to: count, by: 2).map { "w\($0)" }
+            #expect(!days.isHard(Self.post(guests)), "\(count) pictures")
+            #expect(!days.isHard(Self.post(table)), "\(count) pictures")
+            #expect(!days.isHard(Self.post(guests + table)), "\(count) pictures")
+        }
+    }
+
+    /// Vision names the grave in one of two takes, and six other pictures of the day
+    /// are of something else.
+    @Test func anotherTakeOfAGraveIsAGrave() {
+        var assets = [
+            "take": Self.asset("take", minutes: 0.03), "grave": Self.asset("grave", minutes: 0),
+        ]
+        var signals = [
+            "take": Self.signal("take", ["snow": 0.8]),
+            "grave": Self.signal("grave", ["snow": 0.8, "grave": 0.23]),
+        ]
+        for index in 1...6 {
+            assets["\(index)"] = Self.asset("\(index)", minutes: Double(index))
+            signals["\(index)"] = Self.signal("\(index)", ["snow": 0.8])
+        }
+        let days = HardDays(assets: assets, signals: signals)
+        #expect(days.isHard(Self.post("take")))
+        #expect(!days.isHard(Self.post("6")))
+    }
+
+    /// Two friends met an hour after the flowers were laid.
+    @Test func somebodyInThePictureIsNotAGrave() {
+        let days = HardDays(
+            assets: [
+                "grave": Self.asset("grave", minutes: 0),
+                "friends": Self.asset("friends", minutes: 40),
+            ],
+            signals: [
+                "grave": Self.signal("grave", ["grave": 0.8]),
+                "friends": Self.signal("friends", ["people": 0.9], faces: 2),
+            ]
+        )
+        #expect(days.isHard(Self.post("grave")))
+        #expect(!days.isHard(Self.post("friends")))
+    }
+
+    static func asset(_ id: String, minutes: Double) -> AssetRecord {
+        AssetRecord(
+            stableID: id,
+            creationDate: Date(timeIntervalSince1970: 1_700_000_000 + minutes * 60)
+        )
+    }
+
+    static func post(_ id: String) -> PostSpec { post([id]) }
+
+    static func post(_ ids: [String]) -> PostSpec {
+        let id = ids[0]
+        return PostSpec(
+            id: id, archetype: .heroShot, orderedAssetIDs: ids, cropRects: [:],
             headline: "", subhead: "", trackID: "t", seed: 1,
             provenance: PostProvenance(lens: .day, clusterID: id, candidateID: id),
             cohesionScore: 1
@@ -115,54 +176,8 @@ struct HardDaysTests {
 
     /// The ranker likes the picture of the grave best.
     @Test func theRankerPutsAHardDayBehindTheFirstHalf() throws {
-        let track = MusicTrack(
-            id: "t", filename: "t.m4a", moodTags: ["warm"], bpm: 100, energy: 0.5,
-            valence: 0.5, loopable: true, license: "generated"
-        )
-        let lenses: [LensType] = [.trip, .outing, .season]
         func ranked(words: [String: Double]) throws -> [String] {
-            var assets: [AssetRecord] = [], clusters: [ClusterCandidate] = []
-            var candidates: [PostCandidate] = []
-            var signals: [String: VisionSignals] = [:]
-            for index in 0..<12 {
-                let id = "p\(index)"
-                let asset = AssetRecord(
-                    stableID: id,
-                    creationDate: Date(
-                        timeIntervalSince1970: 1_600_000_000 + Double(index) * 31 * 86_400
-                    )
-                )
-                assets.append(asset)
-                signals[id] = Self.signal(id, index == 5 ? words : [:])
-                signals[id]?.aestheticScore = index == 5 ? 0.99 : 0.6
-                let cluster = ClusterCandidate(
-                    id: "c\(index)", assetIDs: [id], lens: lenses[index % 3], confidence: 0.8,
-                    features: ClusterFeatures(), cohesionScore: 0.9
-                )
-                clusters.append(cluster)
-                candidates.append(PostCandidate(
-                    id: "k\(index)", clusterID: cluster.id, lens: cluster.lens,
-                    archetype: .heroShot, orderedAssetIDs: [id],
-                    cropHints: [id: CropHint(frame: .fullBleed9x16)],
-                    captionInputs: CaptionInputs(
-                        startDate: asset.creationDate, endDate: asset.creationDate,
-                        season: .summer, labels: ["city"], assetCount: 1
-                    ),
-                    musicMood: MusicMoodVector(
-                        energy: 0.5, valence: 0.5, warmth: 0.5, night: 0.2
-                    ),
-                    cohesionScore: 0.9, noveltySeed: UInt64(index + 100)
-                ))
-            }
-            return FeedRanker.rank(
-                try PostMaterializer.prepare(candidates: candidates, tracks: [track]),
-                context: RankingContext(
-                    assets: assets, signals: signals, clusters: clusters,
-                    feedState: FeedState(),
-                    referenceDate: Date(timeIntervalSince1970: 1_700_000_000),
-                    deviceTimeZone: .gmt, configuration: .default, seed: 33
-                )
-            ).posts.map { $0.orderedAssetIDs[0] }
+            try Self.ranked([5: words]).result.posts.map { $0.orderedAssetIDs[0] }
         }
         let usual = try ranked(words: ["flower": 0.8])
         let gentle = try ranked(words: ["flower": 0.8, "grave": 0.6])
@@ -170,5 +185,79 @@ struct HardDaysTests {
         #expect(place * 2 < usual.count, "it is among the first otherwise")
         #expect(try #require(gentle.firstIndex(of: "p5")) * 2 >= gentle.count)
         #expect(Set(gentle) == Set(usual))
+    }
+
+    /// Vision names the grave in a picture no post shows, and only the flowers in the
+    /// one that has a post.
+    @Test func theGlobeDoesNotTellTheFlowersOnAGrave() throws {
+        let (result, signals) = try Self.ranked([5: ["snow": 0.8, "carnation": 0.5]], graveBeside: 5)
+        func gladness(_ id: String) throws -> Double {
+            WaitStories.gladness(
+                of: try #require(signals[id]), worth: result.worth?[id], isClip: false
+            )
+        }
+        #expect(result.posts.contains { $0.orderedAssetIDs == ["p5"] })
+        #expect(try gladness("p5") == -.infinity)
+        #expect(try gladness("p4") > 0)
+    }
+
+    /// Twelve posts of one picture a month, the sixth of them the most beautiful.
+    private static func ranked(
+        _ words: [Int: [String: Double]], graveBeside beside: Int? = nil
+    ) throws -> (result: RankingResult, signals: [String: VisionSignals]) {
+        let track = MusicTrack(
+            id: "t", filename: "t.m4a", moodTags: ["warm"], bpm: 100, energy: 0.5,
+            valence: 0.5, loopable: true, license: "generated"
+        )
+        let lenses: [LensType] = [.trip, .outing, .season]
+        var assets: [AssetRecord] = [], clusters: [ClusterCandidate] = []
+        var candidates: [PostCandidate] = []
+        var signals: [String: VisionSignals] = [:]
+        for index in 0..<12 {
+            let id = "p\(index)"
+            let asset = AssetRecord(
+                stableID: id,
+                creationDate: Date(
+                    timeIntervalSince1970: 1_600_000_000 + Double(index) * 31 * 86_400
+                )
+            )
+            assets.append(asset)
+            signals[id] = signal(id, words[index] ?? [:])
+            signals[id]?.aestheticScore = index == 5 ? 0.99 : 0.6
+            if index == beside {
+                assets.append(AssetRecord(
+                    stableID: "grave", creationDate: asset.creationDate.addingTimeInterval(60)
+                ))
+                signals["grave"] = signal("grave", ["grave": 0.6])
+            }
+            let cluster = ClusterCandidate(
+                id: "c\(index)", assetIDs: [id], lens: lenses[index % 3], confidence: 0.8,
+                features: ClusterFeatures(), cohesionScore: 0.9
+            )
+            clusters.append(cluster)
+            candidates.append(PostCandidate(
+                id: "k\(index)", clusterID: cluster.id, lens: cluster.lens,
+                archetype: .heroShot, orderedAssetIDs: [id],
+                cropHints: [id: CropHint(frame: .fullBleed9x16)],
+                captionInputs: CaptionInputs(
+                    startDate: asset.creationDate, endDate: asset.creationDate,
+                    season: .summer, labels: ["city"], assetCount: 1
+                ),
+                musicMood: MusicMoodVector(
+                    energy: 0.5, valence: 0.5, warmth: 0.5, night: 0.2
+                ),
+                cohesionScore: 0.9, noveltySeed: UInt64(index + 100)
+            ))
+        }
+        let result = FeedRanker.rank(
+            try PostMaterializer.prepare(candidates: candidates, tracks: [track]),
+            context: RankingContext(
+                assets: assets, signals: signals, clusters: clusters,
+                feedState: FeedState(),
+                referenceDate: Date(timeIntervalSince1970: 1_700_000_000),
+                deviceTimeZone: .gmt, configuration: .default, seed: 33
+            )
+        )
+        return (result, signals)
     }
 }

@@ -13,7 +13,11 @@ struct HardDays {
     static let surenessOfAGrave = 0.2
     static let surenessOfCare = 0.3
     /// Flowers and a chapel say nothing of a grave, and a picture taken beside them does.
+    /// Not where somebody is seen, and not where a grave is one picture of many: an old
+    /// stone behind a church does not make a hard day of a wedding.
     static let hourAtAGrave: TimeInterval = 3_600
+    /// Seconds after it, it is the same grave once more.
+    static let anotherTake: TimeInterval = 10
     /// In a short feed it is the first half.
     static let postsBefore = 20
 
@@ -66,6 +70,8 @@ struct HardDays {
     private let signals: [String: VisionSignals]
     /// When somebody stood at a grave, in order.
     private let atAGrave: [Date]
+    /// When any picture was taken, in order. Not asked for in a library without a grave.
+    private let taken: [Date]
 
     init(assets: [String: AssetRecord], signals: [String: VisionSignals]) {
         self.assets = assets
@@ -75,6 +81,8 @@ struct HardDays {
                 $0.label == "grave" && $0.confidence >= Self.surenessOfAGrave
             } ? assets[id]?.creationDate : nil
         }.sorted()
+        taken = atAGrave.isEmpty
+            ? [] : signals.keys.compactMap { assets[$0]?.creationDate }.sorted()
     }
 
     func isHard(_ post: PostSpec) -> Bool {
@@ -83,12 +91,30 @@ struct HardDays {
 
     func picture(_ id: String) -> Picture {
         var picture = Picture(signals[id])
-        guard let date = assets[id]?.creationDate else { return picture }
-        let next = atAGrave.partitioningIndex { $0 >= date.addingTimeInterval(-Self.hourAtAGrave) }
-        if next < atAGrave.count, atAGrave[next] <= date.addingTimeInterval(Self.hourAtAGrave) {
+        guard !picture.showsSomebody, let date = assets[id]?.creationDate else { return picture }
+        func count(_ dates: [Date], within reach: TimeInterval) -> Int {
+            dates.partitioningIndex { $0 > date.addingTimeInterval(reach) }
+                - dates.partitioningIndex { $0 >= date.addingTimeInterval(-reach) }
+        }
+        let graves = count(atAGrave, within: Self.hourAtAGrave)
+        if graves > 0, graves * 4 >= count(taken, within: Self.hourAtAGrave)
+            || count(atAGrave, within: Self.anotherTake) > 0 {
             picture.isAtAGrave = true
         }
         return picture
+    }
+
+    /// What the pictures of these posts are worth, and those of a hard day nothing at
+    /// all, so that the wait shows none (`WaitStories.gladness`).
+    func worth(_ worth: [String: Double], in posts: [PostSpec]) -> [String: Double] {
+        var worth = worth
+        for post in posts {
+            let isHard = isHard(post)
+            for id in post.orderedAssetIDs where isHard || picture(id).isHard {
+                worth[id] = -.infinity
+            }
+        }
+        return worth
     }
 
     /// A new feed with its hard days behind the first twenty posts, or behind the first
