@@ -193,6 +193,11 @@ extension AppModel {
                     on: devicePage
                 ) {
                 guard rebuildSeconds <= patience else {
+                    // No camera took these, say their files now, and no arrangement has
+                    // heard it yet.
+                    unjudged.filter {
+                        assetsByStableID[$0]?.provenance.headerProvenAbsent == true
+                    }.forEach { picturesInDoubt.doubt($0) }
                     owe(happier)
                     break
                 }
@@ -203,7 +208,7 @@ extension AppModel {
         guard !Task.isCancelled, passGen == passGeneration else { return nil }
         // The next arrangement hears what speaks against these, and brings back the others.
         if persisted.checkpoint.lastCompletedAt != nil {
-            owe(Set(output.state.queue.prefix(max(0, depth)).flatMap(\.orderedAssetIDs)
+            owe(Set(output.state.queue.flatMap(\.orderedAssetIDs)
                 .filter { picturesInDoubt.holdsBack($0, inLatest: true) }))
         }
         output.state.queue = withoutWhatCannotBeShown(
