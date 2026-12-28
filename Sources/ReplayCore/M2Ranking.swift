@@ -4098,6 +4098,12 @@ public enum FeedRanker {
             return ordered
         }
 
+        // An afternoon of scanning is no day: its tellings have a cap of their own.
+        func isOfPrints(_ position: Int) -> Bool {
+            prepared[selected[position]].candidate.captionInputs.savedIn != nil
+                && !RuleSwitches.isDisabled("gen.savingSession")
+        }
+
         var dropped: Set<Int> = []
         var foldTarget: [Int: Int] = [:]
         var foldAlternates: [Int: [Int]] = [:]
@@ -4134,7 +4140,9 @@ public enum FeedRanker {
                 let ridesWithItsPartition = groupOfPosition[position].map { group in
                     kept.contains { groupOfPosition[$0] == group }
                 } ?? false
-                if kept.count < tellingCap || ridesWithItsPartition,
+                let ofPrints = isOfPrints(position)
+                let told = kept.count { isOfPrints($0) == ofPrints }
+                if told < (ofPrints ? max(tellingCap, 8) : tellingCap) || ridesWithItsPartition,
                    own.isDisjoint(with: keptDays) || conflictsOnlyWithSiblings
                        || ridesWithItsPartition {
                     kept.append(position)

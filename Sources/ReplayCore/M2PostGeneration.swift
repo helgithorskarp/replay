@@ -4597,10 +4597,13 @@ public enum PostCandidateGenerator {
         // merges adjacent beats and never welds a morning to an evening. So nothing
         // interleaves, by construction.
         // An afternoon of scanning old prints is no occasion but a box of them. There the
-        // seams with the strongest evidence answer to the pacing ceiling alone.
+        // seams with the strongest evidence answer to the pacing ceiling alone. A coffee
+        // photographed meanwhile changes nothing: nine tenths are enough, as for the sitting.
         let tellings = max(2, context.configuration.occasionDayDisjointTellings)
         let isABoxOfPrints = !RuleSwitches.isDisabled("gen.savingSession")
-            && context.savingSessions.contains { chronological.allSatisfy($0.holds) }
+            && context.savingSessions.contains {
+                chronological.count(where: $0.holds) * 10 >= chronological.count * 9
+            }
         let hardCap = isABoxOfPrints ? max(tellings, ceiling) : tellings
         let softCap = min(hardCap, max(2, ceiling))
         // Undeniable pauses first, longest first among them; then the strongest

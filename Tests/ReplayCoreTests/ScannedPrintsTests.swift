@@ -51,13 +51,15 @@ struct ScannedPrintsTests {
         )
     }
 
-    private func words(_ built: [(AssetRecord, VisionSignals)]) -> [String] {
+    private func words(
+        _ built: [(AssetRecord, VisionSignals)], context: PostGenerationContext? = nil
+    ) -> [String] {
         let cluster = ClusterCandidate(
             id: "day:2026-03-07", assetIDs: built.map(\.0.stableID), lens: .day,
             confidence: 0.9, features: ClusterFeatures(), cohesionScore: 0.8
         )
         return PostCandidateGenerator.generate(
-            cluster: cluster, context: Self.context(built)
+            cluster: cluster, context: context ?? Self.context(built)
         ).map {
             let caption = TimePlaceCaption.display(
                 inputs: $0.captionInputs, locale: Locale(identifier: "en_US")
@@ -85,6 +87,31 @@ struct ScannedPrintsTests {
     @Test("An afternoon with a camera keeps its day")
     func aCameraKnowsTheDay() {
         #expect(Set(words(Self.box(occasions: 2, signed: true))) == ["March 7, 2026"])
+    }
+
+    @Test("Whoever has little but scans reads the same words")
+    func aPhoneFullOfPrints() {
+        // Next to nothing is signed there, so no missing header counts (`LostHeaders`).
+        var built = Self.box(occasions: 5)
+        let input = ReplayPipelineInput(
+            assets: built.map(\.0), signals: Self.signals(built),
+            deviceTimeZone: Self.chicago, musicTracks: []
+        ).normalized()
+        for index in built.indices { built[index].0 = input.assets[index] }
+        #expect(built.allSatisfy { !$0.0.provenance.headerProvenAbsent })
+        // `VisitOrder` has the records as they were read, and asks the same sittings.
+        let sittings = SavingSession.all(in: input.assets)
+        #expect(sittings.count == 1)
+        #expect(SavingSession.all(in: Self.box(occasions: 5).map(\.0)) == sittings)
+        let said = words(built)
+        #expect(!said.isEmpty)
+        #expect(Set(said) == ["Saved in March 2026"])
+        // Nobody has looked yet: nothing is known of any of them.
+        for index in built.indices {
+            built[index].0.hasCameraMetadata = nil
+            built[index].0.cameraHeaderLikelihood = nil
+        }
+        #expect(Set(words(built)) == ["March 7, 2026"])
     }
 
     // MARK: - The visit
@@ -191,5 +218,67 @@ struct ScannedPrintsTests {
         }
         #expect(sizes(signed: false) == [12, 12, 12, 12, 12])
         #expect(sizes(signed: true).count == 3)
+    }
+
+    @Test("A coffee photographed between two envelopes does not weld the box together")
+    func aPhonesPictureInTheBox() {
+        var built = Self.box(occasions: 5)
+        // In the pause before the last envelope, and one in the middle of another.
+        for (name, minute) in [("coffee", 88.0), ("cup", 47.1)] {
+            var own = Self.box(
+                occasions: 1, each: 1, from: Self.afternoon.addingTimeInterval(minute * 60),
+                long: 4_032, signed: true
+            )[0]
+            own.0.stableID = name
+            own.1.assetID = name
+            built.append(own)
+        }
+        let told = PostCandidateGenerator.subSceneChapters(
+            built.map(\.0), target: 12, minimum: 6, context: Self.context(built)
+        )
+        #expect(told.count == 5)
+        for chapter in told {
+            let boxes = chapter.map(\.stableID).filter { $0.hasPrefix("print") }
+                .map { $0.prefix(7) }
+            #expect(Set(boxes).count == 1)
+        }
+    }
+
+    @Test("Every occasion of the box reaches the feed as a post of its own")
+    func theFeedTellsTheWholeBox() throws {
+        let song = MusicTrack(
+            id: "song", filename: "song.m4a", moodTags: ["warm"], bpm: 105, energy: 0.6,
+            valence: 0.6, loopable: true, license: "generated"
+        )
+        func tellings(signed: Bool, tellings: Int) throws -> [Set<String>] {
+            let built = Self.box(occasions: 5, signed: signed)
+            var configuration = TuningConfiguration.default
+            // So that a day of the camera has as many tellings to choose from.
+            configuration.occasionDayDisjointTellings = tellings
+            let cluster = ClusterCandidate(
+                id: "day:2026-03-07", assetIDs: built.map(\.0.stableID), lens: .day,
+                confidence: 0.9, features: ClusterFeatures(), cohesionScore: 0.8
+            )
+            let candidates = PostCandidateGenerator.generate(
+                cluster: cluster,
+                context: PostGenerationContext(
+                    assets: built.map(\.0), signals: Self.signals(built),
+                    deviceTimeZone: Self.chicago, configuration: configuration
+                )
+            )
+            return FeedRanker.rank(
+                try PostMaterializer.prepare(candidates: candidates, tracks: [song]),
+                context: RankingContext(
+                    assets: built.map(\.0), signals: Self.signals(built), clusters: [cluster],
+                    referenceDate: Self.afternoon.addingTimeInterval(90 * 86_400),
+                    deviceTimeZone: Self.chicago, configuration: .default
+                )
+            ).posts.map { Set($0.orderedAssetIDs.map { String($0.prefix(7)) }) }
+        }
+        let told = try tellings(signed: false, tellings: 3)
+        #expect(told.count == 5)
+        #expect(told.allSatisfy { $0.count == 1 })
+        // A day in front of a camera is told three times at most, as it always was.
+        #expect(try tellings(signed: true, tellings: 5).count == 3)
     }
 }

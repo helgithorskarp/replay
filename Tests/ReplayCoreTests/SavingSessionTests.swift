@@ -53,6 +53,20 @@ struct SavingSessionTests {
         #expect(sittings(prints) { $1.creationDate.addTimeInterval(-50 * 365 * 86_400) }.isEmpty)
     }
 
+    @Test("A size that comes on many days is that of somebody's own pictures")
+    func aSizeOfEveryDayIsNoPrint() {
+        func others(_ days: Int) -> [AssetRecord] {
+            (1...days).flatMap { day in
+                Box.box(
+                    occasions: 1, each: 2,
+                    from: Box.afternoon.addingTimeInterval(Double(-day) * 86_400)
+                ).map(\.0)
+            }
+        }
+        #expect(sittings(prints + others(9)).isEmpty)
+        #expect(sittings(prints + others(5)).count == 1)
+    }
+
     private func sheet(_ months: [Int]) throws -> CaptionInputs {
         var sheet = CaptionInputs(
             startDate: Box.afternoon, endDate: Box.afternoon.addingTimeInterval(3_600),
