@@ -131,6 +131,37 @@ struct ForeignWitnessArmingTests {
         #expect(disposition(of: save, on: attestedRoll(5)) == .available)
     }
 
+    /// Where the originals lie in iCloud nobody opens the reader's own photographs, and that
+    /// says nothing against them.
+    @Test
+    func whatNobodyHasOpenedCountsAsSigned() {
+        guard bound, !RuleSwitches.isDisabled("foreign.unopenedAreOwn") else { return }
+        func roll(
+            _ name: String, _ count: Int, header: Bool?, located: Bool, small: Bool = false
+        ) -> [AssetRecord] {
+            (0..<count).map { index in
+                AssetRecord(
+                    stableID: "\(name)-\(index)",
+                    creationDate: Date(timeIntervalSince1970: 1_723_000_000 + Double(index) * 3_600),
+                    coordinate: located ? Coordinate(latitude: 52, longitude: -21) : nil,
+                    pixelWidth: small ? 1_800 : 3_024, pixelHeight: small ? 2_400 : 4_032,
+                    hasCameraMetadata: header
+                )
+            }
+        }
+        for located in [false, true] {
+            let unopened = roll("unopened", 60, header: nil, located: located)
+            #expect(disposition(of: save, on: unopened) == .junk(reason: .savedImage))
+            #expect(disposition(of: save, on: Array(unopened.prefix(5))) == .available)
+            // They never outvote the ones that were opened.
+            let unsigned = roll("unsigned", 60, header: false, located: located)
+            #expect(disposition(of: save, on: unopened + unsigned) == .available)
+        }
+        // A smaller one without a place could be anybody's.
+        let small = roll("small", 60, header: nil, located: false, small: true)
+        #expect(disposition(of: save, on: small) == .available)
+    }
+
     /// What was saved is known by how it differs from the reader's own photographs, and those
     /// are Live Photos on most phones.
     @Test

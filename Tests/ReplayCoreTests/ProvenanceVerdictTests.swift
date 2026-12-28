@@ -272,10 +272,10 @@ struct ProvenanceVerdictTests {
         #expect(ask(.photo, placed: false) == nil)
         #expect(ask(.video, placed: false) == nil)
         // Most headers that were read are those of saved pictures, and they say nothing about
-        // a clip that knows where it was filmed.
+        // a photograph that knows where it was taken.
         let saved = (0..<100).map { Self.asset("saved-\($0)", hasCameraMetadata: false) }
-        #expect(ask(.video, placed: true, of: saved) == CameraHeaderPrior.witnessed)
-        #expect(ask(.video, placed: false, of: saved) ?? 1 < 0.1)
+        #expect(ask(.photo, placed: true, of: saved) == CameraHeaderPrior.witnessed)
+        #expect(ask(.photo, placed: false, of: saved) ?? 1 < 0.1)
         // Where the library has answered for its own kind, that counts.
         let lost = (0..<100).map {
             Self.asset("old-\($0)", hasCameraMetadata: false, coordinate: Coordinate(latitude: 51.5, longitude: -0.1))

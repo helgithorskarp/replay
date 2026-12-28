@@ -99,6 +99,18 @@ public struct ProvenanceVerdict: Hashable, Sendable {
     private static let livePhotoIsSigned = !RuleSwitches.isDisabled("provenance.livePhotoIsSigned")
     /// More pixels than any phone's screen has, and fewer than its cameras make.
     private static let largerThanAScreen = 4_500_000
+    /// As many as nearly nothing has but what a camera took.
+    private static let asLargeAsACamera = 8_000_000
+
+    /// A still that a camera took by all that is known without opening its file. Where the
+    /// originals lie in iCloud that is most of a library, and the files that do get opened
+    /// are the small ones without a place, which were mostly sent or saved.
+    static func isProbablyACameras(_ asset: AssetRecord) -> Bool {
+        let origin = asset.provenance
+        return asset.mediaType != .video && !origin.headerWasRead && !origin.statesAcquisition
+            && (asset.coordinate != nil
+                || asset.pixelWidth * asset.pixelHeight >= asLargeAsACamera)
+    }
 
     /// The one derivation site. Everything else in the tree reads the
     /// accessors below.

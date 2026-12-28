@@ -21,7 +21,8 @@ import Foundation
 ///   and nobody keeps a doubt. What a messenger or a page leaves behind is smaller,
 ///   and lies among signed pictures.
 /// * Next to nothing in the library is signed. There is no camera to compare with,
-///   and nobody keeps a doubt.
+///   and nobody keeps a doubt. What a camera probably took and nobody has opened may
+///   well be signed.
 ///
 /// A phone's own screen speaks against a place and against the second case: a story
 /// saved out of an app is as tall as the screen and can keep where it was saved.
@@ -77,8 +78,10 @@ struct LostHeaders: Sendable {
         ownGoUnsigned = !unsigned.isEmpty
             && Double(unsigned.filter(looksLikeTheirOwn).count)
                 >= Self.goodPart * Double(unsigned.count)
+        let unopened = RuleSwitches.isDisabled("foreign.unopenedAreOwn")
+            ? 0 : assets.count(where: ProvenanceVerdict.isProbablyACameras)
         nothingIsSigned = ForeignWitness.trueRateLowerBound(
-            attested: unsigned.count, probed: signed + unsigned.count
+            attested: unsigned.count, probed: signed + unsigned.count + unopened
         ) > Self.hardlyAnySigned
     }
 

@@ -133,6 +133,21 @@ struct LostHeadersTests {
         #expect(accused(signed, others) == ["other"])
     }
 
+    @Test("What nobody has opened may well be signed")
+    func unopened() {
+        guard !RuleSwitches.isDisabled("foreign.unopenedAreOwn") else { return }
+        // The originals lie in iCloud, and only the small ones that were sent get opened.
+        let sent = pictures("sent", 100, size: (1280, 960), header: false)
+        for own in [
+            pictures("own", 30, header: nil),
+            pictures("own", 30, size: (1200, 1600), header: nil, place: true),
+        ] {
+            #expect(accused(sent, own) == ["sent"])
+        }
+        // What is small and knows no place could be anybody's.
+        #expect(accused(sent, pictures("small", 30, size: (1200, 1600), header: nil)) == [])
+    }
+
     @Test("A handful of pictures is no library")
     func tooFewToSay() {
         let saved = pictures("saved", 10, size: (1800, 1200), header: false)

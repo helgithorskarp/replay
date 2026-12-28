@@ -28,10 +28,10 @@ import Foundation
 ///    hard gate that convicts on a missing header (`condemnBar`,
 ///    `screenAcquisitionCorroborated`, `SavedContentProvenance`) keeps its
 ///    conservative reading.
-/// 3. In a cell below the sample floor what has a place counts as `witnessed`, and the
-///    others use the library's overall rate: most headers that were read belong to
-///    pictures somebody saved, and they say nothing about a clip that knows where it was
-///    filmed. A library that has not answered yet, as every one on its first evening, says
+/// 3. In a cell below the sample floor a still that has a place counts as `witnessed`, and
+///    the others use the library's overall rate: most headers that were read belong to
+///    pictures somebody saved, and they say nothing about one that knows where it was
+///    taken. A library that has not answered yet, as every one on its first evening, says
 ///    nothing about the others either.
 public struct CameraHeaderPrior: Hashable, Sendable {
     /// The provenance cell an asset falls in. Both coordinates are facts about
@@ -117,8 +117,8 @@ public struct CameraHeaderPrior: Hashable, Sendable {
         let provenance = asset.provenance
         if provenance.headerWasRead { return provenance.headerAttested ? 1 : 0 }
         let cell = Cell(asset)
-        let isWitnessed = cell.isWitnessed
-            && (overall == nil || !RuleSwitches.isDisabled("provenance.placeIsWitness"))
+        let isWitnessed = cell.isWitnessed && (overall == nil || cell.media != .video
+            && !RuleSwitches.isDisabled("provenance.placeIsWitness"))
         guard let guess = cells[cell] ?? (isWitnessed ? Self.witnessed : overall)
         else { return nil }
         // The midpoint means that nobody asked (`LostHeaders`), and this is an answer.

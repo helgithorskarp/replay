@@ -684,11 +684,7 @@ public enum CoreDedupePolicy {
         // The attestation twin of GPS-is-norm: a missing camera header convicts only on
         // a library whose probed capture-sized photos overwhelmingly carry one.
         // `ForeignWitness.headerIsNorm` is the single gate.
-        let probedLarge = largePhotos.filter { $0.provenance.headerWasRead }
-        let ownKeepTheirHeaders = ForeignWitness.headerIsNorm(
-            attested: probedLarge.filter { $0.provenance.headerAttested }.count,
-            probed: probedLarge.count
-        )
+        let ownKeepTheirHeaders = ForeignWitness.headerIsNorm(among: largePhotos)
         // Where clearly more was sent than taken, that says nothing about a photograph with
         // somebody in it. A landscape or a thing without a header is still a saved one, and
         // so is what has the shape of a screen.
