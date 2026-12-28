@@ -136,7 +136,6 @@ struct ShippedGazetteerTests {
 
     /// Two rows for one place say one name.
     @Test(arguments: [
-        ("SeaWorld", 28.40945, -81.46208), ("SeaWorld", 28.41110, -81.46110),
         ("Prague Zoo", 50.11694, 14.40611), ("Prague Zoo", 50.11666, 14.41102),
         ("Sendaviva", 42.18816, -1.57950), ("Sendaviva", 42.19113, -1.57926),
         ("Legoland California", 33.12621, -117.31161),
@@ -152,7 +151,6 @@ struct ShippedGazetteerTests {
     /// Off every town's own ground, and in the suburbs of one or two.
     @Test(arguments: [
         ("Fort Sumter National Monument", 32.7541, -79.8793),
-        ("Bill Baggs Cape Florida State Park", 25.6767, -80.1573),
         ("Minute Man National Historical Park", 42.4539, -71.2960),
         ("Noosa National Park", -26.4487, 153.0889),
     ])

@@ -18,27 +18,71 @@ struct RecognizedTextGateTests {
 
     @Test
     func theRingBoardsNameTheStadium() {
-        let reading = RecognizedTextGate.read(frames: [frame([
+        // Four ring boards in one photograph are one photograph: a name on a wrapper repeats
+        // as well. A second picture has to carry it.
+        let boards = frame([
             ("AURORA STADIUM", 1.0), ("AURORA STADIUM", 1.0),
             ("AURORA STADIUM", 1.0), ("AURORA STADIUM", 1.0)
-        ])])
-        #expect(reading.placeName == "Aurora Stadium")
+        ])
+        #expect(RecognizedTextGate.read(frames: [boards]).placeName == nil)
+        #expect(RecognizedTextGate.read(frames: [
+            boards, frame([("AURORA STADIUM", 0.5)])
+        ]).placeName == "Aurora Stadium")
     }
 
     @Test
     func threeSeparatePanelsAreOneName() {
+        // Three observations off three panels of a gate; the second frame reads the third short
+        // as `RIUM`, which corroborates it.
         let reading = RecognizedTextGate.read(frames: [
-            frame([("SILVER", 1.0), ("WILLOW", 1.0), ("GARDENS", 1.0)]),
-            frame([("SILVER", 1.0), ("WILLOW", 1.0), ("DENS", 1.0)])
+            frame([("CITY", 1.0), ("HARBOUR", 1.0), ("AQUARIUM", 1.0)]),
+            frame([("CITY", 1.0), ("HARBOUR", 1.0), ("RIUM", 1.0)])
         ])
-        #expect(reading.placeName == "Silver Willow Gardens")
+        #expect(reading.placeName == "City Harbour Aquarium")
+    }
+
+    /// A second picture that has the banner only as far as its edge has seen it too, though
+    /// the letter at the edge is half a letter and read as another.
+    @Test
+    func aBannerCutOffInTheSecondPictureIsTheSameBanner() {
+        func read(_ words: String, _ cut: String, _ confidence: Double = 0.5) -> String? {
+            RecognizedTextGate.read(
+                frames: [frame([(words, 1.0)]), frame([(cut, confidence)])]
+            ).placeName
+        }
+        #expect(read("Harbour Festival", "Harbour Fel") == "Harbour Festival")
+        #expect(read("CITY HARBOUR MARKET", "CITY HARBOUR MAF") == "City Harbour Market")
+        // Not without the word before it, in its place, nor with more than one letter wrong.
+        #expect(read("Harbour Festival", "Fel") == nil)
+        #expect(read("Harbour Festival", "Fel Harbour") == nil)
+        #expect(read("Harbour Festival", "Harbour Fel You") == nil)
+        #expect(read("Harbour Festival", "Harbour Fair") == nil)
+        #expect(read("Harbour Festival", "Harbour F") == nil)
+        // What was read without a doubt is a word of its own.
+        #expect(read("CITY MARKET", "CITY MAP", 1.0) == nil)
+        #expect(read("SCHOOL BUS", "SCHOOL BU") == nil)
+        // The words cut off in the same picture are no second one.
+        #expect(RecognizedTextGate.read(frames: [
+            frame([("Harbour Festival", 1.0), ("Harbour Fel", 0.5)])
+        ]).placeName == nil)
+    }
+
+    /// A child in the same shirt twice, the school bus, the place where the car stood.
+    @Test(arguments: [
+        "SCHOOL BUS", "LINCOLN SCHOOL BUS", "CAR PARK", "CITY CENTRE CAR PARK",
+        "JURASSIC WORLD", "HARBOUR TAXI STATION", "COACH STATION", "BUS LANE",
+        "MUSEUM BUS STOP", "VILLAGE CAR LOT",
+    ])
+    func whatDrivesAndWhatIsWornIsNoPlace(_ words: String) {
+        let seen = frame([(words, 1.0)])
+        #expect(RecognizedTextGate.read(frames: [seen, seen]).placeName == nil)
     }
 
     /// A painter, an airport and an inn have such a word in their names, and a museum may
     /// be about cars.
     @Test(arguments: [
         "Van Gogh Museum", "Van Nuys Airport", "Van Cortlandt Park", "Coach House Museum",
-        "Classic Car Museum", "London Bus Museum",
+        "Harbour Car Museum", "City Bus Museum",
     ])
     func aNameWithAVehicleInItIsAPlace(_ name: String) {
         let seen = frame([(name.uppercased(), 1.0)])
@@ -48,11 +92,14 @@ struct RecognizedTextGateTests {
     @Test
     func aRunOfCapitalisedFragmentsIsNotAName() {
         let reading = RecognizedTextGate.read(frames: [
-            frame([("QZX", 1.0), ("VPK", 1.0), ("MNB", 1.0)]),
-            frame([("SILVER", 1.0), ("WILLOW", 1.0), ("GARDENS", 1.0)]),
-            frame([("SILVER", 1.0), ("WILLOW", 1.0), ("DENS", 1.0)])
+            frame([
+                ("PUP", 1.0), ("TIC", 1.0), ("HASE", 1.0),
+                ("ETS", 1.0), ("ALL", 1.0), ("HA", 1.0)
+            ]),
+            frame([("CITY", 1.0), ("HARBOUR", 1.0), ("AQUARIUM", 1.0)]),
+            frame([("CITY", 1.0), ("HARBOUR", 1.0), ("RIUM", 1.0)])
         ])
-        #expect(reading.placeName == "Silver Willow Gardens")
+        #expect(reading.placeName == "City Harbour Aquarium")
     }
 
     @Test
