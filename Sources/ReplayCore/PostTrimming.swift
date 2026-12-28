@@ -37,7 +37,7 @@ extension PostSpec {
             post.cropRects.removeValue(forKey: id)
             post.videoTrims.removeValue(forKey: id)
         }
-        let members = kept.compactMap { assets[$0] }
+        let members = onItsOwnClock(kept.compactMap { assets[$0] })
             .sorted { $0.creationDate < $1.creationDate }
         guard var inputs = captionInputs,
               let earliest = members.first, let latest = members.last
@@ -72,6 +72,32 @@ extension PostSpec {
         post.captionFamily = caption.copy.family
         post.captionNamesNothing = caption.namesNothing
         return post
+    }
+
+    /// Its pictures at the time the post was told with. A camera on another zone's clock was
+    /// put right for that (`CameraClocks`), while its records keep the hour it wrote.
+    ///
+    /// No picture of a post lies outside its first and last moment. Those that seem to, and
+    /// all come inside by the same whole hours, are that camera's.
+    private func onItsOwnClock(_ members: [AssetRecord]) -> [AssetRecord] {
+        guard let inputs = captionInputs, !RuleSwitches.isDisabled("caption.correctedClock")
+        else { return members }
+        // A second for what a date loses when it is written to the file.
+        let first = inputs.startDate - 1, last = inputs.endDate + 1
+        func isInside(_ date: Date) -> Bool { first <= date && date <= last }
+        let strays = Set(members.filter { !isInside($0.creationDate) }.map(\.stableID))
+        guard !strays.isEmpty else { return members }
+        for hours in (1...14).flatMap({ [$0, -$0] }) {
+            let shift = Double(hours) * 3_600
+            let moved = members.map { asset in
+                guard strays.contains(asset.stableID) else { return asset }
+                var asset = asset
+                asset.creationDate += shift
+                return asset
+            }
+            if moved.allSatisfy({ isInside($0.creationDate) }) { return moved }
+        }
+        return members
     }
 
     /// The pictures this post can stand on alone: none, unless it began as one good

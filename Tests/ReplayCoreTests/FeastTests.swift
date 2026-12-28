@@ -137,6 +137,43 @@ import Testing
         #expect(Library("1980-01-01T00:10:00Z", zoneless: true).said(newYork) == ["1979"])
     }
 
+    /// A borrowed camera eight hours fast, at a party that ends before midnight.
+    @Test func aDeletedPictureDoesNotBringAWrongClockBack() throws {
+        var library = Library("2024-03-09T20:00:00Z")
+        let party = library.assets.indices.filter { library.day.contains(library.assets[$0].stableID) }
+        for (shot, at) in party.enumerated() {
+            let id = library.assets[at].stableID
+            // One picture of the phone says where it was.
+            library.assets[at].coordinate = shot == 0
+                ? Coordinate(latitude: 52, longitude: -21) : nil
+            library.assets[at].timeZoneIdentifier = shot == 0 ? "Europe/London" : nil
+            library.signals[id]?.faceRects = (0..<5).map {
+                NormalizedRect(x: 0.1 * Double($0), y: 0.3, width: 0.09, height: 0.12)
+            }
+            var print = [Double](repeating: 0, count: 16)
+            // The fourth shows what the second does, from beside the phone.
+            print[shot == 3 ? 1 : shot] = 1
+            print[8] = shot == 3 ? 0.45 : 0
+            library.signals[id]?.featureVector = print
+            guard shot >= 3 else { continue }
+            library.assets[at].pixelWidth = 6_000
+            library.assets[at].pixelHeight = 4_000
+            library.assets[at].creationDate += 8 * 3_600 - 1_140
+        }
+        let post = try #require(library.posts().max { $0.orderedAssetIDs.count < $1.orderedAssetIDs.count })
+        #expect(post.headline == "March 9, 2024")
+        let camera = Set(party.dropFirst(3).map { library.assets[$0].stableID })
+        try #require(!camera.isDisjoint(with: post.orderedAssetIDs))
+        let known = Dictionary(uniqueKeysWithValues: library.assets.map { ($0.stableID, $0) })
+        for gone in post.orderedAssetIDs {
+            let left = post.removing(
+                [gone], assets: known.filter { $0.key != gone }, deviceTimeZone: .gmt,
+                configuration: .default
+            )
+            #expect(left?.headline == "March 9, 2024")
+        }
+    }
+
     /// What somebody has read stays, whichever picture is deleted, and also in a feed that
     /// was made before anybody asked about feasts.
     @Test func aPostKeepsTheNameItWasReadWith() throws {
