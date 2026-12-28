@@ -516,7 +516,9 @@ enum CaptionOccasionFacts {
     }
 
     /// Whether a picture of the library's owner, of any year, shows Christmas at Christmas
-    /// time. One that somebody sent shows only that somebody else keeps it.
+    /// time. One that somebody sent shows only that somebody else keeps it, and while no
+    /// header is read it looks like any other, so a picture counts once it says itself that
+    /// a camera took it. Until then the day has its date, which is always true.
     static func keepsChristmas(
         _ assets: [AssetRecord], signals: [String: VisionSignals], deviceTimeZone: TimeZone
     ) -> Bool {
@@ -524,6 +526,7 @@ enum CaptionOccasionFacts {
             guard shows("Christmas", signals[asset.stableID]),
                   !asset.sourceHints.contains(.shared),
                   !asset.provenance.headerProvenAbsent,
+                  asset.provenance.attestsCapture || asset.provenance.hasCaptureCoordinate,
                   SavedContentProvenance.mayDescribe(asset) else { return false }
             let day = ReplayMath.localComponents(
                 asset.creationDate,

@@ -107,6 +107,23 @@ import Testing
         #expect(library.said() == ["December 24, 2023"])
     }
 
+    /// When the feed opens nobody has read a header yet, and a card somebody sent looks like
+    /// any other picture. Only one that a camera has to have taken shows whose tree it is.
+    @Test func aTreeCountsOnceItIsKnownWhoTookIt() {
+        func said(_ change: (inout AssetRecord) -> Void) -> Set<String> {
+            var library = Library("2023-12-24T12:00:00Z")
+            library.also("2021-12-18T12:00:00Z", shows: "christmas_tree") {
+                $0.coordinate = nil
+                change(&$0)
+            }
+            return library.said()
+        }
+        #expect(said { _ in } == ["December 24, 2023"])
+        #expect(said { $0.hasCameraMetadata = true } == ["Christmas 2023"])
+        #expect(said { $0.mediaType = .livePhoto } == ["Christmas 2023"])
+        #expect(said { $0.coordinate = Coordinate(latitude: 52, longitude: -21) } == ["Christmas 2023"])
+    }
+
     /// Half past nine in the morning of New Year's Day in Japan, by a camera that says
     /// neither where nor on which clock. In New York it is still the evening before.
     @Test func aFeastNeedsTheSameDayOnEveryClockTheLibraryKnows() throws {
