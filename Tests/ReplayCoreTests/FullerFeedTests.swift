@@ -38,6 +38,8 @@ struct FullerFeedTests {
         /// good part of the picture then.
         var mood: FaceExpression?
         var plate: GreyPlate?
+        /// How far the last of its faces stands from its place, in widths of that face.
+        var moved = 0.0
     }
 
     private let start = Date(timeIntervalSince1970: 1_700_000_000)
@@ -80,7 +82,8 @@ struct FullerFeedTests {
                 faceRects: (0..<f.faces).map {
                     let side = f.mood != nil && f.near ? 0.3 : f.near ? 0.15 : 0.06
                     return NormalizedRect(
-                        x: 0.1 + 0.2 * Double($0), y: 0.3, width: side, height: side
+                        x: 0.1 + 0.2 * Double($0) + ($0 == f.faces - 1 ? f.moved * side : 0),
+                        y: 0.3, width: side, height: side
                     )
                 },
                 sceneLabels: f.labels, featureVector: vector,
@@ -330,7 +333,7 @@ struct FullerFeedTests {
     @Test func theSameViewOutOfFocusIsNoCompany() {
         func pair(
             _ first: GreyPlate, _ second: GreyPlate, seconds: Double = 6, clip: Bool = false,
-            faces: Int = 0, mood: FaceExpression? = nil
+            faces: Int = 0, mood: FaceExpression? = nil, moved: Double = 0
         ) -> [String] {
             let one = Frame(
                 id: "one", day: 0, axis: 0, faces: faces,
@@ -338,7 +341,7 @@ struct FullerFeedTests {
             )
             let two = Frame(
                 id: "two", day: 0, minute: seconds / 60, axis: 0, turned: off(0.68),
-                faces: faces, clip: clip, mood: mood, plate: second
+                faces: faces, clip: clip, mood: mood, plate: second, moved: moved
             )
             return feed([[one]] + others, leaving: [two])[0]
         }
@@ -354,6 +357,12 @@ struct FullerFeedTests {
         let smile = FaceExpression(faces: 1, smiling: 1)
         #expect(pair(here, soft, faces: 1, mood: smile) == ["one", "two"])
         #expect(pair(here, soft, seconds: 60) == ["one", "two"])
+        // Two people, and one of them has moved: that is another moment.
+        for (first, second) in [(here, soft), (soft, here)] {
+            #expect(pair(first, second, seconds: 28, faces: 2) == ["one"])
+            #expect(pair(first, second, seconds: 28, faces: 2, moved: 0.4) == ["one"])
+            #expect(pair(first, second, seconds: 28, faces: 2, moved: 0.75) == ["one", "two"])
+        }
     }
 
     /// What another post shows is no company either: not the shot of a minute later, and

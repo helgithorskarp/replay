@@ -485,10 +485,29 @@ extension FeedRanker {
             let gap = abs(date(id).timeIntervalSince(date(other)))
             if gap > context.configuration.sameMomentWindow,
                SameShot.isNewCast(desk.signals[id], desk.signals[other]) { return true }
-            // The focus missed and the shutter pressed again: two prints, and one view.
+            // The focus missed and the shutter pressed again: two prints, and one view,
+            // unless somebody in it has moved.
             return !SameShot.linesUp(id, other, in: context.sameShot)
                 && (gap > SameShot.sceneWindow || isAnotherFace(id, other)
+                    || hasMoved(id, since: other) || hasMoved(other, since: id)
                     || !SameShot.differInFocus(id, other, in: context.sameShot))
+        }
+
+        /// Somebody's face in the one picture, and none in the other within half its width.
+        private func hasMoved(_ id: String, since other: String) -> Bool {
+            guard let asset = desk.assetsByID[id], let signal = desk.signals[id],
+                  let before = desk.signals[other] else { return false }
+            let tall = Double(asset.pixelHeight) / Double(max(1, asset.pixelWidth))
+            func between(_ one: NormalizedRect, _ two: NormalizedRect) -> Double {
+                hypot(
+                    one.x + one.width / 2 - two.x - two.width / 2,
+                    (one.y + one.height / 2 - two.y - two.height / 2) * tall
+                )
+            }
+            return signal.faceRects.contains { face in
+                face.width * face.height >= CoreDedupePolicy.companyFaceMinimumArea
+                    && !before.faceRects.contains { between($0, face) <= face.width / 2 }
+            }
         }
 
         /// Somebody close by who smiles in one of the two and not in the other.
