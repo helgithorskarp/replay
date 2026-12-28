@@ -427,6 +427,7 @@ extension FeedRanker {
                 (desk.isClip(id) || hasArrived(id) || sitting(of: id, among: post) <= ofOneThing)
                     && alreadyTold(id, in: post) < ofOneThing
                     && !(post + others).contains { isSecondLook(id, at: $0, inFilm: asFilm) }
+                    && !post.contains { SameShot.isSame(id, $0, in: context.sameShot) }
                     && !shown.contains { SameShot.isSame(id, $0, in: context.sameShot) }
             }
             let best = pool.sorted(by: isBetter)
@@ -460,10 +461,13 @@ extension FeedRanker {
                     && !hidden.contains { isSecondLook(id, at: $0) }
             }
             minute.sort(by: isBetter)
+            let elsewhere = shown.subtracting(own)
+            // Another post may have the best of the minute. Its second best is no company.
             while post.count < ofOneThing,
                   let next = minute.first(where: { id in
                       post.allSatisfy { isAnotherTake(id, of: $0) }
-                  }) {
+                  }),
+                  !elsewhere.contains(where: { SameShot.isSame(next, $0, in: context.sameShot) }) {
                 post.append(next)
             }
             return Array(post.dropFirst(own.count))
@@ -474,13 +478,17 @@ extension FeedRanker {
             let look = distance(id, other)
             guard id != other, look >= SameShot.retakeDistance else {
                 return look > SameShot.samePrint && isAnotherFace(id, other)
+                    && !SameShot.coincide(id, other, in: context.sameShot)
             }
             // In front of one wall the pixels line up whoever stands there. Within
             // seconds it was the detector that blinked.
-            let isLater = abs(date(id).timeIntervalSince(date(other)))
-                > context.configuration.sameMomentWindow
-            return isLater && SameShot.isNewCast(desk.signals[id], desk.signals[other])
-                || !SameShot.linesUp(id, other, in: context.sameShot)
+            let gap = abs(date(id).timeIntervalSince(date(other)))
+            if gap > context.configuration.sameMomentWindow,
+               SameShot.isNewCast(desk.signals[id], desk.signals[other]) { return true }
+            // The focus missed and the shutter pressed again: two prints, and one view.
+            return !SameShot.linesUp(id, other, in: context.sameShot)
+                && (gap > SameShot.sceneWindow || isAnotherFace(id, other)
+                    || !SameShot.differInFocus(id, other, in: context.sameShot))
         }
 
         /// Somebody close by who smiles in one of the two and not in the other.

@@ -69,6 +69,26 @@ struct SameShotTests {
         #expect(SameShot.leaving([.init(frames: page)], in: roll.context) == [["all of it"]])
     }
 
+    @Test("Nor when the panorama was taken on the way back, if it shows that view")
+    func aPanoramaLater() {
+        let shore = Scene(1), wide = (12_000, 4_000)
+        var roll = Roll()
+        roll.add("the shore", at: 0, print: 1, camera: true,
+                 plate: shore.plate(shape: (4, 3), x: 0.2, y: 0, side: 0.8))
+        roll.add("all of it", at: 2_640, print: 1, off: 0.61, camera: true,
+                 plate: shore.plate(shape: (3, 1), y: 0.1), shape: wide)
+        roll.add("the hills behind", at: 2_700, print: 1, off: 0.62, camera: true,
+                 plate: Scene(7).plate(shape: (3, 1)), shape: wide)
+        roll.add("all of it next day", at: 90_000, print: 1, off: 0.61, camera: true,
+                 plate: shore.plate(shape: (3, 1), y: 0.1), shape: wide)
+        func gone(_ other: String) -> [Set<String>] {
+            SameShot.leaving([.init(frames: ["the shore", other])], in: roll.context)
+        }
+        #expect(gone("all of it") == [["all of it"]])
+        #expect(gone("the hills behind") == [[]])
+        #expect(gone("all of it next day") == [[]])
+    }
+
     @Test("Inside one sitting the print has to be closer the more faces it holds")
     func insideOneSitting() {
         var roll = Roll()
@@ -254,6 +274,56 @@ struct SameShotTests {
         #expect(!SameShot.isCopy("best", "larger", in: context))
         #expect(!SameShot.outranks("larger", "best", in: context))
         #expect(SameShot.outranks("best", "same instant", in: context))
+    }
+
+    @Test("The heart goes with the picture, and the camera's own file keeps the day")
+    func theLovedCopyIsNoSource() throws {
+        var roll = Roll()
+        roll.add("camera", at: 0, print: 1, camera: true, plate: Scene(1).plate())
+        roll.add("again", at: 20, print: 1, off: 0.4, camera: true, plate: Scene(9).plate())
+        roll.add("loved copy", at: 9_000_000, print: 1, off: 0.3, size: 1_600, star: true,
+                 camera: false, plate: Scene(1).plate(gain: 0.9, lift: 8))
+        for at in 1...3 { roll.add("t\(at)", at: 1_000 * Double(at), print: 10 + at) }
+        let context = roll.context
+        #expect(SameShot.outranks("camera", "loved copy", in: context))
+        #expect(!SameShot.outranks("loved copy", "camera", in: context))
+        // Between two takes the heart still decides.
+        roll.add("loved take", at: 8, print: 1, off: 0.2, size: 1_600, star: true)
+        #expect(SameShot.outranks("loved take", "camera", in: roll.context))
+
+        // It protects the source as it did the copy, from the better telling too.
+        let gone = SameShot.leaving([
+            .init(frames: ["loved copy"]), .init(frames: ["camera"]),
+            .init(frames: ["t1", "again", "t2", "t3"]),
+        ], in: context)
+        #expect(gone == [["loved copy"], [], ["again"]])
+        let shown = try roll.rank([("copy", ["loved copy"])]).posts
+        #expect(shown.map(\.orderedAssetIDs) == [["camera"]])
+    }
+
+    @Test("Of two files no camera signed the older one is the source, unless it is tiny")
+    func theLargerCopyIsNoSource() throws {
+        var roll = Roll()
+        roll.add("old", at: 0, print: 1, size: 2_000, camera: false, plate: Scene(1).plate())
+        roll.add("enlarged", at: 9_000_000, print: 1, off: 0.1, size: 3_000, camera: false,
+                 plate: Scene(1).plate(gain: 0.95))
+        roll.add("from the chat", at: 0, print: 5, size: 900, camera: false,
+                 plate: Scene(2).plate())
+        roll.add("in full", at: 90_000, print: 5, off: 0.1, size: 4_000, camera: false,
+                 plate: Scene(2).plate(gain: 0.95))
+        roll.add("signed", at: 90_000, print: 7, size: 2_000, camera: true,
+                 plate: Scene(3).plate())
+        roll.add("wrongly dated", at: 0, print: 7, off: 0.1, size: 4_500, camera: false,
+                 plate: Scene(3).plate(gain: 0.95))
+        for (source, copy) in [
+            ("old", "enlarged"), ("in full", "from the chat"), ("signed", "wrongly dated"),
+        ] {
+            #expect(SameShot.isCopy(source, copy, in: roll.context))
+            #expect(SameShot.outranks(source, copy, in: roll.context), "\(source)")
+            #expect(!SameShot.outranks(copy, source, in: roll.context), "\(source)")
+            let shown = try roll.rank([("copy", [copy])]).posts
+            #expect(shown.map(\.orderedAssetIDs) == [[source]])
+        }
     }
 
     @Test("A photo outranks a clip of less than half its edge, and the reverse")
@@ -806,6 +876,27 @@ struct Scene {
             }
         }
         return GreyPlate(width: width, height: height, grey: bytes)!
+    }
+}
+
+extension GreyPlate {
+    /// The same picture with the focus missed: every pixel is the mean of those around it.
+    func outOfFocus(by reach: Int = 2) -> GreyPlate {
+        let sharp = pixels()!
+        var grey: [UInt8] = []
+        for y in 0..<sharp.height {
+            for x in 0..<sharp.width {
+                var sum: Float = 0, count: Float = 0
+                for row in max(0, y - reach)...min(sharp.height - 1, y + reach) {
+                    for column in max(0, x - reach)...min(sharp.width - 1, x + reach) {
+                        sum += sharp.values[row * sharp.width + column]
+                        count += 1
+                    }
+                }
+                grey.append(UInt8(sum / count))
+            }
+        }
+        return GreyPlate(width: sharp.width, height: sharp.height, grey: grey)!
     }
 }
 

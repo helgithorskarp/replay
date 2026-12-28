@@ -302,6 +302,88 @@ struct FullerFeedTests {
         #expect(pair(FaceExpression(faces: 1, shut: 1), off: 0.65) == ["one"])
     }
 
+    /// The still and the clip of one moment, pixel on pixel. Whoever read a smile in one of
+    /// them and none in the other read one of them wrong.
+    @Test func aSmileOnlyTheReaderSawIsNoOtherPicture() {
+        func pair(_ first: GreyPlate, _ second: GreyPlate, clip: Bool) -> [String] {
+            let one = Frame(
+                id: "one", day: 0, axis: 0, mood: FaceExpression(faces: 1, smiling: 1), plate: first
+            )
+            let two = Frame(
+                id: "two", day: 0, minute: 0.05, axis: 0, turned: off(0.52), clip: clip,
+                mood: FaceExpression(faces: 1), plate: second
+            )
+            return feed([[one]] + others, leaving: [two])[0]
+        }
+        let table = Scene(1)
+        for clip in [true, false] {
+            #expect(pair(table.plate(), table.plate(side: 0.96, gain: 0.9), clip: clip) == ["one"])
+            // In the same room somebody turned to the camera.
+            #expect(pair(
+                table.plate(people: 2), table.plate(people: 3), clip: clip
+            ) == ["one", "two"])
+        }
+    }
+
+    /// Pressed twice, and the focus missed once. Whether the sharp one came first or the
+    /// other, the second shows nothing new.
+    @Test func theSameViewOutOfFocusIsNoCompany() {
+        func pair(
+            _ first: GreyPlate, _ second: GreyPlate, seconds: Double = 6, clip: Bool = false,
+            faces: Int = 0, mood: FaceExpression? = nil
+        ) -> [String] {
+            let one = Frame(
+                id: "one", day: 0, axis: 0, faces: faces,
+                mood: mood.map { FaceExpression(faces: $0.faces) }, plate: first
+            )
+            let two = Frame(
+                id: "two", day: 0, minute: seconds / 60, axis: 0, turned: off(0.68),
+                faces: faces, clip: clip, mood: mood, plate: second
+            )
+            return feed([[one]] + others, leaving: [two])[0]
+        }
+        let here = Scene(1).plate(people: 2), again = Scene(1).plate(people: 3)
+        let soft = again.outOfFocus()
+        #expect(pair(here, again) == ["one", "two"])
+        #expect(pair(here, soft) == ["one"])
+        #expect(pair(here, soft, clip: true) == ["one"])
+        #expect(pair(here, again, clip: true) == ["one", "two"])
+        #expect(pair(soft, here) == ["one"])
+        // Something else out of focus, somebody who smiles now, and the view a minute on.
+        #expect(pair(here, Scene(4).plate(people: 3).outOfFocus()) == ["one", "two"])
+        let smile = FaceExpression(faces: 1, smiling: 1)
+        #expect(pair(here, soft, faces: 1, mood: smile) == ["one", "two"])
+        #expect(pair(here, soft, seconds: 60) == ["one", "two"])
+    }
+
+    /// What another post shows is no company either: not the shot of a minute later, and
+    /// not the copy a friend sent of an evening the feed tells on its own day.
+    @Test func whatAnotherPostShowsIsNoCompany() {
+        let alone = Frame(id: "alone", day: 0, axis: 0)
+        let shown = [Frame(id: "shown", day: 0, minute: 4, axis: 12), told[1]]
+        let again = Frame(
+            id: "again", day: 0, minute: 2, axis: 12, turned: off(0.3), worth: 0.6
+        )
+        #expect(feed([[alone]] + others, leaving: [again])[0] == ["alone", "again"])
+        #expect(feed([[alone], shown] + others, leaving: [again])[0] == ["alone"])
+        // Nor is what was left over beside it.
+        let rest = Frame(id: "rest", day: 0, minute: 0.4, axis: 0, turned: off(0.6))
+        #expect(feed([[alone]] + others, leaving: [rest])[0] == ["alone", "rest"])
+        #expect(feed([[alone], shown] + others, leaving: [again, rest])[0] == ["alone"])
+
+        let table = Scene(1).plate()
+        let evening = [
+            Frame(id: "evening", day: 70, axis: 12, faces: 5, plate: table),
+            Frame(id: "street", day: 70, minute: 60, axis: 20),
+        ]
+        let sent = Frame(
+            id: "sent", day: 0, minute: 0.5, axis: 12, turned: off(0.35), faces: 5,
+            header: false, place: false, plate: table
+        )
+        #expect(feed([[alone]] + others, leaving: [sent])[0] == ["alone", "sent"])
+        #expect(feed([[alone], evening] + others, leaving: [sent])[0] == ["alone"])
+    }
+
     /// In front of one wall the pixels line up whoever stands there.
     @Test func whoStoodThereAMomentAgoIsCompany() {
         func pair(faces: Int, seconds: Double) -> [String] {
@@ -686,6 +768,23 @@ struct FullerFeedTests {
         var rest = after
         if let place { rest.remove(at: place) }
         #expect(rest == before.map { $0.map(\.id) })
+    }
+
+    /// Pressed twice, and the focus missed once. The prints say two pictures, and the
+    /// pixels say one.
+    @Test func aPostNobodyToldShowsNoShotTwice() {
+        let table = Scene(1)
+        let day = [
+            Frame(id: "x", day: 100, axis: 40, worth: 0.7, plate: table.plate()),
+            Frame(
+                id: "x again", day: 100, minute: 0.1, axis: 40, turned: off(0.9), worth: 0.6,
+                plate: table.plate(x: 0.02, side: 0.96)
+            ),
+            Frame(id: "y", day: 100, minute: 30, axis: 44, worth: 0.6, plate: Scene(2).plate()),
+        ]
+        let after = feed([told] + others, leaving: day)
+        #expect(after.contains { Set($0) == ["x", "y"] })
+        #expect(!after.joined().contains("x again"))
     }
 
     /// It has to open on a photograph somebody would stop at.

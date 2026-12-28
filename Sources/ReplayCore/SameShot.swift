@@ -63,6 +63,11 @@ public enum SameShot {
     /// it is a copy of, whenever the two were dated. Of all the pairs six libraries show
     /// in their feeds none is closer than .35.
     static let samePrint = 0.30
+    /// How much less detail the picture out of focus has than the sharp one, and how well
+    /// the large things of the two agree. Of 736 pairs with one blurred take they find 300.
+    /// Of 435 that are equally sharp they take 24 for such a pair, each of them one view.
+    static let softness: Float = 0.90
+    static let sameOutline: Float = 0.55
 
     /// Everything the question needs, so a caller holding two ids can ask it.
     public struct Context: Sendable {
@@ -159,6 +164,23 @@ public enum SameShot {
         else { return false }
         let match = PlateDesk.shared.match(first, second)
         return isCopy(match) || match.fine >= takeDetail
+    }
+
+    /// They do so as well as those of two files of one picture.
+    static func coincide(_ a: String, _ b: String, in context: Context) -> Bool {
+        guard let first = context.plates[a], let second = context.plates[b]
+        else { return false }
+        return isCopy(PlateDesk.shared.match(first, second))
+    }
+
+    /// One view twice, and out of focus in one of the two. Its detail cannot line up
+    /// then. What is large lies where it lay, and only the detail is less.
+    static func differInFocus(_ a: String, _ b: String, in context: Context) -> Bool {
+        guard let first = context.plates[a]?.pixels(),
+              let second = context.plates[b]?.pixels() else { return false }
+        let one = first.crispness, two = second.crispness
+        return min(one, two) <= softness * max(one, two)
+            && first.outline.likeness(to: second.outline) >= sameOutline
     }
 
     private static func hasSamePrint(
@@ -283,13 +305,13 @@ public enum SameShot {
     // MARK: Which one stays
 
     /// Whether `a` takes `b`'s place for a reason a score cannot outvote: it is
-    /// the favourite, or the source `b` was copied from, or one is a clip and
-    /// the other a photo and `a` has at least twice the edge.
+    /// the source `b` was copied from, or the favourite of two takes, or one is a clip
+    /// and the other a photo and `a` has at least twice the edge.
     static func outranks(_ a: String, _ b: String, in context: Context) -> Bool {
         guard let left = context.assets[a], let right = context.assets[b]
         else { return false }
-        if left.isFavorite != right.isFavorite { return left.isFavorite }
         if isCopy(left, right, in: context) { return isSource(left, of: right) }
+        if left.isFavorite != right.isFavorite { return left.isFavorite }
         return (left.mediaType == .video) != (right.mediaType == .video)
             && max(left.pixelWidth, left.pixelHeight)
                 > 2 * max(right.pixelWidth, right.pixelHeight)
@@ -437,13 +459,19 @@ public enum SameShot {
         }
     }
 
-    /// Of two files of one picture: the favourite, else the larger file, else
-    /// the one that existed first.
+    /// Of two files of one picture: the one a camera signed, else the one that existed
+    /// first, for a picture saved again carries the day it was saved. What is less than
+    /// half as long as the other came through a chat, and is not the one to show. Whoever
+    /// marked one of them meant the picture, so a heart decides only between equals.
     static func isSource(_ a: AssetRecord, of b: AssetRecord) -> Bool {
-        if a.isFavorite != b.isFavorite { return a.isFavorite }
+        let signed = (a.provenance.attestsCapture, b.provenance.attestsCapture)
+        if signed.0 != signed.1 { return signed.0 }
+        let edges = (max(a.pixelWidth, a.pixelHeight), max(b.pixelWidth, b.pixelHeight))
+        if min(edges.0, edges.1) * 2 < max(edges.0, edges.1) { return edges.0 > edges.1 }
+        if a.creationDate != b.creationDate { return a.creationDate < b.creationDate }
         let areas = (a.pixelWidth * a.pixelHeight, b.pixelWidth * b.pixelHeight)
         if areas.0 != areas.1 { return areas.0 > areas.1 }
-        if a.creationDate != b.creationDate { return a.creationDate < b.creationDate }
+        if a.isFavorite != b.isFavorite { return a.isFavorite }
         return a.stableID < b.stableID
     }
 
@@ -564,9 +592,14 @@ public enum SameShot {
                         && outranks(other, id, in: context)
                         && !(home[other] == post && place == 0)
                 }
+                // Whichever file has the heart, the picture is loved.
+                let isLoved = ([id] + twins).contains {
+                    context.assets[$0]?.isFavorite == true
+                        && ($0 == id || isCopy(id, $0, in: context))
+                }
                 claims.append(Claim(post: post, id: id, place: place, rank: [
                     telling.isLocked ? 1 : 0,
-                    context.assets[id]?.isFavorite == true ? 1 : 0,
+                    isLoved ? 1 : 0,
                     outranked ? 0 : 1,
                     telling.frames.count > 1 ? 1 : 0,
                     telling.isBag ? 0 : 1,
@@ -605,18 +638,19 @@ public enum SameShot {
     }
 
     /// A photo and, seconds later, the panorama of the same view. On one page
-    /// they are that view twice.
+    /// they are that view twice. Later on the walk they are if the pixels say so too.
     private static func isPanoramaOfIt(
         _ a: String, _ b: String, in context: Context
     ) -> Bool {
         guard !RuleSwitches.isDisabled("shot.sitting"),
               let left = context.assets[a], let right = context.assets[b],
               isPanorama(left) != isPanorama(right),
-              abs(left.creationDate.timeIntervalSince(right.creationDate))
-                <= context.configuration.sameMomentWindow,
-              let one = context.signals[a]?.featureVector,
-              let two = context.signals[b]?.featureVector else { return false }
-        return isWithin(onePressDistance, one, two)
+              let one = context.signals[a], let two = context.signals[b],
+              isWithin(onePressDistance, one.featureVector, two.featureVector)
+        else { return false }
+        let gap = abs(left.creationDate.timeIntervalSince(right.creationDate))
+        return gap <= context.configuration.sameMomentWindow
+            || gap <= stillWindow && !isNewCast(one, two) && coincide(a, b, in: context)
     }
 
     private static func isPanorama(_ asset: AssetRecord) -> Bool {
@@ -702,5 +736,68 @@ public enum SameShot {
                 <= sceneWindow
         else { return false }
         return !isNewCast(context.signals[a], context.signals[b])
+    }
+}
+
+private extension GreyPixels {
+    /// How much a pixel differs from its neighbours, for what it differs from those four
+    /// further on: a dark or a flat picture is not a blurred one.
+    var crispness: Float {
+        var near: Float = 0, far: Float = 1
+        for y in 1..<(height - 4) {
+            for at in (y * width + 1)..<((y + 1) * width - 4) {
+                let here = values[at]
+                near += abs(
+                    4 * here - values[at - 1] - values[at + 1]
+                        - values[at - width] - values[at + width]
+                )
+                far += abs(values[at + 4] - here) + abs(values[at + 4 * width] - here)
+            }
+        }
+        return near / far
+    }
+
+    /// The picture at a quarter of its size, with the light around each place taken out.
+    var outline: GreyPixels {
+        func mean(_ from: GreyPixels, _ across: Range<Int>, _ down: Range<Int>) -> Float {
+            let columns = across.clamped(to: 0..<from.width)
+            let rows = down.clamped(to: 0..<from.height)
+            return rows.reduce(0) { sum, y in
+                columns.reduce(sum) { $0 + from.values[y * from.width + $1] }
+            } / Float(columns.count * rows.count)
+        }
+        func made(_ tone: (Int, Int) -> Float) -> GreyPixels {
+            let width = width / 4, height = height / 4
+            return GreyPixels(width: width, height: height, values: (0..<width * height).map {
+                tone($0 % width, $0 / width)
+            })
+        }
+        let small = made { x, y in mean(self, 4 * x..<4 * x + 4, 4 * y..<4 * y + 4) }
+        return made { x, y in
+            small.values[y * small.width + x] - mean(small, x - 3..<x + 4, y - 3..<y + 4)
+        }
+    }
+
+    /// The best correlation of two outlines, moved by up to an eighth of their length.
+    func likeness(to other: GreyPixels) -> Float {
+        var best: Float = 0
+        for dy in -3...3 {
+            for dx in -3...3 {
+                var shared: Float = 0, mine: Float = 0, its: Float = 0, count = 0
+                for y in stride(from: max(0, dy), to: min(height, other.height + dy), by: 1) {
+                    for x in stride(from: max(0, dx), to: min(width, other.width + dx), by: 1) {
+                        let one = values[y * width + x]
+                        let two = other.values[(y - dy) * other.width + x - dx]
+                        shared += one * two
+                        mine += one * one
+                        its += two * two
+                        count += 1
+                    }
+                }
+                guard 10 * count >= 6 * max(values.count, other.values.count) else { continue }
+                best = max(best, shared / max(1, mine * its).squareRoot())
+            }
+        }
+        return best
     }
 }
