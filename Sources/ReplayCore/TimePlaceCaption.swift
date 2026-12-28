@@ -508,14 +508,24 @@ enum CaptionOccasionFacts {
         "New Year's Eve": ["fireworks", "sparkler", "sparkling_wine"],
     ]
 
-    /// One bar for all these words. Of the pictures of thirteen invented people every wrong
-    /// one lies below .37 (dancers as costumes, a wedding as a Christmas tree, a staircase
-    /// as a bouquet) and all from .43 on are right.
-    private static let certain = 0.5
+    /// How sure the reader of pictures has to be. Measured on the pictures of twenty
+    /// libraries that carry one of the words, looked at one by one.
+    ///
+    /// Christmas: all 48 from .32 to .96 show it, among them a lit tree in a dark room
+    /// (.45 and .48) and presents in Christmas paper (.42). The surest wrong one is a guest
+    /// at a wedding in June (.23).
+    ///
+    /// The other feasts: between .35 and .55 the surest wrong one is a cracked telephone as
+    /// a spider's web (.48), and below it right and wrong are mixed: cut pumpkins and
+    /// sparklers, dancers as costumes, the wreaths on a grave as a bouquet. Of the 69 from
+    /// .49 on one is wrong, a gift (.79) that nobody can see beside a Christmas tree.
+    private static func certain(_ feast: String) -> Double { feast == "Christmas" ? 0.4 : 0.5 }
 
     private static func shows(_ feast: String, _ signal: VisionSignals?) -> Bool {
         guard let signal, let words = signs[feast] else { return false }
-        return signal.sceneLabels.contains { $0.confidence >= certain && words.contains($0.label) }
+        return signal.sceneLabels.contains {
+            $0.confidence >= certain(feast) && words.contains($0.label)
+        }
     }
 
     /// Whether a picture of the library's owner, of any year, shows Christmas at Christmas
@@ -663,6 +673,23 @@ public struct DayWitness: Codable, Hashable, Sendable {
     /// The library's clocks furthest west and furthest east, in seconds from Greenwich,
     /// where the pictures do not say which is theirs.
     var clocks: [Int]
+}
+
+/// A picture's date in the library, and the one its post was told with.
+public struct MovedClock: Codable, Hashable, Sendable {
+    var recorded: Date
+    var told: Date
+
+    /// Of the same pictures in the same order, those with another date.
+    static func between(_ recorded: [AssetRecord], _ told: [AssetRecord]) -> [String: MovedClock] {
+        var clocks: [String: MovedClock] = [:]
+        for (before, after) in zip(recorded, told) where before.creationDate != after.creationDate {
+            clocks[after.stableID] = MovedClock(
+                recorded: before.creationDate, told: after.creationDate
+            )
+        }
+        return clocks
+    }
 }
 
 /// The clock a camera went by. One that never writes a place writes it all the same, in the

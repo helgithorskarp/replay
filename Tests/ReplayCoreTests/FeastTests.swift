@@ -37,11 +37,14 @@ import UniformTypeIdentifiers
         }
 
         /// The first ordinary day, moved and given something to show.
-        mutating func also(_ date: String, shows label: String, as change: (inout AssetRecord) -> Void = { _ in }) {
+        mutating func also(
+            _ date: String, shows label: String, sure: Double = 0.9,
+            as change: (inout AssetRecord) -> Void = { _ in }
+        ) {
             for shot in 0..<6 {
                 assets[shot].creationDate = ISO8601DateFormatter().date(from: date)!
                     .addingTimeInterval(Double(shot) * 600)
-                signals[assets[shot].stableID]?.sceneLabels.append(SceneLabel(label, confidence: 0.9))
+                signals[assets[shot].stableID]?.sceneLabels.append(SceneLabel(label, confidence: sure))
                 change(&assets[shot])
             }
         }
@@ -110,6 +113,49 @@ import UniformTypeIdentifiers
         #expect(library.said() == ["December 24, 2023"])
     }
 
+    /// Five takes of the tree, and a last one on which it is hard to see. One of them is left
+    /// when the repeats are dropped, and it need not be the clear one.
+    @Test func theTreeIsLookedForAmongTheRepeatsToo() {
+        func said(_ change: (inout Library) -> Void = { _ in }) -> Set<String> {
+            var library = Library("2023-12-24T12:00:00Z")
+            library.also("2021-12-18T12:00:00Z", shows: "christmas_tree")
+            for shot in 0..<6 {
+                let id = "roll-0-\(shot)"
+                library.assets[shot].creationDate = ISO8601DateFormatter()
+                    .date(from: "2021-12-18T12:00:00Z")! + Double(shot) * 2
+                library.signals[id]?.featureVector = (0..<16).map { $0 == 3 ? 1 : 0.001 * Double(shot) }
+                library.signals[id]?.faceRects = []
+                library.signals[id]?.aestheticScore = 0.5 + Double(shot) / 20
+            }
+            library.signals["roll-0-5"]?.sceneLabels.removeAll { $0.label == "christmas_tree" }
+            library.signals["roll-0-5"]?.sceneLabels.append(SceneLabel("christmas_tree", confidence: 0.3))
+            change(&library)
+            return library.said()
+        }
+        #expect(said() == ["Christmas 2023"])
+        // What a wall has turned away is still no sign.
+        #expect(said { library in
+            for shot in 0..<6 {
+                library.signals["roll-0-\(shot)"]?.isUtility = true
+                library.signals["roll-0-\(shot)"]?.aestheticScore = -0.5
+            }
+        } == ["December 24, 2023"])
+    }
+
+    /// A lit tree in a dark room is one, though the reader of pictures is only half sure. A
+    /// cracked telephone is no spider's web, and it is just as sure of that.
+    @Test func christmasIsSeenSoonerThanTheOtherFeasts() {
+        func said(_ sure: Double) -> Set<String> {
+            var library = Library("2026-12-24T12:00:00Z")
+            library.also("2026-12-16T02:25:00Z", shows: "christmas_tree", sure: sure)
+            return library.said()
+        }
+        #expect(said(0.448) == ["Christmas 2026"])
+        #expect(said(0.3) == ["December 24, 2026"])
+        #expect(Library("2023-12-24T12:00:00Z", shown: "christmas_decoration", sure: 0.448).said() == ["Christmas 2023"])
+        #expect(Library("2023-10-31T12:00:00Z", shown: "spiderweb", sure: 0.483).said() == ["October 31, 2023"])
+    }
+
     /// When the feed opens nobody has read a header yet, and a card somebody sent looks like
     /// any other picture. Only one that a camera has to have taken shows whose tree it is.
     @Test func aTreeCountsOnceItIsKnownWhoTookIt() {
@@ -175,14 +221,14 @@ import UniformTypeIdentifiers
             print[shot == 3 ? 1 : shot] = 1
             print[8] = shot == 3 ? 0.45 : 0
             library.signals[id]?.featureVector = print
-            guard shot >= 3 else { continue }
+            guard shot >= 2 else { continue }
             library.assets[at].pixelWidth = 6_000
             library.assets[at].pixelHeight = 4_000
             library.assets[at].creationDate += 8 * 3_600 - 1_140
         }
         let post = try #require(library.posts().max { $0.orderedAssetIDs.count < $1.orderedAssetIDs.count })
         #expect(post.headline == "March 9, 2024")
-        let camera = Set(party.dropFirst(3).map { library.assets[$0].stableID })
+        let camera = Set(party.dropFirst(2).map { library.assets[$0].stableID })
         try #require(!camera.isDisjoint(with: post.orderedAssetIDs))
         let known = Dictionary(uniqueKeysWithValues: library.assets.map { ($0.stableID, $0) })
         for gone in post.orderedAssetIDs {
@@ -192,6 +238,31 @@ import UniformTypeIdentifiers
             )
             #expect(left?.headline == "March 9, 2024")
         }
+
+        // Also when only that camera's pictures are left, and after the feed was written to
+        // the disk and read again.
+        let phone = Set(post.orderedAssetIDs).subtracting(camera)
+        try #require(!phone.isEmpty)
+        let read = try JSONDecoder().decode(PostSpec.self, from: JSONEncoder().encode(post))
+        func without(_ gone: Set<String>, _ assets: [String: AssetRecord]) -> PostSpec? {
+            read.removing(gone, assets: assets, deviceTimeZone: .gmt, configuration: .default)
+        }
+        let alone = try #require(without(phone, known))
+        #expect(alone.headline == "March 9, 2024")
+        let more = alone.removing(
+            [alone.orderedAssetIDs[0]], assets: known, deviceTimeZone: .gmt, configuration: .default
+        )
+        #expect(more == nil || more?.headline == "March 9, 2024")
+
+        // Once somebody has put the camera's dates right in Photos, those count.
+        var right = known
+        for id in camera { right[id]?.creationDate -= 32 * 3_600 }
+        #expect(without(phone, right)?.headline == "March 8, 2024")
+    }
+
+    /// Only a post with a borrowed camera carries its clock.
+    @Test func nearlyEveryPostHasNoOtherClock() {
+        #expect(Library("2024-03-09T20:00:00Z").feed().allSatisfy { $0.captionInputs?.movedClocks == nil })
     }
 
     /// What somebody has read stays, whichever picture is deleted, and also in a feed that
@@ -389,7 +460,14 @@ import UniformTypeIdentifiers
         #expect(try left(tree, "Christmas 2023", movedBy: 366 * 24) == "Christmas 2024")
         let costume = Library("2023-10-31T12:00:00Z", shown: "costume")
         #expect(try left(costume, "Halloween 2023", movedBy: 3 * 24) == "November 3, 2023")
+        // Whole hours are how somebody puts a trip right that the phone had dated at home.
+        let trip = Library("2024-03-09T20:00:00Z")
+        for hours in [5.0, 8, 9, 14] {
+            #expect(try left(trip, "March 9, 2024", movedBy: hours) == "March 10, 2024")
+        }
+        #expect(try left(Library("2024-03-09T06:00:00Z"), "March 9, 2024", movedBy: -9) == "March 8, 2024")
         let eve = Library("2023-12-31T20:00:00Z")
+        #expect(try left(eve, "New Year's Eve 2023", movedBy: 5) == "New Year's Day 2024")
         #expect(try left(eve, "New Year's Eve 2023", movedBy: 26) == "New Year's Day 2024")
         // Half of the pictures are now of the day after.
         #expect(try left(eve, "New Year's Eve 2023", movedBy: 2.6) == "December 31 to January 1, 2024")

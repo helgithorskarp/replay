@@ -356,6 +356,7 @@ public enum ReplayPipeline {
         // resolved once, before any stage reads either. See `normalized()` for
         // why this is a shared function rather than two lines here.
         let input = rawInput.normalized()
+        let movedClocks = MovedClock.between(rawInput.assets, input.assets)
 
         // The rules are part of the post. A retained post's grouping is frozen at
         // mint, so a queue carried across a rule change would show old defects beside
@@ -799,6 +800,11 @@ public enum ReplayPipeline {
         let placeNamer = Self.placeNamer(
             for: input, over: prefilter.includedAssets, places: places
         )
+        // A repeat of a picture shows what is on it as well as the one that was kept.
+        let turnedAway = Set(dedupe.decisions.compactMap { decision -> String? in
+            guard case .junk = decision.disposition else { return nil }
+            return decision.assetID
+        })
         let generationContext = PostGenerationContext(
             assets: eventAssets,
             signals: input.signals,
@@ -810,6 +816,7 @@ public enum ReplayPipeline {
             events: events,
             calibration: survivorCalibration,
             placeIdentity: places,
+            withRepeats: prefilter.includedAssets.filter { !turnedAway.contains($0.stableID) },
             downloadSessionAssetIDs: Set(dedupe.downloadSessionAssetIDs),
             placeNamer: placeNamer,
             sameShot: sameShot
@@ -1077,7 +1084,9 @@ public enum ReplayPipeline {
         let reached = state.streamingReveal?.reachedPostIDs ?? []
         for post in rankingResult.rejoined ?? [] where !reached.contains(post.id) {
             if let place = state.queue.firstIndex(where: { $0.id == post.id }) {
-                state.queue[place] = post
+                let joined = Set(post.orderedAssetIDs)
+                    .subtracting(state.queue[place].orderedAssetIDs)
+                state.queue[place] = post.keeping(movedClocks, of: joined)
             }
         }
         // The queue must never hold two posts with one id: the pager's diffable
@@ -1087,6 +1096,7 @@ public enum ReplayPipeline {
         // reader may have seen it.
         var queueIDs = Set(state.queue.map(\.id))
         let novelPosts = rankingResult.posts.filter { queueIDs.insert($0.id).inserted }
+            .map { $0.keeping(movedClocks, of: Set($0.orderedAssetIDs)) }
         if novelPosts.count != rankingResult.posts.count {
             errors.append(
                 "queue-append dropped \(rankingResult.posts.count - novelPosts.count) duplicate post id(s)"

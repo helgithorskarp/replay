@@ -136,6 +136,7 @@ public struct PostGenerationContext: Sendable {
         events: [CaptureEvent] = [],
         calibration: CalibrationPopulation? = nil,
         placeIdentity: PlaceIdentity? = nil,
+        withRepeats: [AssetRecord]? = nil,
         downloadSessionAssetIDs: Set<String> = [],
         placeNamer: PlaceNamer? = nil,
         sameShot: SameShot.Context? = nil
@@ -250,7 +251,7 @@ public struct PostGenerationContext: Sendable {
         knownZones = Set(captionZoneTimeline.map(\.identifier)).sorted()
             .compactMap(TimeZone.init(identifier:))
         keepsChristmas = CaptionOccasionFacts.keepsChristmas(
-            assets, signals: signals, deviceTimeZone: deviceTimeZone
+            withRepeats ?? assets, signals: signals, deviceTimeZone: deviceTimeZone
         )
         if let head = configuration.worthinessProbe {
             let looks = RuleSwitches.isDisabled("interest.scenery")

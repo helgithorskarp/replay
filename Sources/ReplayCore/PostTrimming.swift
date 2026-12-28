@@ -37,7 +37,7 @@ extension PostSpec {
             post.cropRects.removeValue(forKey: id)
             post.videoTrims.removeValue(forKey: id)
         }
-        let members = onItsOwnClock(kept.compactMap { assets[$0].map(asItWasTold) })
+        let members = kept.compactMap { assets[$0].map(asItWasTold).map(onItsOwnClock) }
             .sorted { $0.creationDate < $1.creationDate }
         guard var inputs = captionInputs,
               let earliest = members.first, let latest = members.last
@@ -90,30 +90,29 @@ extension PostSpec {
         return asset
     }
 
-    /// Its pictures at the time the post was told with. A camera on another zone's clock was
-    /// put right for that (`CameraClocks`), while its records keep the hour it wrote.
-    ///
-    /// No picture of a post lies outside its first and last moment. Those that seem to, and
-    /// all come inside by the same whole hours, are that camera's.
-    private func onItsOwnClock(_ members: [AssetRecord]) -> [AssetRecord] {
-        guard let inputs = captionInputs, !RuleSwitches.isDisabled("caption.correctedClock")
-        else { return members }
+    /// A picture at the time the post was told with. A camera on another zone's clock was put
+    /// right for that (`CameraClocks`), while its record keeps the hour it wrote. Once the
+    /// record has another date than then, somebody has put it right, and that one counts.
+    private func onItsOwnClock(_ asset: AssetRecord) -> AssetRecord {
         // A second for what a date loses when it is written to the file.
-        let first = inputs.startDate - 1, last = inputs.endDate + 1
-        func isInside(_ date: Date) -> Bool { first <= date && date <= last }
-        let strays = Set(members.filter { !isInside($0.creationDate) }.map(\.stableID))
-        guard !strays.isEmpty else { return members }
-        for hours in (1...14).flatMap({ [$0, -$0] }) {
-            let shift = Double(hours) * 3_600
-            let moved = members.map { asset in
-                guard strays.contains(asset.stableID) else { return asset }
-                var asset = asset
-                asset.creationDate += shift
-                return asset
-            }
-            if moved.allSatisfy({ isInside($0.creationDate) }) { return moved }
-        }
-        return members
+        guard let moved = captionInputs?.movedClocks?[asset.stableID],
+              abs(asset.creationDate.timeIntervalSince(moved.recorded)) < 1,
+              !RuleSwitches.isDisabled("caption.correctedClock")
+        else { return asset }
+        var asset = asset
+        asset.creationDate = moved.told
+        return asset
+    }
+
+    /// This post, knowing which of these pictures it was told with at another time than
+    /// their records have.
+    func keeping(_ clocks: [String: MovedClock], of ids: Set<String>) -> PostSpec {
+        let moved = clocks.filter { ids.contains($0.key) }
+        guard !moved.isEmpty, captionInputs != nil else { return self }
+        var post = self
+        post.captionInputs?.movedClocks = (captionInputs?.movedClocks ?? [:])
+            .merging(moved) { _, new in new }
+        return post
     }
 
     /// The pictures this post can stand on alone: none, unless it began as one good

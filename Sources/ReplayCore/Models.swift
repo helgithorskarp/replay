@@ -920,6 +920,9 @@ public struct CaptionInputs: Codable, Hashable, Sendable {
     /// What was known about the day when the post was made. A post without it was made
     /// before anybody asked, and keeps the words it has.
     public var dayWitness: DayWitness?
+    /// The pictures from a camera on another zone's clock, which `CameraClocks` put right
+    /// before the post was told. Nearly every post has none.
+    public var movedClocks: [String: MovedClock]?
 
     // MARK: - Facts measured when the post is built
 
@@ -1033,7 +1036,8 @@ public struct CaptionInputs: Codable, Hashable, Sendable {
         placeFirstVisit: Bool = false,
         placeEverReturned: Bool = false,
         placeHomecomingAfterDays: Int? = nil,
-        dayWitness: DayWitness? = nil
+        dayWitness: DayWitness? = nil,
+        movedClocks: [String: MovedClock]? = nil
     ) {
         self.startDate = startDate
         self.endDate = endDate
@@ -1073,6 +1077,7 @@ public struct CaptionInputs: Codable, Hashable, Sendable {
         self.placeEverReturned = placeEverReturned
         self.placeHomecomingAfterDays = placeHomecomingAfterDays
         self.dayWitness = dayWitness
+        self.movedClocks = movedClocks
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -1115,6 +1120,7 @@ public struct CaptionInputs: Codable, Hashable, Sendable {
         case placeEverReturned
         case placeHomecomingAfterDays
         case dayWitness
+        case movedClocks
     }
 
     public init(from decoder: Decoder) throws {
@@ -1223,6 +1229,9 @@ public struct CaptionInputs: Codable, Hashable, Sendable {
         dayWitness = try container.decodeIfPresent(
             DayWitness.self, forKey: .dayWitness
         )
+        movedClocks = try container.decodeIfPresent(
+            [String: MovedClock].self, forKey: .movedClocks
+        )
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -1284,6 +1293,7 @@ public struct CaptionInputs: Codable, Hashable, Sendable {
             placeHomecomingAfterDays, forKey: .placeHomecomingAfterDays
         )
         try container.encodeIfPresent(dayWitness, forKey: .dayWitness)
+        try container.encodeIfPresent(movedClocks, forKey: .movedClocks)
     }
 }
 
