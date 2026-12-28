@@ -164,22 +164,47 @@ struct ForeignWitnessArmingTests {
         #expect(disposition(of: save, on: small) == .available)
     }
 
+    /// A picture out of a browser, in a size that no photograph has.
+    private var wide: AssetRecord {
+        var wide = save
+        (wide.pixelWidth, wide.pixelHeight) = (1_920, 1_080)
+        return wide
+    }
+
+    /// So many photographs of one size, one a day.
+    private func roll(
+        _ name: String, _ count: Int, header: Bool?, _ media: MediaType = .photo, since: Int = 0,
+        size: (Int, Int) = (4_032, 3_024)
+    ) -> [AssetRecord] {
+        (0..<count).map {
+            AssetRecord(
+                stableID: "\(name)-\($0)",
+                creationDate: Date(timeIntervalSince1970: 1_700_000_000 + Double(since + $0) * 86_400),
+                mediaType: media, pixelWidth: size.0, pixelHeight: size.1, hasCameraMetadata: header
+            )
+        }
+    }
+
+    /// What was copied from the phone before this one lost its headers, and all of it was
+    /// opened. It says nothing about the photographs of today, which lie in iCloud. Where both
+    /// phones took the same size, the greater number decides.
+    @Test
+    func aFormerPhoneSaysNothingAboutTheOneAfterIt() {
+        guard bound, !RuleSwitches.isDisabled("wall.probedForeign"),
+              !RuleSwitches.isDisabled("wall.savedImage"),
+              !RuleSwitches.isDisabled("foreign.unopenedAreOwn") else { return }
+        for (count, size) in [(20, (3_264, 2_448)), (136, (3_264, 2_448)), (400, (3_264, 2_448)), (136, (4_032, 3_024))] {
+            let former = roll("former", count, header: false, size: size)
+            let own = roll("own", 287, header: nil, since: 400)
+            #expect(disposition(of: wide, on: former + own) == .junk(reason: .savedImage), "\(count) \(size)")
+        }
+    }
+
     /// Scans, or an export that drops the headers: every file was opened, none names a camera,
     /// and `LostHeaders` keeps no doubt of them. They still say that headers are not the norm.
     @Test
     func openedFilesThatNameNoCameraOutvoteTheOthers() {
         guard bound else { return }
-        func roll(_ name: String, _ count: Int, header: Bool?, _ media: MediaType, since: Int = 0) -> [AssetRecord] {
-            (0..<count).map {
-                AssetRecord(
-                    stableID: "\(name)-\($0)",
-                    creationDate: Date(timeIntervalSince1970: 1_700_000_000 + Double(since + $0) * 86_400),
-                    mediaType: media, pixelWidth: 4_032, pixelHeight: 3_024, hasCameraMetadata: header
-                )
-            }
-        }
-        var wide = save
-        (wide.pixelWidth, wide.pixelHeight) = (1_920, 1_080)
         for media in [MediaType.photo, .livePhoto] {
             let opened = roll("opened", 100, header: false, media)
             #expect(disposition(of: wide, on: opened) == .available, "\(media)")

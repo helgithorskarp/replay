@@ -48,7 +48,7 @@ struct LostHeaders: Sendable {
     /// apart from one that nobody has opened (`AssetRecord.isExcusedForItsHeader`).
     static let ofAFormerPhone = CameraHeaderPrior.witnessed.nextUp
 
-    private struct Size: Hashable {
+    struct Size: Hashable {
         let long, short: Int
         init(_ asset: AssetRecord) {
             long = max(asset.pixelWidth, asset.pixelHeight)

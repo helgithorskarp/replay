@@ -21,18 +21,25 @@ public enum ForeignWitness {
 
     /// The same over photographs of which some or all have not been opened. Those a camera
     /// probably took count as signed until enough have been, but never as more than a few:
-    /// a library whose own files were opened and name no camera must be able to say so, also
-    /// where `LostHeaders` keeps no doubt of them.
+    /// a library whose own files were opened and name no camera must be able to say so.
+    ///
+    /// It must also where `LostHeaders` keeps no doubt of those files. A former phone says
+    /// nothing about the one after it, which takes pictures of another size, so its own
+    /// count only against unopened ones of the same size.
     static func headerIsNorm(among photographs: [AssetRecord]) -> Bool {
         let opened = photographs.filter(\.provenance.headerWasRead)
         let signed = opened.count(where: \.provenance.headerAttested)
-        let unopened = RuleSwitches.isDisabled("foreign.unopenedAreOwn") ? 0
-            : min(12, photographs.count(where: ProvenanceVerdict.isProbablyACameras))
-        let excused = photographs.count(where: \.isExcusedForItsHeader)
-        return headerIsNorm(attested: signed, probed: opened.count)
-            || headerIsNorm(
-                attested: signed + unopened, probed: opened.count + excused + unopened
-            )
+        if headerIsNorm(attested: signed, probed: opened.count) { return true }
+        guard !RuleSwitches.isDisabled("foreign.unopenedAreOwn") else { return false }
+        let unopened = photographs.filter(ProvenanceVerdict.isProbablyACameras)
+        let few = min(12, unopened.count), own = signed + unopened.count
+        let sizes = Set(unopened.map(LostHeaders.Size.init))
+        let nameless = photographs.count {
+            $0.isExcusedForItsHeader && ($0.cameraHeaderLikelihood != LostHeaders.ofAFormerPhone
+                || sizes.contains(LostHeaders.Size($0)))
+        }
+        return headerIsNorm(attested: signed + few, probed: opened.count + few)
+            && (nameless == 0 || headerIsNorm(attested: own, probed: own + nameless))
     }
 
     /// Whether clearly more of the pictures here were sent than taken.
