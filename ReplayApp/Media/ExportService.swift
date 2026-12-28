@@ -2,6 +2,7 @@
 import CoreGraphics
 import Foundation
 import ImageIO
+import Photos
 import ReplayCore
 import SwiftUI
 import UniformTypeIdentifiers
@@ -56,12 +57,27 @@ protocol ShareSource: Sendable {
     func sharedPicture(
         assetID: String, longestSide: Double, progress: @escaping Progress
     ) async throws -> CGImage
+    /// When a clip was filmed, and the time zone it was filmed in.
+    func sharedDay(assetID: String) -> (date: Date, zone: TimeZone)?
+}
+
+extension ShareSource {
+    func sharedDay(assetID: String) -> (date: Date, zone: TimeZone)? {
+        // Without permission the question itself would bring up iOS asking for it.
+        guard [.authorized, .limited].contains(PHPhotoLibrary.authorizationStatus(for: .readWrite)),
+              let asset = PHAsset.fetchAssets(withLocalIdentifiers: [assetID], options: nil).firstObject,
+              let date = asset.creationDate else { return nil }
+        let zone = asset.location.map(\.coordinate).map {
+            CoreTimeZoneResolver.identifier(for: Coordinate(latitude: $0.latitude, longitude: $0.longitude))
+        }
+        return (date, zone.flatMap(TimeZone.init(identifier:)) ?? .current)
+    }
 }
 
 enum ShareError: Error, Equatable {
     /// The original is in iCloud and could not be fetched.
     case inCloud
-    /// No longer in the photo library.
+    /// Deleted, hidden, or no longer among the photos the app may see.
     case gone
     case noRoom
     /// Everything else, such as a file nothing can read.
@@ -82,7 +98,7 @@ enum ShareError: Error, Equatable {
         case .gone:
             (
                 "Couldn’t share this",
-                "\(isOne ? "It" : "Some of it") is no longer in your photo library."
+                "Manstu can’t see \(isOne ? "it" : "some of it") any more."
             )
         case .noRoom:
             ("Couldn’t share this", "Your iPhone is out of storage. Free up some space, then try again.")
@@ -157,7 +173,8 @@ actor ExportService {
             return url
         case let .clip(id):
             let clip = try await source.sharedClip(assetID: id) { progress($0 * 0.8) }
-            return try await write(clip, at: base) { progress(0.8 + $0 * 0.2) }
+            let day = source.sharedDay(assetID: id)
+            return try await write(clip, filmed: day, at: base) { progress(0.8 + $0 * 0.2) }
         case let .page(page):
             let image = try await draw(page, from: source) { progress($0 * 0.95) }
             return try Self.write(image, at: base)
@@ -178,7 +195,7 @@ actor ExportService {
     // MARK: Clip
 
     private func write(
-        _ clip: SharedClip, at base: URL,
+        _ clip: SharedClip, filmed day: (date: Date, zone: TimeZone)?, at base: URL,
         progress: @escaping ShareSource.Progress
     ) async throws -> URL {
         // A file on disk is copied stream by stream. Slow motion and other
@@ -194,10 +211,11 @@ actor ExportService {
             original?.url.pathExtension.lowercased() ?? ""
         )
         let url = base.appendingPathExtension(isMP4 ? "mp4" : "mov")
+        let metadata = await Self.metadata(of: clip.asset, filmed: day)
         for preset in presets {
             do {
                 try await export(
-                    clip, with: preset, to: url, as: isMP4 ? .mp4 : .mov,
+                    clip, metadata, with: preset, to: url, as: isMP4 ? .mp4 : .mov,
                     progress: progress
                 )
                 let result = AVURLAsset(url: url)
@@ -215,7 +233,7 @@ actor ExportService {
     }
 
     private func export(
-        _ clip: SharedClip, with preset: String, to url: URL,
+        _ clip: SharedClip, _ metadata: [AVMetadataItem], with preset: String, to url: URL,
         as type: AVFileType, progress: @escaping ShareSource.Progress
     ) async throws {
         guard let session = AVAssetExportSession(
@@ -223,6 +241,7 @@ actor ExportService {
         ) else { throw ShareError.failed }
         // Takes out the location, on the file and on its timed track.
         session.metadataItemFilter = .forSharing()
+        session.metadata = metadata
         if preset != AVAssetExportPresetPassthrough {
             session.audioMix = clip.audioMix
         }
@@ -236,6 +255,35 @@ actor ExportService {
         }
         defer { watching.cancel() }
         try await session.export(to: url, as: type)
+    }
+
+    /// What a clip may go on saying, with the day it was filmed: a new file has today's
+    /// in its header. Slow motion says nothing at all, only which file it came from.
+    private static func metadata(
+        of asset: AVAsset, filmed day: (date: Date, zone: TimeZone)?
+    ) async -> [AVMetadataItem] {
+        let sources = (asset as? AVComposition)?.tracks.flatMap(\.segments).compactMap(\.sourceURL)
+        let file = sources?.first.map { AVURLAsset(url: $0) } ?? asset
+        let header = try? await file.load(.creationDate)?.load(.dateValue)
+        var written = (day?.date ?? header)?.formatted(
+            Date.ISO8601FormatStyle(timeZone: day?.zone ?? .current).year().month().day()
+                .time(includingFractionalSeconds: false).timeZone(separator: .omitted)
+        )
+        // The camera's own words are better, if they have the hour and the zone.
+        for item in (try? await file.load(.metadata)) ?? []
+        where item.commonKey == .commonKeyCreationDate {
+            if let words = try? await item.load(.stringValue),
+               words.contains(/T.+([+-]\d\d:?\d\d|Z)$/) { written = words }
+        }
+        let own = (try? await asset.load(.metadata)) ?? []
+        let kept = AVMetadataItem.metadataItems(from: own, filteredBy: .forSharing())
+            .filter { $0.commonKey != .commonKeyCreationDate }
+        guard let written else { return kept }
+        let item = AVMutableMetadataItem()
+        item.identifier = .quickTimeMetadataCreationDate
+        item.dataType = kCMMetadataBaseDataType_UTF8 as String
+        item.value = written as NSString
+        return kept + [item]
     }
 
     private static func carriesText(_ asset: AVAsset) async throws -> Bool {

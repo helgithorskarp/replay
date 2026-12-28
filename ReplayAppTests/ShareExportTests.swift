@@ -110,6 +110,132 @@ final class ShareExportTests: XCTestCase {
         }
     }
 
+    /// An editor that crops a photograph can leave the old look in a small
+    /// preview, with the place in the preview's own details.
+    func testNoPreviewInsideAJPEGTravels() throws {
+        let photo = try Self.photograph(type: .jpeg, properties: ["Orientation": 6])
+        let preview = try Self.photograph(type: .jpeg, size: CGSize(width: 160, height: 120))
+        let resource = Array("Photoshop 3.0\0".utf8) + Array("8BIM".utf8) + [4, 12, 0, 0]
+            + Self.bigEndian(preview.count + 28) + [UInt8](repeating: 0, count: 28) + preview
+        let small = [100, 80] + [UInt8](repeating: 0xAB, count: 24_000)
+        let files: [(String, Data)] = [
+            ("EXIF", Self.jpeg(photo, with: [(0xE1, Array("Exif\0\0".utf8) + Self.exif(preview: preview))])),
+            ("Photoshop", Self.jpeg(photo, with: [(0xED, resource)])),
+            ("JFXX", Self.jpeg(photo, with: [(0xE0, Array("JFXX\0".utf8) + [16] + preview)])),
+            ("JFIF", Self.jpeg(photo, with: [(0xE0, Array("JFIF\0".utf8) + [1, 1, 0, 0, 1, 0, 1] + small)])),
+        ]
+        for (name, file) in files {
+            XCTAssertNotNil(CGImageSourceCreateWithData(file as CFData, nil), name)
+            let copy = try XCTUnwrap(SharedPhotoFile.make(from: file), name)
+            try assertOnlyThePicture(of: photo, in: copy.data, without: preview, name)
+            XCTAssertNil(copy.data.range(of: Data(repeating: 0xAB, count: 30)), name)
+        }
+    }
+
+    /// Cameras put a larger preview behind the photograph and list it in front.
+    func testNoPreviewListedInAJPEGTravels() throws {
+        let photo = try Self.photograph(type: .jpeg, properties: ["Orientation": 6])
+        // One that says nothing private: the look alone is reason enough.
+        for properties in [[:], Self.privateProperties] {
+            let preview = try Self.photograph(
+                type: .jpeg, size: CGSize(width: 640, height: 480), properties: properties
+            )
+            for kind in [0x01_0001, 0x01_0002, 0x02_0003, 0] {
+                let name = "kind \(kind), private: \(!properties.isEmpty)"
+                let file = Self.jpeg(photo, listing: preview, kind: kind)
+                XCTAssertNotNil(file.range(of: Self.scan(of: preview)))
+                let copy = try XCTUnwrap(SharedPhotoFile.make(from: file), name)
+                try assertOnlyThePicture(of: photo, in: copy.data, without: preview, name)
+                XCTAssertNil(copy.data.range(of: Data("MPF\0".utf8)), name)
+            }
+        }
+        // The gain map is part of the picture. It stays, and only the preview goes.
+        let preview = try Self.photograph(type: .jpeg, size: CGSize(width: 160, height: 120))
+        let bright = try Self.hdrPhotograph(type: .jpeg, gainMap: .apple) + preview
+        let copy = try XCTUnwrap(SharedPhotoFile.make(from: bright))
+        XCTAssertNil(copy.data.range(of: Self.scan(of: preview)))
+        XCTAssertGreaterThan(Self.headroom(of: copy.data), 2)
+    }
+
+    func testACleanJPEGGoesOutUntouched() throws {
+        let clean = try XCTUnwrap(SharedPhotoFile.make(
+            from: Self.photograph(type: .jpeg)
+        )).data
+        XCTAssertEqual(SharedPhotoFile.make(from: clean)?.data, clean)
+    }
+
+    /// The same bytes of the picture, and nothing of the preview.
+    private func assertOnlyThePicture(
+        of photo: Data, in copy: Data, without preview: Data, _ name: String,
+        line: UInt = #line
+    ) throws {
+        XCTAssertNotNil(copy.range(of: Self.scan(of: photo)), name, line: line)
+        XCTAssertNil(copy.range(of: Self.scan(of: preview)), name, line: line)
+        XCTAssertNil(copy.dropFirst(2).range(of: Data([0xFF, 0xD8, 0xFF])), name, line: line)
+        XCTAssertNil(copy.range(of: Self.latitude), name, line: line)
+        for word in Self.privateWords {
+            XCTAssertNil(copy.range(of: Data(word.utf8)), "\(name) \(word)", line: line)
+        }
+        XCTAssertEqual(try Self.pixels(of: copy), try Self.pixels(of: photo), name, line: line)
+    }
+
+    /// A WebP that ImageIO finds nothing in is sent as it is, unless it has a preview.
+    func testNoPreviewInsideAWebPTravels() throws {
+        func chunk(_ name: String, _ body: [UInt8]) -> [UInt8] {
+            Array(name.utf8) + Self.bigEndian(body.count).reversed() + body
+                + (body.count % 2 == 0 ? [] : [0])
+        }
+        // One white pixel, and behind it the notes.
+        let pixel: [UInt8] = [0x2F, 0, 0, 0, 0x10, 0x07, 0x10, 0x11, 0x11, 0x88, 0x88, 0xFE, 0x07, 0]
+        let preview = try Self.photograph(type: .jpeg, size: CGSize(width: 160, height: 120))
+        let parts = Array("WEBP".utf8) + chunk("VP8X", [8] + [UInt8](repeating: 0, count: 9))
+            + chunk("VP8L", pixel) + chunk("EXIF", Self.exif(preview: preview))
+        let file = Data(chunk("RIFF", parts))
+        XCTAssertNotNil(file.range(of: Data("PRIVATEPERSON".utf8)))
+        let copy = try XCTUnwrap(SharedPhotoFile.make(from: file))
+        XCTAssertNil(copy.data.range(of: Self.scan(of: preview)))
+        for word in Self.privateWords {
+            XCTAssertNil(copy.data.range(of: Data(word.utf8)), word)
+        }
+    }
+
+    /// Every frame, how long it stands and how often all of it repeats stay byte
+    /// for byte.
+    func testAGIFLosesItsCommentsAndNothingElse() throws {
+        let output = NSMutableData()
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(
+            output, UTType.gif.identifier as CFString, 3, nil
+        ))
+        CGImageDestinationSetProperties(
+            destination, ["{GIF}": ["LoopCount": 3]] as CFDictionary
+        )
+        for step in 1...3 {
+            let context = try XCTUnwrap(Self.context(width: 90, height: 60))
+            context.setFillColor(CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1))
+            context.fill(CGRect(x: 0, y: 0, width: 30 * step, height: 60))
+            CGImageDestinationAddImage(
+                destination, try XCTUnwrap(context.makeImage()),
+                ["{GIF}": ["DelayTime": 0.1 * Double(step)]] as CFDictionary
+            )
+        }
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        let clean = output as Data
+        XCTAssertEqual(SharedPhotoFile.make(from: clean)?.data, clean)
+
+        let word = Array("HIDDENWORD 37.7749".utf8)
+        let line = [UInt8(word.count)] + word + [0]
+        let comment = [0x21, 0xFE] + line
+        let program = [0x21, 0xFF, 11] + Array("SOMEAPP 1.0".utf8) + line
+        let loop = try XCTUnwrap(clean.range(of: Data("NETSCAPE2.0".utf8))).lowerBound - 3
+        var file = Data(clean[..<loop])
+        file += comment + program
+        file += clean[loop...].dropLast()
+        file += comment + [0x3B] + word
+        let copy = try XCTUnwrap(SharedPhotoFile.make(from: file))
+        XCTAssertEqual(copy.type, .gif)
+        XCTAssertEqual(copy.data, clean)
+    }
+
     func testHDRPhotographStaysHDR() throws {
         for gainMap in GainMap.allCases {
             for type in [UTType.heic, .jpeg] {
@@ -185,6 +311,52 @@ final class ShareExportTests: XCTestCase {
         XCTAssertEqual(Set(kinds), [.video, .audio])
         let duration = try await asset.load(.duration).seconds
         XCTAssertEqual(duration, 2, accuracy: 0.1)
+    }
+
+    /// Read back from the raw bytes and by the system. A new file has today's date
+    /// in its header, and Photos would put the clip under today.
+    func testAClipKeepsTheDayItWasFilmed() async throws {
+        let written = "2001-02-03T09:35:06+0530", filmed = Date(timeIntervalSince1970: 981_173_106)
+        let own = folder.appending(path: "own.mov")
+        try await Self.makeClip(at: own, day: written)
+        // Dated only in its header, as many cameras do it, in seconds since 1904.
+        let plain = folder.appending(path: "plain.mov")
+        try await Self.makeClip(at: plain)
+        var bytes = try Data(contentsOf: plain)
+        let header = try XCTUnwrap(bytes.range(of: Data("mvhd".utf8))).upperBound + 4
+        bytes.replaceSubrange(header..<header + 4, with: Self.bigEndian(981_173_106 + 2_082_844_800))
+        try bytes.write(to: plain)
+        let mp4 = folder.appending(path: "plain.mp4")
+        try bytes.write(to: mp4)
+        let zone = try XCTUnwrap(TimeZone(identifier: "Asia/Kolkata"))
+        let library = (date: filmed, zone: zone)
+
+        let cases: [(String, URL, Bool, (date: Date, zone: TimeZone)?, String?)] = [
+            ("its own field", own, false, nil, written),
+            ("slow motion", own, true, nil, written),
+            ("slow motion, known to the library", plain, true, library, written),
+            ("the header", plain, false, nil, nil),
+            ("the header, slow motion", plain, true, nil, nil),
+            ("the header, known to the library", plain, false, library, written),
+            ("an MP4", mp4, false, library, written),
+        ]
+        for (name, url, isSlow, day, words) in cases {
+            let files = try await ExportService().export(
+                [.clip(assetID: "a")],
+                from: TestSource(clips: ["a": url], isSlow: isSlow, day: day), named: name, into: folder
+            )
+            let file = try XCTUnwrap(files.first)
+            let asset = AVURLAsset(url: file)
+            let date = try await asset.load(.creationDate)?.load(.dateValue)
+            XCTAssertEqual(date, filmed, name)
+            let sent = try Data(contentsOf: file)
+            if let words { XCTAssertNotNil(sent.range(of: Data(words.utf8)), name) }
+            let isPlaced = try await ExportService.namesAPlace(asset)
+            XCTAssertFalse(isPlaced, name)
+            XCTAssertNil(sent.range(of: Data("+10.5000".utf8)), name)
+            let duration = try await asset.load(.duration).seconds
+            XCTAssertEqual(duration, isSlow ? 4 : 2, accuracy: 0.1, name)
+        }
     }
 
     // MARK: Pages
@@ -625,9 +797,11 @@ final class ShareExportTests: XCTestCase {
     /// "Try again" is said only where trying again can help.
     func testAFailedShareSaysWhatCanBeDone() {
         XCTAssertFalse(ShareError.gone.words(isOne: true).message.contains("again"))
+        // It may only be hidden, or no longer picked.
+        XCTAssertEqual(ShareError.gone.words(isOne: true).message, "Manstu can’t see it any more.")
         XCTAssertEqual(
             ShareError.gone.words(isOne: false).message,
-            "Some of it is no longer in your photo library."
+            "Manstu can’t see some of it any more."
         )
         XCTAssertEqual(ShareError(ending: CocoaError(.fileWriteOutOfSpace)), .noRoom)
         XCTAssertEqual(ShareError(ending: CocoaError(.fileReadUnknown)), .failed)
@@ -891,6 +1065,9 @@ private final class Recorder: @unchecked Sendable {
 private struct TestSource: ShareSource {
     var photos: [String: Data] = [:]
     var clips: [String: URL] = [:]
+    /// Clips arrive as Photos hands over slow motion: put together, at half the speed.
+    var isSlow = false
+    var day: (date: Date, zone: TimeZone)?
     var delay: @Sendable (String) -> Duration = { _ in .zero }
     let requested = Recorder()
 
@@ -904,8 +1081,16 @@ private struct TestSource: ShareSource {
 
     func sharedClip(assetID: String, progress: @escaping ShareSource.Progress) async throws -> SharedClip {
         guard let url = clips[assetID] else { throw ShareError.inCloud }
-        return SharedClip(asset: AVURLAsset(url: url))
+        let asset = AVURLAsset(url: url)
+        guard isSlow else { return SharedClip(asset: asset) }
+        let whole = CMTimeRange(start: .zero, duration: try await asset.load(.duration))
+        let slow = AVMutableComposition()
+        try await slow.insertTimeRange(whole, of: asset, at: .zero)
+        slow.scaleTimeRange(whole, toDuration: CMTimeMultiply(whole.duration, multiplier: 2))
+        return SharedClip(asset: slow)
     }
+
+    func sharedDay(assetID: String) -> (date: Date, zone: TimeZone)? { day }
 
     func sharedPicture(
         assetID: String, longestSide: Double, progress: @escaping ShareSource.Progress
@@ -1010,6 +1195,66 @@ private extension ShareExportTests {
         "{MakerApple}": ["17": "PRIVATEUUID", "33": 1.01, "48": 0.009],
     ] }
 
+    static func bigEndian(_ number: Int) -> [UInt8] {
+        withUnsafeBytes(of: UInt32(number).bigEndian) { Array($0) }
+    }
+
+    /// Ten degrees and a half, as EXIF writes the degrees and the minutes.
+    static let latitude = Data(bigEndian(10) + bigEndian(1) + bigEndian(30) + bigEndian(1))
+
+    /// The compressed picture itself, without anything that stands in front of it.
+    static func scan(of jpeg: Data) -> Data {
+        let start = jpeg.range(of: Data([0xFF, 0xDA]), options: .backwards)!.lowerBound
+        return jpeg[start...]
+    }
+
+    /// An EXIF block that says when, and whose second directory holds a preview
+    /// and the place where that was taken.
+    static func exif(preview: Data) -> [UInt8] {
+        func entry(_ tag: Int, _ type: Int, _ count: Int, _ value: Int) -> [UInt8] {
+            bigEndian(tag << 16 | type) + bigEndian(count) + bigEndian(value)
+        }
+        let day = Array("2001:02:03 04:05:06\0".utf8)
+        // Eight bytes of head, the first directory, the date's own, the second.
+        let details = 8 + 2 + 12 + 4, date = details + 2 + 12 + 4, second = date + day.count
+        let place = second + 2 + 4 * 12 + 4, degrees = place + 2 + 12 + 4
+        let picture = degrees + 24
+        var bytes: [UInt8] = Array("MM\0*".utf8) + bigEndian(8)
+        bytes += [0, 1] + entry(0x8769, 4, 1, details) + bigEndian(second)
+        bytes += [0, 1] + entry(0x9003, 2, day.count, date) + bigEndian(0) + day
+        bytes += [0, 4] + entry(0x0103, 3, 1, 6 << 16) + entry(0x0201, 4, 1, picture)
+        bytes += entry(0x0202, 4, 1, preview.count) + entry(0x8825, 4, 1, place) + bigEndian(0)
+        bytes += [0, 1] + entry(2, 5, 3, degrees) + bigEndian(0)
+        return bytes + latitude + bigEndian(0) + bigEndian(1) + preview
+    }
+
+    /// These blocks in front of the picture, in place of its own.
+    static func jpeg(_ photo: Data, with blocks: [(marker: UInt8, body: [UInt8])]) -> Data {
+        var file = Data(photo.prefix(2))
+        for (marker, body) in blocks {
+            file += [0xFF, marker] + bigEndian(body.count + 2).suffix(2) + body
+        }
+        // Its size comes first of all that has to stay.
+        return file + photo[photo.range(of: Data([0xFF, 0xC0, 0, 17]))!.lowerBound...]
+    }
+
+    /// A photograph with a second one behind it, both listed in an MPF index.
+    static func jpeg(_ photo: Data, listing second: Data, kind: Int) -> Data {
+        func index(_ size: Int, _ offset: Int) -> [UInt8] {
+            func entry(_ tag: Int, _ type: Int, _ count: Int, _ value: Int) -> [UInt8] {
+                bigEndian(tag << 16 | type) + bigEndian(count) + bigEndian(value)
+            }
+            return Array("MPF\0MM\0*".utf8) + bigEndian(8) + [0, 3]
+                + entry(0xB000, 7, 4, 0x3031_3030) + entry(0xB001, 4, 1, 2)
+                + entry(0xB002, 7, 32, 50) + bigEndian(0)
+                + bigEndian(0x0003_0000) + bigEndian(size) + bigEndian(0) + bigEndian(0)
+                + bigEndian(kind) + bigEndian(second.count) + bigEndian(offset) + bigEndian(0)
+        }
+        // Offsets count from behind the word MPF.
+        let size = jpeg(photo, with: [(0xE2, index(0, 0))]).count
+        return jpeg(photo, with: [(0xE2, index(size, size - 10))]) + second
+    }
+
     static func context(width: Int, height: Int) -> CGContext? {
         CGContext(
             data: nil, width: width, height: height, bitsPerComponent: 8,
@@ -1095,20 +1340,23 @@ private extension ShareExportTests {
 extension ShareExportTests {
     /// Two seconds of picture and tone, with a location in the file's own
     /// metadata, in the older atom, and on a timed track.
-    static func makeClip(at url: URL, caption: String? = nil) async throws {
+    static func makeClip(at url: URL, caption: String? = nil, day: String? = nil) async throws {
         let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
-        func item(_ identifier: AVMetadataIdentifier, type: String) -> AVMetadataItem {
+        func item(
+            _ identifier: AVMetadataIdentifier, type: String,
+            _ words: String = "+10.5000+020.2500/"
+        ) -> AVMetadataItem {
             let item = AVMutableMetadataItem()
             item.identifier = identifier
             item.dataType = type
-            item.value = "+10.5000+020.2500/" as NSString
+            item.value = words as NSString
             return item
         }
         let text = kCMMetadataBaseDataType_UTF8 as String
         writer.metadata = [
             item(.quickTimeMetadataLocationISO6709, type: text),
             item(.quickTimeUserDataLocationISO6709, type: text),
-        ]
+        ] + (day.map { [item(.quickTimeMetadataCreationDate, type: text, $0)] } ?? [])
         let video = AVAssetWriterInput(mediaType: .video, outputSettings: [
             AVVideoCodecKey: AVVideoCodecType.h264,
             AVVideoWidthKey: 320, AVVideoHeightKey: 240,

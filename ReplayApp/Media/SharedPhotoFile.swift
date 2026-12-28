@@ -27,16 +27,19 @@ enum SharedPhotoFile {
         // Even a photograph that looks clean is rewritten: ImageIO does not
         // mention comments or a camera's own blocks, but it leaves them behind.
         // It also leaves the old words of a TIFF, inside the new file.
-        if type != .tiff, let copy = losslessCopy(of: source, type: type) {
-            let trimmed = withoutExtras(copy, type: type)
+        if type != .tiff, let copy = losslessCopy(of: source, data: data, type: type) {
+            let trimmed = type == .png ? withoutNotes([UInt8](copy)) : copy
             if headroom(of: trimmed) > headroom(of: data) * 0.98 {
                 return Copy(data: trimmed, type: type)
             }
         }
         // ImageIO cannot rewrite these, and encoding them again costs colours
         // or movement.
-        if type == .gif || type == .webP, isClean(source) {
-            return Copy(data: data, type: type)
+        let plain = type == .gif ? withoutComments([UInt8](data)) : data
+        if type == .gif || type == .webP && !hasPreview(data),
+           let result = CGImageSourceCreateWithData(plain as CFData, nil), isClean(result),
+           CGImageSourceGetCount(result) == CGImageSourceGetCount(source) {
+            return Copy(data: plain, type: type)
         }
         // An encoder that cannot write one kind of gain map refuses the whole
         // file. Less bright is better than nothing.
@@ -128,16 +131,6 @@ enum SharedPhotoFile {
         return properties?[kCGImagePropertyOrientation] as? Int ?? 1
     }
 
-    /// What ImageIO copies along without a word: notes inside a PNG, and
-    /// whatever is stuck on behind a JPEG.
-    private static func withoutExtras(_ data: Data, type: UTType) -> Data {
-        switch type {
-        case .png: withoutNotes([UInt8](data))
-        case .jpeg: withoutTrailer([UInt8](data))
-        default: data
-        }
-    }
-
     /// Everything a PNG needs to be drawn, and its EXIF, which is clean by now.
     private static let pngParts: Set<String> = [
         "IHDR", "PLTE", "IDAT", "IEND", "acTL", "fcTL", "fdAT", "tRNS", "eXIf",
@@ -161,22 +154,90 @@ enum SharedPhotoFile {
         return output
     }
 
-    /// A gain map is a second JPEG right behind the first, and stays when it
-    /// says nothing private. A "motion photo" keeps a whole clip there, with
-    /// its sound, and some cameras a second photograph with its location.
-    private static func withoutTrailer(_ bytes: [UInt8]) -> Data {
-        guard var end = endOfJPEG(bytes, from: 0) else { return Data(bytes) }
-        while let next = bytes[end...].firstIndex(where: { $0 != 0 }),
-              let nextEnd = endOfJPEG(bytes, from: next),
-              let source = CGImageSourceCreateWithData(
-                  Data(bytes[next..<nextEnd]) as CFData, nil
-              ), isClean(source) {
-            end = nextEnd
+    /// A GIF as it was, without what nobody sees: comments, text that no viewer
+    /// draws, the blocks of a program, and whatever stands behind the end.
+    private static func withoutComments(_ bytes: [UInt8]) -> Data {
+        guard bytes.count > 13 else { return Data(bytes) }
+        func colours(_ flags: UInt8) -> Int { flags < 0x80 ? 0 : 6 << Int(flags & 7) }
+        // How often it repeats, and what its colours mean.
+        let known = ["NETSCAPE2.0", "ANIMEXTS1.0", "ICCRGBG1012"].map { Array($0.utf8) }
+        var at = min(13 + colours(bytes[10]), bytes.count)
+        var output = Data(bytes[..<at])
+        while at + 10 < bytes.count, bytes[at] == 0x2C || bytes[at] == 0x21 {
+            let start = at, isPicture = bytes[at] == 0x2C
+            at += isPicture ? 11 + colours(bytes[at + 9]) : 2
+            while at < bytes.count, bytes[at] != 0 { at += 1 + Int(bytes[at]) }
+            at = min(at + 1, bytes.count)
+            if isPicture || bytes[start + 1] == 0xF9 || bytes[start + 1] == 0xFF
+                && known.contains(where: bytes[(start + 3)...].starts) {
+                output.append(contentsOf: bytes[start..<at])
+            }
         }
+        return output + [0x3B]
+    }
+
+    /// The notes of a WebP stand behind its picture, and a preview in them is a JPEG.
+    private static func hasPreview(_ data: Data) -> Bool {
+        guard let notes = data.range(of: Data("EXIF".utf8)) else { return false }
+        return data[notes.upperBound...].range(of: Data([0xFF, 0xD8, 0xFF])) != nil
+    }
+
+    /// Editors leave small previews in a JPEG: in its EXIF, in blocks of their
+    /// own, or as a second photograph behind the first. Those can show what was
+    /// cropped away and say where. They are overwritten and not cut out, because
+    /// a gain map is found by counting bytes.
+    ///
+    /// A gain map is a second JPEG behind the first, and stays when it says
+    /// nothing private. A "motion photo" keeps a whole clip there, with its
+    /// sound, and some cameras a second photograph with its location.
+    private static func withoutPreviews(_ data: Data) -> Data? {
+        var bytes = [UInt8](data)
+        guard let first = endOfJPEG(bytes, from: 0) else { return nil }
+        var end = first, at = first
+        while let next = bytes[at...].firstIndex(where: { $0 != 0 }),
+              let nextEnd = endOfJPEG(bytes, from: next) {
+            at = nextEnd
+            if emptyBlocks(of: &bytes, from: next, hasGainMap: false),
+               let map = CGImageSourceCreateWithData(Data(bytes[next..<at]) as CFData, nil), isClean(map) {
+                end = at
+            } else {
+                for index in next..<at { bytes[index] = 0 }
+            }
+        }
+        _ = emptyBlocks(of: &bytes, from: 0, hasGainMap: end > first)
         return Data(bytes[..<end])
     }
 
-    private static func endOfJPEG(_ bytes: [UInt8], from start: Int) -> Int? {
+    /// Turns every block that the picture does not need into an empty comment of
+    /// the same length. Says whether this JPEG is a gain map: the photograph
+    /// names its map too, but only the map has the numbers.
+    private static func emptyBlocks(
+        of bytes: inout [UInt8], from start: Int, hasGainMap: Bool
+    ) -> Bool {
+        var blocks: [Range<Int>] = [], isGainMap = false
+        _ = endOfJPEG(bytes, from: start) { blocks.append($0) }
+        for block in blocks {
+            let marker = bytes[block.lowerBound + 1], body = Data(bytes[block].dropFirst(4))
+            guard (0xE0...0xEF).contains(marker) || marker == 0xFE else { continue }
+            func starts(_ word: String) -> Bool { body.starts(with: Data(word.utf8)) }
+            let isStandard = starts("urn:iso:std:iso:ts:21496")
+            let hasNumbers = isStandard && body.count > 36
+                || body.range(of: Data("GainMapMax".utf8)) != nil
+                || body.range(of: Data("aux:hdrgainmap".utf8)) != nil
+            isGainMap = isGainMap || hasNumbers
+            // The two numbers behind twelve others are the size of a preview.
+            if marker == 0xE0, starts("JFIF"), body.dropFirst(12).prefix(2).contains(0) { continue }
+            if marker == 0xE2, isStandard || starts("ICC_PROFILE") || hasGainMap && starts("MPF") { continue }
+            if marker == 0xE1 && hasNumbers && !starts("Exif") || marker == 0xEE && starts("Adobe") { continue }
+            bytes[block.lowerBound + 1] = 0xFE
+            for index in block.dropFirst(4) { bytes[index] = 0 }
+        }
+        return isGainMap
+    }
+
+    private static func endOfJPEG(
+        _ bytes: [UInt8], from start: Int, block: (Range<Int>) -> Void = { _ in }
+    ) -> Int? {
         guard start + 3 < bytes.count,
               bytes[start] == 0xFF, bytes[start + 1] == 0xD8 else { return nil }
         var at = start + 2
@@ -189,7 +250,10 @@ enum SharedPhotoFile {
             case 0x00, 0x01, 0xD0...0xD7: at += 2
             default:
                 guard at + 3 < bytes.count else { return nil }
-                at += 2 + Int(bytes[at + 2]) << 8 + Int(bytes[at + 3])
+                let next = at + 2 + Int(bytes[at + 2]) << 8 + Int(bytes[at + 3])
+                guard next >= at + 4, next <= bytes.count else { return nil }
+                block(at..<next)
+                at = next
             }
         }
         return nil
@@ -198,8 +262,11 @@ enum SharedPhotoFile {
     // MARK: Two ways to write it
 
     private static func losslessCopy(
-        of source: CGImageSource, type: UTType
+        of source: CGImageSource, data: Data, type: UTType
     ) -> Data? {
+        // The short list comes from the photograph as it was, all else from this one.
+        guard let plain = type == .jpeg ? withoutPreviews(data) : data,
+              let picture = CGImageSourceCreateWithData(plain as CFData, nil) else { return nil }
         let output = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(
             output, type.identifier as CFString, 1, nil
@@ -215,7 +282,7 @@ enum SharedPhotoFile {
             kCGImageMetadataShouldExcludeGPS: true,
         ]
         guard CGImageDestinationCopyImageSource(
-            destination, source, options as CFDictionary, nil
+            destination, picture, options as CFDictionary, nil
         ), let copy = CGImageSourceCreateWithData(output as CFData, nil),
            isClean(copy) else { return nil }
         return output as Data
