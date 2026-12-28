@@ -47,9 +47,9 @@ extension FeedRanker {
         var loved: Set<String> = []
         outcome.sources = showSources(
             of: selected, prepared: &prepared, assetsByID: assetsByID, context: context,
-            loved: &loved
+            loved: &loved, hearts: &outcome.loved
         )
-        context.sameShot.inherited = loved
+        context.sameShot.inherited = loved.union(outcome.loved)
         showBetterTakes(
             of: selected, prepared: &prepared, assetsByID: assetsByID, context: context,
             outcome: &outcome
@@ -79,15 +79,19 @@ extension FeedRanker {
         }
         let withdrawn = Set(outcome.withdrawn)
         selected.removeAll { withdrawn.contains($0) }
-        // Of what is shown now, the file that a marked copy was made of has its heart, if
-        // it came in for the copy or the copy left for it. Another take has not.
+        // Of what is shown now, a file that came in because another is marked has that heart.
+        // So has the file that a copy with a heart was made of, if the copy left for it.
+        // Another take has not.
         let shot = context.sameShot
         let shown = Set(queue.flatMap(\.orderedAssetIDs)
             + selected.flatMap { prepared[$0].spec.orderedAssetIDs })
         let left = leaving.flatMap { $0 }.compactMap { shot.assets[$0] }
+        let hearts = outcome.loved
         outcome.loved = shown.filter { id in
-            (left + (loved.contains(id) ? shot.copies(of: id) : [])).contains {
-                $0.isFavorite && SameShot.isMade(id, of: $0.stableID, in: shot)
+            let others = left + (loved.contains(id) ? shot.copies(of: id) : [])
+            return hearts.contains(id) || others.contains {
+                ($0.isFavorite || hearts.contains($0.stableID))
+                    && SameShot.isMade(id, of: $0.stableID, in: shot)
             }
         }
         return outcome
@@ -101,12 +105,14 @@ extension FeedRanker {
     /// source is somewhere on the roll takes the memory out of the feed.
     ///
     /// - Parameter loved: the sources of the copies with a heart, wherever they stand.
+    /// - Parameter hearts: those of them that are the source because of that heart.
     private static func showSources(
         of selected: [Int],
         prepared: inout [PreparedPost],
         assetsByID: [String: AssetRecord],
         context: RankingContext,
-        loved: inout Set<String>
+        loved: inout Set<String>,
+        hearts: inout Set<String>
     ) -> Int {
         let shot = context.sameShot
         var up = Set(context.feedState.queue.flatMap(\.orderedAssetIDs))
@@ -118,8 +124,9 @@ extension FeedRanker {
             for id in frames {
                 // What the camera wrote is the source.
                 guard !shot.fromCamera.contains(id) else { continue }
-                let source = SameShot.source(of: id, in: shot)
+                let found = SameShot.source(of: id, in: shot), source = found.id
                 guard source != id else { continue }
+                if found.hasTheirHeart { hearts.insert(source) }
                 if shot.copies(of: source).contains(where: \.isFavorite) {
                     loved.insert(source)
                 }

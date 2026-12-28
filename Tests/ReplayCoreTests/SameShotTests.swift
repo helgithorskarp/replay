@@ -387,7 +387,7 @@ struct SameShotTests {
             let picture = [[ids[1]]]
             let context = roll.context
             for id in ids {
-                #expect(SameShot.source(of: id, in: context) == ids[1])
+                #expect(SameShot.source(of: id, in: context).id == ids[1])
                 #expect(try roll.rank([("p", [id])]).posts.map(\.orderedAssetIDs) == picture)
             }
             for up in [[0, 1], [1, 2], [0, 2], [0, 1, 2]] {
@@ -436,27 +436,85 @@ struct SameShotTests {
             roll.add("original", at: day, print: 1, camera: true, plate: Scene(1).plate())
             roll.add("copy", at: day + 3_600, print: 1, off: 0.1, size: 3_000, star: loved,
                      camera: false, plate: Scene(1).plate(gain: 0.95))
-            // The first picture of the first full post, saved again.
-            roll.add("again", at: day + 1_800, print: 11, off: 0.5, size: 3_000,
-                     camera: false, plate: Scene(2).plate(gain: 0.95))
-            var worth = ["original": 0.1, "copy": 0.1, "again": 0.6], tellings = [post]
-            for post in 0..<16 {
-                let ids = (0..<3).map { "full\(post)-\($0)" }
-                for (at, id) in ids.enumerated() {
-                    roll.add(id, at: 90_000 * Double(post) + 4_000 * Double(at),
-                             print: 11 + 3 * post + at, camera: true,
-                             plate: post + at == 0 ? Scene(2).plate() : nil)
-                    worth[id] = 0.7
-                }
-                tellings.append(ids)
-            }
-            return try roll.rank(tellings.map { ($0[0], $0) }, worth: worth).posts
-                .map(\.orderedAssetIDs).filter { !$0[0].hasPrefix("full") }
+            return try besideAFullFeed(post, of: roll)
         }
         for post in [["copy", "again"], ["original", "copy"], ["copy", "original"]] {
             #expect(try shown(post, loved: true) == [["original"]])
             #expect(try shown(post, loved: false) == [])
         }
+    }
+
+    /// The one is saved a minute after it was taken, which is too soon to say that it is a
+    /// copy and no other take. The other has its edges cut, and does not say of which take.
+    @Test("Whichever copies somebody marked, the picture stays in the feed")
+    func theHeartOfEitherCopy() throws {
+        func shown(_ post: [String], marked: Set<String>) throws -> [[String]] {
+            var roll = Roll()
+            let day = 50_000_000.0
+            roll.add("original", at: day, print: 1, camera: true, plate: Scene(1).plate())
+            roll.add("soon", at: day + 60, print: 1, off: 0.1, size: 3_000,
+                     star: marked.contains("soon"), camera: false,
+                     plate: Scene(1).plate(gain: 0.95))
+            roll.add("cut", at: day + 3_600, print: 1, off: 0.1, size: 3_000,
+                     star: marked.contains("cut"), camera: false,
+                     plate: Scene(1).plate(x: 0.02, side: 0.9))
+            return try besideAFullFeed(post, of: roll)
+        }
+        for post in [["cut", "again"], ["soon", "again"], ["cut", "soon"]] {
+            for marked in [["soon"], ["cut"], ["soon", "cut"]] as [Set<String>] {
+                let posts = try shown(post, marked: marked)
+                // Itself, or what it was made of.
+                #expect(posts.count == 1 && posts.joined().contains {
+                    marked.contains($0) || $0 == "original"
+                }, "\(post), marked \(marked.sorted()): \(posts)")
+            }
+            #expect(try shown(post, marked: []) == [])
+        }
+    }
+
+    /// The marked file is small and seconds from its original, so the larger one saved last
+    /// comes in for it, and then leaves for the original, which is up on its own day.
+    @Test("A heart that was handed on is handed on again")
+    func theHeartGoesTwoSteps() throws {
+        func hearts(loved: Bool) throws -> [String] {
+            var roll = Roll()
+            let plate = Scene(1).plate(gain: 0.95)
+            roll.add("original", at: 0, print: 1, size: 3_000, camera: false,
+                     plate: Scene(1).plate())
+            roll.add("small", at: 7, print: 1, off: 0.1, size: 800, star: loved,
+                     camera: false, plate: plate)
+            roll.add("later", at: 9_000_000, print: 1, off: 0.1, size: 2_048,
+                     camera: false, plate: plate)
+            roll.add("other", at: 900, print: 2, camera: true)
+            let (posts, assets) = try roll.lastLook([["original", "other"], ["small"]])
+            #expect(posts == [["original", "other"]])
+            return assets.values.filter(\.isFavorite).map(\.stableID).sorted()
+        }
+        #expect(try hearts(loved: true) == ["original", "small"])
+        #expect(try hearts(loved: false) == [])
+    }
+
+    /// What is left of this post beside sixteen full ones. "again" is the first picture of
+    /// the first of them, saved again.
+    private func besideAFullFeed(_ post: [String], of roll: Roll) throws -> [[String]] {
+        var roll = roll
+        var worth = Dictionary(uniqueKeysWithValues: roll.assets.map { ($0.stableID, 0.1) })
+        roll.add("again", at: 50_001_800, print: 11, off: 0.5, size: 3_000,
+                 camera: false, plate: Scene(2).plate(gain: 0.95))
+        worth["again"] = 0.6
+        var tellings = [post]
+        for post in 0..<16 {
+            let ids = (0..<3).map { "full\(post)-\($0)" }
+            for (at, id) in ids.enumerated() {
+                roll.add(id, at: 90_000 * Double(post) + 4_000 * Double(at),
+                         print: 11 + 3 * post + at, camera: true,
+                         plate: post + at == 0 ? Scene(2).plate() : nil)
+                worth[id] = 0.7
+            }
+            tellings.append(ids)
+        }
+        return try roll.rank(tellings.map { ($0[0], $0) }, worth: worth).posts
+            .map(\.orderedAssetIDs).filter { !$0[0].hasPrefix("full") }
     }
 
     /// The original is of another year than the rest of these posts and has none. Of its
@@ -533,9 +591,12 @@ struct SameShotTests {
     }
 
     /// Somebody with a large library has marked hundreds of pictures that friends sent, and
-    /// this is asked whenever the feed is arranged.
+    /// this is asked whenever the feed is arranged. Built without optimisation it takes a
+    /// hundred times as long, which says nothing about a phone: a tenth of the pictures then,
+    /// and no bar.
     @Test("What marked copies were made of is found quickly, and nothing else is let in")
     func manyMarkedCopies() {
+        let isOptimised = !_isDebugAssertConfiguration()
         func print(_ seed: Int, off: Double = 0) -> [Double] {
             Roll.print(seed, off: off, count: 768)
         }
@@ -551,11 +612,11 @@ struct SameShotTests {
         }
         let marked = Scene(1).plate(), other = Scene(2).plate()
         var plates: [String: GreyPlate] = [:], lost: [String: GreyPlate] = [:]
-        for at in 0..<300 {
+        for at in 0..<(isOptimised ? 300 : 30) {
             add("marked-\(at)", at: 1e9 + 1_000 * Double(at), print(at), star: true)
             plates["marked-\(at)"] = marked
         }
-        for at in 0..<15_000 {
+        for at in 0..<(isOptimised ? 15_000 : 1_500) {
             add("lost-\(at)", at: 500 * Double(at), print(1_000 + at))
             lost["lost-\(at)"] = other
         }
@@ -574,7 +635,7 @@ struct SameShotTests {
         let admitted = context.admitting(lost)
         let seconds = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - start) / 1e9
         #expect(Set(admitted.plates.keys).subtracting(plates.keys) == ["original", "short"])
-        #expect(seconds < 0.5, "\(seconds) s")
+        #expect(!isOptimised || seconds < 0.5, "\(seconds) s")
     }
 
     @Test("The heart decides between two takes of a view whose headers nobody has read")

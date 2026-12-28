@@ -123,7 +123,7 @@ public enum SameShot {
             for (file, copy) in pairsAlike(
                 lost.keys.sorted().compactMap { assets[$0] }, marked, in: all
             ) where originals[file.stableID] == nil && isCopy(file, copy, in: all)
-                && source(among: [file, copy], in: all) == file.stableID {
+                && source(among: [file, copy], in: all)?.id == file.stableID {
                 originals[file.stableID] = lost[file.stableID]
             }
             return with(originals)
@@ -401,7 +401,7 @@ public enum SameShot {
         guard let left = context.assets[a], let right = context.assets[b]
         else { return false }
         if isCopy(left, right, in: context) {
-            return source(among: [left, right], in: context) == a
+            return source(among: [left, right], in: context)?.id == a
         }
         if context.isLoved(a) != context.isLoved(b) { return context.isLoved(a) }
         return (left.mediaType == .video) != (right.mediaType == .video)
@@ -551,15 +551,23 @@ public enum SameShot {
         }
     }
 
+    /// The file that others were made of.
+    struct Source {
+        let id: String
+        /// Somebody marked one of the others, and this one came in as the same picture. So
+        /// it has that heart, which nobody has to ask about again.
+        var hasTheirHeart = false
+    }
+
     /// Of all the files of this picture on the roll, the one the others were made of.
-    static func source(of id: String, in context: Context) -> String {
+    static func source(of id: String, in context: Context) -> Source {
         guard let asset = context.assets[id],
               let found = source(among: [asset] + context.copies(of: id), in: context),
-              found != id else { return id }
-        guard let marked = context.assets[found], marked.isFavorite else { return found }
+              found.id != id else { return Source(id: id) }
+        guard let marked = context.assets[found.id], marked.isFavorite else { return found }
         // Seconds from its original other takes look like it too. From one of those the
         // heart leads to the copy, and only from there to what that was made of.
-        return source(among: [marked] + context.copies(of: found), in: context) ?? found
+        return source(among: [marked] + context.copies(of: found.id), in: context) ?? found
     }
 
     /// Of several files of one picture: the one a camera signed, when nobody signed the
@@ -568,7 +576,7 @@ public enum SameShot {
     /// chat, and is not the one to show. Whoever marked one of them meant the picture, so a
     /// heart moves to the file it was made of, and to no other take. All are asked at once:
     /// two by two, the old small, the middle and the new large one beat each other in turn.
-    static func source(among files: [AssetRecord], in context: Context) -> String? {
+    static func source(among files: [AssetRecord], in context: Context) -> Source? {
         func area(_ file: AssetRecord) -> Int { file.pixelWidth * file.pixelHeight }
         let marked = files.filter(\.isFavorite)
         var left = marked.isEmpty ? files : files.filter { file in
@@ -586,7 +594,7 @@ public enum SameShot {
             if area($0) != area($1) { return area($0) > area($1) }
             if $0.isFavorite != $1.isFavorite { return $0.isFavorite }
             return $0.stableID < $1.stableID
-        }?.stableID
+        }.map { Source(id: $0.stableID, hasTheirHeart: !marked.isEmpty && !$0.isFavorite) }
     }
 
     /// The score the duplicate wall already picks its keeper by.
@@ -700,10 +708,10 @@ public enum SameShot {
                 let twins = all.twins(of: id)
                 // The file the others were made of, or the next best if that is not up.
                 let copies = twins.filter { isCopy(id, $0, in: context) }
-                var source = copies.isEmpty ? id : Self.source(of: id, in: context)
+                var source = copies.isEmpty ? id : Self.source(of: id, in: context).id
                 if source != id, !copies.contains(source) {
                     let up = ([id] + copies).compactMap { context.assets[$0] }
-                    source = Self.source(among: up, in: context) ?? id
+                    source = Self.source(among: up, in: context)?.id ?? id
                 }
                 // A clip gives way to the sharper photo of the same second
                 // only on its own page. Between posts the better telling wins.
