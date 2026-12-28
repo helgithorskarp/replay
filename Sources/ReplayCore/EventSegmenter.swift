@@ -17,18 +17,38 @@ public enum EventSegmenter {
         sessions: [Session],
         signals: [String: VisionSignals],
         configuration: TuningConfiguration,
-        deviceTimeZone: TimeZone
+        deviceTimeZone: TimeZone,
+        prints: Set<String> = [],
+        adaptiveGap: TimeInterval? = nil
     ) -> [CaptureEvent] {
         guard !assets.isEmpty else { return [] }
         let assetsByID = Dictionary(
             uniqueKeysWithValues: assets.map { ($0.stableID, $0) }
         )
-        let adaptiveGap = adaptiveEventGap(
+        let adaptiveGap = adaptiveGap ?? adaptiveEventGap(
             sessions: sessions,
             assetsByID: assetsByID,
             configuration: configuration,
             deviceTimeZone: deviceTimeZone
         )
+        // Old prints and what a camera saw while they were scanned are never one occasion.
+        guard prints.isEmpty else {
+            func half(_ isOfPrints: Bool) -> [CaptureEvent] {
+                segment(
+                    assets: assets.filter { prints.contains($0.stableID) == isOfPrints },
+                    sessions: sessions, signals: signals, configuration: configuration,
+                    deviceTimeZone: deviceTimeZone, adaptiveGap: adaptiveGap
+                )
+            }
+            var scanned = half(true)
+            for index in scanned.indices {
+                scanned[index].id += SavingSession.mark
+                scanned[index].localDayKey += SavingSession.mark
+            }
+            return (half(false) + scanned).sorted {
+                $0.startDate == $1.startDate ? $0.id < $1.id : $0.startDate < $1.startDate
+            }
+        }
 
         var events: [CaptureEvent] = []
         for session in sessions.sorted(by: {

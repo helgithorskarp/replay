@@ -455,6 +455,7 @@ extension FeedRanker {
                     .prefix { $0.date <= then + gap }.map(\.id)
             }.filter { id in
                 !shown.contains(id) && (own.count == 1 || desk.isClip(id))
+                    && context.prints.contains(id) == context.prints.contains(own[0])
                     && !isFromElsewhere(id) && isWelcome(id)
                     && desk.assetsByID[id].map(isFit) == true
                     && (desk.signals[id]?.expression?.shut ?? 0) == 0

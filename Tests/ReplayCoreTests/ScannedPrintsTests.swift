@@ -220,30 +220,6 @@ struct ScannedPrintsTests {
         #expect(sizes(signed: true).count == 3)
     }
 
-    @Test("A coffee photographed between two envelopes does not weld the box together")
-    func aPhonesPictureInTheBox() {
-        var built = Self.box(occasions: 5)
-        // In the pause before the last envelope, and one in the middle of another.
-        for (name, minute) in [("coffee", 88.0), ("cup", 47.1)] {
-            var own = Self.box(
-                occasions: 1, each: 1, from: Self.afternoon.addingTimeInterval(minute * 60),
-                long: 4_032, signed: true
-            )[0]
-            own.0.stableID = name
-            own.1.assetID = name
-            built.append(own)
-        }
-        let told = PostCandidateGenerator.subSceneChapters(
-            built.map(\.0), target: 12, minimum: 6, context: Self.context(built)
-        )
-        #expect(told.count == 5)
-        for chapter in told {
-            let boxes = chapter.map(\.stableID).filter { $0.hasPrefix("print") }
-                .map { $0.prefix(7) }
-            #expect(Set(boxes).count == 1)
-        }
-    }
-
     @Test("Every occasion of the box reaches the feed as a post of its own")
     func theFeedTellsTheWholeBox() throws {
         let song = MusicTrack(
@@ -280,5 +256,96 @@ struct ScannedPrintsTests {
         #expect(told.allSatisfy { $0.count == 1 })
         // A day in front of a camera is told three times at most, as it always was.
         #expect(try tellings(signed: true, tellings: 5).count == 3)
+    }
+
+    // MARK: - What else happened that day
+
+    /// The feed of a library with the box, a phone that signs its pictures, and these.
+    private func feed(with others: [(AssetRecord, VisionSignals)]) -> ReplayPipelineOutput {
+        var built = Self.box(occasions: 5) + others
+        // One face in one place, picture after picture, would be somebody before a mirror.
+        let company = built[12].1.faceRects
+        for index in built.indices {
+            built[index].1.faceRects = company
+            built[index].1.sceneLabels.append(
+                SceneLabel(String(built[index].0.stableID.prefix(7)), confidence: 0.9)
+            )
+        }
+        for month in 1...6 {
+            built += pictures(
+                2, "own\(month)", at: Double(-month) * 30 * 24 * 60, showing: 8 + month
+            )
+        }
+        return ReplayPipeline.run(ReplayPipelineInput(
+            assets: built.map(\.0), signals: Self.signals(built),
+            referenceDate: Self.afternoon.addingTimeInterval(90 * 86_400),
+            deviceTimeZone: Self.chicago,
+            musicTracks: [MusicTrack(
+                id: "song", filename: "song.m4a", moodTags: ["warm"], bpm: 105, energy: 0.6,
+                valence: 0.6, loopable: true, license: "generated"
+            )]
+        ))
+    }
+
+    /// Photographs from the phone, two minutes apart, so many minutes after the scanning began.
+    private func pictures(
+        _ count: Int, _ name: String, at minute: Double, showing look: Int = 6
+    ) -> [(AssetRecord, VisionSignals)] {
+        Self.box(occasions: 1, each: count, long: 4_032, signed: true).enumerated()
+            .map { index, built in
+                var (asset, signal) = built
+                asset.stableID = "\(name)-\(String(format: "%02d", index))"
+                asset.creationDate =
+                    Self.afternoon.addingTimeInterval((minute + Double(index) * 2) * 60)
+                signal.assetID = asset.stableID
+                signal.featureVector = (0..<64).map {
+                    $0 == look ? 2 : $0 == 20 + index * 7 % 40 ? 0.8 : 0
+                }
+                return (asset, signal)
+            }
+    }
+
+    @Test("A dinner on the day of the scanning costs no old occasion, and keeps its own day")
+    func theDinnerOfThatDay() throws {
+        /// What a post shows: the envelopes, or what the phone took.
+        func shown(_ post: PostSpec) -> Set<String> {
+            Set(post.orderedAssetIDs.map {
+                String($0.prefix($0.hasPrefix("print") ? 7 : 6))
+            })
+        }
+        func words(_ post: PostSpec) throws -> String? {
+            TimePlaceCaption.display(
+                inputs: try #require(post.captionInputs), locale: Locale(identifier: "en_US")
+            ).date
+        }
+        let envelopes = Set((0..<5).map { "print-\($0)" })
+        #expect(Set(feed(with: []).state.queue.flatMap(shown)).isSuperset(of: envelopes))
+        // Before the scanning, in the middle of it, and an hour after it.
+        for (start, count) in [(-90.0, 16), (40, 1), (40, 16), (170, 5)] {
+            let queue = feed(with: pictures(count, "dinner", at: start)).state.queue
+            #expect(Set(queue.flatMap(shown)).isSuperset(of: envelopes), "\(start) \(count)")
+            for post in queue {
+                let shown = shown(post)
+                #expect(shown.isSubset(of: envelopes) || shown.isDisjoint(with: envelopes))
+                if shown.isSubset(of: envelopes) {
+                    #expect(shown.count == 1)
+                    #expect(try words(post) == "Saved in March 2026")
+                } else if shown.contains("dinner") {
+                    #expect(try words(post) == "March 7, 2026")
+                }
+            }
+            if count > 2 { #expect(queue.contains { shown($0).contains("dinner") }) }
+        }
+    }
+
+    @Test("A box of prints has the same name whatever else its day holds")
+    func theNameOfTheBox() {
+        func names(_ output: ReplayPipelineOutput) -> Set<String> {
+            Set(output.events.filter { $0.assetIDs.contains { $0.hasPrefix("print") } }.map(\.id))
+        }
+        let alone = names(feed(with: []))
+        #expect(!alone.isEmpty)
+        #expect(names(feed(with: pictures(16, "dinner", at: 40))) == alone)
+        #expect(names(feed(with: pictures(1, "coffee", at: 88))) == alone)
     }
 }

@@ -41,7 +41,9 @@ extension FeedRanker {
         /// How long before or after the nearest picture of `host` this one was
         /// taken, if the two are one thing.
         func gap(_ id: String, _ host: Int) -> TimeInterval? {
-            guard let date = assetsByID[id]?.creationDate else { return nil }
+            guard let date = assetsByID[id]?.creationDate,
+                  context.prints.contains(id) == context.isOfPrints(prepared[host].spec)
+            else { return nil }
             var nearest: (gap: TimeInterval, id: String)?
             for other in prepared[host].spec.orderedAssetIDs {
                 guard let then = assetsByID[other]?.creationDate else { continue }

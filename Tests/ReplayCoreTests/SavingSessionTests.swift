@@ -106,11 +106,11 @@ struct SavingSessionTests {
         #expect(TimePlaceCaption.write(inputs: read).copy.subhead == "March 7, 2026")
     }
 
-    @Test("Cut again, a post says it while half of its pictures are prints")
+    @Test("Cut again, a post says it while all of its pictures are prints")
     func theFactFollowsTheCut() throws {
         var camera = Box.box(occasions: 1, each: 5, signed: true).map(\.0)
         for index in camera.indices { camera[index].stableID = "own-\(index)" }
-        for (own, isSaved) in [(0, true), (4, true), (5, false)] {
+        for (own, isSaved) in [(0, true), (1, false), (5, false)] {
             var sheet = try sheet([202_603])
             CaptionOccasionFacts.renewWitness(
                 &sheet, from: Array(prints.prefix(4)) + camera.prefix(own), signals: [:]
@@ -202,6 +202,17 @@ struct SavingSessionTests {
         #expect(bothWays(evenings(2) + phone(1, long: 1_600, signed: false)) == [2, 2, 2])
         // The phone before this one: a camera took these whatever became of their headers.
         #expect(bothWays(evenings(25, long: 4_000) + phone(200)) == [0, 0, 0])
+    }
+
+    @Test("The camera somebody carried about for years scanned nothing on its long days")
+    func aFormerCamera() {
+        /// So small that `LostHeaders` does not know it for a phone.
+        let days = phone(46, long: 2_272, signed: false)
+        #expect(bothWays(evenings(2, long: 2_272) + days + phone(120)) == [0, 0, 0])
+        // A few other pictures of that size, and the box is still a box.
+        #expect(bothWays(evenings(2, long: 2_272) + days.prefix(20) + phone(120)) == [2, 2, 2])
+        // Of another size they say nothing.
+        #expect(bothWays(evenings(2) + days + phone(120)) == [2, 2, 2])
     }
 
     // MARK: - Words written again

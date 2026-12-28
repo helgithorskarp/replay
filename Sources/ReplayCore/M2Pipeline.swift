@@ -543,6 +543,12 @@ public enum ReplayPipeline {
             )
         }
 
+        // Old prints that were scanned have no day in common with anything.
+        let savingSessions = SavingSession.all(in: prefilter.includedAssets)
+        let prints = SavingSession.prints(
+            of: savingSessions, among: prefilter.includedAssets
+        )
+
         // v4: segment the timeline into capture events before any lens runs.
         let eventStart = ProcessInfo.processInfo.systemUptime
         let events = EventSegmenter.segment(
@@ -550,7 +556,8 @@ public enum ReplayPipeline {
             sessions: sessions,
             signals: input.signals,
             configuration: input.configuration,
-            deviceTimeZone: input.deviceTimeZone
+            deviceTimeZone: input.deviceTimeZone,
+            prints: prints
         )
         finishStage("eventSegmentation", since: eventStart)
 
@@ -823,6 +830,7 @@ public enum ReplayPipeline {
             calibration: survivorCalibration,
             placeIdentity: places,
             withRepeats: prefilter.includedAssets.filter { !turnedAway.contains($0.stableID) },
+            savingSessions: savingSessions,
             downloadSessionAssetIDs: Set(dedupe.downloadSessionAssetIDs),
             placeNamer: placeNamer,
             sameShot: sameShot
@@ -885,7 +893,8 @@ public enum ReplayPipeline {
                 assets: generationContext.assets,
                 signals: input.signals,
                 timeZone: input.deviceTimeZone,
-                configuration: input.configuration
+                configuration: input.configuration,
+                prints: prints
             ),
             context: generationContext
             ),
@@ -987,6 +996,7 @@ public enum ReplayPipeline {
                 worthByID: generationContext.worthinessByID,
                 looks: generationContext.looks,
                 sameShot: sameShot,
+                prints: prints,
                 offered: offered,
                 arrived: Set(dedupe.downloadSessionAssetIDs)
                     .intersection(dedupe.availableAssetIDs)

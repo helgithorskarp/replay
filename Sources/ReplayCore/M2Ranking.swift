@@ -146,6 +146,9 @@ public struct RankingContext: Sendable {
     /// What the reader never wants to see again. It is in no other list here, and what
     /// looks like it is known by it.
     public var hidden: [AssetRecord]
+    /// Old prints that were scanned. The clock says when that was, so they share no post
+    /// with what a camera took that day. See `SavingSession`.
+    var prints: Set<String>
     /// Every picture that passed the walls, with the ones that only lost to
     /// another take of the same shot. A finished post may change to one of
     /// these and never gains one.
@@ -175,12 +178,15 @@ public struct RankingContext: Sendable {
         worthByID: [String: Double] = [:],
         looks: [Double] = [],
         sameShot: SameShot.Context? = nil,
+        prints: Set<String>? = nil,
         offered: Set<String> = [],
         arrived: Set<String> = [],
         hidden: [AssetRecord] = [],
         takes: Set<String> = [],
         telling: (@Sendable (_ event: String, _ pictures: [String]) -> PreparedPost?)? = nil
     ) {
+        self.prints = prints
+            ?? SavingSession.prints(of: SavingSession.all(in: assets), among: assets)
         self.offered = offered
         self.arrived = arrived
         self.hidden = hidden
@@ -224,6 +230,10 @@ public struct RankingContext: Sendable {
         return PostGenerationContext.worth(
             of: asset, signal: signal, head: head, looks: looks
         )
+    }
+
+    func isOfPrints(_ post: PostSpec) -> Bool {
+        post.orderedAssetIDs.first.map(prints.contains) ?? false
     }
 
     func worths(of ids: [String]) -> [String: Double] {
@@ -3554,7 +3564,7 @@ public enum FeedRanker {
             return String(
                 format: "%04d-%02d-%02d",
                 parts.year ?? 0, parts.month ?? 0, parts.day ?? 0
-            )
+            ) + (context.prints.contains(asset.stableID) ? SavingSession.mark : "")
         }
 
         var shipped: Set<String> = []
@@ -3840,7 +3850,7 @@ public enum FeedRanker {
             return String(
                 format: "%04d-%02d-%02d",
                 parts.year ?? 0, parts.month ?? 0, parts.day ?? 0
-            )
+            ) + (context.prints.contains(asset.stableID) ? SavingSession.mark : "")
         }
         func days(_ position: Int) -> Set<String> {
             Set(
@@ -4005,7 +4015,12 @@ public enum FeedRanker {
                 subjectByPosition[position] = key
             }
         }
+        /// An afternoon of scanning is no day.
+        func isOfPrints(_ position: Int) -> Bool {
+            context.isOfPrints(prepared[selected[position]].spec)
+        }
         func foldIsHonest(_ source: Int, _ target: Int) -> Bool {
+            guard isOfPrints(source) == isOfPrints(target) else { return false }
             // A fold may move tellings, never kinds: moving one kind's frames into a
             // neighbour leaves its sibling as half a partition. A kind ships whole or the
             // group resolves through `resolveKindPartitions`.
@@ -4098,12 +4113,6 @@ public enum FeedRanker {
             return ordered
         }
 
-        // An afternoon of scanning is no day: its tellings have a cap of their own.
-        func isOfPrints(_ position: Int) -> Bool {
-            prepared[selected[position]].candidate.captionInputs.savedIn != nil
-                && !RuleSwitches.isDisabled("gen.savingSession")
-        }
-
         var dropped: Set<Int> = []
         var foldTarget: [Int: Int] = [:]
         var foldAlternates: [Int: [Int]] = [:]
@@ -4140,9 +4149,8 @@ public enum FeedRanker {
                 let ridesWithItsPartition = groupOfPosition[position].map { group in
                     kept.contains { groupOfPosition[$0] == group }
                 } ?? false
-                let ofPrints = isOfPrints(position)
-                let told = kept.count { isOfPrints($0) == ofPrints }
-                if told < (ofPrints ? max(tellingCap, 8) : tellingCap) || ridesWithItsPartition,
+                if kept.count < (isOfPrints(position) ? max(tellingCap, 8) : tellingCap)
+                    || ridesWithItsPartition,
                    own.isDisjoint(with: keptDays) || conflictsOnlyWithSiblings
                        || ridesWithItsPartition {
                     kept.append(position)
@@ -4951,7 +4959,8 @@ public enum FeedRanker {
                             prepared[selected[inRun]].spec,
                             assetsByID: assetsByID,
                             timeZone: context.deviceTimeZone
-                        ),
+                        ) + (context.isOfPrints(prepared[selected[inRun]].spec)
+                            ? SavingSession.mark : ""),
                         default: []
                     ].append(inRun)
                 }

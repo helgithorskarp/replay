@@ -37,7 +37,24 @@ public struct SavingSession: Codable, Hashable, Sendable {
                 && !$0.provenance.statesAcquisition
         }
         let days = Set(unsigned.map { Int($0.creationDate.timeIntervalSince1970 / 86_400) })
-        return found.filter { !$0.isOwnLife(among: unsigned, on: days.count) }
+        return found.filter { sitting in
+            // Whoever carried a camera about has most of its pictures from other days.
+            let size = unsigned.filter {
+                $0.mediaType != .video && length($0) == sitting.longSide
+            }
+            let saved = size.count { still in found.contains { $0.holds(still) } }
+            return saved * 2 >= size.count && !sitting.isOwnLife(among: unsigned, on: days.count)
+        }
+    }
+
+    /// What stands behind the day of old prints wherever days are told apart. The scanning
+    /// and a dinner of the same day are two occasions, and no post tells of both.
+    static let mark = "-prints"
+
+    /// The pictures that came in these sittings.
+    static func prints(of sittings: [SavingSession], among assets: [AssetRecord]) -> Set<String> {
+        guard !sittings.isEmpty, !RuleSwitches.isDisabled("gen.savingSession") else { return [] }
+        return Set(assets.filter { asset in sittings.contains { $0.holds(asset) } }.map(\.stableID))
     }
 
     private static func sittings(in assets: [AssetRecord]) -> [SavingSession] {
@@ -89,7 +106,14 @@ public struct SavingSession: Codable, Hashable, Sendable {
             && Double(longSide) <= LostHeaders.tallestPhotograph * short
     }
 
-    /// Whether a post of these has no day of its own: half or more came in such sittings.
+    /// Whether a post of these has no words but when they were saved. One picture of the
+    /// day itself knows better.
+    static func areAll(_ assets: [AssetRecord], in sittings: [SavingSession]) -> Bool {
+        !assets.isEmpty && assets.allSatisfy { one in sittings.contains { $0.holds(one) } }
+    }
+
+    /// Whether a post of these has no day to come back to: half or more came in such
+    /// sittings. An older feed has posts of both.
     static func made(_ assets: [AssetRecord], in sittings: [SavingSession]) -> Bool {
         let saved = assets.count { asset in sittings.contains { $0.holds(asset) } }
         return saved > 0 && saved * 2 >= assets.count

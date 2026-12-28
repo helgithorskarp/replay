@@ -182,7 +182,7 @@ public struct EventTripLens: ReplayLens {
             return distance >= context.configuration.tripDistanceFromHomeKilometers
         }
 
-        let ordered = context.events.sorted {
+        let ordered = context.datedEvents.sorted {
             $0.startDate == $1.startDate ? $0.id < $1.id : $0.startDate < $1.startDate
         }
         let configuredGap = context.configuration.tripMaximumInterSessionGap
@@ -414,7 +414,7 @@ public struct EventAnniversaryLens: ReplayLens {
         // three-year window nearly every month-day has photos in two years,
         // which discovered 171 anniversary clusters and flooded the feed with
         // then-and-nows. Only worthy events with people qualify.
-        let significant = context.events.filter {
+        let significant = context.datedEvents.filter {
             $0.worthiness >= context.configuration.minimumPostWorthiness
                 && $0.faceDensity > 0
         }
@@ -512,7 +512,7 @@ public struct EventSeasonLens: ReplayLens {
     public init() {}
 
     public func discover(in context: LensContext) -> [ClusterCandidate] {
-        let grouped = Dictionary(grouping: context.events) { event -> String in
+        let grouped = Dictionary(grouping: context.datedEvents) { event -> String in
             let zone = EventLensBuilder.eventTimeZone(event, fallback: context.deviceTimeZone)
             let value = ReplayMath.season(
                 for: event.startDate,

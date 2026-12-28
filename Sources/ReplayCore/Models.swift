@@ -551,6 +551,8 @@ public struct CaptureEvent: Codable, Hashable, Identifiable, Sendable {
     }
 
     public var assetCount: Int { assetIDs.count }
+    /// An afternoon of scanning. See `SavingSession`.
+    var isOfPrints: Bool { localDayKey.hasSuffix(SavingSession.mark) }
 }
 
 public enum LensType: String, Codable, CaseIterable, Sendable {

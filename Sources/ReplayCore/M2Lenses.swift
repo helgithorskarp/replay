@@ -59,6 +59,10 @@ public struct LensContext: Sendable {
         self.configuration = configuration
         self.calibration = calibration
     }
+
+    /// The events whose date says when that was. Old prints are in no trip, season or
+    /// anniversary of the day on which they were scanned.
+    var datedEvents: [CaptureEvent] { events.filter { !$0.isOfPrints } }
 }
 
 /// A lens is deliberately just a pure scan over an immutable library context.
@@ -257,6 +261,7 @@ public struct BurstStoryLens: ReplayLens {
     /// captured no more than the configured rapid gap apart form one moment.
     public func discover(in context: LensContext) -> [ClusterCandidate] {
         let assetsByID = Dictionary(uniqueKeysWithValues: context.assets.map { ($0.stableID, $0) })
+        let prints = Set(context.events.filter(\.isOfPrints).flatMap(\.assetIDs))
         var groups: [[AssetRecord]] = Dictionary(
             grouping: context.assets.filter { $0.burstID != nil },
             by: { $0.burstID! }
@@ -276,7 +281,8 @@ public struct BurstStoryLens: ReplayLens {
             for asset in assets {
                 if let previous = run.last,
                    asset.creationDate.timeIntervalSince(previous.creationDate)
-                    > context.configuration.burstMaximumGap {
+                    > context.configuration.burstMaximumGap
+                    || prints.contains(asset.stableID) != prints.contains(previous.stableID) {
                     if run.count >= 3 { groups.append(run) }
                     run.removeAll(keepingCapacity: true)
                 }

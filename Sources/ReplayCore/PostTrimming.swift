@@ -64,7 +64,7 @@ extension PostSpec {
         inputs.hasFramePastMidnight = facts.hasFramePastMidnight
         // Old prints that were given another date in Photos were not saved on that one.
         if let sittings = inputs.savedIn,
-           !SavingSession.made(members, in: sittings)
+           !SavingSession.areAll(members, in: sittings)
             || !Set(facts.memberLocalYearMonths).isSubset(of: inputs.memberLocalYearMonths) {
             inputs.savedIn = nil
         }

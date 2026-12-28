@@ -584,7 +584,7 @@ enum CaptionOccasionFacts {
     static func renewWitness(
         _ inputs: inout CaptionInputs, from assets: [AssetRecord], signals: [String: VisionSignals]
     ) {
-        if let sittings = inputs.savedIn, !SavingSession.made(assets, in: sittings) {
+        if let sittings = inputs.savedIn, !SavingSession.areAll(assets, in: sittings) {
             inputs.savedIn = nil
         }
         let shown = signs(

@@ -76,6 +76,8 @@ public struct PostGenerationContext: Sendable {
     let keepsChristmas: Bool
     /// The afternoons on which old prints were scanned.
     let savingSessions: [SavingSession]
+    /// The pictures that came in them.
+    let prints: Set<String>
     /// The interest floor, computed once per context: the frames allowed to be the
     /// whole page. A full-bleed card claims the picture is worth the whole screen.
     /// Dull frames from the user's own camera must not be judged junk by what they
@@ -141,6 +143,7 @@ public struct PostGenerationContext: Sendable {
         calibration: CalibrationPopulation? = nil,
         placeIdentity: PlaceIdentity? = nil,
         withRepeats: [AssetRecord]? = nil,
+        savingSessions: [SavingSession]? = nil,
         downloadSessionAssetIDs: Set<String> = [],
         placeNamer: PlaceNamer? = nil,
         sameShot: SameShot.Context? = nil
@@ -258,7 +261,8 @@ public struct PostGenerationContext: Sendable {
         keepsChristmas = CaptionOccasionFacts.keepsChristmas(
             withRepeats ?? assets, signals: signals, deviceTimeZone: deviceTimeZone
         )
-        savingSessions = SavingSession.all(in: withRepeats ?? assets)
+        self.savingSessions = savingSessions ?? SavingSession.all(in: withRepeats ?? assets)
+        prints = SavingSession.prints(of: self.savingSessions, among: assets)
         if let head = configuration.worthinessProbe {
             let looks = RuleSwitches.isDisabled("interest.scenery")
                 ? [] : assets.compactMap { signals[$0.stableID]?.aestheticScore }.sorted()
@@ -435,7 +439,8 @@ public enum PostCandidateGenerator {
         return assets.contains { !isUtilityJunk($0, context: context) }
     }
 
-    /// The local calendar day a frame belongs to, in the library's own zones.
+    /// The local calendar day a frame belongs to, in the library's own zones. Old prints
+    /// have one apart from what else the day of their scanning holds.
     static func localDayKey(
         _ asset: AssetRecord,
         context: PostGenerationContext
@@ -446,7 +451,7 @@ public enum PostCandidateGenerator {
         )
         return String(
             format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0
-        )
+        ) + (context.prints.contains(asset.stableID) ? SavingSession.mark : "")
     }
 
     /// Would this frame be admitted to a story? The pool's admission is the same as
@@ -978,7 +983,7 @@ public enum PostCandidateGenerator {
             return String(
                 format: "%04d-%02d-%02d",
                 parts.year ?? 0, parts.month ?? 0, parts.day ?? 0
-            )
+            ) + (context.prints.contains(asset.stableID) ? SavingSession.mark : "")
         }
         let assetsByID = Dictionary(
             uniqueKeysWithValues: context.assets.map { ($0.stableID, $0) }
@@ -1215,7 +1220,9 @@ public enum PostCandidateGenerator {
             // stills only.
             // A picture let off its missing header stands by itself or in its own
             // day (`LostHeaders`): here it would push out one the camera signed.
-            guard asset.mediaType != .video, asset.asFound == asset else { continue }
+            // So does an old print, whose year nobody knows.
+            guard asset.mediaType != .video, asset.asFound == asset,
+                  !context.prints.contains(id) else { continue }
             subjectFrames[subject, default: 0] += 1
             if let signal = context.signals[id],
                signal.hasSomebody(filling: 0.01) {
@@ -1396,8 +1403,10 @@ public enum PostCandidateGenerator {
             return String(
                 format: "%04d-%02d-%02d",
                 parts.year ?? 0, parts.month ?? 0, parts.day ?? 0
-            )
+            ) + (context.prints.contains(asset.stableID) ? SavingSession.mark : "")
         }
+        /// "2026-03", and of old prints "2026-03-prints".
+        func month(of day: String) -> String { String(day.prefix(7) + day.dropFirst(10)) }
         // Offered frames by day, for the duplicate check below. Near-duplicates are a
         // same-day matter, so the comparison stays local and cheap.
         let assetsByID = Dictionary(
@@ -1490,7 +1499,7 @@ public enum PostCandidateGenerator {
                 // A lone vouched frame joins its month's loose ends rather than competing for a
                 // hero slot: single-frame posts are hard to place next to each other, while a
                 // monthly dump of stray moments can be placed.
-                looseEndsByMonth[String(key.prefix(7)), default: []].append(asset)
+                looseEndsByMonth[month(of: key), default: []].append(asset)
                 continue
             }
             let ordered = bagAdmits(
@@ -1654,7 +1663,7 @@ public enum PostCandidateGenerator {
         // limit; ranking is.
         for (key, group) in Dictionary(
             grouping: residue,
-            by: { quarterKey(String(dayKey($0).prefix(7))) }
+            by: { quarterKey(month(of: dayKey($0))) }
         ).sorted(by: { $0.key < $1.key }) {
             let ordered = bagAdmits(
                 group.sorted {
@@ -1697,7 +1706,8 @@ public enum PostCandidateGenerator {
         assets: [AssetRecord],
         signals: [String: VisionSignals],
         timeZone: TimeZone,
-        configuration: TuningConfiguration = .default
+        configuration: TuningConfiguration = .default,
+        prints: Set<String> = []
     ) -> [PostCandidate] {
         let assetsByID = Dictionary(uniqueKeysWithValues: assets.map { ($0.stableID, $0) })
         func dayKey(_ candidate: PostCandidate) -> String? {
@@ -1708,6 +1718,7 @@ public enum PostCandidateGenerator {
                 first.creationDate, timeZone: zone, components: [.year, .month, .day]
             )
             return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+                + (prints.contains(first.stableID) ? SavingSession.mark : "")
         }
         var frames: [String: (alive: Int, total: Int)] = [:]
         for candidate in candidates where candidate.archetype != .heroShot {
@@ -4597,13 +4608,9 @@ public enum PostCandidateGenerator {
         // merges adjacent beats and never welds a morning to an evening. So nothing
         // interleaves, by construction.
         // An afternoon of scanning old prints is no occasion but a box of them. There the
-        // seams with the strongest evidence answer to the pacing ceiling alone. A coffee
-        // photographed meanwhile changes nothing: nine tenths are enough, as for the sitting.
+        // seams with the strongest evidence answer to the pacing ceiling alone.
         let tellings = max(2, context.configuration.occasionDayDisjointTellings)
-        let isABoxOfPrints = !RuleSwitches.isDisabled("gen.savingSession")
-            && context.savingSessions.contains {
-                chronological.count(where: $0.holds) * 10 >= chronological.count * 9
-            }
+        let isABoxOfPrints = chronological.allSatisfy { context.prints.contains($0.stableID) }
         let hardCap = isABoxOfPrints ? max(tellings, ceiling) : tellings
         let softCap = min(hardCap, max(2, ceiling))
         // Undeniable pauses first, longest first among them; then the strongest
@@ -6500,7 +6507,7 @@ public enum PostCandidateGenerator {
                 context: context
             )
         )
-        if SavingSession.made(assets, in: context.savingSessions),
+        if SavingSession.areAll(assets, in: context.savingSessions),
            !RuleSwitches.isDisabled("caption.savedDay") {
             inputs.savedIn = context.savingSessions
         } else {
