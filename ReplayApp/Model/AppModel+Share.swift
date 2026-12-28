@@ -60,16 +60,18 @@ extension AppModel {
         let phone = PageSize(pageSize)
         let shared = SharedPage(pictures: page.pictures(on: phone), mount: page.mount)
         guard scope == .post else { return [.page(shared)] }
-        var faces: [String: [NormalizedRect]] = [:]
+        var faces: [String: [NormalizedRect]] = [:], heads = faces
         for case let record? in page.assetIDs.map(assetRecord) {
             let frame = TemplateFrame(record: record, signals: persisted.signals[record.stableID])
             faces[record.stableID] = frame.framing?.faces ?? frame.faces
+            heads[record.stableID] = SharedPost.heads(of: frame)
         }
         // Then and now have a date for each page; see `PageCaption`.
         let day = post.archetype == .thenAndNow && pages.count > 1
             ? shareTitle(for: page.assetIDs.prefix(1).map(item)) : nil
         return [.post(SharedPost(
-            page: shared, faces: faces, place: post.caption().place, date: day ?? post.caption().date
+            page: shared, faces: faces, heads: heads,
+            place: post.caption().place, date: day ?? post.caption().date
         ).laidOut(from: phone))]
     }
 

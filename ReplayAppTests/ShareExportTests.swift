@@ -284,7 +284,14 @@ final class ShareExportTests: XCTestCase {
             page: SharedPage(
                 pictures: pictures, mount: PlateColor(red: 0.1, green: 0.06, blue: 0.03)
             ),
-            faces: faces, place: place, date: date
+            faces: faces,
+            heads: Dictionary(uniqueKeysWithValues: pictures.map {
+                let aspect = $0.drawnWidth / $0.drawnHeight
+                return ($0.assetID, SharedPost.heads(of: TemplateFrame(
+                    aspect: aspect, faces: faces[$0.assetID] ?? []
+                )))
+            }),
+            place: place, date: date
         ).laidOut(from: phone)
     }
 
@@ -397,8 +404,15 @@ final class ShareExportTests: XCTestCase {
                     XCTAssertGreaterThanOrEqual(
                         new.crop.x + new.crop.width, old.crop.x + old.crop.width - 1e-9, name
                     )
-                    XCTAssertEqual(new.crop.y, old.crop.y, name)
-                    XCTAssertEqual(new.crop.height, old.crop.height, name)
+                    // Two that fill the phone fill this glass too, a little lower.
+                    let lost = index == 2 ? SharedPost.mostLost : 0
+                    XCTAssertGreaterThanOrEqual(new.crop.y, old.crop.y, name)
+                    XCTAssertLessThanOrEqual(
+                        new.crop.y + new.crop.height, old.crop.y + old.crop.height + 1e-9, name
+                    )
+                    XCTAssertGreaterThanOrEqual(
+                        new.crop.height, old.crop.height * (1 - lost) - 1e-9, name
+                    )
                     // Never pulled out of shape.
                     XCTAssertEqual(
                         new.drawnWidth / new.drawnHeight, old.drawnWidth / old.drawnHeight,
@@ -413,6 +427,100 @@ final class ShareExportTests: XCTestCase {
                 )
             }
         }
+    }
+
+    /// Three wide photographs that fill the phone, as the feed lays them out.
+    private static func stack(_ ids: [String] = ["a", "b", "c"]) -> [PagePicture] {
+        ids.enumerated().map {
+            PagePicture(
+                assetID: $1, x: 0, y: Double($0) * 319.3, width: 440, height: 317.4,
+                crop: NormalizedRect(x: 0, y: 0.02, width: 1, height: 0.96)
+            )
+        }
+    }
+
+    /// What the new page shows of a photograph, from the hair of a face to its chin.
+    private func assertWhole(
+        _ faces: [String: [NormalizedRect]], in post: SharedPost, _ name: String = "",
+        line: UInt = #line
+    ) {
+        for picture in post.page.pictures {
+            let crop = picture.crop, shape = picture.drawnWidth / picture.drawnHeight
+            for face in faces[picture.assetID] ?? [] {
+                XCTAssertLessThanOrEqual(
+                    crop.y, max(0.02, face.y - 0.35 * face.width * shape) + 1e-6,
+                    "\(name) \(picture.assetID)", line: line
+                )
+                XCTAssertGreaterThanOrEqual(
+                    crop.y + crop.height, min(0.98, face.y + face.height) - 1e-6,
+                    "\(name) \(picture.assetID)", line: line
+                )
+            }
+        }
+    }
+
+    func testThreeWidePhotographsFillTheWidth() throws {
+        func face(_ x: Double, _ y: Double) -> NormalizedRect {
+            NormalizedRect(x: x, y: y, width: 0.14, height: 0.18)
+        }
+        let pages: [(String, [String: [NormalizedRect]])] = [
+            ("nobody", [:]),
+            ("high and low", ["a": [face(0.2, 0.1)], "b": [face(0.5, 0.75)], "c": [face(0.4, 0.12)]]),
+            // Somebody at the top and somebody at the foot: the others lose more.
+            ("from top to foot", ["b": [face(0.2, 0.08), face(0.6, 0.78)]]),
+            // In the middle of the last one the words would be on the chin.
+            ("over the words", ["c": [face(0.1, 0.44)]]),
+        ]
+        for (name, faces) in pages {
+            let post = Self.post(Self.stack(), faces: faces)
+            XCTAssertEqual(post.page.bounds.width, 360, accuracy: 0.01, name)
+            XCTAssertEqual(post.page.bounds.maxY, 640, accuracy: 0.01, name)
+            XCTAssertEqual(post.page.bounds.minY, 0, accuracy: 0.01, name)
+            assertWhole(faces, in: post, name)
+            for picture in post.page.pictures {
+                XCTAssertGreaterThanOrEqual(picture.crop.height, 0.72 * 0.96 - 1e-6, name)
+                XCTAssertEqual(picture.drawnWidth / picture.drawnHeight, 440 / (317.4 / 0.96), accuracy: 0.001, name)
+                for face in faces[picture.assetID] ?? [] {
+                    let brow = picture.y + (face.y + 0.2 * face.height - picture.crop.y) * picture.drawnHeight
+                    let chin = brow + 0.7 * face.height * picture.drawnHeight
+                    XCTAssertTrue(
+                        chin <= SharedPost.glass.captionTop || brow >= SharedPost.glass.captionFoot,
+                        "\(name): words on a face"
+                    )
+                }
+            }
+        }
+        let alike = Self.post(Self.stack()).page.pictures.map(\.crop.height)
+        XCTAssertEqual(alike[0], alike[1], accuracy: 1e-6)
+        XCTAssertEqual(alike[0], alike[2], accuracy: 1e-6)
+    }
+
+    /// Heads from top to foot in all of them: then nothing is cut, and the page is as
+    /// narrow as it has to be.
+    func testAFullWidthIsNotWorthAHead() throws {
+        let heads = [0.03, 0.8].map { NormalizedRect(x: 0.3, y: $0, width: 0.14, height: 0.18) }
+        let faces = ["a": heads, "b": heads, "c": heads]
+        let post = Self.post(Self.stack(), faces: faces)
+        assertWhole(faces, in: post)
+        XCTAssertLessThanOrEqual(post.page.bounds.maxY, SharedPost.glass.captionTop)
+        XCTAssertEqual(post.page.bounds.midX, 180, accuracy: 0.01)
+        // One photograph alone keeps its shape: nothing of it goes.
+        let alone = Self.post([PagePicture(assetID: "a", x: 0, y: 0, width: 440, height: 956)])
+        XCTAssertEqual(alone.page.pictures.first?.crop, .full)
+    }
+
+    /// The head of somebody seen from behind, and an animal but for its paws.
+    func testWhatMayNotBeCutIsKnownWithoutAFace() {
+        let person = NormalizedRect(x: 0.2, y: 0.1, width: 0.3, height: 0.8)
+        let dog = NormalizedRect(x: 0.6, y: 0.2, width: 0.3, height: 0.5)
+        let heads = SharedPost.heads(of: TemplateFrame(
+            aspect: 1.33, framing: PhotoFraming(people: [person], animals: [dog])
+        ))
+        XCTAssertEqual(heads.map(\.x), [0.2, 0.6])
+        XCTAssertEqual(heads[0].y, 0.076, accuracy: 1e-9)
+        XCTAssertEqual(heads[0].y + heads[0].height, 0.22, accuracy: 1e-9)
+        XCTAssertEqual(heads[1].y, 0.2, accuracy: 1e-9)
+        XCTAssertEqual(heads[1].height, 0.435, accuracy: 1e-9)
     }
 
     func testAPostCutsNoHeadAndWritesOnNoFace() throws {
@@ -577,6 +685,7 @@ final class ShareExportTests: XCTestCase {
             }
             XCTAssertEqual(sent.page.pictures.map(\.assetID), ids)
             XCTAssertEqual(sent.page.mount, pages[index].mount)
+            XCTAssertEqual(Set(sent.heads.keys), Set(ids), "no edge knows what it may not cut")
             XCTAssertEqual(sent.date, post.caption().date)
             XCTAssertEqual(
                 model.shareTitle(for: items(index, .post)), model.shareTitle(for: items(index, .page))
