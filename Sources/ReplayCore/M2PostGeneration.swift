@@ -74,6 +74,8 @@ public struct PostGenerationContext: Sendable {
     /// Read once, for the captions of all posts.
     let knownZones: [TimeZone]
     let keepsChristmas: Bool
+    /// The afternoons on which old prints were scanned.
+    let savingSessions: [SavingSession]
     /// The interest floor, computed once per context: the frames allowed to be the
     /// whole page. A full-bleed card claims the picture is worth the whole screen.
     /// Dull frames from the user's own camera must not be judged junk by what they
@@ -256,6 +258,7 @@ public struct PostGenerationContext: Sendable {
         keepsChristmas = CaptionOccasionFacts.keepsChristmas(
             withRepeats ?? assets, signals: signals, deviceTimeZone: deviceTimeZone
         )
+        savingSessions = SavingSession.all(in: withRepeats ?? assets)
         if let head = configuration.worthinessProbe {
             let looks = RuleSwitches.isDisabled("interest.scenery")
                 ? [] : assets.compactMap { signals[$0.stableID]?.aestheticScore }.sorted()
@@ -4593,7 +4596,12 @@ public enum PostCandidateGenerator {
         // divides into more beats than it may tell, the weakest seams are dropped, which
         // merges adjacent beats and never welds a morning to an evening. So nothing
         // interleaves, by construction.
-        let hardCap = max(2, context.configuration.occasionDayDisjointTellings)
+        // An afternoon of scanning old prints is no occasion but a box of them. There the
+        // seams with the strongest evidence answer to the pacing ceiling alone.
+        let tellings = max(2, context.configuration.occasionDayDisjointTellings)
+        let isABoxOfPrints = !RuleSwitches.isDisabled("gen.savingSession")
+            && context.savingSessions.contains { chronological.allSatisfy($0.holds) }
+        let hardCap = isABoxOfPrints ? max(tellings, ceiling) : tellings
         let softCap = min(hardCap, max(2, ceiling))
         // Undeniable pauses first, longest first among them; then the strongest
         // evidence first, within the pacing ceiling and at the chapter floor.
@@ -4604,8 +4612,8 @@ public enum PostCandidateGenerator {
             return $0.votes == $1.votes ? $0.index < $1.index : $0.votes > $1.votes
         }) {
             let floorHere = seam.undeniable ? min(minimum, smallestStory) : minimum
-            guard accepted.count < (seam.undeniable ? hardCap : softCap) - 1
-            else { continue }
+            let cap = seam.undeniable ? hardCap : seam.solo ? min(softCap, tellings) : softCap
+            guard accepted.count < cap - 1 else { continue }
             // Near-duplicates never straddle a seam, however long the pause between them.
             if straddlesLookalikes(chronological, at: seam.index, context: context) {
                 continue
@@ -6489,7 +6497,12 @@ public enum PostCandidateGenerator {
                 context: context
             )
         )
-        inputs.holiday = CaptionOccasionFacts.feast(of: inputs)
+        if SavingSession.made(assets, in: context.savingSessions),
+           !RuleSwitches.isDisabled("caption.savedDay") {
+            inputs.savedIn = context.savingSessions
+        } else {
+            inputs.holiday = CaptionOccasionFacts.feast(of: inputs)
+        }
         return inputs
     }
 

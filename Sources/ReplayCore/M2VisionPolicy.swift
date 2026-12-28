@@ -746,6 +746,9 @@ public enum CoreDedupePolicy {
             return max(0, count - 1)
         }
 
+        // Old prints that somebody scanned all afternoon are no download.
+        let sittings = SavingSession.all(in: sortedAssets)
+
         // The download session. A save binge puts several small, headerless items into
         // one capture session, which the per-frame walls read as a camera burst. A
         // multi-frame session with no attested member, where every member is suspect,
@@ -790,7 +793,8 @@ public enum CoreDedupePolicy {
                 guard !present.contains(where: isAttested),
                       present.allSatisfy(isAcquisitionSuspect)
                 else { continue }
-                for asset in present where !asset.isFavorite {
+                for asset in present
+                where !asset.isFavorite && SavingSession.judged(asset, in: sittings) == asset {
                     members.insert(asset.stableID)
                 }
             }
@@ -896,6 +900,7 @@ public enum CoreDedupePolicy {
         // Post assembly recomputes the verdict with the same pure function.
         var unsureAssetIDs: Set<String> = []
         for asset in sortedAssets {
+            let asset = SavingSession.judged(asset, in: sittings)
             // A download-shaped session is a suspicion the probe arbitrates. A batch of
             // files a friend shared has the same signature as a save binge, so each frame
             // is judged: the session counts as corroboration and the no-camera condemn bar

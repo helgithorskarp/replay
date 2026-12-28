@@ -146,6 +146,8 @@ public enum VisitOrder {
         let device = ReplayMath.calendar(timeZone: deviceTimeZone)
         let today = device.dateComponents([.year, .month, .day], from: now)
         var best: (date: Date, id: String)?
+        lazy var sittings = RuleSwitches.isDisabled("visit.savedDay")
+            ? [] : SavingSession.all(in: assets.values)
         for post in queue {
             var isThisDay = !post.orderedAssetIDs.isEmpty
             var year: Int?

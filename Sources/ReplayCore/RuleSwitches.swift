@@ -67,7 +67,7 @@ public enum RuleSwitches {
         // vote, how `PlaceIdentity` relates places, how dates are worded, and which day
         // and which feast are known well enough to be named.
         "caption.correctedClock", "caption.feastShown", "caption.futureIsNoDate",
-        "caption.offsetZone",
+        "caption.offsetZone", "caption.savedDay",
         "caption.datesSayTheirDays", "caption.placeFollowsTheCut",
         "caption.placeNameNeedsMemberMajority", "caption.placeRelation",
         "caption.townByPull", "caption.townNextDoor",
@@ -98,7 +98,7 @@ public enum RuleSwitches {
         "gen.pauseUndeniable", "gen.peopledDayJudgedShare",
         "gen.photoshootLaw", "gen.poolProbeVeto",
         "gen.recapProportional", "gen.retakeNeedsDeadTime",
-        "gen.sameShotDraw",
+        "gen.sameShotDraw", "gen.savingSession",
         "gen.sceneLengthJustification", "gen.scrapsNeverLead",
         "gen.staticRetake", "gen.strayPosts", "gen.worthVouches",
         "gen.subSceneChapters", "gen.subSceneGates",

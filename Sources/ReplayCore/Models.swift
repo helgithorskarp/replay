@@ -923,6 +923,8 @@ public struct CaptionInputs: Codable, Hashable, Sendable {
     /// The pictures from a camera on another zone's clock, which `CameraClocks` put right
     /// before the post was told. Nearly every post has none.
     public var movedClocks: [String: MovedClock]?
+    /// The sittings in which old prints were scanned, if the post is made of such pictures.
+    public var savedIn: [SavingSession]?
 
     // MARK: - Facts measured when the post is built
 
@@ -1037,7 +1039,8 @@ public struct CaptionInputs: Codable, Hashable, Sendable {
         placeEverReturned: Bool = false,
         placeHomecomingAfterDays: Int? = nil,
         dayWitness: DayWitness? = nil,
-        movedClocks: [String: MovedClock]? = nil
+        movedClocks: [String: MovedClock]? = nil,
+        savedIn: [SavingSession]? = nil
     ) {
         self.startDate = startDate
         self.endDate = endDate
@@ -1078,6 +1081,7 @@ public struct CaptionInputs: Codable, Hashable, Sendable {
         self.placeHomecomingAfterDays = placeHomecomingAfterDays
         self.dayWitness = dayWitness
         self.movedClocks = movedClocks
+        self.savedIn = savedIn
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -1121,6 +1125,7 @@ public struct CaptionInputs: Codable, Hashable, Sendable {
         case placeHomecomingAfterDays
         case dayWitness
         case movedClocks
+        case savedIn
     }
 
     public init(from decoder: Decoder) throws {
@@ -1232,6 +1237,7 @@ public struct CaptionInputs: Codable, Hashable, Sendable {
         movedClocks = try container.decodeIfPresent(
             [String: MovedClock].self, forKey: .movedClocks
         )
+        savedIn = try container.decodeIfPresent([SavingSession].self, forKey: .savedIn)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -1294,6 +1300,7 @@ public struct CaptionInputs: Codable, Hashable, Sendable {
         )
         try container.encodeIfPresent(dayWitness, forKey: .dayWitness)
         try container.encodeIfPresent(movedClocks, forKey: .movedClocks)
+        try container.encodeIfPresent(savedIn, forKey: .savedIn)
     }
 }
 

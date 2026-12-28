@@ -21,6 +21,7 @@ import Foundation
 ///     April to June 2024      every frame shares one year
 ///     Dec 2023 to Jan 2024    one stretch across a new year
 ///     2018 to 2021            it spans years, and says so
+///     Saved in March 2026     scans of old prints: only that day is known
 ///
 /// A day on which cameras begin to count again is known by its year alone.
 ///
@@ -76,6 +77,7 @@ public enum TimePlaceCaption {
     /// so nothing is compacted or rewritten. The only edit is a leading capital,
     /// for names a gazetteer files in lower case ("le Marais").
     static func placeName(inputs: CaptionInputs) -> String? {
+        guard inputs.savedIn == nil else { return nil }
         for candidate in [inputs.venueName, inputs.placeName] {
             guard let value = candidate?
                 .trimmingCharacters(in: .whitespacesAndNewlines),
@@ -121,6 +123,14 @@ public enum TimePlaceCaption {
         let yearSpan = spanned(
             "\(years.min() ?? startYear)", "\(years.max() ?? endYear)", " to "
         )
+        // When an old print was taken nobody knows, so its post does not guess.
+        if inputs.savedIn != nil {
+            let when = months.count == 1 ? "\(monthName((months.min() ?? 1) % 100)) " : ""
+            return Rung(
+                text: years.count > 1 ? "Saved from \(yearSpan)" : "Saved in \(when)\(yearSpan)",
+                family: "date-saved"
+            )
+        }
         if inputs.dayWitness != nil, isWhereClocksBegin(start) || isWhereClocksBegin(end),
            !RuleSwitches.isDisabled("caption.futureIsNoDate") {
             return Rung(text: yearSpan, family: "date-years")
@@ -458,7 +468,7 @@ enum CaptionOccasionFacts {
     /// covers two days has neither; one cut back to a single day has both. The
     /// caller settles the sheet's ends and clocks first.
     static func restate(_ inputs: inout CaptionInputs) {
-        guard TimePlaceCaption.localDays(inputs) == 1 else {
+        guard TimePlaceCaption.localDays(inputs) == 1, inputs.savedIn == nil else {
             inputs.weekday = nil
             inputs.holiday = nil
             return
@@ -574,6 +584,9 @@ enum CaptionOccasionFacts {
     static func renewWitness(
         _ inputs: inout CaptionInputs, from assets: [AssetRecord], signals: [String: VisionSignals]
     ) {
+        if let sittings = inputs.savedIn, !SavingSession.made(assets, in: sittings) {
+            inputs.savedIn = nil
+        }
         let shown = signs(
             in: assets, signals: signals,
             zoneIdentifier: inputs.startTimeZoneIdentifier, zone: inputs.captionZones.start
