@@ -185,7 +185,7 @@ private struct PhotosSection: View {
 
     @ViewBuilder private var fetchRow: some View {
         if isFetching {
-            LabeledContent("Fetching from iCloud") { ProgressView() }
+            LabeledContent("Waiting for photos from iCloud") { ProgressView() }
         } else {
             Button("Fetch over Wi‑Fi") {
                 Task {

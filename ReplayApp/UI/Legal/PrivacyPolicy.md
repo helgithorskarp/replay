@@ -28,7 +28,7 @@ If you back up your iPhone, the backup holds what you loved and hid, with Manstu
 
 ## When Manstu uses the internet
 
-If you keep your photos in iCloud, some of them may not be on your iPhone. Manstu then asks Apple’s photo library to download them from your own iCloud: on any connection when you reach a photo in your feed or share something, and on Wi-Fi to play videos and to add the rest to your feed. These downloads are between your iPhone and Apple.
+If you keep your photos in iCloud, some of them may not be on your iPhone. Manstu then asks Apple’s photo library to download them from your own iCloud: on any connection when you come to a photo in Manstu or share something, and on Wi-Fi to play videos and to add the rest to your feed. These downloads are between your iPhone and Apple.
 
 Manstu never contacts anybody but Apple. The links in Settings, such as the one to a page for questions, open outside Manstu. If you let your iPhone share analytics with app developers, Apple passes on reports of crashes and how often apps are used. They hold no photos, and Manstu adds nothing to them.
 

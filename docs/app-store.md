@@ -50,7 +50,7 @@ Replay, the first name. People meet it only in the project's address on GitHub.
 <!-- limit 4000 -->
 > You took a hundred photos that morning. Three of them are worth a post, and you will never go and look for them. Manstu does.
 >
-> It goes through your camera roll, puts the photos that belong together into one post, keeps the best of them and leaves out the rest: the screenshots, the receipts and the nine that look the same. A weekend away, a dinner, a Sunday walk, each with its date, and its place when you were away from home. What comes out is a feed made only of your own life.
+> It goes through your camera roll, puts the photos that belong together into one post, keeps the best of them and leaves out the rest: the screenshots, the receipts and the nine that look the same. A weekend away, a dinner, a Sunday walk, each with its date, and often its place when you were away from home. What comes out is a feed made only of your own life.
 >
 > Manstu is Icelandic for “do you remember?”.
 >
@@ -60,7 +60,7 @@ Replay, the first name. People meet it only in the project's address on GitHub.
 > • Full screen, one memory at a time
 > • No filters, and nothing in your photos is changed. Hold a photo that fills the screen to see all of it
 > • Videos play where they belong, with their own sound when you tap
-> • Music picked to suit each memory, or your own songs
+> • Music for your memories, or your own songs
 >
 > YOURS ALONE
 > • Everything happens on your iPhone
@@ -75,7 +75,7 @@ Replay, the first name. People meet it only in the project's address on GitHub.
 >
 > Manstu works with all your photos or only the ones you pick. It never changes or deletes anything in your library.
 >
-> Needs an iPhone with iOS 26 or later. Your feed opens with its first posts and grows while Manstu looks through the rest. With a very large library that can take twenty minutes or more. Photos kept only in iCloud are downloaded by Apple’s photo library: over Wi-Fi to join your feed, and as you reach them.
+> Made for iPhone, with iOS 26 or later. Your feed opens with its first posts and grows while Manstu looks through the rest. With a very large library that can take twenty minutes or more. Photos kept only in iCloud are downloaded by Apple’s photo library: over Wi-Fi to join your feed, and as you reach them.
 
 If the unlock is switched on, add as the second paragraph:
 
@@ -191,7 +191,7 @@ leave those two out of the app.
 > Manstu builds a feed out of the photos on the phone, so on a phone with an empty library there is nothing to show. Please use a device with at least 200 photos and videos taken by its own camera over several months. Most screenshots and saved pictures are left out on purpose.
 >
 > 1. Open the app, tap "Make my feed" and allow access to photos. Limited access works too; picking 50 or more photos gives a better result.
-> 2. The app reads the library and shows a count, and if the first posts take minutes, about how many are left. Please keep the app open. The feed opens with its first posts, after about half a minute on a new iPhone. The rest of a large library is looked at behind it, and more posts join. With 15,000 photos that took 18 minutes.
+> 2. The app reads the library and shows a count, and if the first posts take minutes, usually about how many are left. Please keep the app open. The feed opens with its first posts, after about half a minute on a new iPhone. The rest of a large library is looked at behind it, and more posts join. With 15,000 photos that took 18 minutes.
 > 3. Swipe up for the next post. Where a post has more pages, swipe sideways. Double tap keeps a post. On a post, the menu at the top right holds Loved, Settings, the two ways to hide and, while one of the app's songs plays, another song. It leaves while you read; tap a photo to bring it back.
 >
 > "Feed" and "post" mean photos and videos from the person's own library. The app gives them to nobody unless that person shares one. Nothing is published, and nobody can post or write to others in the app.
@@ -225,7 +225,7 @@ Answers that are true of the code, ready to send.
 
 **What of it is stored, and where?**
 
-> For each photo: the positions of the faces and one number for how well they came out. For the moments of a video that the app looked at: the positions of the faces. For photos of one moment that were compared, also how many people smile, laugh, have their eyes shut or look away. The outline of the eyes and lips is found while a photo is looked at and is not stored. The app also keeps a very small grey copy of nearly every photo and video, 96 pixels along the longer side, and a row of numbers that describes the whole picture, to know a repeat again. People can be recognised in such a copy. All of this is in the app's own folder on the phone and is left out of backups. For each post it notes how many people were seen in it, how many faces the picture it opens on has, how large the largest face is, and which part of a photo a page shows, which is chosen so that it holds the faces. For the posts the person loved or hid, these notes are part of their own backup.
+> For each photo: the positions of the faces and one number for how well they came out. For a video: the positions of the faces in the moments that the app looked at, and for one still in iCloud also the one number. For photos of one moment that were compared, also how many people smile, laugh, have their eyes shut or look away. The outline of the eyes and lips is found while a photo is looked at and is not stored. The app also keeps a very small grey copy of nearly every photo and video, 96 pixels along the longer side, and a row of numbers that describes the whole picture, to know a repeat again. People can be recognised in such a copy. All of this is in the app's own folder on the phone and is left out of backups. For each post it notes how many people were seen in it, how many faces the picture it opens on has, how large the largest face is, and which part of a photo a page shows, which is chosen so that it holds the faces. For the posts the person loved or hid, these notes are part of their own backup.
 
 **How long is it kept?**
 
@@ -249,7 +249,7 @@ Answers that are true of the code, ready to send.
 
 **Why the background mode "processing"?**
 
-> Reading a large library takes time. What is still unread when the app is closed is read by one BGProcessingTask while the phone charges, with the photos that wait in iCloud when there is Wi-Fi. Somebody who leaves while the first feed is being made finds it further on, because the app goes on with it for up to half a minute. It does nothing else in the background, and plays no sound there.
+> Reading a large library takes time. What is still unread when the app is closed can be read by one BGProcessingTask while the phone charges, with the photos that wait in iCloud when there is Wi-Fi. Otherwise the app goes on when it is opened. Somebody who leaves while the first feed is being made finds it further on, because the app goes on with it for up to half a minute. It does nothing else in the background, and plays no sound there.
 
 **Why is the app's folder visible in the Files app?**
 
@@ -263,7 +263,7 @@ Open: true of the licences, but see the last section before sending it.
 
 **We only saw an empty page.**
 
-> The app found no photo there that it could make a post from. It leaves out screenshots, saved pictures and photos of documents on purpose, and photos kept only in iCloud need Wi-Fi first. Please use a phone with at least 200 photos taken by its camera, or see the attached recording.
+> The app found no photo there that it could make a post from. It leaves out most screenshots, saved pictures and photos of documents on purpose, and photos kept only in iCloud need Wi-Fi first. Please use a phone with at least 200 photos taken by its camera, or see the attached recording.
 
 ## Screenshots
 

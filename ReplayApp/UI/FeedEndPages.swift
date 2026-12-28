@@ -132,7 +132,8 @@ struct EmptyFeedView: View {
                 title: most ? "Your photos are in iCloud" : "Some of your photos are in iCloud",
                 detail: found + (hasWiFi
                     ? "Manstu can fetch \(them) over Wi‑Fi to build your feed. This can take a while."
-                    : "Connect to Wi‑Fi and Manstu can fetch \(them) to build your feed."),
+                    : "Connect to Wi‑Fi and Manstu can fetch \(them) to build your feed. "
+                        + "A hotspot or Low Data Mode doesn’t count."),
                 action: hasWiFi
                     ? .init("Fetch over Wi‑Fi") { Task { await model.fetchWaitingPhotos() } }
                     : nil,
