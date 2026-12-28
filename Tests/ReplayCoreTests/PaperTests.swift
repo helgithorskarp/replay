@@ -111,6 +111,9 @@ struct PaperTests {
     func whenItStays() throws {
         let persistence = try Self.text("ReplayApp/Infrastructure/AppPersistence.swift")
         #expect(persistence.contains("return all.isEmpty ? nil : all"))
+        // Without a finished pass there is no date, and nothing is taken out.
+        #expect(persistence.contains("takeOutDeletedSoon(after: state.checkpoint.lastCompletedAt)"))
+        #expect(persistence.contains("(after pass: Date?) { guard let pass, pass != takenOutAfter else { return }"))
         let model = try Self.text("ReplayApp/AppModel.swift")
         #expect(model.contains("if assets.isEmpty, !persisted.assets.isEmpty {"))
         let sidecar = try Self.text("ReplayApp/Infrastructure/SidecarFile.swift")
@@ -118,12 +121,12 @@ struct PaperTests {
         let policy = try Self.paragraph(
             of: "ReplayApp/UI/Legal/PrivacyPolicy.md", from: "When you delete a photo", to: "The names of places"
         )
-        #expect(policy.contains("once your iPhone has room for a new file without them"))
+        #expect(policy.contains("once your first feed is finished and your iPhone has room for a new file without them"))
         #expect(policy.contains("If you delete every photo and video, all of this stays, the notes too"))
         let answer = try Self.paragraph(
             of: "docs/app-store.md", from: "**How long is it kept", to: "**Is it shared"
         )
-        #expect(answer.contains("once the phone has room for a new file without them"))
+        #expect(answer.contains("once the first feed is finished and the phone has room for a new file without them"))
         #expect(answer.contains("If every photo and video has been deleted, all of this stays"))
         let readme = try Self.paragraph(of: "README.md", from: "## Privacy", to: " ## ")
         #expect(readme.contains("once the first feed is finished and there is room to write the file anew"))
