@@ -105,6 +105,31 @@ struct PaperTests {
         #expect(readme.contains("with limited access they stay"))
     }
 
+    /// An empty library looks like one out of reach, and a full iPhone has no room for
+    /// the new file. In both the small copies stay, and all three papers say so.
+    @Test("The papers say what stays when no photo is left, and when the iPhone is full")
+    func whenItStays() throws {
+        let persistence = try Self.text("ReplayApp/Infrastructure/AppPersistence.swift")
+        #expect(persistence.contains("return all.isEmpty ? nil : all"))
+        let model = try Self.text("ReplayApp/AppModel.swift")
+        #expect(model.contains("if assets.isEmpty, !persisted.assets.isEmpty {"))
+        let sidecar = try Self.text("ReplayApp/Infrastructure/SidecarFile.swift")
+        #expect(sidecar.contains("try requireRoomForTheReader(besides: size"))
+        let policy = try Self.paragraph(
+            of: "ReplayApp/UI/Legal/PrivacyPolicy.md", from: "When you delete a photo", to: "The names of places"
+        )
+        #expect(policy.contains("once your iPhone has room for a new file without them"))
+        #expect(policy.contains("If you delete every photo and video, all of this stays, the notes too"))
+        let answer = try Self.paragraph(
+            of: "docs/app-store.md", from: "**How long is it kept", to: "**Is it shared"
+        )
+        #expect(answer.contains("once the phone has room for a new file without them"))
+        #expect(answer.contains("If every photo and video has been deleted, all of this stays"))
+        let readme = try Self.paragraph(of: "README.md", from: "## Privacy", to: " ## ")
+        #expect(readme.contains("once there is room to write the file anew"))
+        #expect(readme.contains("when nothing is left everything stays, the notes too"))
+    }
+
     @Test("The README names everything that goes into a backup")
     func backup() throws {
         let says = try Self.paragraph(of: "README.md", from: "## Privacy", to: " ## ")

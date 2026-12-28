@@ -229,7 +229,7 @@ Answers that are true of the code, ready to send.
 
 **How long is it kept?**
 
-> The notes on a photo or video go when it has been deleted and the app has read the library again. Its grey copy and its row of numbers go shortly after, unless the app may see only some of the photos: then it cannot tell a deleted photo from one that was not chosen, and they stay. The notes on a post that held it can stay longer, and if the person loved or hid that post they stay even when all its photos have been deleted: which photos were in it, how many people were seen, how many faces the opening picture has, how large the largest face is and which part of each photo was shown. Start over in Settings, or deleting the app, removes all of it from the phone at once.
+> The notes on a photo or video go when it has been deleted and the app has read the library again. Its grey copy and its row of numbers go shortly after, once the phone has room for a new file without them, unless the app may see only some of the photos: then it cannot tell a deleted photo from one that was not chosen, and they stay. The notes on a post that held it can stay longer, and if the person loved or hid that post they stay even when all its photos have been deleted: which photos were in it, how many people were seen, how many faces the opening picture has, how large the largest face is and which part of each photo was shown. If every photo and video has been deleted, all of this stays, because an empty library looks the same as one that is out of reach for a moment. Start over in Settings, or deleting the app, removes all of it from the phone at once.
 
 **Is it shared with anybody?**
 
