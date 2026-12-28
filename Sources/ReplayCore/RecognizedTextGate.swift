@@ -292,7 +292,24 @@ public enum RecognizedTextGate {
                 }
                 if independent(indices, of: line) { return true }
             }
-            return false
+            return isCutOff(token, in: line)
+        }
+
+        // Or the sign ran out of the other picture inside this word, right behind the
+        // word before it. The letter at the edge is half a letter and may be read as any
+        // (`CITY MAF` for `CITY MARKET`), but never without a doubt.
+        func isCutOff(_ token: String, in line: Line) -> Bool {
+            guard let place = line.tokens.firstIndex(of: token), place > 0,
+                  isWordShaped(line.tokens[place - 1]),
+                  !signGreetings.contains(line.tokens[place - 1])
+            else { return false }
+            return lines.contains { other in
+                guard other.frame != line.frame, other.confidence < speakingConfidence,
+                      let last = other.tokens.last, last.count >= minimumTokenLength
+                else { return false }
+                return last.count < token.count && token.hasPrefix(last.dropLast())
+                    && other.tokens.dropLast().last == line.tokens[place - 1]
+            }
         }
 
         var best: Admitted?

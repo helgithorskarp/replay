@@ -565,7 +565,7 @@ struct PlaceNamerTests {
             Fixture.town("Bayport", 37.77493, -132.41942, population: 827_526),
             Fixture.venue("Tall Woods National Monument", .park, 37.89658, -132.5808),
         ]
-        let trail = Frame(latitude: 37.8966, longitude: -132.5809, labels: ["tree"])
+        let trail = Frame(latitude: 37.8966, longitude: -132.5809, labels: ["outdoor", "tree"])
         #expect(try name(rows, [trail]).venue == "Tall Woods National Monument")
     }
 
@@ -654,7 +654,7 @@ struct PlaceNamerTests {
             identity.places.append(.init(centre: woods, dayIndices: days, visitStarts: days))
             return identity
         }
-        let trail = Frame(latitude: 37.8966, longitude: -132.5809, labels: ["tree"])
+        let trail = Frame(latitude: 37.8966, longitude: -132.5809, labels: ["outdoor", "tree"])
         for visits in [7, 8] {
             let atHomeInTheCity = home(at: 37.7599, -132.4148, visits: visits)
             #expect(try name(rows + [city], [trail], home: atHomeInTheCity)
@@ -705,8 +705,11 @@ struct PlaceNamerTests {
     // MARK: - parks a state has named
 
     /// A town in the open sea, `kilometres` north of it a spot.
-    private static func north(_ kilometres: Double, day: Int = 0, _ label: String = "outdoor") -> Frame {
-        Frame(latitude: 41.80 + kilometres / 111.19, longitude: -42.0, day: day, labels: [label])
+    private static func north(_ kilometres: Double, day: Int = 0, _ labels: String...) -> Frame {
+        Frame(
+            latitude: 41.80 + kilometres / 111.19, longitude: -42.0, day: day,
+            labels: labels.isEmpty ? ["outdoor"] : labels
+        )
     }
     private static func park(_ name: String, _ kilometres: Double) -> Fixture.Row {
         Fixture.venue(name, .park, 41.80 + kilometres / 111.19, -42.0)
@@ -814,13 +817,38 @@ struct PlaceNamerTests {
             let (walk, dinner) = (Self.north(10.05), Self.north(10.05, "interior_room"))
             #expect(try name(rows, [walk, walk], home: home) == PlaceNamer.Name(venue: park, town: nil))
             #expect(try name(rows, [walk, walk, dinner], home: home).venue == park)
-            // A tree is no room.
-            #expect(try name(rows, [Self.north(10.05, "tree")], home: home).venue == park)
+            #expect(try name(rows, [walk, dinner, dinner], home: home) == PlaceNamer.Name())
         }
-        let green = [Self.town("Dukeport", 0, people: 559_121), Self.park("Stone Mesa", 10)]
-        let dinner = Self.north(10.05, "food")
-        #expect(try name(green, [dinner, dinner], home: living(1, visiting: 10, times: 12))
-            == PlaceNamer.Name())
+    }
+
+    /// Vision names the people in a room far more often than the room. What it says of a
+    /// parent's house beside a park is what it said of real ones, and a tree it does not see
+    /// out of doors is a Christmas tree.
+    @Test(arguments: [
+        ["food"], ["people", "child", "material", "bookshelf"], ["people", "adult", "clothing"],
+        ["people", "baby", "textile"], ["people", "structure", "fireplace"],
+        ["people", "tree", "christmas_tree"], [],
+    ])
+    func aHouseOneOftenVisitsBesideAParkIsNoWalk(_ labels: [String]) throws {
+        for park in ["Stone Pictures National Monument", "Stone Mesa"] {
+            var room = Self.north(10.05)
+            room.labels = labels
+            let walk = Self.north(10.05)
+            let city = Self.town("Dukeport", 0, people: 559_121)
+            let ownCity = [city, Self.park(park, 10)]
+            let often = living(1, visiting: 10, times: 12)
+            #expect(try name(ownCity, [room, room], home: often) == PlaceNamer.Name())
+            #expect(try name(ownCity, [walk, room], home: often) == PlaceNamer.Name())
+            // Nor where two towns could be the one, or where the town is another.
+            let rivals = [
+                Self.town("Westbury", 7.5, people: 40_000), Self.town("Eastbury", 12.5, people: 40_000),
+                Self.park(park, 10),
+            ]
+            let away = living(90, visiting: 10, times: 12)
+            #expect(try name(rivals, [room, room], home: away) == PlaceNamer.Name())
+            #expect(try name(ownCity, [room, room], home: away)
+                == PlaceNamer.Name(venue: nil, town: "Dukeport"))
+        }
     }
 
     // MARK: - the town
