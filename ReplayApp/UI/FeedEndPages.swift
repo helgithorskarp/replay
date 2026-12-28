@@ -9,7 +9,7 @@ struct LoadingMorePageView: View {
 
     var body: some View {
         MessageScreen(
-            title: "More posts on the way",
+            title: "Still looking for more posts",
             detail: (model.libraryRead.map { "\($0) read.\n" } ?? "")
                 + "New posts appear here by themselves.",
             earth: .feed
@@ -118,20 +118,21 @@ struct EmptyFeedView: View {
             )
         case .nothingSince:
             return .init(
-                title: "No posts since \(model.firstYear?.formatted(.dateTime.year()) ?? "then")",
-                detail: "Manstu couldn’t make a post from what you took since then.",
+                title: "Nothing to show since \(model.firstYear?.formatted(.dateTime.year()) ?? "then")",
+                detail: "There is no post to show from what you took since then.",
                 action: .init("Go back to the beginning") { model.begin(with: nil) },
                 other: undo ?? settings
             )
         case let .inICloud(most):
             guard let hasWiFi else { return nil }
-            let found = most ? "" : "Manstu couldn’t make a post from the ones on this iPhone. "
-            let them = most ? "them" : "the rest"
+            let found = most ? "" : "There is no post to show from the ones already here. "
+            // Films of more than ten minutes are not among them, so it is never all the rest.
+            let them = most ? "them" : "more of them"
             return .init(
                 title: most ? "Your photos are in iCloud" : "Some of your photos are in iCloud",
                 detail: found + (hasWiFi
                     ? "Manstu can fetch \(them) over Wi‑Fi to build your feed. This can take a while."
-                    : "Connect to Wi‑Fi and Manstu \(model.joinByThemselves ? "will" : "can") fetch \(them) to build your feed."),
+                    : "Connect to Wi‑Fi and Manstu can fetch \(them) to build your feed."),
                 action: hasWiFi
                     ? .init("Fetch over Wi‑Fi") { Task { await model.fetchWaitingPhotos() } }
                     : nil,

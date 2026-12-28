@@ -38,7 +38,7 @@ struct HiddenListView: View {
             Button("Cancel", role: .cancel) {}
             Button("Unhide all") { showAll() }
         } message: {
-            Text("They go back into your feed.")
+            Text("They can be in your feed again.")
         }
     }
 

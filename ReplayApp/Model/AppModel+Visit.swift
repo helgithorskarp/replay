@@ -226,8 +226,12 @@ extension AppModel {
         if !hiddenItems.isEmpty, firstYear == nil { return .allHidden }
         // A download that failed is still a photograph nobody has looked at. One that
         // is on the phone and could not be looked at waits for nothing in iCloud.
-        // One that was judged by its small copy waits there to be read.
-        let unread = persisted.ioFailureReasons.lazy.filter { !self.isLeftOut($0.key) }.count {
+        // One that was judged by its small copy waits there to be read. A clip that is too
+        // long to download is not waited for.
+        let unread = persisted.ioFailureReasons.lazy.filter {
+            !self.isLeftOut($0.key)
+                && self.assetsByStableID[$0.key].map(Self.isTooLongToFetch) != true
+        }.count {
             persisted.signals[$0.key] == nil
                 ? $0.value != Self.failedLookReason && $0.value != Self.failedReadingReason
                 : $0.value == Self.deferredFetchReason || $0.value == Self.failedFetchReason

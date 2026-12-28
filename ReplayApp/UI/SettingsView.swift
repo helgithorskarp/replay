@@ -89,7 +89,7 @@ private struct StorageSection: View {
 
     var body: some View {
         Section {
-            Text("Your iPhone is almost full. Manstu can’t save until you free up some space.")
+            Text("Storage is almost full. Manstu can’t save its progress until you free up some space.")
             Button {
                 isTrying = true
                 Task {
@@ -198,7 +198,7 @@ private struct PhotosSection: View {
     }
 
     private var sentence: String {
-        if needsWiFi { return "Connect to Wi‑Fi with Low Data Mode off, then try again." }
+        if needsWiFi { return "Connect to Wi‑Fi, not to a hotspot, with Low Data Mode off. Then try again." }
         return model.whenTheRestJoins
     }
 }

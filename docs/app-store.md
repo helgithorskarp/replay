@@ -198,7 +198,7 @@ leave those two out of the app.
 >
 > There is no account and no server. The app works in Airplane Mode with the photos that are on the phone. Its only network use is Apple's photo library fetching photos that are kept only in iCloud, so a library that is all in iCloud needs Wi-Fi for its first feed.
 >
-> The background task "is.replay.app.index-library" goes on reading the library while the phone charges, with the photos that wait in iCloud when there is Wi-Fi, and makes posts of what it has read. It does nothing else.
+> The background task "is.replay.app.index-library" goes on reading the library while the phone charges, with the photos that wait in iCloud when there is Wi-Fi, makes posts of what it has read and puts the feed in order. It does nothing else.
 >
 > The app contains the code for one purchase, is.replay.app.unlock. It is switched off in this version: nothing is for sale, no page or button for it can be reached, and the App Store is not contacted.
 >

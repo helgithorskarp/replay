@@ -11,7 +11,7 @@ enum FeedMessage: Int, Comparable {
     var words: String {
         switch self {
         case .hidden: "Post hidden"
-        case .almostFull: "iPhone almost full"
+        case .almostFull: "Storage almost full"
         case .kept: "Kept in Loved"
         // Its own name takes the place of this.
         case .song: ""

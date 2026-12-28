@@ -154,7 +154,7 @@ enum SongTrouble: Equatable {
                 "\(count == 1 ? "The file" : "The files") may be protected against copying, or damaged."
             )
         case .noRoom:
-            ("Couldn’t add every song", "Your iPhone is almost full. Free up some space, then try again.")
+            ("Couldn’t add every song", "Storage is almost full. Free up some space, then try again.")
         }
     }
 }

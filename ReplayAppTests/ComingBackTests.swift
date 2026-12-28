@@ -532,6 +532,17 @@ final class ComingBackTests: XCTestCase {
         ]
         model.replacePersistedStateForTesting(state)
         XCTAssertEqual(model.emptyFeed, .nothingUsable(3))
+        // A film of an hour is never downloaded, so nobody may be told that it can be.
+        state.assets.append(AssetRecord(
+            stableID: "film", creationDate: .now, mediaType: .video, duration: 3_600
+        ))
+        state.ioFailureReasons = ["film": AppModel.failedFetchReason]
+        model.replacePersistedStateForTesting(state)
+        XCTAssertEqual(model.emptyFeed, .nothingUsable(4))
+        // A short one can be.
+        state.assets[3].duration = 60
+        model.replacePersistedStateForTesting(state)
+        XCTAssertEqual(model.emptyFeed, .inICloud(most: false))
     }
 
     /// The index outlives the photographs, in case they come back. What Settings says

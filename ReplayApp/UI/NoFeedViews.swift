@@ -15,7 +15,7 @@ struct PermissionDeniedView: View {
     private var words: MessageScreen.Words {
         guard model.photoAuthorization != .restricted else {
             return .init(
-                title: "Photo access is blocked on this iPhone",
+                title: "Photo access is blocked",
                 detail: "To change it, open Settings, Screen Time, Content & Privacy Restrictions, then Photos."
             )
         }
@@ -23,7 +23,7 @@ struct PermissionDeniedView: View {
         // open Settings. The whole way there is right in both cases.
         return .init(
             title: "Manstu needs your photos",
-            detail: "In Settings, open Apps, Manstu, Photos, then choose Full or Limited Access.\nEverything stays on this iPhone.",
+            detail: "In Settings, open Apps, Manstu, Photos, then choose Full or Limited Access.\nManstu uploads nothing.",
             action: .init("Open Settings") {
                 guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
                 openURL(url)

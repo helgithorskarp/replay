@@ -31,7 +31,7 @@ struct LovedFeedView: View {
         ZStack {
             if posts.isEmpty {
                 MessageScreen(
-                    title: "Nothing loved yet",
+                    title: "No loved posts",
                     detail: "Double tap a post to keep it here.",
                     // A double tap is how VoiceOver presses anything at all.
                     spokenDetail: "Love a post to keep it here."
