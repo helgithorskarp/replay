@@ -339,7 +339,7 @@ public struct VisionSignals: Codable, Hashable, Sendable {
     /// it is shown, or behind the reader.
     public var isGlance: Bool?
 
-    /// How many people stand in for faces in a library whose faces do not show
+    /// 1 where somebody stands in for the faces of a library whose faces do not show
     /// (`FacesThatDoNotShow`). It lives as long as one arrangement and is in no file.
     var peopleWithoutAFace = 0
 

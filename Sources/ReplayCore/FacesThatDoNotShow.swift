@@ -59,13 +59,15 @@ enum FacesThatDoNotShow {
             && days.values.count { $0.faceless * 2 > $0.pictures } * 2 > days.count
     }
 
+    /// One person each, however many there are: outlines are measured only of pictures
+    /// about to be shown, and a number that came with them would change what is up.
     static func counted(
         _ signal: VisionSignals, configuration: TuningConfiguration
     ) -> VisionSignals {
         guard signal.faceRects.isEmpty, showsPeople(signal, configuration: configuration)
         else { return signal }
         var signal = signal
-        signal.peopleWithoutAFace = max(1, signal.framing?.people.count ?? 0)
+        signal.peopleWithoutAFace = 1
         return signal
     }
 }

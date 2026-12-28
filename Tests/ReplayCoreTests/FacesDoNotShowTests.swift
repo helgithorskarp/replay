@@ -62,14 +62,26 @@ struct FacesDoNotShowTests {
         #expect(unseen.count * 10 >= seen.count * 9)
     }
 
-    /// As many people as were outlined, and one when nobody has looked for outlines.
+    private static func kept(_ input: ReplayPipelineInput) -> Set<String> {
+        Set(CoreDedupePolicy.run(
+            assets: input.assets,
+            sessions: SessionClusterer.cluster(
+                input.assets, configuration: input.configuration, deviceTimeZone: .gmt
+            ),
+            signals: input.signals, configuration: input.configuration
+        ).availableAssetIDs)
+    }
+
+    private static let threeOutlined = PhotoFraming(people: (0..<3).map {
+        NormalizedRect(x: 0.1 + Double($0) * 0.25, y: 0.1, width: 0.2, height: 0.6)
+    })
+
     @Test func peopleAreCountedAndFacesAreNotInvented() throws {
         var (assets, signals) = Self.family(days: 12) { _, _ in false }
-        let body = NormalizedRect(x: 0.1, y: 0.1, width: 0.2, height: 0.6)
-        signals["roll-0-0"]?.framing = PhotoFraming(people: [body, body, body])
         assets[1].mediaType = .video
+        signals["roll-0-0"]?.framing = Self.threeOutlined
         let input = Self.arranged((assets, signals))
-        #expect(input.signals["roll-0-0"]?.faceCount == 3)
+        #expect(input.signals["roll-0-0"]?.faceCount == 1, "one, whatever was outlined")
         #expect(input.signals["roll-0-1"]?.faceCount == 1, "a clip counts too")
         #expect(input.signals["roll-0-4"]?.faceCount == 0, "nobody is in it")
         #expect(input.signals.values.allSatisfy { $0.faceRects.isEmpty && !$0.hasBigFace })
@@ -77,6 +89,62 @@ struct FacesDoNotShowTests {
         let written = try JSONEncoder().encode(input.signals["roll-0-0"])
         #expect(try JSONDecoder().decode(VisionSignals.self, from: written).faceCount == 0)
         #expect(!String(decoding: written, as: UTF8.self).contains("peopleWithoutAFace"))
+    }
+
+    /// Outlines are measured only of pictures about to be shown. What is up stays up when
+    /// they come, also a loved one that a friend sent, before a judge that takes many
+    /// people for a sign of junk.
+    @Test func outlinesThatArriveLaterChangeNothing() {
+        var (assets, signals) = Self.family(days: 30) { _, _ in false }
+        for at in assets.indices where assets[at].stableID.hasSuffix("-1") {
+            assets[at].hasCameraMetadata = false
+            assets[at].coordinate = nil
+            (assets[at].pixelWidth, assets[at].pixelHeight) = (1536, 2048)
+            assets[at].isFavorite = true
+        }
+        var input = InventedRoll.input(assets: assets, signals: signals)
+        let print = signals["roll-0-0"]!.featureVector.count
+        var weights = [Double](repeating: 0, count: print + 11)
+        weights[print + 1] = 7.5
+        input.configuration.junkProbe = JunkProbe(weights: weights, bias: -5.5)
+        input.visionScoringComplete = false
+        let before = ReplayPipeline.run(input).state
+        let up = Set(before.queue.flatMap(\.orderedAssetIDs))
+        #expect(up.count { $0.hasSuffix("-1") } >= 20)
+
+        var later = input
+        for id in up where !id.hasSuffix("-4") { later.signals[id]?.framing = Self.threeOutlined }
+        let (one, two) = (input.normalized(), later.normalized())
+        #expect(Self.isOn(one))
+        #expect(one.signals.mapValues(\.faceCount) == two.signals.mapValues(\.faceCount))
+        #expect(Self.kept(one) == Self.kept(two))
+        later.feedState = FeedState().carryingPipelineResult(before)
+        later.retainedQueueIsLocked = true
+        let after = ReplayPipeline.run(later).state.queue
+        #expect(up.subtracting(after.flatMap(\.orderedAssetIDs)).isEmpty)
+    }
+
+    /// Three outlined people beside a sign are a family at a gate, not a filmed screen.
+    @Test func aFamilyBesideASignIsNoScreen() {
+        var (assets, signals) = InventedRoll.days(12, framesPerDay: 5)
+        for at in assets.indices {
+            let id = assets[at].stableID
+            assets[at].hasCameraMetadata = true
+            signals[id]?.faceRects = []
+            signals[id]?.sceneLabels = [
+                SceneLabel("people", confidence: 0.8), SceneLabel("adult", confidence: 0.8),
+            ]
+            guard id.hasSuffix("-0") else { continue }
+            signals[id]?.sceneLabels.append(SceneLabel("sign", confidence: 0.25))
+            signals[id]?.framing = Self.threeOutlined
+        }
+        let input = Self.arranged((assets, signals))
+        #expect(Self.isOn(input))
+        var uncounted = input
+        uncounted.signals = signals
+        let without = Self.kept(uncounted)
+        #expect(without.count { $0.hasSuffix("-0") } >= 11)
+        #expect(without.subtracting(Self.kept(input)).isEmpty)
     }
 
     /// Several takes of one person are kept to choose from, where one of a table is.
@@ -94,14 +162,7 @@ struct FacesDoNotShowTests {
                 signals[asset.stableID] = signal
             }
         }
-        let input = Self.arranged((assets, signals))
-        let kept = CoreDedupePolicy.run(
-            assets: input.assets,
-            sessions: SessionClusterer.cluster(
-                input.assets, configuration: input.configuration, deviceTimeZone: .gmt
-            ),
-            signals: input.signals, configuration: input.configuration
-        ).availableAssetIDs
+        let kept = Self.kept(Self.arranged((assets, signals)))
         #expect(kept.count { $0.hasPrefix("nobody") } == 1)
         #expect(kept.count { $0.hasPrefix("somebody") } > 1)
     }
