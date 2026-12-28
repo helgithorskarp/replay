@@ -37,7 +37,7 @@ extension PostSpec {
             post.cropRects.removeValue(forKey: id)
             post.videoTrims.removeValue(forKey: id)
         }
-        let members = onItsOwnClock(kept.compactMap { assets[$0] })
+        let members = onItsOwnClock(kept.compactMap { assets[$0].map(asItWasTold) })
             .sorted { $0.creationDate < $1.creationDate }
         guard var inputs = captionInputs,
               let earliest = members.first, let latest = members.last
@@ -74,6 +74,20 @@ extension PostSpec {
         post.captionFamily = caption.copy.family
         post.captionNamesNothing = caption.namesNothing
         return post
+    }
+
+    /// The head of a file may have been read since the post was told, and name a clock nobody
+    /// knew of then. The day has been read, so the picture stays on the clock it was told by.
+    private func asItWasTold(_ asset: AssetRecord) -> AssetRecord {
+        guard asset.coordinate == nil, asset.timeZoneIdentifier?.hasPrefix("GMT") == true,
+              let inputs = captionInputs,
+              ![inputs.startTimeZoneIdentifier, inputs.endTimeZoneIdentifier]
+                .contains(where: { $0?.hasPrefix("GMT") == true }),
+              !RuleSwitches.isDisabled("caption.offsetZone")
+        else { return asset }
+        var asset = asset
+        asset.timeZoneIdentifier = nil
+        return asset
     }
 
     /// Its pictures at the time the post was told with. A camera on another zone's clock was

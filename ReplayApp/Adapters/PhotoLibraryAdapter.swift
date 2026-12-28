@@ -480,6 +480,8 @@ final class PhotoLibraryAdapter: NSObject {
     struct StillHeader: Sendable {
         var hasMake = false
         var madeByReplay = false
+        /// The clock it was taken by, which a camera without a place writes too.
+        var timeZoneIdentifier: String?
     }
 
     /// Out of iCloud the whole file has to come for it: iOS hands over nothing before it
@@ -543,9 +545,11 @@ final class PhotoLibraryAdapter: NSObject {
                 // readable and the camera field is genuinely absent.
                 let tiff = properties[kCGImagePropertyTIFFDictionary] as? [CFString: Any]
                 let make = tiff?[kCGImagePropertyTIFFMake] as? String
+                let exif = properties[kCGImagePropertyExifDictionary] as? [CFString: Any]
                 return StillHeader(
                     hasMake: make?.isEmpty == false,
-                    madeByReplay: ReplayMark.isPresent(in: properties)
+                    madeByReplay: ReplayMark.isPresent(in: properties),
+                    timeZoneIdentifier: exif.flatMap(HeaderClock.timeZoneIdentifier(exif:))
                 )
             }
         }

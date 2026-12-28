@@ -3031,6 +3031,7 @@ public enum FeedRanker {
         // A weekday, holiday or venue is one occasion's fact, and a grown post may
         // cover several days, so the test is the days the post covers now. Whether a
         // venue survives is asked of the frames at the end of this function.
+        CaptionOccasionFacts.renewWitness(&inputs, from: kept, signals: context.signals)
         CaptionOccasionFacts.restate(&inputs)
         // The sign may have been trimmed off, so read the place again from the frames
         // the post ships.
@@ -5317,6 +5318,7 @@ public enum FeedRanker {
             : nil
 
         // One occasion's facts, on a post that may now be several.
+        CaptionOccasionFacts.renewWitness(&inputs, from: members, signals: context.signals)
         CaptionOccasionFacts.restate(&inputs)
         if TimePlaceCaption.localDays(inputs) > 1 { inputs.venueName = nil }
         // A place survives only if every contributor already claimed it: one

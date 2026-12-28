@@ -1,5 +1,8 @@
+import CoreGraphics
 import Foundation
+import ImageIO
 import Testing
+import UniformTypeIdentifiers
 @testable import ReplayCore
 
 /// A day carries the name of a feast only when somebody kept it, and a date only when
@@ -222,17 +225,151 @@ import Testing
         #expect(part.weekday == "Tuesday")
     }
 
-    /// From four in the afternoon, and not because the morning was deleted.
-    @Test func aDateStaysADate() throws {
-        // Where these pictures are taken it is an hour later.
-        var library = Library("2023-12-31T14:35:00Z")
+    /// The evening has begun when one picture was taken from four in the afternoon on, by
+    /// the clock where it was taken. What somebody has read stays, whichever pictures go.
+    @Test func newYearsEveBeginsWithOnePictureOfTheEvening() throws {
+        func read(_ start: String) throws -> (post: PostSpec, without: (Set<Int>) -> String?) {
+            var library = Library(start)
+            library.varied()
+            let post = try #require(library.posts().max { $0.orderedAssetIDs.count < $1.orderedAssetIDs.count })
+            try #require(post.orderedAssetIDs.count == 6)
+            let known = Dictionary(uniqueKeysWithValues: library.assets.map { ($0.stableID, $0) })
+            return (post, { shots in
+                post.removing(
+                    Set(shots.map { "roll-4-\($0)" }), assets: known, deviceTimeZone: .gmt,
+                    configuration: .default
+                )?.headline
+            })
+        }
+        // Where these pictures are taken it is an hour later: 15:35 to 16:25.
+        let eve = try read("2023-12-31T14:35:00Z")
+        #expect(eve.post.headline == "New Year's Eve 2023")
+        #expect(eve.without([0, 1, 2]) == "New Year's Eve 2023")
+        #expect(eve.without([3, 4, 5]) == "New Year's Eve 2023")
+        // 15:05 to 15:55.
+        let day = try read("2023-12-31T14:05:00Z")
+        #expect(day.post.headline == "December 31, 2023")
+        #expect(day.without([0, 1, 2]) == "December 31, 2023")
+        // Past midnight the days are said, as ever.
+        #expect(try read("2023-12-31T22:35:00Z").post.headline == "December 31 to January 1, 2024")
+    }
+
+    /// Pictures join a post and leave it before anybody has read it. What it shows in the
+    /// end decides, not what it showed when it was begun.
+    @Test func aPostThatShowsTheFeastInTheEndHasItsName() {
+        var dice = Dice(state: 7)
+        var kept = 0
+        for _ in 0..<150 {
+            var library = Library("2023-10-31T07:00:00Z")
+            var time = ISO8601DateFormatter().date(from: "2023-10-31T07:00:00Z")!
+                + Double.random(in: 0...18_000, using: &dice)
+            let isPlaced = Bool.random(using: &dice), sign = Int.random(in: 0..<6, using: &dice)
+            for shot in 0..<6 {
+                let id = "roll-4-\(shot)"
+                library.assets[24 + shot].creationDate = time
+                if !isPlaced {
+                    library.assets[24 + shot].coordinate = nil
+                    library.assets[24 + shot].timeZoneIdentifier = nil
+                }
+                time += [120, 600, 1_800, 3_600, 5_400].randomElement(using: &dice)!
+                library.signals[id]?.aestheticScore = Double.random(in: 0.2...0.95, using: &dice)
+                library.signals[id]?.featureVector = Bool.random(using: &dice)
+                    ? [1, 0.2 * Double(shot), 0.3] : (0..<16).map { $0 == shot ? 1 : 0 }
+                if shot == sign {
+                    library.signals[id]?.sceneLabels.append(SceneLabel("pumpkin", confidence: 0.9))
+                }
+            }
+            for post in library.posts() {
+                guard let sheet = post.captionInputs, TimePlaceCaption.localDays(sheet) == 1 else { continue }
+                let isShown = post.orderedAssetIDs.contains("roll-4-\(sign)")
+                #expect(post.headline == (isShown ? "Halloween 2023" : "October 31, 2023"))
+                kept += isShown ? 1 : 0
+            }
+        }
+        #expect(kept > 40)
+    }
+
+    private struct Dice: RandomNumberGenerator {
+        var state: UInt64
+        mutating func next() -> UInt64 {
+            state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return state ^ (state >> 29)
+        }
+    }
+
+    /// A camera that never writes a place, on a trip: nine in the morning of New Year's Day
+    /// in Japan. The header of the file says on which clock.
+    @Test func aCameraWithoutAPlaceStillSaysOnWhichClock() throws {
+        let newYork = try #require(TimeZone(identifier: "America/New_York"))
+        var library = Library("2024-01-01T00:00:00Z")
+        for at in library.assets.indices {
+            library.assets[at].coordinate = nil
+            library.assets[at].timeZoneIdentifier = nil
+        }
         library.varied()
-        let post = try #require(library.posts().max { $0.orderedAssetIDs.count < $1.orderedAssetIDs.count })
-        #expect(post.headline == "December 31, 2023")
+        let told = library.feed(newYork)
+        #expect(library.said(newYork) == ["New Year's Eve 2023"])
+        let clock = try Self.clock([kCGImagePropertyExifOffsetTimeOriginal: "+09:00"])
+        for at in library.assets.indices { library.assets[at].timeZoneIdentifier = clock }
+        #expect(library.said(newYork) == ["New Year's Day 2024"])
+
+        // A post that was told before the header was read keeps its day and its words, in
+        // the next feed and when a picture of it is deleted.
+        var state = FeedState()
+        state.queue = told
+        state.rulesEpoch = PipelineRules.epoch
+        let words = Dictionary(uniqueKeysWithValues: told.map { ($0.id, $0.headline) })
+        let later = library.feed(newYork, after: state)
+        for post in told { #expect(later.first { $0.id == post.id }?.headline == words[post.id]) }
         let known = Dictionary(uniqueKeysWithValues: library.assets.map { ($0.stableID, $0) })
-        let morning = Set(["roll-4-0", "roll-4-1", "roll-4-2"])
-        let left = post.removing(morning, assets: known, deviceTimeZone: .gmt, configuration: .default)
-        #expect(left?.headline == "December 31, 2023")
+        let post = try #require(told.first { $0.orderedAssetIDs.contains("roll-4-0") && $0.orderedAssetIDs.count > 2 })
+        let left = post.removing(
+            ["roll-4-0"], assets: known, deviceTimeZone: newYork, configuration: .default
+        )
+        #expect(left?.headline == "New Year's Eve 2023")
+    }
+
+    @Test func theHeaderSaysOnWhichClock() throws {
+        let original = kCGImagePropertyExifOffsetTimeOriginal
+        let digitized = kCGImagePropertyExifOffsetTimeDigitized
+        let written = kCGImagePropertyExifOffsetTime
+        #expect(try Self.clock([original: "+09:00", digitized: "-05:00"]) == "GMT+0900")
+        #expect(try Self.clock([digitized: "-03:30", written: "+01:00"]) == "GMT-0330")
+        #expect(try Self.clock([written: "+05:45"]) == "GMT+0545")
+        #expect(try Self.clock([original: "+00:00"]) == "GMT")
+        // What is no clock is no answer, and the next one is asked.
+        for word in ["", "Z", "+9:00", "09:00", "+0900", "+14:30", "+19:00", "+09:60", " +09:00"] {
+            #expect(try Self.clock([original: word]) == nil, "\(word)")
+        }
+        #expect(try Self.clock([original: "   :  ", digitized: "+09:00"]) == "GMT+0900")
+        #expect(try Self.clock([:]) == nil)
+        let zone = try #require(TimeZone(identifier: "GMT-0330"))
+        #expect(zone.secondsFromGMT() == -12_600)
+    }
+
+    /// What is read off a small photograph that a camera has signed with this.
+    private static func clock(_ exif: [CFString: Any]) throws -> String? {
+        let context = try #require(CGContext(
+            data: nil, width: 8, height: 8, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+        ))
+        let file = NSMutableData()
+        let writer = try #require(CGImageDestinationCreateWithData(
+            file, UTType.jpeg.identifier as CFString, 1, nil
+        ))
+        CGImageDestinationAddImage(writer, try #require(context.makeImage()), [
+            kCGImagePropertyTIFFDictionary: [kCGImagePropertyTIFFMake: "Maker"],
+            kCGImagePropertyExifDictionary: exif,
+        ] as CFDictionary)
+        try #require(CGImageDestinationFinalize(writer))
+        let source = try #require(CGImageSourceCreateWithData(file, nil))
+        let head = try #require(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any])
+        let camera = head[kCGImagePropertyTIFFDictionary] as? [CFString: Any]
+        try #require(camera?[kCGImagePropertyTIFFMake] as? String == "Maker")
+        return HeaderClock.timeZoneIdentifier(
+            exif: head[kCGImagePropertyExifDictionary] as? [CFString: Any] ?? [:]
+        )
     }
 
     /// Somebody puts the date of the pictures right in Photos, and later deletes one of them.

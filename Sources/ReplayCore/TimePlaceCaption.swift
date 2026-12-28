@@ -489,10 +489,13 @@ enum CaptionOccasionFacts {
         case "Christmas": return isShown || witness.keepsChristmas ? feast : nil
         case "Halloween", "Valentine's Day": return isShown ? feast : nil
         case "New Year's Eve":
-            let hour = ReplayMath.localComponents(
-                inputs.startDate, timeZone: zone, components: [.hour]
-            ).hour ?? 0
-            return isShown || hour >= 16 ? feast : nil
+            func isEvening(_ date: Date, _ zone: TimeZone) -> Bool {
+                (ReplayMath.localComponents(date, timeZone: zone, components: [.hour]).hour ?? 0) >= 16
+            }
+            // One picture of the evening is enough, and who is up at midnight has seen it.
+            return isShown || isEvening(inputs.startDate, zone)
+                || isEvening(inputs.endDate, inputs.captionZones.end)
+                || TimePlaceCaption.localDays(inputs) > 1 ? feast : nil
         default: return feast
         }
     }
@@ -542,10 +545,6 @@ enum CaptionOccasionFacts {
         of assets: [AssetRecord], zoneIdentifier: String?, zone: TimeZone,
         context: PostGenerationContext
     ) -> DayWitness {
-        let shown = assets.filter { asset in
-            holiday(asset.creationDate, timeZone: zone, zoneIdentifier: zoneIdentifier)
-                .map { shows($0, context.signals[asset.stableID]) } ?? false
-        }
         var clocks: [Int] = []
         if zoneIdentifier == nil, let first = assets.map(\.creationDate).min(),
            !RuleSwitches.isDisabled("caption.offsetZone") {
@@ -554,8 +553,33 @@ enum CaptionOccasionFacts {
         }
         return DayWitness(
             keepsChristmas: context.keepsChristmas,
-            shown: shown.map(\.creationDate).sorted(), clocks: clocks
+            shown: signs(
+                in: assets, signals: context.signals, zoneIdentifier: zoneIdentifier, zone: zone
+            ),
+            clocks: clocks
         )
+    }
+
+    /// Pictures have joined the post or left it since it was made, and nobody has read it yet.
+    static func renewWitness(
+        _ inputs: inout CaptionInputs, from assets: [AssetRecord], signals: [String: VisionSignals]
+    ) {
+        let shown = signs(
+            in: assets, signals: signals,
+            zoneIdentifier: inputs.startTimeZoneIdentifier, zone: inputs.captionZones.start
+        )
+        inputs.dayWitness?.shown = shown
+    }
+
+    /// When those of the pictures were taken that show the feast of their day.
+    private static func signs(
+        in assets: [AssetRecord], signals: [String: VisionSignals],
+        zoneIdentifier: String?, zone: TimeZone
+    ) -> [Date] {
+        assets.filter { asset in
+            holiday(asset.creationDate, timeZone: zone, zoneIdentifier: zoneIdentifier)
+                .map { shows($0, signals[asset.stableID]) } ?? false
+        }.map(\.creationDate).sorted()
     }
 
     /// Dates a caption may name outright. Deliberately small and unambiguous —
@@ -639,6 +663,28 @@ public struct DayWitness: Codable, Hashable, Sendable {
     /// The library's clocks furthest west and furthest east, in seconds from Greenwich,
     /// where the pictures do not say which is theirs.
     var clocks: [Int]
+}
+
+/// The clock a camera went by. One that never writes a place writes it all the same, in the
+/// head of the file.
+public enum HeaderClock {
+    /// The name of the zone the Exif part of a header gives, or nil where it gives none. The
+    /// moment of the picture is asked first, then the moment it was stored, then the file.
+    public static func timeZoneIdentifier(exif: [CFString: Any]) -> String? {
+        ["OffsetTimeOriginal", "OffsetTimeDigitized", "OffsetTime"].lazy
+            .compactMap { exif[$0 as CFString] as? String }
+            .compactMap(identifier(of:)).first
+    }
+
+    /// "+09:00", and nothing else.
+    private static func identifier(of offset: String) -> String? {
+        guard let parts = offset.wholeMatch(of: /([+-])([01][0-9]):([0-5][0-9])/)?.output,
+              let hours = Int(parts.2), let minutes = Int(parts.3) else { return nil }
+        // No clock on earth is further from Greenwich than fourteen hours.
+        let seconds = (hours * 60 + minutes) * 60
+        guard seconds <= 14 * 3_600 else { return nil }
+        return TimeZone(secondsFromGMT: parts.1 == "-" ? -seconds : seconds)?.identifier
+    }
 }
 
 struct CaptionZones {

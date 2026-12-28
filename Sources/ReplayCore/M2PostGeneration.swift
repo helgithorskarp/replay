@@ -247,7 +247,7 @@ public struct PostGenerationContext: Sendable {
                     .map { (date: asset.creationDate, identifier: $0) }
             }
             .sorted { $0.date < $1.date }
-        knownZones = Set(captionZoneTimeline.map(\.identifier))
+        knownZones = Set(captionZoneTimeline.map(\.identifier)).sorted()
             .compactMap(TimeZone.init(identifier:))
         keepsChristmas = CaptionOccasionFacts.keepsChristmas(
             assets, signals: signals, deviceTimeZone: deviceTimeZone
