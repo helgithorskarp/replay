@@ -26,7 +26,14 @@ jobs:
       - uses: actions/checkout@v5
       - name: Versions
         run: xcodebuild -version && swift --version
+      - name: Hold the app to its privacy sentences
+        # The source reaches no server, and the check itself still catches
+        # each breach that is planted for it.
+        run: |
+          sh Tools/audit-offline.sh
+          sh Tools/audit-offline.sh --self-test
       - name: Test the feed engine
+        if: ${{ !cancelled() }}
         # Release, because the engine is written to be fast when optimised and
         # a debug build spends its time on bounds checks.
         run: swift test -c release -Xswiftc -enable-testing

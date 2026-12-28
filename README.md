@@ -27,12 +27,12 @@ Built by Helgi Þór Skarphéðinsson. A personal iOS project, in active develop
 1. **It looks.** Apple's Vision framework reads nearly every photo on the device: faces, how good a picture it is, what is in it, and a print of how it looks.
 2. **It leaves things out.** Most screenshots, saved memes and receipts are kept out of the feed, and so are the papers and bank cards it recognises.
 3. **It finds the days.** Photos are put together into posts by time, place and look: an evening, a trip, a birthday, the dog growing up.
-4. **It chooses.** Of almost equal frames it prefers the one where people laugh. Each post opens on a strong photo, with somebody in it where it can, and is laid out for the photos it actually has.
-5. **It orders the feed** so that neighbours seldom tell the same day, the same place or the same picture, and it leaves weak posts off the end.
+4. **It chooses.** Of almost equal frames it prefers the one where people laugh. For each post it looks for a strong opening, best with somebody in it, and lays the pages out for the photos it actually has.
+5. **It orders the feed** so that posts of the same day, the same place or the same picture stand apart where they can, and a long feed loses its weakest posts at the end.
 
-While Manstu reads your library, the lights of an earth at night show where your photos were taken. In a larger library a few photos come up out of it before the feed opens the same way. The last page is that earth again, with the places in your feed lit. Tap the place name on a post whose photos have a location, and its photo closes into its light there. Tap once more and it opens again.
+While Manstu makes your first feed, the lights of an earth at night show where your photos were taken. In a larger library a few photos may come up out of it before the feed opens the same way. The last page is that earth again, with the places in your feed lit. Tap the place name on a post whose photos have a location, and its photo closes into its light there. Tap once more and it opens again.
 
-A heart and a share button stay at the foot of the screen. From four loved posts on, Loved is a wall with one picture of each post, and each opens into its post. Every post gets a song: one chosen to suit it, or one of your own. The next post plays another, unless you added only one. The speaker at the top turns it off, and so does the silent switch, unless you turned the sound on in the app. While music plays in the feed, "Another song" is in the menu, and the new song says its name for a moment.
+A heart and a share button stay at the foot of the screen. From four loved posts on, Loved is a wall with one picture of each post, and each opens into its post. Every post gets a song: one chosen to suit it, or one of your own. The next post plays another, unless you added only one. The speaker at the top turns it off, and so does the silent switch, unless you turned the sound on in the app. While music plays on a post, "Another song" is in the menu, and the new song says its name for a moment.
 
 A photo is shared in full size, and a page of several photos as one picture, laid out as you see it but without the words. A page carries no location, and Manstu takes it out of a photo's own details.
 
@@ -40,7 +40,7 @@ A photo is shared in full size, and a page of several photos as one picture, lai
 
 Everything above happens on the phone. There is no account, no analytics, no server and no third-party code. The app makes one kind of network request: when a photo or video exists only in your own iCloud library, it asks Photos to fetch it.
 
-To know the same picture again, the app keeps a print and a small grey copy, 96 pixels along the longer side, of nearly every photo and video it has looked at. People can be recognised in such a copy. Both stay on the phone and out of backups. Those of a deleted photo can stay behind; Start over, at the bottom of Settings, clears them all.
+To know the same picture again, the app keeps a print and a small grey copy, 96 pixels along the longer side, of nearly every photo and video it has looked at. People can be recognised in such a copy. Both stay on the phone and out of backups. The records of a deleted photo are taken out shortly after the next start or pass over the library, once there is room to write the file anew. There are two exceptions: with limited access they stay, because a deleted photo cannot be told from one the app may not see, and when nothing is left everything stays, the notes too, because an empty library looks the same. Start over, at the bottom of Settings, clears it all.
 
 Of the app, a backup holds `reader-v1.json` and the copy before it, `reader-v1.earlier.json`: what you loved, hid and chose, with the app's notes on those posts, how far and when you read, and the headings and photo identifiers of the posts made, deleted photos included. It also holds your settings and your own songs. None of these files holds a photo.
 
@@ -88,7 +88,7 @@ open /tmp/replay-mirror/Replay.xcodeproj
 swift test -c release -Xswiftc -enable-testing
 ```
 
-Release mode matters: once built, the whole suite takes about half a minute.
+Release mode matters: a debug build is many times slower.
 
 To build the app without signing:
 
