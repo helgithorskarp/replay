@@ -55,6 +55,8 @@ final class PretendPhone {
     private(set) var orderOfTheVisit: [PostSpec]?
     /// What was on the glass and counts as read, since somebody last asked.
     private var pagesRead: [PostSpec] = []
+    /// The app's own last write of what the reader did.
+    private var lastWrite: Task<Void, Never>?
 
     static var libraryFolder: URL? {
         ProcessInfo.processInfo.environment["REPLAY_LIBRARY"].map { URL(filePath: $0) }
@@ -144,6 +146,15 @@ final class PretendPhone {
         look()
     }
 
+    /// Until what the app itself is writing of the reader is on the disk. Nothing is
+    /// saved from here: that would write what the app forgot. False when the app thinks
+    /// for ever that a write is still to come.
+    func waitForItsWrite() async -> Bool {
+        guard let write = model.pendingReaderSave ?? lastWrite else { return true }
+        await write.value
+        return model.pendingReaderSave != write
+    }
+
     /// The app is gone, whatever it was doing. Only what is on the disk is left of it.
     func end() async throws {
         let old = model
@@ -160,6 +171,7 @@ final class PretendPhone {
             .appending(path: "nobody-\(UUID().uuidString)"))
         old.stateLoaded = false
         old.playback.stop()
+        lastWrite = nil
         isOpen = false
         page = nil
     }
@@ -179,6 +191,7 @@ final class PretendPhone {
 
     /// What `FeedView` does when the model has changed.
     func look() {
+        defer { lastWrite = model.pendingReaderSave ?? lastWrite }
         // Nothing here is ever heard.
         model.setMuted(true)
         guard isOpen, model.phase == .ready else {

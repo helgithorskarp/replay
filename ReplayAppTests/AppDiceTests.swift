@@ -90,6 +90,42 @@ final class AppDiceTests: XCTestCase {
         }
     }
 
+    /// A heart the app does not write is gone when the app is killed, and the dice only
+    /// sees that when nothing here writes it.
+    func testAHeartThatWasNeverWrittenIsLost() async throws {
+        guard let library = PretendPhone.libraryFolder else {
+            throw XCTSkip("only over a folder of photographs")
+        }
+        let world = try DiceWorld(folder: library)
+        defer {
+            PretendPhone.removeLibraryFile()
+            DeferredFetchGate.shared.pretended = nil
+        }
+        for isForgotten in [false, true] {
+            PretendPhone.forgetDefaults()
+            let phone = try PretendPhone()
+            phone.readsNothing = true
+            phone.inLibrary = Set(world.records.prefix(60).map(\.stableID))
+            phone.network(wifi: true, charging: true)
+            phone.writeLibrary()
+            await phone.open()
+            let isResting = await phone.rest(within: 90)
+            XCTAssertTrue(isResting)
+            let post = try XCTUnwrap(phone.post)
+            phone.model.toggleLike(post)
+            if isForgotten {
+                phone.model.pendingReaderSave?.cancel()
+                phone.model.pendingReaderSave = nil
+            }
+            let row = DiceEvent(kind: .killed, pick: 0, milliseconds: 0)
+            let life = DiceLife(seed: 1, world: world, row: [row], at: phone.folder)
+            try await life.play(row, on: phone)
+            XCTAssertEqual(phone.model.isLiked(post), !isForgotten)
+            try await phone.end()
+            try? FileManager.default.removeItem(at: phone.folder)
+        }
+    }
+
     private func report(_ result: [String: Any], to out: URL) {
         try? JSONSerialization.data(withJSONObject: result, options: [.prettyPrinted, .sortedKeys])
             .write(to: out.appending(path: "result.json"))
@@ -382,6 +418,12 @@ final class DiceLife {
             + " finished \(phone.model.firstPassComplete)"
     }
 
+    /// One event on a phone that is there already.
+    func play(_ event: DiceEvent, on phone: PretendPhone) async throws {
+        self.phone = phone
+        try await play(event)
+    }
+
     private func play(_ event: DiceEvent) async throws {
         let model = phone.model
         let posts = phone.posts
@@ -516,12 +558,9 @@ final class DiceLife {
             phone.comeBack(afterHours: 30)
         case .killed:
             // What the reader did is on the disk in a moment, whatever else goes on.
-            for _ in 0..<100 where phone.model.pendingReaderSave != nil {
-                try? await Task.sleep(for: .milliseconds(50))
+            guard await phone.waitForItsWrite() else {
+                return fail("the reader's file is never written")
             }
-            if phone.model.pendingReaderSave != nil { fail("the reader's file is never written") }
-            // The write itself, behind whatever else is being written.
-            await phone.model.saveReader()
             try await endAndOpen()
         case .pause: try? await Task.sleep(for: .milliseconds(200 + pick % 600))
         case .rest: await rest()
