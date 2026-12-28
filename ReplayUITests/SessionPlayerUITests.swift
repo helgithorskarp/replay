@@ -160,7 +160,7 @@ final class SessionPlayerUITests: XCTestCase {
         rest()
         isLaterDay = true
         aNewDay("as it opened")
-        for page in 0..<10 {
+        for page in 0..<14 {
             step("turned to post \(page + 1) on day \(day)")
             if page == day - 2 { giveAHeart(byTouch: day.isMultiple(of: 2)) }
             readThePost()
@@ -170,7 +170,7 @@ final class SessionPlayerUITests: XCTestCase {
                 waitUntilItRests(30)
                 aNewDay("with what was taken since")
             }
-            if page == 9 || whole[day, default: 0] >= 3 && part[day, default: 0] >= 3 { break }
+            if page == 13 || whole[day, default: 0] >= 3 && part[day, default: 0] >= 3 { break }
             app.swipeUp(velocity: .fast)
         }
         let gaps = [0.1, 0.22, 0.3, 0.42]
