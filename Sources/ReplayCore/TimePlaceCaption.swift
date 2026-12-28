@@ -22,6 +22,8 @@ import Foundation
 ///     Dec 2023 to Jan 2024    one stretch across a new year
 ///     2018 to 2021            it spans years, and says so
 ///
+/// A day on which cameras begin to count again is known by its year alone.
+///
 /// Layout belongs to the views. The dateline above a headline in `FeedView`
 /// can repeat a date-only headline.
 public enum TimePlaceCaption {
@@ -119,6 +121,10 @@ public enum TimePlaceCaption {
         let yearSpan = spanned(
             "\(years.min() ?? startYear)", "\(years.max() ?? endYear)", " to "
         )
+        if inputs.dayWitness != nil, isWhereClocksBegin(start) || isWhereClocksBegin(end),
+           !RuleSwitches.isDisabled("caption.futureIsNoDate") {
+            return Rung(text: yearSpan, family: "date-years")
+        }
         let days = inclusiveDayCount(start: start, end: end)
         let plainDates = RuleSwitches.isDisabled("caption.datesSayTheirDays")
 
@@ -204,6 +210,17 @@ public enum TimePlaceCaption {
             )
         }
         return Rung(text: yearSpan, family: "date-years")
+    }
+
+    /// The first of January of 1980 or 2000, where a camera that lost the time begins
+    /// again, and the day on either side, since it writes no zone. Some of these pictures
+    /// were taken then, so they stay, and only the day is not claimed.
+    private static func isWhereClocksBegin(_ day: DateComponents) -> Bool {
+        switch (day.month, day.day) {
+        case (1, 1), (1, 2): day.year == 1980 || day.year == 2000
+        case (12, 31): day.year == 1979 || day.year == 1999
+        default: false
+        }
     }
 
     /// First and last day a week apart, both counted. Longer than that a range

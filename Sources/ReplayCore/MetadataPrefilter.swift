@@ -4,6 +4,10 @@ import Foundation
 public struct MetadataExclusions: Codable, Hashable, Sendable {
     public var hiddenAssetIDs: Set<String>
     public var dateRanges: [DateRange]
+    /// What the feed already tells. A rule learned since takes none of it away.
+    var toldAssetIDs: Set<String> = []
+
+    private enum CodingKeys: String, CodingKey { case hiddenAssetIDs, dateRanges }
 
     public init(
         hiddenAssetIDs: Set<String> = [],
@@ -18,6 +22,9 @@ public struct MetadataExclusions: Codable, Hashable, Sendable {
             hiddenAssetIDs: feedState.hiddenAssetIDs,
             dateRanges: feedState.excludedDateRanges
         )
+        if !PipelineRules.retiresQueue(feedState) {
+            toldAssetIDs = Set(feedState.queue.flatMap(\.orderedAssetIDs))
+        }
     }
 }
 
@@ -79,7 +86,10 @@ public enum MetadataPrefilter {
                 contains(asset.creationDate, in: $0)
             }) {
                 disposition = .excluded(rule: "excluded-date-range")
-            } else if isNoDate(asset.creationDate) {
+            } else if isNoDate(
+                asset.creationDate,
+                today: exclusions.toldAssetIDs.contains(asset.stableID) ? .distantFuture : today
+            ) {
                 disposition = .excluded(rule: "no-date")
             } else if asset.sourceHints.contains(.madeByReplay) {
                 // Its photographs are in the library already. No probe is
@@ -130,8 +140,13 @@ public enum MetadataPrefilter {
     ///
     /// A camera without the time starts at 1970 and counts on, and writes it as local
     /// time, so those days are meant and not the one second.
-    public static func isNoDate(_ date: Date) -> Bool {
+    ///
+    /// A day that has not come was written by a clock that was wrong. It has not come
+    /// anywhere on earth two days from now.
+    public static func isNoDate(_ date: Date, today: Date = Date()) -> Bool {
         let seconds = date.timeIntervalSince1970
+        if date.timeIntervalSince(today) > 172_800,
+           !RuleSwitches.isDisabled("caption.futureIsNoDate") { return true }
         return seconds < -4_544_208_000 || seconds == -2_082_844_800 || abs(seconds) <= 172_800
     }
 

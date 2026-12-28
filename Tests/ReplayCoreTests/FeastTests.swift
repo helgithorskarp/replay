@@ -122,6 +122,21 @@ import Testing
         #expect(library.said(newYork) == ["New Year's Day 2024"])
     }
 
+    @Test func aDayThatHasNotComeIsNotTold() {
+        let library = Library("2044-02-25T12:00:00Z")
+        #expect(!library.feed().isEmpty)
+        #expect(library.posts().isEmpty)
+    }
+
+    /// Where a camera begins again nobody knows the day, and the pictures are still good.
+    @Test func aClockThatBeganAgainNamesNoDay() throws {
+        #expect(Library("2000-01-01T00:10:00Z").said() == ["2000"])
+        #expect(Library("1980-01-01T12:00:00Z").said() == ["1980"])
+        #expect(Library("2000-01-04T12:00:00Z").said() == ["January 4, 2000"])
+        let newYork = try #require(TimeZone(identifier: "America/New_York"))
+        #expect(Library("1980-01-01T00:10:00Z", zoneless: true).said(newYork) == ["1979"])
+    }
+
     /// What somebody has read stays, whichever picture is deleted, and also in a feed that
     /// was made before anybody asked about feasts.
     @Test func aPostKeepsTheNameItWasReadWith() throws {
@@ -164,6 +179,20 @@ import Testing
         let morning = Set(["roll-4-0", "roll-4-1", "roll-4-2"])
         let left = post.removing(morning, assets: known, deviceTimeZone: .gmt, configuration: .default)
         #expect(left?.headline == "December 31, 2023")
+    }
+
+    @Test func aFinishedFeedKeepsADayThatHasNotCome() throws {
+        var library = Library("2024-05-25T12:00:00Z")
+        var state = FeedState()
+        state.queue = library.feed()
+        state.rulesEpoch = PipelineRules.epoch
+        let told = Set(library.posts().map(\.id))
+        try #require(!told.isEmpty)
+        for at in library.assets.indices where library.day.contains(library.assets[at].stableID) {
+            library.assets[at].creationDate += 7_305 * 86_400
+        }
+        #expect(told.isSubset(of: library.feed(after: state).map(\.id)))
+        #expect(library.posts().isEmpty)
     }
 
     @Test func anOldSheetIsReadWithoutTheWitness() throws {
