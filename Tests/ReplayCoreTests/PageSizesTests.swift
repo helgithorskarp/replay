@@ -409,6 +409,58 @@ struct PageSizesTests {
         #expect(Set(after.flatMap(\.orderedAssetIDs)).isDisjoint(with: album))
     }
 
+    /// Two lots of one day with seven hours between them, the church and the party.
+    private func twoLots(_ first: Int, _ second: Int) -> [AssetRecord] {
+        (0..<first + second).map {
+            still(
+                "child-\($0)", 1_200, 800,
+                day: 60 + (2 + 0.2 * Double($0) + ($0 < first ? 0 : 7)) / 24
+            )
+        }
+    }
+
+    @Test("A finished feed keeps an album with a long pause in it", arguments: [
+        [5, 7], [7, 5], [6, 6], [1, 11],
+    ])
+    func aFinishedFeedWithALongPause(lots: [Int]) {
+        let album = twoLots(lots[0], lots[1])
+        func post(_ id: String, _ assets: ArraySlice<AssetRecord>) -> PostSpec {
+            PostSpec(
+                id: id, archetype: assets.count == 1 ? .heroShot : .photoDump,
+                orderedAssetIDs: assets.map(\.stableID), cropRects: [:], headline: "Lisbon",
+                subhead: "", trackID: "track", seed: 1,
+                provenance: PostProvenance(
+                    lens: .outing, clusterID: "c-\(id)", candidateID: "k-\(id)"
+                ),
+                cohesionScore: 1
+            )
+        }
+        let queue = [post("day", album.prefix(lots[0])), post("night", album.suffix(lots[1]))]
+        func left(_ assets: [AssetRecord]) -> [PostSpec] {
+            PageSizes.removed(
+                from: queue, assets: assets, signals: [:], choices: ReaderChoices(),
+                deviceTimeZone: .gmt, configuration: TuningConfiguration()
+            )
+        }
+        #expect(left(album) == queue)
+        // Five saved off pages at two times of a day are still no album.
+        let few = Array(album.prefix(min(lots[0], 4)) + album.suffix(5 - min(lots[0], 4)))
+        #expect(few.count == 5)
+        #expect(Set(left(few).flatMap(\.orderedAssetIDs)).isDisjoint(with: few.map(\.stableID)))
+    }
+
+    @Test("Both lots of a day are seen when only a part of a library is arranged")
+    func twoLotsInALargeLibrary() throws {
+        let album = twoLots(5, 7)
+        let camera = (0..<400).map {
+            still("camera-\($0)", 4_032, 3_024, header: true, day: 100 + Double($0))
+        }
+        let part = try #require(Surroundings.of(
+            ["camera-399"], shown: ["child-0"], in: album + camera, reach: 20
+        ))
+        #expect(part.isSuperset(of: album.map(\.stableID)))
+    }
+
     @Test("What is left of an album is seen whole when only a part of a library is arranged")
     func whatIsLeftOfAnAlbumInALargeLibrary() throws {
         let album = (0..<7).map { still("photo-\($0)", 1_200, 800) }

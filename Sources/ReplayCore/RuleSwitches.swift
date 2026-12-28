@@ -156,8 +156,9 @@ public enum RuleSwitches {
         // whose clock was set to another time zone.
         "shot.oneMoment", "shot.plates", "shot.sceneAgain", "shot.sitting", "shot.still",
         "shot.twoCameraClocks",
-        // sizes (3): what makes an album of pictures in the size of a page.
-        "sizes.albumsByPause", "sizes.finishedAlbums", "sizes.heartsCount",
+        // sizes (4): what makes an album of pictures in the size of a page.
+        "sizes.albumsByPause", "sizes.albumsInADay", "sizes.finishedAlbums",
+        "sizes.heartsCount",
         // stream (5)
         "stream.lockIsAPromise", "stream.retirementResetsTheReader",
         "stream.rulesEpoch", "stream.shownOutlivesTwin",

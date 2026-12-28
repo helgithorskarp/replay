@@ -27,6 +27,9 @@ enum PageSizes {
     /// midnight is at another hour in every country.
     static let album = 12
     static let longestPause: TimeInterval = 6 * 3_600
+    /// In a feed that is there so many within a day and a night are one too, whatever
+    /// pause lies between the church and the party.
+    static let aDay: TimeInterval = 86_400
     /// So many are still one in a feed that is there: whoever deletes the doubles of an
     /// album does not mean its posts.
     private static var leftOfAnAlbum: Int {
@@ -69,14 +72,14 @@ enum PageSizes {
     /// The stills that came off a page: of such a size, looked at for a camera's name
     /// without finding one, and neither part of an album nor given. What came together
     /// once stays given here, however many are saved one by one in later years.
-    static func saved(among assets: [AssetRecord], album: Int = album) -> Set<String> {
-        notGiven(nobodySigned(among: assets, album: album), among: assets)
+    static func saved(among assets: [AssetRecord], finished: Bool = false) -> Set<String> {
+        notGiven(nobodySigned(among: assets, finished: finished), among: assets)
     }
 
     /// The same before anybody has looked for a camera's name: what will be asked for one.
     static func doubtful(among assets: [AssetRecord]) -> Set<String> {
         let sized = assets.filter(isOfSuchASize)
-        return notGiven(strangers(among: sized, album: album), among: sized)
+        return notGiven(strangers(among: sized, finished: false), among: sized)
     }
 
     private static func notGiven(
@@ -96,7 +99,7 @@ enum PageSizes {
         let given = Set(
             sent(among: assets).filter(\.isMostOfAll).flatMap(\.all).map(\.stableID)
         )
-        return Set(nobodySigned(among: assets, album: album).filter { asset in
+        return Set(nobodySigned(among: assets, finished: false).filter { asset in
             guard given.contains(asset.stableID), let signal = signals[asset.stableID]
             else { return true }
             return !showsSomebody(signal, in: asset, configuration: configuration)
@@ -105,16 +108,16 @@ enum PageSizes {
     }
 
     private static func nobodySigned(
-        among assets: [AssetRecord], album: Int
+        among assets: [AssetRecord], finished: Bool
     ) -> [AssetRecord] {
-        strangers(among: assets, album: album).filter(\.provenance.headerProvenAbsent)
+        strangers(among: assets, finished: finished).filter(\.provenance.headerProvenAbsent)
     }
 
     /// Those that are not part of an album. A heart makes a picture no stranger.
     private static func strangers(
-        among assets: [AssetRecord], album: Int
+        among assets: [AssetRecord], finished: Bool
     ) -> [AssetRecord] {
-        batches(of: assets).filter { $0.count < album }.joined().filter { !$0.isFavorite }
+        batches(of: assets, finished: finished).others.joined().filter { !$0.isFavorite }
     }
 
     /// Somebody is in the picture, and the junk probe is sure of it by the picture alone:
@@ -172,7 +175,7 @@ enum PageSizes {
             assets.lazy.filter { shown.contains($0.stableID) }.map { ($0.stableID, $0) },
             uniquingKeysWith: { first, _ in first }
         )
-        let strangers = saved(among: assets, album: leftOfAnAlbum).filter { id in
+        let strangers = saved(among: assets, finished: true).filter { id in
             guard let asset = byID[id] else { return false }
             guard CaptureShapes.isAPhonesPhotograph(asset), let signal = signals[id]
             else { return true }
@@ -191,7 +194,7 @@ enum PageSizes {
     /// The albums and what is left of them, and what was given. Only their number shows
     /// what they are, so whoever looks at a part of a library has to look at all of them.
     static func albums(in assets: [AssetRecord]) -> Set<String> {
-        Set(batches(of: assets).filter { $0.count >= leftOfAnAlbum }.joined().map(\.stableID))
+        Set(batches(of: assets, finished: true).albums.joined().map(\.stableID))
             .union(sent(among: assets).flatMap(\.all).map(\.stableID))
     }
 
@@ -200,27 +203,43 @@ enum PageSizes {
     }
 
     /// Those of one size that came without a long pause, whether or not their files have
-    /// been read. One with a heart counts, or the heart would take the others out.
-    private static func batches(of assets: [AssetRecord]) -> [[AssetRecord]] {
+    /// been read: the albums, and the others. One with a heart counts, or the heart would
+    /// take the others out.
+    private static func batches(
+        of assets: [AssetRecord], finished: Bool
+    ) -> (albums: [[AssetRecord]], others: [[AssetRecord]]) {
         struct Size: Hashable { let long, short: Int }
         let byPause = !RuleSwitches.isDisabled("sizes.albumsByPause")
+        let inADay = byPause && finished && !RuleSwitches.isDisabled("sizes.albumsInADay")
         let isCounted = RuleSwitches.isDisabled("sizes.heartsCount") ? isOne : isOfSuchASize
+        let enough = finished ? leftOfAnAlbum : album
         var batches: [[AssetRecord]] = []
-        var latest: [Size: Int] = [:]
+        var albums: Set<Int> = []
+        var earlier: [Size: [(date: Date, batch: Int)]] = [:]
         for picture in assets.filter(isCounted).sorted(by: { $0.creationDate < $1.creationDate }) {
             let date = picture.creationDate
             let size = Size(
                 long: max(picture.pixelWidth, picture.pixelHeight),
                 short: min(picture.pixelWidth, picture.pixelHeight)
             )
-            if let batch = latest[size], let last = batches[batch].last?.creationDate,
-               byPause ? date.timeIntervalSince(last) <= longestPause : day(of: date) == day(of: last) {
-                batches[batch].append(picture)
+            if let last = earlier[size]?.last,
+               byPause ? date.timeIntervalSince(last.date) <= longestPause
+                   : day(of: date) == day(of: last.date) {
+                batches[last.batch].append(picture)
+                earlier[size]?.append((date, last.batch))
             } else {
-                latest[size] = batches.count
+                earlier[size, default: []].append((date, batches.count))
                 batches.append([picture])
             }
+            if let latest = earlier[size]?.suffix(enough), let first = latest.first,
+               inADay, latest.count == enough, date.timeIntervalSince(first.date) < aDay {
+                albums.formUnion(latest.map(\.batch))
+            }
         }
-        return batches
+        albums.formUnion(batches.indices.filter { batches[$0].count >= enough })
+        return (
+            batches.indices.filter(albums.contains).map { batches[$0] },
+            batches.indices.filter { !albums.contains($0) }.map { batches[$0] }
+        )
     }
 }
