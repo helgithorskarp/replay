@@ -194,11 +194,14 @@ final class AppModel {
     @ObservationIgnored let feedEarth = FeedEarth()
     /// Nil while `UnlockSwitch` is off: nothing asks the App Store anything.
     @ObservationIgnored let purchases = UnlockSwitch.makeStore()
-    @ObservationIgnored let persistence = AppPersistence.shared
     #if DEBUG
+    /// A test gives it a folder of its own, and can end the app and open it again.
+    @ObservationIgnored var persistence = AppPersistence.shared
     /// A state made up by a test. Tests run inside the installed app, whose
     /// one file is the reader's real feed, so this is never written.
     @ObservationIgnored var holdsTestState = false
+    #else
+    @ObservationIgnored let persistence = AppPersistence.shared
     #endif
     @ObservationIgnored var musicLibrary: MusicLibrary?
     /// Everything `posts` is derived from lives in here, so this `didSet` is the
