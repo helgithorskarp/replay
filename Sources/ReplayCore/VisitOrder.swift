@@ -170,6 +170,9 @@ public enum VisitOrder {
                 year = captured
             }
             guard isThisDay, !hardDays.isHard(post) else { continue }
+            // A year since the scanning is no anniversary of what the old prints show.
+            let pictures = post.orderedAssetIDs.compactMap { assets[$0] }
+            guard !SavingSession.made(pictures, in: sittings) else { continue }
             guard let date = readAt[post.id] else { return post.id }
             guard date < device.startOfDay(for: now) else { continue }
             if best.map({ date < $0.date }) ?? true { best = (date, post.id) }

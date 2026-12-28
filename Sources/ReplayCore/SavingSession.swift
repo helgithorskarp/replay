@@ -38,7 +38,7 @@ public struct SavingSession: Codable, Hashable, Sendable {
         // Signed pictures say nothing here: a phone may well write the size of the prints.
         // Those of the phone before this one do, though nobody doubts them.
         let unsigned = judged.filter {
-            (cameWithoutCamera($0) || $0.cameraHeaderLikelihood == CameraHeaderPrior.witnessed)
+            (cameWithoutCamera($0) || $0.cameraHeaderLikelihood == LostHeaders.ofAFormerPhone)
                 && !$0.provenance.statesAcquisition
         }
         let days = Set(unsigned.map { Int($0.creationDate.timeIntervalSince1970 / 86_400) })
@@ -153,7 +153,16 @@ public struct SavingSession: Codable, Hashable, Sendable {
     }
 
     private static func mayBeSaved(_ asset: AssetRecord) -> Bool {
-        guard asset.mediaType == .photo, asset.creationDate >= firstPhone else { return false }
+        mayHaveComeSo(asset) && cameWithoutCamera(asset)
+    }
+
+    /// Whether nobody has looked who made it. What `LostHeaders` excuses was looked at.
+    private static func isUnopened(_ asset: AssetRecord) -> Bool {
+        mayHaveComeSo(asset) && !asset.provenance.headerWasRead && !asset.isExcusedForItsHeader
+    }
+
+    private static func mayHaveComeSo(_ asset: AssetRecord) -> Bool {
+        guard asset.mediaType != .video, asset.creationDate >= firstPhone else { return false }
         let origin = asset.provenance
         return !origin.statesAcquisition && !origin.hasCaptureCoordinate
     }
