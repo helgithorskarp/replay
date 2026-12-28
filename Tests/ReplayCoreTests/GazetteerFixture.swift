@@ -44,6 +44,19 @@ enum GazetteerFixture {
             population: 0, kind: kind.rawValue)
     }
 
+    /// A stadium, a zoo or a theme park of which the file says more: how far from its
+    /// middle one is surely on it, and the first and the last year of its name.
+    static func ground(
+        _ name: String, _ kind: PlaceNameResolver.VenueKind,
+        _ latitude: Double, _ longitude: Double,
+        metres: UInt32 = 0, since: UInt32? = nil, until: UInt32? = nil
+    ) -> Row {
+        let years = (since.map { $0 - 1_900 } ?? 0) << 16
+            | (until.map { $0 - 1_900 } ?? 0) << 24
+        return Row(name: name, latitude: latitude, longitude: longitude,
+                   population: metres | years, kind: kind.rawValue)
+    }
+
     static func resolver(_ rows: [Row], borders: [Border] = []) throws -> PlaceNameResolver {
         var data = Data("RGAZ".utf8)
         func append<T: FixedWidthInteger>(_ value: T) {

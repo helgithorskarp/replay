@@ -258,6 +258,129 @@ struct PlaceNamerTests {
         #expect(try name(rows, [seat]).venue == "Old Harbour")
     }
 
+    /// A town with a park in it that people name the day after, or do not. 140 m from its
+    /// middle a photograph of a sandwich was still taken there.
+    @Test func aDayInAWellKnownParkIsNamedAfterItInTheMiddleOfItsTown() throws {
+        let lunch = Frame(latitude: 37.81126, longitude: -132.42, labels: ["food"])
+        for kind in [PlaceNameResolver.VenueKind.amusementPark, .zoo] {
+            for (latitude, people) in [(37.790, UInt32(150_000)), (37.811, 827_526)] {
+                func rows(metres: UInt32) -> [Fixture.Row] {
+                    [Fixture.town("Bayport", latitude, -132.42, population: people),
+                     Fixture.ground("Ferry Gardens", kind, 37.81, -132.42, metres: metres)]
+                }
+                #expect(try name(rows(metres: 200), [lunch]).venue == "Ferry Gardens")
+                // Nobody named it, or its fence is nearer: the town.
+                for metres in [0, 100] as [UInt32] {
+                    #expect(try name(rows(metres: metres), [lunch])
+                        == PlaceNamer.Name(venue: nil, town: "Bayport"))
+                }
+                // A neighbour's kitchen.
+                #expect(try name(
+                    rows(metres: 200), [lunch], home: livingAt(37.8120, -132.4210)
+                ) == PlaceNamer.Name())
+            }
+        }
+    }
+
+    /// The morning in the park does not name the dinner down the road.
+    @Test func aWellKnownParkDoesNotNameTheStreetsAroundIt() throws {
+        let rows = [
+            Fixture.town("Bayport", 37.790, -132.42, population: 150_000),
+            Fixture.ground("Ferry Gardens", .amusementPark, 37.81, -132.42, metres: 200),
+        ]
+        let ride = Frame(latitude: 37.8105, longitude: -132.42)
+        let dinner = Frame(latitude: 37.8150, longitude: -132.42)
+        #expect(try name(rows, [dinner, dinner], elsewhere: [ride, ride, ride])
+            == PlaceNamer.Name(venue: nil, town: "Bayport"))
+        #expect(try name(rows, [ride, ride, dinner]).venue == "Ferry Gardens")
+    }
+
+    /// The seals have a row of their own in the file, and the day was in the park.
+    @Test func anAquariumInsideAWellKnownParkGivesWayToIt() throws {
+        let rows = [
+            Fixture.town("Bayport", 37.790, -132.42, population: 150_000),
+            Fixture.ground("Ferry Gardens", .amusementPark, 37.81, -132.42, metres: 200),
+            Fixture.venue("Seal House", .zoo, 37.8110, -132.42),
+            Fixture.venue("Gardens Field", .stadium, 37.8090, -132.42),
+        ]
+        let pool = Frame(latitude: 37.8111, longitude: -132.42)
+        #expect(try name(rows, [pool, pool]).venue == "Ferry Gardens")
+        let seat = Frame(latitude: 37.8089, longitude: -132.42)
+        #expect(try name(rows, [seat, seat]).venue == "Gardens Field")
+    }
+
+    /// A stadium is sold a new name every few years, and one day it is pulled down. A
+    /// photograph says what stood there when it was taken.
+    @Test func aGroundIsCalledWhatItWasCalledThatYear() throws {
+        let rows = [
+            Fixture.town("Bayport", 37.77493, -132.41942, population: 827_526),
+            Fixture.ground("Harbour Bank Arena", .stadium, 37.83, -132.42, until: 2020),
+            Fixture.ground("Coin Dome", .stadium, 37.83, -132.42, since: 2021),
+            Fixture.ground("Old Lane", .stadium, 37.72, -132.42, until: 2017),
+        ]
+        // The roll begins on 1 June 2024.
+        func seat(_ year: Int, _ latitude: Double) -> Frame {
+            Frame(latitude: latitude + Double(year - 2024) * 1e-5, longitude: -132.42,
+                  day: (year - 2024) * 365)
+        }
+        for (year, now) in [(2010, "Harbour Bank Arena"), (2020, "Harbour Bank Arena"),
+                            (2021, "Coin Dome"), (2024, "Coin Dome")] {
+            #expect(try name(rows, [seat(year, 37.8301)]).venue == now)
+        }
+        #expect(try name(rows, [seat(2017, 37.7201)]).venue == "Old Lane")
+        #expect(try name(rows, [seat(2018, 37.7201)])
+            == PlaceNamer.Name(venue: nil, town: "Bayport"))
+        // A post over both names says the newer one, whichever picture opens it.
+        for years in [[2019, 2019, 2023], [2023, 2019, 2019]] {
+            #expect(try name(rows, years.map { seat($0, 37.8301) }).venue == "Coin Dome")
+        }
+    }
+
+    /// People stand in every street, and music plays in it. That is no stadium unless
+    /// the picture was taken inside one.
+    @Test func aCrowdInTheStreetIsNoStadium() throws {
+        let rows = [
+            Fixture.town("Bayport", 37.77493, -132.41942, population: 827_526),
+            Fixture.venue("Harbour Sports Centre", .stadium, 37.83, -132.42),
+        ]
+        func seen(_ label: String, _ latitude: Double) -> Frame {
+            Frame(latitude: latitude, longitude: -132.42, labels: [label])
+        }
+        let tower = Frame(latitude: 37.8328, longitude: -132.42)
+        for label in ["crowd", "concert", "sport"] {
+            #expect(try name(rows, [tower, tower, seen(label, 37.8328)])
+                == PlaceNamer.Name(venue: nil, town: "Bayport"))
+            #expect(try name(rows, [tower, tower], elsewhere: [seen(label, 37.8310)]).venue
+                == "Harbour Sports Centre")
+        }
+        #expect(try name(rows, [tower, tower, seen("stadium", 37.8328)]).venue
+            == "Harbour Sports Centre")
+        // Downtown, and at a party next door to it, not even there.
+        let market = seen("crowd", 37.8315)
+        #expect(try name(rows, [market], home: livingAt(37.8325, -132.42)).venue == nil)
+        // A club one goes to all season long is not next door.
+        var season = livingAt(37.70, -132.42)
+        let games = (1...9).map { 100 * $0 }
+        season.places.append(.init(
+            centre: Coordinate(latitude: 37.83, longitude: -132.42),
+            dayIndices: games, visitStarts: games
+        ))
+        #expect(try name(rows, [market], home: season).venue == "Harbour Sports Centre")
+        let middle = [
+            Fixture.town("Bayport", 37.83, -132.42, population: 827_526), rows[1],
+        ]
+        #expect(try name(middle, [market]) == PlaceNamer.Name(venue: nil, town: "Bayport"))
+    }
+
+    /// A board at the roadside is filed as a park. The park behind it is one.
+    @Test func aPlaqueIsNoPark() throws {
+        let plaque = Fixture.venue("Saint Brendan's Church Historical Marker", .park, 37.9, -132.6)
+        let stop = Frame(latitude: 37.9001, longitude: -132.6)
+        #expect(try name([plaque], [stop, stop]) == PlaceNamer.Name())
+        let wood = Fixture.venue("Tall Woods Historic Site", .park, 37.9010, -132.6)
+        #expect(try name([plaque, wood], [stop, stop]).venue == "Tall Woods Historic Site")
+    }
+
     /// Half a kilometre out could be the hotel. A roller coaster seen the same
     /// day beside the park, in this post or not, settles it.
     @Test func itsEdgeNeedsSomethingSeenThatDay() throws {

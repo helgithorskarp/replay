@@ -50,6 +50,11 @@ public final class PlaceNamer: @unchecked Sendable {
         var day: Int
     }
 
+    private struct SpotInAYear: Hashable {
+        var coordinate: Coordinate
+        var year: Int
+    }
+
     private struct SpotAndTown: Hashable {
         var coordinate: Coordinate
         var town: String
@@ -72,7 +77,7 @@ public final class PlaceNamer: @unchecked Sendable {
 
     private let lock = NSLock()
     private var townOfSpot: [Coordinate: PlaceNameResolver.TownAnswer] = [:]
-    private var venuesOfSpot: [Coordinate: [PlaceNameResolver.Venue]] = [:]
+    private var venuesOfSpot: [SpotInAYear: [PlaceNameResolver.Venue]] = [:]
     private var settledTowns: [SpotOnADay: String?] = [:]
     private var townReachesSpot: [SpotAndTown: Bool] = [:]
 
@@ -227,16 +232,25 @@ public final class PlaceNamer: @unchecked Sendable {
     /// the nearest one: the museum inside a theme park does not split the
     /// park's vote. Landmarks crowd together, a column in a square in front of
     /// a gallery, so every one in reach is a candidate and the witness picks.
+    ///
+    /// Grounds get new names, and a post says the one of its newest picture's year.
     private func venue(
         of members: [AssetRecord], located: [AssetRecord], voters: Int
     ) -> String? {
+        let year = members.max { $0.creationDate < $1.creationDate }.flatMap {
+            ReplayMath.localComponents(
+                $0.creationDate,
+                timeZone: ReplayMath.timeZone(for: $0, fallback: deviceTimeZone),
+                components: [.year]
+            ).year
+        } ?? .max
         for isGround in [true, false] {
             var standing: [String: [Standing]] = [:]
             for frame in located {
-                let here = venues(at: frame).filter {
+                let here = venues(at: frame, in: year).filter {
                     ($0.kind.coreKilometres != nil) == isGround
                 }
-                for venue in isGround ? Array(here.prefix(1)) : here {
+                for venue in isGround ? ground(among: here) : here {
                     standing[venue.name, default: []].append(
                         Standing(frame: frame, venue: venue)
                     )
@@ -267,6 +281,16 @@ public final class PlaceNamer: @unchecked Sendable {
             }
         }
         return nil
+    }
+
+    /// The nearest one. An aquarium filed inside a park people name the day after
+    /// gives way to the park.
+    private func ground(
+        among here: [PlaceNameResolver.Venue]
+    ) -> [PlaceNameResolver.Venue] {
+        guard let nearest = here.first else { return [] }
+        guard nearest.size == nil, nearest.kind != .stadium else { return [nearest] }
+        return [here.first(where: \.holdsTheSpot) ?? nearest]
     }
 
     /// How far from the one point the map gives a park its paths still are it,
@@ -303,13 +327,15 @@ public final class PlaceNamer: @unchecked Sendable {
     ///   * a frame says the name, on a sign or a ticket or a wall;
     ///   * or, for a stadium, zoo, theme park or airport, something seen beside it
     ///     that day looks like one;
+    ///   * or most of the post stood inside a ground the file knows people name a day
+    ///     after, wherever that lies;
     ///   * or the post, or that day, stood in the middle of a ground one enters on
     ///     purpose, a stadium out of a crowded town centre, a zoo or a theme park out
     ///     of town altogether;
     ///   * or it is a park in open country, or on the outskirts of one's own town and
     ///     well away from the house.
     ///
-    /// The last two not where somebody in the library lives next door. A place they go
+    /// The last three not where somebody in the library lives next door. A place they go
     /// to all the time takes a park its name only where the post can say a town.
     private func isWitnessed(
         _ name: String,
@@ -341,13 +367,19 @@ public final class PlaceNamer: @unchecked Sendable {
                     || town(of: members, located: located, voters: voters) == nil)
         }
         let days = Set(members.compactMap(day(of:)))
-        if looksLikeOne(ground, on: days) { return true }
+        let isNextDoor = placeIdentity.isRegularGround(ground.centre)
+        if !isNextDoor, fixes.count(where: \.venue.holdsTheSpot) * 2 > fixes.count {
+            return true
+        }
+        let around = town(at: ground.centre)
+        let isStreet = around.isDowntown
+            || isHome(ground.centre, within: PlaceIdentity.membershipRadiusKilometres)
+        if looksLikeOne(ground, on: days, heardInTheStreet: isStreet) { return true }
         guard let core = ground.kind.coreKilometres else { return false }
         // The map files a wax museum and a hotel's garden as what a theme park is. In a
         // town the middle of such a one is the street outside. The price is accepted: the
         // two in five zoos and theme parks that stand in one are told by the town on a day
         // without a sign or a telling label, and people there nearly always bring one home.
-        let around = town(at: ground.centre)
         guard ground.kind == .stadium ? !around.isDowntown : !around.isInATown
         else { return false }
         return [
@@ -356,7 +388,7 @@ public final class PlaceNamer: @unchecked Sendable {
         ].contains {
             !$0.isEmpty && $0.sorted()[$0.count / 2] <= core
         }
-            && !placeIdentity.isRegularGround(ground.centre)
+            && !isNextDoor
     }
 
     /// The share of its reach out to which a town's streets may still go on. For most
@@ -404,20 +436,27 @@ public final class PlaceNamer: @unchecked Sendable {
 
     /// Any frame of those days taken beside the ground, whether or not this
     /// post holds it: a day out is one day, however it was cut into posts.
+    ///
+    /// A crowd or a concert is one only in the middle of the ground, and not even there
+    /// where it is `heardInTheStreet`: downtown, or next door to somebody's house.
     private func looksLikeOne(
-        _ ground: PlaceNameResolver.Venue, on days: Set<Int>
+        _ ground: PlaceNameResolver.Venue, on days: Set<Int>, heardInTheStreet: Bool
     ) -> Bool {
-        let evidence = ground.kind.witnessLabels
-        guard !evidence.isEmpty else { return false }
+        guard !ground.kind.witnessLabels.isEmpty else { return false }
         return days.contains { day in
             (fixesOfDay[day] ?? []).contains { fix in
-                ReplayGeography.distanceKilometers(
+                let kilometres = ReplayGeography.distanceKilometers(
                     from: fix.coordinate, to: ground.centre
-                ) <= 0.4
-                    && (signals[fix.assetID]?.sceneLabels ?? []).contains {
-                        $0.confidence >= 0.3
-                            && !evidence.isDisjoint(with: Self.words(in: $0.label))
-                    }
+                )
+                guard kilometres <= 0.4 else { return false }
+                let isInside = ground.kind.coreKilometres.map { kilometres <= $0 } == true
+                let evidence = isInside && !heardInTheStreet
+                    ? ground.kind.witnessLabels.union(ground.kind.streetLabels)
+                    : ground.kind.witnessLabels
+                return (signals[fix.assetID]?.sceneLabels ?? []).contains {
+                    $0.confidence >= 0.3
+                        && !evidence.isDisjoint(with: Self.words(in: $0.label))
+                }
             }
         }
     }
@@ -578,11 +617,14 @@ public final class PlaceNamer: @unchecked Sendable {
         return answer
     }
 
-    private func venues(at frame: AssetRecord) -> [PlaceNameResolver.Venue] {
+    private func venues(
+        at frame: AssetRecord, in year: Int
+    ) -> [PlaceNameResolver.Venue] {
         guard let spot = Self.position(of: frame) else { return [] }
-        if let known = lock.withLock({ venuesOfSpot[spot] }) { return known }
-        let answer = resolver.venues(at: spot)
-        lock.withLock { venuesOfSpot[spot] = answer }
+        let key = SpotInAYear(coordinate: spot, year: year)
+        if let known = lock.withLock({ venuesOfSpot[key] }) { return known }
+        let answer = resolver.venues(at: spot, in: year)
+        lock.withLock { venuesOfSpot[key] = answer }
         return answer
     }
 

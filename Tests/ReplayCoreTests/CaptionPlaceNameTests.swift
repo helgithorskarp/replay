@@ -153,7 +153,10 @@ struct CaptionPlaceNameTests {
         for index in 0..<6 {
             let (asset, signal) = frame("home-\(index)", minute: Double(index) * 9)
             assets.append(asset)
-            signals[asset.stableID] = signal
+            // A crowd next door to one's own house is no match yet.
+            var match = signal
+            match.sceneLabels.append(SceneLabel("stadium", confidence: 0.8))
+            signals[asset.stableID] = match
         }
         let cluster = ClusterCandidate(
             id: "day:2024-06-01",

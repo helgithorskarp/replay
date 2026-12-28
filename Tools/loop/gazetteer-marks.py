@@ -11,8 +11,13 @@ and rounded, with what is leased on the other bank (the University of Macau in H
 Hong Kong's half of Shenzhen Bay Port). None is a survey: how far one may be off stands
 beside it, and that near to it both sides are possible. Where an outline closes and is no
 border it stays that far outside the box. QUARTERS get kind 1: too large to
-be taken for part of their city, and called by its name by everybody who goes there. AREAS are no towns."""
-import struct, sys
+be taken for part of their city, and called by its name by everybody who goes there. AREAS are no towns.
+
+GROUNDS (gazetteer-grounds.txt, beside this script): a ground's population, which the file does not
+know, holds three numbers instead: in its low half how many metres from its middle a photograph is
+on it whatever it shows, for grounds people name a day after; then a byte each for the first and
+the last year of the name, less 1900. 0 where nothing is said. A ground with a new name has two rows."""
+import collections, os, struct, sys
 
 # south, north, west, east; the side inside the outline, the other one; metres; the outline.
 BORDERS = [
@@ -30,6 +35,29 @@ QUARTERS = [
     ((31.7, 31.85, 35.15, 35.28), "East Jerusalem|West Jerusalem"),
 ]
 AREAS = [((22.1, 22.6, 113.8, 114.5), "New Territories")]
+GROUND_KINDS = (1, 2, 22)  # stadium, zoo, theme park
+SIZE_UNKNOWN = 300
+GROUNDS = collections.defaultdict(dict)
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "gazetteer-grounds.txt"), encoding="utf-8") as lines:
+    for line in lines:
+        if line.strip() and line[0] != "#":
+            name, north, east, fact, *rest = line.rstrip("\n").split("|")
+            GROUNDS[name, round(float(north) * 1e5), round(float(east) * 1e5)][fact] = rest
+
+
+def names_of(ground, facts):
+    """The rows a ground becomes: a name and the number that stands for its population."""
+    size = int(facts["day"][0] or SIZE_UNKNOWN) if "day" in facts else 0
+    if "gone" in facts:
+        year = facts["gone"][0]
+        return [(ground, size | int(year) - 1900 << 24)] if year else []
+    if "now" not in facts:
+        return [(ground, size)]
+    today, since = facts["now"]
+    if since == "spelling":
+        return [(today, size)]
+    since = int(since) - 1900
+    return [(ground, size | since - 1 << 24), (today, size | since << 16)]
 
 
 def holds(box, lat, lon):
@@ -48,7 +76,7 @@ def country(lat, lon):
 data = open(sys.argv[1], "rb").read()
 version, count = struct.unpack_from("<II", data, 4)
 assert data[:4] == b"RGAZ" and version == 1, "wants the file gazetteer-build.py wrote"
-out, offset, found = [struct.pack("<4sII", b"RGAZ", 2, count)], 12, []
+out, offset, found = [], 12, []
 for _ in range(count):
     lat, lon, layer, kind, people, length = struct.unpack_from("<iiBBIH", data, offset)
     blob = data[offset + 16:offset + 16 + length]
@@ -60,8 +88,14 @@ for _ in range(count):
                                    for box, names in marks) for marks in (QUARTERS, AREAS))
         kind, people, side = int(is_quarter), 0 if is_area else people, country(*spot)
         found += [name] * (is_quarter or is_area)
-    out.append(struct.pack("<iiBBI", lat, lon, layer, kind, people) + side
-               + struct.pack("<H", length) + blob)
+    rows = [(blob, people)]
+    if layer == 1 and kind in GROUND_KINDS:
+        rows = [(name.encode(), number) for name, number in
+                names_of(blob.decode(), GROUNDS.pop((blob.decode(), lat, lon), {}))]
+    out += [struct.pack("<iiBBI", lat, lon, layer, kind, people) + side
+            + struct.pack("<H", len(blob)) + blob for blob, people in rows]
+assert not GROUNDS, f"not in the file: {list(GROUNDS)}"
+out.insert(0, struct.pack("<4sII", b"RGAZ", 2, len(out)))
 assert sorted(found) == sorted("|".join(n for _, n in QUARTERS + AREAS).split("|")), found
 out.append(struct.pack("<I", len(BORDERS)))
 for box, inside, outside, metres, line in BORDERS:

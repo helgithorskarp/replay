@@ -151,6 +151,46 @@ struct ShippedGazetteerTests {
         #expect(try town(latitude, longitude).name == name)
     }
 
+    /// Stadiums are sold a new name every few years. The photograph keeps the one it was
+    /// taken under.
+    @Test(arguments: [
+        ("Reliant Stadium", "NRG Stadium", 2014, 29.6855, -95.4113),
+        ("Telstra Stadium", "Accor Stadium", 2021, -33.8471, 151.0634),
+        ("AOL Arena", "Volksparkstadion", 2015, 53.5868, 9.8986),
+        ("General Motors Place", "Rogers Arena", 2010, 49.2778, -123.1087),
+    ])
+    func aGroundHasTheNameOfTheYear(
+        _ old: String, _ new: String, _ since: Int, _ latitude: Double, _ longitude: Double
+    ) throws {
+        let spot = Coordinate(latitude: latitude, longitude: longitude)
+        let shipped = try Self.shipped.get()
+        #expect(shipped.venues(at: spot, in: since - 1).first?.name == old)
+        #expect(shipped.venues(at: spot, in: since).first?.name == new)
+        #expect(shipped.venues(at: spot).first?.name == new)
+    }
+
+    @Test func aGroundThatIsGoneNamesOnlyWhatWasTakenThere() throws {
+        let spot = Coordinate(latitude: 44.9738, longitude: -93.2580)
+        let shipped = try Self.shipped.get()
+        #expect(shipped.venues(at: spot, in: 2012).map(\.name)
+            .contains("Hubert H Humphrey Metrodome"))
+        #expect(!shipped.venues(at: spot, in: 2016).map(\.name)
+            .contains("Hubert H Humphrey Metrodome"))
+    }
+
+    /// The parks people name a day after are marked, and a mini golf course the file
+    /// calls a theme park is not.
+    @Test func theWellKnownParksSayHowFarTheyGo() throws {
+        let shipped = try Self.shipped.get()
+        func size(_ latitude: Double, _ longitude: Double) -> Double? {
+            shipped.venues(at: Coordinate(latitude: latitude, longitude: longitude))
+                .first { [.zoo, .amusementPark].contains($0.kind) }?.size
+        }
+        #expect(size(33.8121, -117.9190) == 0.28)
+        #expect(size(55.6747, 12.5657) == 0.13)
+        #expect(size(38.53573, -0.11187) == nil)
+    }
+
     /// Next door to all of these, and towns of their own.
     @Test(arguments: [
         ("Henderson", 36.0397, -114.9819), ("North Las Vegas", 36.1989, -115.1175),

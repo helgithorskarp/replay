@@ -50,7 +50,7 @@ public final class PlaceNameResolver: @unchecked Sendable {
         var witnessLabels: Set<String> {
             switch self {
             case .stadium:
-                ["stadium", "arena", "crowd", "concert", "sport", "bleachers",
+                ["stadium", "arena", "bleachers",
                  "scoreboard", "soccer", "football", "rugby", "baseball",
                  "basketball", "hockey", "athletics", "cricket"]
             case .zoo:
@@ -67,6 +67,11 @@ public final class PlaceNameResolver: @unchecked Sendable {
                 []
             }
         }
+
+        /// Words that fit any street as well, and mean this place only in its middle.
+        var streetLabels: Set<String> {
+            self == .stadium ? ["crowd", "concert", "sport"] : []
+        }
     }
 
     /// A named place whose ground reaches the spot that was asked about.
@@ -75,6 +80,11 @@ public final class PlaceNameResolver: @unchecked Sendable {
         public var kind: VenueKind
         public var centre: Coordinate
         public var kilometres: Double
+        /// For a ground people name a day after: this near to its middle a photograph
+        /// is on it, whatever it shows. Nil for every other place.
+        public var size: Double? = nil
+
+        var holdsTheSpot: Bool { size.map { kilometres <= $0 } == true }
     }
 
     public struct TownAnswer: Equatable, Sendable {
@@ -238,17 +248,30 @@ public final class PlaceNameResolver: @unchecked Sendable {
 
     // MARK: - Asking
 
-    /// Every venue whose ground reaches this spot, nearest first.
-    public func venues(at spot: Coordinate) -> [Venue] {
+    /// Every venue whose ground reached this spot in that year, nearest first and
+    /// under the name it had then.
+    ///
+    /// The file knows nobody who lives on a ground, so for one that field says how far
+    /// it goes and in which years it had this name (gazetteer-marks.py).
+    public func venues(at spot: Coordinate, in year: Int = .max) -> [Venue] {
         let widest = VenueKind.amusementPark.claimKilometres
         return rows(of: venueCells, around: spot, within: widest).compactMap { row in
             guard let kind = VenueKind(rawValue: kinds[Int(row.index)]),
                   row.kilometres <= kind.claimKilometres,
-                  let name = spokenName(at: row.index, isTown: false)
+                  let name = spokenName(at: row.index, isTown: false),
+                  !(kind == .park && Self.isPlaque(name))
+            else { return nil }
+            let field = kind.coreKilometres == nil ? 0 : populations[Int(row.index)]
+            let metres = field & 0xFFFF
+            let (first, last) = (Int(field >> 16 & 0xFF), Int(field >> 24))
+            guard first == 0 || year >= 1_900 + first,
+                  last == 0 || year <= 1_900 + last
             else { return nil }
             return Venue(
                 name: name, kind: kind, centre: row.centre,
-                kilometres: row.kilometres
+                kilometres: row.kilometres,
+                size: metres == 0
+                    ? nil : min(Double(metres) / 1_000, kind.claimKilometres)
             )
         }
     }
@@ -551,6 +574,12 @@ public final class PlaceNameResolver: @unchecked Sendable {
             }
         }
         return name
+    }
+
+    /// A board at the roadside. The file calls four thousand of them parks.
+    private static func isPlaque(_ name: String) -> Bool {
+        let name = name.lowercased()
+        return name.hasSuffix("historical marker") || name.hasSuffix("historic marker")
     }
 
     /// "Lyon 03", "Paris 16 Passy", "Paris 12e Arrondissement". The number is

@@ -1,0 +1,1130 @@
+# The stadiums, zoos and theme parks of the place file about which more is known than a point and a name. gazetteer-marks.py puts it in.
+# Written down from knowledge by two readers, one asked without the other, and a third where they differed. One line for each fact:
+#   name|latitude|longitude|day|<metres>      people name a day after it; metres from its middle to the nearest edge, empty where nobody knew
+#   name|latitude|longitude|now|<name>|<year> it has had another name since that year; "spelling": it never had another one, the file has it wrong
+#   name|latitude|longitude|gone|<year>       closed for good in that year; empty: before anybody took a photograph with a phone, or nobody knew when
+28 March Stadium|32.1018|20.07259|now|Benghazi International Stadium|2025
+AAMI Stadium|-34.87999|138.49539|gone|2019
+AC Sparta Prague|50.10047|14.4156|now|Letná Stadium|spelling
+AOL Arena|53.58709|9.89856|now|Volksparkstadion|2015
+Abenteuerland Walterzoo|47.42032|9.28518|day|100
+Abenteuerland Walterzoo|47.42032|9.28518|now|Walter Zoo|spelling
+Acqua Park Odissea 2000|39.61604|16.70235|day|120
+Acqua Village Cecina|43.29948|10.50187|day|70
+Acqua Village|42.92702|10.77652|day|70
+AcquaPark Monreale|38.05215|13.26159|day|60
+Acquario Cala Gonone|40.2796|9.6331|day|25
+Acquario Di Cattolica|43.97061|12.72333|day|60
+Acquario di Livorno|43.53551|10.29908|day|25
+Acquasplash Franciacorta|45.6369|10.00212|day|70
+Acquasplash|37.57824|12.74925|day|60
+Acquaworld|45.58348|9.32895|day|60
+Acua Water Park Corralejo|28.72744|-13.87059|day|60
+Acuario Sevilla|37.37062|-5.9911|day|30
+Acuario de Zaragoza|41.66915|-0.89869|day|30
+Acuario do Grove|42.48376|-8.89146|day|25
+Acuario do Grove|42.48376|-8.89146|now|Acquarium Galicia|spelling
+Adriatic Arena|43.9029|12.86733|now|Vitrifrigo Arena|2018
+Adriatic Arena|43.9029|12.86735|now|Vitrifrigo Arena|2018
+Adventure Aquarium|39.94593|-75.13116|day|40
+Adventure Island|28.04194|-82.41319|day|110
+Adventuredome Theme Park|36.13825|-115.16633|day|50
+Africam Safari|18.93712|-98.13671|day|400
+Air Canada Center|43.64339|-79.37818|now|Scotiabank Arena|2018
+Airbus UK FC|53.1708|-2.98116|now|The Airfield|spelling
+Akwarium Gdyńskie MIR|54.51849|18.55769|day|25
+Akwarium Gdyńskie MIR|54.51849|18.55769|now|Gdynia Aquarium|spelling
+Al Iskandariyyah Zoo|31.20303|29.94756|day|120
+Al Istād ar Riyāḑī bil Sīb|23.61877|58.21623|now|Al-Seeb Stadium|spelling
+Albi Stadium|47.70572|-117.48272|gone|2021
+Allgäu Skyline Park|48.04293|10.59173|day|180
+Alliance Bank Stadium|43.07917|-76.16528|now|NBT Bank Stadium|2013
+Aloha Stadium|21.37583|-157.93278|gone|2020
+Alpenzoo|47.2806|11.3981|day|80
+Alsancak Stadyumu|38.43726|27.15095|now|Alsancak Mustafa Denizli Stadium|2021
+Altach Schnabelholz|47.35402|9.63666|now|Stadion Schnabelholz|spelling
+Alton Towers|52.99121|-1.89241|day|350
+American Adventure Amusement Park|33.9576|-84.52076|gone|2010
+American Express Community Stadium|50.86155|-0.08361|now|Amex Stadium|spelling
+Amsterdam ArenA|52.31436|4.942|now|Johan Cruyff Arena|2018
+Ankara Hayvanat Bahçesi|39.94588|32.79034|gone|2013
+Antalya Atatürk Stadyumu|36.87853|30.70783|gone|
+Antalya Hayvanat Bahçesi|36.94673|30.63264|day|180
+Aomen Yundongchang|22.15444|113.55361|now|Macau Olympic Sports Centre Stadium|spelling
+Aqua Dome|52.26361|-9.71059|day|35
+Aqua Magic Mamaia|44.22271|28.62963|day|70
+Aqua Natura|38.56815|-0.14012|day|70
+AquaDom & SEA LIFE Berlin|52.52005|13.4036|gone|2024
+Aquadream|41.13103|9.48026|day|60
+Aquafans|39.87693|15.7867|day|60
+Aquafan|43.98662|12.64508|day|140
+Aquafarm|40.55917|14.90521|day|70
+Aquafelix|42.11454|11.82795|day|110
+Aqualand Algarve|37.13486|-8.3667|day|120
+Aqualand Antalya Dolphinland|36.88006|30.66306|day|80
+Aqualand Bahía de Cádiz|36.63329|-6.19717|day|80
+Aqualand El Arenal|39.4957|2.76021|day|140
+Aqualand Maspalomas|27.77865|-15.60497|day|140
+Aqualand del Vasto|42.15084|14.69692|day|80
+Aqualandia|38.54106|-0.09436|day|120
+Aqualandia|45.4952|12.60256|day|
+Aqualandia|45.4952|12.60256|now|Caribe Bay|2018
+Aqualand|28.08031|-16.72798|day|100
+Aqualand|36.62717|-4.50834|day|100
+Aquapark Costa Teguise|29.0007|-13.50828|day|60
+Aquaparque de Santa Cruz|32.68365|-16.79678|day|45
+Aquapiper|41.99473|12.74315|day|70
+Aquarama|40.04744|0.05202|day|80
+Aquarium Barcelona|41.37687|2.18436|day|35
+Aquarium Palacio del Mar de Donostia|43.32307|-1.99221|day|25
+Aquarium Roquetas|36.78203|-2.6044|day|20
+Aquarium de la Rochelle|46.15332|-1.15047|day|35
+Aquarium of Genoa|44.41029|8.92655|day|25
+Aquarium|43.32277|-1.99187|day|25
+Aquashow|37.09413|-8.07255|day|110
+Aquasierra|37.95855|-4.57142|day|70
+Aquasplash|45.67521|13.10077|day|90
+Aquatics Centre|51.54012|-0.01064|now|London Aquatics Centre|spelling
+Aquavelis|36.75294|-4.09582|day|70
+Aquopolis Cartaya|37.25879|-7.12977|day|80
+Aquopolis Torrevieja|37.99166|-0.68223|day|90
+Aquopolis|40.45638|-3.98999|day|130
+Aquopolis|41.07295|1.17759|day|90
+Aquário de São Paulo|-23.59289|-46.61365|day|35
+Aquópolis Cullera|39.18666|-0.25539|day|80
+Aquópolis San Fernando de Henares|40.45311|-3.53088|gone|
+Arashiyama Monkey Park|35.0112|135.67668|day|80
+Arbab Niaz Stadium|34.02161|71.5783|now|Imran Khan Cricket Stadium|2025
+Archeon|52.11432|4.65162|day|110
+Area 47 Adventure Park|47.23774|10.85928|day|100
+Arena Corinthians|-23.4|-46.47|now|Neo Química Arena|2020
+Arsenal Stadium|51.55777|-0.10304|gone|2006
+Artemio Franchi Fiorentina stadium|43.78089|11.28279|now|Stadio Artemio Franchi|spelling
+Artis|52.36592|4.91642|day|130
+Asahiyama Zoo|43.76861|142.4789|day|150
+Assiniboine Park Zoo|49.86851|-97.24413|day|180
+Atatürk Stadyumu|40.7771|30.38675|gone|2017
+Athletic Ground|51.46654|-0.30323|now|Richmond Athletic Ground|spelling
+Athletic Park|-41.31722|174.77694|gone|1999
+Atlanterhavsparken|62.46547|6.09562|day|50
+Attractiepark Slagharen|52.62319|6.5642|day|180
+Auckland Zoo|-36.86289|174.71911|day|150
+Audi Dome|48.1263|11.52537|now|BMW Park|2023
+Augsburger Zoo|48.34744|10.91616|day|160
+Australia Zoo|-26.83751|152.96084|day|300
+Avilon Zoo|14.74467|121.15173|day|100
+Avonturenpark Hellendoorn|52.38787|6.43728|day|170
+Axa Stadium|41.56264|-8.4302|now|Estádio Municipal de Braga|spelling
+B2net Stadium|53.25304|-1.42631|now|SMH Group Stadium|2023
+BC Place Stadium|49.27676|-123.11189|now|BC Place|spelling
+BELANTIS - Das AbenteuerReich|51.25138|12.31547|day|220
+Badoca Safari Park|38.04158|-8.7445|day|300
+Baekje-cheyukgwan|36.4626|127.1068|now|Baekje Gymnasium|spelling
+Bahia Park|36.13385|-5.4603|day|60
+Bali Zoo - Kebun Binatang Bali|-8.59159|115.26615|day|120
+Bangladesh National Zoo|23.81354|90.3468|day|300
+Barnet Copthall|51.60361|-0.22384|now|StoneX Stadium|2021
+Basketball Arena|51.54856|-0.01397|gone|2012
+Bayern-Park|48.53004|12.63522|day|180
+Bayerwald-Tierpark Lohberg|49.17057|13.08849|day|80
+Baylor Stadium|31.53017|-97.14834|gone|2016
+Bears And Eagles Riverfront Stadium|40.74538|-74.1682|gone|2019
+Bedrock City Recreation Site|35.64166|-112.14239|gone|2019
+Beijing Dongwuyuan|39.94|116.33009|day|300
+Belmont Park|32.77081|-117.25218|day|60
+Benghazi Zoo|32.0831|20.09726|day|
+Beto Carrero World|-26.80369|-48.61313|day|350
+BillyBird Park Hemelrijk|51.63836|5.6705|day|130
+Binder Park Zoo|42.2464|-85.15548|day|250
+Bioparc Fuengirola|36.5379|-4.62771|day|70
+Bioparc Valencia|39.47784|-0.40748|day|120
+Bioparco Di Sicilia|38.16778|13.17757|day|90
+Bioparco|41.91785|12.48776|day|150
+Birdland Park and Gardens|51.8808|-1.754|day|70
+Blue Reef Aquarium|50.41475|-5.08363|day|20
+Bobbejaanland|51.20039|4.9027|day|220
+Bobcat Stadium|29.89133|-97.92584|now|UFCU Stadium|2024
+Boleyn Ground|51.532|0.0383|gone|2016
+BonBon-land|55.2594|11.8604|day|140
+Bootham Crescent|53.96931|-1.08829|gone|2021
+Boothferry Park|53.7405|-0.3898|gone|2002
+Borås Zoo|57.74043|12.94014|day|200
+Boston Garden|42.36593|-71.06283|gone|1998
+Brisbane Cricket Ground|-27.48584|153.0381|now|The Gabba|spelling
+Bristol Zoo|51.46337|-2.62193|gone|2022
+Brit Oval|51.48374|-0.11493|now|The Oval|spelling
+Britannia Stadium|52.9884|-2.1755|now|bet365 Stadium|2016
+Bronx Zoo|40.8507|-73.87686|day|450
+Buck Shaw Stadium|37.3505|-121.93635|now|Stevens Stadium|2015
+Buckskin Joe Amusement Park|38.4783|-105.32872|gone|2010
+Buenos Aires Zoo|-34.581|-58.42|day|
+Buenos Aires Zoo|-34.581|-58.42|now|Ecoparque Buenos Aires|2016
+Bulldog Stadium|36.81439|-119.75792|now|Valley Children's Stadium|2022
+Bursa Atatürk Stadyumu|40.193|29.04863|gone|2015
+Bursa Hayvanat Bahçesi|40.21893|29.04384|day|150
+Busch Gardens Tampa|28.03796|-82.42115|day|350
+Bush Stadium|39.78754|-86.18943|gone|1996
+Butterfly Creek|-37.00008|174.79445|day|60
+Bydgoszcz-Myślęcinek - Ogród Fauny Polskiej|53.16277|18.03589|day|100
+Byrd Stadium|38.99039|-76.94636|now|SECU Stadium|2022
+C.T.E. Cachamay|8.31265|-62.69631|now|Estadio Cachamay|spelling
+CBFS-Sharjah Cricket Stadium|25.3309|55.42096|now|Sharjah Cricket Stadium|spelling
+CE Sabadell|41.55476|2.09196|now|Estadi de la Nova Creu Alta|spelling
+Caernarfon Town FC|53.13476|-4.26744|now|The Oval|spelling
+Cairns Tropical Zoo|-16.75826|145.66333|gone|2016
+Cairns ZOOM and Wildlife Dome|-16.92336|145.77725|day|25
+Calfornia Memorial Stadium|37.87131|-122.25136|now|California Memorial Stadium|spelling
+California Adventure|33.80766|-117.91897|day|
+California Adventure|33.80766|-117.91897|now|Disney California Adventure|2010
+California's Great America|37.39539|-121.97225|day|250
+Cambuur Stadion|53.20544|5.8146|gone|2024
+Camel Creek Adventure Park|50.4899|-4.93075|day|120
+Campos de Sport de El Sardinero|43.47635|-3.79327|now|El Sardinero|spelling
+Candlestick Park|37.7135|-122.38443|gone|2015
+Caneva AcquaPark|45.47802|10.72598|day|120
+Cap Découverte|44.01464|2.13946|day|250
+Cardiff City|51.47466|-3.19994|now|Cardiff City Stadium|spelling
+Cardiff Millenium Stadium|51.47876|-3.18164|now|Principality Stadium|2016
+Cardinal Stadium|30.04355|-94.07018|now|Provost Umphrey Stadium|2010
+Cardinal Stadium|38.2023|-85.743|gone|2019
+Carisbrook|-45.89355|170.49073|gone|2011
+Carter Stadium|35.80071|-78.71945|now|Carter-Finley Stadium|1979
+Cartier Field Stadium|41.69838|-86.23417|gone|1928
+Cary Stadium|37.27292|-76.7144|now|Zable Stadium|1990
+Catalunya en Miniatura|41.35922|1.98585|day|90
+Cavallino Matto|43.18069|10.54982|day|120
+Cedar Point Amusement Park|41.48003|-82.68182|day|220
+Centenarial Stadium|-34.89463|-56.15286|now|Estadio Centenario|spelling
+Central Florida Zoo and Botanical Gardens|28.8278|-81.3162|day|120
+Central Park Zoo|40.76779|-73.97195|day|60
+Central Zoo|27.67299|85.31072|day|90
+Centre Zoologic Lloc De Menorca|39.9149|4.17872|day|80
+Ceres Park|56.13216|10.1963|gone|2025
+Champ de Courses|33.8775|35.51139|now|Beirut Hippodrome|spelling
+Chengdu Dongwuyuan|30.71159|104.10374|day|180
+Chester Zoo|53.22711|-2.88404|day|300
+Chile Safari Park|-34.1824|-70.8039|day|200
+Chorzów - Śląski Ogród Zoologiczny|50.28049|18.99053|day|280
+Church Road|51.51507|-0.42223|gone|2011
+Cincinnati Zoo and Botanical Garden|39.14252|-84.50931|day|180
+Citizen Banks Park|39.90606|-75.1665|now|Citizens Bank Park|spelling
+Citizens Bank Arena|34.07295|-117.56632|now|Toyota Arena|2019
+City Calling Stadium|53.72427|-7.85374|now|Bishopsgate|2020
+City of Manchester Stadium|53.4836|-2.20026|now|Etihad Stadium|2011
+City's Stadion "Tomorri"|40.69894|19.96434|now|Tomori Stadium|spelling
+Ciudad Deportiva de Riazo|43.36871|-8.41737|now|Ciudad Deportiva de Riazor|spelling
+Cleveland Browns Stadium|41.50616|-81.69958|now|Huntington Bank Field|2024
+Cloetta Center|58.41711|15.63586|now|Saab Arena|2014
+Club Atlético Colón de Santa Fe|-31.66317|-60.72508|now|Estadio Brigadier General Estanislao López|spelling
+Club Atlético Rosario Central|-32.91392|-60.6746|now|Estadio Gigante de Arroyito|spelling
+Club Atlético Unión de Santa Fe|-31.63195|-60.71575|now|Estadio 15 de Abril|spelling
+Club Auto Safari Chapín|14.09857|-90.62657|day|300
+Club Cerro Porteño|-25.29992|-57.63732|now|Estadio General Pablo Rojas|spelling
+Clube Regatas Vasco da Gama|-22.891|-43.22766|now|São Januário|spelling
+Coastal Carolina University Brooks Stadium|33.7929|-79.0175|now|Brooks Stadium|spelling
+Cobb Stadium|32.80096|-96.81834|gone|
+Cocodrilo Park|27.88748|-15.46768|day|50
+Cohen Stadium|31.89122|-106.4386|gone|2019
+Colchester Zoo|51.86392|0.83131|day|200
+Coliseum Alfonso Pérez|40.32552|-3.71511|now|Coliseum|2023
+Columbus Crew Stadium|40.00861|-82.99083|now|Historic Crew Stadium|2021
+Complutense University National Stadium|40.43782|-3.72857|now|Estadio Nacional Complutense|spelling
+Connahs Quay Nomads|53.22779|-3.08025|now|Deeside Stadium|spelling
+Conrad Stadium|36.21096|-81.68539|now|Kidd Brewer Stadium|1988
+Constant-Vanden-Stock-Stadion|50.8342|4.29836|now|Lotto Park|2019
+Cooper Stadium|39.94645|-83.02824|gone|2008
+Cougar Field|29.72717|-95.34549|now|Schroeder Park|2017
+Cowboys Stadium|32.74772|-97.09279|now|AT&T Stadium|2013
+Craven Cottage, Fulham Football Club|51.47489|-0.22167|now|Craven Cottage|spelling
+Crocodile Park|36.62436|-4.50916|day|45
+Cumberland-Wildpark|47.8065|13.94856|day|200
+Curaçao Sea Aquarium|12.08373|-68.89624|day|60
+DW Stadium|53.54764|-2.65406|now|Brick Community Stadium|2024
+Dadipark|50.85375|3.09603|gone|2002
+Daejeondongmurwon|36.28835|127.39745|day|
+Daejeondongmurwon|36.28835|127.39745|now|O-World|2009
+Dasharath Rangasala Stadium|27.69507|85.31482|now|Dasharath Stadium|spelling
+Davao Crocodile Park|7.09815|125.59866|day|70
+De Apenheul|52.21514|5.91888|day|130
+De Efteling|51.65009|5.04933|day|400
+De Valkenier|50.86769|5.82414|day|40
+De Waarbeek|52.24448|6.80772|day|90
+Delfinario di Rimini|44.07652|12.57588|gone|2013
+Delfinariu|44.20562|28.64296|day|50
+Delhi Zoo|28.60457|77.24522|day|350
+Den Blå Planet|55.63813|12.65597|day|50
+Dierenpark Amersfoort|52.15053|5.34546|day|170
+Diergaarde Blijdorp|51.92713|4.45201|day|200
+Dillon Stadium|41.75288|-72.66231|now|Trinity Health Stadium|2021
+Dinamo Stadium|41.72325|44.78963|now|Dinamo Arena|spelling
+Dinamo Stadium|55.7913|37.5598|now|VTB Arena|2019
+Dinópolis Teruel|40.33275|-1.08077|day|80
+DippieDoe|51.50091|5.43897|day|80
+Disney's Blizzard Beach Water Park|28.35192|-81.57501|day|140
+Disneyland Park Paris|48.86785|2.77863|day|280
+Disneyland|33.81207|-117.91898|day|280
+Disney’s Animal Kingdom|28.3578|-81.5905|day|400
+Docklands Stadium|-37.81636|144.94761|now|Marvel Stadium|2018
+Dolfinarium Harderwijk|52.35435|5.619|day|110
+Dollywood|35.79422|-83.53551|day|250
+Dolphins Stadium|25.9556|-80.2391|now|Hard Rock Stadium|2016
+Don Valley Stadium|53.39602|-1.42578|gone|2013
+Dongpyeongyanggyeonggijang|39.01546|125.78769|now|East Pyongyang Stadium|spelling
+Dr Pepper Ballpark|33.09838|-96.81972|now|Riders Field|2020
+Dreamworld|-27.86314|153.31537|day|220
+Drievliet|52.05538|4.34923|day|110
+Drouwenerzand|52.95714|6.78813|day|110
+Duane Banks Baseball Stadium|41.66113|-91.55572|now|Duane Banks Field|spelling
+Dudley Zoo|52.51342|-2.07681|day|130
+Duinen Zathe|52.95513|6.33604|day|110
+Dunedin Stadium|28.00361|-82.78667|now|TD Ballpark|2020
+Durayappah Stadium|9.662|80.0056|now|Duraiappa Stadium|spelling
+Dyche Stadium|42.06531|-87.69256|now|Ryan Field|1997
+EFAPEL City of Coimbra Stadium|40.20323|-8.40729|now|Estádio Cidade de Coimbra|spelling
+Eastern Province Rugby Union Stadium|-33.98212|25.63949|gone|2010
+Ecomuseum Zoo|45.42605|-73.93524|day|90
+Edenlandia|40.82138|14.18288|day|80
+Edinburg Baseball Stadium|26.30813|-98.17084|now|UTRGV Baseball Stadium|2015
+Edinburgh Zoo|55.94231|-3.2687|day|200
+Edward H Lane Stadium|37.22|-80.41833|now|Lane Stadium|spelling
+Eifelpark|49.96295|6.6169|day|200
+Elefantenhof Platschow|53.25291|11.84506|day|100
+Elfstrom Stadium|41.88003|-88.28285|now|Northwestern Medicine Field|2016
+Emerald Park|53.54538|-6.45938|day|200
+Emerson Stadium (former site)|35.91093|-79.0477|gone|
+Emperor Valley Zoo|10.67311|-61.51853|day|70
+Epcot Center, Walt Disney World|28.3719|-81.54943|day|400
+Erlebnis- und Tigerpark Dassow|53.90389|11.00337|day|70
+Erlebnispark Tripsdrill|49.0358|9.05331|day|220
+Eskişehir Atatürk Stadyumu|39.77103|30.51385|gone|2016
+Estadi Olímpic de Montjuic Lluís Companys|41.36475|2.15561|now|Estadi Olímpic Lluís Companys|spelling
+Estadio Antonio Vespucio Liberti|-34.54532|-58.44974|now|Estadio Monumental|spelling
+Estadio El Madrigal|39.94411|-0.1034|now|Estadio de la Cerámica|2017
+Estadio Guillermo Cañedo|19.30275|-99.15018|now|Estadio Azteca|spelling
+Estadio Insular|28.12901|-15.43378|gone|2003
+Estadio Irapuato|20.68482|-101.35656|now|Estadio Sergio León Chávez|spelling
+Estadio La Romareda|41.6366|-0.90182|gone|2025
+Estadio Luis E. ”Cascarita”|9.03393|-79.47024|now|Estadio Luis Ernesto Cascarita Tapia|spelling
+Estadio Monumental de Antoátegui|10.17981|-64.65614|now|Estadio José Antonio Anzoátegui|spelling
+Estadio Morelia|19.71878|-101.23356|now|Estadio Morelos|spelling
+Estadio Multiusos de San Lázaro|42.8827|-8.51607|now|Estadio Vero Boquete de San Lázaro|2018
+Estadio Municipal De Los Juegos Mediterraneos|36.839|-2.43725|now|UD Almería Stadium|2024
+Estadio Nemesio Camacho El Campín|4.64611|-74.0775|now|Estadio El Campín|spelling
+Estadio de Futbol "El molinón"|43.53665|-5.6379|now|El Molinón|spelling
+Estadio de Mestalla Valencia CF|39.47475|-0.35811|now|Mestalla|spelling
+Estadio do Dragao|41.1618|-8.5838|now|Estádio do Dragão|spelling
+Estadium José Encarnación Romero|10.67401|-71.64504|now|Estadio Pachencho Romero|spelling
+Estadium Luis Aparicio|10.67297|-71.64814|now|Estadio Luis Aparicio El Grande|spelling
+Estado Juan Domingo Perón|-31.38357|-64.1805|now|Estadio Juan Domingo Perón|spelling
+Estádio Machadão|-5.82684|-35.21252|gone|2011
+Estádio Mundão do Arruda|-8.0267|-34.89121|now|Estádio do Arruda|spelling
+Estádio Municipal Paulo Machado de Carvalho|-23.54869|-46.66524|now|Pacaembu Stadium|spelling
+Estádio Olímpico João Havelange|-22.89248|-43.29125|now|Estádio Nilton Santos|2017
+Estádio Olímpico Monumental|-30.06041|-51.21306|gone|2013
+Estádio do Atlético Clube de Portugal|38.70968|-9.1807|now|Estádio da Tapadinha|spelling
+Estādīowm-e Takhtī|31.31431|48.6648|now|Takhti Stadium|spelling
+Estādīyowm-e Fūtbāl-e Naqsh-e Jahān|32.74339|51.68615|now|Naghsh-e Jahan Stadium|spelling
+Estādīyowm-e Varzeshī-ye Jahān-e Pahlavān Takhtī|35.67018|51.5116|now|Takhti Stadium|spelling
+Ethniko Kaftantzoglio Stadio|40.6255|22.96722|now|Kaftanzoglio Stadium|spelling
+Etnaland|37.53408|14.93383|day|180
+Eton Manor|51.55299|-0.01542|now|Lee Valley Hockey and Tennis Centre|2014
+Etseri Djurpark|62.53634|24.18411|day|350
+Eugene Civic Stadium|44.0365|-123.09074|gone|2015
+Europa-Park|48.26354|7.72008|day|350
+Event Arena|48.16986|11.54077|gone|2015
+Everett Memorial Stadium|47.96621|-122.20402|now|Funko Field|2019
+Everglades Alligator Farm|25.39331|-80.5005|day|100
+Everland|37.29563|127.231|day|400
+Exeter Chiefs Rugby|50.70932|-3.46751|now|Sandy Park|spelling
+FORT FUN Abenteuerland|51.30843|8.43772|day|200
+Fantasilandia|-33.45988|-70.6626|day|100
+Fantasy Island Amusement Park|39.56871|-74.23803|day|45
+Farrar Road stadium|53.22352|-4.13259|gone|2011
+Faunia|40.39194|-3.61233|day|140
+Fawcett Stadium|40.81978|-81.39817|now|Tom Benson Hall of Fame Stadium|2015
+FedEx Field|38.90678|-76.86192|now|Northwest Stadium|2024
+Fenerbahçe-Şükrü-Saracoğlu-Stadion|40.9879|29.0369|now|Şükrü Saracoğlu Stadium|spelling
+Ferrari World Abu Dhabi|24.48397|54.60731|day|180
+Ferry-Dusika-Hallenstadion|48.21059|16.42424|gone|2022
+Fiabilandia|44.03378|12.61294|day|120
+Ficklen Stadium|35.59655|-77.28191|now|Dowdy-Ficklen Stadium|1994
+Floyd Casey Stadium|31.53044|-97.14861|gone|2016
+Folsom Stadium|40.00915|-105.26666|now|Folsom Field|spelling
+Football Federation of Belize|17.25217|-88.78639|now|FFB Stadium|spelling
+Ford Center|35.46278|-97.51458|now|Paycom Center|2021
+Forest Park Highlands (historical)|38.62841|-90.27811|gone|1963
+Fort Bravo Texas Hollywood|37.0486|-2.42143|day|100
+Fort Lauderdale Stadium|26.19564|-80.16116|gone|2019
+Foxall Stadium|52.05465|1.22455|now|Foxhall Stadium|spelling
+Francis E Henry Stadium|35.9073|-79.0431|now|Karen Shelton Stadium|2018
+Franklin's Gardens, Northampton Saints|52.23956|-0.9197|now|Franklin's Gardens|spelling
+Freizeitpark Lochmühle|50.28289|8.58427|day|130
+Freizeitpark Plohn|50.56633|12.39722|day|140
+Friedrich-Ludwig-Jahn-Stadion|52.54325|13.40539|gone|2024
+Friend's University Witchita Campus Adair - Austin Stadium|37.6783|-97.3686|now|Adair-Austin Stadium|spelling
+Fuji Safari Park|35.2603|138.80668|day|400
+Fujikyū Highland|35.48767|138.78121|day|230
+Fukuoka Dome|33.59528|130.36222|now|Mizuho PayPay Dome|2024
+Fukuoka Zoo and Botanical Garden|33.57225|130.39023|day|130
+Furuviksparken|60.65312|17.33823|day|250
+GaiaZoo|50.86976|6.04716|day|200
+Galpharm Stadium|53.65424|-1.76841|now|Accu Stadium|2023
+Ganghwagyeonggijang|37.75457|126.46808|now|Ganghwa Stadium|spelling
+Gangneung-jonghap Undongjang|37.77369|128.89756|now|Gangneung Stadium|spelling
+Gardaland|45.45444|10.71389|day|250
+Gay World Amusement Park|1.31058|103.87375|gone|2000
+Gaziantep Hayvanat Bahçesi|37.03373|37.30116|day|350
+Gaziantep Kamil Ocak Stadyumu|37.06756|37.3775|gone|2017
+General Foley Stadium|42.26343|-71.82368|now|Foley Stadium|spelling
+General Motors Place|49.27781|-123.10866|now|Rogers Arena|2010
+Giardino Zoologico di Pistoia|43.92939|10.86551|day|120
+Giardino Zoologico|41.91742|12.48543|day|
+Giardino Zoologico|41.91742|12.48543|now|Bioparco di Roma|1998
+Glass Bowl Stadium|41.65727|-83.61355|now|Glass Bowl|spelling
+Globe Arena|54.0611|-2.86752|now|Mazuma Mobile Stadium|2020
+Globen|59.29346|18.08324|now|Avicii Arena|2021
+Golden Gate Park Stadium|37.76799|-122.49275|now|Polo Fields|spelling
+Gongren Tiyuchang|39.92951|116.44103|now|Workers' Stadium|spelling
+Gradina Zoologică Baia Mare|47.66862|23.57508|day|
+Gradski stadion Dinamo|45.81862|16.01804|now|Maksimir Stadium|spelling
+Grady Cole Center ( Memorial Stadium)|35.21913|-80.82925|now|Grady Cole Center|spelling
+Green Point Stadium|-33.91207|18.40942|gone|2007
+Greenhous Meadow|52.68864|-2.74935|now|Croud Meadow|2023
+Griffin Park|51.48816|-0.30263|gone|2020
+Gröna Lund|59.32283|18.0959|day|90
+Grădina Zoologică Călăraşi|44.1952|27.31803|day|
+Grădina Zoologică Rădăuţi|47.8423|25.90666|day|
+Guinate Tropical Park|29.18377|-13.49855|gone|
+Gulliver's Land|52.05167|-0.72849|day|130
+Gulliverlandia|45.67848|13.09999|gone|
+Gumbuya World|-38.0692|145.659|day|180
+Guojia Tiyuchang|39.99125|116.39033|now|Beijing National Stadium|spelling
+Górnik Zabrze|50.29598|18.76859|now|Ernest Pohl Stadium|spelling
+HANSA-Park|54.07559|10.77826|day|230
+HDI-Arena|52.36015|9.73071|now|Heinz von Heiden Arena|2022
+HSH-Nordbank Arena|53.5878|9.89905|now|Volksparkstadion|2015
+Haeju-dongmurwŏn|38.03668|125.69903|day|
+Hagenbecks Tierpark|53.59657|9.93824|day|180
+Hakatanomori Football Stadium|33.58573|130.46072|now|Best Denki Stadium|2020
+Halmstad Äventyrsland|56.66612|12.81738|day|80
+Handball Arena|51.54439|-0.02013|now|Copper Box Arena|2013
+Hannibal Park|35.89156|10.59534|day|50
+Hardturm|47.39297|8.50476|gone|2008
+Haskell Indian Nations University - Haskell Stadium|38.9403|-95.2305|now|Haskell Memorial Stadium|spelling
+Haverfordwest County|51.80739|-4.96842|now|Bridge Meadow Stadium|spelling
+Hawtorne High School Football Stadium|29.59528|-82.09556|now|Hawthorne High School Football Stadium|spelling
+Healesville Sanctuary|-37.68198|145.53146|day|200
+Heide Park|53.02806|9.86917|day|300
+Heidelberg Zoo|49.41451|8.66224|day|110
+Heinz Field|40.4459|-80.01589|now|Acrisure Stadium|2022
+Hellabrunn Zoo|48.0978|11.55446|day|230
+Helsinki Halli|60.20573|24.92914|now|Veikkaus Arena|2025
+Helsinki Ice Stadium|60.18928|24.92231|now|Helsinki Ice Hall|spelling
+Hexenwasser|47.49685|12.19826|day|150
+Hidropark|39.8409|3.11462|day|60
+Hinchcliffe Stadium|40.91871|-74.18153|now|Hinchliffe Stadium|spelling
+Hockey Centre|51.54971|-0.02017|gone|2012
+Hofheinz Pavilion|29.72495|-95.34716|now|Fertitta Center|2018
+Hogle Zoological Garden|40.74994|-111.81551|day|120
+Holiday Park Germany|49.31806|8.29914|day|200
+Holiday Park Germany|49.31806|8.29914|now|Plopsaland Deutschland|2024
+Home Depot Center|33.86536|-118.27675|now|Dignity Health Sports Park|2019
+Hong Kong Disneyland|22.31598|114.04517|day|300
+Hope Zoo|18.02575|-76.7462|day|90
+Houlihan Stadium|27.97861|-82.50361|gone|1999
+Houston Zoo|29.71368|-95.39176|day|160
+Hubert H Humphrey Metrodome|44.97385|-93.258|gone|2014
+Hughes Stadium|40.5622|-105.14137|gone|2018
+Hunky Dorys Park|53.72338|-6.35738|now|United Park|spelling
+Hurricane Harbor Phoenix|33.69591|-112.14922|day|120
+Húsdýragarðurinn|64.13933|-21.87095|day|120
+Ichihara Zō no Kuni|35.35526|140.18213|day|100
+Illa Fantasia|41.50363|2.36375|day|110
+Incheon Asiad Jugyeonggijang|37.54759|126.66662|now|Incheon Asiad Main Stadium|spelling
+Incheon-gyeyangcheyukgwan|37.53235|126.7495|now|Gyeyang Gymnasium|spelling
+Incheonchukgujeonyonggyeonggijang|37.46616|126.64304|now|Incheon Football Stadium|spelling
+Incheonnamdongcheyukgwan|37.4347|126.73377|now|Namdong Gymnasium|spelling
+Incheonsiripdowoncheyukgwan|37.4663|126.64079|now|Dowon Gymnasium|spelling
+Independence Park Stadium|18.0013|-76.77231|now|National Stadium|spelling
+Indiana University Stadium|39.18116|-86.52555|now|Memorial Stadium|1971
+International Stadium Yokohama|35.50963|139.60645|now|Nissan Stadium|2005
+Isla Magica|37.4061|-5.99922|day|180
+Islands of Adventure|28.47114|-81.47157|day|220
+Isle of Wight Zoo|50.66138|-1.13837|day|
+Isle of Wight Zoo|50.66138|-1.13837|now|Wildheart Animal Sanctuary|2021
+Isola Verde Acqua Park|40.5836|14.88197|day|70
+Istād Khalīfah|25.26356|51.44804|now|Khalifa International Stadium|spelling
+Istād al Amīr Fayşal Bin Fahd|24.66411|46.74071|now|Prince Faisal bin Fahd Stadium|spelling
+Istād al Amīr ‘Abd Allāh al Fayşal|21.44654|39.25171|now|Prince Abdullah Al-Faisal Stadium|spelling
+Istād al Kullīyah al Ḩarbīyah|30.11107|31.3676|now|Cairo Military Academy Stadium|spelling
+Istād al Qāhirah|30.06911|31.31231|now|Cairo International Stadium|spelling
+Istād al ‘Arīsh ar Riyāḑī|31.13973|33.8185|now|El Arish Stadium|spelling
+Istād ash Shurţah|23.6085|58.5067|now|Royal Oman Police Stadium|spelling
+Istād Ţanţā ar Riyādī|30.81336|30.99488|now|Tanta Stadium|spelling
+Itaipava Arena Fonte Nova|-12.97895|-38.50412|now|Arena Fonte Nova|spelling
+Italia in Miniatura|44.09051|12.51411|day|120
+Iẕtadion Levita|32.18115|34.92686|now|Levita Stadium|spelling
+Iẕtadion Ramat Gan|32.1004|34.82432|now|Ramat Gan Stadium|spelling
+Iẕtadion ‘Ironi Al Shem HaYod-Alef|31.8105|34.64821|now|Yud-Alef Stadium|spelling
+Iẕtadion ‘Ironi Grundman Nir Ramat HaSharon|32.13025|34.85899|now|Grundman Stadium|spelling
+J J Downing Memorial Stadium|40.79399|-73.9243|gone|2002
+James Brown Civic Center|33.47029|-81.96539|gone|2024
+Jamsiljonghabundongjang|37.51596|127.07273|now|Jamsil Sports Complex|spelling
+Jardim Zoológico de Brasília|-15.84769|-47.93997|day|350
+Jardim Zoológico de Lisboa|38.74448|-9.17039|day|180
+Jardim Zoológico de São Paulo|-23.65045|-46.61992|day|300
+Jardim Zoológico|-22.90347|-43.22948|day|
+Jardim Zoológico|-22.90347|-43.22948|now|BioParque do Rio|2021
+Jardin Animalier de Monaco|43.7313|7.41802|day|35
+Jardin Zoologico de Barranquilla|11.01089|-74.79787|day|70
+Jardin Zoologique|-4.31056|15.30809|day|80
+Jawahatlal Nehru Stadium, Delhi|28.58256|77.23483|now|Jawaharlal Nehru Stadium|spelling
+Jeongeupsi-jonghap Gyeonggijang|35.5622|126.83615|now|Jeongeup Stadium|spelling
+Jiayi Shili Tiyuchang|23.47139|120.46167|now|Chiayi Municipal Stadium|spelling
+Jingū Kyūjō|35.67457|139.71696|now|Meiji Jingu Stadium|spelling
+Jobing.com Arena|33.53188|-112.26113|now|Desert Diamond Arena|2022
+Joe Robbie Stadium|25.99981|-80.23949|now|Hard Rock Stadium|2016
+John B And June M Scheumann Stadium|40.21583|-85.41667|now|Scheumann Stadium|spelling
+John O'Donnell Stadium|41.51892|-90.58125|now|Modern Woodmen Park|2007
+Johnny Rosenblatt Stadium|41.22528|-95.93112|gone|2012
+Joliet Municipal Stadium|41.52031|-88.15256|now|Joliet Memorial Stadium|spelling
+Jones Stadium|33.5912|-101.87322|now|Jones AT&T Stadium|2006
+José Miguel Agrelot Coliseum|18.42815|-66.06134|now|Coliseo de Puerto Rico|spelling
+Jungangdongmurwon|39.07615|125.81675|day|300
+Jungle Park|28.0795|-16.69528|day|110
+Jungo Stadium|37.07617|-94.523|now|Junge Field|spelling
+Junibacken|59.32948|18.08959|day|25
+Juraparc|46.69141|6.34184|day|130
+Jurassic park|51.01774|21.54947|day|150
+Jurassic park|51.01774|21.54947|now|JuraPark Bałtów|spelling
+Juventus Stadium|45.10933|7.64142|now|Allianz Stadium|2017
+KK Wings|32.83696|130.80054|now|Egao Kenko Stadium|2018
+KP Legia Warszawa SSA|52.22083|21.04085|now|Polish Army Stadium|spelling
+Kabul Zoo|34.50976|69.15479|day|120
+Karlsruhe Zoo|48.9972|8.40182|day|130
+Kasai-Rinkai Aquarium|35.63996|139.86231|day|80
+Katmandu Park|39.51093|2.53392|day|45
+Kauno zoologijos sodas|54.90275|23.95011|day|120
+Kebun Binatang Ragunan|-6.31064|106.81998|day|500
+Keepmoat Stadium|53.50984|-1.1137|now|Eco-Power Stadium|2021
+Kennedy Stadium|39.90067|-75.17185|gone|1992
+KidZania|38.77903|-9.21882|day|30
+Kim Il Sŏng-kyŏnggijang|39.04383|125.75779|now|Kim Il Sung Stadium|spelling
+Kings Island|39.3413|-84.2725|day|350
+Kingston Communications Stadium|53.74626|-0.36768|now|MKM Stadium|2021
+Knies Kinderzoo|47.22335|8.82214|day|80
+Knott's Berry Farm|33.84305|-118.00166|day|200
+Knoxville Zoo|35.9986|-83.8862|day|
+Knoxville Zoo|35.9986|-83.8862|now|Zoo Knoxville|2016
+Kolmården Zoo|58.66228|16.45904|day|450
+Koningin Juliana Toren|52.22701|5.91568|day|110
+Korkeasaari|60.17426|24.98377|day|220
+Krazy World|37.18232|-8.28095|day|80
+Kuusamon Suurpetokeskus|65.68428|29.13391|day|60
+Kölner Zoo|50.9582|6.97256|day|160
+L 'Oceanogràfic|39.45315|-0.34796|day|90
+LP Field|36.16783|-86.77278|now|Nissan Stadium|2015
+La Montagne des Singes|48.26403|7.37824|day|180
+Ladd Memorial Stadium|30.67325|-88.07555|now|Ladd-Peebles Stadium|1997
+Lago Taurito Parque Acuático|27.81601|-15.75265|day|45
+Lancaster Park|-43.54202|172.65415|gone|2019
+Land Shark Stadium|25.95787|-80.23866|now|Hard Rock Stadium|2016
+Lavell Edwards Stadium|40.2578|-111.65452|now|LaVell Edwards Stadium|spelling
+Le Vele Acquapark|45.28497|10.1736|day|90
+Legoland - California|33.12621|-117.31161|day|220
+Legoland Billund|55.73575|9.12636|day|200
+Legoland California|33.12617|-117.31153|day|220
+Legoland Deutschland|48.42421|10.29814|day|280
+Legoland Windsor|51.46323|-0.6456|day|230
+Liberty Stadium|51.6437|-3.93033|now|Swansea.com Stadium|2021
+Lido di Jesolo Sea Life Aquarium|45.50558|12.63444|day|20
+Lincoln Park Zoo|41.92123|-87.63358|day|130
+Linnaeushof|52.32402|4.60622|day|130
+Linnanmäki|60.18834|24.94034|day|120
+Lisbon Oceanarium|38.76529|-9.09518|day|40
+Liseberg|57.69692|11.99025|day|180
+Little Rock Zoo|34.7464|-92.3321|day|110
+Liufucun Yesheng Dongwuyuan|24.82139|121.18139|day|300
+Liverpool Echo Arena|53.39763|-2.99205|now|M&S Bank Arena|2019
+Llanelli FC|51.68448|-4.14916|now|Stebonheath Park|spelling
+Lockhart Stadium|26.19286|-80.16116|gone|2019
+London Velopark|51.55036|-0.01521|now|Lee Valley VeloPark|2014
+Longhron Stadium|31.74654|-98.94088|now|Longhorn Stadium|spelling
+Loro Parque|28.40838|-16.56424|day|160
+Los Angeles Swim Stadium|34.01224|-118.28924|now|John C. Argue Swim Stadium|2003
+Lowes Motor Speedway|35.35196|-80.68325|now|Charlotte Motor Speedway|2010
+Lucas County Arena|41.65097|-83.53774|now|Huntington Center|2010
+Luna Park|-37.86818|144.97764|day|50
+Luna Park|40.57428|-73.9785|day|70
+Lycksele Djurpark|64.58447|18.66558|day|200
+Läkerol Arena|60.69128|17.13248|now|Monitor ERP Arena|2019
+Lāl Bahādur Stadium|17.39948|78.47189|now|Lal Bahadur Shastri Stadium|spelling
+M A Chidambaram Cricket Stadium|13.06276|80.27942|now|M. A. Chidambaram Stadium|spelling
+MKS Pogoń Szczecin SSA|53.43681|14.51846|now|Florian Krygier Stadium|spelling
+MKS Zaglebie Lubin|51.41639|16.19484|now|Zagłębie Lubin Stadium|spelling
+Madeira Theme Park|32.80274|-16.88436|day|90
+Madejski Stadium|51.42261|-0.9826|now|Select Car Leasing Stadium|2022
+Maduro Miami Stadium|25.79889|-80.21083|gone|2001
+Madīnat Zāyid ar Riyāḑīyah|24.41613|54.45362|now|Zayed Sports City|spelling
+Madīnat al Fayḩā’ ar Riyāḑīyah|33.52833|36.29826|now|Al-Fayhaa Sports Complex|spelling
+Madīnat al Jalā’ ar Riyāḑīyah|33.50133|36.25295|now|Al-Jalaa Stadium|spelling
+Madīnat al Ḩasan ar Riyāḑīyah|32.53771|35.8602|now|Al-Hassan Sports City|spelling
+Magic Kingdom, Walt Disney World|28.41875|-81.58123|day|230
+Magikland|41.19917|-8.27933|day|110
+Maia Zoo|41.23353|-8.62967|day|50
+Malaysian National Zoo|3.20972|101.75778|day|300
+Malā‘ib wa Şālat Tishrīn|33.50555|36.28847|now|Tishreen Stadium|spelling
+Mal‘ab Jāmi‘at al Mawşil|36.37955|43.1395|now|Mosul University Stadium|spelling
+Mal‘ab al Amīr Hāshim|32.54064|36.01908|now|Prince Hashim Stadium|spelling
+Mal‘ab ash Sha‘b|33.32496|44.43548|now|Al-Shaab Stadium|spelling
+Manchester Evening News Arena|53.4881|-2.2439|now|AO Arena|2020
+Mangmagyeonggijang|34.75802|127.68015|now|Mangma Stadium|spelling
+Marine Stadium|25.74288|-80.17005|now|Miami Marine Stadium|spelling
+Marineland Catalunya|41.66058|2.75182|day|100
+Marineland Mallorca|39.53259|2.56293|day|70
+Marineland d'Antibes|43.61366|7.12616|gone|2025
+Mariopark|36.78303|-2.60402|day|50
+Maroparque|28.68233|-17.77832|day|40
+Marquette University Stadium|43.03585|-87.96092|gone|
+Maruyama Dōbutsuen|43.04902|141.30624|day|160
+Maruyama Kyūjō|43.05212|141.30601|now|Maruyama Baseball Stadium|spelling
+Marwell Zoo|50.99073|-1.28627|day|300
+Mattioli Woods Welford Road|52.62409|-1.13294|now|Welford Road|spelling
+McCoy Stadium|41.87288|-71.37033|gone|2025
+McCullock Stadium|44.92984|-123.03732|now|McCulloch Stadium|spelling
+McDonalds Swim Stadium|34.02418|-118.28869|now|Uytengsu Aquatics Center|2014
+Mediolanum Forum|45.40146|9.14221|now|Unipol Forum|2023
+Melbourne Rectangular Stadium|-37.82528|144.98389|now|AAMI Park|2010
+Melbourne Zoo|-37.78476|144.9521|day|190
+Memorial Stadium|32.45153|-84.98493|now|A. J. McClung Memorial Stadium|spelling
+Memphis Memorial Stadium|35.12092|-89.97731|now|Simmons Bank Liberty Stadium|2022
+Mercedes-Benz Arena|48.79232|9.2321|now|MHPArena|2023
+Mersin Tevfik Sırrı Gür Stadyumu|36.78628|34.61763|gone|
+Metropolitan Municipal Stadium|36.8782|-76.20494|gone|1992
+Miami Seaquarium|25.7329|-80.16564|gone|2025
+Miami Stadium|25.79954|-80.21005|gone|2001
+Michel Corbasson Zoo and Forest|-22.25756|166.45708|day|150
+Midway Stadium|44.97219|-93.16328|gone|2015
+Mill Mountain Zoo|37.24704|-79.93648|day|50
+Millennium Stadium|51.47895|-3.18225|now|Principality Stadium|2016
+Mini Estadi|41.37989|2.11815|gone|2019
+Minnesota Zoo|44.77331|-93.19599|day|400
+Minute Maid Park|29.75634|-95.35494|now|Daikin Park|2025
+Mirabeach|44.33653|12.25988|day|90
+Mirabilandia|44.33788|12.26375|day|300
+Miragica|41.21254|16.55206|gone|2018
+Mission Stadium|29.39329|-98.49085|gone|1964
+Monkey Park|28.06041|-16.69274|day|35
+Movieland Park|45.47619|10.72469|day|120
+Mtatsminda Park|41.6935|44.78041|day|150
+Mujamma‘ as Sulţān Qābūs ar Riyāḑī|23.57296|58.39959|now|Sultan Qaboos Sports Complex|spelling
+Mundo Park|37.5666|-6.08099|gone|
+Mundomar|38.54247|-0.09277|day|90
+Munhak Park Tae-hwan Suyeongjang|37.43452|126.69584|now|Munhak Park Tae-hwan Aquatics Center|spelling
+Municipal Stadium of Leiria – Dr. Magalhães Pessoa|39.7489|-8.81288|now|Estádio Dr. Magalhães Pessoa|spelling
+Municipal Stadium|39.63287|-77.71222|gone|2022
+Murghazari|33.7338|73.05891|gone|2020
+Mustang Stadium|35.29859|-120.66489|now|Alex G. Spanos Stadium|2006
+Mysore Zoo|12.30093|76.66891|day|280
+Nagashima Spa Land|35.0297|136.73001|day|250
+Naples Zoo|26.16816|-81.79063|day|120
+Nathaniel Traz Powell Stadium|25.87778|-80.24417|now|Traz Powell Stadium|spelling
+National Stadium (Thailand)|13.74542|100.52558|now|Suphachalasai Stadium|spelling
+National Zoological Park|38.92956|-77.0497|day|180
+Natur- und Tierpark Goldau|47.05307|8.55652|day|220
+Negombo|40.75631|13.87833|day|90
+Nehru Zoological Park|17.35086|78.44713|day|500
+Nelson W Wolff San Antonio Municipal Stadium|29.4094|-98.60141|now|Nelson W. Wolff Municipal Stadium|spelling
+Nene Park|52.328|-0.59998|gone|2012
+New Jesolandia|45.5072|12.62989|day|50
+New St. Mirren Park|55.85052|-4.44429|now|St Mirren Park|spelling
+Newells old Boys Stadium|-32.95615|-60.66135|now|Estadio Marcelo Bielsa|2009
+Newquay Zoo|50.41142|-5.0692|day|80
+Noah's Ark Zoo Farm|51.45158|-2.73716|day|150
+Nogeyama Dōbutsuen|35.44686|139.62257|day|80
+Nogeyama Dōbutsuen|35.44686|139.62257|now|Nogeyama Zoo|spelling
+Noorder Dierenpark|52.78571|6.8983|gone|2015
+Norpark - Aquatic Amusement|39.6127|-9.08005|day|50
+Nya Ullevi|57.70607|11.98746|now|Ullevi|spelling
+Núcleo Zoológico El Bosque|43.35161|-5.81327|day|50
+Nādī al Bilāl ar Riyāḑī as Su‘ūdī|24.66277|46.73968|now|Al Hilal Club|spelling
+O2 Arena (Prague)|50.10476|14.4935|now|O2 Arena|spelling
+OGC Nice|43.72341|7.25879|gone|2013
+Oaklawn Farm Zoo|45.00382|-64.84457|day|130
+Oasys MiniHollywood|37.02014|-2.43134|day|180
+Ober Gatlinburg Ski Area and Amusement Park|35.70394|-83.55789|day|
+Ober Gatlinburg Ski Area and Amusement Park|35.70394|-83.55789|now|Ober Mountain|2022
+Ober Gatlinburg|35.70309|-83.55824|day|
+Ober Gatlinburg|35.70309|-83.55824|now|Ober Mountain|2022
+Ocean World Park|19.82611|-70.73124|day|100
+Oceanário de Lisboa|38.76355|-9.09361|day|40
+Oliver Stadium|30.17242|-85.65548|now|Tommy Oliver Stadium|spelling
+Olympia Stadion|52.5113|13.2426|now|Olympiastadion|spelling
+Olympia Stadium|42.35393|-83.10103|gone|1987
+Olympia-Sportkomplex Athen|38.0386|23.7858|now|Athens Olympic Sports Complex|spelling
+Olympia-Stadion|48.17318|11.54655|now|Olympiastadion|spelling
+Olympiastadion Luschniki|55.7158|37.5536|now|Luzhniki Stadium|spelling
+Olympiastadion|41.9339|12.4547|now|Stadio Olimpico|spelling
+Olympiastadion|60.18699|24.92718|now|Helsinki Olympic Stadium|spelling
+Olympic BMX Track|51.55138|-0.01069|now|Lee Valley VeloPark|2014
+Olympic Stadium|51.53846|-0.01635|now|London Stadium|2016
+Olympic Velodrome, Rome|41.8265|12.45689|gone|2008
+Olympic Village|51.54807|-0.00794|now|East Village|2013
+Olímpico Andrés Quitnana Roo|21.15095|-86.83845|now|Estadio Andrés Quintana Roo|spelling
+Onda Blu Acquapark|42.78209|13.9387|day|70
+Ondaland Acquapark|45.47897|8.42604|day|120
+Ondaparque|38.65342|-9.2273|gone|
+Ondokuz Mayıs Stadyumu|39.94029|32.84553|gone|2018
+Opel Zoo|50.18393|8.48737|day|180
+Opole|50.65438|17.92338|day|180
+Opole|50.65438|17.92338|now|Opole Zoo|spelling
+Opryland USA|36.20833|-86.69527|gone|1997
+Orange Bowl Stadium|25.7763|-80.2197|gone|2008
+Oregon Coast Aquarium|44.61777|-124.04711|day|80
+Osos Parque Natural de Cabárceno.|43.35722|-3.83657|day|500
+Ostseestadion vom FC Hansa Rostock|54.08532|12.095|now|Ostseestadion|spelling
+PLAYMOBIL-FunPark|49.43064|10.94396|day|130
+PPL Park|39.83222|-75.37889|now|Subaru Park|2020
+Pac-Bell Stadium|37.7782|-122.391|now|Oracle Park|2019
+Packard Stadium|33.4281|-111.92709|gone|2014
+Paignton Zoo|50.42781|-3.58259|day|180
+PalaIper|45.58544|9.30935|now|Opiquad Arena|2022
+PalaWhirlpool|45.83609|8.8024|now|Itelyum Arena|2022
+Palacio de los Deportes de la Comunidad de Madrid|40.424|-3.67184|now|Movistar Arena|2024
+Palacio deportes Martín Carpena|36.68212|-4.45982|now|Martín Carpena Arena|spelling
+Palma Aquarium|39.53175|2.72948|day|60
+Palmasillae-cheyukgwan|34.9363|127.51997|now|Palma Gymnasium|spelling
+Palmitos Park|27.83178|-15.61815|day|170
+Panathinaikon-Stadion|37.9683|23.7411|now|Panathenaic Stadium|spelling
+Pana‘ewa Zoo|19.65806|-155.07722|day|80
+Papa Johns Cardinal Stadium|38.2059|-85.7588|now|L&N Federal Credit Union Stadium|2023
+Paphos Waterpark|34.74251|32.44166|day|
+Paphos Waterpark|34.74251|32.44166|now|Paphos Aphrodite Waterpark|spelling
+Papiliorama Kerzers|46.9897|7.20039|day|70
+Paradise Country|-27.91256|153.30436|day|100
+Parc Animalier de Sainte-Croix|48.77177|6.8978|day|350
+Parc Aquàtic Aquadiver|41.82549|3.06177|day|90
+Parc Aquàtic Water World|41.70854|2.83002|day|120
+Parc Oméga|45.68279|-74.95087|day|500
+Parc du Futuroscope|46.66796|0.36806|day|300
+Parc du Lunaret - Zoo de Montpellier|43.63938|3.87359|day|300
+Parc zoologique de Paris|48.83327|2.41475|day|170
+Parco Acquatico Ippocampo|41.50761|15.90868|day|60
+Parco Acquatico Le Caravelle|44.08922|8.21726|day|80
+Parco Acquatico Riovalli|45.5386|10.78278|day|80
+Parco Faunistico Le Cornelle|45.71596|9.59813|day|130
+Parco Natura Viva|45.48002|10.7995|day|250
+Parco Padovaland|45.39244|11.95375|day|60
+Parco Zoo Falconara|43.60824|13.40465|day|90
+Parco della Preistoria|45.47304|9.50034|day|200
+Parcogallorose|43.2897|10.5306|day|70
+Parque Acuático Aquaola|37.16566|-3.54408|day|60
+Parque Acuático Aquatropic|36.73113|-3.67477|day|50
+Parque Acuático Vera|37.21777|-1.81199|day|70
+Parque Aquático Santarém|39.26021|-8.68034|day|
+Parque Aquático de Amarante|41.25013|-8.10475|day|70
+Parque Guanabara|-19.85967|-43.97917|day|45
+Parque Zoológico Las Delicias|10.2869|-67.56401|day|80
+Parque Zoológico Municipal|37.87019|-4.78612|day|80
+Parque Zoológico Nacional|23.02758|-82.39414|day|500
+Parque Zoológico de León|21.18529|-101.6546|day|200
+Parque de Atracciones Madrid|40.41247|-3.74972|day|190
+Parque de atracciones de Zaragoza|41.62061|-0.90035|day|110
+Parque de la Naturaleza de Navarra|42.18816|-1.5795|day|300
+Parque de la Naturaleza de Navarra|42.18816|-1.5795|now|Sendaviva|spelling
+Paul Brown Stadium|39.09645|-84.51439|now|Paycor Stadium|2022
+Pavilhão Rosa Mota|41.14679|-8.62607|now|Super Bock Arena|2019
+Peineta Stadium|40.43625|-3.59944|now|Metropolitano Stadium|2017
+Perc Welcome Stadium|39.737|-84.19827|now|Welcome Stadium|spelling
+Perth Zoo|-31.97671|115.8547|day|160
+Phantasialand|50.79918|6.88105|day|180
+Philadelphia Zoo|39.97349|-75.1953|day|140
+Philip II Arena|42.00573|21.42559|now|Toše Proeski Arena|2019
+Philippine Eagle Centre|7.18637|125.41589|day|80
+Philips Stadium|51.44173|5.46729|now|Philips Stadion|spelling
+Pindi Cricket Stadium|33.6511|73.0767|now|Rawalpindi Cricket Stadium|spelling
+Pitt Stadium|40.44424|-79.962|gone|1999
+Pizza Hut Park|33.15444|-96.83527|now|Toyota Stadium|2013
+Playland at the PNE|49.28171|-123.03661|day|110
+Plaza de Toros Cuatro Caminos|19.45423|-99.21928|gone|2008
+Plopsa Indoor Coevorden|52.67416|6.77555|day|35
+Plopsaland De Panne|51.0804|2.59805|day|
+Plopsaland De Panne|51.0804|2.59805|now|Plopsaland Belgium|2025
+Plättli Zoo|47.56088|8.91702|day|50
+Pola Park Zaragoza|38.19665|-0.57506|day|45
+PortAventura|41.08433|1.15133|day|350
+Portugal dos Pequenitos|40.20244|-8.43444|day|60
+Powerade Centre|43.66701|-79.70866|now|CAA Centre|2018
+Poznań|52.40024|16.99758|day|
+Poznań|52.40024|16.99758|now|New Zoo Poznań|spelling
+Poznań|52.40844|16.90648|day|
+Poznań|52.40844|16.90648|now|Old Zoo Poznań|spelling
+Prague Zoo|50.11694|14.40611|day|280
+Puy-du-Fou|46.89203|-0.93072|day|350
+Płock|52.53701|19.70152|day|
+Płock|52.53701|19.70152|now|Płock Zoo|spelling
+Qaddafi Stadium|31.51337|74.33345|now|Gaddafi Stadium|spelling
+Qwest Field|47.5951|-122.3329|now|Lumen Field|2020
+Qā‘at Ibn Yāsīn|34.00521|-6.84637|now|Salle Ibn Yassine|spelling
+RTS Widzew Łódź|51.76493|19.51254|now|Widzew Łódź Stadium|spelling
+Raging Waters San Jose|37.33523|-121.81278|day|
+Raging Waters San Jose|37.33523|-121.81278|now|CaliBunga|2024
+Rainbow Magicland|41.76513|12.95996|day|250
+Rainbow Magicland|41.76513|12.95996|now|MagicLand|2019
+Ralph Wilson Stadium|42.7737|-78.7871|now|Highmark Stadium|2021
+Rancho Texas Lanzarote Park|28.93087|-13.64388|day|80
+Rangers Ballpark in Arlington|32.75124|-97.08279|now|Choctaw Stadium|2021
+Ranua Djurpark|65.94344|26.46714|day|300
+Ratchakritha Samoson|13.73819|100.53528|now|Royal Bangkok Sports Club|spelling
+Ravenhill Stadium|54.5765|-5.90442|now|Affidea Stadium|2025
+Reliant Stadium|29.68551|-95.41133|now|NRG Stadium|2014
+Rene Strickler's Raubtierpark|47.19424|7.60383|gone|
+Rhenen Ouwehands Dierenpark|51.9576|5.5902|day|150
+Rhyl FC|53.31997|-3.47708|now|Belle Vue|spelling
+Rice Memorial Stadium|40.84944|-73.82389|gone|1989
+Richmond Oval|49.17406|-123.15337|now|Richmond Olympic Oval|spelling
+Ricoh Arena|52.44846|-1.49744|now|Coventry Building Society Arena|2021
+Rif HaDolfinim|29.52576|34.93575|day|60
+Ripley's Aquarium|43.64244|-79.38597|day|40
+River Safari|1.40378|103.79414|day|
+River Safari|1.40378|103.79414|now|River Wonders|2021
+Robert F Kennedy Memorial Stadium|38.88956|-76.97164|gone|2017
+Robert Rich Senior All High Stadium|42.9432|-78.831|now|All High Stadium|spelling
+Roberts Municipal Stadium|37.97893|-87.51612|gone|2013
+Robertson Stadium - University of Houston|29.72217|-95.34938|gone|2012
+Rockingham Road|52.41104|-0.72828|gone|2011
+Rogers Center|43.64145|-79.38914|now|Rogers Centre|spelling
+Rohnert Park Stadium|38.35241|-122.72193|gone|2005
+Rosa Khutor. Alpine Center Finish 940|43.64666|40.3321|now|Rosa Khutor Alpine Resort|spelling
+Rosa Khutor. Extreme Park. HAM finish.|43.65283|40.32496|now|Rosa Khutor Extreme Park|spelling
+Rosa Khutor. Extreme Park. PSX Finish.|43.65651|40.32868|now|Rosa Khutor Extreme Park|spelling
+Royal Burgers' Zoo|52.01034|5.90141|day|250
+Rutgers Stadium|40.51344|-74.46515|now|SHI Stadium|2019
+Råsunda|59.36273|17.99626|gone|2013
+Rŭngna-do O Wŏl Il Il-kyŏnggijang|39.04955|125.77532|now|Rungrado 1st of May Stadium|spelling
+SEA LIFE München|48.17371|11.55586|day|20
+Safari Ravenna|44.32663|12.27501|day|200
+Safari Zoo Sa Coma|39.58274|3.36212|day|180
+Safeco Field|47.59093|-122.33263|now|T-Mobile Park|2019
+Sahara Stadium Kingsmeade|-29.85006|31.0282|now|Kingsmead|spelling
+Salford City Stadium|53.46928|-2.37517|now|Salford Community Stadium|2023
+San Antonio Zoo|29.46381|-98.47158|day|140
+San Carlos de Apoquindo Stadium|-33.39593|-70.50066|now|Claro Arena|2025
+San Francisco Zoo|37.73259|-122.50318|day|220
+San Jose Municipal Baseball Stadium|37.32028|-121.8625|now|Excite Ballpark|2019
+San Van Dong Vuon Tao Dan|10.77522|106.69479|now|Tao Dan Stadium|spelling
+Santa Cruz Beach Boardwalk|36.96448|-122.01645|day|50
+Santa's Land|43.00281|-72.4723|day|80
+Sapporo Dome|43.01506|141.40964|now|Daiwa House Premist Dome|2024
+Sazka aréna|50.10477|14.49348|now|O2 Arena|2008
+Scenic World|-33.7288|150.29897|day|70
+Schaefer Stadium|42.0926|-71.26755|gone|2002
+Schlitterbahn Galveston Island Waterpark|29.2705|-94.85199|day|110
+Schloss Beck|51.61333|6.97853|day|120
+Schoolboy Stadium|42.30954|-71.09588|now|White Stadium|spelling
+Schwabenpark|48.9029|9.6556|day|120
+Scotiabank Place|45.29694|-75.92722|now|Canadian Tire Centre|2013
+Sea Life Benalmádena|36.5966|-4.51533|day|15
+Sea Life|41.16874|-8.68734|day|25
+Sea Life|60.18911|24.93905|day|20
+Sea World San Antonio|29.45907|-98.6998|day|350
+Sea World|28.40945|-81.46208|day|300
+SeaWorld San Diego|32.7657|-117.22704|day|300
+SeaWorld|28.4111|-81.4611|day|300
+Seasame Place|40.1865|-74.87113|day|110
+Seibu-Dome|35.76842|139.42067|now|Belluna Dome|2022
+Selwo Aventura|36.46247|-5.08594|day|350
+Selwo Marina Delfinarium|36.59226|-4.53226|day|50
+Senda Viva|42.19113|-1.57926|day|300
+Seonhakgukjebingsanggyeonggijang|37.43268|126.7035|now|Seonhak International Ice Rink|spelling
+Seouldaegongwon-dongmurwon|37.42417|127.02028|day|400
+Serengeti-Park|52.74556|9.61667|day|500
+Shark Reef Aquarium at Mandalay Bay|36.08844|-115.17607|day|35
+Shili Tiyuchang|25.05068|121.55004|now|Taipei Municipal Stadium|spelling
+Shizuoka Stadium|34.74342|137.97068|now|Ecopa Stadium|spelling
+Shuford Stadium at Craford College|35.69136|-80.48623|now|Shuford Stadium|spelling
+Siam Park Tenerife|28.07176|-16.72657|day|170
+Sicks Stadium|47.57954|-122.29679|gone|1979
+Siddharth Garden and Zoo|19.87919|75.31459|day|120
+Siegfried & Roy's Secret Garden and Dolphin Habitat|36.12082|-115.17613|gone|2022
+Six Flags Discovery Kingdom|38.13817|-122.23405|day|250
+Six Flags Great Adventure Park|40.13734|-74.4371|day|400
+Six Flags Great America|42.36752|-87.93341|day|350
+Six Flags Magic Mountain|34.42499|-118.59743|day|350
+Six Flags Over Georgia|33.76816|-84.55132|day|300
+Six Flags Over Mid-America|38.51366|-90.67541|day|
+Six Flags Over Mid-America|38.51366|-90.67541|now|Six Flags St. Louis|1998
+Six Flags Over Texas|32.75485|-97.07306|day|320
+Sixfields Stadium, Northampton Town|52.23515|-0.93351|now|Sixfields Stadium|spelling
+Skansen|59.32822|18.10676|day|280
+Skara Sommarland|58.40843|13.55018|day|300
+Slide & Splash|37.13944|-8.47509|day|120
+Soccer stadium|50.42686|14.91628|now|Lokotrans Aréna|spelling
+Southwick Zoo|42.0643|-71.58376|day|190
+Spar Stadium|32.49821|-93.76601|gone|1985
+Speelland Beekse Bergen|51.51957|5.10968|day|150
+Splash Down Waterpark|38.79417|-77.47746|day|70
+Splash Parco Acquatico|40.07873|18.00934|day|70
+Splash Sur Menorca|39.81494|4.26659|day|40
+Splash Waterpark Bali|-8.66179|115.14747|day|35
+Sport Kesheni Medeū|43.15748|77.05907|now|Medeu|spelling
+Sports Authority Field at Mile High|39.74397|-105.02011|now|Empower Field at Mile High|2019
+Sportsman's Park (historical) (St. Louis, Mo.)|38.65431|-90.2075|gone|1966
+Sportágua - Water Amusement Park|39.35495|-9.36228|day|50
+St. Charles Family Arena|38.74965|-90.50845|now|Family Arena|spelling
+St. Louis Arena (historical)|38.62985|-90.28512|gone|1999
+Stade Alphonse Massamba-Debat|-4.27347|15.24691|now|Stade Alphonse Massamba-Débat|spelling
+Stade Alphonse Massemba-Débat|-4.27353|15.24842|now|Stade Alphonse Massamba-Débat|spelling
+Stade Grimonprez-Jooris|50.6431|3.04897|gone|2010
+Stade Honaeur|34.65956|-1.93445|now|Stade d'Honneur|spelling
+Stade Jean-Bouin|47.46042|-0.5308|now|Stade Raymond Kopa|2017
+Stade Louis Deux|43.72738|7.41557|now|Stade Louis II|spelling
+Stade Saputo - Impact de Montréal|45.56304|-73.55258|now|Saputo Stadium|spelling
+Stade Zouiten|36.82885|10.17013|now|Stade Chedly Zouiten|spelling
+Stade de Suisse|46.96312|7.46486|now|Wankdorf Stadium|2020
+Stadio 'Brianteo'|45.58312|9.30817|now|U-Power Stadium|2020
+Stadio Atleti Azzurri d'Italia|45.70913|9.6807|now|New Balance Arena|2025
+Stadio Comunale Gallipoli|40.04662|18.00715|now|Stadio Antonio Bianco|spelling
+Stadio Comunale Luigi Ferraris|44.41656|8.95249|now|Stadio Luigi Ferraris|spelling
+Stadio Eirínis Filías|37.94247|23.6673|now|Peace and Friendship Stadium|spelling
+Stadio Internazionale de Re Fahd|24.78859|46.83926|now|King Fahd International Stadium|spelling
+Stadio Matusa|41.63813|13.34307|gone|2017
+Stadio Olimpico|43.97124|12.47695|now|San Marino Stadium|2014
+Stadio Perluigi Penzo|45.42769|12.36388|now|Stadio Pier Luigi Penzo|spelling
+Stadio San Vito|39.31011|16.23108|now|Stadio San Vito-Gigi Marulla|2015
+Stadio Sant'Elia|39.19951|9.13504|gone|2017
+Stadio di Acquasanta|42.35111|13.41023|now|Stadio Gran Sasso d'Italia|spelling
+Stadion Imeni Kirova|59.97278|30.22056|gone|2006
+Stadion Miejski|51.14107|16.94401|now|Wrocław Stadium|spelling
+Stadion Petrovskiy|59.95189|30.28636|now|Petrovsky Stadium|spelling
+Stadion des Lichts|38.7527|-9.1847|now|Estádio da Luz|spelling
+Stadionul Dan Paltinişeanu Timişoara|45.74046|21.24421|gone|
+Stadionul Municipal Cluj Arena|46.76845|23.57239|now|Cluj Arena|spelling
+Stadionul Municipal Căile Ferate Române Cluj Dr. Constantin Rădulescu|46.77968|23.57834|now|Dr. Constantin Rădulescu Stadium|spelling
+Stadium FC Barcelona|41.378|2.1215|now|Camp Nou|spelling
+Stadiumi Kombëtar Qemal Stafa|41.31667|19.81667|gone|2016
+Stadium|43.58336|1.43406|now|Stadium de Toulouse|spelling
+Stadthalle|48.20231|16.33244|now|Wiener Stadthalle|spelling
+Stagg Memorial Stadium|37.9777|-121.31717|gone|
+Stamford Bridge, Chelsea Football Club|51.48172|-0.19098|now|Stamford Bridge|spelling
+Staples Center|34.0433|-118.265|now|Crypto.com Arena|2021
+Strathclyde Homes Stadium|55.9384|-4.56167|now|Dumbarton Football Stadium|2012
+Stádio Karaiskáki|37.94641|23.66434|now|Karaiskakis Stadium|spelling
+Sun Splash Family Waterpark|26.64049|-81.97828|day|70
+Suncheonpalmajonghap-undongjang|34.9386|127.51981|now|Suncheon Palma Stadium|spelling
+Sunway Water Park|24.72919|67.65067|day|100
+Sydney Aquarium|-33.86993|151.20203|day|
+Sydney Aquarium|-33.86993|151.20203|now|SEA LIFE Sydney Aquarium|2012
+Särkänniemi|61.50483|23.74334|day|140
+Tainan Xian Zonghe Tiyuchang|23.32111|120.31306|now|Xinying Stadium|spelling
+Taizhou Shi Dongwuyuan|32.45367|119.95403|day|
+Taman Safari Indonesia|-6.72306|106.95333|day|450
+Tampere Ice Stadium|61.49588|23.8243|now|Hakametsä Ice Hall|spelling
+Tanzania National Main Stadium|-6.85356|39.27382|now|Benjamin Mkapa Stadium|2020
+Taygan|44.98333|34.53333|day|250
+Tel Aviv Luna Park|32.10666|34.81265|day|80
+Tele2 Arena|59.29137|18.08384|now|3Arena|2024
+Telia Parken|55.70252|12.57268|now|Parken|2020
+Telstra Stadium|-33.84712|151.06342|now|Accor Stadium|2021
+Tennessee Aquarium|35.05589|-85.31107|day|40
+Terra Encantada|-22.9841|-43.36256|gone|2010
+Terra Mitica|38.55973|-0.16179|day|300
+Terra Natura|38.01056|-1.16375|day|140
+Terra Natura|38.57017|-0.14357|day|150
+Territory Wildlife Park|-12.70773|130.99106|day|500
+Terryland Park|53.2846|-9.05639|now|Eamonn Deacy Park|2012
+Texas Memorial Stadium|30.28354|-97.73223|now|Darrell K Royal-Texas Memorial Stadium|1996
+The River Safari|1.40295|103.79174|day|
+The River Safari|1.40295|103.79174|now|River Wonders|2021
+The vallee de singes|46.24269|0.28959|day|140
+Thuraiyappa Stadium|9.66152|80.01074|now|Duraiappa Stadium|spelling
+Tianshan Yesheng Dongwu Gongyuan|43.6672|87.78378|day|800
+Tibidabo|41.42167|2.11959|day|110
+Tiergarten Neustrelitz|53.35606|13.06441|day|130
+Tiergarten Schönbrunn|48.18165|16.30328|day|180
+Tierpark Dählhölzli Bern|46.9346|7.45108|day|110
+Tierpark Grimmen|54.11115|13.04698|day|
+Tierpark Krüzen|53.41645|10.53447|day|100
+Tierpark Neumünster|54.09001|9.94599|day|150
+Tierpark Pamhagen|47.73278|16.91472|day|
+Tierpark Sassnitz|54.5211|13.65506|day|
+Tierpark Stralsund|54.31745|13.05|day|110
+Tierpark Ueckermünde|53.72888|14.028|day|130
+Tierpark Wismar|53.88639|11.42672|day|90
+Tierpark Wolgast|54.07263|13.77328|day|
+Tierpark|54.09231|9.94556|day|150
+Tierpark|54.40249|9.97533|day|90
+Tierra Rapaz|42.28531|-1.92643|day|60
+Tiger Stadium (historical)|42.33254|-83.06909|gone|2009
+Tivoli Friheden|56.13668|10.19673|day|110
+Tivoli Gardens|55.6747|12.56565|day|130
+Tivoli World|36.59941|-4.54014|gone|2020
+Tokyo Disney Resort|35.63285|139.88128|day|450
+Toledo Zoo|41.6191|-83.5807|day|180
+Tomato Bowl Stadium|31.96544|-95.26856|now|Tomato Bowl|spelling
+Toni's Zoo|47.10751|8.2623|day|40
+Toronto Zoo|43.81902|-79.18671|day|600
+Toruń - ogród zoobotaniczny|53.00936|18.59119|day|60
+Toverland|51.39566|5.98651|day|180
+Tropical Islands|52.03892|13.74832|day|100
+Tropicarium Park|45.50193|12.63168|day|25
+Tropiquaria|51.1599|-3.34824|day|50
+Tusenfryd|59.74749|10.77724|day|220
+Twickenham Stoop Stadium|51.45014|-0.34391|now|Twickenham Stoop|spelling
+Tykkimäki|60.88356|26.77669|day|140
+Tynecastle Stadium|55.93899|-3.23244|now|Tynecastle Park|spelling
+Typhoon Lagoon, Walt Disney World|28.36584|-81.52961|day|140
+UBC Winter Sports Centre|49.2611|-123.24368|now|Doug Mitchell Thunderbird Sports Centre|2008
+Ueno Dōbutsuen|35.71764|139.77161|day|170
+Uganda Wildlife Education Center|0.05325|32.47638|day|130
+Underhill Stadium|51.64613|-0.19171|gone|2013
+Unitas Stadium|39.38778|-76.61611|now|Johnny Unitas Stadium|spelling
+Unitas Stadium|39.38806|-76.61611|now|Johnny Unitas Stadium|spelling
+Universal Orlando Resort|28.4744|-81.4683|day|450
+Universal Studios Singapore|1.25573|103.82102|day|190
+Universal Studios, Hollywood|34.13812|-118.35338|day|280
+Universal Studios|28.47431|-81.46594|day|220
+University Stadium|37.54959|-77.48665|now|City Stadium|2010
+University of Bolton Stadium|53.5802|-2.5363|now|Toughsheet Community Stadium|2023
+University of Delaware Bob Hannah Stadium|39.6634|-75.7476|now|Bob Hannah Stadium|spelling
+University of Delaware Rullo Stadium|39.6592|-75.7496|now|Rullo Stadium|spelling
+University of Delaware Stadium|39.6616|-75.7488|now|Delaware Stadium|spelling
+University of Kansas - Lawrence Campus Hoglund Baseball Stadium|38.95274|-95.25273|now|Hoglund Ballpark|spelling
+University of Michigan Stadium|42.26559|-83.74883|now|Michigan Stadium|spelling
+University of Oregon Autzen Stadium|44.05827|-123.06849|now|Autzen Stadium|spelling
+University of Phoenix Stadium|33.52778|-112.26278|now|State Farm Stadium|2018
+University of Washington Baseball Stadium|47.6546|-122.2988|now|Husky Ballpark|spelling
+Universtiy of Phoenix Stadium|33.52723|-112.26285|now|State Farm Stadium|2018
+VV Katwijk|52.21069|4.43085|now|Sportpark De Krom|spelling
+Valencia Zoo|39.47906|-0.41091|day|
+Valencia Zoo|39.47906|-0.41091|now|Bioparc Valencia|2008
+Valle dell'Orso|40.77797|14.40831|day|60
+Vancouver Aquarium|49.30003|-123.1304|day|45
+Varzeshgāh-e Ḩāfez̧īyeh|29.62382|52.55617|now|Hafezieh Stadium|spelling
+Veega Land|10.02745|76.39179|day|
+Veega Land|10.02745|76.39179|now|Wonderla Kochi|2008
+Velòdrom dHorta|41.43814|2.14892|now|Velòdrom d'Horta|spelling
+Verizon Arena|34.75511|-92.26444|now|Simmons Bank Arena|2019
+Vicente Calderón Stadium|40.40171|-3.72059|gone|2017
+Victorian Gardens Amusement Park|40.76775|-73.97442|gone|2019
+Victory Stadium|37.25403|-79.94393|gone|2006
+Vogelpark Avifauna|52.13952|4.64903|day|110
+Vogelpark Marlow|54.14332|12.5707|day|140
+Vogtlandstation|50.52309|12.12599|now|Vogtlandstadion|spelling
+Volente Beach Waterpark|30.44149|-97.91328|day|50
+Volerie des Aigles|48.25603|7.38685|day|40
+WISŁA_PŁOCK|52.56205|19.68403|now|Kazimierz Górski Stadium|spelling
+WKP Lech Poznań|52.39782|16.85851|now|Poznań Stadium|spelling
+WKS Śląsk Wrocław SSA|51.1|17.00002|now|Oporowska Stadium|spelling
+Walibi Holland|52.43902|5.76648|day|280
+Wals Siezenheim Stadium|47.81631|12.99819|now|Red Bull Arena|2005
+Walt Disney World Resort|28.3722|-81.5494|day|1000
+Walt Disney World|28.41167|-81.58257|day|1000
+Wanshoushan Dongwuyuan|22.6352|120.27551|day|120
+Warner Bros Park/MovieWorld|40.23027|-3.59446|day|
+Warner Bros Park/MovieWorld|40.23027|-3.59446|now|Parque Warner Madrid|2006
+Warner Bros. Movie World|-27.90751|153.31206|day|180
+Warner Bros. World Abu Dhabi|24.49143|54.59928|day|110
+Warsaw Zoo|52.26176|21.01558|day|200
+Washburn University - Yager Stadium|39.0344|-95.7007|now|Yager Stadium|spelling
+Washington Park Zoo|41.7254|-86.90115|day|80
+Water Paradise|40.83647|8.5969|day|60
+Water Polo Arena|51.54124|-0.01247|gone|2012
+Watt Powell Stadium|38.3276|-81.59984|gone|2005
+Werribee Open Range Zoo|-37.9249|144.66827|day|500
+Western Leone|37.03262|-2.44621|day|50
+Western Park Magaluf|39.50689|2.51711|day|90
+Westlake Stadium|30.27771|-97.81362|now|Chaparral Stadium|spelling
+Weststadion|48.2|16.26667|now|Allianz Stadion|2016
+Wet'n'Wild Water World|-27.91465|153.3179|day|120
+Wet‘n’Wild Las Vegas|36.05944|-115.30169|day|
+Wet‘n’Wild Las Vegas|36.05944|-115.30169|now|Cowabunga Canyon|2022
+White Hart Lane|51.6032|-0.0666|gone|2017
+WhiteWater World|-27.86453|153.31463|day|70
+Wichita State University - Cessna Stadium|37.7217|-97.2955|now|Cessna Stadium|spelling
+Wichita State University - Eck Stadium|37.7221|-97.2879|now|Eck Stadium|spelling
+Wichita State University - Wilkins Stadium|37.7205|-97.2905|now|Wilkins Stadium|spelling
+Wild Adventures Theme Park|30.71623|-83.31911|day|250
+Wildpark Mecklenburg-Vorpommern|53.78695|12.23135|day|250
+Wildpark Osterzgebirge|50.7783|13.79129|day|120
+Wilhelma|48.80483|9.20847|day|180
+Willows Sports Complex|-19.31598|146.71191|gone|2020
+Willy-Sachs-Stadion|50.05119|10.20305|now|Sachs-Stadion|2021
+Wings Stadium|42.25361|-85.53528|now|Wings Event Center|2015
+Wisła Kraków SSA|50.06462|19.90988|now|Henryk Reyman Stadium|spelling
+Woldeukeop-gyeonggijang|37.28639|127.03611|now|Suwon World Cup Stadium|spelling
+Wollongong Showground|-34.42789|150.90261|now|WIN Stadium|1998
+Woodland Park Zoo|47.66834|-122.34984|day|250
+Worms Zoo|49.61527|8.37313|day|80
+Wrocław|51.10573|17.07623|day|200
+Wrocław|51.10573|17.07623|now|Wrocław Zoo|spelling
+Wunderland|51.76334|6.3288|day|180
+Xiannong Tan Tiyuchang|39.87269|116.38965|now|Xiannongtan Stadium|spelling
+Yas Waterworld|24.48732|54.60014|day|130
+Yongpyeong Dome Gyeonggijang|37.65736|128.6968|now|Yongpyong Dome|spelling
+ZOO Antwerpen|51.21645|4.42345|day|130
+Zagreb ZOO|45.82252|16.01905|day|120
+Zamość|50.71471|23.23883|day|100
+Zamość|50.71471|23.23883|now|Zamość Zoo|spelling
+Zonghe Tiyuchang|24.06622|120.55445|now|Changhua Stadium|spelling
+Zoo Al Maglio|45.98501|8.87681|day|40
+Zoo Aquarium de Madrid|40.40941|-3.76268|day|190
+Zoo Basel|47.54702|7.57833|day|130
+Zoo Brno|49.23188|16.53457|day|200
+Zoo D'Abruzzo|42.27429|14.4488|day|100
+Zoo De Lagos|37.1452|-8.76638|day|80
+Zoo Delle Maitine|41.21115|14.8058|day|100
+Zoo Dublin|53.3539|-6.30389|day|200
+Zoo Frankfurt|50.1156|8.70314|day|130
+Zoo Guadalajara|40.63803|-3.17792|day|50
+Zoo Hasel|47.5142|8.20807|day|40
+Zoo Jurassien Siky-Ranch|47.27408|7.45698|day|70
+Zoo Kopenhagen|55.67218|12.52111|day|120
+Zoo Leipzig|51.34847|12.37097|day|190
+Zoo Melaka|2.2781|102.3012|day|180
+Zoo Praha|50.11666|14.41102|day|280
+Zoo Rostock|54.07861|12.0873|day|220
+Zoo Santo Inácio|41.09283|-8.53714|day|140
+Zoo Schwerin|53.60601|11.4418|day|140
+Zoo Zürich|47.3854|8.57354|day|220
+Zoo de Barcelona|41.38626|2.19012|day|160
+Zoo de Servion|46.565|6.77339|day|110
+Zoo de Sevilla|37.56628|-6.07958|gone|
+Zoo des Marécottes|46.11019|7.01091|day|70
+Zoo di Napoli|40.82414|14.18052|day|120
+Zoo du Bois de Coulange|49.24616|6.1388|day|170
+Zoo du Bois de Coulange|49.24616|6.1388|now|Amnéville Zoo|spelling
+Zoo la Garenne|46.4777|6.24306|day|60
+Zoo/Aquarium|48.41018|10.01194|day|
+Zoo/Aquarium|48.41018|10.01194|now|Tiergarten Ulm|spelling
+Zoobotanico Jerez|36.68871|-6.15051|day|110
+Zoologico Matecaña|4.81676|-75.73769|gone|2015
+Zoologischer Garten Berlin|52.50794|13.3371|day|220
+Zoologischer Garten Düsseldorf|51.24204|6.80498|gone|
+Zoologischer Garten|52.82295|13.78288|day|130
+Zoológico Africam|18.93465|-98.13289|day|400
+Zoológico Bioparque Estrella|25.12687|-99.92077|day|300
+Zoológico Parque Sur de Maracibo|10.54217|-71.64161|day|200
+Zoológico Payo Obispo|18.52186|-88.30319|day|70
+Zoológico Tamatlán|23.71721|-99.1675|day|120
+Zoológico de Cali|3.44859|-76.55855|day|130
+Zoológico de Caricuao|10.43054|-66.96766|day|250
+Zoológico de El Pinar|10.48141|-66.93739|day|80
+Zoológico de Salvador|-13.00698|-38.50564|day|120
+Zoológico de Zacango|19.20076|-99.64943|day|200
+Zoológico del Cachamay|8.30318|-62.70331|day|
+Zoológico el Centenario|20.96886|-89.64056|day|100
+Zoom Torino|44.9329|7.42023|day|140
+Zoomarine|37.12597|-8.31517|day|150
+Zoomarine|41.63376|12.45721|day|180
+Zoosafari Fasanolandia|40.83244|17.34095|day|350
+parque el aqua|11.10934|-63.84624|day|60
+soccer stadium FK Liberec|50.77623|15.05022|now|Stadion u Nisy|spelling
+stade des Martyrs de la Pentecôte|-4.33058|15.31001|now|Stade des Martyrs|spelling
+Ölands Djur & Nöjespark|56.66993|16.49044|day|180
+İzmit İsmetpaşa Stadium|40.76328|29.85438|gone|2018
+Świerkocin - Zoo-Safari|52.6621|14.99245|day|200
+Стадион Ивайло|43.07726|25.62045|now|Ivaylo Stadium|spelling
+Ḩadīqat Dubayy lil Ḩayawānāt|25.22219|55.25652|gone|2017
+Ḩadīqat al Ḩayawān|24.6626|46.7311|day|180
+Ḩadīqat al Ḩayawān|30.0237|31.21431|day|250
