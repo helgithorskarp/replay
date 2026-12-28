@@ -301,6 +301,80 @@ struct SameShotTests {
         #expect(shown.map(\.orderedAssetIDs) == [["camera"]])
     }
 
+    @Test("A loved copy gives way to the file it was made of, and to no other take")
+    func theLovedCopyIsOfOnePicture() throws {
+        let photo = Scene(1).plate(), copyOfIt = Scene(1).plate(gain: 0.95, lift: 4)
+        // Three seconds before it somebody stood half a step to the left.
+        let fromTheLeft = Scene(1).plate(x: 0.02, side: 0.97)
+        for camera in [true, nil] {
+            var roll = Roll()
+            roll.add("other take", at: 0, print: 1, off: 0.4, camera: camera,
+                     plate: fromTheLeft)
+            roll.add("loved copy", at: 9_000_000, print: 1, size: 3_000, star: true,
+                     camera: false, plate: copyOfIt)
+            #expect(SameShot.isCopy("loved copy", "other take", in: roll.context))
+            #expect(SameShot.outranks("loved copy", "other take", in: roll.context))
+            #expect(!SameShot.outranks("other take", "loved copy", in: roll.context))
+            let alone = try roll.rank([("copy", ["loved copy"])]).posts
+            #expect(alone.map(\.orderedAssetIDs) == [["loved copy"]])
+
+            roll.add("its original", at: 3, print: 1, off: 0.1, camera: camera, plate: photo)
+            let shown = try roll.rank([("copy", ["loved copy"])]).posts
+            #expect(shown.map(\.orderedAssetIDs) == [["its original"]])
+
+            // Nor does it lose its seat to that take afterwards, in a longer post.
+            for at in 1...3 { roll.add("t\(at)", at: 1_000 * Double(at), print: 10 + at) }
+            let both = try roll.rank([
+                ("copy", ["loved copy"]), ("day", ["other take", "t1", "t2", "t3"]),
+            ]).posts
+            #expect(Set(both.map(\.orderedAssetIDs)) == [["its original"], ["t1", "t2", "t3"]])
+        }
+    }
+
+    @Test("What came in for a loved copy is not traded for a take in which they smile")
+    func theHeartComesAlong() throws {
+        func shown(loved: Bool) throws -> [[String]] {
+            var roll = Roll()
+            roll.add("original", at: 0, print: 1, faces: 1, camera: true,
+                     plate: Scene(1).plate(), quality: 0.4)
+            roll.add("they smile", at: 4, print: 1, off: 0.2, faces: 1, camera: true,
+                     plate: Scene(1).plate(x: 0.02, side: 0.97), quality: 0.6)
+            roll.add("copy", at: 9_000_000, print: 1, off: 0.1, faces: 1, size: 3_000,
+                     star: loved, camera: false, plate: Scene(1).plate(gain: 0.95),
+                     quality: 0.4)
+            return try roll.rank(
+                [("copy", ["copy"])], takes: ["original", "they smile"]
+            ).posts.map(\.orderedAssetIDs)
+        }
+        #expect(try shown(loved: true) == [["original"]])
+        #expect(try shown(loved: false) == [["they smile"]])
+    }
+
+    @Test("The heart decides between two takes of a view whose headers nobody has read")
+    func theLovedTakeOfAnUnreadRoll() {
+        var roll = Roll()
+        roll.add("first", at: 0, print: 1, off: 0.4, plate: Scene(1).plate())
+        roll.add("loved", at: 400, print: 1, star: true,
+                 plate: Scene(1).plate(x: 0.02, side: 0.97))
+        #expect(SameShot.isCopy("first", "loved", in: roll.context))
+        #expect(SameShot.outranks("loved", "first", in: roll.context))
+        #expect(!SameShot.outranks("first", "loved", in: roll.context))
+    }
+
+    @Test("A header nobody has read yet is no reason to take the later file")
+    func anUnreadHeaderIsNoVerdict() throws {
+        for size in [4_000, 3_000] {
+            var roll = Roll()
+            roll.add("original", at: 0, print: 1, plate: Scene(1).plate())
+            roll.add("saved later", at: 9_000_000, print: 1, off: 0.1, size: size,
+                     camera: true, plate: Scene(1).plate(gain: 0.95))
+            #expect(SameShot.outranks("original", "saved later", in: roll.context))
+            #expect(!SameShot.outranks("saved later", "original", in: roll.context))
+            let shown = try roll.rank([("day", ["original"])]).posts
+            #expect(shown.map(\.orderedAssetIDs) == [["original"]])
+        }
+    }
+
     @Test("Of two files no camera signed the older one is the source, unless it is tiny")
     func theLargerCopyIsNoSource() throws {
         var roll = Roll()
@@ -315,8 +389,13 @@ struct SameShotTests {
                  plate: Scene(3).plate())
         roll.add("wrongly dated", at: 0, print: 7, off: 0.1, size: 4_500, camera: false,
                  plate: Scene(3).plate(gain: 0.95))
+        roll.add("chat 2048", at: 0, print: 8, size: 2_048, camera: false,
+                 plate: Scene(4).plate())
+        roll.add("full 4032", at: 90_000, print: 8, off: 0.1, size: 4_032, camera: false,
+                 plate: Scene(4).plate(gain: 0.95))
         for (source, copy) in [
             ("old", "enlarged"), ("in full", "from the chat"), ("signed", "wrongly dated"),
+            ("full 4032", "chat 2048"),
         ] {
             #expect(SameShot.isCopy(source, copy, in: roll.context))
             #expect(SameShot.outranks(source, copy, in: roll.context), "\(source)")

@@ -59,6 +59,10 @@ public enum SameShot {
     static let copyFrame: Float = 0.75
     /// How far apart the prints of two files of one picture may be.
     static let copyPrintDistance = 0.60
+    /// Detail correlation of a whole file and what it was saved as, smaller, larger or
+    /// brighter: 398 of 400 made for this reach it. So does one in eighty of the takes
+    /// seconds apart that pass for copies.
+    static let wholeFile: Float = 0.97
     /// How far apart the print of a file no camera wrote may be from that of the picture
     /// it is a copy of, whenever the two were dated. Of all the pairs six libraries show
     /// in their feeds none is closer than .35.
@@ -79,6 +83,8 @@ public enum SameShot {
         /// written. Two of those with two dates are two presses, not copies.
         let files: [AssetRecord]
         let fromCamera: Set<String>
+        /// Pictures that came in for a copy somebody marked, and have its heart.
+        var inherited: Set<String> = []
 
         /// `plates` should hold survivors of the junk walls only. Two captures
         /// of one app's screen line up as well as two takes of a sunset.
@@ -96,6 +102,10 @@ public enum SameShot {
             fromCamera = Set(
                 files.filter(\.provenance.attestsCapture).map(\.stableID)
             )
+        }
+
+        func isLoved(_ id: String) -> Bool {
+            assets[id]?.isFavorite == true || inherited.contains(id)
         }
 
         /// Every other file of this picture on the roll.
@@ -213,6 +223,16 @@ public enum SameShot {
         match.coarse >= sceneFrame && match.fine >= sceneDetail
     }
 
+    /// The one was made of the other. A copy lines up with the takes beside its original
+    /// too, only not to the last leaf. One with its edges cut says nothing about which.
+    private static func isWholeFile(
+        _ a: String, of b: String, in context: Context
+    ) -> Bool {
+        guard let first = context.plates[a], let second = context.plates[b]
+        else { return false }
+        return PlateDesk.shared.match(first, second).fine >= wholeFile
+    }
+
     /// Two files of one picture: saved again later, or with the same date to
     /// the instant.
     ///
@@ -310,8 +330,8 @@ public enum SameShot {
     static func outranks(_ a: String, _ b: String, in context: Context) -> Bool {
         guard let left = context.assets[a], let right = context.assets[b]
         else { return false }
-        if isCopy(left, right, in: context) { return isSource(left, of: right) }
-        if left.isFavorite != right.isFavorite { return left.isFavorite }
+        if isCopy(left, right, in: context) { return isSource(left, of: right, in: context) }
+        if context.isLoved(a) != context.isLoved(b) { return context.isLoved(a) }
         return (left.mediaType == .video) != (right.mediaType == .video)
             && max(left.pixelWidth, left.pixelHeight)
                 > 2 * max(right.pixelWidth, right.pixelHeight)
@@ -324,7 +344,7 @@ public enum SameShot {
         of id: String, among others: [String], in context: Context
     ) -> [String] {
         guard let asset = context.assets[id], asset.mediaType != .video,
-              !asset.isFavorite, let signal = context.signals[id],
+              !context.isLoved(id), let signal = context.signals[id],
               signal.faceQuality != nil, !showsAnAnimal(signal)
         else { return [] }
         return others.filter { other in
@@ -414,7 +434,7 @@ public enum SameShot {
             else { return nil }
             return asset
         }
-        guard let asset = isView(id), !asset.isFavorite else { return [] }
+        guard let asset = isView(id), !context.isLoved(id) else { return [] }
         return others.filter { other in
             guard other != id, let take = isView(other),
                   max(take.pixelWidth, take.pixelHeight) * 2
@@ -459,17 +479,23 @@ public enum SameShot {
         }
     }
 
-    /// Of two files of one picture: the one a camera signed, else the one that existed
-    /// first, for a picture saved again carries the day it was saved. What is less than
-    /// half as long as the other came through a chat, and is not the one to show. Whoever
-    /// marked one of them meant the picture, so a heart decides only between equals.
-    static func isSource(_ a: AssetRecord, of b: AssetRecord) -> Bool {
-        let signed = (a.provenance.attestsCapture, b.provenance.attestsCapture)
-        if signed.0 != signed.1 { return signed.0 }
-        let edges = (max(a.pixelWidth, a.pixelHeight), max(b.pixelWidth, b.pixelHeight))
-        if min(edges.0, edges.1) * 2 < max(edges.0, edges.1) { return edges.0 > edges.1 }
-        if a.creationDate != b.creationDate { return a.creationDate < b.creationDate }
+    /// Of two files of one picture: the one a camera signed when nobody signed the other,
+    /// else the one that existed first, for a picture saved again carries the day it was
+    /// saved. What has less than a third of the other's pixels came through a chat, and is
+    /// not the one to show. Whoever marked one of them meant the picture, so a heart moves
+    /// to the file it was made of, and to no other take.
+    static func isSource(
+        _ a: AssetRecord, of b: AssetRecord, in context: Context
+    ) -> Bool {
+        if a.isFavorite != b.isFavorite,
+           !isWholeFile(a.stableID, of: b.stableID, in: context) { return a.isFavorite }
+        // A header nobody has read yet may well be there.
+        let one = a.provenance, two = b.provenance
+        if one.attestsCapture, two.headerProvenAbsent { return true }
+        if two.attestsCapture, one.headerProvenAbsent { return false }
         let areas = (a.pixelWidth * a.pixelHeight, b.pixelWidth * b.pixelHeight)
+        if min(areas.0, areas.1) * 3 < max(areas.0, areas.1) { return areas.0 > areas.1 }
+        if a.creationDate != b.creationDate { return a.creationDate < b.creationDate }
         if areas.0 != areas.1 { return areas.0 > areas.1 }
         if a.isFavorite != b.isFavorite { return a.isFavorite }
         return a.stableID < b.stableID
@@ -594,8 +620,8 @@ public enum SameShot {
                 }
                 // Whichever file has the heart, the picture is loved.
                 let isLoved = ([id] + twins).contains {
-                    context.assets[$0]?.isFavorite == true
-                        && ($0 == id || isCopy(id, $0, in: context))
+                    context.isLoved($0) && ($0 == id || isCopy(id, $0, in: context)
+                        && isWholeFile(id, of: $0, in: context))
                 }
                 claims.append(Claim(post: post, id: id, place: place, rank: [
                     telling.isLocked ? 1 : 0,
@@ -692,7 +718,7 @@ public enum SameShot {
                     let (post, id, _) = scenes[at]
                     return [
                         tellings[post].isLocked ? 1 : 0,
-                        context.assets[id]?.isFavorite == true ? 1 : 0,
+                        context.isLoved(id) ? 1 : 0,
                         left[post] == 1 ? 1 : 0,
                         worth(id, in: context),
                     ]
@@ -731,7 +757,7 @@ public enum SameShot {
         guard !RuleSwitches.isDisabled("shot.oneMoment"),
               let left = context.assets[a], let right = context.assets[b],
               left.mediaType != .video, right.mediaType != .video,
-              !left.isFavorite || !right.isFavorite,
+              !context.isLoved(a) || !context.isLoved(b),
               abs(left.creationDate.timeIntervalSince(right.creationDate))
                 <= sceneWindow
         else { return false }
