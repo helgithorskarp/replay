@@ -15,6 +15,8 @@ public struct ReaderChoices: Codable, Hashable, Sendable {
     public var loved: [LovedPost]
     /// Newest first. Stories and photographs both; see `HiddenChoice.isStory`.
     public var hidden: [HiddenChoice]
+    /// What the photographs of both are known by on another iPhone, by identifier.
+    public var marks: [String: PhotographMark] = [:]
 
     public init(loved: [LovedPost] = [], hidden: [HiddenChoice] = []) {
         self.loved = loved
@@ -25,6 +27,7 @@ public struct ReaderChoices: Codable, Hashable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         loved = container.readable(.loved)
         hidden = container.readable(.hidden)
+        marks = container.readable(.marks)
     }
 
     // MARK: Loved

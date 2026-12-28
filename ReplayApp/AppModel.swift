@@ -2050,6 +2050,8 @@ final class AppModel {
             persisted.ioFailureReasons.removeValue(forKey: id)
             persisted.checkpoint.scoredAssetIDs.remove(id)
         }
+        // Before anything is arranged with them, or something hidden would be shown.
+        persisted.feedState.recognise(in: records, by: index, before: before.1)
         // Never-show choices outlive limited-library visibility. If access is
         // later broadened, a previously hidden identifier must stay hidden.
         trimDeletedPhotographs()

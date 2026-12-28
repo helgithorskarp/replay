@@ -20,6 +20,7 @@ struct ReaderPart: Codable, Equatable, Sendable {
     private(set) var broughtBack: [BroughtBack] = []
     /// The feed itself, which those are picked from. Never written.
     private var feed: [PostSpec] = []
+    private var library: [AssetRecord] = [] // For the marks. Not written either.
 
     struct BroughtBack: Codable, Equatable, Sendable { var post: PostSpec, after: String? }
     private enum CodingKeys: CodingKey { case feedState, preferences, generation, broughtBack }
@@ -28,6 +29,7 @@ struct ReaderPart: Codable, Equatable, Sendable {
         feedState = state.feedState
         feed = feedState.queue
         feedState.queue = []
+        library = state.assets
         preferences = state.preferences
         generation = state.generation
     }
@@ -48,6 +50,17 @@ struct ReaderPart: Codable, Equatable, Sendable {
     mutating func keepWhatCameBack(of missing: Set<String>) {
         broughtBack = feed.indices.filter { missing.contains(feed[$0].id) }
             .map { BroughtBack(post: feed[$0], after: $0 > 0 ? feed[$0 - 1].id : nil) }
+    }
+
+    /// What was chosen since the library was last read has no marks yet.
+    mutating func markWhatWasChosen() {
+        let chosen = feedState.chosenPhotographs
+        var marks = feedState.readerChoices.marks.filter { chosen.contains($0.key) }
+        for one in library where marks.count < chosen.count {
+            guard marks[one.stableID] == nil, chosen.contains(one.stableID) else { continue }
+            marks[one.stableID] = PhotographMark(one)
+        }
+        feedState.readerChoices.marks = marks
     }
 
     /// Puts it back beside the index that was read, or beside an empty one when
@@ -115,6 +128,8 @@ struct ReaderFile {
     /// Whole beside the old one first, then the old one steps back and the new
     /// one takes its place. Wherever a kill falls, a whole copy is left.
     mutating func save(_ part: ReaderPart, encoder: JSONEncoder) throws {
+        var part = part
+        part.markWhatWasChosen()
         let data = try encoder.encode(part)
         guard data != written else { return }
         written = nil // Stopped half-way, the newest copy lies under the other name.
