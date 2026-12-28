@@ -379,6 +379,21 @@ struct FullerFeedTests {
         let rest = Frame(id: "rest", day: 0, minute: 0.4, axis: 0, turned: off(0.6))
         #expect(feed([[alone]] + others, leaving: [rest])[0] == ["alone", "rest"])
         #expect(feed([[alone], shown] + others, leaving: [again, rest])[0] == ["alone"])
+        // Two people at a table: what the other post has of them is another moment only
+        // if one of them has moved since.
+        func supper(moved: Double) -> [String] {
+            let two = Frame(id: "two", day: 0, axis: 0, faces: 2)
+            let next = Frame(
+                id: "next", day: 0, minute: 28 / 60, axis: 0, turned: off(0.68), faces: 2,
+                moved: moved
+            )
+            let seen = Frame(
+                id: "seen", day: 0, minute: 41 / 60, axis: 0, turned: off(1), faces: 2
+            )
+            return feed([[two], [seen, told[1]]] + others, leaving: [next])[0]
+        }
+        #expect(supper(moved: 0) == ["two"])
+        #expect(supper(moved: 0.75) == ["two", "next"])
 
         let table = Scene(1).plate()
         let evening = [

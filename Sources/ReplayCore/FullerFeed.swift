@@ -467,7 +467,9 @@ extension FeedRanker {
                   let next = minute.first(where: { id in
                       post.allSatisfy { isAnotherTake(id, of: $0) }
                   }),
-                  !elsewhere.contains(where: { SameShot.isSame(next, $0, in: context.sameShot) }) {
+                  !elsewhere.contains(where: {
+                      SameShot.isSame(next, $0, in: context.sameShot) && !hasMoved(next, $0)
+                  }) {
                 post.append(next)
             }
             return Array(post.dropFirst(own.count))
@@ -489,25 +491,34 @@ extension FeedRanker {
             // unless somebody in it has moved.
             return !SameShot.linesUp(id, other, in: context.sameShot)
                 && (gap > SameShot.sceneWindow || isAnotherFace(id, other)
-                    || hasMoved(id, since: other) || hasMoved(other, since: id)
+                    || hasMoved(id, other)
                     || !SameShot.differInFocus(id, other, in: context.sameShot))
         }
 
-        /// Somebody's face in the one picture, and none in the other within half its width.
-        private func hasMoved(_ id: String, since other: String) -> Bool {
-            guard let asset = desk.assetsByID[id], let signal = desk.signals[id],
-                  let before = desk.signals[other] else { return false }
-            let tall = Double(asset.pixelHeight) / Double(max(1, asset.pixelWidth))
-            func between(_ one: NormalizedRect, _ two: NormalizedRect) -> Double {
-                hypot(
-                    one.x + one.width / 2 - two.x - two.width / 2,
-                    (one.y + one.height / 2 - two.y - two.height / 2) * tall
+        /// Within seconds somebody the picture is of has moved: a face in the one and none in
+        /// the other within half its width. That is another moment.
+        private func hasMoved(_ id: String, _ other: String) -> Bool {
+            guard abs(date(id).timeIntervalSince(date(other))) <= SameShot.sceneWindow
+            else { return false }
+            func leaves(_ id: String, _ other: String) -> Bool {
+                guard let asset = desk.assetsByID[id], let faces = desk.signals[id]?.faceRects,
+                      let others = desk.signals[other]?.faceRects else { return false }
+                let tall = Double(asset.pixelHeight) / Double(max(1, asset.pixelWidth))
+                let largest = faces.map { $0.width * $0.height }.max() ?? 0
+                let bar = max(
+                    CoreDedupePolicy.companyFaceMinimumArea,
+                    SameShot.mainFace * SameShot.mainFace * largest
                 )
+                return faces.contains { face in
+                    face.width * face.height >= bar && !others.contains {
+                        hypot(
+                            $0.x + $0.width / 2 - face.x - face.width / 2,
+                            ($0.y + $0.height / 2 - face.y - face.height / 2) * tall
+                        ) <= face.width / 2
+                    }
+                }
             }
-            return signal.faceRects.contains { face in
-                face.width * face.height >= CoreDedupePolicy.companyFaceMinimumArea
-                    && !before.faceRects.contains { between($0, face) <= face.width / 2 }
-            }
+            return leaves(id, other) || leaves(other, id)
         }
 
         /// Somebody close by who smiles in one of the two and not in the other.
