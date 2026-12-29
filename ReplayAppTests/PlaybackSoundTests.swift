@@ -350,7 +350,7 @@ final class PlaybackSoundTests: XCTestCase {
         await wait(100)
         await session.setBusy(true)
         playback.enter()
-        // Its second of handover is longer on a machine that is busy.
+        // A machine that is busy takes its time.
         var log = await session.log
         for _ in 0..<100 where log.count < 3 {
             await wait(50)

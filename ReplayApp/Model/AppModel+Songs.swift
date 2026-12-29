@@ -19,8 +19,12 @@ extension AppModel {
             if let chosen = persisted.preferences.otherSongs[id]?.last,
                let song = library.song(id: chosen) { return song }
         }
-        if let own = ownSong(for: post, in: library) { return library.song(id: own) }
-        let unwanted = unwantedSongs
+        let sentAway = sentAwayForOneThatIsGone(from: post, in: library)
+        let unwanted = unwantedSongs.union(sentAway)
+        if let own = ownSong(for: post, in: library) {
+            guard sentAway.contains(own) else { return library.song(id: own) }
+            return library.another(than: own, avoiding: unwanted) ?? library.song(id: own)
+        }
         guard let given = library.song(id: post.trackID) else {
             // An update has taken it out of the app. The same one steps in every time.
             let all = library.tracks.map(\.id)
@@ -55,12 +59,25 @@ extension AppModel {
             }
             let next = row.indices.contains(at + 1) ? song(for: row[at + 1])?.id : nil
             let beside = Set([own.id, next].compactMap(\.self))
+                .union(sentAwayForOneThatIsGone(from: row[at], in: library))
             played = library.another(than: own.id, avoiding: beside.union(unwanted))
                 ?? library.another(than: own.id, avoiding: beside)
                 ?? library.another(than: own.id, avoiding: [])
                 ?? own
         }
         return played
+    }
+
+    /// The song chosen for this post has left the app, or its file is gone. That brings
+    /// back none that was sent away on the way to it.
+    private func sentAwayForOneThatIsGone(
+        from post: PostSpec, in library: MusicLibrary
+    ) -> Set<String> {
+        ([post.id] + (post.madeOf ?? []).map(\.id)).reduce(into: []) { sent, id in
+            guard let heard = persisted.preferences.otherSongs[id], let chosen = heard.last,
+                  library.song(id: chosen) == nil else { return }
+            sent.formUnion(heard)
+        }
     }
 
     /// The songs the reader brought are dealt over the whole feed. A post keeps the

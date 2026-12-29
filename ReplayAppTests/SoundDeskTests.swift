@@ -435,17 +435,63 @@ final class SoundDeskTests: XCTestCase {
     }
 
     func testAfterAClipTheOtherAppIsGivenTimeToComeBack() {
+        func waits(_ desk: inout SoundDesk, _ name: String) {
+            run(&desk, 0.6)
+            XCTAssertEqual(desk.held, .none, name)
+            run(&desk, 0.3)
+            XCTAssertEqual(desk.held, .none, "not straight back on top of it: \(name)")
+            XCTAssertFalse(desk.isSettled, name)
+            run(&desk, 1)
+            XCTAssertEqual(desk.held, .ambient, name)
+        }
         var desk = onClip(over: first)
+        desk.anotherApp(isPlaying: true)
+        desk.tapClip()
+        run(&desk, 1)
+        desk.anotherApp(isPlaying: false)
+        run(&desk, 1)
+        desk.tapClip()
+        waits(&desk, "a clip over a podcast")
+
+        desk = playing(first)
+        desk.anotherApp(isPlaying: true)
+        run(&desk, 1)
+        desk.turnOn()
+        // Said while the session is still being taken.
+        desk.anotherApp(isPlaying: false)
+        run(&desk, 1)
+        XCTAssertEqual(desk.held, .playback)
+        desk.leave()
+        run(&desk, 0.04)
+        desk.enter(awayFor: 400, anotherAppIsPlaying: false)
+        waits(&desk, "the speaker instead of a podcast")
+
+        // It has had its time. The next clip interrupts nobody.
+        desk.showClip("clip")
+        desk.clipLoaded("clip", hasSound: true)
         desk.tapClip()
         run(&desk, 1)
         desk.tapClip()
         run(&desk, 0.6)
-        XCTAssertEqual(desk.held, .none)
-        run(&desk, 0.5)
-        XCTAssertEqual(desk.held, .none, "not straight back on top of it")
-        XCTAssertFalse(desk.isSettled)
-        run(&desk, 1)
         XCTAssertEqual(desk.held, .ambient)
+    }
+
+    /// Nobody was interrupted by the clip before it, so nobody is waited for.
+    func testAfterATappedClipTheNextPageIsHeardAtOnce() {
+        var desk = tapped(muted: false)
+        desk.clipLoaded("next", hasSound: true)
+        desk.showClip("next")
+        run(&desk, 0.3)
+        XCTAssertGreaterThan(desk.gain(of: .clip("next")), 0, "it moves, so it is heard")
+        run(&desk, 0.4)
+        XCTAssertEqual(desk.gain(of: .clip("next")), 1)
+        XCTAssertEqual(desk.held, .ambient)
+
+        desk = tapped(muted: false)
+        desk.showClip(nil)
+        desk.showSong(second)
+        run(&desk, 0.7, fromItsStart: true)
+        XCTAssertEqual(desk.gain(of: .song(second)), 1, "a song as well")
     }
 
     // MARK: Calls and headphones
@@ -811,8 +857,7 @@ final class SoundDeskTests: XCTestCase {
         for id in ["one", "two"] {
             desk.showClip(id)
             desk.clipLoaded(id, hasSound: true)
-            // Whatever the clip before it silenced is given a second to come back.
-            run(&desk, 3)
+            run(&desk, 2)
             XCTAssertFalse(desk.shouldMove(id))
             XCTAssertTrue(desk.isClipWaiting)
             XCTAssertEqual(

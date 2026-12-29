@@ -146,6 +146,55 @@ final class SongOfAPostTests: XCTestCase {
         XCTAssertNotNil(model.persisted.preferences.otherSongs[post.id])
     }
 
+    /// "Another song" led to one that has left the app since. What the reader sent away
+    /// on the way there does not come back.
+    @MainActor
+    func testASongSentAwayStaysAwayWhenItsSuccessorHasLeftTheApp() throws {
+        let model = try model(posts: 12)
+        let tracks = try XCTUnwrap(model.musicLibrary?.tracks.map(\.id))
+        for place in model.posts.indices {
+            let post = model.posts[place]
+            let other = tracks[(place + 20) % tracks.count]
+            for sent in [[post.trackID], [post.trackID, other]] {
+                model.persisted.preferences.otherSongs = [post.id: sent + ["bff-knock-knock"]]
+                let song = try XCTUnwrap(model.song(for: post)?.id)
+                XCTAssertFalse(sent.contains(song), "\(place)")
+                XCTAssertEqual(model.song(for: post)?.id, song, "the same one every time")
+                // Where the post before it plays that one, and as a part of another post.
+                var before = model.posts[(place + 1) % 12]
+                before.trackID = song
+                let beside = try XCTUnwrap(model.song(for: post, in: [before, post])?.id)
+                XCTAssertFalse((sent + [song]).contains(beside), "\(place)")
+                var joined = before
+                joined.trackID = post.trackID
+                joined.madeOf = [before, post]
+                XCTAssertFalse(sent.contains(try XCTUnwrap(model.song(for: joined)?.id)))
+            }
+        }
+        // Asked again, it goes on from there.
+        let post = model.posts[11]
+        let sent = try XCTUnwrap(model.persisted.preferences.otherSongs[post.id])
+        model.playAnotherSong(for: post)
+        XCTAssertFalse(sent.contains(try XCTUnwrap(model.song(for: post)?.id)))
+
+        // The same with songs of their own, one of which they have taken out again.
+        model.musicLibrary?.personalTracks = (0..<4).map {
+            PersonalMusicTrack(
+                id: "personal:\($0).mp3", url: URL(filePath: "/songs/\($0).mp3"),
+                displayName: "Song \($0)"
+            )
+        }
+        model.persisted.preferences.otherSongs = [:]
+        for post in model.posts {
+            let dealt = try XCTUnwrap(model.song(for: post)?.id)
+            model.persisted.preferences.otherSongs = [post.id: [dealt, "personal:gone.mp3"]]
+            let song = try XCTUnwrap(model.song(for: post)?.id)
+            XCTAssertNotEqual(song, dealt)
+            XCTAssertTrue(song.hasPrefix("personal:"))
+            model.persisted.preferences.otherSongs = [:]
+        }
+    }
+
     /// As the Files app shows them: 2 before 10, whatever the case.
     func testOwnSongsStandInTheOrderOfTheFilesApp() throws {
         final class Elsewhere: FileManager, @unchecked Sendable {

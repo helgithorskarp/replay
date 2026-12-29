@@ -71,8 +71,8 @@ struct SoundDesk {
         /// A choice to be loud outlives a call or a look at a message. It does
         /// not outlive the evening: the phone may be in a meeting next time.
         static let loudnessSurvives: Float = 300
-        /// After handing the audio back, long enough for the app we
-        /// interrupted to start again and say so before our music does.
+        /// After handing the audio back to an app that was interrupted, long enough
+        /// for it to start again and say so before our music does.
         static let handover: Float = 1
     }
 
@@ -107,6 +107,9 @@ struct SoundDesk {
     private(set) var isAnotherAppPlaying = false
     /// What the system last granted, as reported by the controller.
     private(set) var held = Session.none
+    /// Another app was playing when the reader asked for sound, and has not been
+    /// given the audio back yet.
+    private var hasInterrupted = false
     private var handoverLeft: Float = 0
 
     private(set) var clipID: String?
@@ -444,7 +447,8 @@ struct SoundDesk {
     // MARK: The world
 
     mutating func sessionBecame(_ session: Session) {
-        if held == .playback || held == .overOthers, session == .none {
+        if hasInterrupted, held == .playback || held == .overOthers, session == .none {
+            hasInterrupted = false
             handoverLeft = Timing.handover
         }
         held = session
@@ -458,7 +462,12 @@ struct SoundDesk {
     }
 
     mutating func anotherApp(isPlaying: Bool) {
+        let played = isAnotherAppPlaying || isPlaying
         isAnotherAppPlaying = isPlaying
+        // It may stop for this app before the session has even been granted.
+        if played, wantedSession == .playback || wantedSession == .overOthers {
+            hasInterrupted = true
+        }
     }
 
     /// The system has already stopped the sound and taken the session. A clip that
