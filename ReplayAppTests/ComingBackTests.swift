@@ -221,6 +221,13 @@ final class ComingBackTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(try place(in: second) * 2, second.count)
         // It still opens on something they have not read.
         XCTAssertFalse(read.contains { $0.orderedAssetIDs == second[0].orderedAssetIDs })
+
+        // Whoever has read nearly all of it gets the new one from its beginning.
+        model.persisted.feedState = TellingHistory.markSeen(
+            postIDs: Set(second.dropLast().map(\.id)), at: .now, in: model.persisted.feedState
+        )
+        let third = await madeAnew()
+        XCTAssertEqual(third.map(\.orderedAssetIDs), first.map(\.orderedAssetIDs))
     }
 
     /// Jumping to a page does not read the ones above it.
@@ -622,6 +629,23 @@ final class ComingBackTests: XCTestCase {
         let model = finishedModel(posts: 3)
         model.lastActiveAt = .now.addingTimeInterval(-8 * 3_600)
         model.didShowPost(id: "post-1", previousID: "post-0", activation: .readerTurn)
+        XCTAssertLessThan(-(try XCTUnwrap(model.lastActiveAt)).timeIntervalSinceNow, 60)
+    }
+
+    /// After an update the feed is made anew. Whoever leaves while it is was in no feed, and
+    /// their photographs since yesterday are still new when it opens.
+    @MainActor
+    func testWaitingForAFeedIsNoVisit() throws {
+        let model = finishedModel(posts: 3)
+        let yesterday = Date.now.addingTimeInterval(-86_400)
+        model.lastActiveAt = yesterday
+        model.phase = .indexing
+        model.setSceneActive(true)
+        model.setSceneActive(false)
+        XCTAssertEqual(try XCTUnwrap(model.lastActiveAt).timeIntervalSince(yesterday), 0, accuracy: 1)
+        model.phase = .ready
+        model.setSceneActive(true)
+        model.setSceneActive(false)
         XCTAssertLessThan(-(try XCTUnwrap(model.lastActiveAt)).timeIntervalSinceNow, 60)
     }
 

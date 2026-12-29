@@ -203,7 +203,7 @@ struct Life {
         let before = state.queue
         let after = VisitOrder.arrange(
             queue: before, assets: known, tellingHistory: state.tellingHistory,
-            lastVisitAt: lastVisit, now: library.now, deviceTimeZone: library.deviceTimeZone
+            readThroughAt: state.readThroughAt, lastVisitAt: lastVisit, now: library.now, deviceTimeZone: library.deviceTimeZone
         )
         if after.map(\.id).sorted() != before.map(\.id).sorted() { fail("a visit loses a post", "") }
         // Only this day in another year may stand in front although it was read.
@@ -231,7 +231,9 @@ struct Life {
         let result = state.queue.filter { post in
             post.orderedAssetIDs.allSatisfy { library[$0] != nil && !state.hiddenAssetIDs.contains($0) }
         }
-        let readAt = VisitOrder.readDates(queue: before + result, tellingHistory: state.tellingHistory)
+        let readAt = VisitOrder.readDates(
+            queue: before + result, tellingHistory: state.tellingHistory, since: state.readThroughAt
+        )
         state.queue = VisitOrder.slippingIn(
             result, into: before, startingIDs: ids, visibleID: visible, newAssetIDs: new,
             others: before.isEmpty ? result.count : feedLength - before.count,
@@ -315,6 +317,13 @@ struct Life {
             log.append("new rules")
             state.rulesEpoch = PipelineRules.epoch - 1
             stood = []
+            let reading = state.readThroughAt
+            state.startsAgain(at: library.now)
+            if state.readThroughAt != reading {
+                // Most of it was read, and what is read counts from here on.
+                read = []
+                readStories = []
+            }
             let before = state
             let output = run(input(state, isFinished: true))
             state = state.carryingPipelineResult(output.state)

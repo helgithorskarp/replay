@@ -293,7 +293,7 @@ public struct ReplayPipelineOutput: Sendable {
 /// whole and re-derived from the signals already on hand: it is re-ranked,
 /// not re-scanned.
 public enum PipelineRules {
-    public static let epoch = 9
+    public static let epoch = 10
 
     /// Counts what has been learned since about pictures that may not even stay in a
     /// finished feed (`PersonalDocument`, `PageSizes`). It is gone over once for them and

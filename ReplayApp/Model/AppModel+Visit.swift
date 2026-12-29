@@ -160,6 +160,7 @@ extension AppModel {
             assets: assetsByStableID,
             signals: persisted.signals,
             tellingHistory: persisted.feedState.tellingHistory,
+            readThroughAt: persisted.feedState.readThroughAt,
             lastVisitAt: lastVisitAt,
             now: now,
             deviceTimeZone: .current

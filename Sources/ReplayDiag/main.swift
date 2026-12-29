@@ -497,6 +497,15 @@ func givenFeed(_ path: String) -> [PostSpec] {
         GivenFeed.self, from: Data(contentsOf: URL(fileURLWithPath: path))
     ).pages
 }
+// REPLAY_STATE=<path>   what a phone has saved about its reader, its feed retired as an
+// update with new rules does it: the hearts, the hidden posts and what was read stay.
+if let path = environment["REPLAY_STATE"] {
+    struct Saved: Decodable { var feedState: FeedState }
+    input.feedState = try! JSONDecoder().decode(
+        Saved.self, from: Data(contentsOf: URL(fileURLWithPath: path))
+    ).feedState
+    input.feedState.rulesEpoch = nil
+}
 if let path = environment["REPLAY_HELD"] {
     input.feedState.queue = givenFeed(path)
     input.feedState.rulesEpoch = PipelineRules.epoch

@@ -423,7 +423,8 @@ extension AppModel {
             // not news either.
             let readAt = VisitOrder.readDates(
                 queue: current + result,
-                tellingHistory: persisted.feedState.tellingHistory
+                tellingHistory: persisted.feedState.tellingHistory,
+                since: persisted.feedState.readThroughAt
             )
             return VisitOrder.slippingIn(
                 result,
@@ -446,6 +447,7 @@ extension AppModel {
     private func remakeFeed(passGen: Int) async -> Bool {
         waitIsFinishing = true
         updateWaitLine()
+        persisted.feedState.startsAgain(at: .now)
         // In the order of a new visit whatever the hour: there is no old place
         // in a new feed to go back to.
         let lastVisitAt = lastActiveAt
@@ -473,7 +475,8 @@ extension AppModel {
         guard !isSceneActive else { return }
         let queue = persisted.feedState.queue
         let readAt = VisitOrder.readDates(
-            queue: queue, tellingHistory: persisted.feedState.tellingHistory
+            queue: queue, tellingHistory: persisted.feedState.tellingHistory,
+            since: persisted.feedState.readThroughAt
         )
         let place = UserDefaults.standard
             .string(forKey: Self.resumePostIDDefaultsKey)

@@ -7,7 +7,8 @@ import Foundation
 /// photographs taken since they were last here, then everything they have not
 /// read in the order it already had, then what they have read, longest ago
 /// first. A hard day keeps its place in this and never opens the visit
-/// (`HardDays`).
+/// (`HardDays`). A feed that is made anew for somebody who had read most of the old one
+/// begins at its beginning instead (`FeedState.startsAgain`).
 ///
 /// Everything here is a pure function of its arguments. No post is lost and
 /// none is doubled, and the same input always gives the same order.
@@ -32,13 +33,17 @@ public enum VisitOrder {
     /// Three posts of one picture each may have become one. They count together, in
     /// however many tellings they were read. And a post made of several opens like the first
     /// of them: somebody who read that one has not seen the others.
+    ///
+    /// - Parameter since: what was on screen before this does not count.
     public static func readDates(
         queue: [PostSpec],
-        tellingHistory: [String: [TellingRecord]]
+        tellingHistory: [String: [TellingRecord]],
+        since: Date? = nil
     ) -> [String: Date] {
-        var seen: [TellingRecord] = []
-        for records in tellingHistory.values {
-            seen.append(contentsOf: records.filter(\.wasSeen))
+        let seen = tellingHistory.values.flatMap {
+            $0.filter { record in
+                record.wasSeen && (since.map { (record.seenAt ?? .distantPast) >= $0 } ?? true)
+            }
         }
         guard !seen.isEmpty else { return [:] }
         var byTelling: [TellingIdentity: Date] = [:]
@@ -92,17 +97,24 @@ public enum VisitOrder {
         assets: [String: AssetRecord],
         signals: [String: VisionSignals] = [:],
         tellingHistory: [String: [TellingRecord]],
+        readThroughAt: Date? = nil,
         lastVisitAt: Date?,
         now: Date,
         deviceTimeZone: TimeZone
     ) -> [PostSpec] {
         guard !RuleSwitches.isDisabled("feed.visitOrder") else { return queue }
-        let readAt = readDates(queue: queue, tellingHistory: tellingHistory)
+        // Nobody is offered a day twice, whichever feed they read it in.
+        var readAt = readDates(queue: queue, tellingHistory: tellingHistory)
         let hardDays = HardDays(assets: assets, signals: signals)
         let anniversary = anniversaryPost(
             in: queue, assets: assets, hardDays: hardDays, readAt: readAt,
             now: now, deviceTimeZone: deviceTimeZone
         )
+        if let readThroughAt {
+            readAt = readDates(
+                queue: queue, tellingHistory: tellingHistory, since: readThroughAt
+            )
+        }
         var recent: [PostSpec] = []
         var unread: [PostSpec] = []
         var read: [(offset: Int, date: Date, post: PostSpec)] = []

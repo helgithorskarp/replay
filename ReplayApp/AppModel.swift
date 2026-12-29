@@ -1176,10 +1176,11 @@ final class AppModel {
         }
         // A new visit is measured from when the last one ended, so stamp on the way
         // out. `.inactive` counts too, so a Control Center swipe leaves the same mark
-        // as a real exit.
+        // as a real exit. Who only waited for the feed was not in it: what is new since
+        // the last visit still is.
         if !active, visitIsOpen {
             visitIsOpen = false
-            lastActiveAt = .now
+            if phase != .indexing { lastActiveAt = .now }
         }
     }
 

@@ -1656,6 +1656,19 @@ public struct FeedState: Codable, Hashable, Sendable {
     /// `likedPostIDs`, `hiddenPostIDs` and `hiddenAssetIDs` are the ids the
     /// ranker reads; this is what the reader reads back.
     public var readerChoices: ReaderChoices
+    /// When the feed was made anew for somebody who had read most of the one before.
+    /// What they read until then belongs to that one.
+    public private(set) var readThroughAt: Date?
+
+    /// The feed they hold is about to be made anew. Whoever has read most of it would find
+    /// the few posts in front that did not get in before, and those never lead. They get
+    /// the new feed from its beginning.
+    public mutating func startsAgain(at now: Date) {
+        let read = VisitOrder.readDates(
+            queue: queue, tellingHistory: tellingHistory, since: readThroughAt
+        )
+        if read.count * 2 > queue.count { readThroughAt = now }
+    }
 
     /// The reader's choices outlive the feed they were made in.
     ///
@@ -1687,6 +1700,7 @@ public struct FeedState: Codable, Hashable, Sendable {
             try? container.decodeIfPresent(Int.self, forKey: .rulesEpoch)
         ) ?? nil
         readerChoices = lenient(.readerChoices, ReaderChoices())
+        readThroughAt = lenient(.readThroughAt, nil)
     }
 
     public init(

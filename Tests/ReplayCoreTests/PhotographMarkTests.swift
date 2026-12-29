@@ -235,6 +235,7 @@ struct PhotographMarkTests {
         #expect(fields(state) == [
             "queue", "tellingHistory", "likedPostIDs", "hiddenAssetIDs", "excludedDateRanges",
             "lastShownPositions", "streamingReveal", "hiddenPostIDs", "rulesEpoch", "readerChoices",
+            "readThroughAt",
         ])
         #expect(fields(state.readerChoices) == ["loved", "hidden", "marks"])
         #expect(fields(state.readerChoices.loved[0]) == ["post", "lovedAt"])

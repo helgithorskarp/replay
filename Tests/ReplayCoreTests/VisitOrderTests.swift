@@ -94,6 +94,43 @@ struct VisitOrderTests {
         #expect(order.map(\.id) == ["c", "e", "f", "b", "d", "a"])
     }
 
+    /// An update makes the feed anew. Of somebody who has read nearly all of the old one it
+    /// would open on the few posts that did not get in before.
+    @Test(arguments: [2, 3, 4, 6])
+    func whoeverHasReadMostOfItGetsTheNewFeedFromItsBeginning(count: Int) throws {
+        let old = "abcdef".map { post(String($0)) }
+        var state = FeedState(
+            queue: old, tellingHistory: history(old.prefix(count).map { ($0, 1) })
+        )
+        let anew = [post("new")] + old
+        func order(_ state: FeedState) -> [String] {
+            VisitOrder.arrange(
+                queue: anew, assets: records(anew), tellingHistory: state.tellingHistory,
+                readThroughAt: state.readThroughAt, lastVisitAt: now, now: now,
+                deviceTimeZone: zone
+            ).map(\.id)
+        }
+        state.startsAgain(at: now)
+        let isReadThrough = count * 2 > old.count
+        #expect((state.readThroughAt != nil) == isReadThrough)
+        #expect((order(state) == anew.map(\.id)) == isReadThrough)
+
+        // It is kept with the rest, and an arrangement does not lose it.
+        let saved = try JSONDecoder().decode(FeedState.self, from: JSONEncoder().encode(state))
+        #expect(saved.carryingPipelineResult(FeedState()).readThroughAt == state.readThroughAt)
+
+        // What they read of the new one goes behind the rest on the next visit.
+        guard isReadThrough else { return }
+        state.queue = anew
+        state = TellingHistory.markSeen(
+            postIDs: ["new", "a"], at: now.addingTimeInterval(60), in: state
+        )
+        #expect(order(state) == ["b", "c", "d", "e", "f", "new", "a"])
+        // A second update finds a feed of which little was read.
+        state.startsAgain(at: now.addingTimeInterval(day))
+        #expect(state.readThroughAt == now)
+    }
+
     @Test
     func newPhotographsLeadThreeAtATime() {
         let posts = "abcdefgh".map { post(String($0)) }
