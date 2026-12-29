@@ -67,7 +67,7 @@ struct GatheredTests {
     private func feed(
         _ lone: [Lone], ahead: Int = 10, unseen: [Lone] = [], queue: [PostSpec] = [],
         of queued: [Lone] = [], choices: ReaderChoices = ReaderChoices(), liked: Set<String> = [],
-        read: Set<String> = [], first: Bool = false, finished: Bool = false
+        read: Set<String> = [], first: Bool = false, finished: Bool = false, prints: Set<String> = []
     ) -> (posts: [PostSpec], grown: [PostSpec]) {
         let others = (0..<ahead).map { n in
             (0..<2).map { Lone(id: "other\(n)-\($0)", day: -500 - Double(n), shows: [:]) }
@@ -110,7 +110,7 @@ struct GatheredTests {
             context: RankingContext(
                 assets: assets, signals: signals, clusters: [], feedState: state,
                 deviceTimeZone: .gmt, isFirstChapter: first, feedIsFinished: finished,
-                offered: Set(assets.map(\.stableID))
+                prints: prints, offered: Set(assets.map(\.stableID))
             )
         )
         #expect(outcome.gone.count + selected.count == prepared.count)
@@ -138,6 +138,17 @@ struct GatheredTests {
         ])
         #expect(feed.posts.map(\.headline) == ["May 2024", "May 2024", "May to June 2024", "June 2024", "June 2024"])
         #expect(feed.posts.allSatisfy { $0.subhead.isEmpty })
+    }
+
+    /// The clock of an old print tells when it was scanned, not when that child was small.
+    @Test func aScannedPrintIsOfNoMonth() {
+        let days = babies([1, 4, 7, 10, 13])
+        #expect(pictures(feed(days, unseen: atHome)) == [["d1", "d4", "d7", "d10"], ["d13"]])
+        #expect(pictures(feed(days, unseen: atHome, prints: ["d7"]))
+            == [["d1", "d4", "d10", "d13"], ["d7"]])
+        // Nor is one bird of three.
+        #expect(feed(birds([0, 30, 60])).posts.count == 1)
+        #expect(feed(birds([0, 30, 60]), prints: ["bird30"]).posts.count == 3)
     }
 
     /// It stands where the first of them stood, and what is between them stays there.

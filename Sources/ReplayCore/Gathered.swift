@@ -56,10 +56,12 @@ extension FeedRanker {
             )
         }
         // A heart in Photos keeps nobody apart: its picture is as large in here. But a heading
-        // says 'Christmas 2025' of one day only.
+        // says 'Christmas 2025' of one day only. And the clock of an old print tells when it was
+        // scanned: its child may be a grandmother now.
         var free = alone.filter { one in
             let spec = prepared[one.index].spec
             return one.at >= untouchedPosts && !isJudged(spec) && spec.captionInputs?.holiday == nil
+                && !context.prints.contains(one.id)
         }
         var gone: [Int] = [], grown: [PostSpec] = []
         func take(_ group: [Lone]) {
