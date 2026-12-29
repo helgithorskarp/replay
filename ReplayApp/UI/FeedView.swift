@@ -87,6 +87,9 @@ struct FeedView: View {
     /// The visit the pager was last placed for.
     @State private var placedVisit: Int?
     @State private var lastActivatedPostID: String?
+    /// A post that came by itself into a feed still being made. It is read once it has
+    /// stood in front for a moment, also when the feed was finished meanwhile.
+    @State private var unreadPostID: String?
     @State private var settingsPresented = false
     /// The post whose photographs the reader is being asked about.
     @State private var neverShowCandidate: PostSpec?
@@ -212,11 +215,9 @@ struct FeedView: View {
                         reconcileVisiblePost(from: oldIDs, to: newIDs)
                     }
                     .task(id: lovedPresented || model.isArriving ? nil : visiblePostID) {
-                        // In a finished feed it was read when it came.
-                        guard let visiblePostID, model.feedIsProvisional,
-                              !lovedPresented, !model.isArriving,
+                        guard let visiblePostID, !lovedPresented, !model.isArriving,
                               (try? await Task.sleep(for: .seconds(1))) != nil,
-                              !look.isOnTail else { return }
+                              unreadPostID == visiblePostID, !look.isOnTail else { return }
                         model.didShowPost(id: visiblePostID, activation: .automatic, hasRested: true)
                     }
                     .accessibilityHidden(lovedPresented || look.visit != nil)
@@ -374,6 +375,8 @@ struct FeedView: View {
         activation: AppModel.PostActivation = .readerTurn
     ) {
         guard lastActivatedPostID != id else { return }
+        // Everywhere else `didShowPost` calls it read at once.
+        unreadPostID = activation == .automatic && model.feedIsProvisional ? id : nil
         model.didShowPost(id: id, previousID: previousID, activation: activation)
         lastActivatedPostID = id
         // Only a reader leaves a place to come back to. Recording an automatic

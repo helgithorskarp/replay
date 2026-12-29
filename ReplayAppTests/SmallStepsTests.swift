@@ -53,6 +53,25 @@ final class SmallStepsTests: XCTestCase {
         window.isHidden = true
     }
 
+    /// A small library: all of it has been looked at while the earth still flew to the
+    /// first post. Somebody looks at that one, turns no page, and closes the app.
+    func testTheFirstPostIsReadWhenThePassEndsDuringTheFlight() async throws {
+        let model = model(story(4), finished: false)
+        model.isArriving = true
+        let window = try open(model)
+        let isThere = try await until { model.onScreenPostID == "p0" }
+        XCTAssertTrue(isThere)
+        model.persisted.checkpoint.lastCompletedAt = .now
+        model.persisted.feedState.streamingReveal = nil
+        model.publishPersistedState()
+        try await Task.sleep(for: .milliseconds(1_500))
+        XCTAssertEqual(read(model), [], "nobody has seen it behind the earth")
+        model.land()
+        let isRead = try await until(4) { self.read(model) == ["p0"] }
+        XCTAssertTrue(isRead)
+        window.isHidden = true
+    }
+
     /// The app was in memory over night and the library is not looked through yet.
     func testTheNextDayGoesOnBelowWhatWasReadInAGrowingFeed() async throws {
         let model = model(story(8), finished: false)
