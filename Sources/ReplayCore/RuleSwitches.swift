@@ -107,8 +107,8 @@ public enum RuleSwitches {
         "generation.eventClaimHonesty",
         // layout (2)
         "layout.momentPacking", "layout.pagePacking",
-        // pack (1)
-        "pack.opensOnAPicture",
+        // pack (1), papers (1)
+        "pack.opensOnAPicture", "papers.titles",
         // people (1): somebody stands in for faces where a library's faces do not show.
         "people.standIn",
         // plan (2)

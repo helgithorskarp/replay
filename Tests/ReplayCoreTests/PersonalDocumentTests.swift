@@ -108,6 +108,100 @@ struct PersonalDocumentTests {
         #expect(PersonalDocument.isPresent(in: Self.signal(text: lines)))
     }
 
+    /// Invented cards, as Vision read drawings of them: no strip, no number of a bank.
+    @Test("A card with a portrait is known by its title and what is filled in", arguments: [
+        ["DRIVING LICENCE", "1. MARTIN", "2. ANNA LOUISE", "3. 04.07.1988 Utona", "5. 104882716"],
+        ["1. MARTIN", "4a. 12.03.2021 4b. 11.03.2031"],
+        ["RESIDENCE PERMIT", "OKAFOR", "M NGA 14 02 1994"],
+        ["HEALTH INSURANCE", "Anna Louise Martin", "A123456780"],
+        ["PASSPORT PASSEPORT", "P UTO L898902C3", "ERIKSSON", "12 AUG 1974"],
+        ["Führerschein", "MARTIN", "04.07.1988"],
+        ["CARTE D'IDENTITÉ", "MARTIN", "04 JUL / JUIL 88"],
+        ["居民身份证", "出生 1990年3月7日"],
+        ["運転免許証", "104882716"],
+        ["บัตรประจำตัวประชาชน", "104882716"],
+        // The number has the day of birth in it. No title was read.
+        ["BR 9191E", "110000199003070000"],
+        ["GOVERNMENT OF INDIA", "1234 5678 9012"],
+    ])
+    func titledCard(lines: [String]) {
+        #expect(PersonalDocument.isPresent(in: Self.signal(faces: 1, text: lines)))
+        // Without the portrait it takes the many short lines such a card has.
+        #expect(!PersonalDocument.isPresent(in: Self.signal(text: Array(lines.prefix(3)))))
+        #expect(PersonalDocument.isPresent(
+            in: Self.signal(text: lines + ["MARTIN", "ANNA LOUISE", "UTONA"])
+        ))
+    }
+
+    /// Numbers and names of nobody, as Vision read drawings of such cards.
+    @Test("Half a bank card is known by the words before its date", arguments: [
+        ["242 4242", "VALID THRU 12/31"],
+        ["UNION", "82 8282 8210", "VALID THRU 11/28"],
+        ["5566 5556", "GOOD THRU", "07/30"],
+        ["VALID", "THRU 05/28", "5555 4444"],
+        ["5555", "444", "GÜLTIG BIS 05/28"],
+        ["242 4242", "VÁLIDO HASTA 12/31"],
+        ["242 4242", "有効期限 12/31"],
+    ])
+    func halfACard(lines: [String]) {
+        #expect(PersonalDocument.isPresent(in: Self.signal(text: lines)))
+    }
+
+    @Test("A small passport page is known by its two dates")
+    func smallPassportPage() {
+        let page = ["UTONA PASSPORT / PASSEPORT", "9 MAR 1967", "27 NOV 2032"]
+        #expect(PersonalDocument.isPresent(in: Self.signal(text: page)))
+        #expect(!PersonalDocument.isPresent(in: Self.signal(text: Array(page.prefix(2)))))
+    }
+
+    @Test("A note with a PIN or a password needs no utility flag", arguments: [
+        ["PIN card 4921", "PIN phone 1370"],
+        ["Wi-Fi", "HarbourHome", "password:", "blue-Kettle-4921"],
+        ["email", "pw: Sommer2025"],
+        ["Mot de passe : lune-4921"],
+        ["パスワード4921"],
+    ])
+    func secrets(lines: [String]) {
+        let note = [("document", 0.79), ("sticky_note", 0.79), ("handwriting", 0.21)]
+        #expect(PersonalDocument.isPresent(in: Self.signal(labels: note, text: lines)))
+        // On no paper it is a wall, and on a board in a café it is for everybody.
+        #expect(!PersonalDocument.isPresent(in: Self.signal(text: lines)))
+        #expect(!PersonalDocument.isPresent(in: Self.signal(
+            labels: [("chalkboard", 0.8), ("handwriting", 0.5)], text: lines
+        )))
+    }
+
+    @Test("Notes, coupons and boards without them stay", arguments: [
+        ["SOUP 1370", "FISH 4921"], ["PIN BADGE 12", "MUSEUM"], ["SPINNING 4921"],
+        ["VALID UNTIL 12/31", "TWO FOR ONE"], ["242 4242", "12/31"],
+        ["PASSPORT CONTROL", "GATE 12"], ["VALID THRU 12/31/2024", "242 4242"],
+    ])
+    func notesOfNoSecret(lines: [String]) {
+        #expect(!PersonalDocument.isPresent(in: Self.signal(
+            labels: [("document", 0.79), ("handwriting", 0.21)], text: lines
+        )))
+    }
+
+    @Test("Signs, badges, menus and covers are no papers", arguments: [
+        ["PASSPORT CONTROL", "GATE 12", "12 AUG 2024", "10:45", "ALL PASSPORTS"],
+        ["EUROPEAN UNION", "UTOPIA", "PASSPORT"],
+        ["DRIVING LICENCE", "THEORY", "PRACTICE", "OPEN TODAY"],
+        ["PASSPORT TO THE STARS", "A NOVEL", "12 August 1949", "9780306406157"],
+        ["ANNUAL CONFERENCE", "12 JUNE 2024", "ANNA MARTIN", "SPEAKER", "104882716"],
+        ["CITY MARATHON", "12.05.2024", "10488", "ANNA", "FINISHER"],
+        ["HEALTH INSURANCE", "OPEN DAY", "12 MAY 2024", "CALL", "0800 1234567"],
+        ["SKI PASS", "12.02.2024", "104882716", "ADULT", "1 DAY"],
+        ["MENU", "SOUP 4", "FISH 14", "12.03.2021", "WINE 1998"],
+        ["You need a driving licence to hire one of our boats today", "12.03.2021", "A", "B", "C"],
+        ["CAFE 4a", "3 12 2020", "OPEN", "DAILY", "TEA"],
+        ["104882716", "123456789012345678", "TRACKING", "PARCEL"],
+    ])
+    func namesOnSigns(lines: [String]) {
+        for faces in 0...2 {
+            #expect(!PersonalDocument.isPresent(in: Self.signal(faces: faces, text: lines)))
+        }
+    }
+
     @Test("Photographs that merely contain writing are left alone", arguments: [
         ["WELCOME TO THE", "THEATRE OF DREAMS"],
         ["<3 <3 <3"],

@@ -292,7 +292,7 @@ public enum PipelineRules {
     /// Counts what has been learned since about pictures that may not even stay in a
     /// finished feed (`PersonalDocument`, `PageSizes`). It is gone over once for them and
     /// keeps its order: nothing else leaves it.
-    public static let walls = 1
+    public static let walls = 2
 
     /// Whether this feed state's retained queue is about to be retired whole.
     ///
@@ -388,6 +388,10 @@ public enum ReplayPipeline {
         // why this is a shared function rather than two lines here.
         var input = rawInput.normalized()
         let movedClocks = MovedClock.between(rawInput.assets, input.assets)
+        let assetsAsMarked = input.assets
+        input.assets = PersonalDocument.withoutTheirHearts(
+            input.assets, signals: input.signals
+        )
 
         putAwayOtherTakes(in: &input)
 
@@ -410,12 +414,17 @@ public enum ReplayPipeline {
         }
 
         let prefilterStart = ProcessInfo.processInfo.systemUptime
-        let prefilter = MetadataPrefilter.run(
-            assets: input.assets,
+        // This one still sees every heart. What it keeps out is not even counted, and one
+        // picture more or less in the library is another feed. The walls refuse it then.
+        var prefilter = MetadataPrefilter.run(
+            assets: assetsAsMarked,
             exclusions: MetadataExclusions(feedState: input.feedState),
             configuration: input.configuration,
             shown: feedIsFinished
                 ? Set(workingFeedState.queue.flatMap(\.orderedAssetIDs)) : []
+        )
+        prefilter.includedAssets = PersonalDocument.withoutTheirHearts(
+            prefilter.includedAssets, signals: input.signals
         )
         finishStage("metadataPrefilter", since: prefilterStart)
         let includedAssetIDs = Set(prefilter.includedAssets.map(\.stableID))

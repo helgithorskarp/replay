@@ -22,21 +22,68 @@ import Foundation
 ///     how it slid under every per-label bar here, so it is the SUM that is
 ///     asked. The utility flag is what keeps a flash-lit group photograph that
 ///     Vision half-reads as a document out of this.
+///  3. The title of a card or a page, and what is only filled in on somebody's own.
+///     On a note, a PIN or a password.
 ///
 /// Beyond what the other walls catch, the picture arm takes only a few frames:
 /// paper, cards, slides, menus, shop shelves.
 public enum PersonalDocument {
     static func isPresent(in signal: VisionSignals) -> Bool {
-        if isWritten(in: signal.recognizedText ?? []) { return true }
-        guard signal.isUtility else { return false }
-        return signal.sceneLabels.reduce(0) { sum, label in
+        let lines = signal.recognizedText ?? []
+        if isWritten(in: lines) || hasAPortrait(signal) && isTitled(lines) { return true }
+        return share(ofPaperIn: signal) >= paperShare
+            && (signal.isUtility || isANote(signal) && namesASecret(lines))
+    }
+
+    /// Whether this may be one of which too little was read: something useless that is half
+    /// a paper, or half a paper or something useless with letters in which nothing else is
+    /// to be seen but a portrait. Too little to refuse it, and enough that a heart on it
+    /// is none.
+    static func mayBePresent(in signal: VisionSignals) -> Bool {
+        let isHalfAPaper = share(ofPaperIn: signal) >= paperShare / 2
+        if signal.isUtility, isHalfAPaper { return true }
+        let hasAPortrait = hasAPortrait(signal)
+        // A drawing, a staircase and a shelf behind somebody have a name.
+        let sure = signal.sceneLabels.filter { $0.confidence >= 0.3 }
+        guard sure.allSatisfy({
+            surfaces.contains($0.label) || paper.contains($0.label)
+                || hasAPortrait && person.contains($0.label)
+        }) else { return false }
+        return isHalfAPaper || signal.isUtility
+            && (sure.isEmpty || signal.recognizedText?.isEmpty == false
+                || signal.textRegionCount ?? 0 >= 2)
+    }
+
+    /// Somebody who gives their card a heart wants to find it again, not to meet it in the
+    /// feed. This is asked once, before anything else reads a heart.
+    static func withoutTheirHearts(
+        _ assets: [AssetRecord], signals: [String: VisionSignals]
+    ) -> [AssetRecord] {
+        guard !RuleSwitches.isDisabled("papers.titles") else { return assets }
+        return assets.map { asset in
+            guard asset.isFavorite, let signal = signals[asset.stableID],
+                  isPresent(in: signal) || mayBePresent(in: signal) else { return asset }
+            return asset.withoutItsHeart
+        }
+    }
+
+    /// Not a board that hangs there for everybody to read.
+    private static func isANote(_ signal: VisionSignals) -> Bool {
+        !signal.sceneLabels.contains { $0.label == "chalkboard" && $0.confidence >= 0.3 }
+    }
+
+    private static func share(ofPaperIn signal: VisionSignals) -> Double {
+        signal.sceneLabels.reduce(0) { sum, label in
             paper.contains(label.label) ? sum + label.confidence : sum
-        } >= paperShare
+        }
     }
 
     /// Whether these words are a passport's strip or a card's number, also when
-    /// some of it was misread: a blurred strip, a card on its side.
+    /// some of it was misread: a blurred strip, a card on its side. Or those of an
+    /// identity card, which are several short lines.
     public static func isWritten(in lines: [RecognizedTextLine]) -> Bool {
+        if lines.count(where: { $0.text.count <= 40 }) >= 4, isTitled(lines) { return true }
+        if isHalfACard(lines) || isASmallPassportPage(lines) { return true }
         if lines.contains(where: {
             isMachineReadable($0.text) || isPaymentCard($0.text)
         }) { return true }
@@ -46,7 +93,8 @@ public enum PersonalDocument {
         } || holdsACardInPieces(lines) || showsMostOfACard(lines)
     }
 
-    /// These posts without the ones that show somebody's papers.
+    /// These posts without the pictures of somebody's papers. What else is in a post was
+    /// no paper, and it stays the post it was, with its heart.
     ///
     /// A finished feed keeps its stories whatever is learned later. This is an
     /// exception, and `PageSizes` the other one: the writing on a frame may be
@@ -57,10 +105,20 @@ public enum PersonalDocument {
         guard !RuleSwitches.isDisabled("wall.personalDocument") else {
             return queue
         }
-        return queue.filter { post in
-            !post.orderedAssetIDs.contains {
-                signals[$0].map(isPresent) ?? false
-            }
+        return queue.compactMap { post in
+            guard var rest = post.keepingOnly({ !(signals[$0].map(isPresent) ?? false) })
+            else { return nil }
+            guard rest.orderedAssetIDs.count < post.orderedAssetIDs.count,
+                  rest.orderedAssetIDs.count == 1 else { return rest }
+            rest.archetype = .heroShot
+            return post.archetype == .thenAndNow ? nil : rest
+        }
+    }
+
+    /// One face or two, as small as on a card: some print a second, paler one.
+    private static func hasAPortrait(_ signal: VisionSignals) -> Bool {
+        (1...2).contains(signal.faceCount) && signal.faceRects.contains {
+            (0.003...0.08).contains($0.width * $0.height)
         }
     }
 
@@ -69,6 +127,15 @@ public enum PersonalDocument {
         "envelope", "passport", "id_card", "credit_card"
     ]
     private static let paperShare = 0.30
+    /// What Vision says of a card or a sheet besides, and of the table it lies on.
+    private static let surfaces: Set<String> = [
+        "sign", "screenshot", "sticky_note", "calendar", "chart", "diagram",
+        "structure", "wood_processed", "material", "textile",
+    ]
+    private static let person: Set<String> = [
+        "people", "adult", "teen", "child", "baby", "clothing", "suit", "necktie", "jacket",
+        "eyeglasses", "optical_equipment",
+    ]
 
     /// The strip on a passport or identity card: a long unbroken run of
     /// capitals and digits padded with chevrons. Text recognition sometimes
@@ -195,7 +262,7 @@ public enum PersonalDocument {
     }
 
     /// 12/29, by itself or among words, and not as a part of 12/29/2024.
-    private static func namesAMonthOfAYear(_ text: String) -> Bool {
+    static func namesAMonthOfAYear(_ text: String) -> Bool {
         text.split { !($0.isNumber || $0 == "/") }.contains { word in
             let parts = word.split(separator: "/", omittingEmptySubsequences: false)
             return parts.map(\.count) == [2, 2]

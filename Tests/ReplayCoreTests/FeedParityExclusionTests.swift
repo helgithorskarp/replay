@@ -110,7 +110,8 @@ struct FeedParityExclusionTests {
             #expect(!known.isSuperset(of: post.orderedAssetIDs))
         }
 
-        // Unless one of them turns out to be somebody's papers.
+        // Unless one of them turns out to be somebody's papers. Then that picture goes,
+        // and the rest of its post stays.
         var read = signals
         let paper = shown[2].orderedAssetIDs[0]
         read[paper]?.recognizedText = [RecognizedTextLine(
@@ -120,9 +121,11 @@ struct FeedParityExclusionTests {
             assets: assets, signals: read, feedState: state,
             locked: true, finished: true
         ))
-        let left = shown.filter { !$0.orderedAssetIDs.contains(paper) }
-        #expect(left.count < shown.count)
-        #expect(Array(third.state.queue.prefix(left.count)) == left)
+        let left = shown.compactMap { $0.keepingOnly { $0 != paper } }
+        #expect(left.count == shown.count && left != shown)
+        #expect(third.state.queue.prefix(left.count).map(\.id) == left.map(\.id))
+        #expect(third.state.queue.prefix(left.count).map(\.orderedAssetIDs)
+            == left.map(\.orderedAssetIDs))
         #expect(!third.state.queue.contains {
             $0.orderedAssetIDs.contains(paper)
         })

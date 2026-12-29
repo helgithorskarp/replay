@@ -1,0 +1,196 @@
+import Foundation
+
+/// The third arm of `PersonalDocument`: identity cards, driving licences, residence
+/// permits, health cards, and a passport's page without its strip.
+///
+/// A title by itself is a sign over a counter, the cover of a passport, or a book. So it
+/// takes a date with its year or a long number too, which only somebody's own has.
+extension PersonalDocument {
+    static func isTitled(_ lines: [RecognizedTextLine]) -> Bool {
+        guard !RuleSwitches.isDisabled("papers.titles") else { return false }
+        // Most of what is written somewhere has no number in it, and is not looked at twice.
+        let numbered = lines.map(\.text).filter { $0.utf8.contains { (48...57).contains($0) } }
+            .map(words)
+        if numbered.contains(where: holdsACitizensNumber) || hasALicencesFields(numbered) {
+            return true
+        }
+        let hasANumber = numbered.contains(where: holdsALongNumber)
+        guard hasANumber || numbered.contains(where: holdsADate) else { return false }
+        let lines = lines.map { words(of: $0.text) }
+        func names(_ titles: [String]) -> Bool {
+            // A sentence about a licence is not one.
+            lines.filter { $0.count <= 8 }.map { " \($0.joined(separator: " ")) " }
+                .contains { line in titles.contains { line.contains(" \($0) ") } }
+        }
+        return hasANumber && names(insurances) || names(titles) || lines.contains { line in
+            !line.isEmpty && line.allSatisfy(passports.contains)
+                || titlesWithoutSpaces.contains(where: line.joined().contains)
+        }
+    }
+
+    /// A bank card of which the picture holds too few digits for `showsMostOfACard`. The
+    /// words that stand before the date on every card say what the digits are.
+    static func isHalfACard(_ lines: [RecognizedTextLine]) -> Bool {
+        guard !RuleSwitches.isDisabled("papers.titles") else { return false }
+        let digits = lines.map(\.text).filter {
+            $0.allSatisfy { $0.isASCII && $0.isNumber || " -".contains($0) }
+        }.reduce(0) { $0 + $1.count(where: \.isNumber) }
+        guard digits >= 7 else { return false }
+        return lines.indices.contains { at in
+            let pair = lines[at...].prefix(2)
+            return pair.contains { namesAMonthOfAYear($0.text) }
+                && holds(beforeACardsDate, in: pair.flatMap { words(of: $0.text) })
+        }
+    }
+
+    /// Its strip was not read, and beside the word for a passport stands the country. Two
+    /// dates are the day somebody was born and the day it runs out.
+    static func isASmallPassportPage(_ lines: [RecognizedTextLine]) -> Bool {
+        guard !RuleSwitches.isDisabled("papers.titles") else { return false }
+        let lines = lines.map { words(of: $0.text) }
+        return lines.contains { $0.count <= 8 && $0.contains(where: passports.contains) }
+            && lines.count(where: holdsADate) >= 2
+    }
+
+    /// PIN card 4921, password: something. Only on paper does it mean anything.
+    static func namesASecret(_ lines: [RecognizedTextLine]) -> Bool {
+        guard !RuleSwitches.isDisabled("papers.titles") else { return false }
+        return lines.map { words(of: $0.text) }.contains { line in
+            holds(passwords, in: line) || line.contains("pin") && line.contains {
+                (4...8).contains($0.count) && $0.allSatisfy(\.isNumber)
+            }
+        }
+    }
+
+    /// Whether one of these stands there as words of its own. Scripts without spaces have
+    /// no such thing.
+    private static func holds(_ names: [String], in line: [String]) -> Bool {
+        let spaced = " \(line.joined(separator: " ")) ", joined = line.joined()
+        return names.contains {
+            hasSpaces($0) ? spaced.contains(" \($0) ") : joined.contains($0)
+        }
+    }
+
+    private static func hasSpaces(_ name: String) -> Bool {
+        name.unicodeScalars.allSatisfy { $0.value < 0x0E00 }
+    }
+
+    /// Words and numbers, in small letters without accents.
+    private static func words(of text: String) -> [String] {
+        (text.utf8.allSatisfy { $0 < 128 } ? text.lowercased() : text.folding(
+            options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil
+        ))
+        .split { !($0.isLetter || $0.isNumber) }.map(String.init)
+    }
+
+    private static func number(_ word: String, in range: ClosedRange<Int>) -> Bool {
+        word.count <= 4 && Int(word).map(range.contains) ?? false
+    }
+
+    /// 04.07.1988, 1988-07-04, 4 JUL 1988, 04 JUL / JUIL 88, 1988年7月4日.
+    private static func holdsADate(_ line: [String]) -> Bool {
+        let line = line.flatMap { $0.split { "年月日년월일".contains($0) }.map(String.init) }
+        return line.indices.contains { at in
+            let next = Array(line[at...].prefix(4))
+            guard next.count >= 3 else { return false }
+            let years = 1_900...2_100
+            if number(next[0], in: years) {
+                return number(next[1], in: 1...12) && number(next[2], in: 1...31)
+            }
+            func isAMonth(_ word: String) -> Bool {
+                (3...10).contains(word.count) && word.allSatisfy(\.isLetter)
+            }
+            guard number(next[0], in: 1...31) else { return false }
+            if number(next[1], in: 1...31) { return number(next[2], in: years) }
+            return isAMonth(next[1]) && (number(next[2], in: years) || next.count == 4
+                && isAMonth(next[2]) && next[3].count >= 2 && number(next[3], in: 0...2_100))
+        }
+    }
+
+    /// L898902C3, 104882716, 1234 5678 9012, 078-05-1120. Not a telephone number, which
+    /// begins with a nought, and none with fewer digits.
+    private static func holdsALongNumber(_ line: [String]) -> Bool {
+        let numbers = line.filter { $0.allSatisfy(\.isNumber) }.map(\.count)
+        return numbers == [4, 4, 4] || numbers == [3, 2, 4] || line.contains { word in
+            (8...20).contains(word.count) && !word.hasPrefix("0")
+                && word.count(where: \.isNumber) >= 6 && word.allSatisfy(\.isASCII)
+        }
+    }
+
+    /// The number of a citizen of China, whose middle is the day they were born. Of
+    /// other numbers as long hardly one has a province in front and a day there.
+    private static func holdsACitizensNumber(_ line: [String]) -> Bool {
+        line.contains { word in
+            guard word.count == 18, word.dropLast().allSatisfy({ $0.isASCII && $0.isNumber }),
+                  word.last?.isNumber == true || word.last == "x"
+            else { return false }
+            let digits = Array(word)
+            func part(_ range: Range<Int>) -> String { String(digits[range]) }
+            return number(part(0..<2), in: 11...83) && number(part(6..<10), in: 1_900...2_100)
+                && number(part(10..<12), in: 1...12) && number(part(12..<14), in: 1...31)
+        }
+    }
+
+    /// In half the world the fields of a driving licence are numbered alike: 3 is when
+    /// somebody was born, 4a and 4b since when and until when it holds.
+    private static func hasALicencesFields(_ lines: [[String]]) -> Bool {
+        var fields: Set<String> = []
+        for line in lines {
+            for at in line.indices where ["3", "4a", "4b"].contains(line[at]) {
+                let date = line[(at + 1)...].prefix(3)
+                if date.count == 3, zip(date, [1...31, 1...12, 0...2_100]).allSatisfy({
+                    $0.count >= 2 && number($0, in: $1)
+                }) { fields.insert(line[at]) }
+            }
+        }
+        return fields.count >= 2
+    }
+
+    /// Nothing else may stand in the line: PASSPORT CONTROL is a sign.
+    private static let passports: Set<String> = [
+        "passport", "passeport", "pasaporte", "passaporto", "passaporte", "reisepass", "паспорт",
+    ]
+    private static let titles = [
+        "driving licence", "driving license", "driver licence", "driver license",
+        "driver s licence", "driver s license", "drivers license", "drivers licence",
+        "permis de conduire", "permiso de conduccion", "permiso de conducir",
+        "licencia de conducir", "licencia de conduccion", "patente di guida",
+        "carta de conducao", "carteira nacional de habilitacao", "fuhrerschein", "rijbewijs",
+        "korkort", "kørekort", "førerkort", "okuskirteini", "ajokortti", "prawo jazdy",
+        "surucu belgesi", "giay phep lai xe", "водительское удостоверение", "identity card",
+        "identification card", "carte d identite", "personalausweis",
+        "carte nationale d identite", "documento nacional de identidad", "carta d identita",
+        "cedula de ciudadania", "credencial para votar", "cartao de cidadao",
+        "carteira de identidade", "identiteitskaart", "identitetskort", "nafnskirteini",
+        "henkilokortti", "dowod osobisty", "kimlik karti", "can cuoc cong dan",
+        "residence permit", "titre de sejour", "aufenthaltstitel", "permiso de residencia",
+        "permesso di soggiorno", "permanent resident", "employment authorization",
+    ]
+    /// Also the name of a business, and on its sign may be a date.
+    private static let insurances = [
+        "health insurance", "health card", "insurance card", "medicare", "social security",
+        "gesundheitskarte", "assurance maladie", "tarjeta sanitaria", "tessera sanitaria",
+        "government of india", "income tax department",
+    ]
+    private static let beforeACardsDate = [
+        "valid thru", "good thru", "valid until", "valid through", "expires",
+        "expiry", "gultig bis", "valable jusqu au", "expire fin", "expire a fin",
+        "valido hasta", "valida hasta", "vence", "valido fino a", "scade", "scadenza",
+        "valido ate", "valida ate", "validade", "geldig tot", "gyldig til", "utløper",
+        "giltig till", "gildir til", "voimassa", "wazna do", "son kullanma", "действительна до",
+        "有効期限", "有效期", "유효기간",
+    ].map { hasSpaces($0) ? $0 : words(of: $0).joined() }
+    private static let passwords = [
+        "password", "passwords", "passcode", "pw", "pwd", "passwort", "kennwort",
+        "mot de passe", "contrasena", "senha", "palavra passe", "wachtwoord", "losenord",
+        "adgangskode", "passord", "lykilorð", "salasana", "hasło", "sifre", "пароль",
+        "密码", "密碼", "パスワード", "비밀번호",
+    ].map { hasSpaces($0) ? $0 : words(of: $0).joined() }
+    /// Found once the text reader is told to read these scripts.
+    private static let titlesWithoutSpaces = [
+        "身份证", "身分證", "驾驶证", "駕駛執照", "护照", "護照", "居留证", "居留證",
+        "運転免許証", "在留カード", "個人番号カード", "保険者証", "保険証",
+        "주민등록증", "운전면허증", "외국인등록증", "بطاقة الهوية", "رخصة القيادة", "جواز سفر",
+        "บัตรประจำตัวประชาชน", "ใบอนุญาตขับ",
+    ].map { words(of: $0).joined() }
+}

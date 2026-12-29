@@ -1842,3 +1842,12 @@ private struct ReplayUnionFind {
         }
     }
 }
+
+extension AssetRecord {
+    /// The same picture as it would be judged if nobody had marked it.
+    var withoutItsHeart: AssetRecord {
+        var asset = self
+        asset.isFavorite = false
+        return asset
+    }
+}
