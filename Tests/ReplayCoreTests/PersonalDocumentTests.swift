@@ -203,7 +203,7 @@ struct PersonalDocumentTests {
     }
 
     @Test("Photographs that merely contain writing are left alone", arguments: [
-        ["WELCOME TO THE", "THEATRE OF DREAMS"],
+        ["WELCOME TO THE", "HOUSE OF WONDERS"],
         ["<3 <3 <3"],
         ["GATE 12", "10:45"],
         ["354 555 0199 0000"],
