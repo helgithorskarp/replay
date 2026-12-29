@@ -193,7 +193,8 @@ final class PhoneStateTests: XCTestCase {
 
     // MARK: The end of what is ready
 
-    /// "New posts appear here by themselves", and a phone that locks itself ends the work.
+    /// "New posts appear here by themselves", and a phone that locks itself ends the work. One
+    /// that is too hot to look at anything goes dark, or it would never cool.
     func testThePhoneStaysAwakeBehindTheLastPostWhileItLooks() async throws {
         let phone = try await phone(with: 700)
         PhoneState.tell(["REPLAY_PACE": "40", "REPLAY_HEAT": "nominal,7:critical"])
@@ -204,6 +205,11 @@ final class PhoneStateTests: XCTestCase {
         XCTAssertFalse(model.needsScreen, "somebody reads")
         phone.swipe(by: 1_000)
         XCTAssertTrue(phone.isAtTheEnd)
+        // The heat holds the pass where it is for the rest of this test.
+        await wait(20, for: "it stands still") { model.isCoolingDown }
+        XCTAssertTrue(model.isIndexing)
+        XCTAssertFalse(model.needsScreen, "it cools")
+        model.isCoolingDown = false
         XCTAssertTrue(model.needsScreen)
 
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
@@ -220,6 +226,10 @@ final class PhoneStateTests: XCTestCase {
         await wait(5, for: "and lets go of it") { !screen.isIdleTimerDisabled }
         model.setSceneActive(true)
         await wait(5, for: "and takes it again") { screen.isIdleTimerDisabled }
+        model.isCoolingDown = true
+        await wait(5, for: "a hot phone goes dark") { !screen.isIdleTimerDisabled }
+        model.isCoolingDown = false
+        await wait(5, for: "and stays awake once it looks again") { screen.isIdleTimerDisabled }
 
         // Another page, and the page goes.
         phone.swipe(by: -1)
