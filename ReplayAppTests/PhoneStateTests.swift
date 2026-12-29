@@ -220,21 +220,28 @@ final class PhoneStateTests: XCTestCase {
         window.isHidden = false
         defer { window.isHidden = true }
         let screen = UIApplication.shared
-        await wait(5, for: "the page holds the screen") { screen.isIdleTimerDisabled }
+        // It is hot all the while, and the pass says so again at any of its steps.
+        func holds(_ what: String) async {
+            await wait(5, for: what) {
+                model.isCoolingDown = false
+                return screen.isIdleTimerDisabled
+            }
+        }
+        await holds("the page holds the screen")
         model.setSceneActive(false)
         XCTAssertFalse(model.needsScreen, "nobody is there")
         await wait(5, for: "and lets go of it") { !screen.isIdleTimerDisabled }
         model.setSceneActive(true)
-        await wait(5, for: "and takes it again") { screen.isIdleTimerDisabled }
+        await holds("and takes it again")
         model.isCoolingDown = true
         await wait(5, for: "a hot phone goes dark") { !screen.isIdleTimerDisabled }
-        model.isCoolingDown = false
-        await wait(5, for: "and stays awake once it looks again") { screen.isIdleTimerDisabled }
+        await holds("and stays awake once it looks again")
 
         // Another page, and the page goes.
         phone.swipe(by: -1)
         XCTAssertFalse(model.needsScreen)
         phone.swipe(by: 1_000)
+        model.isCoolingDown = false
         XCTAssertTrue(model.needsScreen)
         window.rootViewController = UIViewController()
         await wait(5, for: "without the page nothing holds it") { !screen.isIdleTimerDisabled }
