@@ -49,7 +49,7 @@ public enum RuleSwitches {
     public static let knownNames: Set<String> = [
         // events (1), places (1): which phone, which town.
         "events.twoThreads", "places.zeroIsNone",
-        // editor (18): one question, "would anybody stop on this photograph", asked
+        // editor (19): one question, "would anybody stop on this photograph", asked
         // wherever a frame earns or loses its place: which frames a story draws, what
         // a post keeps, what it opens on, whether it runs, and what the reader meets
         // first.
@@ -57,7 +57,8 @@ public enum RuleSwitches {
         "rank.bestTakesTheSeat", "rank.editor", "rank.editorCollections", "rank.editorOpener",
         "rank.editorLooksAgain", "rank.editorRepeats", "rank.editorWithdraws",
         "rank.barKnowsTheFeed", "rank.interestQuality",
-        "rank.lonePictureCarries", "rank.lonesOfAKind", "rank.oneJourneyOnePost",
+        "rank.lonePictureCarries", "rank.lonesOfAKind",
+        "rank.oneGroundOnePost", "rank.oneJourneyOnePost",
         "rank.plainPageGoes", "rank.plainPictureOpens",
         "rank.scrapsGo", "rank.storefront", "rank.subjectByPrint",
         // assembly (8)

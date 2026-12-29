@@ -17,6 +17,7 @@ struct JourneyTests {
         var off = 0.0
         var worth = 0.5
         var clip = false
+        var faces = 0
     }
 
     private static let may = Date(timeIntervalSince1970: 1_714_521_600)
@@ -82,7 +83,13 @@ struct JourneyTests {
             var vector = [Double](repeating: 0, count: 256)
             let axis = one.axis ?? 20 + at, turned = 2 * asin(one.off / 2)
             (vector[2 * axis], vector[2 * axis + 1]) = (cos(turned), sin(turned))
-            signals[one.id] = VisionSignals(assetID: one.id, aestheticScore: 0.6, featureVector: vector)
+            signals[one.id] = VisionSignals(
+                assetID: one.id, aestheticScore: 0.6,
+                faceRects: (0..<one.faces).map { _ in
+                    NormalizedRect(x: 0.4, y: 0.3, width: 0.2, height: 0.2)
+                },
+                featureVector: vector
+            )
         }
         let byID = Dictionary(uniqueKeysWithValues: assets.map { ($0.stableID, $0) })
         let places = PlaceIdentity.build(assets: assets, deviceTimeZone: .gmt)
@@ -195,6 +202,59 @@ struct JourneyTests {
         #expect(try feed(days, loved: [loved]).count == 3)
         let two = days.prefix(2).map { $0 }
         #expect(try feed(two).count == 2, "two pictures are no journey")
+    }
+
+    // MARK: - Where somebody goes and does not live
+
+    /// A club five kilometres from home, and a hall next to it.
+    private static let club = Coordinate(latitude: -30.05, longitude: -20.0)
+    private static let hall = Coordinate(latitude: -30.056, longitude: -20.0)
+
+    private func withOthers(_ days: [Double], at spot: Coordinate = club) -> [[Picture]] {
+        days.map { [Picture(id: "a\(Int($0))", day: $0, spot: spot, faces: 1)] }
+    }
+
+    /// It opens on the best of them, goes on by the clock, and names the time and no place.
+    @Test func whatAYearAtOnePlaceLeftOverIsOnePost() throws {
+        var year = withOthers([41, 120, 400])
+        year[1][0].worth = 0.9
+        let posts = try feed(year + withOthers([90], at: Self.hall))
+        #expect(pictures(posts) == [["a120", "a41", "a400"], ["a90"]])
+        #expect(posts[0].id == "post a41")
+        #expect(posts[0].captionInputs?.placeName == nil)
+        #expect(try feed(year, withJourneys: false).count == 3)
+        // One of them shows nobody.
+        year[2][0].faces = 0
+        #expect(try feed(year).count == 3)
+        year[2][0].faces = 1
+        // A town stands over each of them already.
+        #expect(try feed(year, place: "Harbour City").count == 3)
+        #expect(try feed(withOthers([41, 120, 407])).count == 3)
+    }
+
+    /// Who takes a picture there at night may sleep there, and who is there on every fourth of
+    /// their days lives there as well.
+    @Test func aPlaceSomebodyLivesInTooStaysApart() throws {
+        let year = withOthers([41, 120, 200])
+        #expect(try feed(year).count == 1)
+        for hour in [23.0, 4] {
+            let night = Picture(id: "night", day: 80 + (hour - 12) / 24, spot: Self.club)
+            #expect(try feed(year, library: Self.atHome + [night]).count == 3)
+        }
+        let days = (0..<9).map { Picture(id: "day\($0)", day: 210 + Double($0), spot: Self.club) }
+        #expect(try feed(year, library: Self.atHome + days).count == 3)
+        #expect(try feed(year, library: Self.atHome + days.dropLast()).count == 1)
+    }
+
+    @Test func whatComesTwiceThereStaysApart() throws {
+        var year = withOthers([41, 80, 120, 200])
+        (year[0][0].axis, year[1][0].axis, year[1][0].off) = (1, 1, 0.39)
+        #expect(pictures(try feed(year)) == [["a41", "a120", "a200"], ["a80"]])
+        year[1][0].off = 0.41
+        #expect(pictures(try feed(year)) == [["a41", "a80", "a120", "a200"]])
+        // Eight pictures, and the ninth begins another post, which one alone is not.
+        let many = (0..<9).map { 41 + Double($0) * 20 }
+        #expect(try feed(withOthers(many)).map(\.orderedAssetIDs.count) == [8, 1])
     }
 
     // MARK: - What it says
