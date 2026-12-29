@@ -2,8 +2,8 @@ import Foundation
 
 /// Lone pictures that belong together become one post.
 ///
-/// Pictures of one kind of thing, taken on different days, would each be a post of one
-/// picture, far from each other. A rule says which of them belong together, and one step
+/// Whoever has a small child takes a picture of it nearly every day, and each was a post of
+/// its own, one after the other. A rule says which of them belong together, and one step
 /// makes the post. It stands where the first of them stood and keeps that one's id, and
 /// nothing else moves.
 extension FeedRanker {
@@ -88,6 +88,34 @@ extension FeedRanker {
             if its.count > 1 { join(its, byTheClock: oldest?.id == loved.orderedAssetIDs[0]) }
         }
 
+        if !RuleSwitches.isDisabled("rank.childByMonth"),
+           let child = SmallChild(with: free.map(\.id), context: context, day: day) {
+            // A month that is told takes in what came since, unless somebody has read it.
+            let read = ReplayPipeline.seenPostIDs(in: context.feedState)
+            for (at, post) in queue.enumerated()
+            where at >= untouchedPosts && post.provenance.clusterID.hasPrefix(gathered)
+                && !read.contains(post.id) && !isJudged(post) {
+                let more = child.month(from: free, joining: post.orderedAssetIDs)
+                guard let first = more.first else { continue }
+                var host = prepared[first.index]
+                host.spec = post
+                grown.append(together(
+                    host, more.map { prepared[$0.index].spec },
+                    assetsByID: assetsByID, context: context
+                ).spec)
+                gone += more.map(\.index)
+                take(more)
+            }
+            for (kind, least) in SmallChild.least {
+                var left = free.filter { child.kind($0.id) == kind }
+                    .sorted { ($0.day, $0.id) < ($1.day, $1.id) }
+                while let first = left.first {
+                    var month = child.month(from: left, joining: [])
+                    if month.count >= least { join(month) } else { month = [first] }
+                    left.removeAll { one in month.contains { $0.index == one.index } }
+                }
+            }
+        }
         if !RuleSwitches.isDisabled("rank.lonesOfAKind") {
             for group in lookalikes(among: free, context: context) { join(group, byTheClock: true) }
         }
@@ -183,6 +211,88 @@ extension FeedRanker {
             groups[other] = []
         }
         return groups.filter { $0.count >= least }.map { $0.map { things[$0] } }
+    }
+
+    /// Which lone pictures show the small child of the house in one month.
+    ///
+    /// Read off the test libraries: in that of a parent most lone posts showed the same small
+    /// children, and no other had three such pictures within six weeks.
+    private struct SmallChild {
+        /// A baby from three pictures on. Three days of a bigger child read as unrelated.
+        static let least = [("baby", 3), ("child", 4)]
+        /// Four lie on two pages, each as large as it was. A fifth makes a page of three, with
+        /// two pictures at a quarter of their size.
+        private static let most = 4
+        private static let month = 31
+        /// A child that lives here is there on every fourth day with pictures, and on five
+        /// days at least, in the three months before and after.
+        private static let around = 90, daysAtHome = 5, shareOfDays = 0.25
+
+        private let context: RankingContext
+        private let day: (String) -> Int?
+        private var days: Set<Int> = []
+        private var itsDays: Set<Int> = []
+
+        /// Nil where none of these pictures shows one, which is so for most people.
+        init?(with alone: [String], context: RankingContext, day: @escaping (String) -> Int?) {
+            self.context = context
+            self.day = day
+            guard alone.contains(where: { kind($0) != nil }) else { return nil }
+            for asset in context.assets where context.offered.contains(asset.stableID) {
+                guard let day = day(asset.stableID) else { continue }
+                days.insert(day)
+                if kind(asset.stableID) != nil { itsDays.insert(day) }
+            }
+        }
+
+        /// A baby, a bigger child, or neither.
+        func kind(_ id: String) -> String? {
+            let baby = shows(id, "baby", context: context), child = shows(id, "child", context: context)
+            if baby >= 0.3, baby >= child { return "baby" }
+            return child >= 0.6 && child > shows(id, "teen", context: context) ? "child" : nil
+        }
+
+        /// A picture from the bath or the beach may stand alone, and is not collected. These are
+        /// the words the phone has for it (`supportedIdentifiers`), and of the first three the
+        /// least it says is enough.
+        private func isDressed(_ id: String) -> Bool {
+            ["bath", "shower", "diaper"].allSatisfy { shows(id, $0, context: context) < 0.05 }
+                && ["bathroom", "swimsuit", "swimming", "jacuzzi", "sunbathing"]
+                .allSatisfy { shows(id, $0, context: context) < 0.15 }
+        }
+
+        /// A visitor's baby is no part of this life.
+        private func livesHere(_ id: String) -> Bool {
+            guard let day = day(id) else { return false }
+            let near = day - Self.around...day + Self.around
+            let its = itsDays.count(where: near.contains)
+            return its >= Self.daysAtHome
+                && Double(its) >= Self.shareOfDays * Double(days.count(where: near.contains))
+        }
+
+        /// The first of these, by the clock, that make one month with those already in it.
+        func month(from alone: [Lone], joining own: [String]) -> [Lone] {
+            var month: [Lone] = []
+            for one in alone.sorted(by: { ($0.day, $0.id) < ($1.day, $1.id) })
+            where own.count + month.count < Self.most && isDressed(one.id) && livesHere(one.id)
+                && isOneMonth(own + month.map(\.id) + [one.id]) {
+                month.append(one)
+            }
+            return month
+        }
+
+        private func isOneMonth(_ ids: [String]) -> Bool {
+            let kinds = Set(ids.map(kind)), days = ids.compactMap(day).sorted()
+            guard kinds.count == 1, kinds != [nil], Set(days).count == ids.count,
+                  let first = days.first, let last = days.last, last - first <= Self.month,
+                  let newest = ids.last else { return false }
+            return ids.dropLast().allSatisfy {
+                ReplayMath.vectorDistance(
+                    context.signals[newest]?.featureVector ?? [],
+                    context.signals[$0]?.featureVector ?? []
+                ).map { $0 >= sameAgain } ?? false
+            }
+        }
     }
 }
 

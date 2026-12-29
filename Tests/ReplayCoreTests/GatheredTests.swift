@@ -118,9 +118,190 @@ struct GatheredTests {
         return (selected.dropFirst(ahead).map { prepared[$0].spec }, outcome.grown)
     }
 
+    private func babies(_ days: [Double], _ shows: [String: Double] = ["baby": 0.9]) -> [Lone] {
+        days.map { Lone(id: "d\(Int($0))", day: $0, shows: shows) }
+    }
     private func pictures(_ feed: (posts: [PostSpec], grown: [PostSpec])) -> [[String]] {
         feed.posts.map(\.orderedAssetIDs)
     }
+    /// Days on which the child of the house is there too.
+    private let atHome = (0..<8).map { Lone(id: "home\($0)", day: Double($0 * 4) + 1) }
+
+    // MARK: - A small child
+
+    /// One picture nearly every day, and one post after the other.
+    @Test func aSmallChildIsToldMonthByMonth() {
+        let feed = feed(babies((0..<20).map { Double($0 * 3) }))
+        #expect(pictures(feed) == [
+            ["d0", "d3", "d6", "d9"], ["d12", "d15", "d18", "d21"], ["d24", "d27", "d30", "d33"],
+            ["d36", "d39", "d42", "d45"], ["d48", "d51", "d54", "d57"],
+        ])
+        #expect(feed.posts.map(\.headline) == ["May 2024", "May 2024", "May to June 2024", "June 2024", "June 2024"])
+        #expect(feed.posts.allSatisfy { $0.subhead.isEmpty })
+    }
+
+    /// It stands where the first of them stood, and what is between them stays there.
+    @Test func thePostStandsWhereTheFirstStood() {
+        let feed = feed([
+            Lone(id: "c", day: 9), Lone(id: "sheep", day: 90, shows: [:]),
+            Lone(id: "a", day: 1), Lone(id: "kite", day: 95, shows: [:]), Lone(id: "b", day: 5),
+        ], unseen: atHome)
+        #expect(pictures(feed) == [["c", "a", "b"], ["sheep"], ["kite"]])
+        let post = feed.posts[0]
+        #expect(post.id == "post c" && post.trackID == "song of c")
+        #expect(post.archetype == .montage)
+        #expect(post.provenance.eventIDs == ["event a", "event b", "event c"])
+        // It is a telling of none of its days, and says of nobody what it shows.
+        #expect(post.provenance.clusterID == "gathered:c")
+        #expect(!RankingPolicy.occasionScaleLenses.contains(post.provenance.lens))
+        #expect(post.madeOf?.map(\.id) == ["post c", "post a", "post b"])
+        #expect(post.captionInputs?.assetCount == 3)
+    }
+
+    @Test func aVisitorsBabyStaysAlone() {
+        #expect(feed(babies([0, 1, 2])).posts.count == 3)
+        // Nor one that is there on five days of a life full of others.
+        let life = (0..<30).map { Lone(id: "life\($0)", day: Double($0), shows: [:]) }
+        #expect(feed(babies([0, 1, 2, 3, 4]), unseen: life).posts.count == 5)
+        #expect(feed(babies([0, 1, 2, 3, 4])).posts.count == 2)
+    }
+
+    /// Three days of a bigger child are three unrelated days, and it is not the baby.
+    @Test func aBiggerChildNeedsFour() {
+        #expect(feed(babies([0, 3, 6], ["child": 0.8]), unseen: atHome).posts.count == 3)
+        #expect(feed(babies([0, 3, 6, 9], ["child": 0.8]), unseen: atHome).posts.count == 1)
+        let both = babies([0, 3], ["baby": 0.9]) + babies([6, 9, 12], ["child": 0.8, "baby": 0.4])
+        #expect(feed(both, unseen: atHome).posts.count == 5)
+    }
+
+    @Test func aTeenagersYearStaysAsItIs() {
+        let year = babies((0..<26).map { Double($0 * 14) }, ["child": 0.8])
+        #expect(feed(year).posts.count == 26)
+        let named = babies((0..<20).map { Double($0 * 3) }, ["child": 0.7, "teen": 0.8])
+        #expect(feed(named).posts.count == 20)
+    }
+
+    @Test func aMonthIsAMonthAndNoPictureTwice() {
+        #expect(feed(babies([0, 15, 31]), unseen: atHome).posts.count == 1)
+        #expect(feed(babies([0, 15, 32]), unseen: atHome).posts.count == 3)
+        // Two of one day, and the same one again.
+        #expect(feed(babies([0, 3]) + [Lone(id: "again", day: 3.2)], unseen: atHome).posts.count == 3)
+        func again(_ off: Double) -> Int {
+            feed([
+                Lone(id: "a", day: 0, axis: 0), Lone(id: "b", day: 3, axis: 0, off: off),
+                Lone(id: "c", day: 6, axis: 1),
+            ], unseen: atHome).posts.count
+        }
+        #expect(again(0.35) == 3)
+        #expect(again(0.45) == 1)
+    }
+
+    /// What was taken in the bath or at the beach may stand alone.
+    @Test func aChildThatBathesStaysAlone() {
+        for word in [
+            "bath", "bathroom", "shower", "diaper", "swimsuit", "swimming", "jacuzzi", "sunbathing",
+        ] {
+            let bathing = Lone(id: "bathing", day: 6, shows: ["baby": 0.9, word: 0.2])
+            #expect(feed(babies([0, 3]) + [bathing], unseen: atHome).posts.count == 3, "\(word)")
+        }
+        let garden = Lone(id: "garden", day: 6, shows: ["baby": 0.9, "swimsuit": 0.1, "grass": 0.8])
+        #expect(feed(babies([0, 3]) + [garden], unseen: atHome).posts.count == 1)
+    }
+
+    /// A town that is true of one picture is not said of all.
+    @Test func aPlaceOnlyIfAllShareIt() {
+        func heading(_ places: [String?]) -> [String] {
+            let lone = zip(babies([0, 3, 6]), places).map { one, place in
+                var one = one; one.place = place; return one
+            }
+            return feed(lone, unseen: atHome).posts.map(\.headline)
+        }
+        #expect(heading([nil, nil, nil]) == ["May 1 to 7, 2024"])
+        #expect(heading(["Kyoto", nil, "Kyoto"]) == ["May 1 to 7, 2024"])
+    }
+
+    /// A heading that names a holiday is true of that day only, so such a picture joins no month.
+    @Test func christmasIsNoDayOfAMonth() {
+        var month = babies([0, 3, 6, 9])
+        month[3].holiday = "Christmas"
+        #expect(pictures(feed(month, unseen: atHome)) == [["d0", "d3", "d6"], ["d9"]])
+        var trees = birds([0, 370, 735])
+        for at in trees.indices { trees[at].holiday = "Christmas" }
+        #expect(feed(trees).posts.count == 3)
+    }
+
+    // MARK: - What stays as it is
+
+    @Test func theFirstTenAndWhatIsJudgedStay() {
+        let three = babies([0, 3, 6]), apart = [["d0"], ["d3"], ["d6"]]
+        #expect(pictures(feed(three, unseen: atHome)) == [["d0", "d3", "d6"]])
+        // The first of them is the tenth post.
+        #expect(pictures(feed(three, ahead: 9, unseen: atHome)) == apart)
+        #expect(feed(babies([0, 3, 6, 9]), ahead: 9, unseen: atHome).posts.map(\.orderedAssetIDs.count) == [1, 3])
+        // What is up already stands before them.
+        let up = (0..<4).map { Lone(id: "up\($0)", day: -300, shows: [:]) }
+        let queue = up.map { Self.spec([$0.id], at: Self.may, .heroShot) }
+        #expect(feed(three, ahead: 6, unseen: atHome, queue: queue, of: up).posts.count == 1)
+
+        let post = Self.spec(["d3"], at: Self.may, .heroShot)
+        let heart = ReaderChoices(loved: [LovedPost(post: post, lovedAt: Self.may)])
+        #expect(pictures(feed(three, unseen: atHome, choices: heart)) == apart)
+        #expect(pictures(feed(three, unseen: atHome, liked: ["post d3"])) == apart)
+        let hidden = ReaderChoices(hidden: [HiddenChoice(post: post, hiddenAt: Self.may, isStory: true)])
+        #expect(pictures(feed(three, unseen: atHome, choices: hidden)) == apart)
+        func with(_ change: (inout Lone) -> Void) -> Int {
+            var three = three
+            change(&three[1])
+            return feed(three, unseen: atHome).posts.count
+        }
+        #expect(with { $0.favorite = true } == 1, "a heart in Photos parts nobody")
+        #expect(with { $0.clip = true } == 3)
+        #expect(with { $0.archetype = .thenAndNow } == 3)
+        #expect(feed(three, unseen: atHome, first: true).posts.count == 3)
+    }
+
+    // MARK: - When the feed is made again
+
+    /// A month takes in what came since, up to four, unless somebody has read it.
+    @Test func aMonthGrowsUntilItIsRead() throws {
+        let before = babies([0, 3, 6]), up = (0..<10).map { Lone(id: "up\($0)", day: -300, shows: [:]) }
+        let month = feed(before, unseen: atHome).posts[0]
+        let queue = up.map { Self.spec([$0.id], at: Self.may, .heroShot) } + [month]
+        let new = babies([9, 12, 15, 60])
+        func later(
+            _ choices: ReaderChoices = ReaderChoices(), read: Set<String> = [], finished: Bool = false
+        ) -> (posts: [PostSpec], grown: [PostSpec]) {
+            feed(
+                new, unseen: atHome, queue: queue, of: up + before, choices: choices, read: read,
+                finished: finished
+            )
+        }
+        let grown = later()
+        #expect(grown.grown.map(\.orderedAssetIDs) == [["d0", "d3", "d6", "d9"]])
+        #expect(grown.grown.map(\.id) == [month.id])
+        let post = try #require(grown.grown.first)
+        #expect(post.provenance.clusterID == month.provenance.clusterID)
+        #expect(post.headline == "May 2024")
+        #expect(post.madeOf?.count == 4)
+        #expect(pictures(grown) == [["d12"], ["d15"], ["d60"]])
+        #expect(later(read: [month.id]).grown.isEmpty)
+        // What was taken today comes as a post of its own once the feed is finished, or its
+        // month would take it to a place far behind.
+        #expect(later(finished: true).grown.isEmpty)
+        #expect(pictures(later(finished: true)) == [["d9"], ["d12"], ["d15"], ["d60"]])
+        #expect(later(ReaderChoices(loved: [LovedPost(post: month, lovedAt: Self.may)])).grown.isEmpty)
+    }
+
+    /// A heart belongs to the pictures: a feed that is made from nothing gives them back as
+    /// one post, also where the rule would choose others.
+    @Test func whatGotAHeartIsThatPostAgain() {
+        let month = feed(babies([0, 3, 6]), unseen: atHome).posts[0]
+        let heart = ReaderChoices(loved: [LovedPost(post: month, lovedAt: Self.may)])
+        let again = feed(babies([-3, 0, 3, 6, 9, 12]), unseen: atHome, choices: heart)
+        #expect(pictures(again) == [["d-3", "d9", "d12"], ["d0", "d3", "d6"]])
+        #expect(heart.isLoved(again.posts[1]))
+    }
+
     // MARK: - One kind of thing
 
     private func birds(_ days: [Double], off: [Double] = [], apart: Double = 0.6) -> [Lone] {
@@ -172,6 +353,39 @@ struct GatheredTests {
         #expect(headings(["Kyoto", "Kyoto", "Kyoto"]) == ["Kyoto"])
     }
 
+    @Test func whatIsNoLoneThingStaysAlone() {
+        var loved = birds([0, 40, 80]); loved[1].favorite = true
+        #expect(feed(loved).posts.count == 1, "a heart in Photos parts nobody")
+        var film = birds([0, 40, 80]); film[1].clip = true
+        #expect(feed(film).posts.count == 3)
+        var friend = birds([0, 40, 80]); friend[1].faces = 1
+        #expect(feed(friend).posts.count == 3)
+        #expect(feed(birds([0, 40, 80]), liked: ["post bird40"]).posts.count == 3)
+        // The tenth place stays, and so does a picture the child has taken.
+        #expect(feed(birds([0, 40, 80]), ahead: 9).posts.count == 3)
+        #expect(feed(birds([0, 40, 80, 120]), ahead: 9).posts.count == 2)
+        #expect(feed(babies([0, 3, 6]), unseen: atHome).posts.count == 1)
+    }
+
+    /// What the rule of the child left alone is not collected by this one: a child seen from
+    /// behind has no face, and is no thing.
+    @Test func nobodyIsPartOfASeries() {
+        func posts(_ shows: [String: Double]) -> Int {
+            var three = birds([0, 2, 4])
+            for at in three.indices { three[at].shows = shows }
+            // Babies are no part of this life, so the other rule takes none of them.
+            return feed(three).posts.count
+        }
+        #expect(posts(["baby": 0.9, "bath": 0.8]) == 3)
+        // Where the phone has no word for the child, it has one for what it wears.
+        #expect(posts(["diaper": 0.06]) == 3)
+        for somebody in ["people", "baby", "child", "adult", "crowd"] {
+            #expect(posts([somebody: 0.4]) == 3, "\(somebody)")
+        }
+        #expect(posts(["bird": 0.9, "people": 0.1]) == 1)
+        #expect(posts(["cat": 0.9, "bathroom": 0.7]) == 1, "the cats of the house")
+    }
+
     /// Made anew, a series with a heart is told by the clock again.
     @Test func aSeriesWithAHeartIsThatPostAgain() {
         let three = birds([80, 0, 40])
@@ -180,5 +394,177 @@ struct GatheredTests {
         choices.love(series, at: Self.may)
         #expect(pictures(feed(three, choices: choices)) == [["bird0", "bird40", "bird80"]])
         #expect(feed(three, choices: choices).posts[0].id == series.id)
+    }
+
+    // MARK: - The whole way
+
+    /// Fourteen outings, and one picture a day of the baby at home.
+    private func life(babyDays: Range<Int>) -> ReplayPipelineInput {
+        var (assets, signals) = InventedRoll.days(14, framesPerDay: 2)
+        for (at, asset) in assets.enumerated() {
+            if at % 2 == 1 {
+                assets[at].creationDate = asset.creationDate.addingTimeInterval(7 * 3_600)
+                assets[at].coordinate?.latitude += 0.09
+            }
+            // One day has one person in it.
+            var vector = Self.axis(at - at % 2)
+            if at % 2 == 1 { vector[at - 1] = 0.755; vector[at] = 0.656 }
+            signals[asset.stableID]?.featureVector = vector
+            signals[asset.stableID]?.aestheticScore = 0.8
+        }
+        for day in babyDays {
+            let id = "baby-\(day)"
+            assets.append(AssetRecord(
+                stableID: id,
+                creationDate: Date(timeIntervalSince1970: 1_714_557_600 + Double(day * 2) * 86_400),
+                timeZoneIdentifier: "UTC"
+            ))
+            signals[id] = VisionSignals(
+                assetID: id, aestheticScore: 0.7,
+                faceRects: [NormalizedRect(x: 0.35, y: 0.3, width: 0.22, height: 0.26)],
+                sceneLabels: [SceneLabel("baby", confidence: 0.9)], featureVector: Self.axis(60 + day)
+            )
+        }
+        return InventedRoll.input(assets: assets, signals: signals)
+    }
+    private static func axis(_ at: Int) -> [Double] {
+        var vector = [Double](repeating: 0, count: 256)
+        vector[at] = 1
+        return vector
+    }
+    private func ofTheBaby(_ queue: [PostSpec]) -> [PostSpec] {
+        queue.filter { $0.orderedAssetIDs.contains { $0.hasPrefix("baby") } }
+    }
+
+    /// What was gathered stays gathered when photographs come in, keeps its place and its
+    /// heart, and no picture is shown twice or lost.
+    @Test func whatWasGatheredOutlivesTheNextArrangement() throws {
+        let first = ReplayPipeline.run(life(babyDays: 0..<14)).state
+        let months = first.queue.filter { $0.provenance.clusterID.hasPrefix("gathered:") }
+        #expect(!months.isEmpty)
+        for (shown, finished) in [(first.queue.count, true), (first.queue.count, false), (3, false)] {
+            var later = life(babyDays: 0..<17)
+            later.feedState = FeedState().carryingPipelineResult(first)
+            later.feedState.readerChoices.love(months[0], at: Self.may)
+            later.feedState.likedPostIDs = [months[0].id]
+            if !finished {
+                later.feedState.streamingReveal = StreamingRevealPolicy.open(
+                    StreamingRevealState(), assembledQueueIDs: first.queue.map(\.id),
+                    publishedDepth: shown
+                )
+            }
+            later.retainedQueueIsLocked = true
+            later.retainedQueueIsFinished = finished
+            let second = ReplayPipeline.run(later).state
+            #expect(second.queue.prefix(first.queue.count).map(\.id) == first.queue.map(\.id))
+            #expect(second.queue.contains(months[0]))
+            #expect(second.readerChoices.isLoved(months[0]))
+            let all = second.queue.flatMap(\.orderedAssetIDs)
+            #expect(Set(all).count == all.count)
+            #expect(Set(all).isSuperset(of: first.queue.flatMap(\.orderedAssetIDs)))
+            #expect(all.count { $0.hasPrefix("baby") } == 17)
+        }
+    }
+
+    /// A day loses all of its pictures but one, and its post leaves the feed. The month
+    /// takes in the one that is left, and it stays on show.
+    @Test(arguments: [7, 11])
+    func whatIsLeftOfADeletedDayStaysOnShow(babyDays count: Int) {
+        let left = "roll-13-0", gone: Set = ["roll-13-1", "more-200", "more-201"]
+        func library(whole: Bool) -> ReplayPipelineInput {
+            var its = life(babyDays: -24..<(-24 + count)), signals = its.signals
+            // Two more of that outing, so that it is a post of a day.
+            for (at, minutes) in [(200, 40.0), (201, 75.0)] {
+                guard var more = its.assets.first(where: { $0.stableID == left }),
+                      var sign = signals[left] else { continue }
+                (more.stableID, sign.assetID) = ("more-\(at)", "more-\(at)")
+                more.creationDate += minutes * 60
+                sign.featureVector = sign.featureVector.map { $0 * 0.755 }
+                sign.featureVector[at] = 0.656
+                its.assets.append(more)
+                signals[more.stableID] = sign
+            }
+            signals[left]?.sceneLabels = [SceneLabel("baby", confidence: 0.9)]
+            return InventedRoll.input(
+                assets: its.assets.filter { whole || !gone.contains($0.stableID) },
+                signals: signals.filter { whole || !gone.contains($0.key) }
+            )
+        }
+        let first = ReplayPipeline.run(library(whole: true)).state
+        #expect(first.queue.contains { $0.orderedAssetIDs.contains(left) })
+        var again = library(whole: false)
+        let library = Dictionary(uniqueKeysWithValues: again.assets.map { ($0.stableID, $0) })
+        let current = first.queue.compactMap {
+            $0.removing(gone, assets: library, deviceTimeZone: .gmt, configuration: .default)
+        }
+        #expect(!current.contains { $0.orderedAssetIDs.contains(left) })
+        again.feedState = FeedState().carryingPipelineResult(first)
+        again.feedState.queue = current
+        (again.retainedQueueIsLocked, again.retainedQueueIsFinished) = (true, true)
+        let shown = VisitOrder.slippingIn(
+            ReplayPipeline.run(again).state.queue, into: current,
+            startingIDs: Set(current.map(\.id)), visibleID: current[0].id, newAssetIDs: [],
+            others: first.queue.count - current.count, isUnread: { _ in true }
+        )
+        #expect(shown.contains { $0.orderedAssetIDs.contains(left) })
+    }
+
+    /// What was gathered counts as the lone pictures it was made of. Counted as one post it
+    /// left seats for others, and each opening filled them with what the feed had turned away.
+    @Test func openedAgainAGatheredFeedTakesInNoMoreThanItsLonePictures() {
+        let first = ReplayPipeline.run(life(babyDays: 0..<60)).state, known = first.queue
+        let shown = Set(known.flatMap(\.orderedAssetIDs))
+        func news(_ queue: [PostSpec]) -> [String] {
+            var again = life(babyDays: 0..<60)
+            again.feedState = FeedState().carryingPipelineResult(first)
+            again.feedState.queue = queue
+            again.retainedQueueIsLocked = true
+            again.retainedQueueIsFinished = true
+            return Set(ReplayPipeline.run(again).state.queue.flatMap(\.orderedAssetIDs))
+                .subtracting(shown).sorted()
+        }
+        let apart = known.flatMap { post in
+            post.provenance.clusterID.hasPrefix("gathered:") ? post.madeOf ?? [] : [post]
+        }
+        #expect(apart.count > known.count)
+        #expect(news(known) == news(apart))
+        // One that was kept without its parts counts the same.
+        #expect(news(known.map { var post = $0; post.madeOf = nil; return post }) == news(apart))
+    }
+
+    /// Somebody turned pages while the feed was made again: what they saw alone comes back
+    /// alone, and what had joined it is still there.
+    @Test func whatTheReaderReachedComesBackAndTheRestStays() throws {
+        var input = life(babyDays: 0..<14)
+        input.isFirstChapter = true
+        let sketch = ReplayPipeline.run(input).state, first = sketch.queue
+        #expect(ofTheBaby(first).count > 10)
+        func open(_ depth: Int) -> StreamingRevealState {
+            StreamingRevealPolicy.open(
+                StreamingRevealState(), assembledQueueIDs: first.map(\.id),
+                publishedDepth: depth, promisedPosts: depth
+            )
+        }
+        var again = life(babyDays: 0..<14)
+        again.feedState = FeedState().carryingPipelineResult(sketch)
+        again.feedState.queue = Array(first.prefix(3))
+        again.feedState.streamingReveal = open(3)
+        again.retainedQueueIsLocked = true
+        let second = ReplayPipeline.run(again).state.queue
+        #expect(second.contains { $0.provenance.clusterID.hasPrefix("gathered:") })
+        let everything = first.flatMap(\.orderedAssetIDs).sorted()
+        #expect(second.flatMap(\.orderedAssetIDs).sorted() == everything)
+        for depth in 4...first.count {
+            var state = open(depth)
+            state.seenDepth = depth
+            let kept = StreamingRevealPolicy.keeping(
+                reached: Array(first[3..<depth]),
+                in: StreamingRevealPolicy.withoutCompany(forReached: first, in: second, state: state),
+                state: state
+            )
+            #expect(kept.prefix(depth).map(\.id) == first.prefix(depth).map(\.id))
+            #expect(kept.flatMap(\.orderedAssetIDs).sorted() == everything)
+            #expect(Set(kept.map(\.id)).count == kept.count)
+        }
     }
 }
