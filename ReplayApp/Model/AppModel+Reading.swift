@@ -142,6 +142,7 @@ extension AppModel {
                 .map { ($0.id, $0) },
             uniquingKeysWith: { first, _ in first }
         )
+        let couldFetch = mayFetchToRead
         var output = await arranged()
         var asked: Set<String> = []
         var depth = depth
@@ -199,7 +200,11 @@ extension AppModel {
                     in: fuller, assetsByID: assetsByStableID, signals: persisted.signals,
                     on: devicePage
                 ) {
-                guard rebuildSeconds <= patience else {
+                // Without the network an arrangement leaves out everything that nobody has read. Of a
+                // finished feed the posts are cut instead, and get it back (`ShortenedPost`).
+                let hasLostTheNetwork = persisted.checkpoint.lastCompletedAt != nil
+                    && couldFetch && !mayFetchToRead
+                guard rebuildSeconds <= patience, !hasLostTheNetwork else {
                     // No camera took these, say their files now, and no arrangement has
                     // heard it yet.
                     unjudged.filter {

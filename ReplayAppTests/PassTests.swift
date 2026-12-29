@@ -902,5 +902,42 @@ final class PassTests: XCTestCase {
         XCTAssertEqual(holding(), 0)
         XCTAssertTrue(away.isSubset(of: model.persisted.feedState.queue.flatMap(\.orderedAssetIDs)))
     }
+
+    /// An update makes the feed anew, and the Wi-Fi goes while its first posts are read.
+    func testAFeedMadeAnewLosesNothingWhenTheWiFiGoes() async throws {
+        func made(until last: Int) async throws -> AppModel {
+            DeferredFetchGate.shared.pretended = Self.home
+            let (model, all) = try days(18, of: 4)
+            let away = Set(all.map { $0[3].stableID })
+            for id in away { model.persisted.signals[id]?.textReadLongestSide = nil }
+            model.persisted.checkpoint.copies = away
+            let count = OSAllocatedUnfairLock(initialState: 0)
+            let pictures = Self.pictures(away: away)
+            model.picturesToRead.photograph = { id, mayFetch in
+                if away.contains(id), count.withLock({ $0 += 1; return $0 }) > last {
+                    await MainActor.run { DeferredFetchGate.shared.pretended = Self.underground }
+                    return nil
+                }
+                return await pictures.photograph(id, mayFetch)
+            }
+            await model.catchUp(
+                reason: .exclusionsChanged, passGen: model.passGeneration, isOwed: false
+            )
+            return model
+        }
+        let whole = try await made(until: .max).persisted.feedState.queue
+        XCTAssertEqual(whole.count, 18)
+        let model = try await made(until: 6)
+        model.picturesToRead = Self.pictures(away: model.persisted.checkpoint.copies ?? [])
+        DeferredFetchGate.shared.pretended = Self.home
+        for _ in 0..<3 {
+            model.fetchesToRead = FetchesToRead()
+            model.didNotComeInARow = []
+            await catchUp(model)
+        }
+        XCTAssertEqual(
+            Set(queue(model).map(Set.init)), Set(whole.map { Set($0.orderedAssetIDs) })
+        )
+    }
 }
 #endif
