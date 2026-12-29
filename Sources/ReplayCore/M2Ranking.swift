@@ -596,12 +596,13 @@ public enum FeedRanker {
             evidenceComplete: context.evidenceFraction >= 1,
             configuration: context.configuration
         )
-        let room = max(0, evidenceCap - context.feedState.queue.count)
+        let postsCounted = context.postsCounted
+        let room = max(0, evidenceCap - postsCounted.count)
         // The last of these are only for what was photographed since.
         let selectionCapacity = max(room, context.postsBehindAFullFeed)
         let since = selectionCapacity > room ? context.photographedSince() : []
         let openingTarget = min(openingSlots, eligible.count, selectionCapacity)
-        let retainedHeroCount = context.feedState.queue.filter {
+        let retainedHeroCount = postsCounted.filter {
             $0.archetype == .heroShot
         }.count
         let eligibleNonHeroCount = eligible.filter {
@@ -730,7 +731,7 @@ public enum FeedRanker {
         /// swipes.
         let packedPages: @Sendable (PostSpec) -> Int = { pageLaw.pageCount(of: $0) }
         var constraintState = ConstraintState(
-            posts: context.feedState.queue,
+            posts: postsCounted,
             subjectStamps: subjectStamps,
             packedPageCount: packedPages,
             shownFrameReader: shownFrameReader
@@ -1924,6 +1925,12 @@ public enum FeedRanker {
                     + "\(fuller.rejoined.count) of them in the feed already."
             )
         }
+        let gathered = gather(
+            selected: &selected, prepared: &prepared, assetsByID: assetsByID, context: context
+        )
+        gathered.gone.forEach {
+            rejectionReasons[prepared[$0].candidate.id, default: []].insert("gathered-with-its-kind")
+        }
         claimWhatIsShown(selected: selected, prepared: &prepared, context: context)
         if repeats.frames + repeats.withdrawn.count + repeats.sources
             + repeats.betterTakes.count > 0 {
@@ -2018,7 +2025,7 @@ public enum FeedRanker {
                 context.worths(of: selected.flatMap { prepared[$0].spec.orderedAssetIDs }),
                 in: selected.map { prepared[$0].spec }
             ),
-            rejoined: fuller.rejoined
+            rejoined: fuller.rejoined + gathered.grown
         )
     }
 
@@ -2362,7 +2369,7 @@ public enum FeedRanker {
                 years: retainedYears,
                 archetypes: retainedArchetypes,
                 constraintState: ConstraintState(
-                    posts: context.feedState.queue,
+                    posts: context.postsCounted,
                     subjectStamps: subjectStamps,
                     packedPageCount: { pageLaw.pageCount(of: $0) },
                     shownFrameReader: shownFrameReader
@@ -3113,7 +3120,7 @@ public enum FeedRanker {
     /// Re-derives a post's words from its changed facts. One function for every
     /// pass that re-cuts a post (trim, merge, lifted part), so they cannot
     /// disagree.
-    private static func restamp(
+    static func restamp(
         _ prepared: inout PreparedPost, from inputs: CaptionInputs
     ) {
         let caption = TimePlaceCaption.write(inputs: inputs)

@@ -122,8 +122,10 @@ extension PostSpec {
                 videoTrims[id] = trim
                 videoTrims[id]?.assetID = id
             }
-            if provenance.clusterID.hasPrefix("hero:\(old)") {
-                provenance.clusterID = "hero:\(new[0])" + provenance.clusterID.dropFirst(5 + old.count)
+            for kind in ["hero:", FeedRanker.gathered]
+            where provenance.clusterID.hasPrefix(kind + old) {
+                provenance.clusterID = kind + new[0]
+                    + provenance.clusterID.dropFirst(kind.count + old.count)
             }
         }
         // The posts it was made of are named after the same photographs.

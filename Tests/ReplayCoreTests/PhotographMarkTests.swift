@@ -221,6 +221,9 @@ struct PhotographMarkTests {
         word.provenance.clusterID = "hero:\(old)"
         word.cropRects = [old: .init(x: 0, y: 0, width: 1, height: 1)]
         word.videoTrims = [old: VideoTrim(assetID: old, start: 0, duration: 1)]
+        var part = word
+        part.provenance.clusterID = "\(FeedRanker.gathered)\(old)"
+        word.madeOf = [part]
         let telling = TellingRecord(seed: 1, openingAssetID: old, headline: "", assetIDs: [old])
         var state = FeedState(
             queue: [word], tellingHistory: ["hero:\(old)": [telling]],
@@ -260,6 +263,7 @@ struct PhotographMarkTests {
             #expect(Set(choice.post.cropRects.keys) == [old, "newword"])
             #expect(choice.post.videoTrims.allSatisfy { $0 == $1.assetID })
             #expect(choice.post.videoTrims.count == 2)
+            #expect(choice.post.madeOf?.first?.orderedAssetIDs == [old, "newword"])
         }
         #expect(state.hiddenAssetIDs == [old, "newword"])
         state.readerChoices.hidden = []
@@ -267,6 +271,8 @@ struct PhotographMarkTests {
         state.hiddenAssetIDs.remove(old)
         #expect(try said(state, old) == 0)
         #expect(try said(state, "newword") > 10)
+        let parts = try #require(state.readerChoices.loved.first?.post.madeOf)
+        #expect(parts.map(\.provenance.clusterID) == ["\(FeedRanker.gathered)newword"])
         #expect(state.tellingHistory["hero:newword"]?.count == 1)
     }
 

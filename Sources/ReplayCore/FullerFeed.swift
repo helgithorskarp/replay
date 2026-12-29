@@ -742,7 +742,7 @@ extension FeedRanker {
         // first feed opens when there is enough to choose from, which these are not.
         let isComplete = context.telling != nil && context.evidenceFraction >= 1
             && !context.isFirstChapter
-        let posts = context.feedState.queue.map(\.orderedAssetIDs)
+        let posts = context.postsCounted.map(\.orderedAssetIDs)
             + selected.map { prepared[$0].spec.orderedAssetIDs }
         guard !RuleSwitches.isDisabled("rank.fullerFeed"), !posts.isEmpty,
               !context.worthByID.isEmpty, !context.offered.isEmpty
@@ -869,8 +869,21 @@ extension FeedRanker {
                 tellings[event, default: 0] += 1
             }
         }
-        /// The posts that tell an occasion and may take in more of it. A page of what a
-        /// season left over is about no occasion, and more of it is only a longer page.
+        /// A page of what a season left over is about no occasion, and neither is a collection.
+        func isOfOneOccasion(_ spec: PostSpec) -> Bool {
+            spec.archetype != .thenAndNow
+                && RankingPolicy.occasionScaleLenses.contains(spec.provenance.lens)
+                && !["subject:", "-kind", "residue", gathered].contains(
+                    where: spec.provenance.clusterID.contains
+                )
+        }
+        /// The same for one that stays: a post that mostly repeats what was hidden goes in the
+        /// end, and nothing it takes in may save it.
+        func tellsADay(_ spec: PostSpec) -> Bool {
+            isOfOneOccasion(spec) && !choices.mostlyRepeatsAHiddenStory(spec.orderedAssetIDs)
+        }
+        /// The posts that tell an occasion and may take in more of it. More of a page that is
+        /// about none is only a longer page.
         var hosts: [String: [Int]] = [:]
         for index in selected {
             let spec = prepared[index].spec
@@ -887,14 +900,7 @@ extension FeedRanker {
                 }
                 continue
             }
-            // Nothing it takes in may save a post that repeats what was hidden.
-            guard !choices.mostlyRepeatsAHiddenStory(spec.orderedAssetIDs),
-                  spec.archetype != .thenAndNow,
-                  RankingPolicy.occasionScaleLenses.contains(spec.provenance.lens),
-                  !["subject:", "-kind", "residue"].contains(
-                      where: spec.provenance.clusterID.contains
-                  )
-            else { continue }
+            guard tellsADay(spec) else { continue }
             for event in Set(spec.orderedAssetIDs.compactMap { context.eventOfAsset[$0] }) {
                 hosts[event, default: []].append(index)
             }
@@ -976,14 +982,16 @@ extension FeedRanker {
             candidateRecipes.append(recipeSignature(ids))
         }
         if isComplete {
-            // A post that was told here once and was given a heart is that post again.
-            for loved in choices.loved.map(\.post)
-            where new.count < free && loved.provenance.clusterID.contains(toldLast)
-                && loved.orderedAssetIDs.allSatisfy({
-                    (context.offered.contains($0) || kept[$0] != nil) && !shown.contains($0)
-                }) {
-                if let event = context.eventOfAsset[loved.orderedAssetIDs[0]],
-                   let post = post(event, loved.orderedAssetIDs) {
+            // A post that was told here once and was given a heart is that post again. One that
+            // was gathered is so once each of its pictures has a seat.
+            let given = choices.loved.map(\.post).flatMap { loved -> [[String]] in
+                loved.provenance.clusterID.hasPrefix(gathered) ? loved.orderedAssetIDs.map { [$0] }
+                    : loved.provenance.clusterID.contains(toldLast) ? [loved.orderedAssetIDs] : []
+            }
+            for ids in given where new.count < free && ids.allSatisfy({
+                (context.offered.contains($0) || kept[$0] != nil) && !shown.contains($0)
+            }) {
+                if let event = context.eventOfAsset[ids[0]], let post = post(event, ids) {
                     add(post, to: event)
                 }
             }
@@ -1075,7 +1083,7 @@ extension FeedRanker {
         // as the feed stays one of stories and has not shown the scene before.
         var seats = 0
         if isComplete, new.count < most {
-            let feed = context.feedState.queue + (selected + new.map(\.index)).map { prepared[$0].spec }
+            let feed = context.postsCounted + (selected + new.map(\.index)).map { prepared[$0].spec }
             let lone = Double(feed.count { $0.orderedAssetIDs.count == 1 })
             let before = Double(max(1, feed.count - new.count))
             let share = max(singles, lone / before)
@@ -1100,7 +1108,7 @@ extension FeedRanker {
         // pictures of it that the feed shows.
         let ahead = new.count
         if isComplete, !pets.isEmpty {
-            let feed = context.feedState.queue + (selected + new.map(\.index)).map { prepared[$0].spec }
+            let feed = context.postsCounted + (selected + new.map(\.index)).map { prepared[$0].spec }
             var seats = feed.count / postsPerPet - feed.count(where: left.isAboutCompanion)
             /// Those of the animal of the house. What is wild takes none of them, whenever
             /// it was told.

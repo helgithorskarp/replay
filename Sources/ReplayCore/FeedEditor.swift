@@ -622,7 +622,7 @@ extension FeedRanker {
         selected.removeAll { gone.contains($0) }
         let pets = petPostsOverShare(
             selected, prepared: prepared, desk: desk, assetSubjectKeys: assetSubjectKeys,
-            retained: context.feedState.queue,
+            retained: context.postsCounted,
             look: looseBar ?? context.configuration.coherenceAttachDistance,
             same: outcome.strictBar
         )
@@ -679,7 +679,7 @@ extension FeedRanker {
         let desk = EditorDesk(context: context, assetsByID: assetsByID)
         let pets = petPostsOverShare(
             selected, prepared: prepared, desk: desk, assetSubjectKeys: assetSubjectKeys,
-            retained: context.feedState.queue,
+            retained: context.postsCounted,
             look: looseBar ?? context.configuration.coherenceAttachDistance,
             same: strictBar
         )
@@ -1348,7 +1348,7 @@ extension FeedRanker {
                     } || RankingPolicy.isKindTelling(prepared[index].candidate.clusterID)
                         || isOfAPet(ids)
                 )
-            }, after: earlier.map(\.appeal), isFinished: context.feedIsFinished)
+            }, after: context.postsCounted.map { card($0).appeal }, isFinished: context.feedIsFinished)
         let order = storefrontOrder(
             cards, after: earlier.suffix(window),
             slots: selected.count, window: window, lookBar: lookBar, without: behind,
