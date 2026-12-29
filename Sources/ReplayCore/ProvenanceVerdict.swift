@@ -12,7 +12,8 @@ import Foundation
 /// The three standings:
 ///
 ///  * `.stated`: the system says the file was acquired (screenshot flag, screen
-///    recording, web save, computer import). Only this convicts on its own.
+///    recording, web save, computer import), or that a chat app edited what no camera
+///    signed. Only this convicts on its own.
 ///  * `.attested`: the file carries a camera header, or is a Live Photo whose file
 ///    does not say otherwise.
 ///  * `.estimated`: nothing states anything, which is common when originals
@@ -63,6 +64,9 @@ public struct ProvenanceVerdict: Hashable, Sendable {
         public static let rollHeaderPrior = Evidence(rawValue: 1 << 9)
         /// Replay drew it: a shared page that was saved back to Photos.
         public static let madeByReplayHint = Evidence(rawValue: 1 << 10)
+        /// Edited in a chat app, and neither a camera, a place nor a heart says that the
+        /// photograph below is meant.
+        public static let putOnTop = Evidence(rawValue: 1 << 11)
 
         private static let ledger: [(Evidence, String)] = [
             (.screenshotFlag, "screenshotFlag"),
@@ -70,6 +74,7 @@ public struct ProvenanceVerdict: Hashable, Sendable {
             (.savedFromWebHint, "savedFromWebHint"),
             (.importedHint, "importedHint"),
             (.madeByReplayHint, "madeByReplayHint"),
+            (.putOnTop, "putOnTop"),
             (.cameraHeader, "cameraHeader"),
             (.headerReadAndAbsent, "headerReadAndAbsent"),
             (.headerUnread, "headerUnread"),
@@ -97,6 +102,7 @@ public struct ProvenanceVerdict: Hashable, Sendable {
     /// than a screen and knows no place: that file has to be asked.
     private let isSignedByItsOtherHalf: Bool
     private static let livePhotoIsSigned = !RuleSwitches.isDisabled("provenance.livePhotoIsSigned")
+    private static let putOnTopCounts = !RuleSwitches.isDisabled("provenance.putOnTop")
     /// More pixels than any phone's screen has, and fewer than its cameras make.
     private static let largerThanAScreen = 4_500_000
     /// As many as nearly nothing has but what a camera took.
@@ -111,6 +117,13 @@ public struct ProvenanceVerdict: Hashable, Sendable {
             && !asset.isExcusedForItsHeader
             && (asset.coordinate != nil
                 || asset.pixelWidth * asset.pixelHeight >= asLargeAsACamera)
+    }
+
+    /// Whether what Photos keeps of the last edit (`PHAsset.adjustmentFormatIdentifier`)
+    /// was written by a chat app. The editors for screenshots and for photographs are no
+    /// sign: good pictures come out of both.
+    public static func isOfAChatApp(_ format: String?) -> Bool {
+        format?.hasPrefix("com.snapchat.") == true
     }
 
     /// The one derivation site. Everything else in the tree reads the
@@ -129,6 +142,10 @@ public struct ProvenanceVerdict: Hashable, Sendable {
         }
         if asset.sourceHints.contains(.madeByReplay) {
             evidence.insert(.madeByReplayHint)
+        }
+        if asset.wasEditedInAChatApp == true, asset.hasCameraMetadata == false,
+           asset.coordinate == nil, !asset.isFavorite, Self.putOnTopCounts {
+            evidence.insert(.putOnTop)
         }
         if asset.mediaType == .livePhoto { evidence.insert(.livePhotoPairing) }
         if asset.coordinate != nil { evidence.insert(.captureCoordinate) }
@@ -167,7 +184,7 @@ public struct ProvenanceVerdict: Hashable, Sendable {
         if !evidence.isDisjoint(
             with: [
                 .screenshotFlag, .screenRecordingHint, .savedFromWebHint,
-                .importedHint, .madeByReplayHint,
+                .importedHint, .madeByReplayHint, .putOnTop,
             ]
         ) {
             self.standing = .stated

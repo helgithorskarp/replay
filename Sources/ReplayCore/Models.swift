@@ -53,6 +53,10 @@ public struct AssetRecord: Codable, Hashable, Identifiable, Sendable {
     /// place. Only the words of a post read it (`ReplayMath.captionTimeZoneIdentifier`):
     /// what is told together and where it stands does not depend on which files were read.
     public var headerClock: Int?
+    /// Whether Photos says that a chat app edited it last: a caption, a sticker, a pasted
+    /// head. It comes with the library's own list and is only half a sign
+    /// (`ProvenanceVerdict.Evidence.putOnTop`). `nil` where nothing says so.
+    public var wasEditedInAChatApp: Bool?
     /// The zone of a place close by, for a picture without one. Filled once per pass
     /// (`HeaderClock.besidePlaces`) and, like `cameraHeaderLikelihood`, never saved.
     var zoneOfPlaceBeside: String?
@@ -81,6 +85,7 @@ public struct AssetRecord: Codable, Hashable, Identifiable, Sendable {
         case duration, pixelWidth, pixelHeight, isFavorite, isScreenshot
         case burstID, sourceHints, hasCameraMetadata
         case headerClock = "clock"
+        case wasEditedInAChatApp = "chatEdit"
     }
 
     /// A field added here must never cost a user their index.
@@ -128,6 +133,9 @@ public struct AssetRecord: Codable, Hashable, Identifiable, Sendable {
             Bool.self, forKey: .hasCameraMetadata
         )
         headerClock = try container.decodeIfPresent(Int.self, forKey: .headerClock)
+        wasEditedInAChatApp = try container.decodeIfPresent(
+            Bool.self, forKey: .wasEditedInAChatApp
+        )
         // Never persisted; see the property's own note.
         cameraHeaderLikelihood = nil
     }

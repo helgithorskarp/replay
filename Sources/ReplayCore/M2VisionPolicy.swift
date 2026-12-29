@@ -971,7 +971,9 @@ public enum CoreDedupePolicy {
                 continue
             }
             // So is this: a stranger's portrait looks as much like a memory as a friend's.
-            if offAPage.contains(asset.stableID) {
+            // And what was put on top of a picture is seen by nothing below.
+            if offAPage.contains(asset.stableID)
+                || asset.provenance.evidence.contains(.putOnTop) {
                 dispositions[asset.stableID] = .junk(reason: .savedImage)
                 continue
             }

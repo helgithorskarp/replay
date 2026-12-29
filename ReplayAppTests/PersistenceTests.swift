@@ -415,6 +415,25 @@ final class PersistenceTests: XCTestCase {
         XCTAssertEqual(next.assets.first?.headerClock, 540)
     }
 
+    /// That a chat app edited it came with the library, that no camera signed it with the
+    /// file. Both are there at the next start, and nothing else of the index has changed.
+    func testWhatWasPutOnTopIsKnownAfterAKill() async throws {
+        let persistence = AppPersistence(root: root)
+        var state = stateWithChoices()
+        state.assets = ["a", "b"].map { AssetRecord(stableID: $0, creationDate: .now) }
+        state.assets[0].wasEditedInAChatApp = true
+        try await persistence.save(state)
+        for id in ["a", "b"] {
+            try await persistence.appendVisionCheckpoint(
+                assetID: id, signal: nil, cropHint: nil, failureReason: nil, hasCameraMake: false
+            )
+        }
+        try await persistence.saveReader(ReaderPart(of: state))
+        let next = try await AppPersistence(root: root).load()
+        XCTAssertEqual(next.assets.map(\.wasEditedInAChatApp), [true, nil])
+        XCTAssertEqual(next.assets.map(\.provenance.statesAcquisition), [true, false])
+    }
+
     /// An index from before the file existed.
     func testTheFirstLaunchMovesTheChoicesOver() async throws {
         try await AppPersistence(root: root).save(stateWithChoices())

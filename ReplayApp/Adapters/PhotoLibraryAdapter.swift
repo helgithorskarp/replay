@@ -240,22 +240,27 @@ final class PhotoLibraryAdapter: NSObject {
                 let coordinate = asset.location.map {
                     Coordinate(latitude: $0.coordinate.latitude, longitude: $0.coordinate.longitude)
                 }
-                records.append(
-                    AssetRecord(
-                        stableID: asset.localIdentifier,
-                        creationDate: asset.creationDate ?? asset.modificationDate ?? .distantPast,
-                        coordinate: coordinate,
-                        timeZoneIdentifier: coordinate.map(CoreTimeZoneResolver.identifier(for:)),
-                        mediaType: mediaType,
-                        duration: asset.duration,
-                        pixelWidth: asset.pixelWidth,
-                        pixelHeight: asset.pixelHeight,
-                        isFavorite: asset.isFavorite,
-                        isScreenshot: asset.mediaSubtypes.contains(.photoScreenshot),
-                        burstID: asset.representsBurst ? asset.burstIdentifier : nil,
-                        sourceHints: sourceHints
-                    )
+                var record = AssetRecord(
+                    stableID: asset.localIdentifier,
+                    creationDate: asset.creationDate ?? asset.modificationDate ?? .distantPast,
+                    coordinate: coordinate,
+                    timeZoneIdentifier: coordinate.map(CoreTimeZoneResolver.identifier(for:)),
+                    mediaType: mediaType,
+                    duration: asset.duration,
+                    pixelWidth: asset.pixelWidth,
+                    pixelHeight: asset.pixelHeight,
+                    isFavorite: asset.isFavorite,
+                    isScreenshot: asset.mediaSubtypes.contains(.photoScreenshot),
+                    burstID: asset.representsBurst ? asset.burstIdentifier : nil,
+                    sourceHints: sourceHints
                 )
+                // That it was edited comes with the list. By whom, Photos looks up one by one,
+                // so only those are asked of which it could mean something.
+                if coordinate == nil, !record.isScreenshot, asset.hasAdjustments,
+                   ProvenanceVerdict.isOfAChatApp(asset.adjustmentFormatIdentifier) {
+                    record.wasEditedInAChatApp = true
+                }
+                records.append(record)
             }
             return records
         }.value

@@ -145,8 +145,9 @@ public struct ReplayPipelineInput: Sendable {
 
     /// This input with every stage-independent substitution made: the sidecar
     /// embeddings folded into the signals, people counted who show no face
-    /// (`FacesThatDoNotShow`), the camera-header gap resolved by `CameraHeaderPrior`, and the missing headers that say nothing withheld by
-    /// `LostHeaders`. Every entry point must call this, or one path judges posts by
+    /// (`FacesThatDoNotShow`), what a chat app wrote forgotten where they gave a heart, the
+    /// camera-header gap resolved by `CameraHeaderPrior`, and the missing headers that say
+    /// nothing withheld by `LostHeaders`. Every entry point must call this, or one path judges posts by
     /// different rules from another. On a fully attested library this equals
     /// `resolvedSignals()`.
     func normalized() -> ReplayPipelineInput {
@@ -167,6 +168,19 @@ public struct ReplayPipelineInput: Sendable {
             input.calibration = input.calibration.map {
                 CalibrationPopulation(assets: $0.assets, signals: counted($0.signals))
             }
+        }
+        // What they gave a heart here is meant as much as one in Photos
+        // (`ProvenanceVerdict.Evidence.putOnTop`).
+        let loved = Set(input.feedState.readerChoices.loved.flatMap(\.post.orderedAssetIDs))
+        func meant(_ asset: AssetRecord) -> AssetRecord {
+            guard asset.wasEditedInAChatApp == true, loved.contains(asset.stableID) else { return asset }
+            var asset = asset
+            asset.wasEditedInAChatApp = nil
+            return asset
+        }
+        input.assets = input.assets.map(meant)
+        input.calibration = input.calibration.map {
+            CalibrationPopulation(assets: $0.assets.map(meant), signals: $0.signals)
         }
         // Both read the headers as they are, before either says anything about one.
         let prior = CameraHeaderPrior(

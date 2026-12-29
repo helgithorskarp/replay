@@ -128,9 +128,9 @@ public enum RuleSwitches {
         "plan.finishStartedMoments", "plan.momentComplete",
         // probe (1), visit (1): scans of old prints, see `SavingSession`.
         "probe.savingSession", "visit.savedDay",
-        // provenance (4)
+        // provenance (5)
         "provenance.cameraHeaderPrior", "provenance.livePhotoIsSigned", "provenance.lostHeaders",
-        "provenance.placeIsWitness",
+        "provenance.placeIsWitness", "provenance.putOnTop",
         // own life (2): which posts and pictures are not the reader's own.
         "rank.ownLifeFrames", "rank.ownLifePosts",
         // rank (71): `foldFindsRoom` answers one question, "has the target room for
