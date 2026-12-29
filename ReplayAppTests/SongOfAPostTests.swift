@@ -268,6 +268,27 @@ final class SongOfAPostTests: XCTestCase {
         XCTAssertNotEqual(model.song(for: joined)?.id, chosen)
     }
 
+    /// An update makes the feed anew, and the same pictures have a post of another name. The
+    /// one that was loved keeps its old name in Loved.
+    @MainActor
+    func testAnotherSongGoesAlongIntoAFeedMadeAnew() throws {
+        let model = try model()
+        let old = model.posts
+        model.persisted.feedState.readerChoices.love(old[2], at: .now)
+        for place in [2, 4] { model.playAnotherSong(for: old[place]) }
+        let chosen = [2, 4].map { model.song(for: old[$0])?.id }
+        var new = old
+        for place in new.indices { new[place].id = "new-\(place)" }
+        new[4].orderedAssetIDs.append("one more")
+        model.persisted.feedState.queue = new
+        model.takeSongsAlong(from: old)
+        XCTAssertEqual([2, 4].map { model.song(for: new[$0])?.id }, chosen)
+        XCTAssertEqual(model.song(for: old[2])?.id, chosen[0])
+        XCTAssertNotEqual(chosen, [2, 4].map { old[$0].trackID })
+        // Both were sent away from one post each, as before.
+        XCTAssertEqual(model.persisted.preferences.otherSongs.count, 2)
+    }
+
     /// Turning a page and hearing the same song go on feels as if nothing had happened.
     @MainActor
     func testTheSongChangesWithEveryPage() throws {

@@ -466,7 +466,9 @@ extension AppModel {
             },
             patience: 2
         ) else { return false }
+        let old = persisted.feedState.queue
         apply(output)
+        takeSongsAlong(from: old)
         rememberWhatWasLeftOut()
         openVisit()
         await savePersisted()

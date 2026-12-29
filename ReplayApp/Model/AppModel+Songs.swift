@@ -13,9 +13,7 @@ extension AppModel {
     /// files never enter the feed's state. No music is part of what is shared.
     func song(for post: PostSpec) -> FeedSong? {
         guard let library = musicLibrary else { return nil }
-        // A post made of several goes by the name of one of them, and the choice may have
-        // been made for another.
-        for id in [post.id] + (post.madeOf ?? []).map(\.id) {
+        for id in names(of: post) {
             if let chosen = persisted.preferences.otherSongs[id]?.last,
                let song = library.song(id: chosen) { return song }
         }
@@ -73,10 +71,33 @@ extension AppModel {
     private func sentAwayForOneThatIsGone(
         from post: PostSpec, in library: MusicLibrary
     ) -> Set<String> {
-        ([post.id] + (post.madeOf ?? []).map(\.id)).reduce(into: []) { sent, id in
+        names(of: post).reduce(into: []) { sent, id in
             guard let heard = persisted.preferences.otherSongs[id], let chosen = heard.last,
                   library.song(id: chosen) == nil else { return }
             sent.formUnion(heard)
+        }
+    }
+
+    /// The names a song may have been chosen under. A post made of several goes by the name
+    /// of one of them, and a feed made anew tells what they loved under another name than the
+    /// heart has.
+    private func names(of post: PostSpec) -> [String] {
+        guard !persisted.preferences.otherSongs.isEmpty else { return [] }
+        return [post.id] + (post.madeOf ?? []).map(\.id)
+            + persisted.feedState.readerChoices.loved.map(\.post).filter(post.tellsAll).map(\.id)
+    }
+
+    /// A feed made anew gives the same pictures another name. The song that was chosen for
+    /// them goes along, and what was sent away is still sent away from one post and not two.
+    func takeSongsAlong(from old: [PostSpec]) {
+        let feed = persisted.feedState.queue
+        let kept = Set(feed.map(\.id) + persisted.feedState.readerChoices.loved.map(\.id))
+        for post in old where !kept.contains(post.id) {
+            guard let songs = persisted.preferences.otherSongs[post.id],
+                  let new = feed.first(where: { $0.tellsAll(of: post) }),
+                  persisted.preferences.otherSongs[new.id] == nil else { continue }
+            persisted.preferences.otherSongs[new.id] = songs
+            persisted.preferences.otherSongs[post.id] = nil
         }
     }
 
