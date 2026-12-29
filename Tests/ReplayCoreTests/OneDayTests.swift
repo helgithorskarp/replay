@@ -717,6 +717,48 @@ struct OneDayTests {
         #expect(made(junk: 0.5).isEmpty)
     }
 
+    /// Somebody gives the app twelve photographs, some of which it would never tell by itself: a
+    /// dress on a bed, a table, and what the nursery sent. Each is there because they tapped on
+    /// it. Whoever drags a finger over the rows takes every other take along, and vouches for
+    /// none.
+    @Test func whatSomebodyPickedForTheAppIsTold() {
+        var (assets, _) = InventedRoll.days(12, framesPerDay: 1)
+        for at in 8..<12 {
+            assets[at].coordinate = nil
+            assets[at].hasCameraMetadata = false
+            (assets[at].pixelWidth, assets[at].pixelHeight) = (1200, 900)
+        }
+        func told(_ assets: [AssetRecord], werePicked: Bool = true) -> Set<String> {
+            var signals: [String: VisionSignals] = [:]
+            for asset in assets {
+                let day = Int(asset.stableID.split(separator: "-")[1])!
+                var look = [Double](repeating: 0, count: 64)
+                look[day] = 1
+                look[63] = day < 8 && day % 2 == 0 ? 0.5 : 0
+                signals[asset.stableID] = VisionSignals(
+                    assetID: asset.stableID, aestheticScore: 0.5, featureVector: look
+                )
+            }
+            var input = InventedRoll.input(assets: assets, signals: signals)
+            let scalars = JunkProbe.assetScalars(asset: assets[0], signal: signals[assets[0].stableID]!)
+            var weights = [Double](repeating: 0, count: 64 + scalars.count)
+            input.configuration.worthinessProbe = JunkProbe(weights: weights, bias: -1)
+            weights[63] = 10
+            input.configuration.junkProbe = JunkProbe(weights: weights, bias: -3)
+            input.wereChosen = werePicked
+            return Set(ReplayPipeline.run(input).state.queue.flatMap(\.orderedAssetIDs))
+        }
+        #expect(told(assets) == Set(assets.map(\.stableID)))
+        #expect(told(assets, werePicked: false).count < 4)
+        let takes = assets.prefix(4).map { asset in
+            var take = asset
+            take.stableID += "-again"
+            take.creationDate += 1
+            return take
+        }
+        #expect(told(assets + takes).count < 8)
+    }
+
     /// The same through all of the making of a feed: every heart is on the post it was given to.
     @Test func aFeedMadeAnewKeepsWhatWasLovedWhole() {
         let first = ReplayPipeline.run(noonAndEvening(10)).state.queue

@@ -67,7 +67,7 @@ struct FullerFeedTests {
         banished: [Frame] = [], pageless: Set<String> = [], loose: Double? = nil,
         read: Bool = false, grounds: [GazetteerFixture.Row] = [], already: Int = 0,
         finished: Bool = false, new: Set<String> = [], names: [Int: String] = [:],
-        shapes: [Int: PostArchetype] = [:], together: Bool = false
+        shapes: [Int: PostArchetype] = [:], together: Bool = false, picked: Bool = false
     ) -> [[String]] {
         var assets: [AssetRecord] = []
         var hidden: [AssetRecord] = []
@@ -150,7 +150,7 @@ struct FullerFeedTests {
             referenceDate: start.addingTimeInterval(86_400 * 400),
             deviceTimeZone: .gmt, configuration: configuration,
             evidenceFraction: looked, isFirstChapter: first, feedIsFinished: finished,
-            newAssetIDs: new,
+            newAssetIDs: new, werePicked: picked,
             placeNamer: (try? GazetteerFixture.resolver(grounds)).map {
                 PlaceNamer(
                     resolver: $0, assets: assets, signals: signals, placeIdentity: .empty,
@@ -2200,6 +2200,26 @@ struct FullerFeedTests {
         #expect(alone(junk: 0.1))
         #expect(!alone(junk: 0.25))
         #expect(!alone(junk: 0.1, size: (1500, 1000)))
+    }
+
+    /// They looked at each of these and gave it to the app. How good it is and who took it was
+    /// answered with that, and every day has something, however much one is like another. A
+    /// second take is still a repeat.
+    @Test func whatWasPickedByHandIsTold() {
+        let presents = Frame(
+            id: "presents", day: 100, axis: 12, worth: 0.2, score: 0.2, junk: 0.3, faces: 0,
+            header: false, place: false, size: (1200, 900)
+        )
+        var again = presents, later = presents
+        (again.id, again.minute, again.turned) = ("again", 0.05, 0.1)
+        (later.id, later.day, later.turned) = ("later", 130, 0.6)
+        let film = Frame(id: "film", day: 160, axis: 20, worth: 0.1, junk: 0.2, faces: 0, clip: true)
+        let left = [presents, again, later, film]
+        #expect(feed([told], leaving: left) == [["a", "c"]])
+        let after = feed([told], leaving: left, picked: true)
+        #expect(after[0] == ["a", "c"])
+        #expect(after.count == 4 && Set(after.joined()).isSuperset(of: ["later", "film"]))
+        #expect(after.joined().count { ["presents", "again"].contains($0) } == 1)
     }
 
     /// A quarter of two photographs is the better one, and nothing would do beside it. Where a

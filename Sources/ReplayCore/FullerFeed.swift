@@ -138,6 +138,8 @@ extension FeedRanker {
         private(set) var isWorthWatching: Set<String> = []
         /// What the last look took out, because the feed shows it already.
         let repeats: Set<String>
+        /// Each of these pictures was given to the app by hand (`ReplayPipeline.werePicked`).
+        let werePicked: Bool
 
         init(
             context: RankingContext, assetsByID: [String: AssetRecord],
@@ -145,6 +147,7 @@ extension FeedRanker {
             everythingIsKnown: Bool, repeats: Set<String>
         ) {
             self.repeats = repeats
+            werePicked = context.werePicked
             let desk = EditorDesk(context: context, assetsByID: assetsByID)
             self.desk = desk
             self.context = context
@@ -306,7 +309,7 @@ extension FeedRanker {
         /// better than the feed's weakest. What it finds plain, a dark street or somebody
         /// seen from behind, is welcome when both are sure enough.
         func isWelcome(_ id: String) -> Bool {
-            if isWorthWatching.contains(id) || isLoved(id) { return true }
+            if werePicked || isWorthWatching.contains(id) || isLoved(id) { return true }
             guard !desk.isDoubted(id) else { return false }
             return merit(id) >= (desk.isFiller(id, bar: good) ? fair : least)
         }
@@ -405,12 +408,12 @@ extension FeedRanker {
         /// A picture to open a new post on, or to join one that was finished without it.
         func isStrong(_ id: String) -> Bool {
             guard isWelcome(id), !desk.isClip(id), !desk.isInTheLens(id) else { return false }
-            return isLoved(id) || merit(id) >= strong || !desk.isFiller(id, bar: good)
+            return werePicked || isLoved(id) || merit(id) >= strong || !desk.isFiller(id, bar: good)
         }
 
         /// Whether one of these pictures is reason enough for a post.
         func hasAReason(_ ids: [String]) -> Bool {
-            ids.contains {
+            werePicked && !ids.isEmpty || ids.contains {
                 desk.appeal($0) >= (desk.isClip($0) ? clear - 0.18 : clear)
             }
         }
@@ -418,6 +421,7 @@ extension FeedRanker {
         /// Nothing of a camera came with it: somebody sent it, or it was saved. What its
         /// clock says is when that was.
         func hasArrived(_ id: String) -> Bool {
+            guard !werePicked else { return false }
             if context.arrived.contains(id) { return true }
             guard let asset = desk.assetsByID[id], !asset.provenance.isWitnessed
             else { return false }
@@ -435,7 +439,8 @@ extension FeedRanker {
         /// Nobody here took it. Such pictures join a post, and only what friends sent
         /// makes one.
         func isFromElsewhere(_ id: String) -> Bool {
-            context.arrived.contains(id) || isUnwitnessed(id, shapes: shapes, desk: desk)
+            !werePicked
+                && (context.arrived.contains(id) || isUnwitnessed(id, shapes: shapes, desk: desk))
         }
 
         /// A photograph that somebody they know took and sent: it shows people, came off a
@@ -460,6 +465,7 @@ extension FeedRanker {
         /// A picture that is a post by itself: people, something going on, or a view. One
         /// face, one table and one wall are not, unless the picture is a good one.
         func carriesAPost(_ id: String) -> Bool {
+            guard !werePicked else { return isStrong(id) }
             guard isStrong(id), hasAReason([id]), !areNobodysDay([id]),
                   let signal = desk.signals[id]
             else { return false }
@@ -499,14 +505,15 @@ extension FeedRanker {
         func isFit(_ asset: AssetRecord, beside told: [String]) -> Bool {
             let id = asset.stableID
             guard let signal = desk.signals[id], desk.worth[id] != nil,
-                  signal.aestheticScore >= 0.3 || isWorthWatching.contains(id),
+                  werePicked || signal.aestheticScore >= 0.3 || isWorthWatching.contains(id),
                   // A clip that was only glanced at is looked at whole before it is shown,
                   // and somebody who is about to see their first feed would wait for that.
                   !desk.isClip(id) || asset.duration >= shortestClip
                     && (everythingIsKnown || !signal.videoFrames.isEmpty),
-                  !desk.isPanorama(id),
+                  werePicked || !desk.isPanorama(id),
                   !isMadeOnAScreen(id, shapes: shapes, desk: desk)
             else { return false }
+            guard !werePicked else { return !cameInWithClutter(id, shapes: shapes, desk: desk) }
             let junk = junk(id)
             // What a friend sent, and what an app saved as large as the screen, look like
             // any saved picture to everything but the probe. It tells them apart when it
@@ -636,7 +643,7 @@ extension FeedRanker {
         /// be their own: what others sent or an app saved tells nobody's day. And it has
         /// the page to itself, so as much is asked of it as of a photograph.
         func carriesAFilmPost(_ id: String) -> Bool {
-            desk.isClip(id) && !hasArrived(id) && !isFromElsewhere(id)
+            desk.isClip(id) && werePicked || desk.isClip(id) && !hasArrived(id) && !isFromElsewhere(id)
                 && desk.appeal(id) >= plain && merit(id) >= least && junk(id) <= 0.25
                 && desk.signals[id]?.aestheticScore ?? 0 >= 0.3
                 && hasSomethingGoingOn(id) && wasFilmedHere(id)
@@ -1319,6 +1326,7 @@ extension FeedRanker {
             // The judge wants a face close by. Friends send each other from head to foot.
             case .decline(check: "acquiredSolo") where left.isFromAFriend(whole[0]):
                 add(post, to: event)
+            case .decline where left.werePicked: add(post, to: event)
             case .decline: return
             case .trim(let dropping, _):
                 // What is left is another post, and has to be one by itself.
@@ -2150,21 +2158,24 @@ extension FeedRanker {
             outcome.told += behind
         }
         /// Somebody has a dozen photographs, or gave the app a handful to see what it does.
-        /// The robin in them is no post beside a hundred others, and better than nothing.
+        /// The robin in them is no post beside a hundred others, and better than nothing. Of
+        /// what they picked by hand every occasion is told, however much one is like another.
         func tellTheBestThereIs() {
-            guard isComplete, posts.isEmpty, new.isEmpty,
+            guard isComplete, left.werePicked || posts.isEmpty && new.isEmpty,
                   !RuleSwitches.isDisabled("last.bestThereIs") else { return }
             best = context.offered.filter {
-                !gone.contains($0) && !left.isARepeat($0) && !left.isLikeOne(of: hidden, $0)
-                    && context.eventOfAsset[$0] != nil && left.isTheBestThereIs($0)
+                !shown.contains($0) && !gone.contains($0) && !left.isARepeat($0)
+                    && !left.isLikeOne(of: hidden, $0) && context.eventOfAsset[$0] != nil
+                    && (left.werePicked || left.isTheBestThereIs($0))
             }
+            let before = new.count
             let days = Dictionary(grouping: best.sorted()) { context.eventOfAsset[$0] ?? "" }
             for (event, pool) in days.sorted(by: {
                 (left.best(of: $1.value), $0.key) < (left.best(of: $0.value), $1.key)
             }) where told[event] == nil {
                 tell(event, left.choose(from: pool, joining: [], beside: [], shown: shown))
             }
-            let born = new.map(\.index)
+            let born = new[before...].map(\.index)
             weave(
                 born, into: &selected,
                 prepared: prepared, assetsByID: assetsByID, context: context,
@@ -2430,8 +2441,10 @@ extension FeedRanker {
             return left.merit(id) >= left.fair && signal.aestheticScore >= desk.aestheticMedian
                 && signal.faceRects.contains { $0.width * Double(asset.pixelWidth) >= side / 10 }
         }
-        /// Nothing of that is asked of what is `marked`, nor what the verdict thinks of it.
+        /// Nothing of that is asked of what is `marked` or was picked by hand, nor what the
+        /// verdict thinks of it.
         func post(_ event: CaptureEvent, _ ids: [String], marked: Bool = false) -> PreparedPost? {
+            let marked = marked || left.werePicked
             guard marked || (ids.count == 1 ? isGoodAlone(ids[0]) : isWorthTelling(ids, left: left))
                     && left.hasAReason(ids) && !left.areNobodysDay(ids),
                   let opener = openingFrame(of: marked ? ids : ids.filter(left.isStrong), desk: desk),
@@ -2449,7 +2462,8 @@ extension FeedRanker {
             }
         }
         var shown = Set((own + told).flatMap(\.orderedAssetIDs)).union(hidden)
-        let seats = max(shortFeed - own.count, own.count / postsPerGuest) - told.count
+        let seats = left.werePicked ? deliveries.count
+            : max(shortFeed - own.count, own.count / postsPerGuest) - told.count
         var born: [PreparedPost] = [], chosen: [PreparedPost] = []
         let waiting = deliveries.map { event in
             let ids = event.assetIDs.filter { !left.isLikeOne(of: hidden, $0) }

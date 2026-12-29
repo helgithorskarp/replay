@@ -113,6 +113,8 @@ public struct RankingContext: Sendable {
     /// What this arrangement of a finished feed is to bring
     /// (`ReplayPipelineInput.newAssetIDs`).
     var newAssetIDs: Set<String>
+    /// Each of these pictures was picked for the app by hand (`ReplayPipeline.werePicked`).
+    var werePicked: Bool
     /// The library's places, so that every pass that re-cuts a post can derive its
     /// place facts again from the frames left in it. Empty means ranking may only
     /// drop a place claim, never re-earn one.
@@ -187,6 +189,7 @@ public struct RankingContext: Sendable {
         isFirstChapter: Bool = false,
         feedIsFinished: Bool = false,
         newAssetIDs: Set<String> = [],
+        werePicked: Bool = false,
         placeIdentity: PlaceIdentity = .empty,
         placeNamer: PlaceNamer? = nil,
         faceAreaBar: Double = 0,
@@ -242,6 +245,7 @@ public struct RankingContext: Sendable {
         self.isFirstChapter = isFirstChapter
         self.feedIsFinished = feedIsFinished
         self.newAssetIDs = newAssetIDs
+        self.werePicked = werePicked
         self.placeIdentity = placeIdentity
     }
 

@@ -449,6 +449,22 @@ public enum ReplayPipeline {
             ? arrange(rawInput, onStage: onStage) : output
     }
 
+    /// Whether somebody looked at each of these pictures and gave it to the app. That answers
+    /// whether it is good enough and whose it is, and only the walls and a second take speak
+    /// against one. A finger that is drawn over whole rows takes those along: they are a fifth
+    /// of any forty pictures in a row, and hardly any of what is tapped on.
+    private static func werePicked(_ assets: [AssetRecord], _ decisions: [AssetDecision]) -> Bool {
+        guard LostHeaders.wereTappedOneByOne(assets),
+              !RuleSwitches.isDisabled("full.whatWasPicked") else { return false }
+        let refused = Set(decisions.filter {
+            switch $0.disposition {
+            case .junk, .deduped: true
+            default: false
+            }
+        }.map(\.assetID))
+        return refused.count <= max(1, assets.count / 5)
+    }
+
     /// What a nursery, a school or a club sends (`PageSizes.guests`). The feed of the
     /// reader's own pictures is made without knowing of it, so it takes no seat, no opener
     /// and no name from them, and what is usual in a library is read off the others.
@@ -485,6 +501,8 @@ public enum ReplayPipeline {
             let ids = guests.ids
             guard !ids.isEmpty else { return nil }
             var own = raw
+            // Fifty of their own beside the guests are still more than somebody taps on.
+            own.wereChosen = raw.wereChosen && LostHeaders.wereTappedOneByOne(raw.assets)
             own.assets.removeAll { ids.contains($0.stableID) }
             guests.own = Set(own.assets.map(\.stableID))
             // What looks like something the reader put away is known by its print.
@@ -1220,7 +1238,17 @@ public enum ReplayPipeline {
         finishStage("captionAndMusic", since: materializationStart)
 
         let rankingStart = ProcessInfo.processInfo.systemUptime
-        let offered = Set(dedupe.availableAssetIDs).subtracting(barred)
+        let werePicked = input.wereChosen && Self.werePicked(
+            input.assets + (guests?.input.assets ?? []),
+            prefilter.decisions + dedupe.decisions + (arrived?.decisions ?? [])
+                + (sent?.decisions ?? [])
+        )
+        /// What nothing spoke for until somebody picked it.
+        let onlyPicked = werePicked
+            ? Set(dedupe.unsureAssetIDs + dedupe.downloadSessionAssetIDs)
+                .subtracting(unavailableAssetIDs).subtracting(workingFeedState.hiddenAssetIDs)
+            : []
+        let offered = Set(dedupe.availableAssetIDs).subtracting(barred.subtracting(onlyPicked))
         var eventsByID = Dictionary(
             events.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }
         )
@@ -1266,6 +1294,7 @@ public enum ReplayPipeline {
                 isFirstChapter: input.isFirstChapter,
                 feedIsFinished: feedIsFinished,
                 newAssetIDs: input.newAssetIDs,
+                werePicked: werePicked,
                 // The same places generation used, handed over rather than
                 // rebuilt: ranking's re-cut passes have to re-derive a place
                 // claim from the frames a post is left holding, and a second
@@ -1293,6 +1322,7 @@ public enum ReplayPipeline {
                 arrived: Set(dedupe.downloadSessionAssetIDs)
                     .intersection(dedupe.availableAssetIDs)
                     .subtracting(dedupe.unsureAssetIDs)
+                    .subtracting(onlyPicked)
                     .subtracting(unavailableAssetIDs)
                     .subtracting(workingFeedState.hiddenAssetIDs),
                 hidden: input.assets.filter {
