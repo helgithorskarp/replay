@@ -739,20 +739,29 @@ final class ComingBackTests: XCTestCase {
         )
     }
 
+    /// What the night finds. It would read the phone's own feed over this one otherwise.
+    @MainActor
+    private func feedOfTheNight() -> AppModel {
+        let model = finishedModel(posts: 3)
+        model.stateLoaded = true
+        return model
+    }
+
     /// iOS starts the app at night and keeps it. In the morning its feed is not drawn
     /// before the new visit has begun.
     @MainActor
     func testTheFirstPageOfTheMorningIsTheOneOfTheVisit() async {
-        let model = finishedModel(posts: 3)
+        let model = feedOfTheNight()
         _ = await model.prepareForBackgroundPass()
         XCTAssertFalse(model.isSceneActive)
         model.phase = .ready
         XCTAssertFalse(model.showsTheFeed)
         await model.openLibrary()
         XCTAssertTrue(model.showsTheFeed)
+        XCTAssertEqual(model.posts.count, 3)
 
         // One that was open before has its order.
-        let open = finishedModel(posts: 3)
+        let open = feedOfTheNight()
         open.started = true
         _ = await open.prepareForBackgroundPass()
         open.phase = .ready
@@ -762,7 +771,7 @@ final class ComingBackTests: XCTestCase {
     /// Somebody opens the app while the night is still reading its state.
     @MainActor
     func testTheNightDoesNotTakeTheAppFromWhoeverOpenedIt() async {
-        let model = finishedModel(posts: 3)
+        let model = feedOfTheNight()
         model.setSceneActive(true)
         _ = await model.prepareForBackgroundPass()
         XCTAssertTrue(model.isSceneActive)
