@@ -444,13 +444,17 @@ extension AppModel {
     /// An update has changed the rules, or the reader the year it begins with, so the
     /// whole feed is made again from what is already known about the photographs, and
     /// shown when it is done.
-    private func remakeFeed(passGen: Int) async -> Bool {
+    func remakeFeed(passGen: Int) async -> Bool {
         waitIsFinishing = true
         updateWaitLine()
         persisted.feedState.startsAgain(at: .now)
         // In the order of a new visit whatever the hour: there is no old place
         // in a new feed to go back to.
         let lastVisitAt = lastActiveAt
+        // Without Wi-Fi nobody can read what lies in iCloud only, and the new feed is made
+        // without it. Unless that is written down its posts never come. The network may come
+        // or go while the feed is made, so it is asked before and after.
+        rememberWhatWasLeftOut()
         // Its first posts are read before it opens, the others behind it. Of a large library
         // one arrangement takes long enough, and there would be up to five.
         guard let output = await rebuiltFeed(
@@ -463,6 +467,7 @@ extension AppModel {
             patience: 2
         ) else { return false }
         apply(output)
+        rememberWhatWasLeftOut()
         openVisit()
         await savePersisted()
         return true

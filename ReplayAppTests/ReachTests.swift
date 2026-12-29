@@ -926,6 +926,27 @@ final class ReachTests: XCTestCase {
         XCTAssertEqual(model.persisted.checkpoint.copies, ["b"])
     }
 
+    /// They were looked at over Wi-Fi, so nothing says that they wait. Then an update makes the
+    /// feed anew where there is none: it is made without them, and owes them their posts.
+    @MainActor
+    func testAFeedMadeAnewWithoutANetworkOwesWhatItLeftOut() async throws {
+        let model = try makeSixteenDays()
+        let away: Set<String> = ["own-5", "own-6", "own-7"]
+        for id in away { model.persisted.signals[id]?.textReadLongestSide = nil }
+        model.persisted.checkpoint.copies = away
+        model.persisted.checkpoint.lastCompletedAt = .now
+        DeferredFetchGate.shared.pretended = Self.underground
+        let isMade = await model.remakeFeed(passGen: model.passGeneration)
+        XCTAssertTrue(isMade)
+        let told = Set(model.persisted.feedState.queue.flatMap(\.orderedAssetIDs))
+        XCTAssertGreaterThan(told.count, 5)
+        XCTAssertTrue(told.isDisjoint(with: away))
+        DeferredFetchGate.shared.pretended = Self.home
+        XCTAssertTrue(model.someCanBeRead(over: Self.home), "a pass is worth it")
+        XCTAssertEqual(model.takeBackWhatWaited(), away)
+        XCTAssertEqual(model.persisted.checkpoint.unrankedAssetIDs, away)
+    }
+
     /// With a network they are photographs like any others, and their posts come in
     /// as those of new ones do.
     @MainActor
