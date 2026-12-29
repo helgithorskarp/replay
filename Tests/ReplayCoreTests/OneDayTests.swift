@@ -731,9 +731,12 @@ struct OneDayTests {
         func told(_ assets: [AssetRecord], werePicked: Bool = true) -> Set<String> {
             var signals: [String: VisionSignals] = [:]
             for asset in assets {
-                let day = Int(asset.stableID.split(separator: "-")[1])!
+                let name = asset.stableID.split(separator: "-")
+                let day = Int(name[1])!
                 var look = [Double](repeating: 0, count: 64)
-                look[day] = 1
+                look[day * 2 + Int(name[2])!] = 1
+                // A little doubt about what nobody signed.
+                look[62] = asset.hasCameraMetadata == false ? 1 : 0
                 look[63] = day < 8 && day % 2 == 0 ? 0.5 : 0
                 signals[asset.stableID] = VisionSignals(
                     assetID: asset.stableID, aestheticScore: 0.5, featureVector: look
@@ -743,7 +746,7 @@ struct OneDayTests {
             let scalars = JunkProbe.assetScalars(asset: assets[0], signal: signals[assets[0].stableID]!)
             var weights = [Double](repeating: 0, count: 64 + scalars.count)
             input.configuration.worthinessProbe = JunkProbe(weights: weights, bias: -1)
-            weights[63] = 10
+            (weights[62], weights[63]) = (0.4, 10)
             input.configuration.junkProbe = JunkProbe(weights: weights, bias: -3)
             input.wereChosen = werePicked
             return Set(ReplayPipeline.run(input).state.queue.flatMap(\.orderedAssetIDs))
@@ -757,6 +760,18 @@ struct OneDayTests {
             return take
         }
         #expect(told(assets + takes).count < 8)
+
+        // Two small ones that were saved one after the other, as whoever empties a chat does.
+        // By itself the app shows no such pair.
+        var (days, _) = InventedRoll.days(10, framesPerDay: 2)
+        for at in 18..<20 {
+            days[at].coordinate = nil
+            days[at].hasCameraMetadata = false
+            (days[at].pixelWidth, days[at].pixelHeight) = (1200, 900)
+        }
+        let pair = days.suffix(2).map(\.stableID)
+        #expect(!told(days).isDisjoint(with: pair))
+        #expect(told(days, werePicked: false).isDisjoint(with: pair))
     }
 
     /// The same through all of the making of a feed: every heart is on the post it was given to.

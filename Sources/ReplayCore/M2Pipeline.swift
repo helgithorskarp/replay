@@ -1322,7 +1322,6 @@ public enum ReplayPipeline {
                 arrived: Set(dedupe.downloadSessionAssetIDs)
                     .intersection(dedupe.availableAssetIDs)
                     .subtracting(dedupe.unsureAssetIDs)
-                    .subtracting(onlyPicked)
                     .subtracting(unavailableAssetIDs)
                     .subtracting(workingFeedState.hiddenAssetIDs),
                 hidden: input.assets.filter {
