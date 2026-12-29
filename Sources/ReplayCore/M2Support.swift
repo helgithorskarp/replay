@@ -71,8 +71,8 @@ enum ReplayMath {
     static func vectorDistance(_ lhs: [Double], _ rhs: [Double]) -> Double? {
         guard !lhs.isEmpty, !rhs.isEmpty else { return nil }
         let count = min(lhs.count, rhs.count)
-        guard count > 0 else { return nil }
-        let sum = zip(lhs.prefix(count), rhs.prefix(count)).reduce(0.0) {
+        let one = FeaturePrint.fitted(lhs, to: count), two = FeaturePrint.fitted(rhs, to: count)
+        let sum = zip(one.prefix(count), two.prefix(count)).reduce(0.0) {
             $0 + ($1.0 - $1.1) * ($1.0 - $1.1)
         }
         return sqrt(sum)
@@ -85,6 +85,7 @@ enum ReplayMath {
         }
         var result = Array(repeating: 0.0, count: dimension)
         for vector in usable {
+            let vector = FeaturePrint.fitted(vector, to: dimension)
             for index in 0..<dimension {
                 result[index] += vector[index]
             }

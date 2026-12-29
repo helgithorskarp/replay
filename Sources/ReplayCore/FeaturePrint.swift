@@ -36,6 +36,32 @@ public struct FeaturePrint: Hashable, Sendable, ExpressibleByArrayLiteral {
     }
 }
 
+extension FeaturePrint {
+    /// A print in as many numbers as the index has room for: the middle of every stretch of
+    /// it. Short prints lie as far apart as whole ones.
+    public static func short(of values: [Double], count: Int) -> [Double] {
+        guard !values.isEmpty, count > 0 else { return [] }
+        var middles = Array(repeating: 0.0, count: min(count, values.count))
+        var counts = Array(repeating: 0, count: middles.count)
+        for (index, value) in values.enumerated() {
+            let at = index * middles.count / values.count
+            middles[at] += value
+            counts[at] += 1
+        }
+        for at in middles.indices { middles[at] /= Double(counts[at]) }
+        let norm = sqrt(middles.reduce(0) { $0 + $1 * $1 })
+        return norm > 0 ? middles.map { $0 / norm } : middles
+    }
+
+    /// The numbers to hold beside a print of `count`: a whole one beside a short one has to be
+    /// shortened too. Its first numbers are not its short form, and by them a photograph that
+    /// has lost its whole print looks like no other.
+    static func fitted(_ values: [Double], to count: Int) -> [Double] {
+        count >= 16 && values.count > count && values.count.isMultiple(of: count)
+            ? short(of: values, count: count) : values
+    }
+}
+
 /// What a signal is compared by: the short vector the index keeps, or the whole
 /// print while a feed is made. Written down as the list of numbers it is.
 enum Look: Hashable, Sendable, Codable {
@@ -81,7 +107,8 @@ enum Look: Hashable, Sendable, Codable {
             return sum
         }
         guard case let .whole(one) = self, case let .whole(two) = other else {
-            let (one, two) = (values, other.values)
+            let one = FeaturePrint.fitted(values, to: count)
+            let two = FeaturePrint.fitted(other.values, to: count)
             return compare({ one[$0] }, { two[$0] })
         }
         return one.halves.withUnsafeBytes { one in

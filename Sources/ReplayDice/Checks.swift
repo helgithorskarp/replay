@@ -43,7 +43,9 @@ struct Checks {
                     fail("picture in two posts", "\(id) in \(other) and \(post.id)")
                 }
                 used[id] = post.id
-                if let number = shot[id], (signals[id]?.featureVector.count ?? 0) == 64 {
+                // An odd library has prints of nothing but noughts. Nobody can tell what they show.
+                if let number = shot[id], let print = signals[id]?.featureVector,
+                   print.count == 64, print.contains(where: { $0 != 0 }) {
                     if let other = shots[number], other.post != post.id {
                         let gap = abs(assets[id]!.creationDate.timeIntervalSince(assets[other.id]!.creationDate))
                         fail("shot in two posts",

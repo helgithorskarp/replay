@@ -446,7 +446,7 @@ actor VisionAdapter {
             faces: faces,
             faceQuality: faceQuality,
             labels: labels,
-            featureVector: compactFeatureVector(values),
+            featureVector: FeaturePrint.short(of: values, count: featureDimensions),
             fullFeatureVector: normalizedFullVector(values),
             textRegionCount: textObservations.count,
             textRegionCoverage: textCoverage
@@ -588,25 +588,6 @@ actor VisionAdapter {
         let norm = sqrt(values.reduce(0) { $0 + $1 * $1 })
         guard norm > 0 else { return values.map(Float.init) }
         return values.map { Float($0 / norm) }
-    }
-
-    /// Raw feature prints are large. Fixed bucket averaging preserves a stable
-    /// distance handle without checkpointing hundreds of MB for a large library.
-    private func compactFeatureVector(_ values: [Double]) -> [Double] {
-        guard !values.isEmpty else { return [] }
-
-        var buckets = Array(repeating: 0.0, count: min(featureDimensions, values.count))
-        var counts = Array(repeating: 0, count: buckets.count)
-        for (index, value) in values.enumerated() {
-            let bucket = index * buckets.count / values.count
-            buckets[bucket] += value
-            counts[bucket] += 1
-        }
-        for index in buckets.indices where counts[index] > 0 {
-            buckets[index] /= Double(counts[index])
-        }
-        let norm = sqrt(buckets.reduce(0) { $0 + $1 * $1 })
-        return norm > 0 ? buckets.map { $0 / norm } : buckets
     }
 }
 

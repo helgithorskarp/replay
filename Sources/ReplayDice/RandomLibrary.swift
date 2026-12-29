@@ -179,15 +179,23 @@ struct LibraryMaker {
                 var seen = signal
                 seen.assetID = record.stableID
                 seen.featureVector = shifted(ownLook, by: 0.02)
-                if strangeness != .plain, dice.chance(0.04) {
+                let isOdd = strangeness != .plain && dice.chance(0.04)
+                if isOdd {
                     seen.featureVector = dice.pick([
                         [], [1], Array(repeating: 0, count: 64), Array(ownLook.prefix(17)),
                     ])
                 }
-                library.signals[record.stableID] = seen
-                if hasSidecar, !ownLong.isEmpty, dice.chance(0.97) {
-                    library.embeddings[record.stableID] = FeaturePrint(shifted(ownLong, by: 0.02).map(Float.init))
+                if hasSidecar, !ownLong.isEmpty {
+                    // A whole print is lost now and then. The short one is in the index, made
+                    // of it when the photograph was read.
+                    let isLost = !dice.chance(0.97)
+                    let whole = isLost ? ownLong : shifted(ownLong, by: 0.02)
+                    if !isLost {
+                        library.embeddings[record.stableID] = FeaturePrint(whole.map(Float.init))
+                    }
+                    if !isOdd { seen.featureVector = FeaturePrint.short(of: whole, count: 64) }
                 }
+                library.signals[record.stableID] = seen
             }
             date += pace * dice.between(0.2, 2)
             if let here = place, here.latitude.isFinite, dice.chance(0.6) {

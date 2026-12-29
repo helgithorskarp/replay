@@ -176,10 +176,9 @@ struct Life {
         }
     }
 
-    /// Two takes of one shot that can be compared: both have the same kind of fingerprint.
+    /// Two takes of one shot that can be compared.
     func isOneShot(_ one: String, _ other: String) -> Bool {
-        guard one != other, let shot = library.shot[one], shot == library.shot[other],
-              (library.embeddings[one] == nil) == (library.embeddings[other] == nil)
+        guard one != other, let shot = library.shot[one], shot == library.shot[other]
         else { return false }
         return [one, other].allSatisfy { id in
             library.signals[id].map { $0.featureVector.count == 64 && $0.featureVector.contains { $0 != 0 } } == true

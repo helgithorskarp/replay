@@ -54,6 +54,61 @@ struct FeaturePrintTests {
         }
     }
 
+    /// Nothing like any other whose number is not its own.
+    private func look(_ number: Int, off: Double = 0) -> [Double] {
+        func chance(_ at: Int, _ number: Int) -> Double {
+            let far = sin(Double(at * 7 + number * 131 + 1) * 12.9898) * 43_758.5453
+            return far - far.rounded(.down) - 0.5
+        }
+        let values = (0..<768).map { chance($0, number) + off * chance($0, number + 1) }
+        let norm = sqrt(values.reduce(0) { $0 + $1 * $1 })
+        return values.map { $0 / norm }
+    }
+
+    /// A photograph that has lost its whole print, and whose file is in iCloud today, has the
+    /// short one only.
+    @Test
+    func aWholePrintIsComparedWithAShortOne() throws {
+        let whole = FeaturePrint(look(1).map(Float.init))
+        for (other, isNear) in [(look(1, off: 0.1), true), (look(5), false)] {
+            let short = FeaturePrint.short(of: other, count: 64)
+            let far = try #require(ReplayMath.vectorDistance(whole.values, short))
+            #expect(isNear ? far < 0.2 : far > 1.1)
+            #expect(ReplayMath.vectorDistance(short, whole.values) == far)
+            #expect(Look.whole(whole).isWithin(0.45 * 0.45, of: .short(short)) == isNear)
+            #expect(Look.short(short).isWithin(0.45 * 0.45, of: .whole(whole)) == isNear)
+        }
+        let middle = ReplayMath.centroid([look(1), FeaturePrint.short(of: look(1), count: 64)])
+        #expect(try #require(ReplayMath.vectorDistance(middle, look(1))) < 0.001)
+    }
+
+    @Test
+    func twoTakesAreOneShotWhenOneHasLostItsWholePrint() {
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        func context(_ first: Look, _ second: Look) -> SameShot.Context {
+            var signals: [String: VisionSignals] = [:]
+            for (id, look) in [("a", first), ("b", second)] {
+                signals[id] = VisionSignals(assetID: id, aestheticScore: 0)
+                signals[id]?.look = look
+            }
+            let assets = ["a", "b"].enumerated().map {
+                AssetRecord(
+                    stableID: $1, creationDate: start.addingTimeInterval(Double($0) * 4),
+                    mediaType: .photo, pixelWidth: 3_000, pixelHeight: 4_000
+                )
+            }
+            return SameShot.Context(
+                assets: Dictionary(uniqueKeysWithValues: assets.map { ($0.stableID, $0) }),
+                signals: signals, configuration: .init()
+            )
+        }
+        let whole = Look.whole(FeaturePrint(look(1).map(Float.init)))
+        let again = Look.short(FeaturePrint.short(of: look(1, off: 0.1), count: 64))
+        let another = Look.short(FeaturePrint.short(of: look(5), count: 64))
+        #expect(SameShot.isSame("a", "b", in: context(whole, again)))
+        #expect(!SameShot.isSame("a", "b", in: context(whole, another)))
+    }
+
     /// How rare a likeness is here is measured on a few pairs out of the whole library.
     /// Opened up, all of its prints were half a gigabyte for half a second.
     @Test

@@ -4306,6 +4306,7 @@ public enum FeedRanker {
             guard let width = vectors.map(\.count).min(), width >= 16 else { continue }
             var centroid = [Double](repeating: 0, count: width)
             for vector in vectors {
+                let vector = FeaturePrint.fitted(vector, to: width)
                 for index in 0..<width { centroid[index] += vector[index] }
             }
             let norm = centroid.reduce(0) { $0 + $1 * $1 }.squareRoot()
