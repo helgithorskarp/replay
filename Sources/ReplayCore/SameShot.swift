@@ -666,7 +666,7 @@ public enum SameShot {
     /// everybody in it as happy.
     static func sharperTake(
         of id: String, among others: [String], in context: Context,
-        worth: (String) -> Double?
+        worth: (String) -> Double?, if isFree: (String) -> Bool = { _ in true }
     ) -> String? {
         guard !RuleSwitches.isDisabled("takes.sharpWithoutFaces"), !context.isLoved(id),
               let asset = context.assets[id], asset.mediaType != .video,
@@ -686,10 +686,10 @@ public enum SameShot {
                   let plate = context.plates[other]?.pixels(),
                   detail <= softer * plate.crispness,
                   outline.likeness(to: plate.outline) >= sameView else { return false }
-            guard mine.faceQuality != nil || its.faceQuality != nil else { return true }
+            guard mine.faceQuality != nil || its.faceQuality != nil else { return isFree(other) }
             guard let one = mine.expression, let two = its.expression,
                   let here = mine.faceQuality, let there = its.faceQuality else { return false }
-            return two.isAsHappy(as: one) && there >= here - FaceQuality.clearlyBetter
+            return two.isAsHappy(as: one) && there >= here - FaceQuality.clearlyBetter && isFree(other)
         }.max {
             let one = context.signals[$0]?.aestheticScore ?? 0
             let two = context.signals[$1]?.aestheticScore ?? 0
