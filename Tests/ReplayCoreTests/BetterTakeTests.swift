@@ -253,6 +253,36 @@ struct BetterTakeTests {
         #expect(together.posts.map(\.orderedAssetIDs) == [["above", "below"]])
     }
 
+    @Test("Nor does it bring a blurred take back, and of two sharp ones it takes its own",
+          arguments: [0, 1])
+    func noPageIsWorthABlur(people: Int) throws {
+        var roll = Roll()
+        let plate = Scene(7).plate()
+        for (id, seconds, off, looks) in [
+            ("soft", 0.0, 0.0, 0.71), ("soft again", 3, 0.1, 0.73), ("sharp", 15, 0.3, 0.74),
+        ] {
+            roll.add(id, at: seconds, print: 1, off: off, faces: people, aesthetic: looks,
+                     plate: id == "sharp" ? plate : plate.outOfFocus(),
+                     shape: (3_000, 4_000), quality: people > 0 ? 0.5 : nil)
+            if people > 0 { roll.smile(id, FaceExpression(faces: people, smiling: people)) }
+        }
+        roll.measure("sharp", wide: true)
+        // Whether they were measured or not: the blurred ones are not asked about either.
+        #expect(try shown(roll, ["soft"]).posts.map(\.orderedAssetIDs) == [["sharp"]])
+        #expect(try shown(roll, ["soft"]).fullerTakes == nil)
+        roll.measure("soft")
+        roll.measure("soft again")
+        #expect(try shown(roll, ["soft"]).posts.map(\.orderedAssetIDs) == [["sharp"]])
+
+        roll.add("sharp, fills", at: 18, print: 1, off: 0.3, faces: people, aesthetic: 0.735,
+                 plate: plate, shape: (3_000, 4_000), quality: people > 0 ? 0.5 : nil)
+        if people > 0 {
+            roll.smile("sharp, fills", FaceExpression(faces: people, smiling: people))
+        }
+        roll.measure("sharp, fills")
+        #expect(try shown(roll, ["soft"]).posts.map(\.orderedAssetIDs) == [["sharp, fills"]])
+    }
+
     @Test("What a crop may not lose is measured of the takes that may fill the phone")
     func whatIsMeasured() throws {
         var roll = alone(["maybe", "on its side", "never", "by far", "too many"])
