@@ -582,6 +582,98 @@ struct GatheredTests {
         }
     }
 
+    /// The last pass gives seats to single pictures, to the pet and to films by the posts
+    /// that stand there, and ends at the longest a feed may be.
+    @Test(arguments: ["wide", "dog", "film", "day"])
+    func theLastPassCountsThePicturesOfAGatheredPost(left: String) {
+        /// What it tells behind forty posts of two pictures and forty lone ones, a few of
+        /// which show the dog.
+        func told(areGathered: Bool, longest: Int = 400) -> [[String]] {
+            let pairs = (0..<40).map { ["pair\($0)", "other\($0)"] }
+            let lone = (0..<40).map { $0 < 8 ? "dog\($0)" : "lone\($0)" }
+            let news: [String] = switch left {
+            case "day": (0..<3).map { "day\($0)" }
+            default: (0..<14).map { "\(left)-new\($0)" }
+            }
+            var (assets, signals): ([AssetRecord], [String: VisionSignals]) = ([], [:])
+            var (worth, events): ([String: Double], [String: String]) = ([:], [:])
+            func add(_ id: String, day: Int, minute: Double = 0, axis: Int, worth its: Double) {
+                let isFilm = id.hasPrefix("film")
+                assets.append(AssetRecord(
+                    stableID: id,
+                    creationDate: Self.may.addingTimeInterval(Double(day) * 86_400 + minute * 60),
+                    coordinate: Coordinate(latitude: 10, longitude: 10),
+                    mediaType: isFilm ? .video : .photo, duration: isFilm ? 8 : 0,
+                    pixelWidth: 3024, pixelHeight: 4032, hasCameraMetadata: true
+                ))
+                var vector = [Double](repeating: 0, count: 256)
+                vector[axis] = 1
+                signals[id] = VisionSignals(
+                    assetID: id, aestheticScore: 0.6,
+                    faceRects: id.contains("new") ? [] : [NormalizedRect(x: 0.1, y: 0.3, width: 0.15, height: 0.15)],
+                    sceneLabels: [SceneLabel("outdoor", confidence: 0.8)], featureVector: vector,
+                    videoFrames: !isFilm ? [] : (0..<4).map {
+                        VideoFrameSignal(time: Double($0), aestheticScore: 0.6, isUtility: false, faceRects: [])
+                    }
+                )
+                (worth[id], events[id]) = (its, "event\(day)")
+            }
+            for (at, pair) in pairs.enumerated() {
+                add(pair[0], day: at * 3, axis: at % 20, worth: 0.5)
+                add(pair[1], day: at * 3, minute: 40, axis: (at + 9) % 20, worth: at % 5 == 1 ? 0.42 : 0.5)
+            }
+            for (at, id) in lone.enumerated() { add(id, day: 200 + at * 3, axis: 30 + at, worth: 0.5) }
+            for (at, id) in news.enumerated() {
+                add(
+                    id, day: left == "day" ? 400 : 400 + at * 5, minute: left == "day" ? Double(at) * 20 : 0,
+                    axis: 100 + at, worth: left == "film" ? 0.45 : 0.8
+                )
+            }
+            let byID = Dictionary(uniqueKeysWithValues: assets.map { ($0.stableID, $0) })
+            @Sendable func post(_ ids: [String]) -> PostSpec {
+                Self.spec(ids, at: byID[ids[0]]!.creationDate, ids.count == 1 ? .heroShot : .montage)
+            }
+            var state = FeedState()
+            state.queue = pairs.map(post)
+            for start in stride(from: 0, to: lone.count, by: 4) {
+                let parts = lone[start..<start + 4].map { post([$0]) }
+                var month = post(parts.flatMap(\.orderedAssetIDs))
+                (month.provenance.clusterID, month.madeOf) = ("gathered:\(lone[start])", parts)
+                state.queue += areGathered ? [month] : parts
+            }
+            var configuration = TuningConfiguration.default
+            configuration.maximumFeedPosts = longest
+            configuration.junkProbe = JunkProbe(weights: [Double](repeating: 0, count: 256 + 11), bias: -3)
+            var (selected, prepared): ([Int], [PreparedPost]) = ([], [])
+            var (sets, recipes): ([Set<String>], [String]) = ([], [])
+            var descriptors: [StoryDescriptor] = []
+            _ = FeedRanker.tellMore(
+                selected: &selected, prepared: &prepared, descriptors: &descriptors,
+                candidateAssetSets: &sets, candidateRecipes: &recipes, assetsByID: byID,
+                assetSubjectKeys: Dictionary(uniqueKeysWithValues: byID.keys.filter { $0.hasPrefix("dog") }.map { ($0, "dog") }),
+                looseBar: 0.8, gone: [], pageLaw: PageLaw(assetsByID: byID, signals: signals),
+                context: RankingContext(
+                    assets: assets, signals: signals, clusters: [], feedState: state,
+                    referenceDate: Self.may.addingTimeInterval(86_400 * 900), deviceTimeZone: .gmt,
+                    configuration: configuration, faceAreaBar: 0.003, eventOfAsset: events,
+                    worthByID: worth,
+                    sameShot: SameShot.Context(
+                        assets: byID, signals: signals, configuration: configuration, plates: [:]
+                    ),
+                    offered: Set(byID.keys),
+                    telling: { event, ids in
+                        var spec = post(ids)
+                        spec.provenance.clusterID = event + FeedRanker.toldLast + ids[0]
+                        return Self.prepared(spec)
+                    }
+                )
+            )
+            return selected.map { prepared[$0].spec.orderedAssetIDs }
+        }
+        #expect(told(areGathered: true) == told(areGathered: false))
+        #expect(told(areGathered: true, longest: 80) == told(areGathered: false, longest: 80))
+    }
+
     /// Somebody turned pages while the feed was made again: what they saw alone comes back
     /// alone, and what had joined it is still there.
     @Test func whatTheReaderReachedComesBackAndTheRestStays() throws {

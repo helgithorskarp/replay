@@ -71,6 +71,10 @@ extension FeedRanker {
     /// The least page a picture has to bring with it when it joins a post. Where it
     /// brings less it only makes the others smaller.
     static let roomOfItsOwn = 0.2
+    /// Three pictures say that somebody spent a while there, also when two of them look
+    /// alike. The post shows what differs, and more than five of it are no better.
+    private static let leastOfADayOut = 3
+    private static let picturesOfADayOut = 5
 
     /// What the feed leaves in the library, and what is asked of it.
     struct Leftovers {
@@ -282,6 +286,16 @@ extension FeedRanker {
             if isWorthWatching.contains(id) || isLoved(id) { return true }
             guard !desk.isDoubted(id) else { return false }
             return merit(id) >= (desk.isFiller(id, bar: good) ? fair : least)
+        }
+
+        /// Plain, and surely theirs: it knows where it was taken, or a camera signed it. A
+        /// press photograph and a picture from a page say neither, and they are the ones that
+        /// the bar for plain pictures keeps out.
+        func isPlainAndOwn(_ id: String) -> Bool {
+            guard let asset = desk.assetsByID[id], !desk.isClip(id), !isWelcome(id),
+                  !desk.isDoubted(id), !hasArrived(id), merit(id) >= least
+            else { return false }
+            return asset.coordinate != nil || asset.provenance.headerAttested
         }
 
         /// Somebody took it again and again, and it came out well. That says more about a
@@ -665,6 +679,47 @@ extension FeedRanker {
             return chain.count
         }
 
+        /// The sittings of the library, chains of presses minutes apart: the one each
+        /// photograph belongs to, and how often somebody pressed in it. Nobody pressed here
+        /// for what arrived, and what a wall refused was pressed for to keep a note.
+        func sittings() -> (of: [String: Int], presses: [Int]) {
+            var sitting: [String: Int] = [:], presses: [Int] = [], last = Date.distantPast
+            for (date, id) in taken
+            where (context.offered.contains(id) || context.takes.contains(id)) && !hasArrived(id) {
+                if date.timeIntervalSince(last) > PostCandidateGenerator.sittingChainGap {
+                    presses.append(0)
+                }
+                presses[presses.count - 1] += 1
+                (sitting[id], last) = (presses.count - 1, date)
+            }
+            return (sitting, presses)
+        }
+
+        /// What somebody pressed for twice as often as for anything `told` of the same
+        /// occasion, by its best pictures, when the feed shows none of it. The print alone
+        /// says it is like something told already. The presses say it is another thing.
+        func pressedForLongest(
+            in pool: [String], beside told: [String], shown: Set<String>,
+            sittings: (of: [String: Int], presses: [Int])
+        ) -> [String] {
+            let (sitting, presses) = sittings
+            let seen = Set(shown.compactMap { sitting[$0] })
+            let most = told.compactMap { sitting[$0] }.map { presses[$0] }.max() ?? 0
+            let left = Dictionary(grouping: pool.filter { id in
+                sitting[id].map { !seen.contains($0) } == true && isStrong(id)
+                    && (desk.signals[id]?.expression?.shut ?? 0) == 0
+            }) { sitting[$0] ?? 0 }
+            guard let longest = left.keys.max(by: { (presses[$0], $1) < (presses[$1], $0) }),
+                  presses[longest] >= max(takesOfOneThing, 2 * most) else { return [] }
+            var best: [String] = []
+            for id in (left[longest] ?? []).sorted(by: isBetter)
+            where best.count < ofOneThing && best.allSatisfy({ isAnotherTake(id, of: $0) })
+                && !shown.contains(where: { SameShot.isSame(id, $0, in: context.sameShot) }) {
+                best.append(id)
+            }
+            return best
+        }
+
         /// Takes one after another out of the pool while each shows something new, the
         /// best first and the stills before the clips. `others` are the pictures of the
         /// same occasion that other posts show.
@@ -909,6 +964,10 @@ extension FeedRanker {
         /// may have been taken again and again.
         var plain: [String: [String]] = [:]
         var wild: [String: [String]] = [:]
+        /// What nobody thinks much of, of an occasion the feed says nothing about.
+        var humble: [String: [String]] = [:]
+        /// All of their own of such an occasion that say where they were taken.
+        var present: [String: [String]] = [:]
         for asset in context.assets
         where context.offered.contains(asset.stableID)
             || context.arrived.contains(asset.stableID) {
@@ -926,6 +985,14 @@ extension FeedRanker {
             case (true, false): pools[event, default: []].append(id)
             case (false, true): break
             case (false, false): plain[event, default: []].append(id)
+            }
+            // The animal of the house has seats of its own, and none for a plain picture.
+            if !isWelcome, !left.isThePet(id), left.isPlainAndOwn(id) {
+                humble[event, default: []].append(id)
+            }
+            if told[event] == nil, !desk.isClip(id), asset.coordinate != nil,
+               !left.hasArrived(id), !left.isThePet(id) {
+                present[event, default: []].append(id)
             }
         }
 
@@ -1339,6 +1406,53 @@ extension FeedRanker {
                     && context.eventOfAsset[id].flatMap { tellings[$0] } ?? 0 < tellingsOfAnOccasion
             }, whatMoves: true)
         }
+        // What a day was photographed for joins the post of that day next to it in time.
+        if isComplete, !RuleSwitches.isDisabled("full.pressedForLongest") {
+            let sittings = left.sittings()
+            for (event, pool) in pools.sorted(by: { $0.key < $1.key }) where told[event] != nil {
+                var more = left.pressedForLongest(
+                    in: pool, beside: pictures(of: event), shown: shown, sittings: sittings
+                )
+                guard let first = more.first else { continue }
+                func away(_ index: Int) -> TimeInterval {
+                    prepared[index].spec.orderedAssetIDs.map {
+                        abs(left.date($0).timeIntervalSince(left.date(first)))
+                    }.min() ?? .infinity
+                }
+                let homes = ((hosts[event] ?? []) + (born[event] ?? [])).filter {
+                    prepared[$0].spec.orderedAssetIDs.count < fullPost
+                }
+                guard let home = homes.min(by: { (away($0), $0) < (away($1), $1) }) else { continue }
+                let spec = prepared[home].spec
+                more = Array(more.prefix(fullPost - spec.orderedAssetIDs.count))
+                while !more.isEmpty, room(grown(spec, by: more)) - room(spec)
+                    < roomOfItsOwn * Double(more.count) { more.removeLast() }
+                if !more.isEmpty { grow(home, by: more) }
+            }
+        }
+
+        /// An occasion nobody told, by several of their own plain photographs. None of them
+        /// is much alone, and together they tell a day.
+        func tellPlainDays() -> [(index: Int, value: Double)] {
+            guard isComplete, !RuleSwitches.isDisabled("full.plainDays") else { return [] }
+            let before = new.count
+            let days = pools.merging(humble, uniquingKeysWith: +)
+                .filter { humble[$0.key] != nil && told[$0.key] == nil }
+            for (event, pool) in stretches(of: days, left: left, told: told) {
+                let whole = left.choose(from: pool, joining: [], beside: [], shown: shown)
+                if isWorthTelling(whole, left: left) { tell(event, whole) }
+            }
+            accompany(new[before...].map(\.index))
+            defer { new.removeSubrange(before...) }
+            return Array(new[before...])
+        }
+        // Made before the films, or one clip takes the day its photographs would have told.
+        // They get their seats and places behind them, so that a film loses neither.
+        let plainFirst = !RuleSwitches.isDisabled("full.plainDaysFirst")
+        let known = (shown: shown, told: told)
+        var plainDays = plainFirst ? tellPlainDays() : []
+        var ofPlainDays = shown.subtracting(known.shown)
+
         /// How many more posts may open on a clip because nobody told their occasion.
         func filmSeats() -> Int {
             let feed = context.postsCounted + selected.map { prepared[$0].spec }
@@ -1359,7 +1473,7 @@ extension FeedRanker {
             }.sorted { left.isBetter($0.id, $1.id) }
             for (event, id) in clips
             where seats > 0 && told[event] == nil
-                && !left.isKnown(id, among: shown) {
+                && !left.isKnown(id, among: shown.subtracting(ofPlainDays)) {
                 let count = new.count
                 tell(event, [id])
                 seats -= new.count - count
@@ -1371,13 +1485,87 @@ extension FeedRanker {
             }
             return born
         }
-        let films = tellWhatWasOnlyFilmed()
+        let behind = new.count
+        var films = tellWhatWasOnlyFilmed()
+        if !plainFirst { plainDays = tellPlainDays() }
+        func seatPlainDays() {
+            for day in plainDays where hasRoom(for: prepared[day.index].spec.orderedAssetIDs) {
+                new.append(day)
+            }
+        }
+        seatPlainDays()
+        // Where the feed is full, a day that finds no seat keeps no film away from its own.
+        while plainFirst, new.count < behind + films.count + plainDays.count {
+            plainDays = Array(new[(behind + films.count)...])
+            new.removeSubrange(behind...)
+            (shown, told) = known
+            plainDays.forEach { show(prepared[$0.index].spec.orderedAssetIDs) }
+            ofPlainDays = shown.subtracting(known.shown)
+            films = tellWhatWasOnlyFilmed()
+            seatPlainDays()
+        }
         weave(
             films, into: &selected,
             prepared: prepared, assetsByID: assetsByID, context: context,
             isAboutCompanion: left.isAboutCompanion
         )
         outcome.told += films
+
+        // Last of all, and moving nothing.
+        let last = new[(behind + films.count)...]
+            .sorted { ($1.value, $0.index) < ($0.value, $1.index) }.map(\.index)
+        weave(
+            last, into: &selected,
+            prepared: prepared, assetsByID: assetsByID, context: context,
+            isAboutCompanion: left.isAboutCompanion
+        )
+        outcome.told += last
+
+        // A day at a large ground, such as a zoo, that nothing else tells. What is worth
+        // seeing there is often far away. Whoever looks at one picture sees no reason to
+        // stop for it, and the junk probe takes it for something off a television.
+        // That they were there is known, and it is the reason. One ground has three days
+        // told in all, or one post in forty, those with the most to show.
+        if isComplete, !RuleSwitches.isDisabled("full.dayOut"), let places = context.placeNamer {
+            let before = new.count
+            let most = max(tellingsOfAnOccasion, selected.count / shortFeed)
+            var days: [String: Int] = [:]
+            for index in selected {
+                guard let inputs = prepared[index].spec.captionInputs,
+                      let place = TimePlaceCaption.placeName(inputs: inputs) else { continue }
+                days[place, default: 0] += 1
+            }
+            for (event, pool) in present.sorted(by: {
+                $0.value.count == $1.value.count ? $0.key < $1.key : $0.value.count > $1.value.count
+            }) where told[event] == nil && !closed.contains(event)
+                && pool.count >= leastOfADayOut && hasRoom(for: pool) {
+                let whole = Array(
+                    left.choose(from: pool, joining: [], beside: [], shown: shown).prefix(picturesOfADayOut)
+                )
+                guard whole.count > 1,
+                      let ground = places.dayOut(whole.compactMap { assetsByID[$0] }),
+                      days[ground, default: 0] < most,
+                      let opener = openingFrame(of: whole, desk: desk),
+                      let post = post(event, [opener] + whole.filter { $0 != opener }.sorted {
+                          left.date($0) == left.date($1) ? $0 < $1 : left.date($0) < left.date($1)
+                      }),
+                      case .publish = PostVerdict.assess(
+                          post: post, signals: context.signals, context: judge,
+                          configuration: context.configuration
+                      )
+                else { continue }
+                days[ground, default: 0] += 1
+                add(post, to: event)
+            }
+            let born = new[before...].map(\.index)
+            weave(
+                born, into: &selected,
+                prepared: prepared, assetsByID: assetsByID, context: context,
+                isAboutCompanion: left.isAboutCompanion
+            )
+            outcome.told += born
+        }
+
         return outcome
     }
 

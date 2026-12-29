@@ -17,8 +17,14 @@ struct LivePhotoTests {
 
     static func read(_ header: Bool?) -> Bool? { everywhere && header == true ? nil : header }
 
-    @Test func theLastPassTakesThemForPhotographs() {
-        Self.$everywhere.withValue(true) { FullerFeedTests().whatSomebodyTookAgainAndAgainIsAPost() }
+    @Test func theLastPassTakesThemForPhotographs() throws {
+        try Self.$everywhere.withValue(true) {
+            let last = FullerFeedTests(), gathered = GatheredTests()
+            last.whatADayWasPhotographedForIsInItsPost()
+            gathered.aSmallChildIsToldMonthByMonth()
+            gathered.threeBirdsOfThreeMonthsAreOnePost()
+            try OneDayTests().noShotTwiceAndNoFourthOfOneSitting()
+        }
     }
 
     /// Whoever asks for `.photo` forgets the Live Photo: ask for what is no video, and for its

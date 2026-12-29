@@ -137,7 +137,7 @@ public final class PlaceNamer: @unchecked Sendable {
     ) -> Name {
         let located = voters.filter { Self.position(of: $0) != nil }
         guard !located.isEmpty else { return Name() }
-        let venue = venue(of: members, located: located, voters: voters.count)
+        let venue = venue(of: members, located: located, voters: voters.count)?.name
         let town = town(of: members, located: located, voters: voters.count)
         if venue == nil, let town, isFarFrom(
             town, atAParkOneGoesToOften: located, isOutdoors: isMostlyOutdoors(members)
@@ -164,6 +164,17 @@ public final class PlaceNamer: @unchecked Sendable {
             && !spots.contains {
                 resolver.town(town, hasInItsSuburbs: $0, ofAHouse: !isOutdoors)
             }
+    }
+
+    /// The large ground where these were taken, such as a zoo. One goes there on purpose and
+    /// stays for hours, whatever a picture shows of it.
+    func dayOut(_ members: [AssetRecord]) -> String? {
+        let located = members.filter { Self.position(of: $0) != nil }
+        guard !located.isEmpty,
+              let ground = venue(of: members, located: located, voters: members.count),
+              ground.kind.coreKilometres != nil
+        else { return nil }
+        return ground.name
     }
 
     /// The same question, for a post whose frames have just changed.
@@ -261,7 +272,7 @@ public final class PlaceNamer: @unchecked Sendable {
     /// Grounds get new names, and a post says the one of its newest picture's year.
     private func venue(
         of members: [AssetRecord], located: [AssetRecord], voters: Int
-    ) -> String? {
+    ) -> PlaceNameResolver.Venue? {
         let year = members.max { $0.creationDate < $1.creationDate }.flatMap {
             ReplayMath.localComponents(
                 $0.creationDate,
@@ -304,7 +315,7 @@ public final class PlaceNamer: @unchecked Sendable {
                 )
                     && isGroundOfAll(standing, members: members)
             }) {
-                return named.key
+                return named.value.first?.venue
             }
         }
         return nil

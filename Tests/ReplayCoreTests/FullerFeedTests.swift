@@ -30,6 +30,8 @@ struct FullerFeedTests {
         var glanced = false
         var header: Bool? = true
         var place = true
+        /// Where that was, when it matters. All the others were taken at one spot.
+        var spot: Coordinate?
         var size = (3024, 4032)
         var favourite = false
         /// Its people stand close by, and not from head to foot.
@@ -56,7 +58,8 @@ struct FullerFeedTests {
         choices: ReaderChoices = ReaderChoices(), gone: Set<String> = [],
         repeats: Set<String> = [],
         limit: Int? = nil, lens: LensType = .day,
-        banished: [Frame] = [], pageless: Set<String> = [], loose: Double? = nil
+        banished: [Frame] = [], pageless: Set<String> = [], loose: Double? = nil,
+        grounds: [GazetteerFixture.Row] = [], already: Int = 0
     ) -> [[String]] {
         var assets: [AssetRecord] = []
         var hidden: [AssetRecord] = []
@@ -71,7 +74,7 @@ struct FullerFeedTests {
                 creationDate: start.addingTimeInterval(
                     Double(f.day) * 86_400 + f.minute * 60
                 ),
-                coordinate: f.place ? Coordinate(latitude: 10, longitude: 10) : nil,
+                coordinate: f.place ? f.spot ?? Coordinate(latitude: 10, longitude: 10) : nil,
                 mediaType: LivePhotoTests.media(clip: f.clip, header: f.header),
                 duration: f.clip ? f.seconds : 0,
                 pixelWidth: f.size.0, pixelHeight: f.size.1,
@@ -124,8 +127,14 @@ struct FullerFeedTests {
             assets: assets, signals: signals, clusters: [], feedState: state,
             referenceDate: start.addingTimeInterval(86_400 * 400),
             deviceTimeZone: .gmt, configuration: configuration,
-            evidenceFraction: looked, isFirstChapter: first, faceAreaBar: 0.003,
-            eventOfAsset: events, worthByID: worth,
+            evidenceFraction: looked, isFirstChapter: first,
+            placeNamer: (try? GazetteerFixture.resolver(grounds)).map {
+                PlaceNamer(
+                    resolver: $0, assets: assets, signals: signals, placeIdentity: .empty,
+                    deviceTimeZone: .gmt
+                )
+            },
+            faceAreaBar: 0.003, eventOfAsset: events, worthByID: worth,
             sameShot: SameShot.Context(
                 assets: byID, signals: signals, configuration: configuration, plates: plates
             ),
@@ -139,6 +148,9 @@ struct FullerFeedTests {
             Self.post(
                 "p\(number)", frames.map(\.id), at: byID[frames[0].id]?.creationDate, lens: lens
             )
+        }
+        for post in 0..<already {
+            prepared[post].spec.captionInputs?.venueName = grounds[0].name
         }
         var selected = Array(prepared.indices)
         var descriptors = prepared.map {
@@ -959,6 +971,37 @@ struct FullerFeedTests {
         #expect(feed(pairs, leaving: [one]).contains(["one"]))
     }
 
+    /// By its print the series is like a picture the feed shows, and it was pressed for far
+    /// more often than anything told of that day. So it is something else, and one picture of
+    /// it joins.
+    @Test func whatADayWasPhotographedForIsInItsPost() {
+        func after(
+            _ presses: Int, for shown: Int = 1, arrived: Bool = false, worth: Double = 0.7
+        ) -> [String] {
+            // Half as far from the picture of ten minutes ago as anything new has to be.
+            let series = (0..<presses).map {
+                Frame(
+                    id: "s\($0)", day: 0, minute: 70 + 0.1 * Double($0), axis: 4,
+                    turned: off(0.5), worth: worth - 0.01 * Double($0), faces: 2
+                )
+            }
+            let others = (1..<shown).map {
+                Frame(id: "c\($0)", day: 0, minute: 60 + 0.1 * Double($0), axis: 4, worth: 0.4)
+            }
+            return feed(
+                pairs, leaving: series + others, arrived: arrived ? Set(series.map(\.id)) : []
+            )[0]
+        }
+        #expect(after(8) == ["a", "c", "s0"])
+        // Three presses are habit, and what was pressed for as often is told already.
+        #expect(after(3) == ["a", "c"])
+        #expect(after(8, for: 5) == ["a", "c"])
+        #expect(after(8, for: 4) == ["a", "c", "s0"])
+        // Eight pictures a friend sent were saved with one press.
+        #expect(after(8, arrived: true) == ["a", "c"])
+        #expect(after(8, worth: 0.1) == ["a", "c"])
+    }
+
     /// The best picture of a day is too small for a page. The next best is not.
     @Test func theNextBestTellsADayWhoseBestCannot() {
         let day = [
@@ -1201,6 +1244,178 @@ struct FullerFeedTests {
             Frame(id: "t\($0)", day: 100, minute: 20 * Double($0), axis: 40 + 2 * $0, worth: 0.6, faces: 0)
         }
         #expect(feed([told] + others, leaving: things).count == 21)
+    }
+
+    /// Several plain pictures of a day say little alone. Together they are the day, and no
+    /// other post moves for it. Nobody vouches for the same pictures without a place and
+    /// without a camera.
+    @Test func aDayOfTheirOwnPlainPicturesIsToldAtTheEnd() {
+        func walk(place: Bool, header: Bool?) -> [Frame] {
+            [Frame(id: "lunch", day: 100, axis: 44, worth: 0.6, header: header, place: place)]
+                + (1...3).map {
+                    Frame(
+                        id: "street\($0)", day: 100, minute: 40 * Double($0), axis: 44 + 4 * $0,
+                        worth: 0.40, faces: 0,
+                        labels: [SceneLabel("outdoor", confidence: 0.9), SceneLabel("tree", confidence: 0.8)],
+                        header: header, place: place
+                    )
+                }
+        }
+        // Something the feed shows already is worse than those streets.
+        let before = [told + [Frame(id: "d", day: 0, minute: 120, axis: 60, worth: 0.3)]] + others
+        for (place, header) in [(true, Bool?.none), (false, true)] {
+            var after = feed(before, leaving: walk(place: place, header: header))
+            let day = after.firstIndex { $0.contains("lunch") }
+            #expect(day.map { after[$0] } == ["lunch", "street1", "street2", "street3"])
+            if let day { after.remove(at: day) }
+            #expect(after == before.map { $0.map(\.id) })
+        }
+        #expect(feed(before, leaving: walk(place: false, header: nil)).count == 21)
+        #expect(feed(before, leaving: walk(place: true, header: true), looked: 0.6).count == 21)
+    }
+
+    /// What is worth seeing there is far away, and the junk probe takes it for something off a
+    /// television. That they were there is known, and it is the reason. The day is told behind
+    /// everything else, and nothing moves for it.
+    @Test func aDayAtAGroundIsToldWhateverItsPicturesShow() {
+        let ground = GazetteerFixture.venue("Harbour Park", .zoo, 10.5, 10.5)
+        func outing(
+            _ name: String = "meadow", day: Int = 100, count: Int = 4, axis: Int = 40,
+            header: Bool? = nil, place: Bool = true
+        ) -> [Frame] {
+            (0..<count).map {
+                Frame(
+                    id: "\(name)\($0)", day: day, minute: 40 * Double($0), axis: axis + 4 * $0,
+                    worth: 0.4, junk: 0.35, faces: 0, header: header, place: place,
+                    spot: Coordinate(latitude: 10.5 + 0.00001 * Double(day + $0), longitude: 10.5)
+                )
+            }
+        }
+        let before = [told] + others
+        for header in [Bool?.none, true] {
+            var after = feed(before, leaving: outing(header: header), grounds: [ground])
+            let day = after.firstIndex { $0.contains("meadow0") }
+            #expect(day.map { Set(after[$0]) } == ["meadow0", "meadow1", "meadow2", "meadow3"])
+            if let day { after.remove(at: day) }
+            #expect(after == before.map { $0.map(\.id) })
+        }
+        // Nobody knows that they were there, or it was somewhere else.
+        #expect(feed(before, leaving: outing(place: false), grounds: [ground]).count == 21)
+        #expect(feed(before, leaving: outing(), grounds: [
+            GazetteerFixture.venue("Harbour Park", .zoo, 10.6, 10.5),
+        ]).count == 21)
+        #expect(feed(before, leaving: outing(), grounds: [
+            GazetteerFixture.venue("Harbour Museum", .museum, 10.5, 10.5),
+        ]).count == 21)
+        // Two of the three look alike. They stayed that long, and the post shows what differs.
+        var alike = outing(count: 3)
+        (alike[1].axis, alike[1].turned) = (alike[0].axis, 0.3)
+        let short = feed(before, leaving: alike, grounds: [ground]).first { $0.contains("meadow2") }
+        #expect(short?.count == 2)
+        // Two of them are no day, and what has not been looked at may tell it better.
+        #expect(feed(before, leaving: outing(count: 2), grounds: [ground]).count == 21)
+        #expect(feed(before, leaving: outing(), looked: 0.6, grounds: [ground]).count == 21)
+    }
+
+    /// A ground that was visited many times has three of those days told, the ones with the
+    /// most to show.
+    @Test func oneGroundIsThreeDays() {
+        let ground = GazetteerFixture.venue("Harbour Park", .zoo, 10.5, 10.5)
+        var taken: [Frame] = []
+        for (visit, count) in [3, 5, 4, 3, 4].enumerated() {
+            for shot in 0..<count {
+                let north = 10.5 + 0.00001 * Double(10 * visit + shot)
+                taken.append(Frame(
+                    id: "goes\(visit)-\(shot)", day: 100 + 14 * visit, minute: 40 * Double(shot),
+                    axis: 2 * ((5 * visit + shot) % 28), worth: 0.4, junk: 0.35, faces: 0,
+                    header: nil, spot: Coordinate(latitude: north, longitude: 10.5)
+                ))
+            }
+        }
+        func visits(already: Int) -> [String] {
+            feed([told] + others, leaving: taken, grounds: [ground], already: already)
+                .compactMap { post in
+                    post.first { $0.hasPrefix("goes") }.map { String($0.prefix(5)) }
+                }.sorted()
+        }
+        #expect(visits(already: 0) == ["goes1", "goes2", "goes4"])
+        // The feed tells of the place already.
+        #expect(visits(already: 2) == ["goes1"])
+        #expect(visits(already: 3).isEmpty)
+    }
+
+    /// Somebody filmed on that walk too. The day is told by its photographs, and a day that
+    /// was only filmed still by its clip, where it stood before.
+    @Test func oneClipDoesNotTakeTheDayOfItsPhotographs() {
+        func clip(_ id: String, day: Int, axis: Int, turned: Double = 0) -> Frame {
+            Frame(
+                id: id, day: day, minute: 300, axis: axis, turned: turned, worth: 0.6, faces: 0,
+                labels: [SceneLabel("outdoor", confidence: 0.9)], clip: true
+            )
+        }
+        func streets(_ labels: [String]) -> [Frame] {
+            [Frame(id: "lunch", day: 100, axis: 56, worth: 0.6)] + (1...3).map {
+                Frame(
+                    id: "street\($0)", day: 100, minute: 40 * Double($0), axis: 40 + 4 * $0,
+                    worth: 0.40, faces: 0, labels: labels.map { SceneLabel($0, confidence: 0.9) }
+                )
+            }
+        }
+        // Enough posts for the clips to have seats.
+        let before = [told + [Frame(id: "d", day: 0, minute: 120, axis: 60, worth: 0.3)]]
+            + others + (21...45).map { day in
+                [Frame(
+                    id: "o\(day)", day: day * 3 + 100, axis: 2 * (day % 16),
+                    worth: day < 26 ? 0.3 : 0.5
+                )]
+            }
+        // The clip is of the table once more, so the two are no pair.
+        let walk = clip("walk", day: 100, axis: 56, turned: off(0.5))
+        let wave = clip("wave", day: 90, axis: 42)
+        let alone = feed(before, leaving: [walk, wave])
+        #expect(alone.contains(["walk"]) && alone.contains(["wave"]))
+
+        let after = feed(before, leaving: [walk, wave] + streets(["outdoor", "tree"]))
+        let day = after.filter { $0.contains { $0.hasPrefix("street") } }
+        #expect(day.count == 1 && day[0] == ["lunch", "street1", "street2", "street3"])
+        // Everything else stands as if nobody had been on that walk.
+        #expect(after.filter { !day.contains($0) } == feed(before, leaving: [wave]))
+        // With one place left in the feed the better clip has it, as without those photographs.
+        // A weaker one takes it from nobody but the day that would have come last.
+        var better = walk
+        better.worth = 0.9
+        func last(_ left: [Frame], places: Int = 1) -> [[String]] {
+            feed(before, leaving: left + streets(["outdoor", "tree"]), limit: before.count + places)
+                .filter { !before.map { $0.map(\.id) }.contains($0) }
+        }
+        #expect(last([better, wave]) == [["walk"]])
+        #expect(last([better]) == day)
+        #expect(last([wave]) == [["wave"]])
+        #expect(Set(last([better, wave], places: 2)) == Set(day + [["wave"]]))
+        // Three walls and a lunch are no day, and the clip tells it.
+        #expect(feed(before, leaving: [walk, wave] + streets([])).contains(["walk"]))
+    }
+
+    /// The same day with the animal of the house in the plain pictures: it has its share, and
+    /// a dull one of it is nothing to tell a day by.
+    @Test func plainPicturesOfThePetAreNoDay() {
+        let day = [Frame(id: "lunch", day: 100, axis: 44, worth: 0.6, place: true)] + (1...3).map {
+            Frame(
+                id: "walk\($0)", day: 100, minute: 40 * Double($0), axis: 44 + 4 * $0,
+                worth: 0.40, faces: 0,
+                labels: [SceneLabel("outdoor", confidence: 0.9), SceneLabel("tree", confidence: 0.8)],
+                place: true
+            )
+        }
+        // It is on the sofa in four posts already.
+        let sofa = (0..<4).map {
+            [Frame(id: "sofa\($0)", day: 130 + 7 * $0, axis: 48, turned: 0.01 * Double($0))]
+        }
+        let before = [told + [Frame(id: "d", day: 0, minute: 120, axis: 60, worth: 0.3)]]
+            + others + sofa
+        #expect(feed(before, leaving: day).count == 26)
+        let pets = sofa.joined().map(\.id) + ["walk1", "walk2", "walk3"]
+        #expect(feed(before, leaving: day, pets: Set(pets)).count == 25)
     }
 
     /// The animal of the house is photographed every week. One post in fifteen is about
