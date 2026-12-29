@@ -96,6 +96,33 @@ struct BetterTakeTests {
         #expect(take("dull", of: roll) == "laughs")
     }
 
+    /// They gave it with this take on the page, whatever a newer version thinks of it.
+    @Test("A post with a heart keeps its takes, sharp or not, laughing or not", arguments: [false, true])
+    func aPostWithAHeartKeepsItsTakes(isLoved: Bool) throws {
+        var roll = Roll()
+        roll.add("soft", at: 0, print: 1, aesthetic: 0.71,
+                 plate: Scene(7).plate().outOfFocus(), label: "bird")
+        roll.add("sharp", at: 15, print: 1, off: 0.38, aesthetic: 0.79,
+                 plate: Scene(7).plate(), label: "bird")
+        roll.add("still", at: 9_000, print: 2, faces: 1, quality: 0.5)
+        roll.add("laughs", at: 9_003, print: 2, off: 0.2, faces: 1, quality: 0.5)
+        roll.smile("still", FaceExpression(faces: 1))
+        roll.smile("laughs", FaceExpression(faces: 1, smiling: 1, laughing: 1))
+        let tellings = [("bird", ["soft"]), ("friend", ["still"])]
+        var state = FeedState()
+        if isLoved {
+            for post in try roll.rank(tellings.map { (id: $0.0, frames: $0.1) }).posts {
+                state.readerChoices.love(post, at: .distantPast)
+            }
+        }
+        let feed = try roll.rank(
+            tellings.map { (id: $0.0, frames: $0.1) }, feedState: state,
+            takes: Set(roll.assets.map(\.stableID))
+        )
+        #expect(Set(feed.posts.flatMap(\.orderedAssetIDs))
+            == (isLoved ? ["soft", "still"] : ["sharp", "laughs"]))
+    }
+
     /// A bird on the water: the first press missed the focus, and the next did not.
     @Test("Of a view with nobody in it the sharp take is shown")
     func theSharpBird() throws {

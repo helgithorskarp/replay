@@ -198,12 +198,14 @@ extension FeedRanker {
             near[minute(asset)]?.append(asset.stableID)
         }
         let shot = context.sameShot
+        // Somebody gave the posts of these a heart, with this take of each.
+        let chosen = Set(context.feedState.readerChoices.loved.flatMap(\.post.orderedAssetIDs))
         var replaced: Set<String> = []
         for index in selected {
             let post = prepared[index].spec
             var pages = FullPages(of: post, assetsByID: assetsByID, context: context)
             var better: [String: String] = [:]
-            for id in post.orderedAssetIDs {
+            for id in post.orderedAssetIDs where !chosen.contains(id) {
                 guard let at = assetsByID[id].map(minute) else { continue }
                 let around = ((at - 1)...(at + 1)).flatMap { near[$0] ?? [] }
                 let others = around.filter { !up.contains($0) }
