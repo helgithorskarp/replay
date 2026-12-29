@@ -86,9 +86,9 @@ struct FeedLesson: ViewModifier {
         case .top:
             guard await look.rest(for: .seconds(2.5), since: arrived), !look.showsTop
             else { return }
-            Self.learnt(Self.hasBroughtTheTopKey)
             look.messages.say(.top)
             defer { look.messages.withdraw(.top) }
+            if await look.wasRead(.top) { Self.learnt(Self.hasBroughtTheTopKey) }
             // Until the top is there, or the words have been read.
             while look.messages.current == .top, !look.showsTop, !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(100))
@@ -103,9 +103,10 @@ struct FeedLesson: ViewModifier {
         once key: String
     ) async {
         guard await look.rest(for: rest, since: arrived) else { return }
-        Self.learnt(key)
         look.messages.say(hint)
         defer { look.messages.withdraw(hint) }
+        guard await look.wasRead(hint) else { return }
+        Self.learnt(key)
         try? await Task.sleep(for: .seconds(5))
     }
 

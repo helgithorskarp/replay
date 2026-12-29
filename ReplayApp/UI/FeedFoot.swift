@@ -22,7 +22,8 @@ struct FeedFoot: View {
                         HeartButton(
                             postID: post.id, isGiven: isGiven, arrivals: pager.heartsLanded
                         ) {
-                            model.toggleLike(post)
+                            // One that is flying here is given already.
+                            if !pager.heartIsFlying { model.toggleLike(post) }
                         }
                         ShareButton(post: post, page: model.carouselPage(for: post.id))
                     }

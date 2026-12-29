@@ -289,6 +289,9 @@ final class DiceLife {
     private var neverShown: [PostSpec] = []
     /// The photographs of every post that was read.
     private var read: [Set<String>] = []
+    /// Since when it counts: whoever had read most of a feed gets a new one from its
+    /// beginning (`FeedState.startsAgain`).
+    private var readCountsSince: Date?
     private var pages: [String: Set<String>] = [:]
     /// Came back because somebody asked for it, and stands where they are.
     private var broughtBack: Set<String> = []
@@ -732,6 +735,10 @@ final class DiceLife {
         if let began = phone.takeOrderOfTheVisit() {
             broughtBack = []
             orderBefore = []
+            if model.persisted.feedState.readThroughAt != readCountsSince {
+                readCountsSince = model.persisted.feedState.readThroughAt
+                read = []
+            }
             checkReadComesLast(began, all: true, "a read post stands before an unread one")
         }
         guard model.phase == .ready, model.firstPassComplete else { return }

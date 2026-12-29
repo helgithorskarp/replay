@@ -1581,10 +1581,13 @@ final class AppModel {
         ]) }
     }
 
+    /// - Parameter hasRested: it has stood in front of the reader for a moment, which
+    ///   is a read however it came there.
     func didShowPost(
         id: String,
         previousID: String? = nil,
-        activation: PostActivation = .readerTurn
+        activation: PostActivation = .readerTurn,
+        hasRested: Bool = false
     ) {
         if activation == .readerTurn { noteAPageWasTurned() }
         cancelShare(unlessShowing: id)
@@ -1603,16 +1606,17 @@ final class AppModel {
         // While the feed is still being built, a page that put itself on screen locks
         // nothing until the reader has moved. In a finished feed the page on screen is
         // being read, unless this is a background launch.
-        let isReaderRead = (activation == .readerTurn || !feedIsProvisional)
+        let isReaderRead = (activation == .readerTurn || hasRested || !feedIsProvisional)
             && UIApplication.shared.applicationState != .background
         if isReaderRead {
             // Also here and not only on the way out: an app that is stopped
             // where it stands never gets to say when it was left.
             lastActiveAt = .now
-            // This page and not the ones above it. The next visit begins with
-            // what has not been read, and a page somebody jumped past has not.
+            // This page and the one they turned away from, and not the ones above it.
+            // The next visit begins with what has not been read, and a page somebody
+            // jumped past has not.
             persisted.feedState = TellingHistory.markSeen(
-                postIDs: [id], at: .now, in: persisted.feedState
+                postIDs: [id, leftID ?? id], at: .now, in: persisted.feedState
             )
         }
         lockRevealThroughSeenPost(at: index, activation: activation)

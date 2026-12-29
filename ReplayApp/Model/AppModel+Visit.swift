@@ -75,6 +75,11 @@ extension AppModel {
         if !isFinished, !posts.isEmpty,
            persisted.feedState.streamingReveal?.isOpen == true {
             hasStableFirstFeed = true
+            if isNewVisit(since: launchLastActiveAt) {
+                launchResumePostID = firstUnreadPostID ?? readablePosts.last?.id
+                launchLastActiveAt = .now
+                UserDefaults.standard.set(launchResumePostID, forKey: Self.resumePostIDDefaultsKey)
+            }
             fetchOpeningPage()
             phase = .ready
             markOpenedFromDisk(isFinished: false)
@@ -134,13 +139,42 @@ extension AppModel {
     /// Six hours away and this is a new visit; less, and the reader is exactly
     /// where they were.
     func beginVisitIfDue(lastVisitAt: Date?, now: Date = .now) {
-        guard persisted.checkpoint.lastCompletedAt != nil,
-              FeedOpenPolicy.isNewVisit(
-                  lastActiveAt: lastVisitAt, now: now,
-                  configuration: Self.pipelineConfiguration
-              )
+        guard isNewVisit(since: lastVisitAt, now: now) else { return }
+        if !feedIsProvisional {
+            beginVisit(lastVisitAt: lastVisitAt, now: now)
+        } else if firstUnreadPostID != nil {
+            openVisit()
+        }
+    }
+
+    private func isNewVisit(since lastVisitAt: Date?, now: Date = .now) -> Bool {
+        FeedOpenPolicy.isNewVisit(
+            lastActiveAt: lastVisitAt, now: now, configuration: Self.pipelineConfiguration
+        )
+    }
+
+    /// Where a new visit begins in a feed that is still being made. Nobody may give
+    /// that one another order.
+    private var firstUnreadPostID: String? {
+        let posts = readablePosts
+        let readAt = VisitOrder.readDates(
+            queue: posts, tellingHistory: persisted.feedState.tellingHistory,
+            since: persisted.feedState.readThroughAt
+        )
+        return posts.first { readAt[$0.id] == nil }?.id
+    }
+
+    /// A finger has begun to uncover this post. No rebuild takes it away from now on.
+    func readerTurns(to id: String) {
+        guard feedIsProvisional, let index = posts.firstIndex(where: { $0.id == id })
         else { return }
-        beginVisit(lastVisitAt: lastVisitAt, now: now)
+        lockRevealThroughSeenPost(at: index)
+    }
+
+    /// Every post opens on its first page again.
+    func forgetCarouselPages() {
+        carouselPages = [:]
+        carouselPageOrder = []
     }
 
     /// Puts a finished feed in the order of a new visit.
@@ -173,9 +207,10 @@ extension AppModel {
         lovedShelf = nil
         onScreenPostID = nil
         readerIsAtTheEnd = false
+        forgetCarouselPages()
         // The place kept from last time belongs to the order it was kept in.
         UserDefaults.standard.set(
-            posts.first?.id,
+            feedIsProvisional ? firstUnreadPostID : posts.first?.id,
             forKey: Self.resumePostIDDefaultsKey
         )
         publishPersistedState()

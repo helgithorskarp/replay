@@ -462,6 +462,38 @@ final class FeedGestureUITests: XCTestCase {
         assertSettledPage(0, "asking changed nothing")
     }
 
+    /// What is said under an open menu nobody reads.
+    func testNoHintIsSaidUnderAnOpenMenu() {
+        app.terminate()
+        app.launchArguments += ["-replay.hasTurnedAPage", "NO"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Menu"].waitForExistence(timeout: 90))
+        app.buttons["Menu"].tap()
+        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 3))
+        let hint = app.staticTexts["Swipe up"]
+        XCTAssertFalse(hint.waitForExistence(timeout: 10))
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)).tap()
+        XCTAssertTrue(hint.waitForExistence(timeout: 10), "it comes when the menu has gone")
+    }
+
+    /// The heart is still on its way to the button, and somebody taps the button too.
+    func testATapOnTheHeartWhileOneIsFlyingTakesNothingAway() {
+        if heart.label != "Love" { heart.tap() }
+        XCTAssertEqual(heart.label, "Love")
+        let button = heart.frame, page = app.frame
+        var hand = Fingers()
+        hand.tap(page.midX, page.height * 0.45)
+        hand.tap(page.midX, page.height * 0.45, after: 0.08)
+        hand.tap(button.midX, button.midY, after: 0.2)
+        hand.play()
+        XCTAssertTrue(app.buttons["Remove from Loved"].firstMatch.waitForExistence(timeout: 3))
+        // Once it has landed the button takes it back.
+        sleep(1)
+        XCTAssertEqual(heart.label, "Remove from Loved")
+        heart.tap()
+        XCTAssertEqual(heart.label, "Love")
+    }
+
     func testALovedStoryOpensInItsOwnFeed() {
         let story = app.otherElements["feed-page-0"]
         if app.buttons["Love"].firstMatch.isHittable { middle.doubleTap() }

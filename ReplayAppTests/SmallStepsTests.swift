@@ -1,0 +1,424 @@
+#if DEBUG
+import ReplayCore
+import SwiftUI
+import UIKit
+import XCTest
+@testable import Replay
+
+/// Small steps that went wrong: where a post opens, what counts as read, a feed that
+/// changes under a finger, and a hint nobody saw.
+@MainActor
+final class SmallStepsTests: XCTestCase {
+    private var before: [String: Any] = [:]
+    private static let lessons = [
+        FeedLesson.hasTurnedAPageKey, FeedLesson.hasTurnedSidewaysKey, FeedLesson.hasHeldKey,
+        FeedLesson.hasBroughtTheTopKey, FeedLesson.hasSeenAPlaceKey,
+    ]
+    private static let keys = lessons
+        + [AppModel.resumePostIDDefaultsKey, AppModel.lastActiveAtDefaultsKey]
+
+    override func setUp() async throws {
+        for key in Self.keys { before[key] = UserDefaults.standard.object(forKey: key) }
+        for key in Self.lessons { FeedLesson.learnt(key) }
+        UserDefaults.standard.set("", forKey: AppModel.resumePostIDDefaultsKey)
+        Drag.isOn = false
+    }
+
+    override func tearDown() async throws {
+        Drag.isOn = false
+        for key in Self.keys { UserDefaults.standard.set(before[key], forKey: key) }
+        PhoneState.tell()
+        PretendPhone.removeLibraryFile()
+    }
+
+    // MARK: Read or not (F288, F289)
+
+    func testTheFirstPostOfAGrowingFeedIsReadWhenThePageIsTurned() {
+        let model = model(story(4), finished: false)
+        model.didShowPost(id: "p0", activation: .automatic)
+        XCTAssertEqual(read(model), [], "it put itself there a moment ago")
+        model.didShowPost(id: "p1", previousID: "p0", activation: .readerTurn)
+        XCTAssertEqual(read(model), ["p0", "p1"])
+    }
+
+    /// Somebody looks at the first post, turns no page, and closes the app.
+    func testAPostThatStoodInFrontForAMomentIsRead() async throws {
+        let model = model(story(4), finished: false)
+        let window = try open(model)
+        let isThere = try await until { model.onScreenPostID == "p0" }
+        XCTAssertTrue(isThere)
+        let isRead = try await until { self.read(model) == ["p0"] }
+        XCTAssertTrue(isRead)
+        XCTAssertEqual(model.persisted.feedState.streamingReveal?.seenDepth, 0, "and moves nothing")
+        window.isHidden = true
+    }
+
+    /// The app was in memory over night and the library is not looked through yet.
+    func testTheNextDayGoesOnBelowWhatWasReadInAGrowingFeed() async throws {
+        let model = model(story(8), finished: false)
+        let window = try open(model)
+        let isThere = try await until { model.onScreenPostID == "p0" }
+        XCTAssertTrue(isThere)
+        for page in 1...3 { try await turn(to: page, in: window, of: model) }
+        let order = model.posts.map(\.id)
+        model.beginVisitIfDue(lastVisitAt: .now.addingTimeInterval(-3_600))
+        XCTAssertEqual(model.visitNumber, 0, "an hour is no new visit")
+
+        model.beginVisitIfDue(lastVisitAt: .now.addingTimeInterval(-24 * 3_600))
+        let goesOn = try await until { model.onScreenPostID == "p4" }
+        XCTAssertTrue(goesOn, "opened at \(model.onScreenPostID ?? "nothing")")
+        let stands = try await until { self.page(in: window) == 4 }
+        XCTAssertTrue(stands)
+        XCTAssertEqual(model.posts.map(\.id), order, "the feed keeps its order")
+    }
+
+    /// The app was ended, and the whole of it is opened again on the second day.
+    func testTheSecondDayOfAnUnfinishedLibraryBeginsWithSomethingUnread() async throws {
+        let records = await PhotoLibraryAdapter().fetchMetadata()
+            .filter { $0.mediaType == .photo && !$0.isScreenshot }
+        try XCTSkipIf(records.count < 700, "only over a folder of photographs")
+        let days = Dictionary(grouping: records) { Calendar.current.startOfDay(for: $0.creationDate) }
+            .sorted { ($0.value.count, $0.key) > ($1.value.count, $1.key) }
+        let phone = try PretendPhone()
+        phone.readsNothing = true
+        phone.inLibrary = Set(
+            days.flatMap { $0.value.sorted { $0.stableID < $1.stableID } }.prefix(700).map(\.stableID)
+        )
+        phone.writeLibrary()
+        PhoneState.tell(["REPLAY_PACE": "40", "REPLAY_HEAT": "nominal,7:critical"])
+        await phone.open()
+        let hasAFeed = try await until(90) { phone.look(); return phone.page != nil }
+        XCTAssertTrue(hasAFeed)
+        phone.swipe(by: 1)
+        let order = phone.posts.map(\.id), seen = Set(order.prefix(2))
+        XCTAssertGreaterThan(order.count, 2)
+        PhoneState.tell(["REPLAY_HEAT": "critical"])
+        await phone.leave()
+        try await phone.end()
+        phone.pass(hours: 24)
+
+        await phone.open()
+        let isBack = try await until(60) { phone.look(); return phone.page != nil }
+        XCTAssertTrue(isBack)
+        XCTAssertFalse(phone.model.firstPassComplete)
+        XCTAssertEqual(Array(phone.posts.map(\.id).prefix(order.count)), order, "the same order")
+        XCTAssertFalse(seen.contains(try XCTUnwrap(phone.page)), "it begins with what was read")
+        XCTAssertEqual(phone.page, order[2])
+        try await phone.end()
+    }
+
+    // MARK: A feed that changes under a finger (F049, F055, F053)
+
+    /// The page a finger has begun to uncover is promised like one that was reached.
+    func testThePostSomebodySwipesToIsTheirsWhenThePageMoves() async throws {
+        let model = model(story(14), finished: false, promised: 9)
+        let window = try open(model)
+        try await turn(to: 8, in: window, of: model)
+        XCTAssertEqual(promised(model), (0..<9).map { "p\($0)" })
+        let feed = try XCTUnwrap(pager(in: window))
+        Drag.isOn = true
+        feed.delegate?.scrollViewWillBeginDragging?(feed)
+        feed.contentOffset.y = feed.bounds.height * 8.1
+        XCTAssertEqual(promised(model).last, "p9")
+        XCTAssertFalse(promised(model).contains("p10"))
+    }
+
+    /// All the same it was gone when the page landed: a rebuild was in place a moment before
+    /// the finger moved. Where they landed is where they are.
+    func testWhereAPageLandsIsWhereTheReaderIs() async throws {
+        let model = model(story(14), finished: false, promised: 9)
+        let window = try open(model)
+        try await turn(to: 8, in: window, of: model)
+        let feed = try XCTUnwrap(pager(in: window)), height = feed.bounds.height
+        Drag.isOn = true
+        feed.delegate?.scrollViewWillBeginDragging?(feed)
+        feed.contentOffset.y = height * 8.4
+        model.persisted.feedState.queue = story(9) + ["x1", "x2", "p10", "p11", "p12"].map { post($0) }
+        model.publishPersistedState()
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertEqual(feed.numberOfItems(inSection: 0), 15, "nothing moves under the finger")
+        feed.contentOffset.y = height * 9
+        Drag.isOn = false
+        feed.delegate?.scrollViewDidEndDecelerating?(feed)
+
+        let landed = try await until { model.onScreenPostID == "x1" }
+        XCTAssertTrue(landed, "the song, the clip and the menu are about \(model.onScreenPostID ?? "nothing")")
+        XCTAssertEqual(page(in: window), 9)
+        // The next change of the feed throws nobody to the top.
+        model.persisted.feedState.queue.append(post("x3"))
+        model.publishPersistedState()
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertEqual(page(in: window), 9)
+        XCTAssertEqual(model.onScreenPostID, "x1")
+    }
+
+    /// The photograph is in the post above as well, and both go.
+    func testNeverShowGoesToThePostThatCameNext() async throws {
+        var posts = story(5)
+        posts[1] = post("p1", ["same", "one"])
+        posts[2] = post("p2", ["same", "two"])
+        let model = model(posts)
+        let window = try open(model)
+        try await turn(to: 2, in: window, of: model)
+        model.neverShowMedia(in: posts[2])
+        let goesOn = try await until { model.onScreenPostID == "p3" }
+        XCTAssertTrue(goesOn, "at \(model.onScreenPostID ?? "nothing")")
+        let stands = try await until { self.page(in: window) == 1 }
+        XCTAssertTrue(stands)
+        XCTAssertEqual(UserDefaults.standard.string(forKey: AppModel.resumePostIDDefaultsKey), "p3")
+    }
+
+    func testWhoeverLosesAPostGoesOnBehindTheOneAbove() {
+        let old = ["a", "b", "c", "d"]
+        func place(_ id: String, _ new: [String]) -> Int? {
+            FeedPagerRules.place(of: id, in: old, now: new)
+        }
+        XCTAssertEqual(place("c", ["a", "d"]), 1, "the one above left as well")
+        XCTAssertEqual(place("c", ["a", "b", "x", "d"]), 2, "a rebuild put another there")
+        XCTAssertEqual(place("a", ["b", "c", "d"]), 0)
+        XCTAssertEqual(place("d", ["a", "b", "c"]), 2, "the last one")
+        XCTAssertNil(place("d", []))
+        XCTAssertNil(place("unknown", ["a"]))
+    }
+
+    /// The post above leaves, and the one they read moves up a number. Nobody went back.
+    func testTheTopStaysAwayWhenAPostAboveLeaves() async throws {
+        let model = model(story(6))
+        let window = try open(model)
+        try await turn(to: 3, in: window, of: model)
+        let look = try XCTUnwrap(look(in: window))
+        look.leaveTop()
+        UserDefaults.standard.set(false, forKey: FeedLesson.hasBroughtTheTopKey)
+        model.persisted.feedState.queue.remove(at: 1)
+        model.publishPersistedState()
+        let moved = try await until { self.page(in: window) == 2 }
+        XCTAssertTrue(moved)
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(model.onScreenPostID, "p3")
+        XCTAssertFalse(look.showsTop)
+        XCTAssertFalse(UserDefaults.standard.bool(forKey: FeedLesson.hasBroughtTheTopKey))
+        // Somebody who does go back brings it.
+        try await turn(to: 1, in: window, of: model)
+        XCTAssertTrue(look.showsTop)
+    }
+
+    // MARK: Where a post and the feed open (F011, F013, F054)
+
+    func testANewVisitOpensEveryPostOnItsFirstPage() {
+        let model = model(story(4))
+        model.recordCarouselPage(2, for: "p1")
+        model.beginVisitIfDue(lastVisitAt: .now.addingTimeInterval(-3_600))
+        XCTAssertEqual(model.carouselPage(for: "p1"), 2, "within a visit it keeps its page")
+        model.beginVisitIfDue(lastVisitAt: .now.addingTimeInterval(-7 * 3_600))
+        XCTAssertEqual(model.carouselPage(for: "p1"), 0)
+    }
+
+    func testAfterBackToTheTopTheNextLaunchOpensThere() async throws {
+        let model = model(story(8))
+        let window = try open(model)
+        try await turn(to: 5, in: window, of: model)
+        let place = { UserDefaults.standard.string(forKey: AppModel.resumePostIDDefaultsKey) }
+        XCTAssertEqual(place(), "p5")
+        model.requestBackToTop()
+        let isThere = try await until { self.page(in: window) == 0 && model.onScreenPostID == "p0" }
+        XCTAssertTrue(isThere)
+        XCTAssertEqual(place(), "p0")
+    }
+
+    /// Flicked sideways, and home in the same moment.
+    func testLeavingWhileAPageOfAPostTurnsLandsOnAPage() async throws {
+        let long = post("long", (0..<8).map { "l\($0)" })
+        let model = model([long] + story(2))
+        XCTAssertGreaterThan(model.plannedPages(for: long).count, 2)
+        let window = try open(model)
+        var pages: UIScrollView?
+        let isThere = try await until { pages = self.carousel(in: window); return pages != nil }
+        XCTAssertTrue(isThere)
+        try await Task.sleep(for: .milliseconds(500))
+        let turning = try XCTUnwrap(pages), width = turning.bounds.width
+        // The page is told that a finger drags it, or it does not follow.
+        turning.delegate?.scrollViewWillBeginDragging?(turning)
+        turning.contentOffset.x = width * 1.4
+        let isKnown = try await until { model.carouselPage(for: "long") == 1 }
+        XCTAssertTrue(isKnown)
+        NotificationCenter.default.post(
+            name: UIApplication.didEnterBackgroundNotification, object: nil
+        )
+        XCTAssertEqual(turning.contentOffset.x, width, accuracy: 0.5)
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(turning.contentOffset.x, width, accuracy: 0.5)
+        XCTAssertEqual(model.carouselPage(for: "long"), 1, "and share is about that page")
+    }
+
+    // MARK: Hints (F012)
+
+    func testAHintIsLearntWhenItHasBeenRead() async throws {
+        let model = model(story(8))
+        let window = try open(model)
+        try await turn(to: 5, in: window, of: model)
+        let look = try XCTUnwrap(look(in: window))
+        look.leaveTop()
+        let knows = { UserDefaults.standard.bool(forKey: FeedLesson.hasSeenAPlaceKey) }
+        UserDefaults.standard.set(false, forKey: FeedLesson.hasSeenAPlaceKey)
+
+        // Settings over the feed. Any sheet is the same to it.
+        let root = try XCTUnwrap(keyWindow?.rootViewController)
+        let sheet = UIViewController()
+        await withCheckedContinuation { done in
+            root.present(sheet, animated: false) { done.resume() }
+        }
+        try await turn(to: 6, in: window, of: model)
+        try await Task.sleep(for: .seconds(5))
+        XCTAssertNil(look.messages.current, "nothing is said under a sheet")
+        XCTAssertFalse(knows())
+        await withCheckedContinuation { done in
+            root.dismiss(animated: false) { done.resume() }
+        }
+        let isSaid = try await until { look.messages.current == .place }
+        XCTAssertTrue(isSaid, "it comes when the feed is back")
+        XCTAssertFalse(knows(), "it has only just begun to stand there")
+        let isLearnt = try await until(3) { knows() }
+        XCTAssertTrue(isLearnt)
+    }
+
+    // MARK: The stage
+
+    private func post(_ id: String, _ photographs: [String]? = nil) -> PostSpec {
+        PostSpec(
+            id: id, archetype: .photoDump, orderedAssetIDs: photographs ?? ["\(id)-0"],
+            cropRects: [:], headline: "Harbour", subhead: "14 November 2023",
+            trackID: "track", seed: id.utf8.reduce(7) { $0 &* 31 &+ UInt64($1) },
+            provenance: PostProvenance(lens: .hero, clusterID: id, candidateID: id),
+            cohesionScore: 1
+        )
+    }
+
+    private func story(_ count: Int) -> [PostSpec] { (0..<count).map { post("p\($0)") } }
+
+    private func model(
+        _ posts: [PostSpec], finished: Bool = true, promised: Int = 8
+    ) -> AppModel {
+        let model = AppModel(photoLibrary: PhotoLibraryAdapter())
+        var state = PersistedReplayState()
+        state.feedState.rulesEpoch = PipelineRules.epoch
+        state.feedState.queue = posts
+        if finished {
+            state.checkpoint.lastCompletedAt = .now
+        } else {
+            var reveal = StreamingRevealState()
+            reveal.isOpen = true
+            reveal.revealedPostIDs = posts.prefix(promised).map(\.id)
+            state.feedState.streamingReveal = reveal
+        }
+        // Also of the posts that a rebuild brings later.
+        let later = (posts + ["x1", "x2", "x3"].map { post($0) }).flatMap(\.orderedAssetIDs)
+        state.assets = Set(later).sorted().map {
+            AssetRecord(
+                stableID: $0, creationDate: Date(timeIntervalSince1970: 1_700_000_000),
+                coordinate: Coordinate(latitude: 12, longitude: -38), mediaType: .photo,
+                pixelWidth: 3_000, pixelHeight: 4_000
+            )
+        }
+        for asset in state.assets {
+            state.signals[asset.stableID] = VisionSignals(
+                assetID: asset.stableID, aestheticScore: 0.5, textReadLongestSide: 1_024,
+                framing: PhotoFraming()
+            )
+        }
+        model.replacePersistedStateForTesting(state)
+        model.phase = .ready
+        addTeardownBlock { @MainActor in
+            model.cancelShare()
+            model.pendingSaveTask?.cancel()
+            model.pendingReaderSave?.cancel()
+            model.refillTask?.cancel()
+            model.playback.stop()
+        }
+        return model
+    }
+
+    private func read(_ model: AppModel) -> [String] {
+        let state = model.persisted.feedState
+        return VisitOrder.readDates(queue: state.queue, tellingHistory: state.tellingHistory).keys.sorted()
+    }
+
+    private func promised(_ model: AppModel) -> [String] {
+        model.persisted.feedState.streamingReveal?.revealedPostIDs ?? []
+    }
+
+    private func open(_ model: AppModel) throws -> UIWindow {
+        let window = UIWindow(windowScene: try XCTUnwrap(PageSnapshot.scene))
+        window.rootViewController = UIHostingController(rootView: FeedView().environment(model))
+        window.isHidden = false
+        addTeardownBlock { @MainActor in window.isHidden = true }
+        return window
+    }
+
+    private func until(_ seconds: Double = 10, _ isTrue: () -> Bool) async throws -> Bool {
+        let end = ContinuousClock.now + .seconds(seconds)
+        while !isTrue(), ContinuousClock.now < end { try await Task.sleep(for: .milliseconds(50)) }
+        return isTrue()
+    }
+
+    private var keyWindow: UIWindow? {
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows).first(where: \.isKeyWindow)
+    }
+
+    private func pagers(in view: UIView) -> [PagerCollectionView] {
+        (view as? PagerCollectionView).map { [$0] } ?? view.subviews.flatMap(pagers)
+    }
+
+    private func pager(in window: UIWindow) -> PagerCollectionView? { pagers(in: window).first }
+
+    private func page(in window: UIWindow) -> Int? {
+        pager(in: window).map { Int(($0.contentOffset.y / max(1, $0.bounds.height)).rounded()) }
+    }
+
+    private func carousel(in view: UIView) -> UIScrollView? {
+        if let found = view as? UIScrollView, !(found is UICollectionView),
+           found.contentSize.width > found.bounds.width + 1 { return found }
+        return view.subviews.lazy.compactMap { self.carousel(in: $0) }.first
+    }
+
+    private func look(in window: UIWindow) -> FeedLook? {
+        func part(_ name: String, of whole: Any) -> Any? {
+            Mirror(reflecting: whole).children.first { $0.label == name }?.value
+        }
+        return pager(in: window)?.delegate
+            .flatMap { part("parent", of: $0) as? FeedPagerView }?.look
+    }
+
+    /// A page turned by hand: it is dragged, let go, and comes to rest.
+    private func turn(to page: Int, in window: UIWindow, of model: AppModel) async throws {
+        let id = model.readablePosts[page].id
+        let isLaidOut = try await until {
+            (self.pager(in: window)?.contentSize.height ?? 0) > 1 && model.onScreenPostID != nil
+        }
+        XCTAssertTrue(isLaidOut)
+        let feed = try XCTUnwrap(pager(in: window))
+        feed.layoutIfNeeded()
+        Drag.isOn = true
+        feed.delegate?.scrollViewWillBeginDragging?(feed)
+        feed.contentOffset.y = feed.bounds.height * CGFloat(page)
+        Drag.isOn = false
+        feed.delegate?.scrollViewDidEndDecelerating?(feed)
+        let hasLanded = try await until { model.onScreenPostID == id }
+        XCTAssertTrue(hasLanded, "turned to \(id)")
+    }
+
+    /// A test has no finger, so the pager is told that one is on it.
+    private enum Drag {
+        nonisolated(unsafe) static var isOn = false {
+            didSet { _ = isTaught }
+        }
+        private static let isTaught: Bool = {
+            let answer: @convention(block) (AnyObject) -> Bool = { _ in isOn }
+            return class_addMethod(
+                PagerCollectionView.self, #selector(getter: UIScrollView.isDragging),
+                imp_implementationWithBlock(answer), "B@:"
+            )
+        }()
+    }
+}
+#endif

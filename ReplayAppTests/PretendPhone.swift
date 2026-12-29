@@ -216,28 +216,37 @@ final class PretendPhone {
             visit = model.visitNumber
             isAtTheEnd = false
             let ids = posts.map(\.id)
-            show(model.launchOpening(in: ids).postID ?? ids[0], byHand: false)
+            let place = UserDefaults.standard.string(forKey: AppModel.resumePostIDDefaultsKey)
+            show(
+                model.launchOpening(in: ids).postID
+                    ?? ids.first { model.visitNumber > 0 && $0 == place } ?? ids[0],
+                byHand: false
+            )
         }
         if let wanted = model.requestedVisiblePostID {
             model.clearVisiblePostRequest()
             if wanted != page, posts.contains(where: { $0.id == wanted }) {
                 isAtTheEnd = false
                 show(wanted, byHand: false)
+                // Somebody asked to be there, and the next start opens there.
+                turnedTo = wanted
+                UserDefaults.standard.set(wanted, forKey: AppModel.resumePostIDDefaultsKey)
             }
         }
         if let page, !posts.contains(where: { $0.id == page }) {
             pagesTakenAway.append(page)
-            let next = posts[min(lastIndex, posts.count - 1)].id
+            let next = posts[FeedPagerRules.place(of: page, in: lastIDs, now: posts.map(\.id)) ?? 0].id
             if turnedTo == page {
                 UserDefaults.standard.set(next, forKey: AppModel.resumePostIDDefaultsKey)
                 turnedTo = next
             }
             show(next, byHand: false)
         }
-        lastIndex = posts.firstIndex { $0.id == page } ?? 0
+        lastIDs = posts.map(\.id)
     }
 
-    private var lastIndex = 0
+    /// The feed as the pager last had it.
+    private var lastIDs: [String] = []
 
     func forgetPagesTakenAway() { pagesTakenAway = [] }
 
@@ -254,9 +263,11 @@ final class PretendPhone {
     private func show(_ id: String, byHand: Bool) {
         let previous = page
         page = id
-        lastIndex = posts.firstIndex { $0.id == id } ?? 0
-        // A page that put itself there while the feed is being made is not read yet.
-        if byHand || !model.feedIsProvisional, let post { pagesRead.append(post) }
+        // A page that put itself there while the feed is being made is not read before
+        // somebody turns away from it.
+        if byHand || !model.feedIsProvisional {
+            pagesRead += posts.filter { $0.id == id || $0.id == previous }
+        }
         model.didShowPost(
             id: id, previousID: previous, activation: byHand ? .readerTurn : .automatic
         )

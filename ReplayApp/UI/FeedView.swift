@@ -116,7 +116,8 @@ struct FeedView: View {
         // One read of the property, since the chrome asks on every body pass.
         let posts = model.readablePosts
         guard let visiblePostID else { return posts.first }
-        return posts.first { $0.id == visiblePostID } ?? posts.first
+        // Never the first post for an unknown one: "Hide" would act on it.
+        return posts.first { $0.id == visiblePostID }
     }
 
     var body: some View {
@@ -170,7 +171,10 @@ struct FeedView: View {
                         let keptID = isNewVisit ? nil : visiblePostID
                         let initialID = keptID.flatMap {
                             postIDs.contains($0) ? $0 : nil
-                        } ?? opening.postID ?? postIDs.first
+                        } ?? opening.postID
+                            // See `AppModel.openVisit`.
+                            ?? postIDs.first { model.visitNumber > 0 && $0 == resumePostID }
+                            ?? postIDs.first
                         visiblePostID = initialID
                         model.markFeedOpen(
                             postID: initialID,
@@ -206,6 +210,14 @@ struct FeedView: View {
                     .onChange(of: posts.map(\.id)) { oldIDs, newIDs in
                         model.rememberFreePosts()
                         reconcileVisiblePost(from: oldIDs, to: newIDs)
+                    }
+                    .task(id: lovedPresented || model.isArriving ? nil : visiblePostID) {
+                        // In a finished feed it was read when it came.
+                        guard let visiblePostID, model.feedIsProvisional,
+                              !lovedPresented, !model.isArriving,
+                              (try? await Task.sleep(for: .seconds(1))) != nil,
+                              !look.isOnTail else { return }
+                        model.didShowPost(id: visiblePostID, activation: .automatic, hasRested: true)
                     }
                     .accessibilityHidden(lovedPresented || look.visit != nil)
                     // A new visit is a new pager, placed at its first page
@@ -288,6 +300,8 @@ struct FeedView: View {
             // Back to the top and Undo are the app moving, not a read.
             programmaticVisiblePostID = requested
             visiblePostID = requested
+            // And yet somebody asked to be there.
+            resumePostID = requested
             recall += 1
             // Undo can be quicker than the pager is gone, which then never appears
             // anew and would leave the only post without its song.
@@ -375,10 +389,11 @@ struct FeedView: View {
             lastActivatedPostID = nil
             return
         }
-        guard let visiblePostID, !newIDs.contains(visiblePostID) else { return }
-
-        let oldIndex = oldIDs.firstIndex(of: visiblePostID) ?? 0
-        let replacementID = newIDs[min(oldIndex, newIDs.count - 1)]
+        // For one that was in neither feed the pager knows where they are.
+        guard let visiblePostID, !newIDs.contains(visiblePostID),
+              let place = FeedPagerRules.place(of: visiblePostID, in: oldIDs, now: newIDs)
+        else { return }
+        let replacementID = newIDs[place]
         // They are still where they were, and the story there is this one now.
         // The old place no longer exists, and the next launch would take that
         // for having none.
@@ -465,6 +480,10 @@ struct FeedPagerView: UIViewRepresentable {
         private var activeState = PagerState(kind: .feed)
         /// The page `PagerState.front` was read from.
         private var frontIndex: Int?
+        /// The feed changed, and the reader's page is put back under their eyes.
+        private var isPuttingBack = false
+        /// The page a finger is uncovering.
+        private var uncoveredID: String?
         private var foot: PagerFoot?
         private let pageNudge = PageNudge()
         private var hasLaidOut = false
@@ -513,7 +532,7 @@ struct FeedPagerView: UIViewRepresentable {
                 height: collectionView.bounds.height, in: collectionView
             )), pages.count - 1)
             guard anew || index != frontIndex else { return }
-            if !anew, let frontIndex {
+            if !anew, !isPuttingBack, let frontIndex {
                 parent.look.messages.leavePost()
                 if index < frontIndex {
                     if !parent.look.showsTop { FeedLesson.learnt(FeedLesson.hasBroughtTheTopKey) }
@@ -731,6 +750,7 @@ struct FeedPagerView: UIViewRepresentable {
                 ? false
                 : legacyParkedOnTail(structureChanged: structureChanged)
 
+            isPuttingBack = true
             applySnapshot(
                 newPages: newPages,
                 newIDs: newIDs,
@@ -738,6 +758,8 @@ struct FeedPagerView: UIViewRepresentable {
                 structureChanged: structureChanged,
                 restatingAcrossStructure: anchorHolds
             )
+            if structureChanged, !cardOnScreen { restoreOffset(to: anchor, from: earlierIDs) }
+            isPuttingBack = false
             deferredStructuralUpdate = false
             defer { followFront(anew: true) }
 
@@ -754,7 +776,6 @@ struct FeedPagerView: UIViewRepresentable {
                 )
                 return
             }
-            if structureChanged { restoreOffset(to: anchor) }
             followExternalCommand()
         }
 
@@ -978,7 +999,7 @@ struct FeedPagerView: UIViewRepresentable {
         /// Put the page the reader was looking at back under their eyes at
         /// whatever index the republished feed gave it. A no-op when the index
         /// held, which is every append and most republishes.
-        private func restoreOffset(to anchor: ScrollAnchor?) {
+        private func restoreOffset(to anchor: ScrollAnchor?, from earlierIDs: [String]) {
             guard let collectionView, hasLaidOut else { return }
             let height = collectionView.bounds.height
             guard height > 0, let anchor else { return }
@@ -986,18 +1007,22 @@ struct FeedPagerView: UIViewRepresentable {
                 // The page under the reader left the feed — hidden, or a
                 // rebuild dropped it. That is the only case where the binding
                 // gets to say where the feed goes: `reconcileVisiblePost` has
-                // already chosen the replacement.
-                guard let fallbackID = parent?.visiblePostID,
-                      let fallbackIndex = pageIDs.firstIndex(of: fallbackID),
-                      fallbackIndex != offsetPage(height: height, in: collectionView)
+                // already chosen the replacement. When it names no page either, the
+                // one that stands here now is where they landed, for the song, the
+                // clip and the menu too.
+                let named = parent?.visiblePostID
+                guard let landed = named.flatMap({
+                    $0 == supersededBindingID ? nil : pageIDs.firstIndex(of: $0)
+                }) ?? FeedPagerRules.place(of: anchor.id, in: earlierIDs, now: pageIDs)
                 else { return }
-                scroll(
-                    to: fallbackIndex,
-                    id: fallbackID,
-                    animated: false,
-                    height: height,
-                    in: collectionView
-                )
+                let id = pageIDs[landed]
+                scroll(to: landed, id: id, animated: false, height: height, in: collectionView)
+                // The binding is SwiftUI's, and this can run inside its update.
+                Task { @MainActor [weak self] in
+                    guard let self, let parent, lastKnownID == id,
+                          parent.visiblePostID.map(pageIDs.contains) != true else { return }
+                    parent.visiblePostID = id
+                }
                 return
             }
             // Two ways a page stops being where the reader left it, and the
@@ -1193,6 +1218,14 @@ struct FeedPagerView: UIViewRepresentable {
         /// screen has landed.
         func scrollViewDidScroll(_ scrollView: UIScrollView) {
             followFront()
+            let height = scrollView.bounds.height
+            if scrollIsInMotion, height > 0, parent?.kind == .feed {
+                let next = Int((scrollView.contentOffset.y / height).rounded(.up))
+                if pageIDs.indices.contains(next), pageIDs[next] != uncoveredID {
+                    uncoveredID = pageIDs[next]
+                    parent?.model.readerTurns(to: pageIDs[next])
+                }
+            }
             guard UIAccessibility.isVoiceOverRunning, !scrollIsInMotion,
                   pendingScrollTargetID == nil, hasPlacedInitialPage,
                   let anchor = currentAnchor(), anchor.id != activeState.activePostID,
@@ -1220,9 +1253,16 @@ struct FeedPagerView: UIViewRepresentable {
         }
 
         /// Leaving the app stops a page turn where it is and reports no
-        /// arrival, so it lands here on the page it was nearest to.
+        /// arrival, so it lands here on the page it was nearest to. So does a
+        /// page of a post on its way sideways.
         @objc private func landBeforeLeaving() {
             guard let collectionView, hasLaidOut else { return }
+            for case let turning? in collectionView.visibleCells.map(\.firstScrollView)
+            where turning.contentSize.width > turning.bounds.width + 1 {
+                let width = turning.bounds.width
+                let page = (turning.contentOffset.x / width).rounded()
+                turning.setContentOffset(CGPoint(x: page * width, y: 0), animated: false)
+            }
             let height = collectionView.bounds.height
             guard height > 0, !pages.isEmpty else { return }
             let index = pendingScrollTargetID.flatMap(pageIDs.firstIndex(of:))
@@ -1306,6 +1346,14 @@ enum FeedPagerRules {
     static func firstNew(after old: [String], in new: [String]) -> Int? {
         let known = Set(old)
         return new.firstIndex { !known.contains($0) }
+    }
+
+    /// Where somebody goes on whose post has left: behind the last one above it that
+    /// is still there. By its old number they would miss one for each that left above.
+    static func place(of id: String, in old: [String], now new: [String]) -> Int? {
+        guard !new.isEmpty, let index = old.firstIndex(of: id) else { return nil }
+        let above = old[..<index].last(where: Set(new).contains).flatMap(new.firstIndex) ?? -1
+        return min(above + 1, new.count - 1)
     }
 
     /// True when every page already on screen keeps its index: the feed only

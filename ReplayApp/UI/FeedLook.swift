@@ -115,11 +115,29 @@ final class FeedLook {
         for patience: Duration, since began: ContinuousClock.Instant = .now
     ) async -> Bool {
         while !Task.isCancelled {
+            if isCovered { touchedAt = .now }
             let left = patience - max(touchedAt, began).duration(to: .now)
             if left <= .zero, !isLooking, visit == nil, messages.current == nil { return true }
             try? await Task.sleep(for: max(left, .milliseconds(200)))
         }
         return false
+    }
+
+    /// Settings, a menu, a question or the share sheet stands over the feed.
+    private var isCovered: Bool {
+        UIApplication.shared.connectedScenes.contains {
+            ($0 as? UIWindowScene)?.keyWindow?.rootViewController?.presentedViewController != nil
+        }
+    }
+
+    /// Whether these words stood in front of somebody for as long as it takes to read them.
+    func wasRead(_ message: FeedMessage) async -> Bool {
+        var left = FeedMessages.reading
+        while messages.current == message, left > .zero, message != .top || !showsTop {
+            guard (try? await Task.sleep(for: .milliseconds(100))) != nil else { return false }
+            if !isCovered { left -= .milliseconds(100) }
+        }
+        return left <= .zero
     }
 }
 
