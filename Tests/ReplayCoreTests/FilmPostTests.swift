@@ -256,6 +256,162 @@ struct FilmPostTests {
         #expect(isTold(["people": 0.8, "child": 0.8]))
     }
 
+    // MARK: - Again and again in one go
+
+    /// An evening of clips a few minutes apart, none of which would be a post alone: somebody
+    /// in a room, seen from behind.
+    private func evening(_ count: Int = 3, day: Int = 400, change: (Int, inout Shot) -> Void = { _, _ in }) -> [Shot] {
+        (0..<count).map { n in
+            var shot = film("e\(n)", day: day, minute: 4 * Double(n), axis: 44 + 2 * n)
+            (shot.labels, shot.worth, shot.junk, shot.seconds) = (["people": 0.7], 0.38, 0.1, 8 + Double(n))
+            change(n, &shot)
+            return shot
+        }
+    }
+    /// A feed that has a few plain pictures of its own, as every feed has.
+    private func plainer(_ count: Int = 45) -> [[Shot]] {
+        pairs(count).enumerated().map { at, post in
+            var post = post
+            if at % 9 == 0 { (post[1].worth, post[1].junk) = (0.36, 0.1) }
+            return post
+        }
+    }
+    /// What such a feed shows of it.
+    private func shown(_ clips: [Shot], posts: [[Shot]]? = nil, under: [[Shot]] = [], choices: ReaderChoices = ReaderChoices()) -> [[String]] {
+        feed(posts ?? plainer(), under: under, leaving: clips, choices: choices).filter { post in
+            post.contains { id in clips.contains { $0.id == id } }
+        }
+    }
+
+    @Test func whoeverFilmsAgainAndAgainWasSomewhere() {
+        #expect(shown(evening()).map(Set.init) == [["e0", "e1", "e2"]])
+        #expect(shown(evening(2)).isEmpty, "twice is no evening")
+        #expect(shown(evening { $1.minute = 40 * Double($0) }).isEmpty, "three times in a day")
+        #expect(shown(evening { $1.axis = 44; $1.off = 0.3 * Double($0) }).isEmpty, "three takes of one view")
+        #expect(shown(evening { ($1.header, $1.place) = (nil, false) }).isEmpty, "clips that somebody sent")
+        #expect(shown(evening { $1.minute = 0; $1.seconds = 8 + 4 * Double($0) }).isEmpty, "the day they were saved")
+    }
+
+    /// The evening says that something was going on, and no more than that.
+    @Test func theWallsStayForWhatWasFilmedInOneGo() {
+        #expect(shown(evening { $1.junk = 0.5 }).isEmpty, "a film on television")
+        #expect(shown(evening { if $0 > 0 { $1.junk = 0.5 } }).isEmpty, "an empty room, twice")
+        #expect(shown(evening { $1.worth = 0.2 }).isEmpty, "nothing to stop for")
+        // Clips that are too plain to be shown still say that they were there.
+        #expect(shown(evening { if $0 > 0 { $1.worth = 0.05 } }) == [["e0"]])
+        // Three of them are enough, and the best comes first of all.
+        let long = shown(evening(6) { $1.worth = $0 == 4 ? 0.39 : 0.38 })
+        #expect(long.map(\.count) == [3])
+        #expect(long.joined().contains("e4"))
+    }
+
+    @Test func anHourTheFeedShowsNeedsNoMoreOfIt() {
+        var there = plainer()
+        there.append([Shot(id: "there", day: 400, minute: 50, axis: 42)])
+        #expect(shown(evening(), posts: there).allSatisfy { $0.contains("there") })
+        // It was told the last time the app was opened, or the reader put it away.
+        #expect(shown([evening()[2]], under: [Array(evening()[0...1])]).isEmpty)
+        let gone = HiddenChoice(post: Self.post("gone", ["e0"]).spec, hiddenAt: start, isStory: false)
+        #expect(shown(evening(), choices: ReaderChoices(hidden: [gone])).isEmpty)
+    }
+
+    /// What somebody gave a heart is told first, as if nobody had filmed that evening.
+    @Test func aHeartKeepsItsOwnPostBesideAnEveningOfFilms() {
+        func heart(_ id: String, minute: Double, clip: Bool = true) -> Shot {
+            var shot = film(id, day: 400, minute: minute, axis: 58)
+            (shot.worth, shot.junk, shot.labels) = (0.3, 0.1, ["people": 0.7])
+            (shot.favourite, shot.clip, shot.faces) = (true, clip, clip ? 0 : 1)
+            return shot
+        }
+        #expect(shown(evening() + [heart("h", minute: 14)]) == [["h"]])
+        #expect(shown(evening(5) { if $0 == 4 { ($1.favourite, $1.worth) = (true, 0.2) } }) == [["e4"]])
+        // Two other posts within half a day do not become three because of the films, which still
+        // come where nothing of their own hour is shown.
+        let near = [[Shot(id: "m1", day: 399, minute: 900, axis: 0), Shot(id: "m2", day: 399, minute: 935, axis: 2)],
+                    [Shot(id: "n1", day: 401, minute: -900, axis: 20), Shot(id: "n2", day: 401, minute: -865, axis: 22)]]
+        for clip in [true, false] {
+            let posts = shown(evening() + [heart("h", minute: 100, clip: clip)], posts: plainer() + near)
+            #expect(Set(posts.map(Set.init)) == [["h"], ["e0", "e1", "e2"]], "\(clip)")
+        }
+        // However many clips they loved, that takes no seat from an evening.
+        let loved = (0..<12).map { n in
+            var clip = film("l\(n)", day: 500 + 3 * n, axis: 30 + 2 * (n % 4))
+            (clip.off, clip.favourite, clip.labels, clip.worth, clip.junk) = (0.1 * Double(n), true, ["people": 0.7], 0.3, 0.1)
+            return clip
+        }
+        let posts = feed(plainer(48), leaving: loved + evening())
+        #expect(posts.count { $0[0].hasPrefix("l") } == 12)
+        #expect(posts.map(Set.init).contains(["e0", "e1", "e2"]))
+    }
+
+    /// The clock of a picture that somebody sent says when it came, and not that it shows the hour.
+    @Test func whatArrivedMeanwhileDoesNotTellTheEvening() {
+        func isTold(_ change: (inout Shot) -> Void, posts: [[Shot]]? = nil) -> Bool {
+            var shot = Shot(id: "sent", day: 400, minute: 30, axis: 60, header: false, place: false)
+            change(&shot)
+            return shown(evening(), posts: (posts ?? plainer()) + [[shot]]).map(Set.init) == [["e0", "e1", "e2"]]
+        }
+        #expect(isTold { _ in })
+        #expect(!isTold { $0.header = true }, "their own camera")
+        #expect(!isTold { $0.header = nil }, "nobody has looked")
+        // Where hardly any picture names its camera, a missing name says nothing.
+        let nameless = plainer().map { $0.map { shot in
+            var shot = shot
+            (shot.header, shot.place) = (false, false)
+            return shot
+        } }
+        #expect(!isTold({ _ in }, posts: nameless))
+    }
+
+    @Test func anEveningOfFilmsTurnsNothingRound() {
+        let before = feed(plainer(), leaving: [film(day: 500, axis: 60)])
+        let after = feed(plainer(), leaving: [film(day: 500, axis: 60)] + evening())
+        #expect(after.count == before.count + 1)
+        #expect(after.filter { !$0[0].hasPrefix("e") } == before)
+        // They share the count of what was only filmed.
+        let many = (0..<9).flatMap { time in
+            evening(day: 400 + 3 * time) {
+                $1.id = "e\($0)-\(time)"
+                ($1.axis, $1.off) = ($1.axis + 6 * (time / 3), 0.6 * Double(time % 3))
+            }
+        }
+        #expect(feed(plainer(48), leaving: many).count == 48 + 6)
+    }
+
+    /// What somebody films every week is told once, whenever that was.
+    @Test(arguments: [8, 48]) func whatLooksTheSameEveryWeekIsToldOnce(posts: Int) {
+        let many = (0..<20).flatMap { week in
+            evening(day: 400 + 7 * week) { $1.id = "e\($0)-\(week)"; $1.off = 0.02 * Double(week) }
+        }
+        #expect(shown(many, posts: plainer(posts)).count == 1)
+    }
+
+    /// Three photographs from before the break, or a first go at filming.
+    @Test(arguments: [0, 0.2, 0.4]) func whatGoesOnAfterABreakIsToldOnce(off: Double) {
+        var there = plainer()
+        there.append((0..<3).map {
+            Shot(id: "s\($0)", day: 400, minute: -100 + 8 * Double($0), axis: 44 + 2 * $0, off: off)
+        })
+        #expect(shown(evening(), posts: there).isEmpty)
+        let first = evening { ($1.id, $1.off) = ("a\($0)", off); $1.minute -= 100; $1.seconds += 5 }
+        #expect(shown(first + evening()).count == 1)
+    }
+
+    /// A clip with a heart whose file lies in iCloud and has not been read tells its hour as
+    /// well as one that says where it was filmed.
+    @Test(arguments: [true, false]) func aClipNobodyHasReadTellsItsHour(isRead: Bool) {
+        let clips = evening(5) {
+            guard $0 == 4 else { return }
+            ($1.favourite, $1.worth) = (true, 0.2)
+            if !isRead { ($1.header, $1.place) = (nil, false) }
+        }
+        #expect(shown(clips) == [["e4"]])
+        var other = film("h", minute: 30, axis: 58)
+        (other.worth, other.junk, other.labels, other.favourite) = (0.3, 0.1, ["people": 0.7], true)
+        if !isRead { (other.header, other.place) = (nil, false) }
+        #expect(shown(evening() + [other]) == [["h"]])
+    }
+
     /// Most of a feed stays one of photographs.
     @Test func filmsHaveACountOfTheirOwn() {
         let films = (0..<20).map { film("f\($0)", day: 400 + 3 * $0, axis: 40 + $0) }

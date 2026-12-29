@@ -930,6 +930,27 @@ extension FeedRanker {
             )
         }
 
+        /// Every time they filmed three things or more in one go, with no pause of more than
+        /// half an hour. Takes of one view are one thing, and what the junk probe is sure of, a
+        /// film on television or an empty room, is none. Nobody films two things at once:
+        /// where the clock says so, it is a copy, or the day everything was saved.
+        func happenings() -> [[String]] {
+            var goes: [[String]] = [], end = Date.distantPast
+            for clip in clips where clip.duration >= shortestClip
+                && clip.creationDate >= end && wasFilmedHere(clip.stableID)
+                && junk(clip.stableID) < desk.configuration.junkProbeNoCameraJunkThreshold {
+                if clip.creationDate.timeIntervalSince(end) > oneThing { goes.append([]) }
+                goes[goes.count - 1].append(clip.stableID)
+                end = clip.creationDate.addingTimeInterval(clip.duration)
+            }
+            return goes.filter { go in
+                var views: [String] = []
+                for id in go where views.count < ofOneThing
+                    && views.allSatisfy({ distance(id, $0) >= leastAlike }) { views.append(id) }
+                return views.count == ofOneThing
+            }
+        }
+
         /// Which of two is taken first. A photograph was looked at whole, and a clip was
         /// judged by one frame of it, so there the junk probe has its say too.
         func isBetter(_ one: String, _ other: String) -> Bool {
@@ -1754,6 +1775,9 @@ extension FeedRanker {
             outcome.told += born
         }
 
+        // Counted before the hearts come, which take no seat from anything.
+        let seatsForAnEvening = filmSeats()
+
         // Behind everything else comes what somebody gave a heart in Photos and no post
         // shows. It joins the post of its hour or is one, and because it comes last, every
         // other post stays what and where it is.
@@ -1790,7 +1814,51 @@ extension FeedRanker {
         // Where hardly any picture names its camera, a missing name says nothing.
         let stills = context.assets.filter { $0.mediaType != .video }
         let areSigned = stills.count(where: \.provenance.isWitnessed) * 2 >= stills.count
+        /// Whoever films three things in one go was somewhere, also where a look at single
+        /// frames finds each of them plain. When the feed shows nothing of that hour, the best of
+        /// them only have to be better than its weakest picture. This comes behind the hearts:
+        /// what somebody loved has a post of its own, and joins none of these.
+        func tellHappenings() {
+            guard isComplete, !RuleSwitches.isDisabled("full.happening") else { return }
+            let before = new.count
+            let goes = left.happenings().map { go in
+                (hours: (left.date(go[0]) - 2 * oneThing)...(left.date(go[go.count - 1]) + 2 * oneThing),
+                 clips: go.filter { id in
+                     context.offered.contains(id) && !gone.contains(id) && left.merit(id) >= left.least
+                         && !desk.isDoubted(id) && assetsByID[id].map(left.isFit) == true
+                         && !left.isThePet(id) && !left.isLikeOne(of: hidden, id) && !left.isARepeat(id)
+                 })
+            }.sorted { left.best(of: $0.clips) > left.best(of: $1.clips) }
+            var seats = seatsForAnEvening
+            for (hours, clips) in goes where seats > 0 {
+                // What was sent only came in that hour, and shows nothing of it. A clip in the
+                // format of their own phone is theirs, also before anybody has read its file.
+                let isTold = shown.contains {
+                    hours.contains(left.date($0))
+                        && (!areSigned || left.wasFilmedHere($0) || !left.hasArrived($0))
+                }
+                // What is filmed every week, and what goes on after a break, is told once.
+                let news = clips.filter { !left.isKnown($0, among: shown) }
+                guard !isTold, let lead = news.filter({ left.hasAReason([$0]) }).min(by: left.isBetter),
+                      let event = context.eventOfAsset[lead],
+                      tellings[event] ?? 0 < tellingsOfAnOccasion
+                else { continue }
+                let others = left.choose(from: news, joining: [lead], beside: [], shown: shown, asFilm: true)
+                let count = new.count
+                tell(event, [lead] + others.prefix(ofOneThing - 1))
+                seats -= new.count - count
+            }
+            let born = new[before...]
+                .sorted { ($1.value, $0.index) < ($0.value, $1.index) }.map(\.index)
+            weave(
+                born, into: &selected,
+                prepared: prepared, assetsByID: assetsByID, context: context,
+                isAboutCompanion: left.isAboutCompanion
+            )
+            outcome.told += born
+        }
         guard !hearts.isEmpty else {
+            tellHappenings()
             return outcome
         }
         let all = left.knowing(hearts.map(\.stableID), marked: chosen.keys), before = new.count
@@ -1991,6 +2059,7 @@ extension FeedRanker {
             isAboutCompanion: left.isAboutCompanion
         )
         outcome.told += marked
+        tellHappenings()
         return outcome
     }
 
