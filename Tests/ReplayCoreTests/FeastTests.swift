@@ -599,6 +599,38 @@ import UniformTypeIdentifiers
         }
     }
 
+    /// A piece cut out of a longer trip is told by the zone the trip lends it, and what was
+    /// kept for its pictures says the same: the heading, what is shared, and what is left
+    /// after a deletion.
+    @Test func aPieceCutFromATripKeepsTheClockOfItsHeading() throws {
+        let start = try #require(ISO8601DateFormatter().date(from: "2025-01-07T23:00:00Z"))
+        let ids = ["a", "b", "c", "d", "e"]
+        let known = Dictionary(uniqueKeysWithValues: ids.enumerated().map { at, id in
+            (id, AssetRecord(stableID: id, creationDate: start + Double(at) * 300))
+        })
+        var inputs = CaptionInputs(
+            startDate: start, endDate: start + 1_200, season: .winter,
+            startTimeZoneIdentifier: "Asia/Tokyo", endTimeZoneIdentifier: "Asia/Tokyo",
+            deviceTimeZoneIdentifier: "America/New_York", assetCount: 5,
+            dayWitness: DayWitness(keepsChristmas: false, shown: [], clocks: [])
+        )
+        // What the longer post had said of them.
+        inputs.dayWitness?.zones = Dictionary(uniqueKeysWithValues: ids.map { ($0, "America/New_York") })
+        CaptionOccasionFacts.renewWitness(&inputs, from: ids.compactMap { known[$0] }, signals: [:])
+        let post = PostSpec(
+            id: "post", archetype: .montage, orderedAssetIDs: ids, cropRects: [:],
+            headline: "January 8, 2025", subhead: "", trackID: "", seed: 1,
+            provenance: PostProvenance(lens: .trip, clusterID: "", candidateID: ""),
+            cohesionScore: 1, captionInputs: inputs
+        )
+        let newYork = try #require(TimeZone(identifier: "America/New_York"))
+        for gone in ids {
+            #expect(post.spokenTimeZone(of: try #require(known[gone])).identifier == "Asia/Tokyo")
+            let left = post.removing([gone], assets: known, deviceTimeZone: newYork, configuration: .default)
+            #expect(left?.headline == "January 8, 2025", "without \(gone)")
+        }
+    }
+
     /// A telephone writes a place on both sides of a flight, so the post has two zones, and
     /// the camera's pictures go by the end they lie at.
     @Test func aFlightInsideAPostKeepsTwoZones() throws {

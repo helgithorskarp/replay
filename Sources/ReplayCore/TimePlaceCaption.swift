@@ -593,7 +593,10 @@ enum CaptionOccasionFacts {
         )
         inputs.dayWitness?.shown = shown
         // One that nothing here speaks for keeps the zone it was told by before.
-        inputs.dayWitness?.zones?.merge(CaptionTimeResolver.zones(of: assets)) { _, new in new }
+        let zone = inputs.startTimeZoneIdentifier ?? inputs.endTimeZoneIdentifier
+        inputs.dayWitness?.zones?.merge(
+            CaptionTimeResolver.zones(of: assets, neighborZoneIdentifier: { _ in zone })
+        ) { _, new in new }
     }
 
     /// When those of the pictures were taken that show the feast of their day.
