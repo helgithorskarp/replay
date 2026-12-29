@@ -1895,6 +1895,17 @@ public enum FeedRanker {
             looseBar: attachBar, gone: best.gone, repeats: repeats.taken, pageLaw: pageLaw,
             context: context
         )
+        // Before days are joined: it goes back to the post it was cut from.
+        let returned = giveBack(
+            coherence.taken, to: selected, gone: best.gone.union(repeats.taken), fuller: fuller,
+            prepared: &prepared, descriptors: &descriptors,
+            candidateAssetSets: &candidateAssetSets, candidateRecipes: &candidateRecipes,
+            attachBar: attachBar ?? context.configuration.coherenceAttachDistance,
+            pageLaw: pageLaw, assetsByID: withHearts, context: context
+        )
+        if returned > 0 {
+            warnings.append("split: \(returned) pictures went back to the post of their day.")
+        }
         let together = tellTogether(
             selected: &selected, prepared: &prepared, descriptors: &descriptors,
             candidateAssetSets: &candidateAssetSets, candidateRecipes: &candidateRecipes,
@@ -5522,6 +5533,8 @@ public enum FeedRanker {
         /// same tally, so the two show whether mint and exit agree.
         var mintArms = PostVerdict.ArmTally()
         var mintedIndices: [Int] = []
+        /// What was taken out of a post of one thing, and which. See `giveBack`.
+        var taken: [(ids: [String], from: Int)] = []
     }
 
     /// Splits posts that are unions of unrelated frames.
@@ -5792,6 +5805,7 @@ public enum FeedRanker {
                     )
                 if kept.count >= minimumPart, kept.count < ids.count,
                    !coreIsATwin {
+                    outcome.taken.append((ids.filter(doomed.contains), index))
                     prepared[index].spec.orderedAssetIDs = kept
                     prepared[index].candidate.orderedAssetIDs = kept
                     prepared[index].spec.cropRects = prepared[index].spec
@@ -5975,6 +5989,7 @@ public enum FeedRanker {
                 inserted.append(childIndex)
                 outcome.mintedIndices.append(childIndex)
                 if mixed != nil { outcome.strangersPosted += 1 }
+                else { outcome.taken.append((partIDs, index)) }
                 outcome.parts += 1
                 outcome.framesMoved += partIDs.count
             }
@@ -6039,6 +6054,138 @@ public enum FeedRanker {
             }
         }
         return outcome
+    }
+
+    /// What the split took out of a post of a day, and no post shows in the end, goes back
+    /// to that day's post. To run alone a picture has to be as good as a whole post, and
+    /// one more of a day only as good as a stranger there has to be (`plainStrangers`).
+    /// Asked last, so that whatever may be a post of its own is one by then, and whatever
+    /// another post took in stays there. The post keeps its place, its opener, every
+    /// picture and the name of where it was. It takes the best first, no more than
+    /// `fullPost`, and only what has room on its pages. One with a heart stays as it was,
+    /// and nothing goes to another day or a page of loose ends. What the feed shows already
+    /// does not come in again, nor what the reader put away. A camera or a place vouches
+    /// for what goes back, because what was sent that day may be about anything. Returns
+    /// how many went back.
+    private static func giveBack(
+        _ taken: [(ids: [String], from: Int)], to selected: [Int], gone: Set<String>,
+        fuller: FullerFeed,
+        prepared: inout [PreparedPost], descriptors: inout [StoryDescriptor],
+        candidateAssetSets: inout [Set<String>], candidateRecipes: inout [String],
+        attachBar: Double, pageLaw: PageLaw,
+        assetsByID: [String: AssetRecord], context: RankingContext
+    ) -> Int {
+        guard !RuleSwitches.isDisabled("rank.splitComesBack"), let left = fuller.left
+        else { return 0 }
+        let choices = context.feedState.readerChoices
+        let hidden = choices.hidden.flatMap(\.assetIDs)
+        var shown = Set(selected.flatMap { prepared[$0].spec.orderedAssetIDs })
+            .union((context.feedState.queue + fuller.rejoined).flatMap(\.orderedAssetIDs)).union(hidden)
+        let open = taken.filter { part in
+            let spec = prepared[part.from].spec
+            return selected.contains(part.from) && spec.archetype != .thenAndNow
+                && RankingPolicy.occasionScaleLenses.contains(spec.provenance.lens)
+                && !PostCandidateGenerator.isAggregateCluster(spec.provenance.clusterID)
+                && !["subject:", "-kind"].contains(where: spec.provenance.clusterID.contains)
+                && !part.ids.allSatisfy(shown.contains)
+                && !choices.loved.contains { $0.post.tellsTheSameStory(as: spec) }
+                && !choices.mostlyRepeatsAHiddenStory(spec.orderedAssetIDs)
+        }
+        guard !open.isEmpty else { return 0 }
+        let desk = left.desk
+        let shapes = CaptureShapes(assets: context.assets)
+        let judge = PostVerdict.Context(
+            signals: context.measured, assets: context.assets,
+            faceAreaBar: context.faceAreaBar, worthByID: context.worthByID
+        )
+        let bar = EditorOverrides.double("STRANGER", 0.52)
+        func date(_ id: String) -> Date { assetsByID[id]?.creationDate ?? .distantPast }
+        func day(_ id: String) -> Int? {
+            assetsByID[id].flatMap {
+                PlaceIdentity.localDayIndex(for: $0, deviceTimeZone: context.deviceTimeZone)
+            }
+        }
+        func looksLike(_ id: String, _ other: String) -> Bool {
+            ReplayMath.vectorDistance(
+                context.signals[id]?.featureVector ?? [],
+                context.signals[other]?.featureVector ?? []
+            ).map { $0 <= attachBar } ?? false
+        }
+        /// What was hidden, and what the feed shows of the occasion or the day of this one.
+        func near(_ id: String) -> Set<String> {
+            let event = context.eventOfAsset[id]
+            return shown.filter {
+                day($0) == day(id) || event != nil && context.eventOfAsset[$0] == event
+            }.union(hidden)
+        }
+        func room(_ spec: PostSpec) -> Double {
+            pageLaw.pages(of: spec).reduce(0) { $0 + $1.composition.fill }
+        }
+        var returned = 0
+        for index in selected {
+            let waiting = open.flatMap { $0.from == index ? $0.ids : [] }
+                .sorted { (-desk.appeal($0), $0) < (-desk.appeal($1), $1) }
+            /// The post as it is, and with one more of these each time.
+            var steps = [prepared[index]]
+            var back: [String] = []
+            for id in waiting
+            where !shown.contains(id) && !gone.contains(id) && context.offered.contains(id)
+                && desk.appeal(id) >= bar && !desk.isDoubted(id)
+                && !isMadeOnAScreen(id, shapes: shapes, desk: desk)
+                && !shown.contains(where: { SameShot.isSame(id, $0, in: context.sameShot) }) {
+                var post = steps[back.count]
+                let own = post.spec.orderedAssetIDs
+                guard own.count < fullPost,
+                      let asset = assetsByID[id], asset.provenance.isWitnessed,
+                      let signal = context.signals[id], PostCandidateGenerator
+                          .coverIsClean(asset, signal: signal, configuration: context.configuration),
+                      own.contains(where: { day($0) == day(id) }),
+                      !(own + hidden).contains(where: { looksLike(id, $0) }),
+                      !(context.eventOfAsset[id].map(fuller.closed.contains) ?? false),
+                      !left.isKnown(id, among: near(id)) else { continue }
+                let at = own.indices.dropFirst().first { date(own[$0]) > date(id) }
+                post.spec.orderedAssetIDs.insert(id, at: at ?? own.endIndex)
+                if post.spec.archetype == .heroShot { post.spec.archetype = .montage }
+                post.candidate.archetype = post.spec.archetype
+                if desk.isClip(id) {
+                    post.spec.videoTrims[id] = PostCandidateGenerator
+                        .bestVideoTrim(for: asset, signal: signal)
+                }
+                guard case .publish = PostVerdict.assess(
+                    post: post, signals: context.signals, context: judge,
+                    configuration: context.configuration
+                ) else { continue }
+                var named = post
+                refreshCaptionAfterTrim(
+                    &named, assetsByID: assetsByID, context: context,
+                    founders: steps[0].spec.orderedAssetIDs
+                )
+                let name = post.spec.captionInputs.flatMap { $0.venueName ?? $0.placeName }
+                let its = named.spec.captionInputs
+                guard [nil, its?.venueName, its?.placeName].contains(name) else { continue }
+                steps.append(post)
+                back.append(id)
+                shown.insert(id)
+            }
+            while !back.isEmpty, room(steps[back.count].spec) - room(steps[0].spec)
+                < roomOfItsOwn * Double(back.count) { shown.remove(back.removeLast()) }
+            guard !back.isEmpty else { continue }
+            prepared[index] = steps[back.count]
+            // Fewer are too few for a post that loses one (`PostSpec.removing`). When what
+            // came back is deleted, this is the post it was before.
+            if steps[0].spec.orderedAssetIDs.count
+                < context.configuration.minimumShrunkenStoryAssets {
+                prepared[index].spec.madeOf = [steps[0].spec]
+            }
+            reseat(
+                prepared[index].spec.orderedAssetIDs, at: index, prepared: &prepared,
+                descriptors: &descriptors, candidateAssetSets: &candidateAssetSets,
+                candidateRecipes: &candidateRecipes, assetsByID: assetsByID,
+                context: context, founders: steps[0].spec.orderedAssetIDs
+            )
+            returned += back.count
+        }
+        return returned
     }
 
     /// Whether this hero candidate is the same moment as a hero already shipped

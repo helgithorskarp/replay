@@ -25,10 +25,13 @@ extension FeedRanker {
         var rejoined: [PostSpec] = []
         /// Posts about occasions nobody had told.
         var told: [Int] = []
+        /// What was asked here, and the occasions the reader put away. `giveBack` asks too.
+        var left: Leftovers?
+        var closed: Set<String> = []
     }
 
     /// As many as a person swipes through before the next post has to be better.
-    private static let fullPost = 10
+    static let fullPost = 10
     private static let clipsOfAPost = 8
     /// How the id of a post that was told here begins, behind its occasion.
     static let toldLast = ":told-last:"
@@ -65,10 +68,10 @@ extension FeedRanker {
     private static let comesAlong: Set<String> = ["cat", "dog", "horse"]
     /// The least page a picture has to bring with it when it joins a post. Where it
     /// brings less it only makes the others smaller.
-    private static let roomOfItsOwn = 0.2
+    static let roomOfItsOwn = 0.2
 
     /// What the feed leaves in the library, and what is asked of it.
-    private struct Leftovers {
+    struct Leftovers {
         private(set) var desk: EditorDesk
         private(set) var context: RankingContext
         let assetSubjectKeys: [String: String]
@@ -787,6 +790,7 @@ extension FeedRanker {
         }
         /// Occasions the reader put away, whole or by their pictures.
         let closed = hidden.isEmpty ? [] : occasions(of: hidden, left: left)
+        (outcome.left, outcome.closed) = (left, closed)
         /// The same without what was hidden.
         let visible = told.mapValues { $0.filter { !hidden.contains($0) } }
         func show(_ ids: [String]) {
