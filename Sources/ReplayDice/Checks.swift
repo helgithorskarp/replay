@@ -185,11 +185,18 @@ struct Checks {
             if caption.date.trimmingCharacters(in: .whitespaces).isEmpty { fail("no words", name) }
             if let place = caption.place {
                 if place.trimmingCharacters(in: .whitespaces).isEmpty { fail("empty place", name) }
-                let positions = members.compactMap(\.coordinate).filter {
-                    $0.latitude.isFinite && $0.longitude.isFinite && abs($0.latitude) <= 90
-                        && abs($0.longitude) <= 180 && !($0.latitude == 0 && $0.longitude == 0)
+                func isPlaced(_ asset: AssetRecord) -> Bool {
+                    guard let at = asset.coordinate else { return false }
+                    return at.latitude.isFinite && at.longitude.isFinite && abs(at.latitude) <= 90
+                        && abs(at.longitude) <= 180 && !(at.latitude == 0 && at.longitude == 0)
                 }
-                if positions.isEmpty { fail("place without a position", name) }
+                // One that does not know where it was goes by what was taken beside it.
+                let isKnown = members.contains(where: isPlaced) || members.contains { member in
+                    assets.values.contains {
+                        isPlaced($0) && abs($0.creationDate.timeIntervalSince(member.creationDate)) <= 6 * 3_600
+                    }
+                }
+                if !isKnown { fail("place without a position", name) }
             }
             if members.contains(where: { undated.contains($0.stableID) }) {
                 fail("date without a date", name)
