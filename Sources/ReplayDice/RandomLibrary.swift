@@ -58,6 +58,10 @@ struct LibraryMaker {
     private let hasMeasurements: Bool
     private let scoredShare: Double
     private let home: Coordinate?
+    /// Which way a print has to go for the shipped heads to like the photograph. A random one
+    /// looks like paper to them, and then the last pass has nothing to tell.
+    private let liking: [Double]
+    private var looks: Dice
     let zone: TimeZone
     private let locatedShare: Double
 
@@ -87,11 +91,13 @@ struct LibraryMaker {
         ["stadium", "sports", "crowd"], [], ["fireworks", "night"],
     ]
 
-    init(seed: UInt64, strangeness: Strangeness) {
+    init(seed: UInt64, strangeness: Strangeness, liking: [Double] = []) {
         dice = Dice(seed)
+        looks = Dice(seed ^ 0xFACE)
+        self.liking = liking
         self.strangeness = strangeness
         hasPrints = !dice.chance(0.1)
-        hasSidecar = dice.chance(0.35)
+        hasSidecar = dice.chance(0.35) || !liking.isEmpty
         hasMeasurements = dice.chance(0.5)
         scoredShare = dice.chance(0.7) ? 1 : dice.unit()
         locatedShare = dice.pick([0, 0.3, 0.9, 1, 1])
@@ -158,13 +164,15 @@ struct LibraryMaker {
         let look = print(of: subject, away: 0.35)
         let long = look.isEmpty ? [] : longPrint(around: subject)
         var left = dice.pick([1, 1, 2, 3, 4, 6, 9, 14, 30])
+        let isGood = looks.between(-1, 5)
         let burst = dice.chance(0.1) ? "burst-\(serial)" : nil
         let isWithoutCamera = dice.chance(0.12)
         while left > 0, library.assets.count < most {
             left -= 1
             shots += 1
             let takes = dice.chance(0.15) ? dice.int(2...4) : 1
-            let ownLook = shifted(look, by: 0.5), ownLong = shifted(long, by: 0.5)
+            let ownLook = shifted(look, by: 0.5)
+            let ownLong = liked(shifted(long, by: 0.5), by: isGood + looks.between(-0.7, 0.7))
             let template = asset(at: date, place: place, burst: burst, isWithoutCamera: isWithoutCamera)
             let signal = signals(for: template, subject: subject)
             for take in 0..<takes where library.assets.count < most {
@@ -354,6 +362,13 @@ struct LibraryMaker {
         guard hasSidecar else { return [] }
         var fixed = Dice(UInt64(subject) + 2_000)
         return shifted((0..<768).map { _ in fixed.between(-1, 1) }, by: 0.35)
+    }
+
+    private func liked(_ print: [Double], by much: Double) -> [Double] {
+        guard print.count == liking.count else { return print }
+        let moved = zip(print, liking).map { $0 + $1 * much }
+        let length = sqrt(moved.reduce(0) { $0 + $1 * $1 })
+        return moved.map { $0 / max(length, 1e-9) }
     }
 
     /// About this far from where it was, on the unit sphere.

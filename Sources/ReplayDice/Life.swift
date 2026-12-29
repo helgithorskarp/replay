@@ -6,6 +6,8 @@ struct World: @unchecked Sendable {
     var configuration: TuningConfiguration
     let places: PlaceNameResolver?
     let songs: [MusicTrack]
+    /// What `LibraryMaker` makes good photographs with, when it is to make any.
+    var liking: [Double] = []
     var songIDs: Set<String> { Set(songs.map(\.id)) }
 }
 
@@ -29,14 +31,18 @@ struct Life {
     var stood: Set<String> = []
     /// How many posts the feed was made with: as many may stand in for ones that left.
     var feedLength = 0
+    /// Its owner gave the app a few photographs by hand.
+    let wasPicked: Bool
 
     init(seed: UInt64, strangeness: Strangeness, atMost most: Int, world: World) {
         self.world = world
         var dice = Dice(seed ^ 0xABCD)
-        maker = LibraryMaker(seed: seed, strangeness: strangeness)
-        let size = LibraryMaker.size(&dice, atMost: most)
+        maker = LibraryMaker(seed: seed, strangeness: strangeness, liking: world.liking)
+        wasPicked = !world.liking.isEmpty && seed % 4 == 1
+        let size = LibraryMaker.size(&dice, atMost: wasPicked ? min(most, 40) : most)
         let now = Date(timeIntervalSince1970: dice.between(1_500_000_000, 1_800_000_000))
         library = maker.library(of: size, now: now)
+        if wasPicked { for at in library.assets.indices { library.assets[at].isScreenshot = false } }
         checks = Checks(library)
         page = dice.pick(Checks.phones)
     }
@@ -59,7 +65,7 @@ struct Life {
             assets: library.assets, size: DeviceFeedDefaults.calibrationSampleSize,
             seed: DeviceFeedDefaults.calibrationSampleSeed
         )
-        return ReplayPipelineInput(
+        var input = ReplayPipelineInput(
             assets: assets, signals: library.signals, fullEmbeddings: library.embeddings,
             referenceDate: library.now, deviceTimeZone: library.deviceTimeZone,
             musicTracks: world.songs, feedState: state, configuration: world.configuration,
@@ -68,6 +74,8 @@ struct Life {
             retainedQueueIsLocked: isFinished, retainedQueueIsFinished: isFinished,
             placeNames: world.places, page: page
         )
+        input.wereChosen = wasPicked
+        return input
     }
 
     mutating func run(_ input: ReplayPipelineInput) -> ReplayPipelineOutput {

@@ -8,6 +8,8 @@ import ReplayCore
 // Every seed is a library of its own and gives the same one every time. The
 // seed in hand is written to REPLAY_DICE_AT, so that a crash has a name, and
 // REPLAY_DICE_FEEDS takes a line per feed, to compare one run with another.
+// With REPLAY_DICE_LOOKS the photographs of an occasion are good or bad in the
+// eyes of the shipped heads, and one library in four was picked by hand.
 
 let arguments = CommandLine.arguments
 let first = arguments.count > 1 ? UInt64(arguments[1]) ?? 1 : 1
@@ -25,10 +27,16 @@ let world: World = {
     guard let data = try? Data(contentsOf: URL(fileURLWithPath: "Music/manifest.json")),
           let songs = try? MusicManifest.decode(data).tracks, probe.value != nil, places.value != nil
     else { fatalError("run it from the root of the repository") }
-    return World(
+    var world = World(
         configuration: TunedProfile.configuration(probe: probe.value, interest: interest.value),
         places: places.value, songs: songs
     )
+    if environment["REPLAY_DICE_LOOKS"] != nil, let junk = probe.value, let worth = interest.value {
+        let way = zip(worth.weights, junk.weights).prefix(768).map { 0.48 * $0 - 0.42 * $1 }
+        let steepness = way.reduce(0) { $0 + $1 * $1 }
+        world.liking = way.map { $0 / steepness }
+    }
+    return world
 }()
 
 let start = ProcessInfo.processInfo.systemUptime
