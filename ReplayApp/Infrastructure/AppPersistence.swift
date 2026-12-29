@@ -56,6 +56,8 @@ struct IndexCheckpoint: Codable, Hashable, Sendable {
     /// What the finished feed has been gone over for (`PipelineRules.walls`). Nil is
     /// before there was a count.
     var walls: Int?
+    /// Posts that have lost pictures nobody has read yet (`AppModel+Shortened`). Nil is none.
+    var shortened: [ShortenedPost]?
 
     init() {}
 
@@ -106,6 +108,8 @@ struct IndexCheckpoint: Codable, Hashable, Sendable {
             Int.self, forKey: .timePlaceRestampVersion
         )
         walls = try container.decodeIfPresent(Int.self, forKey: .walls)
+        shortened = (try? container.decodeIfPresent([ShortenedPost].self, forKey: .shortened))
+            ?? nil
     }
 }
 

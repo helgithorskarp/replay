@@ -95,14 +95,14 @@ extension AppModel {
 
     /// Whether a picture that words can be read off may come out of iCloud now. That is
     /// only asked for photographs a post is about to be shown with, a few hundred of
-    /// the thousands there are. Behind a finished feed it takes a phone that can spare it.
+    /// the thousands there are.
     var mayFetchToRead: Bool {
-        !fetchesToRead.connectionIsDead
-            && phoneCanSpareIt(DeferredFetchGate.shared.lastKnownReading, isFull: false)
+        DeferredFetchGate.shared.lastKnownReading.hasUnmeteredNetwork
+            && !fetchesToRead.connectionIsDead
     }
 
     /// It was judged by its small copy, and nobody has read it.
-    private func waitsToBeRead(_ id: String) -> Bool {
+    func waitsToBeRead(_ id: String) -> Bool {
         persisted.signals[id] != nil && needsWords(id)
     }
 
@@ -137,11 +137,15 @@ extension AppModel {
     /// - Returns: which.
     @discardableResult
     func takeBackWhatWaited() -> Set<String> {
-        guard mayFetchToRead,
-              mayTakeBack(over: DeferredFetchGate.shared.lastKnownReading) else { return [] }
-        let back = Set(persisted.ioFailureReasons.lazy
-            .filter { $0.value == Self.deferredFetchReason && self.waitsToBeRead($0.key) }
-            .map(\.key))
+        guard mayFetchToRead else { return [] }
+        let takesAll = mayTakeBack(over: DeferredFetchGate.shared.lastKnownReading)
+        // These were chosen already, and every pass asks for them once.
+        let ofPosts = lostToTheirPosts
+        let back = Set(persisted.ioFailureReasons.filter { id, reason in
+            ofPosts.contains(id)
+                ? assetsByStableID[id].map(Self.isTooLongToFetch) != true
+                : takesAll && reason == Self.deferredFetchReason && waitsToBeRead(id)
+        }.keys)
         for id in back { persisted.ioFailureReasons.removeValue(forKey: id) }
         if persisted.checkpoint.lastCompletedAt != nil { owe(back) }
         return back
@@ -158,15 +162,11 @@ extension AppModel {
     /// for somebody who asks, as Settings says. A feed that is being made, or made anew,
     /// takes what it can get.
     private func mayTakeBack(over reading: DeferredFetchGate.Reading) -> Bool {
-        phoneCanSpareIt(reading, isFull: storageIsFull)
-    }
-
-    private func phoneCanSpareIt(_ reading: DeferredFetchGate.Reading, isFull: Bool) -> Bool {
         let isFinished = persisted.checkpoint.lastCompletedAt != nil && !savedFeedIsRetired
             && passRunningReason != .exclusionsChanged
         return isFinished
             ? Self.mayFetch(
-                reason: passRunningReason, isOpen: true, isFull: isFull, reading: reading
+                reason: passRunningReason, isOpen: true, isFull: storageIsFull, reading: reading
             )
             : reading.hasUnmeteredNetwork
     }

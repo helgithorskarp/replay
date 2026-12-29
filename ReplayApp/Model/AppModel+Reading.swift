@@ -225,9 +225,9 @@ extension AppModel {
             owe(Set(output.state.queue.flatMap(\.orderedAssetIDs)
                 .filter { picturesInDoubt.holdsBack($0, inLatest: true) }))
         }
-        output.state.queue = withoutWhatCannotBeShown(
-            output.state.queue, through: depth, had: had
-        )
+        let whole = output.state.queue
+        output.state.queue = withoutWhatCannotBeShown(whole, through: depth, had: had)
+        writeDownWhatWasCut(from: whole, to: output.state.queue)
         keepWhatWasReached(since: promised, in: &output)
         return output
     }
@@ -281,7 +281,9 @@ extension AppModel {
     }
 
     func needsFraming(_ id: String) -> Bool {
-        !isMeasured(id) && !unmeasurableAssetIDs.contains(id)
+        // One that has gone cannot be measured, though its post keeps it while it is on
+        // screen.
+        persisted.signals[id] != nil && !isMeasured(id) && !unmeasurableAssetIDs.contains(id)
     }
 
     /// Whether it is known what a page may not cut off. Of a wide clip an earlier version
@@ -328,23 +330,16 @@ extension AppModel {
         if !refused.isEmpty {
             // The one on screen waits until the page is turned.
             let held = heldDeletedPostID
-            setQueue(persisted.feedState.queue.compactMap { post in
+            let before = persisted.feedState.queue
+            setQueue(before.compactMap { post in
                 guard refused.contains(post.id), post.id != held else { return post }
-                if persisted.checkpoint.lastCompletedAt != nil,
-                   post.orderedAssetIDs.contains(where: isStillToBeRead) {
-                    wholePosts[post.id] = wholePosts[post.id] ?? post
-                }
                 return without(post) { !isCleared($0, isNew: false) }
             })
+            writeDownWhatWasCut(from: before, to: persisted.feedState.queue)
         }
         publishPersistedState()
         if phase == .indexing, !posts.isEmpty { arrive() }
         return toRead() != next
-    }
-
-    /// It did not come, or nobody read it. That says nothing against it.
-    private func isStillToBeRead(_ id: String) -> Bool {
-        persisted.signals[id] != nil && needsWords(id) && persisted.ioFailureReasons[id] != nil
     }
 
     /// The last rebuild of a first scan reads the whole feed before it takes the old

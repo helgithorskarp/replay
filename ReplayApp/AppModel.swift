@@ -170,9 +170,6 @@ final class AppModel {
     /// Which change of the network or the battery had come when the last pass began, if
     /// that pass could ask iCloud. See `fetchWhatWaits`.
     @ObservationIgnored var askedICloudAtChange: Int?
-    /// Posts of a finished feed as they were before pictures were cut from them that only
-    /// did not come, or that nobody read. See `putBackWhatWasAway`.
-    @ObservationIgnored var wholePosts: [String: PostSpec] = [:]
     /// For the tests: a test is always on screen.
     @ObservationIgnored var isInBackground: () -> Bool = {
         UIApplication.shared.applicationState == .background
@@ -1563,7 +1560,6 @@ final class AppModel {
         plates.removeAll()
         goneWhileReading.removeAll()
         askedICloudAtChange = nil
-        wholePosts = [:]
         hasStableFirstFeed = false
         visionPassAttemptedAll = false
         calibrationSampleIDs = []
@@ -2428,6 +2424,11 @@ final class AppModel {
         applyCropHintsAndHardFilters()
         if let placing {
             setQueue(placing(persisted.feedState.queue, current))
+            // A post leaves when one of its pictures is out of reach.
+            let away = outOfReachAssetIDs
+            writeDownWhatWasCut(from: current, to: persisted.feedState.queue) {
+                !away.isDisjoint(with: $0.orderedAssetIDs)
+            }
         }
         feedLength = persisted.feedState.queue.count
         advanceStreamingReveal()

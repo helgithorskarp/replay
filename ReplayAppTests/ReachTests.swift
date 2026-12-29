@@ -15,6 +15,13 @@ final class ReachTests: XCTestCase {
         hasUnmeteredNetwork: false, hasExternalPower: false, hasEnoughBattery: true
     )
 
+    override func setUp() async throws {
+        // Where the reader of another test stopped, a post of this one would come back behind.
+        await MainActor.run {
+            UserDefaults.standard.removeObject(forKey: AppModel.resumePostIDDefaultsKey)
+        }
+    }
+
     override func tearDown() async throws {
         await MainActor.run { DeferredFetchGate.shared.pretended = nil }
     }
@@ -924,6 +931,39 @@ final class ReachTests: XCTestCase {
         model.persisted.feedState.queue = []
         model.rebuildAssetIndex()
         return model
+    }
+
+    /// A finished feed is made anew, and what its third post shows does not come out of
+    /// iCloud. The next pass brings the post back to its place.
+    @MainActor
+    func testAPostOfANewFeedWaitsForItsPlace() async throws {
+        DeferredFetchGate.shared.pretended = Self.home
+        let model = try makeSixteenDays()
+        model.persisted.signals["own-5"]?.textReadLongestSide = nil
+        model.persisted.checkpoint.copies = ["own-5"]
+        model.picturesToRead = Cloud(missing: ["own-5"], cameras: ["sent": true]).pictures
+        var whole: [String] = []
+        let output = await model.rebuiltFeed(
+            readingThrough: 8, passGen: model.passGeneration,
+            placing: { queue in
+                let away = queue.filter { $0.orderedAssetIDs == ["own-5"] }
+                let others = queue.filter { $0.orderedAssetIDs != ["own-5"] }
+                let placed = Array(others.prefix(2) + away + others.dropFirst(2))
+                whole = placed.map(\.id)
+                return placed
+            },
+            patience: -1
+        )
+        model.apply(try XCTUnwrap(output))
+        XCTAssertGreaterThanOrEqual(whole.count, 11)
+        let away = whole[2]
+        XCTAssertEqual(
+            model.persisted.feedState.queue.map(\.id), whole.filter { $0 != away }
+        )
+        model.picturesToRead = Cloud(cameras: ["sent": true]).pictures
+        await model.catchUp(reason: .libraryChange, passGen: model.passGeneration, isOwed: false)
+        XCTAssertEqual(model.persisted.feedState.queue.map(\.id), whole)
+        XCTAssertNil(model.persisted.checkpoint.shortened)
     }
 
     /// Somebody came back to a wait: the words were read the last time, and the file has still

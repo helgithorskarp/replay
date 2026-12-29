@@ -526,9 +526,9 @@ final class PassTests: XCTestCase {
         }
     }
 
-    /// Nothing says of this one that it waits: it came from another device, or stands further
-    /// down in a feed that was made anew.
-    func testATiredPhoneDownloadsNothingBehindAFinishedFeed() async {
+    /// A post is never shorter because the phone is tired: what it is shown with is fetched.
+    /// What the feed has left out goes on waiting.
+    func testATiredPhoneFetchesOnlyWhatAPostIsShownWith() async {
         let ids = ["a", "away", "b", "c", "d"]
         for spoil: (inout DeferredFetchGate.Reading) -> Void in [
             { _ in }, { $0.hasEnoughBattery = false }, { $0.isSavingPower = true },
@@ -538,31 +538,278 @@ final class PassTests: XCTestCase {
             spoil(&reading)
             DeferredFetchGate.shared.pretended = reading
             let model = makeModel(
-                ids.enumerated().map { Self.photograph($1, minute: $0 * 5) }, posts: [ids],
-                read: Set(ids).subtracting(["away"]), copies: ["away"]
+                ids.enumerated().map { Self.photograph($1, minute: $0 * 5) }
+                    + [Self.photograph("left-out", minute: -9_000)],
+                posts: [ids], read: Set(ids).subtracting(["away"]), copies: ["away", "left-out"]
             )
+            model.persisted.signals["left-out"] = VisionSignals(
+                assetID: "left-out", aestheticScore: 0.5, featureVector: [1]
+            )
+            model.persisted.checkpoint.scoredAssetIDs.insert("left-out")
+            model.persisted.ioFailureReasons["left-out"] = AppModel.deferredFetchReason
             let fetched = OSAllocatedUnfairLock(initialState: [String]())
-            let pictures = Self.pictures(away: ["away"])
+            let pictures = Self.pictures(away: ["away", "left-out"])
             model.picturesToRead.photograph = { id, mayFetch in
-                if id == "away", mayFetch { fetched.withLock { $0.append(id) } }
+                if mayFetch { fetched.withLock { $0.append(id) } }
                 return await pictures.photograph(id, mayFetch)
             }
             await model.catchUp(
                 reason: .libraryChange, passGen: model.passGeneration, isOwed: false
             )
-            let isWell = reading == Self.home
-            XCTAssertEqual(fetched.withLock { $0 }, isWell ? ["away"] : [])
+            XCTAssertEqual(fetched.withLock { $0 }.count { $0 == "away" }, 1)
             XCTAssertEqual(
-                model.persisted.feedState.queue.map(\.orderedAssetIDs),
-                [isWell ? ids : ["a", "b", "c", "d"]]
+                model.persisted.feedState.queue.first { $0.id == "post-a" }?.orderedAssetIDs, ids
             )
-            guard !isWell else { continue }
-            reading.hasExternalPower = true
-            DeferredFetchGate.shared.pretended = reading
+            guard reading != Self.home else { continue }
+            XCTAssertFalse(fetched.withLock { $0.contains("left-out") })
+            XCTAssertEqual(
+                model.persisted.ioFailureReasons["left-out"], AppModel.deferredFetchReason
+            )
+        }
+    }
+
+    // MARK: The app was closed in between
+
+    /// What was on disk, opened again.
+    private func reopened(
+        _ model: AppModel, away: Set<String> = [], film: URL? = nil,
+        change: (inout PersistedReplayState) -> Void = { _ in }
+    ) async throws -> AppModel {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try await AppPersistence(root: root).save(model.persisted)
+        var state = try await AppPersistence(root: root).load()
+        change(&state)
+        let next = makeModel([], posts: [])
+        next.replacePersistedStateForTesting(state)
+        next.picturesToRead = Self.pictures(away: away)
+        if let film { next.picturesToRead.film = { _, _ in AVURLAsset(url: film) } }
+        return next
+    }
+
+    private func catchUp(_ model: AppModel, times: Int = 1) async {
+        for _ in 0..<times {
             await model.catchUp(
                 reason: .libraryChange, passGen: model.passGeneration, isOwed: false
             )
-            XCTAssertEqual(model.persisted.feedState.queue.map(\.orderedAssetIDs), [ids])
+        }
+    }
+
+    private func queue(_ model: AppModel) -> [[String]] {
+        model.persisted.feedState.queue.map(\.orderedAssetIDs)
+    }
+
+    func testAPostIsWholeAgainAfterTheAppWasClosed() async throws {
+        let (model, ids) = await shortenedPost()
+        let next = try await reopened(model, away: ["away-1", "away-2"])
+        XCTAssertEqual(queue(next), [["before"], ["a", "b", "c", "d"]])
+        DeferredFetchGate.shared.pretended = Self.home
+        await catchUp(next)
+        XCTAssertEqual(queue(next), [["before"], ids])
+        XCTAssertNil(next.persisted.checkpoint.shortened, "there is nothing left to give back")
+        XCTAssertEqual(next.deferredAssetCount, 0)
+    }
+
+    /// Low Power Mode is no reason to leave it short.
+    func testAPostIsWholeAgainOnATiredPhone() async throws {
+        let (model, ids) = await shortenedPost()
+        let next = try await reopened(model, away: ["away-1", "away-2"])
+        var tired = Self.home
+        tired.isSavingPower = true
+        DeferredFetchGate.shared.pretended = tired
+        await catchUp(next)
+        XCTAssertEqual(queue(next), [["before"], ids])
+        XCTAssertEqual(next.deferredAssetCount, 0)
+    }
+
+    /// Only one of the two comes. The other is asked for again another time, and once a pass.
+    func testWhatDidNotComeIsAskedForInTheNextPass() async throws {
+        let (model, ids) = await shortenedPost()
+        DeferredFetchGate.shared.pretended = Self.home
+        let asked = OSAllocatedUnfairLock(initialState: 0)
+        let pictures = Self.pictures(away: ["away-1", "away-2"])
+        model.picturesToRead.photograph = { id, mayFetch in
+            guard id == "away-2" else { return await pictures.photograph(id, mayFetch) }
+            asked.withLock { $0 += 1 }
+            return nil
+        }
+        await catchUp(model)
+        XCTAssertEqual(queue(model).last, ["a", "away-1", "b", "c", "d"])
+        XCTAssertEqual(asked.withLock { $0 }, 1)
+        let next = try await reopened(model, away: ["away-1", "away-2"])
+        await catchUp(next)
+        XCTAssertEqual(queue(next).last, ids)
+    }
+
+    /// Neither reader answers. In front, and with Control Center over the app.
+    func testAPostIsWholeAgainWhenTheReaderAnswers() async throws {
+        let url = try await clipOnDisk()
+        let clip = AssetRecord(
+            stableID: "clip", creationDate: .now.addingTimeInterval(-35_700), mediaType: .video,
+            duration: 5
+        )
+        let ids = ["a", "clip", "b", "c", "d"], others = ["a", "b", "c", "d"]
+        for isInFront in [true, false] {
+            for isClosed in [true, false] {
+                var model = makeModel(
+                    others.enumerated().map { Self.photograph($1, minute: $0 * 5) } + [clip],
+                    posts: [ids], read: Set(others)
+                )
+                let reader = WordReader(patience: .init(
+                    first: .milliseconds(100), afterwards: .milliseconds(100),
+                    again: .seconds(600), altogether: .milliseconds(200)
+                )) { _, _ in
+                    await Task.detached { try? await Task.sleep(for: .seconds(600)) }.value
+                    return []
+                }
+                model.vision = VisionAdapter(reader: reader, isInBackground: { false })
+                model.picturesToRead.film = { _, _ in AVURLAsset(url: url) }
+                model.isSceneActive = isInFront
+                await model.readTheRestOfTheFeed(passGen: model.passGeneration)
+                XCTAssertEqual(queue(model), [others])
+                if isClosed { model = try await reopened(model, film: url) }
+                model.vision = VisionAdapter(
+                    reader: WordReader { _, _ in [] }, isInBackground: { false }
+                )
+                model.isSceneActive = true
+                await catchUp(model)
+                XCTAssertEqual(queue(model), [ids], "in front \(isInFront), closed \(isClosed)")
+                XCTAssertFalse(model.needsWords("clip"))
+            }
+        }
+    }
+
+    // MARK: A post that left altogether
+
+    /// So many posts of two, and one of each is away. Without a network all of them leave.
+    private func postsThatLeft(_ count: Int) async -> (AppModel, whole: [[String]]) {
+        let pairs = (0..<count).map { ["here-\($0)", "away-\($0)"] }
+        let whole = [["before"]] + pairs + [["later"]]
+        let away = Set(pairs.map { $0[1] })
+        DeferredFetchGate.shared.pretended = Self.underground
+        let model = makeModel(
+            whole.enumerated().flatMap { day, ids in
+                ids.enumerated().map { Self.photograph($1, minute: -day * 3_000 + $0 * 5) }
+            },
+            posts: whole, read: Set(whole.joined()).subtracting(away), copies: away
+        )
+        model.picturesToRead = Self.pictures(away: away)
+        await model.readTheRestOfTheFeed(passGen: model.passGeneration)
+        XCTAssertEqual(queue(model), [["before"], ["later"]])
+        return (model, whole)
+    }
+
+    private func awayPictures(_ whole: [[String]]) -> Set<String> {
+        Set(whole.joined().filter { $0.hasPrefix("away") })
+    }
+
+    func testAPostThatLeftComesBackToItsPlace() async throws {
+        let (model, whole) = await postsThatLeft(1)
+        let next = try await reopened(model, away: awayPictures(whole))
+        DeferredFetchGate.shared.pretended = Self.home
+        await catchUp(next)
+        XCTAssertEqual(queue(next), whole)
+    }
+
+    /// They are read eight at a time, and come back in the order they had.
+    func testManyThatLeftComeBackInTheirOrder() async throws {
+        let (model, whole) = await postsThatLeft(20)
+        let next = try await reopened(model, away: awayPictures(whole))
+        DeferredFetchGate.shared.pretended = Self.home
+        await catchUp(next)
+        XCTAssertEqual(queue(next), whole)
+    }
+
+    /// The reader is past its place, and so it is the next post nobody has seen.
+    func testAPostThatLeftComesBackAheadOfTheReader() async throws {
+        let (model, whole) = await postsThatLeft(1)
+        let next = try await reopened(model, away: awayPictures(whole)) {
+            for id in ["before", "later"] {
+                $0.feedState.tellingHistory[id] = [TellingRecord(
+                    seed: 99, openingAssetID: id, headline: "Kitchen", assetIDs: [id],
+                    wasSeen: true, seenAt: .now
+                )]
+            }
+        }
+        next.onScreenPostID = "post-later"
+        DeferredFetchGate.shared.pretended = Self.home
+        await catchUp(next)
+        XCTAssertEqual(queue(next), [["before"], ["later"], ["here-0", "away-0"]])
+    }
+
+    // MARK: What does not come back
+
+    func testWhatASeenPostHasLostIsOwedToTheFeed() async throws {
+        let (model, _) = await shortenedPost()
+        let next = try await reopened(model, away: ["away-1", "away-2"])
+        next.onScreenPostID = "post-a"
+        DeferredFetchGate.shared.pretended = Self.home
+        next.takeBackWhatWaited()
+        next.persisted.checkpoint.unrankedAssetIDs = nil
+        await next.putBackWhatWasCut(passGen: next.passGeneration)
+        XCTAssertEqual(queue(next).last, ["a", "b", "c", "d"])
+        XCTAssertNil(next.persisted.checkpoint.shortened)
+        XCTAssertEqual(next.persisted.checkpoint.unrankedAssetIDs, ["away-1", "away-2"])
+    }
+
+    func testAPostThatWasHiddenMeanwhileStaysHidden() async throws {
+        for hide: (AppModel, PostSpec) -> Void in [
+            { $0.hide(post: $1, undoLifetime: .zero) }, { $0.neverShowMedia(in: $1) },
+        ] {
+            let (model, _) = await shortenedPost()
+            hide(model, model.persisted.feedState.queue[1])
+            model.refillTask?.cancel()
+            let next = try await reopened(model, away: ["away-1", "away-2"])
+            DeferredFetchGate.shared.pretended = Self.home
+            await catchUp(next, times: 2)
+            XCTAssertFalse(next.persisted.feedState.queue.contains { $0.id == "post-a" })
+            XCTAssertTrue(Set(["a", "b", "c", "d"]).isDisjoint(with: queue(next).joined()))
+            XCTAssertNil(next.persisted.checkpoint.shortened)
+        }
+    }
+
+    /// One post is hidden without a network, while others have still to be read.
+    func testAPostNobodyHasReadSurvivesTheHidingOfAnother() async throws {
+        let ids = ["a", "away", "b", "c", "d"]
+        DeferredFetchGate.shared.pretended = Self.underground
+        let model = makeModel(
+            ids.enumerated().map { Self.photograph($1, minute: $0 * 5) }
+                + [Self.photograph("before", minute: -4_000)],
+            posts: [["before"], ids], read: ["before", "a", "b", "c", "d"], copies: ["away"]
+        )
+        await model.rerankCurrentIndex()
+        model.libraryCheck?.cancel()
+        let next = try await reopened(model, away: ["away"])
+        DeferredFetchGate.shared.pretended = Self.home
+        await catchUp(next)
+        XCTAssertEqual(
+            next.persisted.feedState.queue.first { $0.id == "post-a" }?.orderedAssetIDs, ids
+        )
+    }
+
+    /// Of the version before, and with something in it that nobody can read.
+    func testAnIndexOpensWithoutTheListAndWithRubbishInIt() async throws {
+        let (model, _) = await shortenedPost()
+        for rubbish: Any? in [nil, 7, "x", [["whole": 1]], ["a": []] as [String: [Int]]] {
+            let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: root) }
+            try await AppPersistence(root: root).save(model.persisted)
+            let file = root.appending(path: "index-v1.json")
+            var index = try XCTUnwrap(
+                JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any]
+            )
+            var checkpoint = try XCTUnwrap(index["checkpoint"] as? [String: Any])
+            XCTAssertNotNil(checkpoint["shortened"])
+            checkpoint["shortened"] = rubbish
+            index["checkpoint"] = checkpoint
+            try JSONSerialization.data(withJSONObject: index).write(to: file)
+            let state = try await AppPersistence(root: root).load()
+            XCTAssertNil(state.checkpoint.shortened)
+            XCTAssertEqual(
+                state.checkpoint.scoredAssetIDs, model.persisted.checkpoint.scoredAssetIDs
+            )
+            XCTAssertNotNil(state.checkpoint.lastCompletedAt)
+            XCTAssertEqual(state.feedState.queue, model.persisted.feedState.queue)
         }
     }
 }

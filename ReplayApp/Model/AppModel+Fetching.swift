@@ -106,6 +106,7 @@ extension AppModel {
         guard persisted.feedState.queue.isEmpty, !indexingAllowsNetworkFetch || mayStillFetch(),
               deferredAssetCount >= Self.worthAWaitScreen else { return }
         persisted.checkpoint.lastCompletedAt = nil
+        persisted.checkpoint.shortened = nil
         persisted.feedState.streamingReveal = nil
         hasStableFirstFeed = false
         putBackWhatNobodyLookedAt()
