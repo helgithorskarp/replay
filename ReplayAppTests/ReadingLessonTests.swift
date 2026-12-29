@@ -27,6 +27,39 @@ final class ReadingLessonTests: XCTestCase {
         XCTAssertFalse(model.isCleared(post(of: "late")))
     }
 
+    /// A sunrise that says good morning may be one that went round. The next arrangement
+    /// has to hear it before anybody sees the picture. The weather that an app stamps on
+    /// somebody's own picture holds nothing up.
+    @MainActor
+    func testASentenceOnAPictureWithoutACameraIsHeardFirst() async {
+        let model = makeModel(["greeting", "weather", "signed"])
+        model.assetsByStableID["greeting"]?.hasCameraMetadata = false
+        model.assetsByStableID["weather"]?.hasCameraMetadata = false
+        model.assetsByStableID["signed"]?.hasCameraMetadata = true
+        func read(_ id: String, _ words: String...) async -> AppModel.Lesson {
+            var headers: [String: Bool] = [:]
+            return await model.keep(AppModel.ReadPhotograph(
+                assetID: id,
+                asked: .init(
+                    words: true, rest: false, framing: false, still: nil, labels: [],
+                    header: false, smile: false
+                ),
+                words: (words.map { RecognizedTextLine(text: $0, confidence: 1) }, 1_024),
+                whole: nil, framing: nil, expression: nil, hasCameraMake: nil, origin: nil,
+                clock: nil, wasRefused: false
+            ), headers: &headers)
+        }
+        let greeting = await read("greeting", "Have a lovely morning")
+        let weather = await read("weather", "27°", "Weston Bay")
+        let signed = await read("signed", "Have a lovely morning")
+        XCTAssertEqual([greeting, weather, signed], [.doubted, .learned, .learned])
+        XCTAssertFalse(model.isCleared(post(of: "greeting")))
+        XCTAssertTrue(model.isCleared(post(of: "weather")))
+        XCTAssertTrue(model.isCleared(post(of: "signed")))
+        model.picturesInDoubt.arrangementBegins()
+        XCTAssertTrue(model.isCleared(post(of: "greeting"), isNew: true))
+    }
+
     /// A page is cut by what may not be lost of its photographs, so it waits until
     /// that is known. One that was on show before anybody measured it stays.
     @MainActor

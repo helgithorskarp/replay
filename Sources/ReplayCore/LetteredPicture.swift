@@ -16,6 +16,12 @@ enum LetteredPicture {
             && carriesWriting(signal, plate: plate)
     }
 
+    /// Whether what was read on it may make it a greeting. The print has the last word, and
+    /// that is asked when the feed is arranged.
+    static func mayBeOne(_ asset: AssetRecord, signal: VisionSignals) -> Bool {
+        nobodySigned(asset) && signal.faceRects.isEmpty && readsAsASentence(signal)
+    }
+
     private static func nobodySigned(_ asset: AssetRecord) -> Bool {
         guard asset.mediaType != .video, !asset.isScreenshot, !asset.isFavorite,
               asset.coordinate == nil else { return false }
@@ -28,18 +34,32 @@ enum LetteredPicture {
     }
 
     /// Somebody's face with a line under it is often a friend's joke and worth keeping, so
-    /// there it takes more writing than on a sunrise. A band from side to side is a second
-    /// witness (`LetteredBand`), and with one a little of the sign is enough.
+    /// there it takes more writing than on a sunrise. With a second witness a little of the
+    /// sign is enough: a band from side to side (`LetteredBand`), or what was read.
     private static func carriesWriting(_ signal: VisionSignals, plate: GreyPlate?) -> Bool {
-        guard let sign = sign(of: signal.featureVector), sign >= barWithABand
+        guard let sign = sign(of: signal.featureVector), sign >= barWithAWitness
         else { return false }
-        return sign >= (signal.faceRects.isEmpty ? bar : barWithAFace)
-            || plate?.carriesALetteredBand == true
+        guard signal.faceRects.isEmpty else {
+            return sign >= barWithAFace || plate?.carriesALetteredBand == true
+        }
+        return sign >= bar || plate?.carriesALetteredBand == true
+            || signal.textRegionCount == 0 || readsAsASentence(signal)
+    }
+
+    /// Where the print sees writing and what looks for text finds none, it is a script that
+    /// one does not know, a slide, a page or a drawing. What an app stamps on somebody's own
+    /// picture it does find, and that is a number, a place or its name. A greeting is a
+    /// sentence.
+    private static func readsAsASentence(_ signal: VisionSignals) -> Bool {
+        (signal.recognizedText ?? []).contains { line in
+            line.confidence >= 0.5
+                && line.text.split { !$0.isLetter }.count { $0.count > 1 } >= 3
+        }
     }
 
     /// Of 3,072 stills of invented people that the numbers had not seen, none but one stands
     /// higher, and that one at 0.25.
-    static let barWithABand = 0.2
+    static let barWithAWitness = 0.2
     /// Above most of what an app stamps on a picture of the reader's own, like the weather.
     static let bar = 0.5
     static let barWithAFace = 0.65

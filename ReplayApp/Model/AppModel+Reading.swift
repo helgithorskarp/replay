@@ -406,8 +406,9 @@ extension AppModel {
         case nothing
         /// Words, or a camera's name: it can put a name to a place.
         case learned
-        /// The file names no camera, so the rules for saved pictures now have
-        /// something to say about it, and have not said it yet.
+        /// The file names no camera, or there is a sentence on a picture without one, so
+        /// the rules for saved pictures now have something to say about it, and have not
+        /// said it yet.
         case doubted
         case refused
 
@@ -601,7 +602,7 @@ extension AppModel {
 
     /// Writes down what was read, in memory and in the journal a killed app
     /// carries on from.
-    private func keep(
+    func keep(
         _ result: ReadPhotograph, headers: inout [String: Bool]
     ) async -> Lesson {
         let id = result.assetID
@@ -654,6 +655,9 @@ extension AppModel {
             }
             if !ReadBeforeShow.isCleared(persisted.signals[id]) {
                 lesson = .refused
+            } else if ReadBeforeShow.mayBeAGreeting(assetsByStableID[id], persisted.signals[id]) {
+                lesson = max(lesson, .doubted)
+                picturesInDoubt.doubt(id)
             } else if !words.lines.isEmpty, lesson == .nothing {
                 lesson = .learned
             }

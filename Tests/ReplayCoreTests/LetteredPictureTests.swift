@@ -35,20 +35,23 @@ struct LetteredPictureTests {
     }
 
     private static func looked(
-        _ asset: AssetRecord, _ numbers: [Double], face: Bool
+        _ asset: AssetRecord, _ numbers: [Double], face: Bool,
+        regions: Int? = nil, words: [String] = []
     ) -> VisionSignals {
         VisionSignals(
             assetID: asset.stableID, aestheticScore: 0.8,
             faceRects: face ? [.init(x: 0.3, y: 0.1, width: 0.3, height: 0.4)] : [],
             sceneLabels: [SceneLabel("sunset_sunrise", confidence: 0.9)],
-            featureVector: numbers
+            featureVector: numbers, textRegionCount: regions,
+            recognizedText: words.map { RecognizedTextLine(text: $0, confidence: 1) }
         )
     }
 
     /// Whether the walls let it through, alone or beside others.
     private static func isKept(
         _ asset: AssetRecord, sign: Double = 0.9, numbers: [Double]? = nil,
-        face: Bool = false, plate: GreyPlate? = nil, beside others: [AssetRecord] = []
+        face: Bool = false, plate: GreyPlate? = nil, regions: Int? = nil,
+        words: [String] = [], beside others: [AssetRecord] = []
     ) -> Bool {
         let assets = [asset] + others
         return CoreDedupePolicy.run(
@@ -63,7 +66,8 @@ struct LetteredPictureTests {
             signals: Dictionary(uniqueKeysWithValues: assets.map {
                 let own = $0.stableID == asset.stableID
                 return ($0.stableID, looked(
-                    $0, own ? numbers ?? eye(sign) : eye(-1), face: own && face
+                    $0, own ? numbers ?? eye(sign) : eye(-1), face: own && face,
+                    regions: own ? regions : nil, words: own ? words : []
                 ))
             }),
             plates: plate.map { [asset.stableID: $0] } ?? [:]
@@ -115,6 +119,43 @@ struct LetteredPictureTests {
         #expect(Self.isKept(Self.picture(), numbers: [Double](repeating: 9, count: 32)))
     }
 
+    /// The print knows writing whatever the script, and what looks for text does not.
+    @Test("A little writing is enough where nothing finds it, or where it is a sentence")
+    func aSecondWitness() {
+        let little = LetteredPicture.barWithAWitness + 0.01
+        func isKept(
+            _ sign: Double = little, regions: Int = 1, words: [String] = [], face: Bool = false,
+            _ asset: AssetRecord = Self.picture()
+        ) -> Bool {
+            Self.isKept(asset, sign: sign, face: face, regions: regions, words: words)
+        }
+        #expect(!isKept(regions: 0))
+        #expect(isKept(little - 0.02, regions: 0))
+        #expect(isKept(regions: 0, face: true))
+        #expect(isKept(regions: 0, Self.picture(header: true)))
+
+        let greeting = ["Every sunrise is an invitation", "to brighten a day"]
+        #expect(isKept())
+        #expect(!isKept(words: greeting))
+        #expect(!isKept(words: ["Понедельник, ты опять?"]))
+        #expect(isKept(little - 0.02, words: greeting))
+        #expect(isKept(words: greeting, face: true))
+        #expect(isKept(words: ["27°", "Weston Bay", "MyWeather", "PHONE APP"]))
+    }
+
+    /// The app asks this as soon as it has read a picture that is about to be shown.
+    @Test("What was read on a picture nobody signed is a reason to arrange the feed again")
+    func theWordsAreNews() {
+        func isNews(_ words: [String], face: Bool = false, _ asset: AssetRecord = Self.picture()) -> Bool {
+            ReadBeforeShow.mayBeAGreeting(asset, Self.looked(asset, [], face: face, words: words))
+        }
+        #expect(isNews(["Have a lovely morning"]))
+        #expect(!isNews(["27°", "Weston Bay"]))
+        #expect(!isNews(["Have a lovely morning"], face: true))
+        #expect(!isNews(["Have a lovely morning"], Self.picture(header: true)))
+        #expect(!ReadBeforeShow.mayBeAGreeting(nil, nil))
+    }
+
     @Test("With somebody in the picture it takes much more, or a band as well")
     func somebody() throws {
         let some = (LetteredPicture.bar + LetteredPicture.barWithAFace) / 2
@@ -127,7 +168,7 @@ struct LetteredPictureTests {
                 ? 240 : 90
         }
         #expect(band.carriesALetteredBand)
-        let little = LetteredPicture.barWithABand + 0.01
+        let little = LetteredPicture.barWithAWitness + 0.01
         for face in [true, false] {
             #expect(Self.isKept(Self.picture(), sign: little, face: face))
             #expect(!Self.isKept(Self.picture(), sign: little, face: face, plate: band))

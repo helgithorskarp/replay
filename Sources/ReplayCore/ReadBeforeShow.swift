@@ -19,6 +19,13 @@ public enum ReadBeforeShow {
         return !PersonalDocument.isPresent(in: signal)
     }
 
+    /// Whether the words that were just read on it may make it a greeting that somebody passed
+    /// on. Then it is not shown before the feed has been arranged with them.
+    public static func mayBeAGreeting(_ asset: AssetRecord?, _ signal: VisionSignals?) -> Bool {
+        guard let asset, let signal else { return false }
+        return LetteredPicture.mayBeOne(asset, signal: signal)
+    }
+
     /// Whether somebody still has to read it, or to look at the rest of a clip.
     public static func isOwed(_ signal: VisionSignals?) -> Bool {
         signal?.textReadLongestSide == nil || signal?.isGlance == true
