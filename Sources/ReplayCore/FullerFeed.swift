@@ -78,6 +78,8 @@ extension FeedRanker {
     /// The least page a picture has to bring with it when it joins a post. Where it
     /// brings less it only makes the others smaller.
     static let roomOfItsOwn = 0.2
+    /// Kilometres within which pictures of one day are of one place.
+    private static let samePlace = 1.0
     /// Three pictures say that somebody spent a while there, also when two of them look
     /// alike. The post shows what differs, and more than five of it are no better.
     private static let leastOfADayOut = 3
@@ -2006,18 +2008,6 @@ extension FeedRanker {
                 }
             }
         }
-        guard !hearts.isEmpty else {
-            keepWhatTheyLovedInOnePost(beside: [])
-            tellHappenings()
-            addAnotherMoment()
-            return outcome
-        }
-        let all = left.knowing(hearts.map(\.stableID), marked: chosen.keys), before = new.count
-        // A season of the dog is about no hour, and takes in nothing of the day it touches.
-        let open = Set(hosts.values.joined()).union(outcome.told.filter { index in
-            !prepared[index].spec.provenance.clusterID.contains("subject:")
-                && !choices.loved.contains { $0.post.tellsTheSameStory(as: prepared[index].spec) }
-        }), firstLoved = prepared.count
         var read = ReplayPipeline.seenPostIDs(in: context.feedState)
         if context.feedIsFinished {
             read.formUnion(VisitOrder.readDates(
@@ -2038,6 +2028,108 @@ extension FeedRanker {
                 outcome.rejoined.append(post)
             }
         }
+        /// The posts that stand in a finished feed, as they are by now.
+        func standing() -> [PostSpec] {
+            guard context.feedIsFinished else { return [] }
+            return context.feedState.queue.map { old in outcome.rejoined.first { $0.id == old.id } ?? old }
+        }
+        /// The same with these pictures too. As what `giveBack` brings: when they are deleted,
+        /// this is the post it was.
+        func rejoin(_ spec: PostSpec, with more: [String]) {
+            var post = grown(spec, by: more).restated(with: more.compactMap { assetsByID[$0] })
+            if spec.madeOf == nil, spec.orderedAssetIDs.count
+                < context.configuration.minimumShrunkenStoryAssets { post.madeOf = [spec] }
+            show(more)
+            rejoin(post)
+        }
+        /// Somebody opens the app in the middle of a party, and the post of the day is made of
+        /// what there was by then. What they photograph after that is told however soon it came:
+        /// in that post while nobody has been to it, and else in a post of its own. What is too
+        /// little for one joins the post they know, because no other will tell it.
+        func tellTheRestOfTheDay() {
+            guard isComplete, context.feedIsFinished, !RuleSwitches.isDisabled("full.dayGoesOn")
+            else { return }
+            let late = context.newAssetIDs.intersection(context.photographedSince())
+            let before = new.count
+            // An occasion that a post of this run tells has given it what there is.
+            for (event, pool) in pools.sorted(by: { $0.key < $1.key })
+            where told[event] != nil && hosts[event] == nil && born[event] == nil
+                && !shut.contains(event) {
+                var rest = pool.filter {
+                    late.contains($0) && !shown.contains($0) && !left.hasArrived($0)
+                }
+                guard !rest.isEmpty else { continue }
+                /// Until when a post tells it that may take in more.
+                func end(of spec: PostSpec) -> Date? {
+                    guard tellsADay(spec),
+                          !choices.loved.contains(where: { $0.post.tellsTheSameStory(as: spec) })
+                    else { return nil }
+                    return spec.orderedAssetIDs.filter {
+                        context.eventOfAsset[$0] == event && !left.hasArrived($0)
+                    }.map(left.date).max()
+                }
+                let last = standing().filter { end(of: $0) != nil }.max {
+                    (end(of: $0) ?? .distantPast, $0.id) < (end(of: $1) ?? .distantPast, $1.id)
+                }
+                // Its words name one place, so what was taken elsewhere is told apart.
+                let around = last?.orderedAssetIDs.compactMap { assetsByID[$0]?.coordinate } ?? []
+                let here = rest.filter { id in
+                    guard let spot = assetsByID[id]?.coordinate, !around.isEmpty else { return true }
+                    return around.contains {
+                        ReplayGeography.distanceKilometers(from: spot, to: $0) <= samePlace
+                    }
+                }
+                /// Pictures that somebody has seen do not get smaller for one more.
+                func joinTheLast(isKnown: Bool) -> Bool {
+                    guard let last else { return false }
+                    let own = last.orderedAssetIDs
+                    var more = left.choose(
+                        from: here.filter {
+                            left.isStrong($0) || left.isWorthWatching.contains($0) || left.isLoved($0)
+                        },
+                        joining: own, beside: pictures(of: event, except: own), shown: shown
+                    )
+                    while isKnown, !more.isEmpty, room(grown(last, by: more)) - room(last)
+                        < roomOfItsOwn * Double(more.count) { more.removeLast() }
+                    guard !more.isEmpty else { return false }
+                    rejoin(last, with: more)
+                    // What a full post has no page for is told behind it.
+                    let isFull = own.count + more.count >= fullPost
+                    rest.removeAll { isFull ? more.contains($0) : here.contains($0) }
+                    return true
+                }
+                let hasJoined = last.map(mayChange) == true && joinTheLast(isKnown: false)
+                let count = new.count
+                let whole = left.choose(
+                    from: rest, joining: [], beside: pictures(of: event), shown: shown
+                )
+                if tellings[event] ?? 0 < tellingsOfAnOccasion, isWorthTelling(whole, left: left) {
+                    tell(event, whole)
+                }
+                if !hasJoined, new.count == count { _ = joinTheLast(isKnown: true) }
+            }
+            let behind = new[before...]
+                .sorted { ($1.value, $0.index) < ($0.value, $1.index) }.map(\.index)
+            weave(
+                behind, into: &selected,
+                prepared: prepared, assetsByID: assetsByID, context: context,
+                isAboutCompanion: left.isAboutCompanion
+            )
+            outcome.told += behind
+        }
+        guard !hearts.isEmpty else {
+            keepWhatTheyLovedInOnePost(beside: [])
+            tellHappenings()
+            tellTheRestOfTheDay()
+            addAnotherMoment()
+            return outcome
+        }
+        let all = left.knowing(hearts.map(\.stableID), marked: chosen.keys), before = new.count
+        // A season of the dog is about no hour, and takes in nothing of the day it touches.
+        let open = Set(hosts.values.joined()).union(outcome.told.filter { index in
+            !prepared[index].spec.provenance.clusterID.contains("subject:")
+                && !choices.loved.contains { $0.post.tellsTheSameStory(as: prepared[index].spec) }
+        }), firstLoved = prepared.count
         /// Where the feed shows another take of the shot, the one with the heart stands. The
         /// post keeps its name and its place.
         func takeThePlace(_ id: String) {
@@ -2130,11 +2222,6 @@ extension FeedRanker {
         keepWhatTheyLovedInOnePost(beside: new[before...].map(\.index))
         /// Those of a day that is told, and that no page has room for.
         var waiting: [String] = []
-        /// In a finished feed also the posts that stand there, while nobody has been to them.
-        func standing() -> [PostSpec] {
-            guard context.feedIsFinished else { return [] }
-            return context.feedState.queue.map { old in outcome.rejoined.first { $0.id == old.id } ?? old }
-        }
         /// Makes a post of these, the best of them first and the others as they came.
         @discardableResult
         func tellApart(_ ids: [String]) -> Bool {
@@ -2196,18 +2283,15 @@ extension FeedRanker {
                         && room(grown(spec, by: more)) - room(spec)
                             >= roomOfItsOwn * Double(more.count)
                 }) else { return false }
+                guard let index else {
+                    rejoin(spec, with: more)
+                    return true
+                }
                 // As what `giveBack` brings: when it is deleted, this is the post it was.
                 let isShort = spec.madeOf == nil
                     && spec.orderedAssetIDs.count < context.configuration.minimumShrunkenStoryAssets
-                if let index {
-                    grow(index, by: more)
-                    if isShort { prepared[index].spec.madeOf = [spec] }
-                } else {
-                    var post = grown(spec, by: more).restated(with: more.compactMap { assetsByID[$0] })
-                    if isShort { post.madeOf = [spec] }
-                    show(more)
-                    rejoin(post)
-                }
+                grow(index, by: more)
+                if isShort { prepared[index].spec.madeOf = [spec] }
                 return true
             }
             if join([id]) {
@@ -2249,6 +2333,7 @@ extension FeedRanker {
         )
         outcome.told += marked
         tellHappenings()
+        tellTheRestOfTheDay()
         addAnotherMoment()
         return outcome
     }

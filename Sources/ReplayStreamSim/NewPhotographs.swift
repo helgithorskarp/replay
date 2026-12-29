@@ -27,7 +27,8 @@ struct NewPhotographs {
     }
 
     private func arrange(
-        _ library: [AssetRecord], at date: Date, around feed: [PostSpec]
+        _ library: [AssetRecord], at date: Date, around feed: [PostSpec],
+        bringing new: Set<String> = []
     ) -> Arrangement {
         var state = FeedState()
         state.queue = feed
@@ -42,7 +43,7 @@ struct NewPhotographs {
             seed: DeviceFeedDefaults.calibrationSampleSeed
         )
         let start = ContinuousClock.now
-        let output = ReplayPipeline.run(ReplayPipelineInput(
+        var input = ReplayPipelineInput(
             assets: library,
             signals: signals.filter { known.contains($0.key) },
             fullEmbeddings: embeddings.filter { known.contains($0.key) },
@@ -61,7 +62,9 @@ struct NewPhotographs {
             retainedQueueIsLocked: !feed.isEmpty,
             retainedQueueIsFinished: !feed.isEmpty,
             placeNames: placeNames
-        ))
+        )
+        input.newAssetIDs = new
+        let output = ReplayPipeline.run(input)
         let took = start.duration(to: .now).components
         let behind = Set(output.ranking.filter {
             $0.rejectedReasons.contains("feed-ended-before-it")
@@ -97,12 +100,12 @@ struct NewPhotographs {
             )
             let feed = before.feed
             let library = Array(inOrder[..<end])
-            let whole = arrange(library, at: now, around: feed)
+            let whole = arrange(library, at: now, around: feed, bringing: new)
             let shown = Set(feed.flatMap(\.orderedAssetIDs))
             let part = Surroundings.of(new, shown: shown, in: library, reach: reach)
             let near = arrange(
                 part.map { part in library.filter { part.contains($0.stableID) } } ?? library,
-                at: now, around: feed
+                at: now, around: feed, bringing: new
             )
             func joined(_ result: Arrangement) -> [PostSpec] {
                 VisitOrder.slippingIn(

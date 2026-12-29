@@ -22,17 +22,24 @@ extension AppModel {
             guard !Task.isCancelled else { return }
             libraryCheck = nil
             libraryHasNews = differs
-            var isOwed = differs || libraryLooksEmpty || !feedIsWhole
-                || persisted.checkpoint.hasDeferredLibraryChange || knowsANewWayToAsk
-                || owesTheWalls
-                // Nobody answered about it. It is on the phone, and that can be made good now.
-                || lostToTheirPosts.contains { !isCopy($0) }
+            var isOwed = differs || isBehind
             if !isOwed, hasDeferredFetchWork {
                 isOwed = someMayBeFetched(await DeferredFetchGate.shared.reading())
             }
             guard isOwed else { return }
             launchIndex(reason: .libraryChange)
         }
+    }
+
+    /// Whether there is something left to do that the library says nothing about.
+    var isBehind: Bool {
+        libraryLooksEmpty || !feedIsWhole
+            || persisted.checkpoint.hasDeferredLibraryChange || knowsANewWayToAsk
+            || owesTheWalls
+            // New pictures of the post that was on screen.
+            || persisted.checkpoint.unrankedAssetIDs?.isEmpty == false
+            // Nobody answered about it. It is on the phone, and that can be made good now.
+            || lostToTheirPosts.contains { !isCopy($0) }
     }
 
     /// Whether photographs, or hearts in Photos, have come or gone since the index was written.
@@ -194,6 +201,7 @@ extension AppModel {
     /// photographs whose posts never got in.
     func catchUp(reason: IndexReason, passGen: Int, isOwed: Bool) async {
         persisted.checkpoint.hasDeferredLibraryChange = true
+        heldBack = []
         startPassWatchdogIfNeeded()
         defer {
             indexingProgress = nil
@@ -241,7 +249,7 @@ extension AppModel {
         await lookAtWhatWasPutAway(passGen: passGen)
         if await passShouldLeave(passGen: passGen, at: "catchUp") { return }
         persisted.checkpoint.hasDeferredLibraryChange = false
-        persisted.checkpoint.unrankedAssetIDs = nil
+        persisted.checkpoint.unrankedAssetIDs = heldBack.isEmpty ? nil : heldBack
         completePass()
         let values: [String: Double] = [
             "read": Double(pending.count),
@@ -366,15 +374,26 @@ extension AppModel {
         // What has to come out of iCloud first takes minutes when it is a lot. Then the
         // first of their posts get in, and each of the others as soon as it is read.
         let isALot = newAssetIDs.count { isCopy($0) && needsWords($0) } > Self.firstRound
+        /// As they were told, before any of them was put in its place.
+        var told: [PostSpec] = []
         guard let output = await rebuiltFeed(
             readingThrough: isALot ? DeviceFeedDefaults.openingPosts : .max,
             libraryIsRead: libraryIsRead, near: part,
             settled: Set(persisted.feedState.queue.map(\.id)), passGen: passGen,
             // Placed before they are read, so only posts that get in are.
-            placing: { place($0, self.persisted.feedState.queue) }
+            placing: {
+                told = $0
+                return place($0, self.persisted.feedState.queue)
+            }
         ) else { return false }
         // And once more: the reader has turned pages meanwhile.
         apply(output, placing: place)
+        let feed = Dictionary(grouping: persisted.feedState.queue, by: \.id)
+        heldBack = told.reduce(into: []) { waiting, post in
+            guard let now = feed[post.id]?.first else { return }
+            waiting.formUnion(newAssetIDs.intersection(post.orderedAssetIDs)
+                .subtracting(now.orderedAssetIDs).filter { !wasRefused($0) })
+        }
         if isALot {
             await readTheRestOfTheFeed(passGen: passGen)
             if await passShouldLeave(passGen: passGen, at: "catchUp.rest") { return false }

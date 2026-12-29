@@ -659,6 +659,42 @@ struct OneDayTests {
         }
     }
 
+    /// The app was opened on a day that went on. It is still that day when it is opened again,
+    /// and what was photographed in between is told.
+    @Test func whatIsPhotographedAfterTheFeedWasMadeIsTold() throws {
+        var (assets, signals) = InventedRoll.days(10, framesPerDay: 6)
+        for (at, asset) in assets.enumerated() {
+            var vector = [Double](repeating: 0, count: 64)
+            vector[at] = 1
+            signals[asset.stableID]?.featureVector = vector
+            // Good, and none of them so good that it would be a post without the others.
+            signals[asset.stableID]?.aestheticScore = 0.7
+        }
+        let late = Set(assets.suffix(2).map(\.stableID)), noon = Array(assets.dropLast(2))
+        let now = try #require(assets.last).creationDate.addingTimeInterval(3_600)
+        func made(of assets: [AssetRecord], around state: FeedState? = nil) -> FeedState {
+            var input = InventedRoll.input(assets: assets, signals: signals)
+            // The last pass asks how much each picture is worth.
+            let scalars = JunkProbe.assetScalars(asset: assets[0], signal: signals[assets[0].stableID]!)
+            input.configuration.worthinessProbe = JunkProbe(
+                weights: Array(repeating: 0, count: 64 + scalars.count), bias: 0.2
+            )
+            input.referenceDate = ReplayMath.calendar(timeZone: .gmt).startOfDay(for: now)
+            input.feedState = state ?? FeedState()
+            input.retainedQueueIsLocked = state != nil
+            input.retainedQueueIsFinished = state != nil
+            input.newAssetIDs = state == nil ? [] : late
+            return ReplayPipeline.run(input).state
+        }
+        let first = made(of: noon)
+        let day = try #require(first.queue.first { $0.orderedAssetIDs.contains("roll-9-0") })
+        #expect(day.orderedAssetIDs.count == 4)
+        let second = made(of: assets, around: first)
+        #expect(second.queue.first { $0.id == day.id }?.orderedAssetIDs == day.orderedAssetIDs + late.sorted())
+        #expect(second.queue.count == first.queue.count)
+        #expect(made(of: noon, around: first).queue == first.queue)
+    }
+
     /// The same through all of the making of a feed: every heart is on the post it was given to.
     @Test func aFeedMadeAnewKeepsWhatWasLovedWhole() {
         let first = ReplayPipeline.run(noonAndEvening(10)).state.queue

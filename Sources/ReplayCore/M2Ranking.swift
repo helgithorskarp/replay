@@ -110,6 +110,9 @@ public struct RankingContext: Sendable {
     /// The queue in `feedState` is a finished feed, and what is ranked here may only
     /// join it.
     public var feedIsFinished: Bool
+    /// What this arrangement of a finished feed is to bring
+    /// (`ReplayPipelineInput.newAssetIDs`).
+    var newAssetIDs: Set<String>
     /// The library's places, so that every pass that re-cuts a post can derive its
     /// place facts again from the frames left in it. Empty means ranking may only
     /// drop a place claim, never re-earn one.
@@ -183,6 +186,7 @@ public struct RankingContext: Sendable {
         evidenceFraction: Double = 1,
         isFirstChapter: Bool = false,
         feedIsFinished: Bool = false,
+        newAssetIDs: Set<String> = [],
         placeIdentity: PlaceIdentity = .empty,
         placeNamer: PlaceNamer? = nil,
         faceAreaBar: Double = 0,
@@ -237,6 +241,7 @@ public struct RankingContext: Sendable {
         self.evidenceFraction = evidenceFraction
         self.isFirstChapter = isFirstChapter
         self.feedIsFinished = feedIsFinished
+        self.newAssetIDs = newAssetIDs
         self.placeIdentity = placeIdentity
     }
 

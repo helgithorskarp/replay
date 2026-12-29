@@ -343,10 +343,14 @@ extension RankingContext {
     }
 
     /// The pictures taken after the newest one a finished feed shows. A date that is
-    /// still to come is a wrong clock, and says nothing about either.
+    /// still to come is a wrong clock, and says nothing about either. New ones come in a few
+    /// at a time, and the first of them do not make the others old.
     func photographedSince() -> Set<String> {
-        let shown = Set(feedState.queue.flatMap(\.orderedAssetIDs))
-        let taken = assets.filter { $0.creationDate <= referenceDate }
+        let shown = Set(feedState.queue.flatMap(\.orderedAssetIDs)).subtracting(newAssetIDs)
+        // The reference is the morning of today, and today is not over.
+        let tomorrow = ReplayMath.calendar(timeZone: deviceTimeZone)
+            .date(byAdding: .day, value: 1, to: referenceDate) ?? referenceDate
+        let taken = assets.filter { $0.creationDate < tomorrow }
         guard let newest = taken.lazy.filter({ shown.contains($0.stableID) })
             .map(\.creationDate).max()
         else { return [] }
@@ -1261,6 +1265,7 @@ public enum ReplayPipeline {
                         / Double(max(1, input.assets.count)),
                 isFirstChapter: input.isFirstChapter,
                 feedIsFinished: feedIsFinished,
+                newAssetIDs: input.newAssetIDs,
                 // The same places generation used, handed over rather than
                 // rebuilt: ranking's re-cut passes have to re-derive a place
                 // claim from the frames a post is left holding, and a second

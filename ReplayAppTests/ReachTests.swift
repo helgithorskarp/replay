@@ -933,6 +933,69 @@ final class ReachTests: XCTestCase {
         return model
     }
 
+    /// A single photograph taken after the feed was made joins the post of its day, but not
+    /// under somebody's eyes: when that post is on screen, it comes the next time.
+    @MainActor
+    func testWhatWouldJoinThePostOnScreenComesTheNextTime() async throws {
+        DeferredFetchGate.shared.pretended = Self.home
+        // Ten days of five photographs. The last one was not there yet.
+        let ids = (0..<10).flatMap { day in (0..<5).map { "d\(day)-\($0)" } }
+        let late = "d0-4"
+        let model = makeModel(ids, copies: [], cloud: Cloud())
+        model.musicLibrary = try MusicLibrary.load()
+        // The last pass asks how much each picture is worth, which takes the whole print.
+        let probes = model.makePipelineInput().configuration
+        let worth = try XCTUnwrap(probes.worthinessProbe).weights
+        let junk = try XCTUnwrap(probes.junkProbe).weights
+        let best = (0..<768).sorted { worth[$0] - junk[$0] > worth[$1] - junk[$1] }
+        for (index, id) in ids.enumerated() {
+            let (day, shot) = (index / 5, index % 5)
+            model.persisted.assets[index].creationDate = .now.addingTimeInterval(
+                -Double(500 + 9 * day) * 86_400 + Double(shot) * 600
+            )
+            // Pictures of one day look related. They are good, and none of them so good that it
+            // would be a post without the others.
+            var look = [Double](repeating: 0, count: 768)
+            look[best[day]] = 0.74
+            look[best[10 + index]] = 0.67
+            var signals = VisionSignals(assetID: id, aestheticScore: 0.7, featureVector: look)
+            signals.textReadLongestSide = 1_024
+            signals.framing = PhotoFraming()
+            signals.sceneLabels = [SceneLabel("people", confidence: 0.9)]
+            model.persisted.signals[id] = signals
+        }
+        model.persisted.feedState.queue = []
+        let library = model.persisted.assets
+        model.persisted.assets.removeAll { $0.stableID == late }
+        model.rebuildAssetIndex()
+        let isMade = await model.remakeFeed(passGen: model.passGeneration)
+        XCTAssertTrue(isMade)
+        model.persisted.checkpoint.lastCompletedAt = .now
+        model.persisted.assets = library
+        model.rebuildAssetIndex()
+        model.owe([late])
+        func day() -> PostSpec? {
+            model.persisted.feedState.queue.first { $0.orderedAssetIDs.contains("d0-0") }
+        }
+        let before = try XCTUnwrap(day())
+        let other = try XCTUnwrap(model.persisted.feedState.queue.first { $0.id != before.id })
+        func arrange() async {
+            await model.catchUp(
+                reason: .libraryChange, passGen: model.passGeneration, isOwed: false
+            )
+        }
+        model.didShowPost(id: before.id)
+        await arrange()
+        XCTAssertEqual(day(), before)
+        XCTAssertEqual(model.persisted.checkpoint.unrankedAssetIDs, [late])
+        XCTAssertTrue(model.isBehind, "opened again, it is asked for")
+        model.didShowPost(id: other.id, previousID: before.id)
+        await arrange()
+        XCTAssertEqual(day()?.orderedAssetIDs, before.orderedAssetIDs + [late])
+        XCTAssertNil(model.persisted.checkpoint.unrankedAssetIDs)
+        XCTAssertFalse(model.isBehind)
+    }
+
     /// A finished feed is made anew, and what its third post shows does not come out of
     /// iCloud. The next pass brings the post back to its place.
     @MainActor

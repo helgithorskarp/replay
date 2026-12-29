@@ -396,7 +396,7 @@ extension AppModel {
     }
 
     /// Whether a photograph was read and may not be shown, or nobody could read it.
-    private func wasRefused(_ id: String) -> Bool {
+    func wasRefused(_ id: String) -> Bool {
         guard let signal = persisted.signals[id] else { return true }
         return !ReadBeforeShow.isOwed(signal) && !ReadBeforeShow.isCleared(signal)
     }

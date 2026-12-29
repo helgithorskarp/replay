@@ -493,6 +493,8 @@ input.wereChosen = environment["REPLAY_CHOSEN"] == "1"
 // REPLAY_HELD=<path>   the feed somebody already has, in the shape of `REPLAY_GIVEN`. It
 // goes through the pipeline once more, as it does when the app is opened after an
 // update: what is still good stays in its place.
+// REPLAY_HELD_READ=1   and they have read all of it.
+// REPLAY_HELD_NEW=<path>   a list of the photographs that came since.
 struct GivenFeed: Decodable { var pages: [PostSpec] }
 func givenFeed(_ path: String) -> [PostSpec] {
     try! JSONDecoder().decode(
@@ -513,6 +515,16 @@ if let path = environment["REPLAY_HELD"] {
     input.feedState.rulesEpoch = PipelineRules.epoch
     input.retainedQueueIsLocked = true
     input.retainedQueueIsFinished = true
+    if let path = environment["REPLAY_HELD_NEW"] {
+        input.newAssetIDs = try! JSONDecoder().decode(
+            Set<String>.self, from: Data(contentsOf: URL(fileURLWithPath: path))
+        )
+    }
+    if environment["REPLAY_HELD_READ"] == "1" {
+        for post in input.feedState.queue {
+            input.feedState = TellingHistory.record(post, in: input.feedState, wasSeen: true)
+        }
+    }
 }
 var out = ReplayPipeline.run(input)
 if environment["REPLAY_HELD"] != nil { out.rankingResult.posts = out.state.queue }

@@ -265,6 +265,9 @@ final class AppModel {
     /// The one refill owed to everything the reader hid. See `AppModel+Hidden`.
     @ObservationIgnored var refillTask: Task<Void, Never>?
     @ObservationIgnored var refillIsOwed = false
+    /// New pictures that this pass told in the post on screen. Nothing changes under
+    /// somebody's eyes, so they wait for the next pass (`AppModel+CatchUp`).
+    @ObservationIgnored var heldBack: Set<String> = []
     /// How many refills have run. Read by the tests.
     @ObservationIgnored var refillCount = 0
     /// The running indexing pass, retained so that Start Over can cancel it and

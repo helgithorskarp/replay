@@ -222,7 +222,9 @@ struct Life {
         let ids = Set(before.map(\.id))
         let shown = Set(before.flatMap(\.orderedAssetIDs))
         let part = inPart ? Surroundings.of(new, shown: shown, in: library.assets, reach: 40) : nil
-        let output = run(input(state, isFinished: true, only: part))
+        var next = input(state, isFinished: true, only: part)
+        next.newAssetIDs = new
+        let output = run(next)
         let visible = maker.dice.chance(0.7) ? before.isEmpty ? nil : maker.dice.pick(before).id : nil
         state = state.carryingPipelineResult(output.state)
         // What the app takes out again before it places anything.

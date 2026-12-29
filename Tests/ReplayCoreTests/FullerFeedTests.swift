@@ -66,8 +66,8 @@ struct FullerFeedTests {
         limit: Int? = nil, lens: LensType = .day,
         banished: [Frame] = [], pageless: Set<String> = [], loose: Double? = nil,
         read: Bool = false, grounds: [GazetteerFixture.Row] = [], already: Int = 0,
-        finished: Bool = false, names: [Int: String] = [:], shapes: [Int: PostArchetype] = [:],
-        together: Bool = false
+        finished: Bool = false, new: Set<String> = [], names: [Int: String] = [:],
+        shapes: [Int: PostArchetype] = [:], together: Bool = false
     ) -> [[String]] {
         var assets: [AssetRecord] = []
         var hidden: [AssetRecord] = []
@@ -150,6 +150,7 @@ struct FullerFeedTests {
             referenceDate: start.addingTimeInterval(86_400 * 400),
             deviceTimeZone: .gmt, configuration: configuration,
             evidenceFraction: looked, isFirstChapter: first, feedIsFinished: finished,
+            newAssetIDs: new,
             placeNamer: (try? GazetteerFixture.resolver(grounds)).map {
                 PlaceNamer(
                     resolver: $0, assets: assets, signals: signals, placeIdentity: .empty,
@@ -2494,5 +2495,117 @@ struct FullerFeedTests {
         })
         #expect(after[0] == ["a", "c"])
         #expect(after.joined().count { $0.hasPrefix("e") } == 3)
+    }
+
+    // MARK: - A day that goes on
+
+    /// The app was opened in the middle of a party, and its post has two pictures.
+    private let noon = [
+        Frame(id: "n0", day: 100, axis: 40, worth: 0.6),
+        Frame(id: "n1", day: 100, minute: 10, axis: 44, worth: 0.6),
+    ]
+    /// What was photographed after that, sooner than another post of a day may begin.
+    private let evening = [
+        Frame(id: "e0", day: 100, minute: 45, axis: 48, worth: 0.6),
+        Frame(id: "e1", day: 100, minute: 58, axis: 52, worth: 0.6),
+    ]
+    private func goesOn(
+        _ evening: [Frame], read: Bool = false, choices: ReaderChoices = ReaderChoices(),
+        finished: Bool = true, new: Set<String>? = nil, from noon: [Frame]? = nil
+    ) -> [[String]] {
+        feed(
+            [], under: [noon ?? self.noon] + pairs, leaving: evening, choices: choices, read: read,
+            finished: finished, new: new ?? Set(evening.map(\.id))
+        )
+    }
+
+    /// While nobody has been to it, the day is one post.
+    @Test func aDayThatGoesOnIsToldInItsPost() {
+        let after = goesOn(evening)
+        #expect(after[0] == ["n0", "n1", "e0", "e1"])
+        #expect(after.count == 1 + pairs.count)
+    }
+
+    /// Ten pictures are a post, and what comes after them is another.
+    @Test func whatAFullDayHasNoRoomForIsToldBehindIt() {
+        let morning = (0..<9).map {
+            Frame(id: "n\($0)", day: 100, minute: Double($0) * 8 - 60, axis: 34 + 2 * $0, worth: 0.6)
+        }
+        let late = (0..<3).map {
+            Frame(id: "e\($0)", day: 100, minute: 30 + Double($0) * 12, axis: 56 + 2 * $0, worth: 0.6)
+        }
+        let after = goesOn(late, from: morning)
+        #expect(after[0].count == 10)
+        #expect(after.count == 2 + pairs.count)
+        #expect(Set(after.joined()).isSuperset(of: late.map(\.id)))
+    }
+
+    /// A post somebody knows stays as it was, and the evening is one of its own.
+    @Test func whoeverHasReadTheNoonGetsTheEveningApart() {
+        let after = goesOn(evening, read: true)
+        #expect(after[0] == ["n0", "n1"])
+        #expect(after.count == 2 + pairs.count)
+        #expect(after.contains { Set($0) == ["e0", "e1"] })
+    }
+
+    /// One picture is no evening. It stands behind what they know, or it would be nowhere.
+    @Test func aSingleLatePictureStandsBehindTheNoon() {
+        #expect(goesOn([evening[0]], read: true)[0] == ["n0", "n1", "e0"])
+        #expect(goesOn([evening[0]], read: true).count == 1 + pairs.count)
+        var dull = evening[0]
+        dull.worth = 0.1
+        #expect(goesOn([dull], read: true)[0] == ["n0", "n1"])
+    }
+
+    /// The feed was made of everything there was, and it changes for nothing but what is new.
+    @Test func whatTheFeedWasMadeWithoutDoesNotComeLater() {
+        #expect(goesOn(evening, new: [])[0] == ["n0", "n1"])
+        #expect(goesOn(evening, new: []).count == 1 + pairs.count)
+        #expect(goesOn(evening, finished: false) == goesOn(evening, finished: false, new: []))
+        // What comes out of iCloud from before the noon is no evening.
+        var early = evening
+        (early[0].minute, early[1].minute) = (4, 7)
+        #expect(goesOn(early)[0] == ["n0", "n1"])
+        #expect(goesOn(early).count == 1 + pairs.count)
+    }
+
+    /// Of many new pictures the last are looked at first. They do not make the others old.
+    @Test func anEveningThatComesInTwoGoesIsWhole() {
+        let first = goesOn([evening[1]])
+        #expect(first[0] == ["n0", "n1", "e1"])
+        let second = goesOn(
+            [evening[0]], new: Set(evening.map(\.id)), from: noon + [evening[1]]
+        )
+        #expect(second[0] == ["n0", "n1", "e0", "e1"])
+    }
+
+    /// A heart holds a post as it was given one, and of an occasion somebody put away nothing
+    /// comes back.
+    @Test func aHeartAndAHiddenPictureHoldTheDay() {
+        let post = Self.post("t0", noon.map(\.id), at: start).spec
+        let loved = goesOn(evening, choices: ReaderChoices(loved: [LovedPost(post: post, lovedAt: start)]))
+        #expect(loved[0] == ["n0", "n1"])
+        #expect(loved.contains { Set($0) == ["e0", "e1"] })
+        let gone = HiddenChoice(
+            post: Self.post("gone", ["h"], at: start).spec, hiddenAt: start, isStory: true
+        )
+        let hidden = Frame(id: "h", day: 100, minute: 5, axis: 36, worth: 0.6)
+        let after = goesOn(
+            evening + [hidden], choices: ReaderChoices(hidden: [gone]), new: ["e0", "e1"]
+        )
+        #expect(after[0] == ["n0", "n1"])
+        #expect(!after.joined().contains("e0") && !after.joined().contains("e1"))
+    }
+
+    /// The words of a post name one place.
+    @Test func anEveningSomewhereElseIsToldApart() {
+        let away = evening.map {
+            var frame = $0
+            frame.spot = Coordinate(latitude: 10.03, longitude: 10)
+            return frame
+        }
+        let after = goesOn(away)
+        #expect(after[0] == ["n0", "n1"])
+        #expect(after.contains { Set($0) == ["e0", "e1"] })
     }
 }
