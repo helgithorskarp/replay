@@ -95,10 +95,10 @@ extension AppModel {
 
     /// Whether a picture that words can be read off may come out of iCloud now. That is
     /// only asked for photographs a post is about to be shown with, a few hundred of
-    /// the thousands there are.
+    /// the thousands there are. Behind a finished feed it takes a phone that can spare it.
     var mayFetchToRead: Bool {
-        DeferredFetchGate.shared.lastKnownReading.hasUnmeteredNetwork
-            && !fetchesToRead.connectionIsDead
+        !fetchesToRead.connectionIsDead
+            && phoneCanSpareIt(DeferredFetchGate.shared.lastKnownReading, isFull: false)
     }
 
     /// It was judged by its small copy, and nobody has read it.
@@ -158,11 +158,15 @@ extension AppModel {
     /// for somebody who asks, as Settings says. A feed that is being made, or made anew,
     /// takes what it can get.
     private func mayTakeBack(over reading: DeferredFetchGate.Reading) -> Bool {
+        phoneCanSpareIt(reading, isFull: storageIsFull)
+    }
+
+    private func phoneCanSpareIt(_ reading: DeferredFetchGate.Reading, isFull: Bool) -> Bool {
         let isFinished = persisted.checkpoint.lastCompletedAt != nil && !savedFeedIsRetired
             && passRunningReason != .exclusionsChanged
         return isFinished
             ? Self.mayFetch(
-                reason: passRunningReason, isOpen: true, isFull: storageIsFull, reading: reading
+                reason: passRunningReason, isOpen: true, isFull: isFull, reading: reading
             )
             : reading.hasUnmeteredNetwork
     }

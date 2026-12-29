@@ -42,12 +42,12 @@ final class WordReaderTests: XCTestCase {
         )) { _, reader in await readers.answer(reader) }
     }
 
-    func testAReaderThatNeverAnswersHoldsUpOnePicture() async {
+    func testAReaderThatNeverAnswersHoldsUpOnePicture() async throws {
         let readers = Readers(careful: nil, quick: ["HARBOUR STREET"])
         let reader = reader(readers)
         let start = ContinuousClock.now
         for _ in 0..<50 {
-            let words = await reader.words(in: picture)
+            let words = try await reader.words(in: picture)
             XCTAssertEqual(words?.map(\.text), ["HARBOUR STREET"])
         }
         let asked = await readers.asked
@@ -62,10 +62,10 @@ final class WordReaderTests: XCTestCase {
     func testASilentReaderIsAskedAgainLater() async throws {
         let readers = Readers(careful: nil, quick: ["harbour"])
         let reader = reader(readers, again: .milliseconds(400))
-        _ = await reader.words(in: picture)
+        _ = try await reader.words(in: picture)
         await readers.speakAgain(["Harbour Street"])
         try await Task.sleep(for: .milliseconds(500))
-        let words = await reader.words(in: picture)
+        let words = try await reader.words(in: picture)
         XCTAssertEqual(words?.map(\.text), ["Harbour Street"])
     }
 
@@ -75,7 +75,7 @@ final class WordReaderTests: XCTestCase {
         let picture = picture
         await withTaskGroup(of: [String]?.self) { group in
             for _ in 0..<8 {
-                group.addTask { await reader.words(in: picture)?.map(\.text) }
+                group.addTask { try? await reader.words(in: picture)?.map(\.text) }
             }
             for await words in group { XCTAssertEqual(words, ["harbour"]) }
         }
@@ -99,7 +99,7 @@ final class WordReaderTests: XCTestCase {
             for _ in 0..<4 {
                 lanes.addTask {
                     var unread = 0
-                    for _ in 0..<10 where await reader.words(in: picture) == nil { unread += 1 }
+                    for _ in 0..<10 where (try? await reader.words(in: picture)) == nil { unread += 1 }
                     return unread
                 }
             }
@@ -108,7 +108,7 @@ final class WordReaderTests: XCTestCase {
     }
 
     /// A refusal is an answer, and nobody asks on and on for another.
-    func testAReaderThatRefusesAfterASilenceIsBelieved() async {
+    func testAReaderThatRefusesAfterASilenceIsBelieved() async throws {
         struct NotNow: Error {}
         let asked = OSAllocatedUnfairLock(initialState: 0)
         let reader = WordReader(patience: .init(
@@ -120,7 +120,7 @@ final class WordReaderTests: XCTestCase {
             throw NotNow()
         }
         let start = ContinuousClock.now
-        let words = await reader.words(in: picture)
+        let words = try await reader.words(in: picture)
         XCTAssertNil(words)
         XCTAssertLessThan(start.duration(to: .now), .seconds(5))
         XCTAssertEqual(asked.withLock { $0 }, 2)
@@ -137,10 +137,61 @@ final class WordReaderTests: XCTestCase {
         }
         let start = ContinuousClock.now
         for _ in 0..<100 {
-            let words = await reader.words(in: picture)
+            let words = try? await reader.words(in: picture)
             XCTAssertNil(words)
         }
         XCTAssertLessThan(start.duration(to: .now), .seconds(20))
+    }
+
+    /// Both were given up, and a minute later one picture after another finds out that they
+    /// read again. Those that go on without asking are not unreadable for that.
+    func testNobodySaysOfAPictureThatWasNotAskedAboutThatItIsUnreadable() async throws {
+        let isStill = OSAllocatedUnfairLock(initialState: true)
+        let reader = WordReader(patience: .init(
+            first: .milliseconds(200), afterwards: .milliseconds(200),
+            again: .milliseconds(600), altogether: .milliseconds(200)
+        )) { _, _ in
+            let time = Duration.milliseconds(isStill.withLock { $0 } ? 600_000 : 100)
+            await Task.detached { try? await Task.sleep(for: time) }.value
+            return [RecognizedTextLine(text: "Harbour Street", confidence: 1)]
+        }
+        let picture = picture
+        _ = try? await reader.words(in: picture)
+        isStill.withLock { $0 = false }
+        try await Task.sleep(for: .milliseconds(700))
+        let unreadable = await withTaskGroup(of: Bool.self) { group in
+            for _ in 0..<8 {
+                group.addTask {
+                    do { return try await reader.words(in: picture) == nil } catch { return false }
+                }
+            }
+            return await group.reduce(into: 0) { $0 += $1 ? 1 : 0 }
+        }
+        XCTAssertEqual(unreadable, 0)
+    }
+
+    /// A pass is called off while both are silent, and nobody asks for a while. Whoever does
+    /// so next finds them well again.
+    func testNobodyIsGivenUpWhileNobodyWaits() async throws {
+        let isStill = OSAllocatedUnfairLock(initialState: true)
+        let reader = WordReader(patience: .init(
+            first: .milliseconds(200), afterwards: .milliseconds(200),
+            again: .seconds(600), altogether: .seconds(2)
+        )) { _, _ in
+            while isStill.withLock({ $0 }) {
+                await Task.detached { try? await Task.sleep(for: .milliseconds(20)) }.value
+            }
+            return [RecognizedTextLine(text: "Harbour Street", confidence: 1)]
+        }
+        let picture = picture
+        let pass = Task { try? await reader.words(in: picture) }
+        try await Task.sleep(for: .seconds(1))
+        pass.cancel()
+        _ = await pass.value
+        isStill.withLock { $0 = false }
+        try await Task.sleep(for: .seconds(3))
+        let words = try? await reader.words(in: picture)
+        XCTAssertEqual(words?.map(\.text), ["Harbour Street"])
     }
 
     /// One picture after another, whoever asks: the last of four waits for the others, and
@@ -168,7 +219,7 @@ final class WordReaderTests: XCTestCase {
         let picture = picture
         await withTaskGroup(of: String?.self) { group in
             for _ in 0..<12 {
-                group.addTask { await reader.words(in: picture)?.first?.text }
+                group.addTask { try? await reader.words(in: picture)?.first?.text }
             }
             for await words in group { XCTAssertEqual(words, "careful") }
         }
@@ -179,25 +230,25 @@ final class WordReaderTests: XCTestCase {
         let readers = Readers(careful: nil, quick: ["harbour"])
         let reader = reader(readers)
         let picture = picture
-        let first = Task { await reader.words(in: picture) }
+        let first = Task { try? await reader.words(in: picture) }
         try await Task.sleep(for: .milliseconds(50))
         first.cancel()
         let start = ContinuousClock.now
-        let words = await reader.words(in: picture)
+        let words = try await reader.words(in: picture)
         XCTAssertEqual(words?.map(\.text), ["harbour"])
         XCTAssertLessThan(start.duration(to: .now), .seconds(10))
     }
 
     /// The published test number of a card that does not exist.
-    func testAPaperIsKnownWhenOnlyTheQuickReaderSawIt() async {
+    func testAPaperIsKnownWhenOnlyTheQuickReaderSawIt() async throws {
         let card = reader(Readers(
             careful: ["EXAMPLE BANK"], quick: ["EXAMPLE", "4111 1111 1111 1111"]
         ))
-        let cardWords = await card.words(in: picture) ?? []
+        let cardWords = try await card.words(in: picture) ?? []
         XCTAssertTrue(PersonalDocument.isWritten(in: cardWords))
 
         let street = reader(Readers(careful: ["Harbour Street"], quick: ["HARB0UR"]))
-        let streetWords = await street.words(in: picture)
+        let streetWords = try await street.words(in: picture)
         XCTAssertEqual(streetWords?.map(\.text), ["Harbour Street"])
     }
 

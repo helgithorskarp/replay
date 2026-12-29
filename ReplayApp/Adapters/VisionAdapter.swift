@@ -55,7 +55,7 @@ actor VisionAdapter {
     func loadModels() async {
         guard let blank = Self.blankPicture() else { return }
         _ = try? await analyze(blank)
-        _ = await readWords(in: Self.pictureOfWords() ?? blank)
+        _ = try? await readWords(in: Self.pictureOfWords() ?? blank)
     }
 
     /// Whether this error says nothing about the photograph that was looked at.
@@ -77,7 +77,7 @@ actor VisionAdapter {
         guard await isInBackground(), let blank = Self.blankPicture() else { return false }
         if (try? await analyze(blank)) == nil { return true }
         guard whenReading, let words = Self.pictureOfWords() else { return false }
-        return await reader.words(in: words) == nil
+        return (try? await reader.words(in: words)) == nil
     }
 
     nonisolated static func pictureOfWords() -> CGImage? {
@@ -179,11 +179,13 @@ actor VisionAdapter {
     /// pixels, where half the lines a full-size read finds are already gone.
     ///
     /// `nil` (nobody could read it) keeps the photograph out of the feed, and an
-    /// empty answer does not.
-    func readWords(in image: CGImage) async -> [RecognizedTextLine]? {
+    /// empty answer does not. Throws when nobody has looked at it (`WordReader`).
+    func readWords(in image: CGImage) async throws -> [RecognizedTextLine]? {
         // Twice, see `analyze`.
-        for _ in 0..<2 {
-            if let words = await reader.words(in: image) { return words }
+        for isLast in [false, true] {
+            do {
+                if let words = try await reader.words(in: image) { return words }
+            } catch where !isLast {}
             if Task.isCancelled { return nil }
         }
         #if targetEnvironment(simulator)
@@ -195,13 +197,10 @@ actor VisionAdapter {
         #endif
     }
 
-    /// No reader has answered for a while, so nobody has looked at what has no words now.
-    var nobodyReads: Bool { get async { await reader.hasGivenUp } }
-
     /// Reads a clip that is about to be shown, and first looks at the whole of it
     /// where only a moment was looked at before. No words when either could not be
     /// done: then nobody knows enough about it to show it. Throws only when it was
-    /// interrupted.
+    /// interrupted, or nobody has looked for words in it.
     func read(
         _ clip: AVAsset, assetID: String, looksAgain: Bool
     ) async throws -> (VisionAnalysis?, (lines: [RecognizedTextLine], longestSide: Double)?) {
@@ -228,7 +227,7 @@ actor VisionAdapter {
         var longestSide = 0.0
         for time in times {
             guard let (image, _) = try await moment(time, of: generator) else { continue }
-            guard let lines = await readWords(in: image) else { return nil }
+            guard let lines = try await readWords(in: image) else { return nil }
             readings.append(lines)
             longestSide = max(longestSide, Double(max(image.width, image.height)))
         }

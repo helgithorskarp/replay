@@ -733,7 +733,7 @@ extension AppModel {
         var fileWasFetched = false
         /// Nobody was allowed to read it now, which says nothing about it.
         let wasRefused: Bool
-        /// No reader answers at all, which says nothing about it either.
+        /// No reader has looked at it, which says nothing about it either.
         var wasUnheard = false
         /// What words could be read off is only in iCloud.
         var isAway = false
@@ -793,6 +793,7 @@ extension AppModel {
         var people: [ReplayCore.NormalizedRect]?
         var wasLookedThrough = true
         var wasRefused = false
+        var wasUnheard = false
         if !asked.words {
             // Only measured.
             if isWide, let film = await pictures.film(id, false) {
@@ -815,15 +816,21 @@ extension AppModel {
                     (whole, words) = try await vision.read(
                         film, assetID: id, looksAgain: asked.rest
                     )
+                } catch is WordReader.NobodyLooked {
+                    wasUnheard = true
                 } catch { wasRefused = true }
                 // It comes while it is read, and can break off.
-                if fetch == .came, words == nil, !wasRefused {
+                if fetch == .came, words == nil, !wasRefused, !wasUnheard {
                     fetch = .failed
                     isAway = true
                 }
             }
-        } else if let image, let lines = await vision.readWords(in: image) {
-            words = (lines, Double(max(image.width, image.height)))
+        } else if let image {
+            do {
+                words = try await vision.readWords(in: image).map {
+                    ($0, Double(max(image.width, image.height)))
+                }
+            } catch { wasUnheard = true }
         }
         // A film's is read off the film, which had to come first.
         let probe = asked.header && isClip ? await pictures.file(id, false) : await said
@@ -850,8 +857,7 @@ extension AppModel {
             assetID: id, asked: asked, words: words, whole: whole, framing: measured,
             expression: smile, hasCameraMake: probe.0, origin: probe.1, clock: probe.2,
             fileWasFetched: onItsWay?.file != nil,
-            wasRefused: wasRefused, wasUnheard: isUnread ? await vision.nobodyReads : false,
-            isAway: isAway, fetch: fetch
+            wasRefused: wasRefused, wasUnheard: wasUnheard, isAway: isAway, fetch: fetch
         )
     }
 

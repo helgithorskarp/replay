@@ -169,14 +169,53 @@ final class PassTests: XCTestCase {
             return []
         }
         model.vision = VisionAdapter(reader: reader, isInBackground: { false })
-        model.picturesToRead.film = { _, _ in AVURLAsset(url: URL(filePath: "/nothing.mov")) }
-        let picture = try XCTUnwrap(VisionAdapter.blankPicture())
-        let words = await reader.words(in: picture)
-        XCTAssertNil(words)
+        let url = try await clipOnDisk()
+        model.picturesToRead.film = { _, _ in AVURLAsset(url: url) }
         _ = await model.read(["clip"], width: { 1 }, passGen: model.passGeneration)
         XCTAssertNotNil(model.persisted.signals["clip"])
         XCTAssertTrue(model.needsWords("clip"), "it is still to be read")
         XCTAssertEqual(model.persisted.ioFailureReasons["clip"], AppModel.failedReadingReason)
+    }
+
+    /// Both readers were given up, and read again. Of the clips that come first some are not
+    /// asked about, and those are still to be read.
+    func testAClipNobodyWasAskedAboutIsStillToBeRead() async throws {
+        let url = try await clipOnDisk()
+        let ids = (0..<8).map { "clip-\($0)" }
+        let model = makeModel(
+            ids.map {
+                AssetRecord(stableID: $0, creationDate: .now, mediaType: .video, duration: 5)
+            },
+            posts: ids.map { [$0] }
+        )
+        let isStill = OSAllocatedUnfairLock(initialState: true)
+        let reader = WordReader(patience: .init(
+            first: .seconds(1), afterwards: .seconds(1), again: .milliseconds(500),
+            altogether: .milliseconds(200)
+        )) { _, _ in
+            let time = Duration.milliseconds(isStill.withLock { $0 } ? 600_000 : 500)
+            await Task.detached { try? await Task.sleep(for: time) }.value
+            return [RecognizedTextLine(text: "Harbour Street", confidence: 1)]
+        }
+        model.vision = VisionAdapter(reader: reader, isInBackground: { false })
+        model.picturesToRead.film = { _, _ in AVURLAsset(url: url) }
+        _ = try? await reader.words(in: XCTUnwrap(VisionAdapter.blankPicture()))
+        isStill.withLock { $0 = false }
+        try await Task.sleep(for: .milliseconds(600))
+        _ = await model.read(ids, width: { 4 }, passGen: model.passGeneration)
+        for id in ids {
+            let signal = try XCTUnwrap(model.persisted.signals[id], id)
+            XCTAssertNotEqual(
+                signal.recognizedText?.first?.text == "Harbour Street", model.needsWords(id), id
+            )
+        }
+    }
+
+    private func clipOnDisk() async throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).mov")
+        addTeardownBlock { try? FileManager.default.removeItem(at: url) }
+        try await ShareExportTests.makeClip(at: url)
+        return url
     }
 
     // MARK: A film that comes slowly
@@ -185,9 +224,7 @@ final class PassTests: XCTestCase {
     /// asks again another time.
     func testAFilmThatTakesTooLongHoldsUpNobody() async throws {
         DeferredFetchGate.shared.pretended = Self.home
-        let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).mov")
-        addTeardownBlock { try? FileManager.default.removeItem(at: url) }
-        try await ShareExportTests.makeClip(at: url)
+        let url = try await clipOnDisk()
         let clip = AssetRecord(
             stableID: "clip", creationDate: .now, mediaType: .video, duration: 5
         )
@@ -486,6 +523,46 @@ final class PassTests: XCTestCase {
             tired.hasExternalPower = true
             DeferredFetchGate.shared.pretended = tired
             XCTAssertTrue(back(.libraryChange), "the charger makes up for it")
+        }
+    }
+
+    /// Nothing says of this one that it waits: it came from another device, or stands further
+    /// down in a feed that was made anew.
+    func testATiredPhoneDownloadsNothingBehindAFinishedFeed() async {
+        let ids = ["a", "away", "b", "c", "d"]
+        for spoil: (inout DeferredFetchGate.Reading) -> Void in [
+            { _ in }, { $0.hasEnoughBattery = false }, { $0.isSavingPower = true },
+            { $0.isHot = true },
+        ] {
+            var reading = Self.home
+            spoil(&reading)
+            DeferredFetchGate.shared.pretended = reading
+            let model = makeModel(
+                ids.enumerated().map { Self.photograph($1, minute: $0 * 5) }, posts: [ids],
+                read: Set(ids).subtracting(["away"]), copies: ["away"]
+            )
+            let fetched = OSAllocatedUnfairLock(initialState: [String]())
+            let pictures = Self.pictures(away: ["away"])
+            model.picturesToRead.photograph = { id, mayFetch in
+                if id == "away", mayFetch { fetched.withLock { $0.append(id) } }
+                return await pictures.photograph(id, mayFetch)
+            }
+            await model.catchUp(
+                reason: .libraryChange, passGen: model.passGeneration, isOwed: false
+            )
+            let isWell = reading == Self.home
+            XCTAssertEqual(fetched.withLock { $0 }, isWell ? ["away"] : [])
+            XCTAssertEqual(
+                model.persisted.feedState.queue.map(\.orderedAssetIDs),
+                [isWell ? ids : ["a", "b", "c", "d"]]
+            )
+            guard !isWell else { continue }
+            reading.hasExternalPower = true
+            DeferredFetchGate.shared.pretended = reading
+            await model.catchUp(
+                reason: .libraryChange, passGen: model.passGeneration, isOwed: false
+            )
+            XCTAssertEqual(model.persisted.feedState.queue.map(\.orderedAssetIDs), [ids])
         }
     }
 }

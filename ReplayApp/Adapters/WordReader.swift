@@ -38,7 +38,21 @@ actor WordReader {
         var returns = 0
     }
 
-    private enum Answer { case words([RecognizedTextLine]), refusal, silence }
+    /// Neither reader has looked at the picture: it was not asked, or never came back. That
+    /// says nothing about the picture.
+    struct NobodyLooked: Error {}
+
+    private enum Answer {
+        case words([RecognizedTextLine]), refusal, silence
+
+        var lines: [RecognizedTextLine]? {
+            if case .words(let lines) = self { lines } else { nil }
+        }
+
+        var isSilence: Bool {
+            if case .silence = self { true } else { false }
+        }
+    }
 
     private let ask: Ask
     private let patience: Patience
@@ -46,10 +60,12 @@ actor WordReader {
         .careful: Memory(), .quick: Memory(), .apart: Memory(),
     ]
 
-    /// Both have been silent for longer than a picture waits. Until one of them answers,
-    /// a picture without words is one that nobody has looked at.
-    private(set) var hasGivenUp = false
+    /// Both have been silent for longer than a picture waits. Until one of them answers, no
+    /// picture waits for them.
+    private var hasGivenUp = false
     private var givingUp: Task<Void, Never>?
+    /// Pictures that are being read, or wait for it.
+    private var waiting = 0
 
     init(
         patience: Patience = Patience(),
@@ -59,13 +75,22 @@ actor WordReader {
         self.ask = ask
     }
 
-    /// nil when neither would read it.
-    func words(in image: CGImage) async -> [RecognizedTextLine]? {
-        let careful = await words(in: image, from: .careful)
-        let quick = await words(in: image, from: careful == nil ? .apart : .quick)
+    /// nil when neither would read it. Throws when neither has looked at it.
+    func words(in image: CGImage) async throws -> [RecognizedTextLine]? {
+        waiting += 1
+        defer {
+            waiting -= 1
+            // Nobody is silent whom nobody asks.
+            if waiting == 0 { stopGivingUp() }
+        }
+        let first = await answer(from: .careful, about: image)
+        let careful = first.lines
+        let second = await answer(from: careful == nil ? .apart : .quick, about: image)
+        let quick = second.lines
         guard !Task.isCancelled else { return nil }
-        if careful == nil, quick == nil, await oneMayAnswerSoon() {
-            return await words(in: image)
+        if first.isSilence, second.isSilence {
+            guard await oneMayAnswerSoon() else { throw NobodyLooked() }
+            return try await words(in: image)
         }
         if let quick, PersonalDocument.isWritten(in: quick) {
             return (careful ?? []) + quick
@@ -96,39 +121,40 @@ actor WordReader {
         return true
     }
 
-    private func words(
-        in image: CGImage, from reader: TextReader
-    ) async -> [RecognizedTextLine]? {
+    /// A reader that is left alone is silent, and so is one that was called off.
+    private func answer(from reader: TextReader, about image: CGImage) async -> Answer {
         // Until it has answered once, one picture asks and the others see what comes
         // of it.
         while let memory = memories[reader], memory.isAwaited,
               memory.leftAloneUntil == nil, !Task.isCancelled {
             try? await Task.sleep(for: .milliseconds(20))
         }
-        guard !Task.isCancelled, let limit = limit(for: reader) else { return nil }
+        guard !Task.isCancelled, let limit = limit(for: reader) else { return .silence }
         let answer = await answer(of: reader, about: image, within: limit)
         memories[reader]?.isAwaited = false
         switch answer {
-        case .words(let lines):
+        case .words:
             memories[reader]?.hasAnswered = true
             isBack(reader)
-            return lines
         case .silence:
             memories[reader]?.leftAloneUntil = .now + patience.again
-            return nil
         case .refusal:
             isBack(reader)
-            return nil
         case nil:
-            return nil
+            break
         }
+        return answer ?? .silence
     }
 
     private func isBack(_ reader: TextReader) {
         memories[reader]?.leftAloneUntil = nil
+        stopGivingUp()
+        hasGivenUp = false
+    }
+
+    private func stopGivingUp() {
         givingUp?.cancel()
         givingUp = nil
-        hasGivenUp = false
     }
 
     /// How long this picture waits for the reader, or nil when it does not ask.
