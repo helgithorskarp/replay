@@ -42,6 +42,10 @@ extension FeedRanker {
     private static let postsPerPet = 15
     /// Shorter than this a clip is a thumb on the wrong button.
     private static let shortestClip: TimeInterval = 2.5
+    /// So many photographs before and behind one that was sent are asked for another take
+    /// of it. With none, six, twenty-four or all of them the feeds of the test libraries
+    /// are the same.
+    private static let takesApart = 12
     /// Pictures of one sitting, or of one thing in the same half hour.
     private static let ofOneThing = 3
     /// A face that fills this much of a picture is what it is about.
@@ -417,8 +421,12 @@ extension FeedRanker {
                 || desk.appeal(id) >= loneLeftoverBar
         }
 
+        func isFit(_ asset: AssetRecord) -> Bool { isFit(asset, beside: []) }
+
         /// Whether nothing speaks against it: it is the owner's own, and what a camera saw.
-        func isFit(_ asset: AssetRecord) -> Bool {
+        /// `told` is what the feed shows of its occasion. Without it, this says no to
+        /// whatever may only join pictures of its own hour.
+        func isFit(_ asset: AssetRecord, beside told: [String]) -> Bool {
             let id = asset.stableID
             guard let signal = desk.signals[id], desk.worth[id] != nil,
                   signal.aestheticScore >= 0.3 || isWorthWatching.contains(id),
@@ -433,7 +441,27 @@ extension FeedRanker {
             // What a friend sent, and what an app saved as large as the screen, look like
             // any saved picture to everything but the probe. It tells them apart when it
             // is sure.
-            if hasArrived(id) || desk.isMadeOnAScreen(id), junk > 0.05 { return false }
+            if hasArrived(id) || desk.isMadeOnAScreen(id), junk > 0.05 {
+                // Somebody's face in the shape of a phone's photograph needs less to join what
+                // the feed tells of its hour. New posts are about other hours (`stretches`).
+                // Where another take of it is sure, that one was asked.
+                guard junk <= 0.25, desk.hasFace(id), !desk.isMadeOnAScreen(id),
+                      CaptureShapes.isAPhonesPhotograph(asset),
+                      !RuleSwitches.isDisabled("full.sentPicturesJoin"),
+                      told.contains(where: {
+                          abs(date($0).timeIntervalSince(date(id))) <= 2 * oneThing
+                      })
+                else { return false }
+                // Only its neighbours are looked at: a chat may be saved in one go.
+                let at = taken.partitioningIndex { $0.date >= date(id) }
+                let near = taken[max(0, at - takesApart)..<min(taken.count, at + takesApart)]
+                guard !near.contains(where: {
+                    abs($0.date.timeIntervalSince(date(id))) <= oneThing
+                        && context.eventOfAsset[$0.id] == context.eventOfAsset[id]
+                        && (context.offered.contains($0.id) || context.arrived.contains($0.id))
+                        && isSecondLook(id, at: $0.id) && self.junk($0.id) <= 0.05
+                }) else { return false }
+            }
             if cameInWithClutter(id, shapes: shapes, desk: desk) { return false }
             // Lines of letters are also a name on a shirt, a monument and the labels of
             // a buffet.
@@ -759,6 +787,8 @@ extension FeedRanker {
         }
         /// Occasions the reader put away, whole or by their pictures.
         let closed = hidden.isEmpty ? [] : occasions(of: hidden, left: left)
+        /// The same without what was hidden.
+        let visible = told.mapValues { $0.filter { !hidden.contains($0) } }
         func show(_ ids: [String]) {
             shown.formUnion(ids)
             for id in ids {
@@ -781,7 +811,8 @@ extension FeedRanker {
             guard !shown.contains(id), !gone.contains(id),
                   let event = context.eventOfAsset[id] else { continue }
             let isWelcome = left.isWelcome(id)
-            guard isWelcome || told[event] == nil && !desk.isClip(id), left.isFit(asset),
+            guard isWelcome || told[event] == nil && !desk.isClip(id),
+                  left.isFit(asset, beside: visible[event] ?? []),
                   !hidden.contains(where: { left.isSecondLook(id, at: $0) }), !left.isARepeat(id)
             else { continue }
             if left.wild.contains(id) { wild[event, default: []].append(id) }
@@ -988,10 +1019,12 @@ extension FeedRanker {
                             abs(left.date($0).timeIntervalSince(left.date(id)))
                         }.min() ?? .infinity
                     }
+                    // What only joins its own hour needs a home that shows it.
+                    let isBound = desk.assetsByID[id].map(left.isFit) != true
                     var home: (index: Int, away: TimeInterval)?
                     for host in homes {
                         let away = away(host)
-                        if away < home?.away ?? reach {
+                        if away < home?.away ?? (isBound ? 2 * oneThing : reach) {
                             home = (host, away)
                         }
                     }
