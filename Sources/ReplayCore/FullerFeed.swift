@@ -857,40 +857,37 @@ extension FeedRanker {
             return Array(post.dropFirst(own.count))
         }
 
-        /// For a picture that stayed alone, the best one of its minute that looks alike and
-        /// shows other people, or somebody in another place. It may have lost to this one at
-        /// the wall for takes, which only saw that they are alike.
+        /// For a picture that stayed alone the best one of its minute that looks alike, or lost to
+        /// it, and in which somebody has come, gone or moved. Two take in only somebody new.
         mutating func anotherMoment(
-            of own: String, shown: Set<String>, hidden: Set<String>
+            of post: [String], shown: Set<String>, hidden: Set<String>, in shot: SameShot.Context
         ) -> String? {
-            guard let asset = desk.assetsByID[own], !desk.isClip(own) else { return nil }
-            let then = asset.creationDate, gap = PostCandidateGenerator.sittingChainGap
-            var near = taken[taken.partitioningIndex { $0.date >= then - gap }...]
-                .prefix { $0.date <= then + gap }.map(\.id).filter { id in
-                    guard !shown.contains(id),
-                          context.offered.contains(id) || context.takes.contains(id),
-                          let other = desk.assetsByID[id] else { return false }
-                    let look = distance(id, own)
-                    return look > SameShot.samePrint && look < SameShot.retakeDistance
-                        && SameShot.showsOthersOrAMove(asset, other, in: context.sameShot)
-                }
-            guard !near.isEmpty else { return nil }
-            let shot = context.sameShot.withLostTakes
-            near.removeAll {
-                SameShot.linesUp($0, own, in: shot) || !SameShot.isAsSharp($0, as: own, in: shot)
+            let then = date(post[0]), gap = PostCandidateGenerator.sittingChainGap
+            func faces(_ id: String) -> Int { SameShot.mainFaces(desk.signals[id]) }
+            func isAnother(_ id: String, than own: String) -> Bool {
+                !desk.isClip(own) && abs(date(id).timeIntervalSince(date(own))) <= gap
+                    && distance(id, own) > SameShot.samePrint
+                    && (SameShot.isSomebodyMissing(of: id, in: own, context: shot)
+                        ? post.count == 1 || faces(id) > faces(own)
+                        : post.count == 1 && SameShot.isSomebodyMissing(of: own, in: id, context: shot))
+                    && SameShot.isAsSharp(id, as: own, in: shot)
             }
+            let near = taken[taken.partitioningIndex { $0.date >= then - gap }...]
+                .prefix { $0.date <= then + gap }.map(\.id).filter { id in
+                    !shown.contains(id) && (context.offered.contains(id) || context.takes.contains(id))
+                        // Nobody asks whose eyes are open. Of three one may have them shut.
+                        && desk.signals[id]?.expression?.shut ?? 0 <= (faces(id) < 3 ? 0 : 1)
+                        && post.contains { distance(id, $0) < SameShot.retakeDistance }
+                        && post.allSatisfy { isAnother(id, than: $0) }
+                }
             _ = hear(near)
-            let best = near.filter { id in
-                context.prints.contains(id) == context.prints.contains(own)
-                    && (!isFromElsewhere(id) || isFromElsewhere(own)) && isWelcome(id)
-                    && desk.assetsByID[id].map { isFit($0, beside: [own]) } == true
-                    // Two are alike and the first is there already, so nobody guesses here.
-                    && desk.signals[id]?.expression?.shut == 0
-                    && !isLikeOne(of: hidden, id) && !isARepeat(id, beside: [own])
-            }.min(by: isBetter)
-            // Another post may have it, or as good as.
-            return best.flatMap { best in
-                shown.contains { $0 != own && SameShot.isSame(best, $0, in: shot) } ? nil : best
+            return near.filter { id in
+                context.prints.contains(id) == context.prints.contains(post[0])
+                    && (!isFromElsewhere(id) || isFromElsewhere(post[0])) && isWelcome(id)
+                    && desk.assetsByID[id].map { isFit($0, beside: post) } == true
+                    && !isLikeOne(of: hidden, id) && !isARepeat(id, beside: post)
+            }.min(by: isBetter).flatMap { best in
+                shown.contains { !post.contains($0) && SameShot.isSame(best, $0, in: shot) } ? nil : best
             }
         }
 
@@ -1463,13 +1460,15 @@ extension FeedRanker {
             }
         }
         seats -= new.count - ahead
-        /// More of its own minute for a post that has hardly anything.
-        func company(for spec: PostSpec) -> [String] {
+        /// More of its own minute for a post that has hardly anything, or only another moment.
+        func company(for spec: PostSpec, in shot: SameShot.Context? = nil) -> [String] {
             guard spec.orderedAssetIDs.count < ofOneThing, spec.archetype != .thenAndNow,
                   !choices.loved.contains(where: { $0.post.tellsTheSameStory(as: spec) }),
                   !choices.mostlyRepeatsAHiddenStory(spec.orderedAssetIDs)
             else { return [] }
-            return left.company(for: spec.orderedAssetIDs, shown: shown, hidden: hidden)
+            guard let shot else { return left.company(for: spec.orderedAssetIDs, shown: shown, hidden: hidden) }
+            defer { context = left.context }
+            return left.anotherMoment(of: spec.orderedAssetIDs, shown: shown, hidden: hidden, in: shot).map { [$0] } ?? []
         }
         /// The best take of a moment is shown alone: the same flowers from a step further
         /// back are no company.
@@ -1723,8 +1722,7 @@ extension FeedRanker {
             outcome.told += born
         }
 
-        /// The feed when the days and the kinds have been told together, which comes after this.
-        /// Some pictures that are alone here are about to join another post.
+        /// The feed when what is alone here has been told with its day or its kind, after this.
         func inTheEnd() -> (selected: [Int], prepared: [PreparedPost]) {
             var (staying, posts, stories) = (selected, prepared, descriptors)
             var (sets, recipes) = (candidateAssetSets, candidateRecipes)
@@ -1759,8 +1757,8 @@ extension FeedRanker {
                 return post
             }
             if !born.isEmpty {
-                // Without those that join another post two are closer to each other than they
-                // look here.
+                // Some pictures that are alone are about to join another post, of their day or of
+                // their kind. Without them two posts are closer to each other than they look here.
                 let (staying, posts) = inTheEnd()
                 // The best of them comes first.
                 for (post, place) in zip(born, placesForTheAnimal(
@@ -1850,40 +1848,28 @@ extension FeedRanker {
         shown.subtract(
             Set(leaving.flatMap { prepared[$0].spec.orderedAssetIDs }).subtracting(hidden)
         )
-        /// When everything has its pictures and its place, whoever is still alone gets the other
-        /// moment of their minute. A post of a finished feed stays as its reader knows it.
+        /// At the very end what is still alone gets the other moment of its minute.
         func addAnotherMoment() {
             guard isComplete, !RuleSwitches.isDisabled("full.anotherMoment") else { return }
-            func moment(for spec: PostSpec) -> String? {
-                guard spec.orderedAssetIDs.count == 1, spec.archetype != .thenAndNow,
-                      !choices.loved.contains(where: { $0.post.tellsTheSameStory(as: spec) }),
-                      !choices.mostlyRepeatsAHiddenStory(spec.orderedAssetIDs)
-                else { return nil }
-                defer { context = left.context }
-                return left.anotherMoment(of: spec.orderedAssetIDs[0], shown: shown, hidden: hidden)
-            }
+            var shot = context.sameShot
+            shot.plates.merge(shot.lostPlates) { own, _ in own }
+            // A finished feed stays as its reader knows it.
             for old in context.feedState.queue where !context.feedIsFinished {
                 let at = outcome.rejoined.firstIndex { $0.id == old.id }
-                let spec = at.map { outcome.rejoined[$0] } ?? old
-                guard let more = moment(for: spec), let asset = assetsByID[more] else { continue }
-                show([more])
-                let post = grown(spec, by: [more]).restated(with: [asset])
+                let spec = at.map { outcome.rejoined[$0] } ?? old, more = company(for: spec, in: shot)
+                guard !more.isEmpty else { continue }
+                show(more)
+                let post = grown(spec, by: more).restated(with: more.compactMap { assetsByID[$0] })
                 if let at { outcome.rejoined[at] = post } else { outcome.rejoined.append(post) }
                 outcome.joined += 1
             }
-            // One that is about to be told with its day or its month is not alone: with a second
-            // picture it would stay out, and the month would not be told.
-            var alone: Set<Int>?
+            // One that is about to be told with its day or its month would stay out of it.
+            lazy var end = inTheEnd()
             for index in selected {
-                guard let more = moment(for: prepared[index].spec) else { continue }
-                if alone == nil {
-                    let end = inTheEnd()
-                    alone = Set(end.selected.filter {
-                        end.prepared[$0].spec.orderedAssetIDs == prepared[$0].spec.orderedAssetIDs
-                    })
-                }
-                guard alone?.contains(index) == true else { continue }
-                grow(index, by: [more])
+                let spec = prepared[index].spec, more = company(for: spec, in: shot)
+                guard !more.isEmpty, end.selected.contains(index),
+                      end.prepared[index].spec.orderedAssetIDs == spec.orderedAssetIDs else { continue }
+                grow(index, by: more)
                 outcome.joined += 1
             }
         }

@@ -85,7 +85,7 @@ public enum SameShot {
         public let assets: [String: AssetRecord]
         public let signals: [String: VisionSignals]
         public let configuration: TuningConfiguration
-        let plates: [String: GreyPlate]
+        var plates: [String: GreyPlate]
         /// Files with a plate, and which of them a camera is known to have
         /// written. Two of those with two dates are two presses, not copies.
         let files: [AssetRecord]
@@ -99,7 +99,7 @@ public enum SameShot {
         /// like this. What was made before it has always taken them for one, and a feed with
         /// many clips would come out in another order.
         var filmsOfOneSecondAreMany = false
-        /// Plates of what only lost to another take. The last pass asks for company there too.
+        /// Those of what only lost to another take. The last pass looks there too.
         var lostPlates: [String: GreyPlate] = [:]
 
         /// `plates` should hold survivors of the junk walls only. Two captures
@@ -117,14 +117,6 @@ public enum SameShot {
             files = self.plates.keys.sorted().compactMap { assets[$0] }
             fromCamera = Set(
                 files.filter(\.provenance.attestsCapture).map(\.stableID)
-            )
-        }
-
-        /// The same with the plates of the takes that lost.
-        var withLostTakes: Context {
-            Context(
-                assets: assets, signals: signals, configuration: configuration,
-                plates: plates.merging(lostPlates) { own, _ in own }
             )
         }
 
@@ -277,6 +269,13 @@ public enum SameShot {
         return isCopy(PlateDesk.shared.match(first, second))
     }
 
+    /// No blurred take beside the other. Of 20 pairs of one minute 19 are no further apart.
+    static func isAsSharp(_ a: String, as b: String, in context: Context) -> Bool {
+        let both = [a, b].compactMap { context.plates[$0]?.pixels()?.crispness }
+        return both.count == 2 && both[0] >= 0.85 * both[1]
+            && (both[0] >= softness * both[1] || !differInFocus(a, b, in: context))
+    }
+
     /// One view twice, and out of focus in one of the two. Its detail cannot line up
     /// then. What is large lies where it lay, and only the detail is less.
     static func differInFocus(_ a: String, _ b: String, in context: Context) -> Bool {
@@ -285,13 +284,6 @@ public enum SameShot {
         let one = first.crispness, two = second.crispness
         return min(one, two) <= softness * max(one, two)
             && first.outline.likeness(to: second.outline) >= sameOutline
-    }
-
-    /// As much detail as the other has, or nearly.
-    static func isAsSharp(_ a: String, as b: String, in context: Context) -> Bool {
-        guard let first = context.plates[a]?.pixels(),
-              let second = context.plates[b]?.pixels() else { return false }
-        return first.crispness >= softness * second.crispness
     }
 
     private static func hasSamePrint(
@@ -479,86 +471,53 @@ public enum SameShot {
         return stay(left, right) && stay(right, left)
     }
 
-    /// Whether other people stand in the second picture, or somebody has moved, however alike
-    /// the two look. A camera held a little aside or closer moves everybody by as much, and
-    /// one held askew turns them all. So one picture is laid on the other by every face and
-    /// by every two, and it counts who is left over. Of two people nobody can say whether one
-    /// stood up or the horizon leans: there only coming closer or going apart is a move.
-    static func showsOthersOrAMove(
-        _ left: AssetRecord, _ right: AssetRecord, in context: Context
-    ) -> Bool {
-        typealias Face = (x: Double, y: Double, width: Double)
-        func people(_ asset: AssetRecord) -> [Face] {
-            let faces = context.signals[asset.stableID]?.faceRects ?? []
-            let tall = Double(asset.pixelHeight) / Double(max(1, asset.pixelWidth))
-            let bar = max(
-                leastFace, (faces.map { $0.width * $0.height }.max() ?? 0) * mainFace * mainFace
-            )
-            return faces.filter { $0.width * $0.height >= bar }.map {
-                ($0.x + $0.width / 2, ($0.y + $0.height / 2) * tall, $0.width)
+    /// Whether somebody in `own` is not in `other`, or elsewhere. One is laid on the other by the
+    /// faces, which takes out a crop, a zoom and a step to the side. Where the pixels look alike
+    /// at an empty place then, the reader of faces only did not find them.
+    static func isSomebodyMissing(of own: String, in other: String, context: Context) -> Bool {
+        let one = people(own, in: context), two = people(other, in: context)
+        let few = min(one.count, two.count)
+        func laid(_ face: Face, _ fit: Face) -> Face { face * fit.z + Face(fit.x, fit.y, 0) }
+        func partner(_ face: Face, _ fit: Face) -> (face: Face, gap: Double)? {
+            let at = laid(face, fit), gaps = two.map { hypot(at.x - $0.x, at.y - $0.y) * 2 / max(at.z, $0.z) }
+            return zip(two, gaps).filter { $0.1 <= 1 }.min { $0.1 < $1.1 }
+        }
+        // Each where they were, or from left to right, and then by those who lie on each other.
+        var fits = [Face(0, 0, 1)] + (few == 0 ? 0..<0 : 0..<max(one.count, two.count) - few + 1).map {
+            fit(Array(zip(one.dropFirst(one.count > few ? $0 : 0), two.dropFirst(two.count > few ? $0 : 0))))
+        }
+        fits += fits.map { by in fit(one.compactMap { face in partner(face, by).map { (face, $0.face) } }) }
+        let worth = fits.map { by in one.compactMap { partner($0, by) }.reduce(0) { $0 + 2 - $1.gap } }
+        lazy var plates = [own, other].compactMap { context.plates[$0]?.pixels() }
+        // Of two that lie as well both have to say so.
+        return few > 0 && zip(fits, worth).allSatisfy { by, its in
+            its < (worth.max() ?? 0) - 0.25 || one.contains {
+                partner($0, by) == nil && plates.count == 2 && plates[0].isMissing($0, in: plates[1], at: laid($0, by))
             }
         }
-        let both = [people(left), people(right)].sorted { $0.count < $1.count }
-        let few = both[0], many = both[1]
-        let gap = abs(left.creationDate.timeIntervalSince(right.creationDate))
-        guard gap > onePress, !few.isEmpty else { return false }
-        let isNew = isNewCast(few.count, many.count)
-            && isNewCast(context.signals[left.stableID], context.signals[right.stableID])
-        if isNew, gap > context.configuration.sameMomentWindow { return true }
-        guard isNew || few.count == many.count && few.count >= 2 else { return false }
-
-        func middle(_ people: [Face]) -> Double { people.map(\.width).sorted()[people.count / 2] }
-        /// None, and those that bring a second face as well onto one that is as far away.
-        func turns(_ own: Face, _ its: Face, _ closer: Double) -> [Double] {
-            [0] + few.flatMap { one in
-                many.compactMap { two -> Double? in
-                    let from = (x: (one.x - own.x) * closer, y: (one.y - own.y) * closer)
-                    let to = (x: two.x - its.x, y: two.y - its.y)
-                    let long = hypot(from.x, from.y), wide = hypot(to.x, to.y)
-                    guard long > 0, wide > 0,
-                          abs(long - wide) <= max(one.width * closer, two.width) / 2
-                    else { return nil }
-                    let turn = atan2(from.x * to.y - from.y * to.x, from.x * to.x + from.y * to.y)
-                    return abs(turn) <= mostAskew ? turn : nil
-                }
-            }
-        }
-        var fewest = Int.max, step = Double.infinity
-        for closer in [1, middle(many) / middle(few)] {
-            for own in few {
-                for its in many {
-                    for turn in turns(own, its, closer) {
-                        let (sine, cosine) = (sin(turn), cos(turn))
-                        /// How far apart these two are then, in widths of the larger face.
-                        func apart(_ one: Face, _ two: Face) -> Double {
-                            let x = (one.x - own.x) * closer, y = (one.y - own.y) * closer
-                            return hypot(
-                                two.x - its.x - x * cosine + y * sine,
-                                two.y - its.y - x * sine - y * cosine
-                            ) / max(one.width * closer, two.width)
-                        }
-                        let mine = few.filter { one in many.allSatisfy { apart(one, $0) > 0.5 } }
-                        let theirs = many.filter { two in few.allSatisfy { apart($0, two) > 0.5 } }
-                        let alone = isNew ? mine.count : max(mine.count, theirs.count)
-                        guard alone > 0 else { return false }
-                        let far = mine.count == 1 && theirs.count == 1
-                            ? apart(mine[0], theirs[0]) : .infinity
-                        if (alone, far) < (fewest, step) { (fewest, step) = (alone, far) }
-                    }
-                }
-            }
-        }
-        // Within seconds a face more is mostly one that was not found before, and so are two
-        // that seem to have changed places. Whoever moved is still close by.
-        return isNew || fewest == 1 && step <= farthestStep
     }
 
-    /// The least of a picture a face fills whose place is sure, and how far somebody moves
-    /// between two takes, in widths of that face. Shoulder to shoulder two are further apart.
-    private static let leastFace = 0.0025
-    private static let farthestStep = 1.25
-    /// Half way to lying on its side. Beyond that three people fit onto their own reflection.
-    private static let mostAskew = Double.pi / 4
+    /// A face, its middle and its width. Or how one picture lies on another, and how much closer.
+    fileprivate typealias Face = SIMD3<Double>
+
+    private static func fit(_ pairs: [(Face, Face)]) -> Face {
+        func middle(_ value: ((Face, Face)) -> Double) -> Double {
+            let all = pairs.map(value).sorted()
+            return all.isEmpty ? 0 : (all[(all.count - 1) / 2] + all[all.count / 2]) / 2
+        }
+        let closer = middle { $1.z / $0.z }
+        return Face(middle { $1.x - $0.x * closer }, middle { $1.y - $0.y * closer }, closer)
+    }
+
+    /// Everybody it is of, from left to right. The place of a smaller face is not sure.
+    private static func people(_ id: String, in context: Context) -> [Face] {
+        guard let asset = context.assets[id], let faces = context.signals[id]?.faceRects else { return [] }
+        let tall = Double(asset.pixelHeight) / Double(max(1, asset.pixelWidth))
+        let bar = max(0.0025, (faces.map { $0.width * $0.height }.max() ?? 0) * mainFace * mainFace)
+        return faces.filter { $0.width * $0.height >= bar }
+            .map { Face($0.x + $0.width / 2, (1 - $0.y - $0.height / 2) * tall, $0.width) }
+            .sorted { ($0.x, $0.y) < ($1.x, $1.y) }
+    }
 
     static func mainFaces(_ signal: VisionSignals?) -> Int {
         let edges = (signal?.faceRects ?? []).map { ($0.width * $0.height).squareRoot() }
@@ -1132,5 +1091,26 @@ private extension GreyPixels {
             }
         }
         return best
+    }
+
+    /// That place of the other shows something else than this face and half as much around it.
+    /// Of 1,853 faces in two takes 92 in 100 are more alike. Whom an edge cuts off says nothing.
+    func isMissing(_ face: SIMD3<Double>, in other: GreyPixels, at place: SIMD3<Double>) -> Bool {
+        func holds(_ its: GreyPixels, _ at: SIMD3<Double>) -> Bool {
+            let below = Double(its.height) / Double(its.width) - at.y, aside = min(at.x, 1 - at.x)
+            return min(aside, at.y, below) > 0.51 * at.z
+        }
+        return holds(self, face) && holds(other, place) && ground(face).likeness(to: other.ground(place)) < 0.30
+    }
+
+    private func ground(_ face: SIMD3<Double>) -> GreyPixels {
+        let tones = (0..<576).map { step -> Float in
+            let aside = Double(step % 24) - 11.5, down = Double(step / 24) - 11.5
+            let x = Int((face.x + face.z * aside / 12) * Double(width))
+            let y = Int((face.y + face.z * down / 12) * Double(width))
+            return values[min(max(0, y), height - 1) * width + min(max(0, x), width - 1)]
+        }
+        let light = tones.reduce(0, +) / 576
+        return GreyPixels(width: 24, height: 24, values: tones.map { $0 - light })
     }
 }
