@@ -84,6 +84,8 @@ public enum RuleSwitches {
         "full.sentPicturesJoin",
         "full.filmAlone", "full.filmIsNoRepeat", "full.oneFilmOnce",
         "full.plainDays", "full.plainDaysFirst", "full.pressedForLongest",
+        // last (1): what comes when all of that has its place, and moves none of it.
+        "last.petBySeason",
         // opening (2): when a first feed opens. It touches no feed that is up.
         "opening.slowPhone", "opening.wholeDays",
         // foreign (2): what a missing camera's name says.

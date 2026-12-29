@@ -1063,6 +1063,9 @@ extension FeedRanker {
             }
         }
 
+        /// All of the animals of this library that may be shown and are not.
+        let animals = pets.values.flatMap(\.self)
+
         /// The post with these pictures too, in the order they were taken, behind the
         /// picture it opens on.
         func grown(_ spec: PostSpec, by more: [String]) -> PostSpec {
@@ -1596,6 +1599,50 @@ extension FeedRanker {
             isAboutCompanion: left.isAboutCompanion
         )
         outcome.told += last
+
+        // The animal of the house by season, between all the others.
+        if isComplete, !RuleSwitches.isDisabled("last.petBySeason") {
+            let up = context.feedState.queue
+            let born = seasons(
+                of: animals.filter {
+                    !shown.contains($0) && !left.wild.contains($0) && !left.isFromElsewhere($0)
+                        && !closed.contains(context.eventOfAsset[$0] ?? "")
+                },
+                beside: shown.filter(left.isCompanion),
+                feed: up + selected.map { prepared[$0].spec }, left: left
+            ).compactMap { name, pictures -> PreparedPost? in
+                guard var post = post(context.eventOfAsset[pictures[0]] ?? "", pictures),
+                      case .publish = PostVerdict.assess(
+                          post: post, signals: context.signals, context: judge,
+                          configuration: context.configuration
+                      ) else { return nil }
+                // It is about no occasion, so no later step may look for one in it.
+                (post.spec.provenance.clusterID, post.spec.provenance.eventIDs) = (name, nil)
+                (post.candidate.clusterID, post.candidate.eventIDs) = (name, nil)
+                return post
+            }
+            if !born.isEmpty {
+                // Some pictures that are alone are about to join another post, of their day or of
+                // their kind. Without them two posts are closer to each other than they look here.
+                var (staying, posts, stories) = (selected, prepared, descriptors)
+                var (sets, recipes) = (candidateAssetSets, candidateRecipes)
+                _ = tellTogether(
+                    selected: &staying, prepared: &posts, descriptors: &stories,
+                    candidateAssetSets: &sets, candidateRecipes: &recipes,
+                    assetsByID: assetsByID, pageLaw: pageLaw, context: context
+                )
+                _ = gather(selected: &staying, prepared: &posts, assetsByID: assetsByID, context: context)
+                // The best of them comes first.
+                for (post, place) in zip(born, placesForTheAnimal(
+                    born.count, in: up + staying.map { posts[$0].spec }, behind: up.count, left: left
+                )) where hasRoom(for: post.spec.orderedAssetIDs) {
+                    let next = staying.dropFirst(place - up.count).first
+                    selected.insert(prepared.count, at: next.flatMap(selected.firstIndex) ?? selected.endIndex)
+                    outcome.told.append(prepared.count)
+                    add(post, to: context.eventOfAsset[post.spec.orderedAssetIDs[0]] ?? "")
+                }
+            }
+        }
 
         outcome.arranged = outcome.grown + outcome.told.count
 
