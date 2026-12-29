@@ -83,6 +83,13 @@ struct PagePictureView: View {
                         // show, then it dissolves in over its own poster.
                         FeedClipView(assetID: picture.assetID, playback: model.playback)
                             .allowsHitTesting(false)
+                    } else if opens, !isSibling, isLive {
+                        LiveMoment(
+                            assetID: picture.assetID, pixels: wanted.pixels, isHeld: isWhole,
+                            earth: look?.visit?.stage, model: model
+                        )
+                        .id(picture.assetID)
+                        .allowsHitTesting(false)
                     }
                 }
                 .transition(.opacity)
@@ -126,6 +133,10 @@ struct PagePictureView: View {
     private struct Wanted: Equatable {
         let assetID: String
         let pixels: CGSize
+    }
+
+    private var isLive: Bool {
+        model.assetRecord(for: picture.assetID)?.mediaType == .livePhoto
     }
 
     private var wanted: Wanted {

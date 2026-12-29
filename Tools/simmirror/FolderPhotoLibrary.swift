@@ -18,6 +18,10 @@ struct ImageDelivery: @unchecked Sendable {
     let usedSiblingFallback: Bool
 }
 
+private struct UncheckedLivePhoto: @unchecked Sendable {
+    let value: PHLivePhoto
+}
+
 private struct FolderIndex: Decodable {
     let assets: [AssetRecord]
 }
@@ -148,11 +152,28 @@ final class PhotoLibraryAdapter: NSObject {
 
     nonisolated private static let allRecords: [AssetRecord] = {
         var assets = ofKind(asWritten)
-        for index in assets.indices { assets[index].hasCameraMetadata = nil }
+        for index in assets.indices {
+            assets[index].hasCameraMetadata = nil
+            // A film of the same name beside a photograph is its moving half.
+            if assets[index].mediaType == .photo, films.contains(name(of: assets[index].stableID)) {
+                assets[index].mediaType = .livePhoto
+            }
+        }
         // `REPLAY_ROLL=30` is somebody with thirty photographs, `0` with none.
         guard let size = ProcessInfo.processInfo.environment["REPLAY_ROLL"].flatMap(Int.init)
         else { return assets }
         return Array(assets.prefix(size))
+    }()
+
+    nonisolated private static func name(of assetID: String) -> String {
+        assetID.split(separator: "/").first.map(String.init) ?? assetID
+    }
+
+    nonisolated private static let films: Set<String> = {
+        let files = try? FileManager.default.contentsOfDirectory(
+            atPath: folder.appendingPathComponent("frames").path
+        )
+        return Set((files ?? []).filter { $0.hasSuffix(".mov") }.map { String($0.dropLast(4)) })
     }()
 
     /// `REPLAY_KIND=clips`, or several with commas: `screenshots`, `clips` and
@@ -294,6 +315,7 @@ final class PhotoLibraryAdapter: NSObject {
 
     override init() {
         super.init()
+        liveStage.fetch = { [weak self] in await self?.livePhoto(assetID: $0, pixels: $1) }
         MainThreadWatch.begin()
         Self.pretendTheNetwork()
     }
@@ -452,7 +474,12 @@ final class PhotoLibraryAdapter: NSObject {
         if let token { pending.remove(token) }
     }
     var readyRequests: [ReadyKey: UUID] = [:]
-    var readyKeys: Set<ReadyKey> = []
+    /// Told at every rest on a page: `AppModel.keepReady` sets this then.
+    var readyKeys: Set<ReadyKey> = [] {
+        didSet { liveStage.look() }
+    }
+    /// The Live Photo in front of the reader.
+    let liveStage = LiveStage()
     nonisolated func warmHandles(_ ids: [String]) async {}
     func isFetching(_ assetID: String, size: CGSize) -> Bool { false }
 
@@ -514,6 +541,26 @@ final class PhotoLibraryAdapter: NSObject {
         guard allowNetwork || !Self.isAway(assetID),
               await Self.arrives(assetID) else { return nil }
         return Self.clip(for: assetID).map { AVURLAsset(url: $0) }
+    }
+    nonisolated func livePhoto(assetID: String, pixels: CGSize) async -> PHLivePhoto? {
+        let name = Self.name(of: assetID)
+        guard !Self.isAway(assetID), Self.films.contains(name) else { return nil }
+        let files = ["jpg", "mov"].map {
+            Self.folder.appendingPathComponent("frames/\(name).\($0)")
+        }
+        return await LibraryRequest<UncheckedLivePhoto>.ask(patience: .seconds(5)) { hear in
+            let id = PHLivePhoto.request(
+                withResourceFileURLs: files, placeholderImage: nil, targetSize: pixels,
+                contentMode: .aspectFit
+            ) { @Sendable moment, info in
+                let isDegraded = (info[PHLivePhotoInfoIsDegradedKey] as? Bool) ?? false
+                hear(.init(
+                    value: isDegraded ? nil : moment.map(UncheckedLivePhoto.init),
+                    isLast: !isDegraded
+                ))
+            }
+            return { PHLivePhoto.cancelRequest(withRequestID: id) }
+        }.value?.value
     }
     /// What the index says of it (`hasCameraMetadata`), read off the file as on a phone:
     /// the records of the library come without it. A picture that came out of iCloud is

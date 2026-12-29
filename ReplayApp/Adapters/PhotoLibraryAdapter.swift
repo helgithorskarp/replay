@@ -21,6 +21,10 @@ private struct UncheckedAsset: @unchecked Sendable {
     let value: AVAsset
 }
 
+private struct UncheckedLivePhoto: @unchecked Sendable {
+    let value: PHLivePhoto
+}
+
 /// PhotoKit I/O only. Filtering, dedupe, and sibling choice policy are supplied
 /// by ReplayCore; this adapter enforces the offline and identity contracts.
 @MainActor
@@ -84,7 +88,12 @@ final class PhotoLibraryAdapter: NSObject {
     private var imageContexts: [UUID: ImageContext] = [:]
     /// What is being fetched ahead of the reader. See `keepReady`.
     var readyRequests: [ReadyKey: UUID] = [:]
-    var readyKeys: Set<ReadyKey> = []
+    /// Told at every rest on a page: `AppModel.keepReady` sets this then.
+    var readyKeys: Set<ReadyKey> = [] {
+        didSet { liveStage.look() }
+    }
+    /// The Live Photo in front of the reader.
+    let liveStage = LiveStage()
     private var siblingFallbacks: [String: [String]] = [:]
     private var changeHandler: (@MainActor (PHAuthorizationStatus) -> Void)?
 
@@ -96,6 +105,7 @@ final class PhotoLibraryAdapter: NSObject {
 
     override init() {
         super.init()
+        liveStage.fetch = { [weak self] in await self?.livePhoto(assetID: $0, pixels: $1) }
         registerForChangesIfPermitted()
     }
 
@@ -428,6 +438,31 @@ final class PhotoLibraryAdapter: NSObject {
                 forVideo: asset, options: options
             ) { @Sendable film, _, _ in
                 hear(.init(value: film.map(UncheckedAsset.init), isLast: true))
+            }
+            return { manager.cancelImageRequest(id) }
+        }.value?.value
+    }
+
+    /// A Live Photo with the half that moves, if both halves are on this iPhone. It is
+    /// never worth a download, and one that lost its motion in an edit has none.
+    nonisolated func livePhoto(assetID: String, pixels: CGSize) async -> PHLivePhoto? {
+        guard let asset = fetchAsset(id: assetID), asset.playbackStyle == .livePhoto
+        else { return nil }
+        let options = PHLivePhotoRequestOptions()
+        options.isNetworkAccessAllowed = false
+        options.deliveryMode = .highQualityFormat
+        options.version = .current
+        let manager = imageManager
+        return await LibraryRequest<UncheckedLivePhoto>.ask(patience: .seconds(5)) { hear in
+            let id = manager.requestLivePhoto(
+                for: asset, targetSize: pixels, contentMode: .aspectFit, options: options
+            ) { @Sendable moment, info in
+                let isDegraded = (info?[PHImageResultIsDegradedKey] as? Bool) ?? false
+                // A degraded one is a still.
+                hear(.init(
+                    value: isDegraded ? nil : moment.map(UncheckedLivePhoto.init),
+                    isLast: !isDegraded
+                ))
             }
             return { manager.cancelImageRequest(id) }
         }.value?.value
