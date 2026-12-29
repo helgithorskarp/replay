@@ -1732,7 +1732,7 @@ struct FullerFeedTests {
     }
 
     /// A picture of friends in a shape no phone makes, and nothing of a camera with it. The
-    /// heart says that they are friends. A thing in it says nothing.
+    /// heart says that somebody wants to see it, whether it shows friends or a thing.
     @Test func aHeartOnFriendsNeedsNoCamera() {
         func isTold(_ change: (inout Frame) -> Void) -> Bool {
             var sent = Frame(
@@ -1744,11 +1744,13 @@ struct FullerFeedTests {
         }
         #expect(isTold { _ in })
         #expect(!isTold { $0.favourite = false })
-        #expect(!isTold { $0.faces = 0 })
+        #expect(isTold { $0.faces = 0 })
+        #expect(!isTold { ($0.faces, $0.favourite) = (0, false) })
     }
 
     /// The beach of a travel page, saved during the birthday, is no picture of the birthday.
-    /// Among others that were saved it may stand, and somebody they know anywhere.
+    /// Among others that were saved it may stand. Alone it is a post of its own, whoever is
+    /// in it.
     @Test func whatIsOffAPageJoinsNoDayOfTheirOwn() {
         func home(faces: Int = 0, saved: Bool = false) -> [String]? {
             let day = (0..<2).map {
@@ -1764,9 +1766,59 @@ struct FullerFeedTests {
             return feed(pairs + [day], leaving: [beach], arrived: ["beach"])
                 .first { $0.contains("beach") }
         }
-        #expect(home() == nil)
-        #expect(home(faces: 2)?.contains("d0") == true)
+        #expect(home() == ["beach"])
+        #expect(home(faces: 2) == ["beach"])
         #expect(home(saved: true)?.contains("d0") == true)
+    }
+
+    /// What the feed shows stays where it is, also what somebody sent. Its heart changes
+    /// nothing about a day, nor about a season.
+    @Test func aHeartOnWhatIsShownChangesNothing() {
+        func told(_ heart: Bool) -> [[String]] {
+            let day = [
+                Frame(
+                    id: "sent", day: 100, axis: 48, faces: 2, header: false, place: false,
+                    size: (1600, 1200), favourite: heart
+                ),
+                Frame(id: "d0", day: 100, minute: 10, axis: 40),
+                Frame(id: "d1", day: 100, minute: 40, axis: 44),
+            ]
+            let dog = (0..<5).map {
+                Frame(
+                    id: "g\($0)", day: 200 + $0, axis: 40 + 2 * $0, faces: 0, header: $0 < 4,
+                    place: $0 < 4, size: $0 < 4 ? (3024, 4032) : (1600, 1200),
+                    favourite: heart && $0 == 4
+                )
+            }
+            return feed(pairs + [day, dog], leaving: [], names: [pairs.count + 1: "subject:dog"])
+        }
+        #expect(told(true) == told(false))
+        #expect(told(true).contains(["sent", "d0", "d1"]))
+        #expect(told(true).contains(["g0", "g1", "g2", "g3", "g4"]))
+    }
+
+    /// Where hardly any picture names its camera a missing name says nothing. A shape that
+    /// none of their pictures has still does.
+    @Test func whereNoPictureNamesItsCameraTheShapeSaysIt() {
+        func home(_ size: (Int, Int)) -> [String]? {
+            let library = (0..<240).map {
+                Frame(
+                    id: "l\($0)", day: 200 + $0, axis: 2 * ($0 % 20), worth: 0, header: $0 < 70,
+                    place: $0 < 70
+                )
+            }
+            let day = (0..<2).map {
+                Frame(id: "d\($0)", day: 100, minute: 6 * Double($0), axis: 40 + 2 * $0, header: false, place: false)
+            }
+            let heart = Frame(
+                id: "heart", day: 100, minute: 11, axis: 56, worth: 0.3, junk: 0.1, faces: 0,
+                header: false, place: false, size: size, favourite: true
+            )
+            return feed(pairs + [day], leaving: library + [heart], arrived: ["heart"])
+                .first { $0.contains("heart") }
+        }
+        #expect(home((3024, 4032))?.contains("d0") == true)
+        #expect(home((1500, 1000)) == ["heart"])
     }
 
     /// Eight pictures, saved from a chat in one minute and each with a heart. The clock says
@@ -1784,6 +1836,64 @@ struct FullerFeedTests {
         }
         #expect(shown(header: true) == 3)
         #expect(shown(header: false) == 8)
+    }
+
+    /// Eight pictures of two tables, saved in one minute. Those of one table are as alike as
+    /// pictures of one evening are, and no two of them are one picture.
+    @Test func heartsOnOneEveningSavedTogetherAllCount() {
+        let saved = (0..<8).map { number in
+            Frame(
+                id: "s\(number)", day: 100, minute: Double(number) / 12,
+                axis: number / 4 * 10 + 40 + number % 2,
+                turned: (number % 2 == 0 ? .pi / 2 : 0) + (number % 4 < 2 ? 0.45 : -0.45),
+                faces: 2, header: false, place: false, size: (1600, 1200), favourite: true
+            )
+        }
+        #expect(Set(feed(pairs, leaving: saved, arrived: Set(saved.map(\.id))).joined())
+            .isSuperset(of: saved.map(\.id)))
+    }
+
+    /// The finished feed tells the day three times. What is marked since joins the nearest of
+    /// its posts that has room and that nobody has been to. Else it is one more.
+    @Test func aHeartOnADayTheFinishedFeedHasToldCounts() {
+        func post(_ name: String, _ count: Int, from minute: Double) -> [Frame] {
+            (0..<count).map {
+                Frame(id: "\(name)\($0)", day: 100, minute: minute + Double($0), axis: 20 + 2 * $0)
+            }
+        }
+        let heart = Frame(
+            id: "heart", day: 100, minute: 290, axis: 56, worth: 0.3, faces: 0, favourite: true
+        )
+        func told(_ last: Int, _ hearts: [Frame], read: Bool = false) -> [[String]] {
+            // The one they may have been to is the nearest.
+            feed(
+                pairs, under: [post("z", 2, from: 280), post("x", 10, from: 0), post("y", last, from: 120)],
+                leaving: hearts, read: read, finished: true
+            )
+        }
+        let there = told(2, [])
+        #expect(there[0] == ["z0", "z1"] && there[2] == ["y0", "y1"])
+        let joined = told(2, [heart])
+        #expect(joined[0] == ["z0", "z1", "heart"])
+        #expect(Array(joined[1...]) == Array(there[1...]))
+        let read = told(2, [heart], read: true)
+        #expect(read[0] == there[0] && read[1] == there[1])
+        #expect(Set(read[2]) == ["y0", "y1", "heart"])
+        // No room anywhere, and two hearts are one post.
+        var other = heart
+        (other.id, other.minute, other.axis) = ("other", 295, 60)
+        let full = told(10, [heart, other], read: true)
+        #expect(Array(full.prefix(3)) == Array(told(10, [], read: true).prefix(3)))
+        #expect(full.contains { Set($0) == ["heart", "other"] })
+        // With thirty hearts on a wedding it is still one wedding, however often it is opened.
+        let many = (0..<30).map { (n: Int) -> Frame in
+            var one = heart
+            (one.id, one.minute, one.axis) = ("h\(n)", 300 + 10 * Double(n), 41 + n % 20)
+            return one
+        }
+        let wedding = told(10, many, read: true)
+        #expect(wedding.count == there.count + 1)
+        #expect(wedding.joined().count { $0.hasPrefix("h") } == 8)
     }
 
     /// A heart on a post that was gathered holds on to each of its pictures, also to one that

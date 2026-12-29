@@ -244,6 +244,13 @@ struct HeartTests {
     private func feed(
         of assets: [AssetRecord], _ signals: [String: VisionSignals]
     ) -> [[String]] {
+        state(of: assets, signals).queue.map(\.orderedAssetIDs)
+    }
+
+    /// The same, or with `finished` the feed that stands there, opened again.
+    private func state(
+        of assets: [AssetRecord], _ signals: [String: VisionSignals], finished: FeedState? = nil
+    ) -> FeedState {
         var configuration = TuningConfiguration.default
         let length = 64 + JunkProbe.assetScalars(
             asset: assets[0], signal: signals[assets[0].stableID]!
@@ -259,9 +266,41 @@ struct HeartTests {
             namedPlaces: [:], musicTracks: [MusicTrack(
                 id: "t", filename: "t.m4a", moodTags: [], bpm: 100, energy: 0.5, valence: 0.5,
                 loopable: true, license: "CC0"
-            )], feedState: FeedState(),
-            configuration: configuration, seed: 1, visionScoringComplete: true
-        )).state.queue.map(\.orderedAssetIDs)
+            )], feedState: finished ?? FeedState(),
+            configuration: configuration, seed: 1,
+            visionScoringComplete: true,
+            retainedQueueIsLocked: finished != nil, retainedQueueIsFinished: finished != nil
+        )).state
+    }
+
+    /// Two takes look the same, and the feed shows one. Then somebody marks the other in
+    /// Photos. It stands there from now on, unless they have been to that post.
+    @Test func aHeartGivenToTheOtherTakeOfAFinishedFeedCounts() throws {
+        var (assets, signals) = days()
+        for number in 0..<160 {
+            // As good as the first, and a second later.
+            let first = assets[number], id = first.stableID + "'"
+            assets.append(AssetRecord(
+                stableID: id, creationDate: first.creationDate.addingTimeInterval(1),
+                hasCameraMetadata: true
+            ))
+            let look = try #require(signals[first.stableID])
+            signals[id] = VisionSignals(
+                assetID: id, aestheticScore: look.aestheticScore - 0.01, faceRects: look.faceRects,
+                sceneLabels: look.sceneLabels, featureVector: look.featureVector
+            )
+        }
+        let there = state(of: assets, signals), before = there.queue.map(\.orderedAssetIDs)
+        let shown = try #require(there.queue.last?.orderedAssetIDs.last)
+        let other = shown.hasSuffix("'") ? String(shown.dropLast()) : shown + "'"
+        #expect(!before.joined().contains(other))
+        let at = try #require(assets.firstIndex { $0.stableID == other })
+        assets[at].isFavorite = true
+        #expect(feed(of: assets, signals).joined().contains(other))
+        #expect(state(of: assets, signals, finished: there).queue.map(\.orderedAssetIDs)
+            == before.map { $0.map { $0 == shown ? other : $0 } })
+        let read = TellingHistory.record(try #require(there.queue.last), in: there, wasSeen: true)
+        #expect(state(of: assets, signals, finished: read).queue.map(\.orderedAssetIDs) == before)
     }
 
     // MARK: - Takes

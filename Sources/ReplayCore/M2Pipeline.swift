@@ -1221,7 +1221,10 @@ public enum ReplayPipeline {
             events.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }
         )
         let heartsAreNotes = CoreDedupePolicy.heartsAreNotes(assetsAsMarked, signals: input.signals)
-        let isLoved = Set(heartsAreNotes ? [] : dedupe.lovedAssetIDs)
+        // What was marked since the feed was finished is the take that is kept now, and the
+        // feed shows the other. Only the last pass can put it there.
+        let isLoved = Set(heartsAreNotes ? [] : dedupe.lovedAssetIDs + alreadyShownShotIDs.sorted()
+            .filter { includedAssetsByID[$0]?.isFavorite == true })
             .subtracting(unavailableAssetIDs).subtracting(workingFeedState.hiddenAssetIDs)
         let loved = prefilter.includedAssets.filter { isLoved.contains($0.stableID) }
         let welcome = Set(sent?.availableAssetIDs ?? [])
