@@ -138,4 +138,11 @@ extension FeedRanker.Leftovers {
             PlaceIdentity.localDayIndex(for: $0, deviceTimeZone: context.deviceTimeZone)
         }
     }
+
+    /// What a collection is of, `subject:dog`. What was cut out of one and shows a single day
+    /// is about that day, whatever its name says.
+    func subject(collectedIn spec: PostSpec) -> String? {
+        guard Set(spec.orderedAssetIDs.compactMap(day)).count > 1 else { return nil }
+        return spec.provenance.clusterID.firstMatch(of: /subject:[^:]+/).map { String($0.output) }
+    }
 }

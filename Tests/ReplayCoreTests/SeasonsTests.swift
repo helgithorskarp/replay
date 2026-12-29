@@ -396,4 +396,169 @@ struct SeasonsTests {
         choices.love(Self.post("subject:dog:2024S3", ["dog4", "dog0", "dog3"]), at: start)
         #expect(only(summer, choices: choices) == [["dog4", "dog0", "dog3"]])
     }
+
+    // MARK: - A day in a collection
+
+    /// The dog on the sofa stands in the collection of its year, and that afternoon was a
+    /// birthday.
+    @Test func aCollectionDoesNotTellItsDays() {
+        let year = [dog(0, day: 3), dog(1, day: 20), dog(2, day: 37)]
+        func after(_ cluster: String, _ left: [Shot]) -> [[String]] {
+            let all = people(42)
+            return feed(
+                all.map { Self.post($0[0].id, $0.map(\.id)) } + [Self.post(cluster, year.map(\.id))],
+                showing: all.flatMap(\.self) + year, leaving: left
+            ).map(\.orderedAssetIDs)
+        }
+        let cake = Shot(id: "cake", day: 20, minute: 100, axis: 30, worth: 0.75, faces: 2)
+        #expect(after("subject:dog:2024M01", [cake]).contains(["cake"]))
+        // It stands behind everything that was there.
+        #expect(after("subject:dog:2024M01", [cake]).filter { $0 != ["cake"] }
+            == after("subject:dog:2024M01", []))
+        // A post about that day is about that day.
+        #expect(!after("day:20", [cake]).contains(["cake"]))
+        // An hour of it is told as on any other day.
+        let party = [cake, Shot(id: "candles", day: 20, minute: 130, axis: 32, worth: 0.7, faces: 2)]
+        #expect(after("subject:dog:2024M01", party).contains { Set($0) == ["cake", "candles"] })
+    }
+
+    /// Whoever puts a season of the dog away has not put the birthday away.
+    @Test func aHiddenSeasonDoesNotHideItsDays() {
+        let cake = Shot(id: "cake", day: 17, minute: 100, axis: 30, worth: 0.75, faces: 2)
+        // More of the dog on one of those days, and the same view of it again.
+        var sofa = dog(6, day: 17, worth: 0.75), again = dog(1, day: 150)
+        (sofa.minute, again.id) = (200, "dog-again")
+        func after(_ clusters: [String], _ left: [Shot]? = nil, isStory: Bool = true) -> [[String]] {
+            var choices = ReaderChoices()
+            for cluster in clusters {
+                choices.hide(HiddenChoice(
+                    post: Self.post(cluster, ["dog0", "dog1", "dog2"]), hiddenAt: start, isStory: isStory
+                ))
+            }
+            return told(42, with: days, leaving: left ?? summer + [cake, sofa, again], choices: choices)
+        }
+        for cluster in ["subject:dog:2024S3", "subject:dog:2024M01", "gathered:dog1"] {
+            for isStory in [true, false] {
+                let feed = after([cluster], isStory: isStory)
+                #expect(feed.contains(["cake"]))
+                #expect(feed.filter { $0 != ["cake"] } == after([cluster], summer + [sofa, again], isStory: isStory))
+                #expect(Set(feed.joined()).isDisjoint(with: ["dog0", "dog1", "dog2", "dog-again"]))
+                // Photographs that are never to be shown close the half hour around them, and
+                // the sofa was hours later.
+                #expect(!isStory || !feed.joined().contains("dog6"))
+            }
+        }
+        // A post about that day is about that day, whatever else was put away.
+        #expect(!after(["day:17"]).contains(["cake"]))
+        #expect(!after(["day:17", "subject:dog:2024S3"]).contains(["cake"]))
+    }
+
+    /// Nor what they gave a heart in Photos on one of those days, though a wall refused it.
+    @Test func aHeartOnADayOfAHiddenSeasonIsTold() {
+        var drawing = Shot(id: "drawing", day: 17, minute: 100, axis: 30, favourite: true, refused: true)
+        func isTold(_ clusters: [String]) -> Bool {
+            var choices = ReaderChoices()
+            for cluster in clusters {
+                choices.hide(HiddenChoice(
+                    post: Self.post(cluster, ["dog0", "dog1", "dog2"]), hiddenAt: start, isStory: true
+                ))
+            }
+            return told(42, with: days, leaving: summer + [drawing], choices: choices).joined()
+                .contains("drawing")
+        }
+        #expect(isTold([]))
+        #expect(isTold(["subject:dog:2024S3"]))
+        #expect(!isTold(["day:17"]), "that day was put away")
+        drawing.favourite = false
+        #expect(!isTold([]))
+    }
+
+    /// Single pictures have only so many seats. Had its day counted, a good one would have got
+    /// one before the weakest that did.
+    @Test func aBetterPictureOfSuchADayNeedsNoFreeSeat() {
+        let year = [dog(0, day: 3), dog(1, day: 20), dog(2, day: 37)], all = people(42)
+        let lone = (0..<80).map {
+            Shot(
+                id: "lone\($0)", day: 100 + $0, axis: 20 + $0 % 18, towards: $0 / 18,
+                turned: .pi / 4, worth: 0.7, faces: 2
+            )
+        }
+        func isTold(_ worth: Double) -> Bool {
+            let after = feed(
+                all.map { Self.post($0[0].id, $0.map(\.id)) }
+                    + [Self.post("subject:dog:2024M01", year.map(\.id))],
+                showing: all.flatMap(\.self) + year,
+                leaving: lone + [Shot(id: "cake", day: 20, minute: 100, axis: 38, worth: worth, faces: 2)]
+            ).map(\.orderedAssetIDs)
+            #expect(after.count { $0[0].hasPrefix("lone") } < 80)
+            return after.contains(["cake"])
+        }
+        #expect(isTold(0.75))
+        #expect(!isTold(0.65))
+    }
+
+    /// What the feed tells of these when the reader has put a post away.
+    private func after(hiding cluster: String, _ hid: [Shot], isStory: Bool, leaving left: [Shot]) -> [[String]] {
+        var choices = ReaderChoices()
+        choices.hide(HiddenChoice(
+            post: Self.post(cluster, hid.map(\.id)), hiddenAt: start, isStory: isStory
+        ))
+        return told(42, leaving: hid + left, choices: choices).filter { post in
+            left.contains { $0.id == post[0] }
+        }
+    }
+
+    /// A dog met on three days is no animal of the house, and flowers are no animal. Whoever
+    /// puts a collection of them away does not get more of them from its days.
+    @Test func aHiddenCollectionTakesItsSubjectWithIt() {
+        var dogs = [dog(0, day: 3), dog(1, day: 17), dog(2, day: 31), dog(3, day: 3), dog(4, day: 17)]
+        (dogs[3].minute, dogs[4].minute) = (20, 20)
+        var sofa = dog(6, day: 17, worth: 0.75, apart: 1)
+        sofa.minute = 45
+        func flower(_ n: Int, _ day: Int, _ minute: Double) -> Shot {
+            Shot(
+                id: "flower\(n)", day: day, minute: minute, axis: 30, towards: 31 + n, turned: 0.65,
+                worth: 0.75, labels: ["flower": 0.9, "plant": 0.9, "outdoor": 0.8]
+            )
+        }
+        let flowers = [flower(0, 3, 0), flower(1, 17, 0), flower(2, 31, 0), flower(3, 3, 10), flower(4, 17, 10)]
+        let more = [flower(5, 17, 4), flower(6, 31, 5)]
+        var cake = Shot(id: "cake", day: 17, minute: 47, axis: 36, worth: 0.75, faces: 2)
+        for isStory in [true, false] {
+            for name in ["subject:dog:2024M01", "occasion:subject:dog:2024M01:part1:folded"] {
+                #expect(after(hiding: name, dogs, isStory: isStory, leaving: [sofa]).isEmpty)
+                // The rest of that day is told, and the dog does not come along with it.
+                #expect(after(hiding: name, dogs, isStory: isStory, leaving: [sofa, cake]) == [["cake"]])
+            }
+            #expect(after(hiding: "subject:flower:2024M01", flowers, isStory: isStory, leaving: more).isEmpty)
+            // Flowers were put away, and no dog.
+            cake.minute = 12
+            #expect(after(
+                hiding: "subject:flower:2024M01", flowers, isStory: isStory, leaving: more + [cake]
+            ) == [["cake"]])
+            cake.minute = 47
+        }
+        var other = dog(6, day: 17, worth: 0.75, apart: 1)
+        other.minute = 25
+        #expect(after(hiding: "subject:flower:2024M01", flowers, isStory: true, leaving: [other]) == [["dog6"]])
+    }
+
+    /// What was cut out of a collection keeps its name. Where its pictures are of one day, it
+    /// is about that day.
+    @Test(arguments: ["occasion:subject:dog:2024M01:folded:part-1", "day:17"])
+    func aPartOfACollectionIsAboutItsDay(name: String) {
+        func cake(_ n: Int, _ minute: Double) -> Shot {
+            Shot(id: "cake\(n)", day: 17, minute: minute, axis: 30, towards: 31 + n, turned: 0.7, worth: 0.75, faces: 2)
+        }
+        let later = [cake(1, 20), cake(2, 40)]
+        #expect(after(hiding: name, [cake(0, 0)], isStory: true, leaving: later).isEmpty)
+        #expect(after(hiding: name, [cake(0, 0)], isStory: true, leaving: [later[0]]).isEmpty)
+        // Shown it has told its day, and that sitting is no second post.
+        let all = people(42)
+        let feed = feed(
+            all.map { Self.post($0[0].id, $0.map(\.id)) } + [Self.post(name, ["cake0"])],
+            showing: all.flatMap(\.self) + [cake(0, 0)], leaving: later
+        ).map(\.orderedAssetIDs)
+        #expect(feed.count { $0[0].hasPrefix("cake") } == 1)
+    }
 }

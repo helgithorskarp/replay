@@ -1016,6 +1016,8 @@ extension FeedRanker {
         (outcome.left, outcome.closed) = (left, closed)
         /// The same without what was hidden.
         let visible = told.mapValues { $0.filter { !hidden.contains($0) } }
+        /// Those that get no post now.
+        var shut = closed
         func show(_ ids: [String]) {
             shown.formUnion(ids)
             for id in ids {
@@ -1184,7 +1186,7 @@ extension FeedRanker {
         func tell(_ event: String, _ whole: [String]) {
             let isAsked = whole.count == 1 && asked.contains(whole[0])
             let isCaredFor = isAsked || whole.count == 1 && left.isCaredFor(whole[0])
-            guard hasRoom(for: whole), !closed.contains(event),
+            guard hasRoom(for: whole), !shut.contains(event),
                   isCaredFor || left.hasAReason(whole), !left.areNobodysDay(whole)
             else { return }
             let stills = whole.filter { !desk.isClip($0) }
@@ -1242,6 +1244,9 @@ extension FeedRanker {
                     add(post, to: event)
                 }
             }
+            tellStretches(of: pools, told: told)
+        }
+        func tellStretches(of pools: [String: [String]], told: [String: [String]]) {
             for (event, pool) in stretches(of: pools, left: left, told: told)
             where tellings[event] ?? 0 < tellingsOfAnOccasion {
                 var whole = left.choose(
@@ -1330,6 +1335,8 @@ extension FeedRanker {
         // Of an occasion that has one picture to stop for, that one is enough, as long
         // as the feed stays one of stories and has not shown the scene before.
         var seats = 0
+        /// The weakest of those that got a seat.
+        var lastSeated: String?
         if isComplete, new.count < most {
             let feed = context.postsCounted + (selected + new.map(\.index)).map { prepared[$0].spec }
             let lone = Double(feed.count { $0.orderedAssetIDs.count == 1 })
@@ -1348,6 +1355,7 @@ extension FeedRanker {
                 let count = new.count
                 tell(event, [id])
                 seats -= new.count - count
+                if new.count > count { lastSeated = id }
             }
         }
 
@@ -1600,6 +1608,61 @@ extension FeedRanker {
         )
         outcome.told += last
 
+        // A picture in a collection tells itself and not its day: the dog on the sofa is not
+        // the birthday that was that afternoon. What else such a day holds is told like that
+        // of any other, behind everything, so that nothing moves for it. One picture needs a seat
+        // that is free, or to be better than one that got a seat.
+        if isComplete, !RuleSwitches.isDisabled("last.collectionTellsItself") {
+            func isCollection(_ spec: PostSpec) -> Bool { left.subject(collectedIn: spec) != nil }
+            // Whoever put a collection away has not put its days away, and neither has who put
+            // away a year of flowers.
+            let away = Set(choices.hidden.filter {
+                !isCollection($0.post) && !$0.post.provenance.clusterID.hasPrefix("gathered:")
+            }.flatMap(\.assetIDs))
+            let collectedAway = hidden.subtracting(away)
+            shut = occasions(of: away, left: left)
+            let collected = Set((context.feedState.queue + selected.map { prepared[$0].spec })
+                .filter(isCollection).flatMap(\.orderedAssetIDs)).subtracting(hidden).union(collectedAway)
+            let days = Set(collected.compactMap { context.eventOfAsset[$0] }).union(closed.subtracting(shut))
+            // Its own subject went with it: on those days nothing more of that is told.
+            let putAway = Dictionary(grouping: choices.hidden.map(\.post), by: left.subject(collectedIn:))
+                .compactMap { subject, posts in subject.map {
+                    (name: $0, days: occasions(of: Set(posts.flatMap(\.orderedAssetIDs)), left: left))
+                } }
+            func wentWithIt(_ id: String) -> Bool {
+                putAway.contains {
+                    $0.days.contains(context.eventOfAsset[id] ?? "") && RecurringSubjectBudget.mayJoin(
+                        id, clusterID: $0.name, assetSubjectKeys: assetSubjectKeys, signals: context.signals
+                    )
+                }
+            }
+            func isUntold(_ event: String) -> Bool { collected.isSuperset(of: told[event] ?? []) }
+            let open = pools.filter { days.contains($0.key) }
+                .mapValues { $0.filter { !shown.contains($0) && !wentWithIt($0) } }.filter { !$0.value.isEmpty }
+            let before = new.count
+            tellStretches(of: open, told: told.mapValues { $0.filter { !collected.contains($0) } }
+                .filter { !$0.value.isEmpty })
+            for (event, id) in open.flatMap({ event, pool in pool.map { (event: event, id: $0) } })
+                .filter({ left.carriesAPost($0.id) }).sorted(by: { left.isBetter($0.id, $1.id) })
+            where (seats > 0 || lastSeated.map { left.isBetter(id, $0) } ?? false)
+                && isUntold(event) && !left.isKnown(id, among: shown) {
+                let count = new.count
+                tell(event, [id])
+                seats -= new.count - count
+            }
+            let born = new[before...].map(\.index)
+            for index in born {
+                let more = company(for: prepared[index].spec).filter { !wentWithIt($0) }
+                if !more.isEmpty { grow(index, by: more) }
+            }
+            weave(
+                born, into: &selected,
+                prepared: prepared, assetsByID: assetsByID, context: context,
+                isAboutCompanion: left.isAboutCompanion
+            )
+            outcome.told += born
+        }
+
         // The animal of the house by season, between all the others.
         if isComplete, !RuleSwitches.isDisabled("last.petBySeason") {
             let up = context.feedState.queue
@@ -1662,7 +1725,7 @@ extension FeedRanker {
             }
             for (event, pool) in present.sorted(by: {
                 $0.value.count == $1.value.count ? $0.key < $1.key : $0.value.count > $1.value.count
-            }) where told[event] == nil && !closed.contains(event)
+            }) where told[event] == nil && !shut.contains(event)
                 && pool.count >= leastOfADayOut && hasRoom(for: pool) {
                 let whole = Array(
                     left.choose(from: pool, joining: [], beside: [], shown: shown).prefix(picturesOfADayOut)
@@ -1849,7 +1912,7 @@ extension FeedRanker {
         for asset in inOrder where !shown.contains(asset.stableID) {
             let id = asset.stableID
             guard let event = context.eventOfAsset[id] ?? context.loved[id],
-                  !closed.contains(event), all.isFitWithAHeart(asset),
+                  !shut.contains(event), all.isFitWithAHeart(asset),
                   !context.heartsAreNotes || chosen[id] != nil || all.showsLifeOrAPlace(id),
                   !hidden.contains(where: { all.isSecondLook(id, at: $0) })
             else { continue }
