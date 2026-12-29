@@ -2308,6 +2308,7 @@ final class AppModel {
         input.newAssetIDs = persisted.checkpoint.unrankedAssetIDs ?? []
         // An arrangement around fewer of the posts (`redraftUnread`) tells the others again.
         input.standingAssetIDs = Set(persisted.feedState.queue.flatMap(\.orderedAssetIDs))
+        input.wereChosen = photoAuthorization == .limited
         return input
     }
 

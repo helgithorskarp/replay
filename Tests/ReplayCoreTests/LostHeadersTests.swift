@@ -40,6 +40,65 @@ struct LostHeadersTests {
         }.map { String($0.stableID.prefix { $0 != "-" }) })
     }
 
+    // MARK: - Pictures somebody picked for the app
+
+    /// What is as tall as a screen is still a saved picture, whoever chose it.
+    @Test("Whoever taps a few pictures one by one has vouched for each", arguments: [
+        (20, 0, true, ["card"]), (20, 0, false, ["card", "sent"]),
+        (20, 1, true, ["card", "sent"]), (44, 0, true, ["card", "sent"]),
+    ] as [(Int, Int, Bool, Set<String>)])
+    func theyWereChosen(own: Int, screens: Int, areAll: Bool, accused left: Set<String>) {
+        var input = ReplayPipelineInput(
+            assets: pictures("own", own) + pictures("sent", 5, size: (1600, 1200), header: false)
+                + pictures("card", 2, size: (1080, 1920), header: false)
+                + pictures("screen", screens, size: (1179, 2556), header: false, screen: true),
+            signals: [:], musicTracks: []
+        )
+        input.wereChosen = areAll
+        #expect(Set(input.normalized().assets.filter(\.provenance.headerProvenAbsent)
+            .map { String($0.stableID.prefix { $0 != "-" }) }).subtracting(["screen"]) == left)
+    }
+
+    @Test("What they chose and the feed has told stays when they open the whole library")
+    func whatIsToldStays() throws {
+        func feed(
+            of assets: [AssetRecord], werePicked: Bool, after old: FeedState? = nil
+        ) -> FeedState {
+            var input = ReplayPipelineInput(
+                assets: assets,
+                signals: signals(assets, labels: [SceneLabel("outdoor", confidence: 0.9)]),
+                musicTracks: [MusicTrack(
+                    id: "t", filename: "t.m4a", moodTags: [], bpm: 100, energy: 0.5,
+                    valence: 0.5, loopable: true, license: "CC0"
+                )],
+                feedState: old ?? FeedState()
+            )
+            input.wereChosen = werePicked
+            input.retainedQueueIsLocked = old != nil
+            input.retainedQueueIsFinished = old != nil
+            return ReplayPipeline.run(input).state
+        }
+        func sent(in feed: FeedState) -> Set<String> {
+            Set(feed.queue.flatMap(\.orderedAssetIDs).filter { $0.hasPrefix("sent") })
+        }
+        // A small camera, and the size of what was saved off a link (`PageSizes`).
+        let few = pictures("own", 12, size: (1600, 1200))
+            + pictures("sent", 3, size: (1200, 900), header: false, since: 20)
+        let nobodyPicked = feed(of: few, werePicked: false)
+        #expect(sent(in: nobodyPicked).isEmpty && nobodyPicked.vouchedAssetIDs == nil)
+        let made = feed(of: few, werePicked: true)
+        #expect(sent(in: made) == ["sent-0", "sent-1", "sent-2"])
+
+        // Saved, read again, and carried onto what the reader changed meanwhile.
+        var kept = FeedState().carryingPipelineResult(
+            try JSONDecoder().decode(FeedState.self, from: JSONEncoder().encode(made))
+        )
+        let whole = few + pictures("own later", 100, size: (1600, 1200), since: 30)
+        #expect(sent(in: feed(of: whole, werePicked: false, after: kept)) == sent(in: made))
+        kept.vouchedAssetIDs = nil
+        #expect(sent(in: feed(of: whole, werePicked: false, after: kept)).isEmpty)
+    }
+
     // MARK: - A library that loses headers from its own pictures
 
     @Test("An unsigned picture as large as the signed ones is one of them")

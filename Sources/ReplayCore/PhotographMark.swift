@@ -95,6 +95,7 @@ extension FeedState {
         for at in queue.indices { queue[at].rename(names) }
         func name(_ id: String) -> String { names[id]?[0] ?? id }
         lastShownPositions = Dictionary(lastShownPositions.map { (name($0), $1) }, uniquingKeysWith: max)
+        vouchedAssetIDs = vouchedAssetIDs.map { Set($0.map(name)) }
         var history: [String: [TellingRecord]] = [:]
         for (key, var records) in tellingHistory.sorted(by: { $0.key < $1.key }) {
             for at in records.indices {

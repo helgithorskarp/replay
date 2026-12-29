@@ -488,6 +488,8 @@ var input = ReplayPipelineInput(
     placeNames: placeNames,
     page: page
 )
+// REPLAY_CHOSEN=1   the app was given only these pictures, picked by hand.
+input.wereChosen = environment["REPLAY_CHOSEN"] == "1"
 // REPLAY_HELD=<path>   the feed somebody already has, in the shape of `REPLAY_GIVEN`. It
 // goes through the pipeline once more, as it does when the app is opened after an
 // update: what is still good stays in its place.

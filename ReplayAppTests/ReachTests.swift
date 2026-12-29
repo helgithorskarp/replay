@@ -629,6 +629,10 @@ final class ReachTests: XCTestCase {
         XCTAssertEqual(model.takeBackWhatWaited(), ["waited"])
         XCTAssertEqual(model.makePipelineInput().newAssetIDs, ["waited"])
         XCTAssertEqual(model.makePipelineInput().standingAssetIDs, ["up"])
+        for isLimited in [true, false] {
+            model.photoAuthorization = isLimited ? .limited : .authorized
+            XCTAssertEqual(model.makePipelineInput().wereChosen, isLimited)
+        }
     }
 
     /// They come back to the page they left, and the new memories are the next ones.

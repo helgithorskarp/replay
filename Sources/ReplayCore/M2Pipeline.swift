@@ -73,6 +73,8 @@ public struct ReplayPipelineInput: Sendable {
     /// The pictures of the posts that are up. Where the queue holds only some of those posts,
     /// the others are told once more, and none of them has to earn its place again.
     public var standingAssetIDs: Set<String> = []
+    /// Somebody lets the app see only the pictures they picked for it.
+    public var wereChosen = false
 
     public init(
         assets: [AssetRecord],
@@ -187,7 +189,10 @@ public struct ReplayPipelineInput: Sendable {
             assets: input.assets, configuration: input.configuration
         )
         let lost = RuleSwitches.isDisabled("provenance.lostHeaders")
-            ? nil : LostHeaders(assets: input.assets)
+            ? nil : LostHeaders(
+                assets: input.assets, wereChosen: input.wereChosen,
+                vouchedFor: input.feedState.vouchedAssetIDs ?? []
+            )
         guard prior != nil || lost != nil else { return input }
         func stamped(_ assets: [AssetRecord]) -> [AssetRecord] {
             let estimated = prior?.applied(to: assets) ?? assets
@@ -1448,6 +1453,12 @@ public enum ReplayPipeline {
             for assetID in post.orderedAssetIDs {
                 state.lastShownPositions[assetID] = position
             }
+        }
+        if input.wereChosen, LostHeaders.wereTappedOneByOne(input.assets) {
+            let told = input.assets.filter {
+                $0.isExcusedForItsHeader && state.lastShownPositions[$0.stableID] != nil
+            }
+            state.vouch(for: told.map(\.stableID))
         }
 
         prefilter.decisions += arrived?.decisions ?? []

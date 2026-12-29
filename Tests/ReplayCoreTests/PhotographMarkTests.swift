@@ -230,12 +230,13 @@ struct PhotographMarkTests {
             hiddenAssetIDs: [old], lastShownPositions: [old: 3]
         )
         state.readerChoices.love(word, at: day)
+        state.vouch(for: [old])
         hide(word, in: &state)
         hide(word, isStory: true, in: &state)
         #expect(fields(state) == [
             "queue", "tellingHistory", "likedPostIDs", "hiddenAssetIDs", "excludedDateRanges",
             "lastShownPositions", "streamingReveal", "hiddenPostIDs", "rulesEpoch", "readerChoices",
-            "readThroughAt",
+            "readThroughAt", "vouchedAssetIDs",
         ])
         #expect(fields(state.readerChoices) == ["loved", "hidden", "marks"])
         #expect(fields(state.readerChoices.loved[0]) == ["post", "lovedAt"])

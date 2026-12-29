@@ -1667,6 +1667,14 @@ public struct FeedState: Codable, Hashable, Sendable {
     /// When the feed was made anew for somebody who had read most of the one before.
     /// What they read until then belongs to that one.
     public private(set) var readThroughAt: Date?
+    /// Pictures without a camera's name that somebody picked by hand and the feed has told.
+    /// `nil` for everybody who never gave the app a few pictures only.
+    public internal(set) var vouchedAssetIDs: Set<String>?
+
+    mutating func vouch(for assetIDs: some Collection<String>) {
+        guard !assetIDs.isEmpty else { return }
+        vouchedAssetIDs = (vouchedAssetIDs ?? []).union(assetIDs)
+    }
 
     /// The feed they hold is about to be made anew. Whoever has read most of it would find
     /// the few posts in front that did not get in before, and those never lead. They get
@@ -1709,6 +1717,8 @@ public struct FeedState: Codable, Hashable, Sendable {
         ) ?? nil
         readerChoices = lenient(.readerChoices, ReaderChoices())
         readThroughAt = lenient(.readThroughAt, nil)
+        vouchedAssetIDs = container.contains(.vouchedAssetIDs)
+            ? container.readable(.vouchedAssetIDs) : nil
     }
 
     public init(
@@ -1765,6 +1775,7 @@ public struct FeedState: Codable, Hashable, Sendable {
         }
         carried.lastShownPositions = minted.lastShownPositions
         carried.rulesEpoch = minted.rulesEpoch
+        carried.vouchedAssetIDs = minted.vouchedAssetIDs
         return carried
     }
 

@@ -5,7 +5,7 @@ import Foundation
 /// A picture without a header was usually sent or saved, because a camera signs
 /// what it takes. That is evidence only where the reader's own pictures keep their
 /// headers, and some libraries lose them: they came out of an app, off an old
-/// phone or from a scanner. Three things show it.
+/// phone or from a scanner. Three things show it, and a fourth needs no showing.
 ///
 /// * The unsigned pictures look like the library's own. One is exactly as large as
 ///   the pictures its cameras sign, so that something on the way dropped the
@@ -23,6 +23,8 @@ import Foundation
 /// * Next to nothing in the library is signed. There is no camera to compare with,
 ///   and nobody keeps a doubt. What a camera probably took and nobody has opened may
 ///   well be signed.
+/// * Somebody gave the app a few pictures and no others. They looked at each of them and
+///   chose it, and twelve pictures say nothing about what their phone signs.
 ///
 /// A phone's own screen speaks against a place and against the second case: a story
 /// saved out of an app is as tall as the screen and can keep where it was saved.
@@ -35,6 +37,8 @@ struct LostHeaders: Sendable {
     static let goodPart = 0.25
     /// So much of a library has to be unsigned before there is no camera in it.
     static let hardlyAnySigned = 0.9
+    /// So many can be tapped one by one.
+    static let mostChosen = 50
     /// Fewer signed pictures of one size are a coincidence.
     static let minimumOfOneSize = 3
     /// Twice as tall as wide is a screen, four to three a photograph.
@@ -61,8 +65,14 @@ struct LostHeaders: Sendable {
     private let formerSizes: Set<Size>
     private var ownGoUnsigned = false
     private var nothingIsSigned = false
+    private let vouchedFor: Set<String>
 
-    init(assets: [AssetRecord]) {
+    /// - Parameter vouchedFor: what they chose earlier and the feed has told. It stays
+    ///   theirs when they add hundreds or open the whole library.
+    init(
+        assets: [AssetRecord], wereChosen: Bool = false, vouchedFor: Set<String> = []
+    ) {
+        self.vouchedFor = vouchedFor
         var sizes: [Size: Int] = [:]
         var signed = 0
         for asset in assets where asset.mediaType != .video
@@ -83,9 +93,17 @@ struct LostHeaders: Sendable {
                 >= Self.goodPart * Double(unsigned.count)
         let unopened = RuleSwitches.isDisabled("foreign.unopenedAreOwn")
             ? 0 : assets.count(where: ProvenanceVerdict.isProbablyACameras)
-        nothingIsSigned = ForeignWitness.trueRateLowerBound(
-            attested: unsigned.count, probed: signed + unsigned.count + unopened
-        ) > Self.hardlyAnySigned
+        nothingIsSigned = wereChosen && Self.wereTappedOneByOne(assets)
+            || ForeignWitness.trueRateLowerBound(
+                attested: unsigned.count, probed: signed + unsigned.count + unopened
+            ) > Self.hardlyAnySigned
+    }
+
+    /// Whoever gives the app a screenshot or hundreds of pictures drew a finger over whole
+    /// rows, and vouched for none of them.
+    static func wereTappedOneByOne(_ assets: [AssetRecord]) -> Bool {
+        assets.count <= mostChosen && !assets.contains(where: \.isScreenshot)
+            && !RuleSwitches.isDisabled("provenance.chosenByHand")
     }
 
     private static func sizesOfFormerPhones(
@@ -127,15 +145,15 @@ struct LostHeaders: Sendable {
 
     /// The records with the headers that say nothing put in question.
     func applied(to assets: [AssetRecord]) -> [AssetRecord] {
-        guard ownGoUnsigned || nothingIsSigned || !formerSizes.isEmpty else {
-            return assets
-        }
+        guard ownGoUnsigned || nothingIsSigned || !formerSizes.isEmpty || !vouchedFor.isEmpty
+        else { return assets }
         return assets.map { asset in
             guard Self.isUnsigned(asset) else { return asset }
             if formerSizes.contains(Size(asset)) {
                 return asset.withHeaderUnread(Self.ofAFormerPhone)
             }
-            if nothingIsSigned, Self.isShapedLikeAPhotograph(asset) {
+            if nothingIsSigned || vouchedFor.contains(asset.stableID),
+               Self.isShapedLikeAPhotograph(asset) {
                 return asset.withHeaderUnread()
             }
             guard ownGoUnsigned, looksLikeTheirOwn(asset) else { return asset }
