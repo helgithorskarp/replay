@@ -500,6 +500,10 @@ struct PageSizesTests {
         #expect(before.queue.contains(where: isGiven))
         let after = judged(all, after: retired(before)).queue
         #expect(after.map(\.orderedAssetIDs) == before.queue.map(\.orderedAssetIDs))
+        // Also after a version that told every one of them.
+        let many = deliveries(30, of: 2) + ownCamera, first = judged(many)
+        let again = judged(many, after: retired(first), up: ids(many)).queue
+        #expect(again.map(\.orderedAssetIDs) == first.queue.map(\.orderedAssetIDs))
     }
 
     @Test("A feed that is made again mixes nothing because the old one did")

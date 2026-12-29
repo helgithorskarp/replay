@@ -1362,7 +1362,7 @@ public enum ReplayPipeline {
             )
             FeedRanker.tellGuests(
                 deliveries, marked: guests.marked, loved: guests.loved, beside: guests.standing,
-                up: input.standingAssetIDs, nextWeek: nextWeek, in: &rankingResult,
+                up: isMadeAnew ? [] : input.standingAssetIDs, nextWeek: nextWeek, in: &rankingResult,
                 context: rankingContext
             )
         }
