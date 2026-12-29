@@ -295,6 +295,8 @@ final class DiceLife {
     private var pages: [String: Set<String>] = [:]
     /// Came back because somebody asked for it, and stands where they are.
     private var broughtBack: Set<String> = []
+    /// The photographs of what was asked for. It can come a moment later.
+    private var askedBack: Set<String> = []
     private var datesHaveChanged = false
 
     // What was true before the event.
@@ -489,6 +491,7 @@ final class DiceLife {
             let items = model.hiddenItems
             guard !items.isEmpty else { break }
             let item = items[pick % items.count]
+            askedBack.formUnion(item.assetIDs)
             model.showAgain(item)
             if item.isStory {
                 hiddenStories.removeAll { "story:" + $0.id == item.id }
@@ -503,6 +506,7 @@ final class DiceLife {
             broughtBack.formUnion(Set(phone.posts.map(\.id)).subtracting(orderBefore))
         case .unhideAll:
             guard !model.hiddenItems.isEmpty else { break }
+            askedBack.formUnion(model.hiddenItems.flatMap(\.assetIDs))
             model.showAllHiddenAgain()
             hiddenStories = []
             neverShown = []
@@ -735,6 +739,7 @@ final class DiceLife {
         let model = phone.model
         if let began = phone.takeOrderOfTheVisit() {
             broughtBack = []
+            askedBack = []
             orderBefore = []
             if model.persisted.feedState.readThroughAt != readCountsSince {
                 readCountsSince = model.persisted.feedState.readThroughAt
@@ -811,7 +816,8 @@ final class DiceLife {
     private func checkReadComesLast(_ posts: [PostSpec], all: Bool, _ words: String) {
         let old = Set(orderBefore)
         var first: String?
-        for post in posts where !broughtBack.contains(post.id) {
+        for post in posts where !broughtBack.contains(post.id)
+            && !askedBack.isSuperset(of: post.orderedAssetIDs) {
             let photographs = Set(post.orderedAssetIDs)
             // With one new photograph in it, it comes in as something new.
             let isKnown = read.contains {
