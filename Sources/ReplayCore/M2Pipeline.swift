@@ -1413,9 +1413,9 @@ public enum ReplayPipeline {
         state.readerChoices = rawInput.feedState.readerChoices
         func worded(_ post: PostSpec, moved: Set<String>) -> PostSpec {
             let post = post.keeping(movedClocks, of: moved)
-            return rankingContext.placeNamer?.withoutHome(
-                post, of: post.orderedAssetIDs.compactMap { includedAssetsByID[$0] }
-            ) ?? post
+            let members = post.orderedAssetIDs.compactMap { includedAssetsByID[$0] }
+            guard let namer = rankingContext.placeNamer else { return post }
+            return namer.withItsJourney(namer.withoutHome(post, of: members), of: members)
         }
         // More of its own minute may join a post that nobody has been to. While the library
         // is read, one that was read stays as it was, for whoever swipes back to it. In a

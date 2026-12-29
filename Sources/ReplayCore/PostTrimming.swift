@@ -88,6 +88,8 @@ extension PostSpec {
         // Somebody has read what the day is called. It keeps that name while it is the same
         // day, which it is not when the pictures have been given another date since.
         if wasOneDay, TimePlaceCaption.localEnds(inputs) == ends { inputs.holiday = feast }
+        // The picture of the first town may be the one that is gone.
+        inputs.route = nil
         return post.saying(inputs)
     }
 

@@ -951,6 +951,8 @@ public struct CaptionInputs: Codable, Hashable, Sendable {
     public var movedClocks: [String: MovedClock]?
     /// The sittings in which old prints were scanned, if the post is made of such pictures.
     public var savedIn: [SavingSession]?
+    /// The town a journey ran from and the one it ran to, where no one town is true of it.
+    public var route: [String]?
 
     // MARK: - Facts measured when the post is built
 
@@ -1066,7 +1068,8 @@ public struct CaptionInputs: Codable, Hashable, Sendable {
         placeHomecomingAfterDays: Int? = nil,
         dayWitness: DayWitness? = nil,
         movedClocks: [String: MovedClock]? = nil,
-        savedIn: [SavingSession]? = nil
+        savedIn: [SavingSession]? = nil,
+        route: [String]? = nil
     ) {
         self.startDate = startDate
         self.endDate = endDate
@@ -1108,6 +1111,7 @@ public struct CaptionInputs: Codable, Hashable, Sendable {
         self.dayWitness = dayWitness
         self.movedClocks = movedClocks
         self.savedIn = savedIn
+        self.route = route
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -1152,6 +1156,7 @@ public struct CaptionInputs: Codable, Hashable, Sendable {
         case dayWitness
         case movedClocks
         case savedIn
+        case route
     }
 
     public init(from decoder: Decoder) throws {
@@ -1264,6 +1269,7 @@ public struct CaptionInputs: Codable, Hashable, Sendable {
             [String: MovedClock].self, forKey: .movedClocks
         )
         savedIn = try container.decodeIfPresent([SavingSession].self, forKey: .savedIn)
+        route = try container.decodeIfPresent([String].self, forKey: .route)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -1327,6 +1333,7 @@ public struct CaptionInputs: Codable, Hashable, Sendable {
         try container.encodeIfPresent(dayWitness, forKey: .dayWitness)
         try container.encodeIfPresent(movedClocks, forKey: .movedClocks)
         try container.encodeIfPresent(savedIn, forKey: .savedIn)
+        try container.encodeIfPresent(route, forKey: .route)
     }
 }
 

@@ -680,6 +680,42 @@ public final class PlaceNamer: @unchecked Sendable {
         return post.saying(inputs)
     }
 
+    /// So far apart are the ends of a journey, and not two quarters of a city.
+    private static let farApart = 40.0
+
+    /// A finished post of a few days that got no name, because half of it was in one town and
+    /// half in another: from the one to the other, or the city if one is a part of it. As
+    /// above, nothing was worked out with it.
+    func withItsJourney(_ post: PostSpec, of members: [AssetRecord]) -> PostSpec {
+        guard !RuleSwitches.isDisabled("caption.journey"), var inputs = post.captionInputs,
+              inputs.placeName == nil, inputs.venueName == nil, inputs.savedIn == nil
+        else { return post }
+        let stops = members.filter { Self.position(of: $0) != nil }.sorted {
+            ($0.creationDate, $0.stableID) < ($1.creationDate, $1.stableID)
+        }
+        guard stops.count * 2 > members.count, let first = stops.first, let last = stops.last,
+              last.creationDate.timeIntervalSince(first.creationDate)
+                  < Double(TimePlaceCaption.dayRangeLongest) * 86_400,
+              let from = Self.position(of: first), let to = Self.position(of: last),
+              // What a post of that one picture would say.
+              let start = name(for: [first]).town, let end = name(for: [last]).town, start != end,
+              !Set([start, end]).contains(
+                  placeIdentity.homeOfASmallLibrary.flatMap { townName(at: $0.centre) } ?? ""
+              )
+        else { return post }
+        if ReplayGeography.distanceKilometers(from: from, to: to) >= Self.farApart {
+            inputs.route = [start, end]
+        } else if let city = [(start, end, to), (end, start, from)].first(where: { city, part, spot in
+            resolver.town(city, swallows: part, around: spot)
+                && isTrue(of: members, { reaches(city, from: $0, isCover: $1) })
+        })?.0 {
+            inputs.placeName = city
+        } else {
+            return post
+        }
+        return post.saying(inputs)
+    }
+
     // MARK: - Lookups, once per spot
 
     private func town(at spot: Coordinate) -> PlaceNameResolver.TownAnswer {

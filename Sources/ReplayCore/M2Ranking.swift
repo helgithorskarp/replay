@@ -3059,6 +3059,7 @@ public enum FeedRanker {
                 for: kept, deviceTimeZone: context.deviceTimeZone
             )
         )
+        inputs.route = nil
         inputs.assetCount = kept.count
         inputs.startDate = earliest.creationDate
         inputs.endDate = latest.creationDate

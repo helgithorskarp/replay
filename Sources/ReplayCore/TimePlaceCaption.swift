@@ -48,7 +48,7 @@ public enum TimePlaceCaption {
     /// thing.
     public static func write(inputs: CaptionInputs) -> Written {
         let rung = dateRung(inputs: inputs)
-        guard let place = placeName(inputs: inputs) else {
+        guard let place = heading(inputs: inputs) else {
             return Written(
                 copy: PostCopy(
                     headline: rung.text,
@@ -85,6 +85,14 @@ public enum TimePlaceCaption {
             return capitalizeFirst(value)
         }
         return nil
+    }
+
+    /// What stands over a post: the place that is true of every picture, or else from where to
+    /// where the journey went. Only the first is a place to compare posts by.
+    static func heading(inputs: CaptionInputs) -> String? {
+        if let place = placeName(inputs: inputs) { return place }
+        guard inputs.savedIn == nil, let route = inputs.route, route.count == 2 else { return nil }
+        return "\(capitalizeFirst(route[0])) to \(route[1])"
     }
 
     private static func capitalizeFirst(_ value: String) -> String {
@@ -263,7 +271,7 @@ public enum TimePlaceCaption {
     ) -> DisplayCaption {
         let rung = dateRung(inputs: inputs, locale: locale)
         return DisplayCaption(
-            place: placeName(inputs: inputs).map(typeset),
+            place: heading(inputs: inputs).map(typeset),
             date: typeset(capitalizeFirst(rung.text))
         )
     }
