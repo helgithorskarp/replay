@@ -159,7 +159,7 @@ public enum RuleSwitches {
         "rank.monthMerge", "rank.monthTellingSurvivesCoherence",
         "rank.nearDuplicateMedia", "rank.occasionAlreadyTold",
         "rank.occasionBeforeShape", "rank.occasionClaimSpan", "rank.openerGuard",
-        "rank.openerGuardClusterSpacing", "rank.openerQualityFirst",
+        "rank.openerGuardClusterSpacing", "rank.openerKeepsItsWorth", "rank.openerQualityFirst",
         "rank.openerSpacing", "rank.openerSpacingAfford",
         "rank.openingPrefersPeople",
         "rank.recurringSubjectBudget", "rank.sameShotSweep", "rank.semanticEventCooldown",
@@ -207,6 +207,8 @@ public enum RuleSwitches {
         "wall.screenRecordedClip", "wall.screenshotFaceGuard",
         "wall.screenshotWords", "wall.semanticUtility", "wall.sizeIsOfItsTime",
         "wall.utilityJunkClass", "wall.utilityVision",
+        // takes (2): which of several takes of one moment is shown.
+        "takes.sharpBeforeHappy", "takes.sharpWithoutFaces",
         // vision (1)
         "vision.textReadRepeatsCorroborate",
     ]

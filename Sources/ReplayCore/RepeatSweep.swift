@@ -136,8 +136,11 @@ extension FeedRanker {
                 }) {
                     loved.insert(source)
                 }
+                // Nobody sees a source that cannot be opened now, and the post with it goes.
+                let canBeShown = context.takes.isEmpty || context.takes.contains(source)
+                    || context.arrived.contains(source)
                 // Already up in another post: the last look takes this copy out.
-                if !up.contains(source), !sources.values.contains(source) {
+                if canBeShown, !up.contains(source), !sources.values.contains(source) {
                     sources[id] = source
                 }
             }
@@ -232,6 +235,9 @@ extension FeedRanker {
                     }
                     rivals.removeAll { $0 == best }
                 }
+                if let sharper = SameShot.sharperTake(
+                    of: shown, among: others.filter(isFree), in: shot, worth: context.worth
+                ) { shown = sharper }
                 let unasked = rivals.isEmpty ? [] : ([id] + rivals).filter {
                     context.signals[$0]?.expression == nil
                 }

@@ -1130,6 +1130,17 @@ struct SameShotTests {
             != [copyAlone.headline, copyAlone.subhead])
     }
 
+    @Test("A source that nobody can open now leaves the copy its place")
+    func theSourceThatIsAway() throws {
+        var roll = Roll()
+        roll.add("source", at: 0, print: 1, plate: Scene(1).plate())
+        roll.add("copy", at: 9_000_000, print: 1, off: 0.1, camera: false, plate: Scene(1).plate(gain: 0.95))
+        for (takes, shown) in [(["copy"], "copy"), (["copy", "source"], "source")] {
+            #expect(try roll.rank([("copy", ["copy"])], takes: Set(takes))
+                .posts.map(\.orderedAssetIDs) == [[shown]])
+        }
+    }
+
     @Test("A source is not brought in beside another take of itself")
     func theSourceIsNotASecondTake() throws {
         var roll = Roll()

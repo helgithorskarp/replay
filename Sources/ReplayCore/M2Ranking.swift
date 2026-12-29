@@ -8133,6 +8133,11 @@ public enum FeedRanker {
         var spacingAfter = 0
     }
 
+    /// How much of its `openingValue` an opener may lose to look unlike its neighbours. In
+    /// 18 libraries the three that lost up to .6 are as good a beginning, and the two that
+    /// lose 1.4 and more are not: a post no longer begins with what it is about.
+    private static let openerMayLose = 1.0
+
     /// The repair pass for the conflicts spacing cannot move.
     ///
     /// `spreadRepetition` only delays. When every waiting post opens on the same
@@ -8146,6 +8151,8 @@ public enum FeedRanker {
     ///   so this cannot disagree with `openerFirst`.
     /// * Among frames that clear the window, the best-looking one wins.
     /// * A post that opened on a person keeps opening on a person.
+    /// * Where the editor chose the opener, it gives way to one nearly as good
+    ///   (`openerMayLose`). Is there none, two posts may open alike.
     ///
     /// A single-frame post has nothing to re-pick and is counted as residual. The
     /// caption follows the cover (`refreshCaptionAfterTrim`), because it makes
@@ -8265,7 +8272,10 @@ public enum FeedRanker {
             let order = prepared[index].spec.orderedAssetIDs
             guard order.count > 1, let coverID = order.first else { return nil }
             let coverHasFaces = (context.signals[coverID]?.faceCount ?? 0) > 0
+            let least = RuleSwitches.isDisabled("rank.openerKeepsItsWorth")
+                ? nil : desk.map { $0.openingValue(coverID) - openerMayLose }
             let alternatives = order.dropFirst().filter { id -> Bool in
+                if let least, let desk, desk.openingValue(id) < least { return false }
                 guard let asset = assetsByID[id],
                       let signal = context.signals[id] else { return false }
                 guard PostCandidateGenerator.pageAnchorVerdict(

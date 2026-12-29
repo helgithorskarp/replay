@@ -579,6 +579,18 @@ public enum SameShot {
     /// What a smile may cost of the whole picture, in the units of `worth`. From one
     /// second to the next `worth` differs by nearly half of this on average.
     static let smileIsWorth = 0.1
+    /// How much worse the faces and the whole picture may come out for it. Of 316 pairs of
+    /// takes with a smile in one 13 lie beyond this, and 12 of those smiles are out of focus.
+    static let smileMayCostFaces = 0.25
+    static let smileMayCostLooks = 0.15
+
+    /// No smile makes up for this: a blurred take of what is sharp in the other one.
+    private static func isSpoiled(_ id: String, beside other: String, in context: Context) -> Bool {
+        guard let its = context.signals[id], let theirs = context.signals[other],
+              !RuleSwitches.isDisabled("takes.sharpBeforeHappy") else { return false }
+        return (theirs.faceQuality ?? 0) - (its.faceQuality ?? 0) > smileMayCostFaces
+            || theirs.aestheticScore - its.aestheticScore > smileMayCostLooks
+    }
 
     /// Of the other takes of a shot, the one in which the same people clearly
     /// came out better. Everybody has several pictures of one moment and shows
@@ -603,12 +615,14 @@ public enum SameShot {
             let loss = (worth[id] ?? 0) - (worth[other] ?? 0)
             if smiles, let mine = signal.expression, let theirs = its.expression,
                mine.isComparable(to: theirs) {
-                guard !mine.isHappier(than: theirs) else { return nil }
+                guard !mine.isHappier(than: theirs) || isSpoiled(id, beside: other, in: context)
+                else { return nil }
                 // As happy, no worse a picture, and somebody looks this way again.
                 let looksHere = theirs.mood == mine.mood && theirs.away < mine.away
                     && gain >= 0 && its.aestheticScore >= signal.aestheticScore
                 if theirs.isHappier(than: mine) || looksHere {
-                    guard loss <= smileIsWorth else { return nil }
+                    guard loss <= smileIsWorth, !isSpoiled(other, beside: id, in: context)
+                    else { return nil }
                     return (other, theirs.mood - mine.mood, gain - loss)
                 }
             }
@@ -632,10 +646,55 @@ public enum SameShot {
             left.removeAll { $0 == next }
             // Many small steps may not cost what one is not allowed to.
             guard shown == id || (worth[id] ?? 0) - (worth[next] ?? 0) <= smileIsWorth
+                && !isSpoiled(next, beside: id, in: context)
             else { continue }
             shown = next
         }
         return shown == id ? nil : shown
+    }
+
+    /// How much less detail the soft one of two takes of a view has, how much plainer it
+    /// looks, and how well their outlines agree. In 18 libraries this gives up nothing that
+    /// is sharp. What was only taken from further away has more detail as well, but another
+    /// outline.
+    static let softer: Float = 0.935
+    static let plainer = 0.02
+    static let sameView: Float = 0.75
+
+    /// The take of the same view that is clearly sharper, whatever it shows: of a bird or a
+    /// dish nobody can say who smiles. It has to be as good a picture otherwise, with
+    /// everybody in it as happy.
+    static func sharperTake(
+        of id: String, among others: [String], in context: Context,
+        worth: (String) -> Double?
+    ) -> String? {
+        guard !RuleSwitches.isDisabled("takes.sharpWithoutFaces"), !context.isLoved(id),
+              let asset = context.assets[id], asset.mediaType != .video,
+              let mine = context.signals[id], let pixels = context.plates[id]?.pixels()
+        else { return nil }
+        let detail = pixels.crispness, outline = pixels.outline
+        return others.filter { other in
+            guard other != id, let take = context.assets[other], take.mediaType != .video,
+                  abs(take.creationDate.timeIntervalSince(asset.creationDate)) <= retakeWindow,
+                  // The small copy a friend sent back is not the better take.
+                  max(take.pixelWidth, take.pixelHeight) * 2
+                      >= max(asset.pixelWidth, asset.pixelHeight),
+                  let its = context.signals[other], !isNewCast(mine, its),
+                  its.aestheticScore - mine.aestheticScore >= plainer,
+                  let distance = distance(mine, its), distance <= standingDistance,
+                  (worth(id) ?? 0) - (worth(other) ?? 0) <= pageIsWorth,
+                  let plate = context.plates[other]?.pixels(),
+                  detail <= softer * plate.crispness,
+                  outline.likeness(to: plate.outline) >= sameView else { return false }
+            guard mine.faceQuality != nil || its.faceQuality != nil else { return true }
+            guard let one = mine.expression, let two = its.expression,
+                  let here = mine.faceQuality, let there = its.faceQuality else { return false }
+            return two.isAsHappy(as: one) && there >= here - FaceQuality.clearlyBetter
+        }.max {
+            let one = context.signals[$0]?.aestheticScore ?? 0
+            let two = context.signals[$1]?.aestheticScore ?? 0
+            return (one, $1) < (two, $0)
+        }
     }
 
     /// Other photographs of a view with nobody in it, from the same moment.

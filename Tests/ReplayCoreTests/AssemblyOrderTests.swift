@@ -409,6 +409,26 @@ struct AssemblyOrderTests {
         #expect(fired > 0, "the pass never ran, so nothing was asserted")
     }
 
+    /// Two birthdays open on a cake. The second may open on another picture, but not on the
+    /// weakest it has.
+    @Test("no post begins with a much weaker picture to look unlike its neighbour")
+    func anOpenerKeepsItsWorth() throws {
+        func openers(other: Double) throws -> Set<String?> {
+            var roll = Roll()
+            for (at, name) in ["one", "two"].enumerated() {
+                let day = 9_000_000 * Double(at)
+                roll.add("cake \(name)", at: day, print: 1, off: 0.4 * Double(at), faces: 1, shape: (3_000, 4_000))
+                roll.add("other \(name)", at: day + 4_000, print: 2 + at, faces: 1, shape: (3_000, 4_000))
+            }
+            return Set(try roll.rank(
+                ["one", "two"].map { ($0, ["cake \($0)", "other \($0)"]) },
+                worth: ["cake one": 0.9, "cake two": 0.9, "other one": 0.6, "other two": other]
+            ).posts.map(\.orderedAssetIDs.first))
+        }
+        #expect(try openers(other: 0.85) == ["cake one", "other two"])
+        #expect(try openers(other: 0.6) == ["cake one", "cake two"])
+    }
+
     @Test("the leftovers do not pile at the end")
     func sequencerSpreadsTheLeftoverClass() throws {
         var input = Self.syntheticRoll(seed: 47)

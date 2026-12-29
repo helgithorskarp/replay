@@ -68,6 +68,61 @@ struct BetterTakeTests {
         ) == "smiles")
     }
 
+    @Test("No laugh makes up for a face out of focus or a picture too dark to show")
+    func theBlurredLaugh() {
+        for (looks, quality) in [(0.75, 0.15), (0.46, 0.55)] {
+            var roll = Roll()
+            roll.add("crisp", at: 0, print: 1, faces: 1, aesthetic: 0.77, quality: 0.60)
+            roll.add("spoiled", at: 3, print: 1, off: 0.2, faces: 1, aesthetic: looks, quality: quality)
+            roll.add("nearly", at: 6, print: 1, off: 0.2, faces: 1, aesthetic: 0.70, quality: 0.40)
+            roll.smile("crisp", FaceExpression(faces: 1, smiling: 1))
+            roll.smile("spoiled", FaceExpression(faces: 1, smiling: 1, laughing: 1))
+            roll.smile("nearly", FaceExpression(faces: 1))
+            #expect(take("crisp", of: roll) == nil)
+            #expect(take("spoiled", of: roll) == (quality < 0.3 ? "crisp" : nil))
+            // What is only a little plainer is worth it.
+            roll.smile("nearly", FaceExpression(faces: 1, smiling: 1, laughing: 1))
+            #expect(take("crisp", of: roll) == "nearly")
+        }
+    }
+
+    @Test("Beside a dull take without a smile the happier one is still found")
+    func fromADullOneToALaugh() {
+        var roll = Roll()
+        roll.add("dull", at: 0, print: 1, faces: 1, aesthetic: 0.46, quality: 0.50)
+        roll.add("laughs", at: 3, print: 1, off: 0.2, faces: 1, aesthetic: 0.72, quality: 0.48)
+        roll.smile("dull", FaceExpression(faces: 1))
+        roll.smile("laughs", FaceExpression(faces: 1, smiling: 1, laughing: 1))
+        #expect(take("dull", of: roll) == "laughs")
+    }
+
+    /// A bird on the water: the first press missed the focus, and the next did not.
+    @Test("Of a view with nobody in it the sharp take is shown")
+    func theSharpBird() throws {
+        func shown(
+            looks: Double = 0.79, loved: Bool = false, plate: GreyPlate? = Scene(7).plate(),
+            faces: Int = 0, after seconds: Double = 15
+        ) throws -> [String] {
+            var roll = Roll()
+            roll.add("soft", at: 0, print: 1, aesthetic: 0.71, star: loved,
+                     plate: Scene(7).plate().outOfFocus(), label: "bird")
+            roll.add("sharp", at: seconds, print: 1, off: 0.38, faces: faces, aesthetic: looks,
+                     plate: plate, label: "bird")
+            return try roll.rank([("day", ["soft"])], takes: ["soft", "sharp"])
+                .posts.flatMap(\.orderedAssetIDs)
+        }
+        #expect(try shown() == ["sharp"])
+        // It has to be the better picture for whoever looks at the whole of it as well.
+        #expect(try shown(looks: 0.71) == ["soft"])
+        #expect(try shown(loved: true) == ["soft"])
+        #expect(try shown(plate: nil) == ["soft"])
+        #expect(try shown(plate: Scene(7).plate().outOfFocus()) == ["soft"])
+        // Another view has more detail too, and somebody has come into the third.
+        #expect(try shown(plate: Scene(8).plate()) == ["soft"])
+        #expect(try shown(faces: 2) == ["soft"])
+        #expect(try shown(after: 90) == ["soft"])
+    }
+
     @Test("A smile does not count while somebody else turns away for it, a laugh does")
     func theOtherTurnsAway() {
         var roll = Roll()
