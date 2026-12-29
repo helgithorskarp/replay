@@ -165,17 +165,38 @@ struct VisitOrderTests {
         #expect(arranged([posts[0]], words: ["a-a": "grave"]).map(\.id) == ["a"])
     }
 
+    /// The picture of that day may be part of a trip of six days, and the trip is about it
+    /// too. A post of the day alone comes before the trip.
     @Test
-    func aPostSpanningDaysIsNotAnAnniversary() {
-        let trip = post("trip")
-        let other = post("other")
-        var assets = records([other, trip], daysAgo: ["trip": 730])
-        assets["trip-b"]?.creationDate = now.addingTimeInterval(-728 * day)
-        let order = VisitOrder.arrange(
-            queue: [other, trip], assets: assets, tellingHistory: [:],
-            lastVisitAt: nil, now: now, deviceTimeZone: zone
-        )
-        #expect(order.map(\.id) == ["other", "trip"])
+    func aTripThroughThisDayOpensTheVisit() {
+        let trip = post("trip"), other = post("other"), own = post("own")
+        /// What opens the visit when the trip has pictures so many days ago.
+        func first(
+            _ ages: (Double, Double), of queue: [PostSpec], read: [(PostSpec, Double?)] = []
+        ) -> String? {
+            var assets = records(queue, daysAgo: ["own": 730])
+            assets["trip-a"]?.creationDate = now.addingTimeInterval(-ages.0 * day)
+            assets["trip-b"]?.creationDate = now.addingTimeInterval(-ages.1 * day)
+            return VisitOrder.arrange(
+                queue: queue, assets: assets, tellingHistory: history(read),
+                lastVisitAt: nil, now: now, deviceTimeZone: zone
+            ).first?.id
+        }
+        #expect(first((730, 728), of: [other, trip]) == "trip")
+        #expect(first((733, 730), of: [other, trip]) == "trip")
+        #expect(first((743, 730), of: [other, trip]) == "trip")
+        // Longer than two weeks, around the day and not on it, over two years, or this year.
+        #expect(first((744, 730), of: [other, trip]) == "other")
+        #expect(first((731, 729), of: [other, trip]) == "other")
+        #expect(first((1_095, 730), of: [other, trip]) == "other")
+        #expect(first((0, 1), of: [other, trip]) == "other")
+        // The day itself comes first, read or not, unless that was today.
+        #expect(first((730, 728), of: [trip, other, own]) == "own")
+        #expect(first((730, 728), of: [trip, other, own], read: [(own, 3)]) == "own")
+        #expect(first((730, 728), of: [other, trip, own], read: [(own, 0)]) == "trip")
+        #expect(first((730, 728), of: [other, trip], read: [(trip, 15)]) == "trip")
+        #expect(first((730, 728), of: [other, trip], read: [(trip, 3)]) == "other")
+        #expect(first((730, 728), of: [other, trip], read: [(trip, 0)]) == "other")
     }
 
     @Test
@@ -187,6 +208,113 @@ struct VisitOrderTests {
             arranged([remade, unread], read: [(old, 4)]).map(\.id)
                 == ["unread", "remade"]
         )
+        // The same when they were read one by one, and not when it was one of the three.
+        let lone = ["2", "3", "4"].map { post($0, assets: [$0]) }
+        let three = post("three", assets: ["2", "3", "4"])
+        #expect(arranged([three, unread], read: lone.map { ($0, 4) }).map(\.id) == ["unread", "three"])
+        #expect(arranged([three, unread], read: [(lone[1], 4)]).map(\.id) == ["three", "unread"])
+    }
+
+    /// Somebody read the one picture of a trip. The feed made anew tells it with four more,
+    /// of another occasion, with the same id and the same opener, and those they never saw.
+    @Test
+    func aJoinedPostIsReadWhenHalfOfItWas() {
+        let snow = post("snow", assets: ["1"]), rest = post("rest", assets: ["2", "3", "4", "5"])
+        let unread = post("unread")
+        func trip(_ parts: [PostSpec]) -> PostSpec {
+            var trip = snow
+            trip.orderedAssetIDs = parts.flatMap(\.orderedAssetIDs)
+            trip.madeOf = parts
+            trip.provenance.clusterID = "occasion:cluster-snow:folded"
+            return trip
+        }
+        let five = trip([snow, rest]), two = trip([snow, post("ice", assets: ["2"])])
+        #expect(arranged([five, unread], read: [(snow, 4)]).map(\.id) == ["snow", "unread"])
+        #expect(arranged([five, unread], read: [(rest, 4)]).map(\.id) == ["unread", "snow"])
+        #expect(arranged([five, unread], read: [(five, 4)]).map(\.id) == ["unread", "snow"])
+        #expect(arranged([two, unread], read: [(snow, 4)]).map(\.id) == ["unread", "snow"])
+        // One that only got a picture back is the post they read.
+        var back = trip([snow, rest])
+        back.madeOf = [snow]
+        #expect(arranged([back, unread], read: [(snow, 4)]).map(\.id) == ["unread", "snow"])
+    }
+
+    /// Three lone pictures, each read as a post of its own, now stand in one. Together they
+    /// are not new, and it goes by the last of the three.
+    @Test
+    func aPostGatheredFromReadPostsIsRead() {
+        let parts = (1...3).map { post("flower \($0)", assets: ["\($0)"]) }, unread = post("unread")
+        var gathered = parts[0]
+        gathered.orderedAssetIDs = parts.flatMap(\.orderedAssetIDs)
+        gathered.madeOf = parts
+        func read(_ count: Int) -> [String: Date] {
+            var state = FeedState(queue: parts + [unread])
+            for (index, part) in parts.prefix(count).enumerated() {
+                state = TellingHistory.record(
+                    part, in: state, wasSeen: true, seenAt: now.addingTimeInterval(Double(index - 9) * day)
+                )
+            }
+            return VisitOrder.readDates(
+                queue: [gathered, unread], tellingHistory: state.tellingHistory
+            )
+        }
+        #expect(read(3) == [gathered.id: now.addingTimeInterval(-7 * day)])
+        #expect(read(2) == [gathered.id: now.addingTimeInterval(-8 * day)])
+        #expect(read(1).isEmpty)
+    }
+
+    /// A joined post that goes by the name of its first part shares a record with it. The
+    /// record holds what was on screen: the first part alone, until somebody read the whole.
+    @Test
+    func aJoinedPostReadToTheEndIsRead() {
+        let snow = post("snow", assets: ["1"]), rest = post("rest", assets: ["2", "3", "4", "5"])
+        let unread = post("unread")
+        var trip = snow
+        trip.orderedAssetIDs += rest.orderedAssetIDs
+        trip.madeOf = [snow, rest]
+        for wasRead in [true, false] {
+            var state = TellingHistory.record(
+                snow, in: FeedState(queue: [trip, unread]), wasSeen: wasRead,
+                seenAt: wasRead ? now.addingTimeInterval(-4 * day) : nil
+            )
+            #expect(VisitOrder.readDates(
+                queue: state.queue, tellingHistory: state.tellingHistory
+            ).isEmpty)
+            let yesterday = now.addingTimeInterval(-day)
+            state = TellingHistory.markSeen(postIDs: [trip.id], at: yesterday, in: state)
+            #expect(VisitOrder.readDates(
+                queue: state.queue, tellingHistory: state.tellingHistory
+            ) == [trip.id: yesterday])
+            // A pass that began before it was read brings the record it began with.
+            let carried = state.carryingPipelineResult(TellingHistory.record(
+                snow, in: FeedState(queue: [trip, unread]), wasSeen: wasRead
+            ))
+            #expect(VisitOrder.readDates(
+                queue: carried.queue, tellingHistory: carried.tellingHistory
+            ) == [trip.id: yesterday])
+        }
+    }
+
+    /// A trip is about each of its days, and opens the visit on one of them.
+    @Test
+    func aTripOpensTheVisitOnceAndNotEveryDay() {
+        let trip = post("trip", assets: (0..<8).map { "day\($0)" })
+        let posts = [trip] + (0..<12).map { post("p\($0)") }
+        var assets = records(posts)
+        for at in 0..<8 {
+            assets["day\(at)"]?.creationDate = now.addingTimeInterval(Double(at - 730) * day)
+        }
+        var state = FeedState(queue: posts), opened: [String] = []
+        for visit in 0..<9 {
+            let today = now.addingTimeInterval(Double(visit) * day)
+            state.queue = VisitOrder.arrange(
+                queue: state.queue, assets: assets, tellingHistory: state.tellingHistory,
+                lastVisitAt: today.addingTimeInterval(-day), now: today, deviceTimeZone: zone
+            )
+            opened.append(state.queue[0].id)
+            state = TellingHistory.markSeen(postIDs: [opened[visit]], at: today, in: state)
+        }
+        #expect(opened == ["trip"] + (0..<8).map { "p\($0)" })
     }
 
     /// Over many shapes of feed: a permutation, the same one every time, and
@@ -298,6 +426,42 @@ struct VisitOrderTests {
                 == ["a", "b", "new", "old1"]
         )
         #expect(slipped(found, into: feed, visible: "a", new: []) == ["a", "b"])
+    }
+
+    /// What a post of `before` is after a catch-up made `after` of it, having read "new".
+    private func standing(_ before: [String], made after: [String]) -> PostSpec {
+        var month = post("month", assets: after)
+        month.headline = "February to March"
+        return VisitOrder.slippingIn(
+            [post("a"), month], into: [post("a"), post("month", assets: before)],
+            startingIDs: ["a", "month"], visibleID: "a", newAssetIDs: ["new"], others: 0,
+            isUnread: { _ in true }
+        )[1]
+    }
+
+    /// The feed had a month of three. A fourth picture that was there when it was made is no
+    /// reason for the month to change, nor for what it says.
+    @Test
+    func aPostThatStandsTakesInNoOldPicture() {
+        let post = standing(["1", "2", "3"], made: ["1", "old", "2", "3"])
+        #expect(post.orderedAssetIDs == ["1", "2", "3"])
+        #expect(post.headline == "month")
+    }
+
+    @Test
+    func aPostThatStandsTakesInANewPicture() {
+        #expect(standing(["1", "2", "3"], made: ["1", "2", "new", "3"]).orderedAssetIDs == ["1", "2", "new", "3"])
+        let post = standing(["1", "2"], made: ["1", "2", "old", "new"])
+        #expect(post.orderedAssetIDs == ["1", "2", "old", "new"])
+        #expect(post.headline == "February to March")
+    }
+
+    @Test
+    func aPostThatLostAPictureIsTheOneThatWasMadeOfTheRest() {
+        #expect(standing(["1", "2", "3"], made: ["1", "3"]).orderedAssetIDs == ["1", "3"])
+        #expect(standing(["1", "2", "3"], made: ["1", "old", "3"]).orderedAssetIDs == ["1", "old", "3"])
+        // The same pictures in another order, or with other words, are the version just made.
+        #expect(standing(["1", "2"], made: ["2", "1"]).headline == "February to March")
     }
 
     /// A post of two that lost one leaves the feed, and its other photograph

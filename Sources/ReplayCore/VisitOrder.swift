@@ -15,6 +15,10 @@ public enum VisitOrder {
     /// How many new posts may stand next to each other.
     public static let newPostsInARow = 3
 
+    /// A trip told in one post is about each of its days when it is shorter than this. Half
+    /// a day less than fourteen, for the night on which the clocks change.
+    private static let longestTrip: TimeInterval = 13.5 * 86_400
+
     // MARK: Read or not
 
     /// When each post in `queue` was last on screen, for the ones that were.
@@ -24,6 +28,10 @@ public enum VisitOrder {
     /// after an update has remade the feed: the posts are new objects with new
     /// ids, and somebody who read their whole feed yesterday should not be
     /// told that none of it was.
+    ///
+    /// Three posts of one picture each may have become one. They count together, in
+    /// however many tellings they were read. And a post made of several opens like the first
+    /// of them: somebody who read that one has not seen the others.
     public static func readDates(
         queue: [PostSpec],
         tellingHistory: [String: [TellingRecord]]
@@ -36,10 +44,8 @@ public enum VisitOrder {
         var byTelling: [TellingIdentity: Date] = [:]
         var recordsByAsset: [String: [Int]] = [:]
         for (index, record) in seen.enumerated() {
-            let identity = TellingIdentity(
-                seed: record.seed, opening: record.openingAssetID
-            )
             let date = record.seenAt ?? .distantPast
+            let identity = TellingIdentity(seed: record.seed, opening: record.openingAssetID)
             byTelling[identity] = max(byTelling[identity] ?? .distantPast, date)
             for assetID in record.assetIDs {
                 recordsByAsset[assetID, default: []].append(index)
@@ -48,10 +54,9 @@ public enum VisitOrder {
         var result: [String: Date] = [:]
         for post in queue {
             guard let opening = post.orderedAssetIDs.first else { continue }
-            var latest = byTelling[
-                TellingIdentity(seed: post.seed, opening: opening)
-            ]
             let members = Set(post.orderedAssetIDs)
+            var latest = post.madeOf?.count ?? 0 > 1
+                ? nil : byTelling[TellingIdentity(seed: post.seed, opening: opening)]
             var shared: [Int: Int] = [:]
             for assetID in members {
                 for index in recordsByAsset[assetID] ?? [] {
@@ -61,6 +66,10 @@ public enum VisitOrder {
             for (index, count) in shared where count * 2 >= members.count {
                 let date = seen[index].seenAt ?? .distantPast
                 latest = max(latest ?? .distantPast, date)
+            }
+            let read = members.compactMap { recordsByAsset[$0] }
+            if latest == nil, read.count * 2 >= members.count {
+                latest = read.joined().map { seen[$0].seenAt ?? .distantPast }.max()
             }
             if let latest { result[post.id] = latest }
         }
@@ -131,10 +140,11 @@ public enum VisitOrder {
 
     /// The post that is about today's date in an earlier year.
     ///
-    /// One day told in one post, so its caption and the calendar agree. An
+    /// One day told in one post, so its caption and the calendar agree, or else a
+    /// trip of at most two weeks that has a photograph of the day. Of either an
     /// unread one comes first, then the one read longest ago; one already
-    /// read today is not offered twice on the same day. Nobody is reminded of a
-    /// hard day by its date.
+    /// read today is not offered twice on the same day, nor a trip on each of its days.
+    /// Nobody is reminded of a hard day by its date.
     static func anniversaryPost(
         in queue: [PostSpec],
         assets: [String: AssetRecord],
@@ -145,37 +155,43 @@ public enum VisitOrder {
     ) -> String? {
         let device = ReplayMath.calendar(timeZone: deviceTimeZone)
         let today = device.dateComponents([.year, .month, .day], from: now)
-        var best: (date: Date, id: String)?
+        var best: (key: (Int, Int, Date), id: String)?
         lazy var sittings = RuleSwitches.isDisabled("visit.savedDay")
             ? [] : SavingSession.all(in: assets.values)
         for post in queue {
-            var isThisDay = !post.orderedAssetIDs.isEmpty
+            var days: Set<Date> = []
+            var hasThisDay = false
             var year: Int?
             for assetID in post.orderedAssetIDs {
                 guard let record = assets[assetID] else {
-                    isThisDay = false
+                    hasThisDay = false
                     break
                 }
                 let zone = record.timeZoneIdentifier
                     .flatMap(TimeZone.init(identifier:)) ?? deviceTimeZone
                 let day = ReplayMath.calendar(timeZone: zone)
                     .dateComponents([.year, .month, .day], from: record.creationDate)
-                guard day.month == today.month, day.day == today.day,
-                      let captured = day.year, captured < (today.year ?? 0),
+                guard let captured = day.year, captured < (today.year ?? 0),
                       year == nil || year == captured
                 else {
-                    isThisDay = false
+                    hasThisDay = false
                     break
                 }
                 year = captured
+                days.insert(device.date(from: day) ?? record.creationDate)
+                hasThisDay = hasThisDay || day.month == today.month && day.day == today.day
             }
-            guard isThisDay, !hardDays.isHard(post) else { continue }
+            guard hasThisDay, let first = days.min(), let last = days.max(),
+                  last.timeIntervalSince(first) < longestTrip, !hardDays.isHard(post)
+            else { continue }
             // A year since the scanning is no anniversary of what the old prints show.
             let pictures = post.orderedAssetIDs.compactMap { assets[$0] }
             guard !SavingSession.made(pictures, in: sittings) else { continue }
-            guard let date = readAt[post.id] else { return post.id }
-            guard date < device.startOfDay(for: now) else { continue }
-            if best.map({ date < $0.date }) ?? true { best = (date, post.id) }
+            let date = readAt[post.id]
+            let rest = days.count > 1 ? longestTrip : 0
+            if let date, date >= device.startOfDay(for: now) - rest { continue }
+            let key = (min(days.count, 2), date == nil ? 0 : 1, date ?? .distantPast)
+            if best.map({ key < $0.key }) ?? true { best = (key, post.id) }
         }
         return best?.id
     }
@@ -224,7 +240,12 @@ public enum VisitOrder {
                 kept.append(post)
                 heldAssets.formUnion(post.orderedAssetIDs)
             } else if let carried = resultByID[post.id] {
-                kept.append(carried)
+                // Pictures it was made without, and nothing new, are no reason to change it. When
+                // a post has left, what was good in that one may stand in this one now.
+                let own = Set(post.orderedAssetIDs), its = Set(carried.orderedAssetIDs)
+                let gainedOnlyOldOnes = own.isStrictSubset(of: its)
+                    && its.subtracting(own).isDisjoint(with: newAssetIDs)
+                kept.append(gainedOnlyOldOnes && others <= 0 ? post : carried)
             } else {
                 continue
             }

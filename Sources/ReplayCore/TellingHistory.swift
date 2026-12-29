@@ -31,6 +31,9 @@ public enum TellingHistory {
             // the reader reaching a post that ranking banked earlier is
             // precisely the upgrade the flag exists to carry.
             if wasSeen {
+                // What was on screen, which may be more than the post was made with.
+                records[index].assetIDs = Set(post.orderedAssetIDs)
+                    .union(records[index].wasSeen ? records[index].assetIDs : [])
                 records[index].wasSeen = true
                 records[index].seenAt = seenAt ?? records[index].seenAt
             }

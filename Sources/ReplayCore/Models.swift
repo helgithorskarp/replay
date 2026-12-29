@@ -1754,6 +1754,7 @@ public struct FeedState: Codable, Hashable, Sendable {
             return
         }
         tellingHistory[key]?[index].wasSeen = true
+        tellingHistory[key]?[index].assetIDs = record.assetIDs
         if let seenAt = record.seenAt {
             tellingHistory[key]?[index].seenAt = seenAt
         }
