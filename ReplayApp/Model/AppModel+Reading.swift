@@ -849,8 +849,9 @@ extension AppModel {
         )
         // A picture that could not be measured behind the lock screen is asked about
         // again as well: without it the page would stay a small one until the next start.
+        // What was called off here, because enough is read, was refused by nobody.
         let isUnread = asked.words && words == nil
-        if isUnread || asked.framing && measured == nil && isHere, !wasRefused {
+        if isUnread || asked.framing && measured == nil && isHere, !wasRefused, !Task.isCancelled {
             wasRefused = await vision.isRefusedInBackground(whenReading: isUnread)
         }
         return ReadPhotograph(

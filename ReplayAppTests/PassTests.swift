@@ -143,6 +143,35 @@ final class PassTests: XCTestCase {
         XCTAssertGreaterThan(model.persisted.checkpoint.scoredAssetIDs.count, 1, "and that is kept")
     }
 
+    /// The first feed is ready while the app is behind another one, and what was still on its
+    /// way is called off. The pass took that for a refusal and ended before the feed opened.
+    func testWhatWasCalledOffBehindAnotherAppWasRefusedByNobody() async {
+        let clip = AssetRecord(
+            stableID: "clip", creationDate: .now, mediaType: .video, duration: 5
+        )
+        let model = makeModel([clip], posts: [["clip"]])
+        model.persisted.checkpoint.lastCompletedAt = nil
+        model.waitIsFinishing = true
+        model.vision = VisionAdapter(reader: WordReader { _, _ in [] }, isInBackground: { true })
+        let isAsked = OSAllocatedUnfairLock(initialState: false)
+        model.picturesToRead.film = { _, _ in
+            isAsked.withLock { $0 = true }
+            try? await Task.sleep(for: .seconds(60))
+            return nil
+        }
+        let pass = Task {
+            _ = await model.read(
+                ["clip"], width: { 1_024 }, isOutdated: { isAsked.withLock { $0 } },
+                passGen: model.passGeneration
+            )
+            return Task.isCancelled
+        }
+        let wasStopped = await pass.value
+        XCTAssertTrue(isAsked.withLock { $0 })
+        XCTAssertFalse(wasStopped)
+        XCTAssertTrue(model.needsWords("clip"), "it is asked again")
+    }
+
     /// Somebody may be back before the pass has ended, and then nothing else begins it again.
     func testAPassThatStoppedGoesOnWhenTheAppIsInFront() async {
         for isInFront in [true, false] {
