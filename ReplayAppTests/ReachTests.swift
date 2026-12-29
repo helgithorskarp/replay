@@ -308,6 +308,70 @@ final class ReachTests: XCTestCase {
         }
     }
 
+    /// Two people at the two sides, whom the poster does not show, and somebody who comes
+    /// near the lens for a moment. All of them are what its page is cut by.
+    @MainActor
+    func testWhoWasSeenInAWideClipIsNotCutOutOfItsPage() async throws {
+        let (model, left, right, near) = try await wideClip()
+        model.persisted.signals["clip"]?.textReadLongestSide = 1_024
+        let looked = OSAllocatedUnfairLock(initialState: 0)
+        // Far behind them on the poster somebody stands who is nobody's reason to cut less.
+        let still = PhotoFraming(people: [near, NormalizedRect(x: 0.96, y: 0.4, width: 0.02, height: 0.1)])
+        _ = await FramingReader.$pretended.withValue((still, { _ in
+            looked.withLock { $0 += 1; return $0 } == 2 ? [left, near, right] : [left, right]
+        })) {
+            await model.readOn(posts: 1, width: { 1 }, passGen: model.passGeneration)
+        }
+        XCTAssertEqual(looked.withLock { $0 }, 3)
+        let framing = try XCTUnwrap(model.persisted.signals["clip"]?.framing)
+        XCTAssertEqual(framing.people, [near, left, right, near, left, right])
+        let page = try XCTUnwrap(PageComposer.compose([TemplateFrame(
+            aspect: 16.0 / 9, framing: framing, isVideo: true, pixelWidth: 3_840
+        )], shape: .full, on: .reference))
+        XCTAssertLessThanOrEqual(page.crops[0].x, left.x + 1e-9)
+        XCTAssertGreaterThanOrEqual(page.crops[0].x + page.crops[0].width, right.x + right.width - 1e-9)
+    }
+
+    /// Its poster is on the phone and its film is not. Who else is in it is asked when the
+    /// film has come.
+    @MainActor
+    func testAWideClipIsLookedThroughWhenItsFilmComesLater() async throws {
+        DeferredFetchGate.shared.pretended = Self.underground
+        let (model, left, right, _) = try await wideClip()
+        let film = model.picturesToRead.film
+        let looked = OSAllocatedUnfairLock(initialState: 0)
+        await FramingReader.$pretended.withValue((PhotoFraming(), { _ in
+            looked.withLock { $0 += 1 }
+            return [left, right]
+        })) {
+            model.picturesToRead.film = { _, _ in nil }
+            _ = await model.read(["clip"], width: { 1 }, passGen: model.passGeneration)
+            XCTAssertEqual(looked.withLock { $0 }, 0)
+            XCTAssertTrue(model.needsWords("clip"))
+            model.picturesToRead.film = film
+            _ = await model.read(["clip"], width: { 1 }, passGen: model.passGeneration)
+        }
+        XCTAssertEqual(looked.withLock { $0 }, 3)
+    }
+
+    @MainActor
+    private func wideClip()
+        async throws -> (AppModel, left: NormalizedRect, right: NormalizedRect, near: NormalizedRect) {
+        let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).mov")
+        addTeardownBlock { try? FileManager.default.removeItem(at: url) }
+        try await ShareExportTests.makeClip(at: url)
+        let model = makeModel(["clip"], copies: [], cloud: Cloud(), mediaType: .video)
+        model.persisted.assets[0].pixelWidth = 3_840
+        model.persisted.assets[0].pixelHeight = 2_160
+        model.rebuildAssetIndex()
+        model.picturesToRead.film = { _, _ in AVURLAsset(url: url) }
+        return (
+            model, NormalizedRect(x: 0.05, y: 0.35, width: 0.1, height: 0.42),
+            NormalizedRect(x: 0.8, y: 0.35, width: 0.1, height: 0.42),
+            NormalizedRect(x: 0.35, y: 0, width: 0.3, height: 1)
+        )
+    }
+
     // MARK: What comes down while nobody looks
 
     /// The feed was made without them, and what somebody gives the reader is told only when

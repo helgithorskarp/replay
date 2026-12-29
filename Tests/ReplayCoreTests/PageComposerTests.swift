@@ -438,7 +438,7 @@ struct OnePictureTests {
         // From one side to the other it stands whole.
         #expect(try seen([box(-0.01, 0.2, 0.2, 0.7), box(0.85, 0.2, 0.16, 0.7)]).crops == [.full])
         // One alone, somebody small behind them and a clip with nobody are seen as before.
-        for (people, aspect) in [([right], 16.0 / 9), ([right, box(0.02, 0.4, 0.04, 0.1)], 16.0 / 9), ([], 1.5)] {
+        for (people, aspect) in [([right], 16.0 / 9), (CropWindow.peopleThatMatter(in: [right, box(0.02, 0.4, 0.04, 0.1)]), 16.0 / 9), ([], 1.5)] {
             let page = try seen(people, aspect)
             #expect(page.name == "clip")
             #expect(abs(page.crops[0].width * aspect - max(0.75, phone.width / phone.roomHeight)) < 1e-6)
@@ -450,6 +450,28 @@ struct OnePictureTests {
         #expect(unmeasured.name == "clip" && faces.allSatisfy { lost($0, unmeasured.crops[0]) < 1e-9 })
         // Beside the face there are hair and a shoulder.
         #expect(unmeasured.crops[0].x + unmeasured.crops[0].width > 0.94)
+    }
+
+    /// They stand further off than somebody who comes near the lens at another moment, or
+    /// far off with nobody else there.
+    @Test("Nobody is cut out of a wide clip for being small", arguments: phones)
+    func nobodySmallIsCutOut(phone: PageSize) throws {
+        let (left, right) = (box(0.05, 0.35, 0.1, 0.42), box(0.8, 0.35, 0.1, 0.42))
+        let (farLeft, farRight) = (box(0.05, 0.4, 0.05, 0.25), box(0.85, 0.4, 0.05, 0.25))
+        let near = box(0.35, 0, 0.3, 1)
+        for (people, eye) in [
+            ([left, right, near, left, right], 0...1.0), ([left, right, near], 0.4...0.6),
+            ([farLeft, farRight], 0...1), ([farLeft, farRight, near], 0...1),
+        ] {
+            let page = try page(.made(16.0 / 9, across: eye, people: people, isVideo: true), on: phone)
+            #expect(people.allSatisfy { lost($0, page.crops[0]) < 1e-9 }, "\(people.count) \(eye)")
+            #expect(page.crops[0].width < 0.86)
+        }
+        // In each moment by itself they are those who matter. Whoever strolls by on the far
+        // side of a park is not, though nobody else was found.
+        #expect(CropWindow.peopleThatMatter(in: [left, near, right]) == [near])
+        #expect(CropWindow.peopleThatMatter(in: [farLeft, farRight]) == [farLeft, farRight])
+        #expect(CropWindow.peopleThatMatter(in: [box(0.05, 0.2, 0.03, 0.11)]).isEmpty)
     }
 
     @Test("Every shape, every subject, every phone", arguments: phones)

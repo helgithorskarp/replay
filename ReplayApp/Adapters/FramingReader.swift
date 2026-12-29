@@ -37,8 +37,8 @@ enum FramingReader {
         )
     }
 
-    /// Everybody in a clip, at a moment of each of its thirds. The still that stands
-    /// for it shows where they were once, and they move.
+    /// Everybody who matters in a clip, at a moment of each of its thirds. The still that
+    /// stands for it shows where they were once, and they move.
     nonisolated static func people(in film: AVAsset) async -> [ReplayCore.NormalizedRect] {
         guard let length = try? await film.load(.duration).seconds, length.isFinite, length > 0
         else { return [] }
@@ -53,21 +53,30 @@ enum FramingReader {
         generator.requestedTimeToleranceBefore = time(1)
         generator.requestedTimeToleranceAfter = time(1)
         let isWaitedFor = Task.currentPriority >= .userInitiated
+        let look = pretended?.people ?? everybody
         var found: [ReplayCore.NormalizedRect] = []
         for moment in [time(1), time(3), time(5)] {
             guard let image = try? await generator.image(at: moment).image else { continue }
             // Vision works on the thread that asks.
-            found += await withCheckedContinuation { answer in
+            let seen = await withCheckedContinuation { answer in
                 DispatchQueue.global(qos: isWaitedFor ? .userInitiated : .utility).async {
-                    answer.resume(returning: autoreleasepool {
-                        let people = everybody()
-                        ask([people], about: image)
-                        return boxes(people.results, atLeast: 0.6)
-                    })
+                    answer.resume(returning: autoreleasepool { look(image) })
                 }
             }
+            found += CropWindow.peopleThatMatter(in: seen)
         }
         return found
+    }
+
+    /// What a test says of a poster and of who is in a frame of its film. No simulator
+    /// can say either.
+    @TaskLocal nonisolated static var pretended:
+        (still: PhotoFraming, people: @Sendable (CGImage) -> [ReplayCore.NormalizedRect])?
+
+    nonisolated private static func everybody(in image: CGImage) -> [ReplayCore.NormalizedRect] {
+        let people = everybody()
+        ask([people], about: image)
+        return boxes(people.results, atLeast: 0.6)
     }
 
     nonisolated private static func everybody() -> VNDetectHumanRectanglesRequest {

@@ -445,7 +445,10 @@ extension AppModel {
                     let asked = ReadPhotograph.Questions(
                         words: isShown && needsWords(id),
                         rest: isShown && persisted.signals[id]?.isGlance == true,
-                        framing: (isShown || others.contains(id)) && needsFraming(id),
+                        // Of a clip nobody has read only the poster can have been measured,
+                        // while its film was away.
+                        framing: (isShown || others.contains(id)) && needsFraming(id)
+                            || isShown && record.mediaType == .video && needsWords(id),
                         header: (isShown || unjudged.contains(id))
                             && Self.headerIsUnread(record),
                         smile: takes.contains(id)
@@ -709,7 +712,9 @@ extension AppModel {
         // A film's is read off the film, which had to come first.
         let probe = asked.header && isClip ? await pictures.file(id, false) : await said
         var measured = await framing
-        measured?.people += people
+        if isWide, let still = measured?.people {
+            measured?.people = CropWindow.peopleThatMatter(in: still) + people
+        }
         let smile = await expression
         await StageProfiler.shared.record(
             "app.text-read", duration: start.duration(to: .now), itemCount: 1
@@ -760,6 +765,7 @@ extension AppModel {
     /// Vision works on the thread that asks, so it is asked on one of its own.
     nonisolated static func measure(_ image: CGImage?) async -> PhotoFraming? {
         guard let image else { return nil }
+        if let pretended = FramingReader.pretended { return pretended.still }
         let start = ContinuousClock.now
         // Behind a reader it runs as such, like the task it is part of.
         let isWaitedFor = Task.currentPriority >= .userInitiated

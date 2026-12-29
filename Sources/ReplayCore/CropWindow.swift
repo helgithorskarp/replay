@@ -38,7 +38,7 @@ public enum CropWindow {
         if let window = solve(frame, framing, aspect: aspect, keeping: 0) { return window }
         // Then they need all of themselves. Of somebody known by the face alone that is
         // the hair and the shoulders beside it.
-        let held = peopleThatMatter(framing).map { span($0, sideways: true, before: 0, after: 0) }
+        let held = framing.people.map { span($0, sideways: true, before: 0, after: 0) }
             + facesThatMatter(framing.faces + frame.faces).map {
                 span($0, sideways: true, before: 1, after: 1)
             }
@@ -205,10 +205,20 @@ public enum CropWindow {
         return faces.filter { area($0) >= 0.12 * biggest }
     }
 
-    /// The people of a picture without those far behind.
-    private static func peopleThatMatter(_ framing: PhotoFraming) -> [NormalizedRect] {
-        let tallest = framing.people.map(\.height).max() ?? 0
-        return framing.people.filter { $0.height >= 0.45 * tallest && area($0) > 0.015 }
+    /// The people of a photograph, or of one moment of a clip, without those far behind:
+    /// much smaller than the nearest, or a sixth as high as the picture where the nearest
+    /// were not found. How near somebody stood at another moment says nothing about it.
+    public static func peopleThatMatter(in moment: [NormalizedRect]) -> [NormalizedRect] {
+        let tallest = moment.map(\.height).max() ?? 0
+        return moment.filter { $0.height >= 0.45 * tallest && area($0) > 0.005 }
+    }
+
+    /// Those of a wide clip are of several moments, and who matters was asked in each.
+    private static func peopleThatMatter(
+        of frame: TemplateFrame, _ framing: PhotoFraming
+    ) -> [NormalizedRect] {
+        frame.isVideo && frame.aspect > 1 ? framing.people
+            : peopleThatMatter(in: framing.people).filter { area($0) > 0.015 }
     }
 
     private static func area(_ box: NormalizedRect) -> Double { box.width * box.height }
@@ -245,7 +255,7 @@ public enum CropWindow {
             held += animals.map { span($0, before: sideways ? -0.13 : 0, after: -0.13) }
             return sideways ? held : held + framing.people.map { span($0, before: 0, after: -1) }
         }
-        held += peopleThatMatter(framing).map { person in
+        held += peopleThatMatter(of: frame, framing).map { person in
             let face = faces.filter(person.contains(centreOf:)).map(\.height).max()
             // How much of a person may go on either side. A shoulder may, of
             // somebody near; of a whole figure that is a hand. Where no face
