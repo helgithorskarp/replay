@@ -466,6 +466,44 @@ final class ReachTests: XCTestCase {
         XCTAssertEqual(model.persisted.signals["clip"]?.framing?.peopleInFilm?.count, 6)
     }
 
+    /// An earlier version asked its still only, and its page is up. It stays up, the film is
+    /// asked behind the reader and nothing else is measured again. One whose film is in
+    /// iCloud is asked once until the app is opened again, and keeps its page.
+    @MainActor
+    func testAWideClipOfAnEarlierVersionIsLookedThroughOnce() async throws {
+        for (width, isHere, films) in [(3_840, true, 1), (3_840, false, 1), (1_080, true, 0)] {
+            let (model, left, right, near) = try await wideClip()
+            let still = PhotoFraming(people: [near], attentionColumns: [0, 9, 0])
+            var state = model.persisted
+            state.assets[0].pixelWidth = width
+            state.signals["clip"]?.textReadLongestSide = 1_024
+            state.signals["clip"]?.framing = still
+            model.replacePersistedStateForTesting(state)
+            let film = model.picturesToRead.film
+            let asked = OSAllocatedUnfairLock(initialState: 0)
+            model.picturesToRead.film = { id, mayFetch in
+                XCTAssertFalse(mayFetch, "nothing comes out of iCloud for that")
+                asked.withLock { $0 += 1 }
+                return isHere ? await film(id, mayFetch) : nil
+            }
+            model.picturesToRead.copy = { _, _ in
+                XCTFail("its still was measured before")
+                return nil
+            }
+            XCTAssertEqual(model.posts.map(\.orderedAssetIDs), [["clip"]], "it stays up")
+            await FramingReader.$pretended.withValue((PhotoFraming(), { _ in [left, right] })) {
+                for _ in 0..<2 {
+                    await model.readTheRestOfTheFeed(passGen: model.passGeneration)
+                }
+            }
+            XCTAssertEqual(asked.withLock { $0 }, films, "\(width) \(isHere)")
+            var expected = still
+            if isHere, films > 0 { expected.peopleInFilm = [left, right, left, right, left, right] }
+            XCTAssertEqual(model.persisted.signals["clip"]?.framing, expected)
+            XCTAssertEqual(model.posts.map(\.orderedAssetIDs), [["clip"]])
+        }
+    }
+
     /// Its words were read before and its poster can be measured, but one moment of its film
     /// cannot be looked at. That is not nobody there, so nothing is written down.
     @MainActor

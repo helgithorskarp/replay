@@ -303,8 +303,8 @@ final class AppModel {
     /// Photographs known to have been read and to be nobody's papers, so the
     /// question is not asked again on every page turn.
     @ObservationIgnored var clearedAssetIDs: Set<String> = []
-    /// Pictures Vision could not measure since the app was opened. They are
-    /// drawn whole, and nobody asks again before the next time it is opened.
+    /// Pictures Vision could not measure since the app was opened, and wide clips whose film
+    /// could not be asked. Nobody asks again before the next time it is opened.
     @ObservationIgnored var unmeasurableAssetIDs: Set<String> = []
     /// See `keepShowingWhatWasNeverMeasured`.
     @ObservationIgnored var shownUnmeasuredAssetIDs: Set<String> = []
@@ -2778,8 +2778,8 @@ final class AppModel {
         holdsTestState = true
         persisted = state
         clearedAssetIDs = []
-        keepShowingWhatWasNeverMeasured()
         rebuildAssetIndex()
+        keepShowingWhatWasNeverMeasured()
         publishPersistedState()
     }
 

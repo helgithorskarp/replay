@@ -67,7 +67,7 @@ extension AppModel {
     func keepShowingWhatWasNeverMeasured() {
         shownUnmeasuredAssetIDs = Set(
             persisted.feedState.queue.flatMap(\.orderedAssetIDs).filter {
-                !needsWords($0) && persisted.signals[$0]?.framing == nil
+                !needsWords($0) && !isMeasured($0)
             }
         )
     }
@@ -281,7 +281,14 @@ extension AppModel {
     }
 
     func needsFraming(_ id: String) -> Bool {
-        persisted.signals[id]?.framing == nil && !unmeasurableAssetIDs.contains(id)
+        !isMeasured(id) && !unmeasurableAssetIDs.contains(id)
+    }
+
+    /// Whether it is known what a page may not cut off. Of a wide clip an earlier version
+    /// asked the still only, and whoever is in it moves.
+    private func isMeasured(_ id: String) -> Bool {
+        guard let framing = persisted.signals[id]?.framing else { return false }
+        return framing.peopleInFilm != nil || assetsByStableID[id]?.isWideClip != true
     }
 
     /// Reads the posts of a finished feed that nobody has read yet, from the
@@ -473,13 +480,15 @@ extension AppModel {
                     let id = record.stableID
                     let onItsWay = coming.removeValue(forKey: id)
                     let isShown = onAPage.contains(id)
+                    let isUnread = isShown && needsWords(id)
+                    let isUnmeasured = (isShown || others.contains(id)) && needsFraming(id)
                     let asked = ReadPhotograph.Questions(
-                        words: isShown && needsWords(id),
+                        words: isUnread,
                         rest: isShown && persisted.signals[id]?.isGlance == true,
                         // Of a clip nobody has read only the poster can have been measured,
                         // while its film was away.
-                        framing: (isShown || others.contains(id)) && needsFraming(id)
-                            || isShown && record.mediaType == .video && needsWords(id),
+                        framing: isUnmeasured || isUnread && record.mediaType == .video,
+                        still: isUnmeasured && !isUnread ? persisted.signals[id]?.framing : nil,
                         header: (isShown || unjudged.contains(id))
                             && Self.headerIsUnread(record),
                         smile: takes.contains(id)
@@ -600,11 +609,8 @@ extension AppModel {
         }
         if result.fetch == .came { noteFetchedToRead() }
         if result.asked.framing {
-            if let framing = result.framing {
-                persisted.signals[id]?.framing = framing
-            } else if !result.isAway {
-                unmeasurableAssetIDs.insert(id)
-            }
+            if let framing = result.framing { persisted.signals[id]?.framing = framing }
+            if !result.isAway, !isMeasured(id) { unmeasurableAssetIDs.insert(id) }
         }
         if let expression = result.expression {
             persisted.signals[id]?.expression = expression
@@ -667,6 +673,8 @@ extension AppModel {
             let words: Bool
             let rest: Bool
             let framing: Bool
+            /// What was measured of a clip's still before. Then only its film is asked.
+            let still: PhotoFraming?
             let header: Bool
             /// Who smiles, of a picture with other takes.
             let smile: Bool
@@ -727,19 +735,19 @@ extension AppModel {
         }
         var isAway = !isClip && asked.words && readable == nil
         let needsCopy = readable == nil && !isAway
-            && (asked.framing || !isClip && (asked.words || asked.smile))
+            && (asked.framing && asked.still == nil || !isClip && (asked.words || asked.smile))
         let copy = needsCopy
             ? await pictures.copy(id, isClip ? PicturesToRead.longestSide : 512) : nil
         let image = readable?.image ?? copy
-        let isHere = image != nil
-        async let framing = asked.framing ? measure(image) : nil
+        let isHere = image != nil || asked.still != nil
+        async let framing = asked.framing && asked.still == nil ? measure(image) : asked.still
         async let expression = asked.smile ? lookWhoSmiles(in: image) : nil
         var words: (lines: [RecognizedTextLine], longestSide: Double)?
         var whole: VisionAnalysis?
         // A page can show a part of a wide clip, and whoever is in it at another moment
         // than the poster's is not cut out of that. Where one of its moments could not be
         // looked at, the clip has not been measured.
-        let isWide = isClip && asked.framing && record.pixelWidth > record.pixelHeight
+        let isWide = asked.framing && record.isWideClip
         var people: [ReplayCore.NormalizedRect]?
         var wasLookedThrough = true
         var wasRefused = false
@@ -849,4 +857,9 @@ extension AppModel {
         )
         return framing
     }
+}
+
+private extension AssetRecord {
+    /// A page can show a part of it, and who is in it moves.
+    var isWideClip: Bool { mediaType == .video && pixelWidth > pixelHeight }
 }
