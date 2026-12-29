@@ -178,7 +178,8 @@ extension AppModel {
         func stands(nothingIsLeft: Bool) -> Bool {
             let isStandingStill = isCoolingDown || isEnoughForTheHeat
             guard door.rules.stands(
-                posts: door.posts, looked: door.arranged, waited: door.waited,
+                posts: door.posts, looked: door.arranged,
+                tried: persisted.checkpoint.scoredAssetIDs.count, waited: door.waited,
                 nothingIsLeft: nothingIsLeft, isStandingStill: isStandingStill
             ) else { return false }
             if waitIsFinishing || nothingIsLeft || isStandingStill { return true }

@@ -139,6 +139,15 @@ struct OpeningDoorTests {
         #expect(!opens(on: 5, of: far - 1, after: 400))
         #expect(!opens(on: 5, of: far, after: 89))
         #expect(!opens(on: 0, of: far * 2, after: 400))
+        // Where most of them are in iCloud and there is no Wi-Fi, few are looked at, and the best
+        // days had their turn all the same.
+        func opens(on posts: Int, tried: Int, after waited: TimeInterval) -> Bool {
+            door.stands(posts: posts, looked: 300, tried: tried, waited: waited, nothingIsLeft: false)
+        }
+        #expect(opens(on: 6, tried: far, after: 90))
+        #expect(!opens(on: 6, tried: far - 1, after: 400))
+        #expect(!opens(on: 6, tried: far, after: 89))
+        #expect(!opens(on: 0, tried: far, after: 400))
     }
 
     @Test("What is still to come is counted truly when a whole chapter made too few posts")

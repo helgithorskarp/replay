@@ -99,17 +99,19 @@ public struct OpeningDoor: Sendable {
     ///
     /// - Parameter posts: how many posts it made.
     /// - Parameter looked: how many photographs it was made of.
+    /// - Parameter tried: how many had their turn, with those that lie in iCloud only and were
+    ///   passed over. Nil where that is nothing else.
     /// - Parameter waited: seconds since the first of them was looked at.
     /// - Parameter nothingIsLeft: there is not one more photograph to look at.
     /// - Parameter isStandingStill: the phone is too hot to look at another one, and
     ///   nobody can say for how long.
     public func stands(
-        posts: Int, looked: Int, waited: TimeInterval, nothingIsLeft: Bool,
+        posts: Int, looked: Int, tried: Int? = nil, waited: TimeInterval, nothingIsLeft: Bool,
         isStandingStill: Bool = false
     ) -> Bool {
         if nothingIsLeft { return true }
         // The best days were looked at first, and there is no more than this in them.
-        if posts > 0, looked >= DeviceFeedDefaults.chapterFrames, waited >= atTheLatest {
+        if posts > 0, tried ?? looked >= DeviceFeedDefaults.chapterFrames, waited >= atTheLatest {
             return true
         }
         guard posts >= DeviceFeedDefaults.openingPosts else { return false }
