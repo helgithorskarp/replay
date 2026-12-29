@@ -88,6 +88,22 @@ final class TrustTests: XCTestCase {
         }
     }
 
+    /// The musician publishes the one song under a licence the app can use, and says
+    /// nothing of the other. A file that no entry names would ship without its credit.
+    func testNoSongShipsWithoutPapers() throws {
+        let songs = try Credits.load().songs
+        XCTAssertFalse(songs.contains { $0.title == "Knock Knock" })
+        XCTAssertFalse(songs.contains { $0.source.contains("BrokeForFreeLayers") })
+        let kept = try XCTUnwrap(songs.first { $0.title == "As Colourful As Ever" })
+        XCTAssertEqual(kept.licence, .attribution4)
+        XCTAssertEqual(kept.source, "https://brokeforfree.bandcamp.com/album/layers")
+
+        let named = Set(try MusicLibrary.load().tracks.map(\.filename))
+        let shipped = (Bundle.main.urls(forResourcesWithExtension: "m4a", subdirectory: "Music") ?? [])
+            + (Bundle.main.urls(forResourcesWithExtension: "m4a", subdirectory: nil) ?? [])
+        XCTAssertEqual(Set(shipped.map(\.lastPathComponent)), named)
+    }
+
     /// Data somebody else collected arrives as a `.bin`. One with no notice is
     /// one that ships without its credit.
     func testEveryBundledDataFileHasANotice() throws {

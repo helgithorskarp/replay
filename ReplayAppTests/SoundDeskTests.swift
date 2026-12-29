@@ -8,9 +8,11 @@ final class SoundDeskTests: XCTestCase {
     private let third = URL(filePath: "/third.m4a")
 
     /// Moves time forward the way the controller does: the session before the
-    /// sound, songs opened at once, twenty milliseconds at a time.
+    /// sound, songs opened at once, twenty milliseconds at a time. A song goes on
+    /// where it was, unless the test is about one that starts.
     private func run(
-        _ desk: inout SoundDesk, _ seconds: Float, sessionGranted: Bool = true
+        _ desk: inout SoundDesk, _ seconds: Float, sessionGranted: Bool = true,
+        fromItsStart: Bool = false
     ) {
         for _ in 0..<Int((seconds / 0.02).rounded()) {
             switch desk.sessionStep {
@@ -26,7 +28,11 @@ final class SoundDeskTests: XCTestCase {
                 break
             }
             desk.advance(0.02)
-            for case .song(let url) in desk.voices.map(\.source) { desk.songIsReady(url) }
+            for voice in desk.voices where !voice.isReady {
+                if case .song(let url) = voice.source {
+                    desk.songIsReady(url, fromItsStart: fromItsStart)
+                }
+            }
         }
     }
 
@@ -117,6 +123,56 @@ final class SoundDeskTests: XCTestCase {
         XCTAssertLessThan(desk.gain(of: .song(second)), 0.5, "still arriving")
         run(&desk, 1)
         XCTAssertEqual(desk.gain(of: .song(second)), 1)
+    }
+
+    /// Its first notes are what people know a song by.
+    func testASongThatStartsAtItsBeginningIsThereAtOnce() {
+        var desk = SoundDesk()
+        desk.showSong(first)
+        run(&desk, 0.7, fromItsStart: true)
+        XCTAssertLessThan(desk.gain(of: .song(first)), 0.2, "the first after the wait eases in")
+        run(&desk, 1.2)
+
+        desk.showSong(second)
+        run(&desk, 0.26, fromItsStart: true)
+        var (last, loudest, together): (Float, Float, Float) = (0, 0, 0)
+        for step in 1...30 {
+            run(&desk, 0.02, fromItsStart: true)
+            let (old, new) = (desk.gain(of: .song(first)), desk.gain(of: .song(second)))
+            XCTAssertGreaterThanOrEqual(new, last)
+            XCTAssertLessThan(new - last, 0.2, "a rise, not a jump")
+            last = new
+            loudest = max(loudest, old * old + new * new)
+            // Both within 20 dB of their full level.
+            if min(old, new) > 0.1 { together += 0.02 }
+            if step == 14 { XCTAssertEqual(new, 1, "within 0.3 seconds") }
+        }
+        XCTAssertLessThanOrEqual(together, 0.2, "one song hands over to the next")
+        XCTAssertLessThanOrEqual(loudest, 1.01, "and the two are never louder than one")
+
+        // What goes on, goes on gently.
+        desk.interrupt()
+        desk.interruptionEnded(mayResume: true)
+        run(&desk, 0.4)
+        XCTAssertLessThan(desk.gain(of: .song(second)), 0.2)
+    }
+
+    func testAnOpeningSongThatIsTurnedRoundDoesNotJump() {
+        var desk = playing(first)
+        desk.showSong(second)
+        run(&desk, 0.42, fromItsStart: true)
+        desk.anotherApp(isPlaying: true)
+        run(&desk, 0.1)
+        desk.anotherApp(isPlaying: false)
+        var last = desk.gain(of: .song(second))
+        XCTAssertGreaterThan(last, 0)
+        for _ in 0..<80 {
+            run(&desk, 0.02)
+            let now = desk.gain(of: .song(second))
+            XCTAssertLessThan(now - last, 0.05)
+            last = now
+        }
+        XCTAssertEqual(last, 1)
     }
 
     func testSkimmingKeepsOneCalmTrack() {
@@ -554,6 +610,199 @@ final class SoundDeskTests: XCTestCase {
         XCTAssertTrue(desk.voices.isEmpty)
     }
 
+    // MARK: One tap asks for one clip
+
+    private func tapped(muted: Bool, busy: Bool = false) -> SoundDesk {
+        var desk = SoundDesk()
+        desk.restore(isMuted: muted)
+        desk.anotherApp(isPlaying: busy)
+        desk.showSong(first)
+        desk.showClip("clip")
+        desk.clipLoaded("clip", hasSound: true)
+        run(&desk, 2)
+        desk.tapClip()
+        run(&desk, 1)
+        XCTAssertEqual(desk.gain(of: .clip("clip")), 1)
+        return desk
+    }
+
+    func testAMutedReaderIsMutedAgainOnTheNextPage() {
+        for next in [nil, "next"] as [String?] {
+            var desk = tapped(muted: true)
+            desk.showClip(next)
+            desk.showSong(second)
+            if let next { desk.clipLoaded(next, hasSound: true) }
+            XCTAssertTrue(desk.isMuted)
+            XCTAssertTrue(desk.isSpeakerOff)
+            run(&desk, 3)
+            XCTAssertTrue(desk.voices.isEmpty, "neither the next song nor the next clip")
+            XCTAssertEqual(desk.held, .none)
+        }
+    }
+
+    /// They asked for a clip, not for a loud feed.
+    func testOnTheNextPageTheSideSwitchCountsAgain() {
+        var desk = tapped(muted: false)
+        XCTAssertEqual(desk.held, .playback)
+        desk.showClip(nil)
+        desk.showSong(second)
+        run(&desk, 4)
+        XCTAssertEqual(desk.held, .ambient)
+        XCTAssertEqual(desk.gain(of: .song(second)), 1)
+
+        desk.showClip("next")
+        desk.clipLoaded("next", hasSound: true)
+        run(&desk, 1)
+        XCTAssertEqual(desk.gain(of: .clip("next")), 1, "later clips stay on")
+        XCTAssertEqual(desk.held, .ambient)
+        desk.tapClip()
+        run(&desk, 4)
+        XCTAssertFalse(desk.isClipHeard)
+        XCTAssertEqual(desk.gain(of: .song(second)), 1)
+    }
+
+    func testTheSpeakerStaysLoudFromClipToClip() {
+        var desk = onClip(over: first)
+        desk.turnOn()
+        desk.tapClip()
+        run(&desk, 1)
+        desk.showClip(nil)
+        desk.showSong(second)
+        run(&desk, 2)
+        XCTAssertEqual(desk.held, .playback)
+        XCTAssertEqual(desk.gain(of: .song(second)), 1)
+        // Tapped after the clip, it is about the feed.
+        desk = tapped(muted: true)
+        desk.mute()
+        desk.turnOn()
+        desk.showClip(nil)
+        run(&desk, 2)
+        XCTAssertFalse(desk.isMuted)
+        XCTAssertEqual(desk.held, .playback)
+    }
+
+    func testAMutedReaderIsMutedAgainAfterACallOrALongBreak() {
+        for mayResume in [true, false] {
+            var desk = tapped(muted: true)
+            desk.interrupt()
+            desk.interruptionEnded(mayResume: mayResume)
+            run(&desk, 4)
+            XCTAssertTrue(desk.isMuted)
+            XCTAssertTrue(desk.voices.isEmpty)
+            XCTAssertEqual(desk.held, .none)
+            XCTAssertTrue(desk.shouldMove("clip"), "silent, and moving")
+        }
+        var desk = tapped(muted: true)
+        desk.leave()
+        run(&desk, 0.1)
+        desk.enter(awayFor: 400, anotherAppIsPlaying: false)
+        run(&desk, 4)
+        XCTAssertTrue(desk.isMuted)
+        XCTAssertTrue(desk.voices.isEmpty)
+
+        desk = tapped(muted: true)
+        desk.leave()
+        run(&desk, 0.1)
+        desk.enter(awayFor: 60, anotherAppIsPlaying: false)
+        run(&desk, 2)
+        XCTAssertEqual(desk.gain(of: .clip("clip")), 1, "a look at a message ends nothing")
+        desk.tapClip()
+        XCTAssertTrue(desk.isMuted)
+    }
+
+    /// Headphones out, and the clip tapped again to hear it all the same.
+    func testASecondRequestForAClipDoesNotForgetTheMute() {
+        var desk = tapped(muted: true)
+        desk.headphonesRemoved()
+        desk.tapClip()
+        run(&desk, 1)
+        XCTAssertEqual(desk.gain(of: .clip("clip")), 1)
+        desk.showClip(nil)
+        run(&desk, 3)
+        XCTAssertTrue(desk.isMuted)
+        XCTAssertTrue(desk.voices.isEmpty)
+
+        desk = tapped(muted: false)
+        desk.headphonesRemoved()
+        desk.tapClip()
+        run(&desk, 1)
+        desk.showClip(nil)
+        run(&desk, 3)
+        XCTAssertTrue(desk.voices.isEmpty, "the feed still waits for a tap of its own")
+        XCTAssertTrue(desk.isSpeakerOff)
+    }
+
+    func testHeadphonesPulledOutOnTheSilentWallWaitForATap() {
+        for isLoud in [true, false] {
+            var desk = playing(first)
+            if isLoud { desk.turnOn() }
+            desk.showSong(nil)
+            run(&desk, 3)
+            XCTAssertTrue(desk.voices.isEmpty)
+            desk.headphonesRemoved()
+            desk.showSong(second)
+            run(&desk, 3)
+            XCTAssertTrue(desk.voices.isEmpty)
+            XCTAssertTrue(desk.isSpeakerOff)
+            desk.turnOn()
+            run(&desk, 3)
+            XCTAssertEqual(desk.gain(of: .song(second)), 1)
+        }
+    }
+
+    // MARK: The volume buttons
+
+    func testTurningTheVolumeUpIsHeardOverTheSideSwitch() {
+        var desk = playing(first)
+        XCTAssertEqual(desk.held, .ambient)
+        desk.volumeWentUp()
+        for _ in 0..<50 {
+            run(&desk, 0.02)
+            XCTAssertEqual(desk.gain(of: .song(first)), 1, "where it was audible nothing changes")
+        }
+        XCTAssertEqual(desk.held, .playback)
+        desk.showSong(second)
+        run(&desk, 3)
+        XCTAssertEqual(desk.held, .playback)
+        // Like the speaker: not for ever.
+        desk.leave()
+        run(&desk, 0.1)
+        desk.enter(awayFor: 400, anotherAppIsPlaying: false)
+        run(&desk, 3)
+        XCTAssertEqual(desk.held, .ambient)
+    }
+
+    func testTurningTheVolumeUpIsNotAlwaysMeantForManstu() {
+        func check(_ name: String, _ desk: SoundDesk, then change: (inout SoundDesk) -> Void) {
+            var (desk, same) = (desk, desk)
+            desk.volumeWentUp()
+            change(&desk)
+            change(&same)
+            run(&desk, 4)
+            run(&same, 4)
+            XCTAssertEqual(desk.held, same.held, name)
+            XCTAssertEqual(desk.voices, same.voices, name)
+            XCTAssertEqual(desk.isMuted, same.isMuted, name)
+        }
+        var desk = SoundDesk()
+        desk.restore(isMuted: true)
+        desk.showSong(first)
+        check("muted", desk) { _ in }
+        check("a clip in a muted feed", tapped(muted: true)) { $0.showClip(nil) }
+        check("a clip in a feed on silent", tapped(muted: false)) { $0.showClip(nil) }
+        desk = playing(first)
+        desk.anotherApp(isPlaying: true)
+        check("a podcast", desk) { _ in }
+        desk = playing(first)
+        desk.interrupt()
+        check("a call", desk) { $0.interruptionEnded(mayResume: true) }
+        desk = playing(first)
+        desk.headphonesRemoved()
+        check("headphones out", desk) { _ in }
+        desk = SoundDesk()
+        check("nothing to hear yet", desk) { [first] in $0.showSong(first) }
+    }
+
     // MARK: Videos that do not start by themselves
 
     func testAClipWaitsForATapWhenVideosDoNotStartByThemselves() {
@@ -562,7 +811,8 @@ final class SoundDeskTests: XCTestCase {
         for id in ["one", "two"] {
             desk.showClip(id)
             desk.clipLoaded(id, hasSound: true)
-            run(&desk, 2)
+            // Whatever the clip before it silenced is given a second to come back.
+            run(&desk, 3)
             XCTAssertFalse(desk.shouldMove(id))
             XCTAssertTrue(desk.isClipWaiting)
             XCTAssertEqual(

@@ -20,10 +20,16 @@ extension AppModel {
                let song = library.song(id: chosen) { return song }
         }
         if let own = ownSong(for: post, in: library) { return library.song(id: own) }
-        let given = post.trackID
         let unwanted = unwantedSongs
-        guard unwanted.contains(given) else { return library.song(id: given) }
-        return library.another(than: given, avoiding: unwanted) ?? library.song(id: given)
+        guard let given = library.song(id: post.trackID) else {
+            // An update has taken it out of the app. The same one steps in every time.
+            let all = library.tracks.map(\.id)
+            let wanted = all.filter { !unwanted.contains($0) }
+            let dealt = MusicSequencePlanner.deal(wanted.isEmpty ? all : wanted, over: [post.id])
+            return dealt[post.id].flatMap { library.song(id: $0) }
+        }
+        guard unwanted.contains(given.id) else { return given }
+        return library.another(than: given.id, avoiding: unwanted) ?? given
     }
 
     /// The song of a post that stands among others. Turning the page has to be heard, so
@@ -122,11 +128,19 @@ extension AppModel {
 /// be put there from Settings or with the Files app.
 extension AppModel {
     /// Looks in the folder again, so that a song which has just been added
-    /// plays without closing the app.
+    /// plays without closing the app. The posts ahead are dealt again then, or all of
+    /// them would keep the few songs there were.
     @discardableResult
     func refreshPersonalSongs() -> [PersonalMusicTrack] {
+        let known = Set(musicLibrary?.personalTracks.map(\.id) ?? [])
         musicLibrary?.personalTracks = MusicLibrary.loadPersonalTracks()
-        return musicLibrary?.personalTracks ?? []
+        let songs = musicLibrary?.personalTracks ?? []
+        if songs.contains(where: { !known.contains($0.id) }) {
+            let here = posts.firstIndex { $0.id == onScreenPostID }
+            let read = Set(posts.prefix(here.map { $0 + 1 } ?? 0).map(\.id))
+            dealtSongs = dealtSongs.filter { read.contains($0.key) }
+        }
+        return songs
     }
 
     /// Copies what was picked. Returns what could not be added, or nil.

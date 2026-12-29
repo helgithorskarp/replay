@@ -18,7 +18,7 @@ struct SoundDesk {
         /// The reader asked to hear a clip while another app plays: that one is
         /// turned down for as long as the clip can be heard, and comes back.
         case overOthers
-        /// The reader asked to hear something: heard even on silent.
+        /// The reader asked for sound: heard even on silent.
         case playback
     }
 
@@ -36,6 +36,8 @@ struct SoundDesk {
         var level: Float = 0
         /// A song has to be opened from disk before it can start rising.
         var isReady: Bool
+        /// A song on the way into its first notes, which are what people know it by.
+        var isOpening = false
     }
 
     enum Presence {
@@ -55,8 +57,12 @@ struct SoundDesk {
     enum Timing {
         /// How long a page rests before its music changes.
         static let pageRest: Float = 0.25
+        /// A song that goes on where it had to stop, and the first one after the wait.
         static let musicIn: Float = 1.4
-        static let musicOut: Float = 0.5
+        /// A song that starts at its beginning is there at once: a rise and no click.
+        static let musicOpens: Float = 0.25
+        /// Short, so that it is gone before the next one is up.
+        static let musicOut: Float = 0.35
         static let clipIn: Float = 0.4
         static let clipOut: Float = 0.4
         /// A clip the reader has already swiped past, and everything when the
@@ -86,8 +92,13 @@ struct SoundDesk {
     // MARK: State
 
     private var choices = Choices()
-    private var beforeClipTap: (clip: String, choices: Choices)?
+    /// While a tapped clip is on screen: what its tap found, for when it is left.
+    private var beforeClipTap: Choices?
     private(set) var wantsClipSound = false
+    /// Sound has come out since launch, so the headphones have been in use.
+    private var hasSounded = false
+    /// This feed has had a song.
+    private var hasHadSong = false
     /// Tapped before it was known to have sound. The answer comes when it loads.
     private var tapWaitsForClip = false
 
@@ -125,6 +136,9 @@ struct SoundDesk {
 
     var isMuted: Bool { choices.isMuted }
 
+    /// The reader's lasting choice. Listening to one clip does not change it.
+    var staysMuted: Bool { beforeClipTap?.isMuted ?? isMuted }
+
     /// The header's speaker. Off whenever the feed is being kept quiet, by the
     /// reader or by the world, so that one tap always means "let me hear it".
     var isSpeakerOff: Bool {
@@ -138,7 +152,7 @@ struct SoundDesk {
 
     /// The clip on screen has its sound on and it is reaching the reader.
     var isClipHeard: Bool {
-        mayPlay && choices.isLoud && wantsClipSound && clipHasSound && !isClipWaiting
+        mayPlay && wantsClipSound && clipHasSound && !isClipWaiting
     }
 
     var clipHasSound: Bool {
@@ -261,17 +275,20 @@ struct SoundDesk {
             let voice = voices[index]
             let goal = target(voice.source)
             if goal > voice.level, voice.isReady {
-                voices[index].level = min(1, voice.level + seconds / rise(voice.source))
+                voices[index].level = min(1, voice.level + seconds / rise(voice))
             } else if goal < voice.level {
+                // Turned round on its way out, it goes on and does not open again.
+                voices[index].isOpening = false
                 voices[index].level = max(0, voice.level - seconds / fall(voice.source))
             }
+            if voices[index].level > 0 { hasSounded = true }
         }
         voices = voices.filter { $0.level > 0 || target($0.source) > 0 }
     }
 
-    private func rise(_ source: Source) -> Float {
-        if case .song = source { return Timing.musicIn }
-        return Timing.clipIn
+    private func rise(_ voice: Voice) -> Float {
+        guard case .song = voice.source else { return Timing.clipIn }
+        return voice.isOpening ? Timing.musicOpens : Timing.musicIn
     }
 
     private func fall(_ source: Source) -> Float {
@@ -291,10 +308,12 @@ struct SoundDesk {
         restLeft = url == playingSong ? nil : Timing.pageRest
     }
 
+    /// A tap asked for the clip that is left here. In a muted feed that was all; in
+    /// any other the clips after it stay on, but the side switch counts again.
     mutating func showClip(_ id: String?) {
         guard id != clipID else { return }
         clipID = id
-        beforeClipTap = nil
+        takeBackClipTap()
         tapWaitsForClip = false
         // What stopped the last clip does not freeze this one.
         isClipPaused = false
@@ -314,9 +333,11 @@ struct SoundDesk {
         voices.removeAll { $0.source == .clip(id) }
     }
 
-    mutating func songIsReady(_ url: URL) {
+    mutating func songIsReady(_ url: URL, fromItsStart: Bool) {
         guard let index = voices.firstIndex(where: { $0.source == .song(url) }) else { return }
         voices[index].isReady = true
+        voices[index].isOpening = fromItsStart && hasHadSong
+        hasHadSong = true
     }
 
     mutating func songCannotPlay(_ url: URL) {
@@ -376,14 +397,20 @@ struct SoundDesk {
         if isMuted { voices.removeAll() }
     }
 
+    /// The clip was asked for and nothing else, so what its tap found is put back.
+    private mutating func takeBackClipTap() {
+        guard let before = beforeClipTap else { return }
+        beforeClipTap = nil
+        choices = before
+        if before.isMuted { wantsClipSound = false }
+    }
+
     /// A second tap on the same clip puts back whatever the first one found,
     /// so listening to one clip in a muted feed does not unmute the feed. A tap
     /// on a clip that has not started starts it, with its sound.
     mutating func tapClip() {
-        if isClipWaiting {
-            isClipWaiting = false
-            if isClipHeard { return }
-        }
+        let starts = isClipWaiting
+        isClipWaiting = false
         guard let clipID, let hasSound = clipSoundtracks[clipID] else {
             isClipPaused = false
             if clipID != nil { tapWaitsForClip.toggle() }
@@ -393,18 +420,25 @@ struct SoundDesk {
             isClipPaused = false
             return
         }
-        guard isClipHeard else {
-            let found = choices
+        guard isClipHeard, !starts else {
+            let found = beforeClipTap ?? choices
             turnOn(takingOver: found.takesOver)
             wantsClipSound = true
-            beforeClipTap = (clipID, found)
+            beforeClipTap = found
             return
         }
+        takeBackClipTap()
         wantsClipSound = false
-        if let before = beforeClipTap, before.clip == clipID {
-            choices = before.choices
-        }
-        beforeClipTap = nil
+    }
+
+    /// Turned up by hand: "let me hear it". Nothing says whether the phone is on
+    /// silent, but where it is not, this changes nothing that can be heard. What is
+    /// turned up while another app plays, during a call or in a muted feed is not this.
+    mutating func volumeWentUp() {
+        guard presence != .gone, !isMuted, !choices.waitsForTap, !isInterrupted,
+              !isAnotherAppPlaying, song != nil || isClipHeard
+        else { return }
+        choices.isLoud = true
     }
 
     // MARK: The world
@@ -427,8 +461,10 @@ struct SoundDesk {
         isAnotherAppPlaying = isPlaying
     }
 
-    /// The system has already stopped the sound and taken the session.
+    /// The system has already stopped the sound and taken the session. A clip that
+    /// a muted reader listened to is over with it.
     mutating func interrupt() {
+        if staysMuted { takeBackClipTap() }
         isInterrupted = true
         isClipPaused = true
         held = .none
@@ -444,11 +480,14 @@ struct SoundDesk {
     }
 
     /// Also during a call or while away: what would come back through the
-    /// headphones must not come back through the loudspeaker. A muted Replay,
-    /// or one with nothing to play, has nothing to stop.
+    /// headphones must not come back through the loudspeaker. Nor what comes after
+    /// the wall of loved posts, where nothing plays. A muted Replay, or one that has
+    /// had nothing to play, has nothing to stop.
     mutating func headphonesRemoved() {
-        guard !isMuted, song != nil || wantedSong != nil || wantsClipSound else { return }
+        guard !isMuted, hasSounded || song != nil || wantedSong != nil || wantsClipSound
+        else { return }
         choices.waitsForTap = true
+        beforeClipTap?.waitsForTap = true
         isClipPaused = true
         voices.removeAll()
     }
@@ -472,8 +511,8 @@ struct SoundDesk {
         isAnotherAppPlaying = anotherAppIsPlaying
         isInterrupted = false
         if seconds > Timing.loudnessSurvives {
-            choices.waitsForTap = false
             quieten()
+            choices.waitsForTap = false
         } else if anotherAppIsPlaying {
             quieten()
         }
@@ -481,10 +520,10 @@ struct SoundDesk {
     }
 
     private mutating func quieten() {
+        takeBackClipTap()
         choices.isLoud = false
         choices.takesOver = false
         wantsClipSound = false
-        beforeClipTap = nil
     }
 
     /// The feed is gone: nothing on screen, nothing to play.
@@ -496,5 +535,6 @@ struct SoundDesk {
         restLeft = nil
         beforeClipTap = nil
         tapWaitsForClip = false
+        hasHadSong = false
     }
 }

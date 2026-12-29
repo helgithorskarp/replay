@@ -27,6 +27,11 @@ final class PlaybackSoundTests: XCTestCase {
         }
         func release() { log.append("release") }
         func isAnotherAppPlaying() -> Bool { isBusy }
+        private var loudness = OutputVolume(level: 0.5, output: ["speaker"])
+        func turn(to level: Float, on output: String = "speaker") {
+            loudness = OutputVolume(level: level, output: [output])
+        }
+        func volume() -> OutputVolume { loudness }
         func wasTakenAway() { log.append("lost") }
         func prepareForSilentPlayback() { log.append("quiet") }
     }
@@ -109,6 +114,25 @@ final class PlaybackSoundTests: XCTestCase {
         playback.setMuted(true)
         playback.toggleSpeaker()
         XCTAssertEqual(reported, [true, false])
+    }
+
+    /// What is stored is the reader's lasting choice, also if the app ends right now.
+    func testListeningToOneClipIsNotStoredAsUnmuting() async {
+        let playback = makeController()
+        playback.restore(isMuted: true)
+        var reported: [Bool] = []
+        playback.muteDidChange = { reported.append($0) }
+        await playback.putClipForTesting(AVPlayer(), id: "clip")
+        playback.toggleClipSound()
+        XCTAssertTrue(playback.isClipHeard)
+        XCTAssertFalse(playback.isSpeakerOff)
+        XCTAssertTrue(playback.isMuted)
+        XCTAssertEqual(reported, [])
+        playback.toggleSpeaker()
+        XCTAssertFalse(playback.isClipHeard)
+        playback.toggleSpeaker()
+        XCTAssertFalse(playback.isMuted)
+        XCTAssertEqual(reported, [false])
     }
 
     func testMuteWinsOverATransitionInFlight() async {
@@ -254,6 +278,53 @@ final class PlaybackSoundTests: XCTestCase {
         XCTAssertEqual(opened.last?.song.isPlaying, true)
         let log = await session.log
         XCTAssertEqual(log.last, "take playback")
+    }
+
+    /// The one thing somebody on silent does to hear more that an app is told of.
+    func testTurningTheVolumeUpAsksForSound() async {
+        let playback = makeController()
+        func turn(to level: Float, on output: String = "speaker") async {
+            await session.turn(to: level, on: output)
+            await playback.volumeChanged()
+            await wait(200)
+        }
+        // Not this app's sound yet. What the system says then may be old.
+        await turn(to: 0.6)
+        playback.transitionMusic(to: first)
+        await wait(500)
+        await turn(to: 0.6)
+        await turn(to: 0.3)
+        await turn(to: 0.9, on: "headphones")
+        await turn(to: 0.4)
+        var log = await session.log
+        XCTAssertEqual(log, ["take ambient"], "nobody has turned anything up")
+        await turn(to: 0.45)
+        log = await session.log
+        XCTAssertEqual(log, ["take ambient", "take playback"])
+        XCTAssertEqual(opened.count, 1, "the song goes on")
+        XCTAssertFalse(playback.isSpeakerOff)
+    }
+
+    /// The first song eases in after the wait. From then on a song is there at once,
+    /// and one that had to stop comes back gently.
+    func testASongIsThereAtOnceOnTheNextPage() async throws {
+        let playback = makeController()
+        playback.transitionMusic(to: first)
+        try await until { self.opened.first?.song.isPlaying == true }
+        await wait(400)
+        XCTAssertLessThan(opened[0].song.volume, 0.4)
+        playback.transitionMusic(to: second)
+        try await until { self.opened.last?.song.isPlaying == true && self.opened.count == 2 }
+        await wait(500)
+        XCTAssertEqual(opened[1].song.volume, 1)
+        XCTAssertFalse(opened[0].song.isPlaying)
+        opened[1].song.currentTime = 12
+        playback.setMuted(true)
+        await wait(100)
+        playback.setMuted(false)
+        try await until { self.opened.last?.song.isPlaying == true && self.opened.count == 3 }
+        await wait(400)
+        XCTAssertLessThan(opened[2].song.volume, 0.4)
     }
 
     func testTheSpeakerIsHeardInsteadOfWhateverElsePlays() async {

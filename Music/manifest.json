@@ -622,26 +622,6 @@
       "attribution": "\"Only Instrumental\" by Broke For Free (CC BY 3.0, from \"Directionless EP\") \u2014 excerpt, level-matched"
     },
     {
-      "id": "bff-knock-knock",
-      "filename": "bff-knock-knock.m4a",
-      "title": "Knock Knock",
-      "artist": "Broke For Free",
-      "album": "Layers",
-      "moodTags": [
-        "electronic",
-        "playful",
-        "upbeat",
-        "daylight"
-      ],
-      "bpm": 115,
-      "energy": 0.725,
-      "valence": 0.72,
-      "loopable": true,
-      "gainDB": -2.7,
-      "license": "CC-BY-3.0: https://archive.org/details/BrokeForFreeLayers",
-      "attribution": "\"Knock Knock\" by Broke For Free (CC BY 3.0, from \"Layers\") \u2014 excerpt, level-matched"
-    },
-    {
       "id": "bff-as-colourful",
       "filename": "bff-as-colourful.m4a",
       "title": "As Colourful As Ever",
@@ -658,8 +638,8 @@
       "valence": 0.78,
       "loopable": true,
       "gainDB": -2.2,
-      "license": "CC-BY-3.0: https://archive.org/details/BrokeForFreeLayers",
-      "attribution": "\"As Colourful As Ever\" by Broke For Free (CC BY 3.0, from \"Layers\") \u2014 excerpt, level-matched"
+      "license": "CC-BY-4.0: https://brokeforfree.bandcamp.com/album/layers",
+      "attribution": "\"As Colourful As Ever\" by Broke For Free (CC BY 4.0, from \"Layers\") \u2014 excerpt, level-matched"
     },
     {
       "id": "bff-caught-in-beat",

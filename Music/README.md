@@ -2,7 +2,7 @@
 
 <!-- Written by Tools/music-readme.py from manifest.json. Edit the manifest, then run the script. -->
 
-Manstu ships 47 instrumental tracks: 27 under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/), 8 under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), 12 under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+Manstu ships 46 instrumental tracks: 27 under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/), 6 under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), 13 under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 Every file is an excerpt, cut to length and matched in loudness; the
 recordings are otherwise unchanged. The app shows the same credits in
 Settings, Credits and licences.
@@ -40,8 +40,7 @@ Settings, Credits and licences.
 | My Always Mood | Broke For Free | Directionless EP | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | [page](https://archive.org/details/DirectionlessEP) | `bff-my-always-mood.m4a` |
 | Day Bird | Broke For Free | Directionless EP | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | [page](https://archive.org/details/DirectionlessEP) | `bff-day-bird.m4a` |
 | Only Instrumental | Broke For Free | Directionless EP | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | [page](https://archive.org/details/DirectionlessEP) | `bff-only-instrumental.m4a` |
-| Knock Knock | Broke For Free | Layers | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | [page](https://archive.org/details/BrokeForFreeLayers) | `bff-knock-knock.m4a` |
-| As Colourful As Ever | Broke For Free | Layers | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | [page](https://archive.org/details/BrokeForFreeLayers) | `bff-as-colourful.m4a` |
+| As Colourful As Ever | Broke For Free | Layers | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | [page](https://brokeforfree.bandcamp.com/album/layers) | `bff-as-colourful.m4a` |
 | Caught In The Beat | Broke For Free | Slam Funk | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | [page](https://archive.org/details/Slam_Funk-7603) | `bff-caught-in-beat.m4a` |
 | Living In Reverse | Broke For Free | Slam Funk | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | [page](https://archive.org/details/Slam_Funk-7603) | `bff-living-in-reverse.m4a` |
 | Start the Day | Lee Rosevere | Music For Podcasts 5 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | [page](https://archive.org/details/leerosevere_musicforpodcasts_5) | `rose-start-the-day.m4a` |

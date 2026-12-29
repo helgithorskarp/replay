@@ -12,8 +12,15 @@ protocol AudioSessionHolding: Sendable {
     func wasTakenAway() async
     /// Another app is playing something of its own, such as a podcast.
     func isAnotherAppPlaying() async -> Bool
+    func volume() async -> OutputVolume
     /// Called before a silent clip plays with no session held.
     func prepareForSilentPlayback() async
+}
+
+/// How loud the iPhone is set, and for which loudspeaker or headphones.
+struct OutputVolume: Equatable, Sendable {
+    var level: Float
+    var output: [String]
 }
 
 /// An actor because activating a session blocks its thread, sometimes for
@@ -57,6 +64,13 @@ actor SystemAudioSession: AudioSessionHolding {
 
     func isAnotherAppPlaying() async -> Bool {
         AVAudioSession.sharedInstance().secondaryAudioShouldBeSilencedHint
+    }
+
+    func volume() async -> OutputVolume {
+        let shared = AVAudioSession.sharedInstance()
+        return OutputVolume(
+            level: shared.outputVolume, output: shared.currentRoute.outputs.map(\.uid)
+        )
     }
 
     /// The category an app starts in stops other apps' audio as soon as a

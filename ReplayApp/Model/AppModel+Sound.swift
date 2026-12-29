@@ -26,7 +26,7 @@ extension AppModel {
         playback.setMuted(value)
     }
 
-    /// A tap on a clip. It can unmute Replay, and a second tap can put that
-    /// back.
+    /// A tap on a clip. It asks for that clip only: a second tap takes it back, and so
+    /// does the next page.
     func toggleClipSound() { playback.toggleClipSound() }
 }

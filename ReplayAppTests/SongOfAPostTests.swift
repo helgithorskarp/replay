@@ -25,7 +25,7 @@ final class SongOfAPostTests: XCTestCase {
             state.feedState.queue.append(PostSpec(
                 id: "post-\(index)", archetype: .heroShot, orderedAssetIDs: [id],
                 cropRects: [:], headline: "Kitchen", subhead: "May 2, 2024",
-                trackID: library.tracks[songs?[index] ?? index].id, seed: UInt64(index),
+                trackID: library.tracks[songs?[index] ?? index % library.tracks.count].id, seed: UInt64(index),
                 provenance: PostProvenance(
                     lens: .hero, clusterID: "cluster-\(index)",
                     candidateID: "candidate-\(index)"
@@ -67,6 +67,105 @@ final class SongOfAPostTests: XCTestCase {
             XCTAssertEqual(before, now)
         }
         XCTAssertFalse(after.contains(own[5].id))
+    }
+
+    /// One song to try it, then ten more: the posts ahead play them all, and nothing
+    /// changes behind the reader or under their eyes.
+    @MainActor
+    func testSongsAddedLaterReachThePostsAhead() throws {
+        let folder = try XCTUnwrap(MusicLibrary.personalMusicDirectory())
+        func add(_ numbers: Range<Int>) throws {
+            for number in numbers {
+                try Data("x".utf8).write(to: folder.appending(path: "later-\(number).m4a"))
+            }
+        }
+        defer {
+            for number in 0..<11 {
+                try? FileManager.default.removeItem(
+                    at: folder.appending(path: "later-\(number).m4a")
+                )
+            }
+        }
+        let model = try model(posts: 60)
+        func heard() throws -> [String] {
+            try model.posts.map { try XCTUnwrap(model.song(for: $0)?.id) }
+        }
+        try add(0..<1)
+        XCTAssertEqual(model.refreshPersonalSongs().count, 1)
+        let before = try heard()
+        XCTAssertEqual(Set(before).count, 1)
+
+        model.onScreenPostID = model.posts[2].id
+        try add(1..<11)
+        XCTAssertEqual(model.refreshPersonalSongs().count, 11)
+        let after = try heard()
+        XCTAssertEqual(after[...2], before[...2])
+        XCTAssertEqual(Set(after).count, 11, "every song has its turn")
+        XCTAssertLessThan(after.filter { $0 == before[0] }.count, 15)
+
+        // Looking at the list, or taking a song away, deals nothing again.
+        model.refreshPersonalSongs()
+        XCTAssertEqual(try heard(), after)
+        try FileManager.default.removeItem(at: folder.appending(path: "later-7.m4a"))
+        model.refreshPersonalSongs()
+        for (old, new) in zip(after, try heard()) where old != "personal:later-7.m4a" {
+            XCTAssertEqual(old, new)
+        }
+    }
+
+    /// An update took the song out of the app. The post is not silent for it.
+    @MainActor
+    func testAPostWhoseSongHasLeftTheAppGetsAnother() throws {
+        let model = try model(posts: 40, songs: Array(repeating: 0, count: 40))
+        func heard(_ id: String) throws -> [String] {
+            let row = model.posts.map { post in
+                var post = post
+                post.trackID = id
+                return post
+            }
+            let songs = try row.map { try XCTUnwrap(model.song(for: $0)?.id, "\(id) is silence") }
+            for post in row { XCTAssertNotNil(model.song(for: post, in: row)) }
+            return songs
+        }
+        let songs = try heard("gone")
+        XCTAssertGreaterThan(Set(songs).count, 15, "not the same one for all")
+        XCTAssertEqual(try heard("gone"), songs, "and always the same one for each")
+        XCTAssertEqual(try heard("bff-knock-knock"), songs)
+
+        // A song nobody wants is not the one that steps in, and the others stay.
+        let unwanted = songs[0]
+        model.persisted.preferences.otherSongs = [
+            "one": [unwanted, songs[1]], "two": [unwanted, songs[1]],
+        ]
+        for (old, new) in zip(songs, try heard("gone")) {
+            if old == unwanted { XCTAssertNotEqual(new, unwanted) } else { XCTAssertEqual(new, old) }
+        }
+        var post = model.posts[5]
+        post.trackID = "gone"
+        model.playAnotherSong(for: post)
+        XCTAssertNotNil(model.persisted.preferences.otherSongs[post.id])
+    }
+
+    /// As the Files app shows them: 2 before 10, whatever the case.
+    func testOwnSongsStandInTheOrderOfTheFilesApp() throws {
+        final class Elsewhere: FileManager, @unchecked Sendable {
+            let place = URL.temporaryDirectory.appending(path: UUID().uuidString)
+            override func urls(
+                for directory: FileManager.SearchPathDirectory,
+                in domainMask: FileManager.SearchPathDomainMask
+            ) -> [URL] { [place] }
+        }
+        let files = Elsewhere()
+        defer { try? files.removeItem(at: files.place) }
+        let folder = try XCTUnwrap(MusicLibrary.personalMusicDirectory(fileManager: files))
+        for name in ["Track 10.mp3", "track 2.m4a", "Track 1.mp3", "Track 1.m4a", "Abend.wav",
+                     "Cover.jpg"] {
+            try Data("x".utf8).write(to: folder.appending(path: name))
+        }
+        XCTAssertEqual(MusicLibrary.loadPersonalTracks(fileManager: files).map(\.id), [
+            "personal:Abend.wav", "personal:Track 1.m4a", "personal:Track 1.mp3",
+            "personal:track 2.m4a", "personal:Track 10.mp3",
+        ])
     }
 
     @MainActor

@@ -53,7 +53,8 @@ ADDRESS_FILES = {
     'ReplayApp/UI/Legal/Notices.json': {
         'creativecommons.org', 'opendatacommons.org', 'www.geonames.org',
         'www.naturalearthdata.com', 'www.openstreetmap.org'},
-    'Music/manifest.json': {'archive.org', 'www.scottbuckley.com.au'},
+    'Music/manifest.json': {
+        'archive.org', 'www.scottbuckley.com.au', 'brokeforfree.bandcamp.com'},
 }
 # Who may open an address at all.
 OPENS = re.compile(r'\bLink\s*\(|\bopenURL\b|\bUIApplication\.shared\.open\b')

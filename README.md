@@ -59,7 +59,7 @@ The app was called Replay first, and the code still is.
 | `Sources/ReplayDiag` and the other tools | Make test libraries on a Mac, run the same pipeline over them and show why posts were made or turned down |
 | `Tools/simmirror` | Runs the real app in the simulator over a folder of photos, renders an invented library for it, and photographs its main screens |
 | `Tools/globe`, `Tools/loop/gazetteer-build.py`, `Tools/loop/gazetteer-marks.py` | Build the land of the globe and the place-name table from public data |
-| `Music` | 47 credited excerpts and their licences |
+| `Music` | 46 credited excerpts and their licences |
 
 ## Build and run
 

@@ -16,7 +16,7 @@ final class PlaybackController {
     /// The clip on the page in front of the reader.
     private(set) var activeVideoAssetID: String?
 
-    /// The reader's lasting choice, as stored.
+    /// The reader's lasting choice, as stored. Listening to one clip leaves it.
     private(set) var isMuted = false
     /// What the header's speaker shows: also off while another app plays,
     /// during a call, and after headphones were pulled out.
@@ -40,6 +40,9 @@ final class PlaybackController {
     @ObservationIgnored private let observers = ObservationTokens()
     @ObservationIgnored private var leftAt: ContinuousClock.Instant?
     @ObservationIgnored private var visit = 0
+    @ObservationIgnored private var volumeWatch: NSKeyValueObservation?
+    /// Where the volume stood last, while the session was this app's.
+    @ObservationIgnored private var volume: OutputVolume?
 
     @ObservationIgnored private var songs: [URL: any SongPlaying] = [:]
     @ObservationIgnored private var songsOpening: Set<URL> = []
@@ -183,6 +186,20 @@ final class PlaybackController {
                 $0.clipsStartByThemselves = UIAccessibility.isVideoAutoplayEnabled
             }
         }
+        volumeWatch = AVAudioSession.sharedInstance().observe(\.outputVolume) { [weak self] _, _ in
+            Task { @MainActor in await self?.volumeChanged() }
+        }
+    }
+
+    /// Every output has a volume of its own, so only a higher one on the same output
+    /// was turned up, and only while a session is held does the system tell the truth.
+    func volumeChanged() async {
+        let now = await session.volume()
+        guard desk.held != .none else { return }
+        let before = volume
+        volume = now
+        guard let before, now.output == before.output, now.level > before.level else { return }
+        change { $0.volumeWentUp() }
     }
 
     private func interruption(_ info: [AnyHashable: Any]?) {
@@ -261,6 +278,7 @@ final class PlaybackController {
             desk.anotherApp(isPlaying: await session.isAnotherAppPlaying())
             guard desk.sessionStep == step else { return }
             if await session.take(wanted) {
+                volume = await session.volume()
                 desk.sessionBecame(wanted)
             } else {
                 desk.sessionWasRefused()
@@ -274,8 +292,8 @@ final class PlaybackController {
         applyClips()
         // Assigned only on a change: these redraw the feed, and this runs
         // fifty times a second during a fade.
-        if isMuted != desk.isMuted {
-            isMuted = desk.isMuted
+        if isMuted != desk.staysMuted {
+            isMuted = desk.staysMuted
             muteDidChange?(isMuted)
         }
         if isSpeakerOff != desk.isSpeakerOff { isSpeakerOff = desk.isSpeakerOff }
@@ -308,7 +326,8 @@ final class PlaybackController {
     private func open(_ url: URL) {
         guard songs[url] == nil, songsOpening.insert(url).inserted else { return }
         Task {
-            let song = await openSong(url, songPositions[url] ?? 0)
+            let start = songPositions[url] ?? 0
+            let song = await openSong(url, start)
             songsOpening.remove(url)
             // The page may have turned again, or the reader muted, meanwhile.
             guard hasVoice(.song(url)) else {
@@ -324,7 +343,7 @@ final class PlaybackController {
                 return
             }
             songs[url] = song
-            change { $0.songIsReady(url) }
+            change { $0.songIsReady(url, fromItsStart: start == 0) }
         }
     }
 
