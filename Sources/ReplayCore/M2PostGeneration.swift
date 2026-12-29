@@ -3926,14 +3926,11 @@ public enum PostCandidateGenerator {
                 bestVideoTrim(for: asset, signal: context.signals[asset.stableID])
             )
         })
-        var caption = captionInputs(
+        let caption = captionInputs(
             selected,
             cluster: cluster,
             context: context
         )
-        if archetype == .thenAndNow {
-            caption.dayWitness?.heard = selected.filter { $0.headerClock != nil }.map(\.stableID)
-        }
         let selectedIDs = Set(selected.map(\.stableID))
         // Event provenance is a claim, and some clusters decline to make it.
         //
@@ -6667,9 +6664,7 @@ public enum CropPlanner {
 ///  * a geotagged frame's recorded identifier can be the importing machine's
 ///    zone, so its own GPS outranks it (`ReplayMath.captionTimeZoneIdentifier`);
 ///  * many frames carry no zone evidence at all, while a frame minutes away in
-///    the same post or the same afternoon does, and serves as witness. A place that was
-///    photographed close by even outranks the clock a camera names in its header, which can
-///    still be the one of home.
+///    the same post or the same afternoon does, and serves as witness (`zones`).
 ///
 /// Night wording is treated at post level: "after dark" is claimed only when
 /// every member's local hour is in the night window (21:00-04:59) and no
@@ -6685,11 +6680,15 @@ enum CaptionTimeResolver {
         /// `year * 100 + month` per member, chronological, in each member's local zone,
         /// so that a caption's month claim can be checked against every member.
         var memberLocalYearMonths: [Int]
+        /// By the ID of the member. One that is missing goes by the phone's.
+        var zones: [String: String]
     }
 
+    /// - Parameter told: the zones of a post that was told before. Then nobody else is asked.
     static func resolve(
         members: [AssetRecord],
         deviceTimeZone: TimeZone,
+        told: ((AssetRecord) -> String?)? = nil,
         neighborZoneIdentifier: (Date) -> String? = { _ in nil }
     ) -> Facts {
         let sorted = members.sorted {
@@ -6698,38 +6697,9 @@ enum CaptionTimeResolver {
                 : $0.creationDate < $1.creationDate
         }
 
-        typealias Witness = (asset: AssetRecord, identifier: String)
-        func nearest(
-            to asset: AssetRecord, among witnesses: [Witness], within reach: TimeInterval = .infinity
-        ) -> String? {
-            witnesses
-                .compactMap { other, identifier -> (gap: TimeInterval, identifier: String)? in
-                    let gap = abs(other.creationDate.timeIntervalSince(asset.creationDate))
-                    guard other.stableID != asset.stableID, gap <= reach else { return nil }
-                    return (gap, identifier)
-                }
-                .min { $0.gap == $1.gap ? $0.identifier < $1.identifier : $0.gap < $1.gap }?
-                .identifier
-        }
-        let places: [Witness] = members.compactMap { asset in
-            ReplayMath.placeTimeZoneIdentifier(for: asset).map { (asset, $0) }
-        }
-        func ownZoneIdentifier(for asset: AssetRecord) -> String? {
-            ReplayMath.placeTimeZoneIdentifier(for: asset)
-                ?? nearest(to: asset, among: places, within: HeaderClock.reachInPost)
-                ?? asset.zoneOfPlaceBeside
-                ?? ReplayMath.captionTimeZoneIdentifier(for: asset)
-        }
-        // One that names a clock lends the zone it is dated by itself.
-        let witnesses: [Witness] = members.compactMap { asset in
-            guard ReplayMath.captionTimeZoneIdentifier(for: asset) != nil else { return nil }
-            return ownZoneIdentifier(for: asset).map { (asset, $0) }
-        }
-
+        let zones = told == nil ? zones(of: members, neighborZoneIdentifier: neighborZoneIdentifier) : [:]
         func zoneIdentifier(for asset: AssetRecord) -> String? {
-            ownZoneIdentifier(for: asset)
-                ?? nearest(to: asset, among: witnesses)
-                ?? neighborZoneIdentifier(asset.creationDate)
+            told.map { $0(asset) } ?? zones[asset.stableID]
         }
 
         func zone(for asset: AssetRecord) -> TimeZone {
@@ -6792,7 +6762,57 @@ enum CaptionTimeResolver {
             anchorZone: sorted.first.map(zone(for:)) ?? deviceTimeZone,
             isAfterDark: isAfterDark,
             hasFramePastMidnight: isAfterDark && pastMidnight,
-            memberLocalYearMonths: memberYearMonths
+            memberLocalYearMonths: memberYearMonths,
+            zones: zones
         )
+    }
+
+    /// Longer than this between two pictures, and they are two sittings.
+    private static let pause: TimeInterval = 3 * 3_600
+    /// Then and now lie years apart, and the one says nothing about the other's clock.
+    private static let lendsWithin: TimeInterval = 183 * 86_400
+
+    /// The zone of each of these pictures. A sitting has one, and the surest witness any of
+    /// its pictures has says which: a place in it, a place close by, the clock most of them
+    /// name, then the nearest sitting of the post, then the neighbour. A picture with a place
+    /// of its own keeps that one, so a flight has two.
+    static func zones(
+        of assets: [AssetRecord], neighborZoneIdentifier: (Date) -> String? = { _ in nil }
+    ) -> [String: String] {
+        let sorted = assets.sorted { ($0.creationDate, $0.stableID) < ($1.creationDate, $1.stableID) }
+        var zones: [String: String] = [:]
+        var sittings: [[AssetRecord]] = []
+        for asset in sorted {
+            zones[asset.stableID] = ReplayMath.placeTimeZoneIdentifier(for: asset)
+            let last = sittings.last?.last?.creationDate
+            if last.map({ asset.creationDate.timeIntervalSince($0) > pause }) ?? true { sittings.append([]) }
+            sittings[sittings.count - 1].append(asset)
+        }
+        func nearest(_ known: [AssetRecord], to sitting: [AssetRecord], within reach: Double = .infinity) -> String? {
+            known.compactMap { other in
+                let gaps = sitting.map { abs($0.creationDate.timeIntervalSince(other.creationDate)) }
+                return zones[other.stableID].map { (gaps.min() ?? .infinity, $0) }
+            }.filter { $0.0 <= reach }.min { $0 < $1 }?.1
+        }
+        let places = sorted.filter { zones[$0.stableID] != nil }
+        for sitting in sittings {
+            let here = sitting.filter { zones[$0.stableID] != nil }
+            guard here.count < sitting.count else { continue }
+            let clocks = sitting.compactMap(\.headerClock)
+            func named(_ clock: Int) -> Int { clocks.count { $0 == clock } }
+            let shared = nearest(places, to: sitting, within: HeaderClock.reachInPost)
+                ?? sitting.min { $0.awayFromPlace < $1.awayFromPlace }?.zoneOfPlaceBeside
+                ?? clocks.max { named($0) < named($1) }.flatMap(HeaderClock.identifier(minutes:))
+            for asset in sitting where zones[asset.stableID] == nil {
+                zones[asset.stableID] = nearest(here, to: [asset]) ?? shared
+            }
+        }
+        let known = sorted.filter { zones[$0.stableID] != nil }
+        for sitting in sittings where zones[sitting[0].stableID] == nil {
+            let zone = nearest(known, to: sitting, within: lendsWithin)
+                ?? sitting.compactMap { neighborZoneIdentifier($0.creationDate) }.first
+            for asset in sitting { zones[asset.stableID] = zone }
+        }
+        return zones
     }
 }

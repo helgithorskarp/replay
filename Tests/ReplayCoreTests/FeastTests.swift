@@ -435,9 +435,13 @@ import UniformTypeIdentifiers
             #expect(zone(post(.thenAndNow, nil, nil), end, clock) == .current)
             #expect(zone(post(.thenAndNow, "Asia/Tokyo", "Asia/Tokyo"), end, clock) == .current)
         }
-        // Told with it.
+        // Told with it, which the post remembers whatever its file or its place says later.
         #expect(zone(post(.montage, nine, nine), start, 540).secondsFromGMT() == 540 * 60)
-        #expect(zone(post(.thenAndNow, nine, "Europe/Paris"), start, 540).secondsFromGMT() == 540 * 60)
+        var told = post(.thenAndNow, nine, "Europe/Paris")
+        told.captionInputs?.dayWitness = DayWitness(keepsChristmas: false, shown: [], clocks: [], zones: ["a": nine])
+        #expect(zone(told, start, 840, place: "Pacific/Honolulu").secondsFromGMT() == 540 * 60)
+        told.captionInputs?.dayWitness?.zones = [:]
+        #expect(zone(told, start, 840, place: "Pacific/Honolulu") == newYork)
     }
 
     /// A camera that writes no place, still on the time of home, is taken along to Tokyo. A
@@ -508,6 +512,113 @@ import UniformTypeIdentifiers
         #expect(zone([silent, later], in: [shot("phone", 3.5, zone: "Asia/Tokyo")]) == "Asia/Tokyo")
         #expect(zone([silent, later, shot("phone", 12.5, zone: "Asia/Tokyo")]) == "Asia/Tokyo")
         #expect(zone([silent]) == "Europe/Paris")
+    }
+
+    /// Half an hour of a camera without places, on the time of home in Tokyo. The telephone
+    /// wrote its place just within reach of one end of it and out of reach of the other. It is
+    /// one post, so it has one clock, and it keeps it whatever is deleted, read or learned.
+    @Test func aPostHasOneClockAndKeepsIt() throws {
+        let newYork = try #require(TimeZone(identifier: "America/New_York"))
+        let tokyo = Coordinate(latitude: 35.68, longitude: 139.76)
+        let cases: [(start: String, place: Double, clocks: [Int?], day: String)] = [
+            // Ten in the morning there, and the evening before at home. The place is later.
+            ("2024-05-15T01:00:00Z", 3.2, Array(repeating: -240, count: 6), "May 15, 2024"),
+            // The place is earlier, and the head of the first file has not been read.
+            ("2024-01-01T00:00:00Z", -2.95, [nil] + Array(repeating: -300, count: 5), "New Year's Day 2024"),
+            ("2024-01-01T00:00:00Z", -2.95, Array(repeating: -300, count: 6), "New Year's Day 2024"),
+        ]
+        for (start, place, clocks, day) in cases {
+            var library = Library(start)
+            library.varied()
+            for shot in 0..<6 {
+                library.assets[24 + shot].creationDate = library.assets[24].creationDate + Double(shot) * 300
+                library.assets[24 + shot].coordinate = nil
+                library.assets[24 + shot].timeZoneIdentifier = nil
+                library.assets[24 + shot].hasCameraMetadata = true
+                library.assets[24 + shot].headerClock = clocks[shot]
+                library.assets[shot].creationDate = library.assets[24].creationDate
+                    + place * 3_600 + Double(shot) * (place < 0 ? -300 : 300)
+                library.assets[shot].coordinate = tokyo
+                library.assets[shot].timeZoneIdentifier = "Asia/Tokyo"
+                library.signals[library.assets[shot].stableID]?.featureVector = (0..<16).map { $0 == shot + 6 ? 1 : 0 }
+            }
+            let posts = library.posts(newYork)
+            try #require(posts.count == 1)
+            let post = try JSONDecoder().decode(PostSpec.self, from: JSONEncoder().encode(posts[0]))
+            #expect(post.headline == day, "\(place)")
+
+            // Every file read and another place learned since, or nothing.
+            var later = library.assets
+            for shot in 24..<30 {
+                later[shot].headerClock = -720
+                if shot % 2 == 0 { later[shot].timeZoneIdentifier = "Pacific/Honolulu" }
+            }
+            for known in [library.assets, later] {
+                let known = Dictionary(uniqueKeysWithValues: known.map { ($0.stableID, $0) })
+                for gone in post.orderedAssetIDs {
+                    #expect(post.spokenTimeZone(of: try #require(known[gone])).identifier == "Asia/Tokyo")
+                    let left = post.removing(
+                        [gone], assets: known, deviceTimeZone: newYork, configuration: .default
+                    )
+                    #expect(left?.headline == day, "\(place) without \(gone)")
+                }
+            }
+        }
+    }
+
+    /// A post saved before its zones were kept goes on as it did: by its places, then by the
+    /// zone of its ends, and never by a clock that is read now.
+    @Test func aPostFromBeforeItsZonesWereKeptGoesOn() throws {
+        let start = try #require(ISO8601DateFormatter().date(from: "2024-01-01T00:00:00Z"))
+        var known: [String: AssetRecord] = [:]
+        for (at, id) in ["a", "phone", "c", "d", "e"].enumerated() {
+            known[id] = AssetRecord(
+                stableID: id, creationDate: start + Double(at) * 600,
+                timeZoneIdentifier: id == "phone" ? "Asia/Tokyo" : nil
+            )
+            known[id]?.headerClock = id == "phone" ? nil : -300
+        }
+        var post = PostSpec(
+            id: "post", archetype: .montage, orderedAssetIDs: ["a", "phone", "c", "d", "e"], cropRects: [:],
+            headline: "New Year's Day 2024", subhead: "", trackID: "", seed: 1,
+            provenance: PostProvenance(lens: .outing, clusterID: "", candidateID: ""),
+            cohesionScore: 1,
+            captionInputs: CaptionInputs(
+                startDate: start, endDate: start + 2_400, season: .winter,
+                startTimeZoneIdentifier: "Asia/Tokyo", endTimeZoneIdentifier: "Asia/Tokyo",
+                deviceTimeZoneIdentifier: "America/New_York", assetCount: 5, holiday: "New Year's Day",
+                dayWitness: DayWitness(keepsChristmas: false, shown: [], clocks: [])
+            )
+        )
+        post = try JSONDecoder().decode(PostSpec.self, from: JSONEncoder().encode(post))
+        try #require(post.captionInputs?.dayWitness != nil && post.captionInputs?.dayWitness?.zones == nil)
+        for gone in post.orderedAssetIDs {
+            #expect(post.spokenTimeZone(of: try #require(known[gone])).identifier == "Asia/Tokyo")
+            let left = post.removing([gone], assets: known, deviceTimeZone: .gmt, configuration: .default)
+            #expect(left?.headline == "New Year's Day 2024", "without \(gone)")
+        }
+    }
+
+    /// A telephone writes a place on both sides of a flight, so the post has two zones, and
+    /// the camera's pictures go by the end they lie at.
+    @Test func aFlightInsideAPostKeepsTwoZones() throws {
+        let start = try #require(ISO8601DateFormatter().date(from: "2024-01-01T00:00:00Z"))
+        // Seoul is as far as an hour in the air, New York a night.
+        for (there, hours) in [("Asia/Seoul", 2.0), ("America/New_York", 14)] {
+            let shots = [("a", 0.0, nil), ("b", 0.2, "Asia/Tokyo"), ("c", hours, there), ("d", hours + 0.2, nil)]
+                .map { id, at, zone -> AssetRecord in
+                    var shot = AssetRecord(stableID: id, creationDate: start + at * 3_600, timeZoneIdentifier: zone)
+                    shot.headerClock = zone == nil ? 60 : nil
+                    return shot
+                }
+            for order in [shots, shots.reversed()] {
+                let facts = CaptionTimeResolver.resolve(
+                    members: HeaderClock.besidePlaces(order), deviceTimeZone: .gmt
+                )
+                #expect(facts.startZoneIdentifier == "Asia/Tokyo")
+                #expect(facts.endZoneIdentifier == there)
+            }
+        }
     }
 
     /// A camera indoors writes no place, and the telephone wrote its last one hours earlier.
@@ -616,15 +727,21 @@ import UniformTypeIdentifiers
         let tokyo = ["Asia/Tokyo", "Asia/Tokyo"], nine = try #require(HeaderClock.identifier(minutes: 540))
         let phone = TimeZone.current.identifier
         #expect(try zones([540, 540], beside: nil) == [nine, nine])
+        // The other file is read later, and the date on its page stays.
+        for clock in [540, -300] {
+            #expect(try zones([540, nil], beside: nil, readLater: [540, clock]) == [nine, phone])
+            #expect(try zones([nil, 540], beside: nil, readLater: [clock, 540]) == [phone, nine])
+        }
         #expect(try zones([540, 540], beside: "Asia/Tokyo") == tokyo)
         // A camera on the time of home beside the telephone.
         #expect(try zones([-300, -300], beside: "Asia/Tokyo") == tokyo)
-        // Nobody knew the clock when it was told, or that of one page only.
-        #expect(try zones([nil, nil], beside: "Asia/Tokyo") == [phone, phone])
+        // No file read when it was told, or that of one page only: the place is there all the same.
+        #expect(try zones([nil, nil], beside: "Asia/Tokyo") == tokyo)
         for clock in [540, -300] {
-            #expect(try zones([nil, nil], beside: "Asia/Tokyo", readLater: [clock, clock]) == [phone, phone])
-            #expect(try zones([nil, clock], beside: "Asia/Tokyo", readLater: [clock, clock]) == [phone, "Asia/Tokyo"])
+            #expect(try zones([nil, nil], beside: "Asia/Tokyo", readLater: [clock, clock]) == tokyo)
+            #expect(try zones([nil, clock], beside: "Asia/Tokyo", readLater: [clock, clock]) == tokyo)
         }
+        #expect(try zones([nil, nil], beside: nil, readLater: [540, -300]) == [phone, phone])
     }
 
     /// The day somebody has read stays when the picture that knew the place is deleted, though
@@ -646,7 +763,11 @@ import UniformTypeIdentifiers
             captionInputs: CaptionInputs(
                 startDate: start, endDate: start + 48 * 3_600, season: .winter,
                 startTimeZoneIdentifier: home, endTimeZoneIdentifier: "Asia/Tokyo",
-                deviceTimeZoneIdentifier: "America/New_York", assetCount: 4
+                deviceTimeZoneIdentifier: "America/New_York", assetCount: 4,
+                dayWitness: DayWitness(
+                    keepsChristmas: false, shown: [], clocks: [],
+                    zones: ["a": home, "b": home, "phone": "Asia/Tokyo", "d": "Asia/Tokyo"]
+                )
             )
         )
         #expect(post.spokenTimeZone(of: try #require(known["a"])).identifier == home)

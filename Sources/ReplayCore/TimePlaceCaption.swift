@@ -592,6 +592,8 @@ enum CaptionOccasionFacts {
             zoneIdentifier: inputs.startTimeZoneIdentifier, zone: inputs.captionZones.start
         )
         inputs.dayWitness?.shown = shown
+        // One that nothing here speaks for keeps the zone it was told by before.
+        inputs.dayWitness?.zones?.merge(CaptionTimeResolver.zones(of: assets)) { _, new in new }
     }
 
     /// When those of the pictures were taken that show the feast of their day.
@@ -686,9 +688,9 @@ public struct DayWitness: Codable, Hashable, Sendable {
     /// The library's clocks furthest west and furthest east, in seconds from Greenwich,
     /// where the pictures do not say which is theirs.
     var clocks: [Int]
-    /// Of then and now, the pictures whose own clock was known. A file that is read later
-    /// does not change the date on their page.
-    var heard: [String]?
+    /// The zone each picture was told by. What is read, learned or deleted later changes
+    /// none of the words that were shown. Nil in a post from before it was kept.
+    var zones: [String: String]?
 }
 
 /// A picture's date in the library, and the one its post was told with.
@@ -763,6 +765,7 @@ public enum HeaderClock {
             else { return asset }
             var asset = asset
             asset.zoneOfPlaceBeside = zone
+            asset.awayFromPlace = gap(nearest)
             return asset
         }
     }

@@ -56,6 +56,7 @@ public struct AssetRecord: Codable, Hashable, Identifiable, Sendable {
     /// The zone of a place close by, for a picture without one. Filled once per pass
     /// (`HeaderClock.besidePlaces`) and, like `cameraHeaderLikelihood`, never saved.
     var zoneOfPlaceBeside: String?
+    var awayFromPlace: TimeInterval = .infinity
     /// The clock its day is said by, on every page and in every file it leaves in: where it
     /// was taken, or as the camera's own clock stood. Nil is the phone's.
     public var spokenTimeZone: TimeZone? {

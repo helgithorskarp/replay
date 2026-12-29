@@ -37,7 +37,9 @@ extension PostSpec {
             post.cropRects.removeValue(forKey: id)
             post.videoTrims.removeValue(forKey: id)
         }
-        let members = kept.compactMap { assets[$0].map(asItWasTold).map(onItsOwnClock) }
+        // A post from before its zones were kept knew no camera's clock.
+        let members = kept.compactMap { assets[$0].map(onItsOwnClock) }
+            .map { asset in var asset = asset; asset.headerClock = nil; return asset }
             .sorted { $0.creationDate < $1.creationDate }
         guard var inputs = captionInputs,
               let earliest = members.first, let latest = members.last
@@ -45,7 +47,8 @@ extension PostSpec {
         let zone = inputs.startTimeZoneIdentifier ?? inputs.endTimeZoneIdentifier
         let facts = CaptionTimeResolver.resolve(
             members: members,
-            deviceTimeZone: deviceTimeZone,
+            deviceTimeZone: isToldWithZones ? zoneOfThePhoneThen : deviceTimeZone,
+            told: isToldWithZones ? { toldZoneIdentifier(of: $0) } : nil,
             neighborZoneIdentifier: { _ in zone }
         )
         let ends = TimePlaceCaption.localEnds(inputs)
@@ -56,10 +59,8 @@ extension PostSpec {
         inputs.endDate = latest.creationDate
         inputs.spanSeconds = latest.creationDate
             .timeIntervalSince(earliest.creationDate)
-        inputs.startTimeZoneIdentifier =
-            facts.startZoneIdentifier ?? inputs.startTimeZoneIdentifier
-        inputs.endTimeZoneIdentifier =
-            facts.endZoneIdentifier ?? inputs.endTimeZoneIdentifier
+        inputs.startTimeZoneIdentifier = facts.startZoneIdentifier
+        inputs.endTimeZoneIdentifier = facts.endZoneIdentifier
         inputs.isAfterDark = facts.isAfterDark
         inputs.hasFramePastMidnight = facts.hasFramePastMidnight
         // Old prints that were given another date in Photos were not saved on that one.
@@ -83,38 +84,28 @@ extension PostSpec {
     }
 
     /// The clock the day of one of its pictures is said by, on a page of its own and in a file
-    /// that is sent: the picture's, or else the one its heading was told by. A file that is
-    /// read later moves neither.
+    /// that is sent: the one it was told by.
     public func spokenTimeZone(of asset: AssetRecord) -> TimeZone {
-        if let own = asItWasTold(asset).spokenTimeZone { return own }
+        if let zone = toldZoneIdentifier(of: asset).flatMap(TimeZone.init(identifier:)) { return zone }
+        return isToldWithZones || archetype != .thenAndNow ? zoneOfThePhoneThen : .current
+    }
+
+    private var zoneOfThePhoneThen: TimeZone {
+        captionInputs?.deviceTimeZoneIdentifier.flatMap(TimeZone.init(identifier:)) ?? .current
+    }
+
+    private var isToldWithZones: Bool { captionInputs?.dayWitness?.zones != nil }
+
+    /// The zone this picture was told by, or nil for the phone's. A post from before that was
+    /// kept knows its two ends and what has a place.
+    private func toldZoneIdentifier(of asset: AssetRecord) -> String? {
+        let own = isToldWithZones
+            ? captionInputs?.dayWitness?.zones?[asset.stableID] : ReplayMath.placeTimeZoneIdentifier(for: asset)
+        if let own { return own }
         // Then and now lie years apart, and the one says nothing about the other's clock.
-        guard archetype != .thenAndNow, let told = captionInputs else { return .current }
-        return isNearerToTheStart(asset, of: told) ? told.captionZones.start : told.captionZones.end
-    }
-
-    private func isNearerToTheStart(_ asset: AssetRecord, of told: CaptionInputs) -> Bool {
+        guard archetype != .thenAndNow, let told = captionInputs else { return nil }
         func away(_ date: Date) -> Double { abs(asset.creationDate.timeIntervalSince(date)) }
-        return away(told.startDate) <= away(told.endDate)
-    }
-
-    /// The head of a file may have been read since the post was told, and name a clock nobody
-    /// knew of then, or a place beside it knew better. The day has been read, so the picture
-    /// stays on the clock that its end of the post was told by.
-    private func asItWasTold(_ asset: AssetRecord) -> AssetRecord {
-        guard let clock = asset.headerClock, !RuleSwitches.isDisabled("caption.offsetZone")
-        else { return asset }
-        let told = captionInputs.flatMap {
-            isNearerToTheStart(asset, of: $0) ? $0.startTimeZoneIdentifier : $0.endTimeZoneIdentifier
-        }
-        guard told != HeaderClock.identifier(minutes: clock) else { return asset }
-        var asset = asset
-        asset.headerClock = nil
-        // Of then and now, only one that named its clock when it was told was told by a zone of
-        // its own. The other may have it from the picture years away.
-        if archetype != .thenAndNow || captionInputs?.dayWitness?.heard?.contains(asset.stableID) == true {
-            asset.timeZoneIdentifier = asset.timeZoneIdentifier ?? told
-        }
-        return asset
+        return away(told.startDate) <= away(told.endDate) ? told.startTimeZoneIdentifier : told.endTimeZoneIdentifier
     }
 
     /// A picture at the time the post was told with. A camera on another zone's clock was put
