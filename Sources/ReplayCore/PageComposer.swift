@@ -108,7 +108,7 @@ public enum PageComposer {
         }
         func fitted(_ name: String, _ shape: Double) -> PageComposition? {
             drawn(name, shape, CropWindow.solve(
-                frame, aspect: shape, keeping: keptAlone, isPlayed: true
+                frame, aspect: shape, keeping: keptAlone, isPlayed: true, betweenBands: true
             ))
         }
         func isClearOfTheCamera(_ composition: PageComposition) -> Bool {
@@ -126,7 +126,8 @@ public enum PageComposer {
         ] {
             let shape = page.width / height
             let window = CropWindow.solve(
-                frame, aspect: shape, keeping: keptAboveTheWords, isPlayed: true
+                frame, aspect: shape, keeping: keptAboveTheWords, isPlayed: true,
+                betweenBands: true
             )
                 ?? trimmed(frame, aspect: shape, by: trimAlone)
             if let page = drawn(name, shape, window), isClearOfTheCamera(page) { return page }
@@ -270,7 +271,8 @@ public enum PageComposer {
             for (frame, box) in zip(frames, ways[0]) {
                 let shape = box.width / box.height
                 guard let window = CropWindow.solve(
-                    frame, aspect: shape, keeping: keptInARow, isPlayed: true
+                    frame, aspect: shape, keeping: keptInARow, isPlayed: true,
+                    betweenBands: factor != filling
                 )
                     ?? (factor == nearly
                         ? trimmed(frame, aspect: shape, by: trimInARow) : nil),

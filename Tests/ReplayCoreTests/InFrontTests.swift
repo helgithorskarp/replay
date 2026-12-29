@@ -100,19 +100,66 @@ import Testing
         #expect(!TileWindow(of: wide(nil), aspect: shape).showsSomebody(of: wide(nil)))
     }
 
+    /// A clip shows them as it shows a dog: they widen the window that holds everybody and
+    /// never narrow the page to the people alone.
+    @Test("A horse in a wide clip does not shrink it to a strip", arguments: phones)
+    func clip(phone: PageSize) throws {
+        for (aspect, horse, person) in [
+            (16.0 / 9, box(0.05, 0.1, 0.6, 0.85), box(0.8, 0.2, 0.12, 0.7)),
+            (4.0 / 3, box(0.05, 0.1, 0.7, 0.85), box(0.85, 0.2, 0.12, 0.7)),
+        ] {
+            func seen(
+                _ people: [NormalizedRect], inFront: [NormalizedRect]? = nil, dogs: [NormalizedRect] = []
+            ) throws -> PageComposition {
+                try #require(PageComposer.compose([.made(
+                    aspect, across: 0.05...0.9, people: people, inFilm: people,
+                    animals: dogs, inFront: inFront, isVideo: true
+                )], shape: .full, on: phone))
+            }
+            let page = try seen([person], inFront: [horse])
+            #expect(page == (try seen([person], dogs: [horse])))
+            #expect(try page.rects[0].width > 0.99 && page.fill >= seen([person]).fill - 1e-9)
+            // Two people at the two sides of it: whoever stands beyond them is held as well.
+            let two = [box(0.3, 0.2, 0.1, 0.7), person]
+            let both = try seen(two, inFront: [box(0.05, 0.3, 0.2, 0.6)]).crops[0]
+            #expect(both.x <= 0.05 && both.x + both.width >= person.x + person.width - 1e-9)
+        }
+    }
+
     @Test("Between bands no edge goes through what people look at")
     func edges() throws {
+        func seen(_ frame: TemplateFrame, _ shape: Double) -> CropWindow.Solved? {
+            CropWindow.solve(frame, aspect: shape, keeping: 0.8, betweenBands: true)
+        }
         // Looked at almost from edge to edge: a page this narrow costs somebody.
         let friends = TemplateFrame.made(0.75, across: 0.02...0.98)
-        for shape in [0.6, 0.62] {
-            #expect(CropWindow.solve(friends, aspect: shape, keeping: 0.8) == nil)
-        }
+        for shape in [0.6, 0.62] { #expect(seen(friends, shape) == nil) }
         let clip = TemplateFrame.made(0.75, across: 0.02...0.98, isVideo: true)
-        #expect(CropWindow.solve(clip, aspect: 0.6, keeping: 0.8) != nil, "a clip stays as it was")
+        #expect(seen(clip, 0.6) != nil, "a clip stays as it was")
         // A page that fills the glass of an iPhone goes on as before.
-        #expect(CropWindow.solve(friends, aspect: 0.5, keeping: 0.5) != nil)
+        #expect(CropWindow.solve(friends, aspect: 0.5, keeping: 0.5, betweenBands: true) != nil)
         // Where nobody looks at the sides they may go.
-        let one = TemplateFrame.made(0.75, across: 0.3...0.6)
-        #expect(CropWindow.solve(one, aspect: 0.6, keeping: 0.8) != nil)
+        #expect(seen(.made(0.75, across: 0.3...0.6), 0.6) != nil)
+    }
+
+    @Test("Two pictures that fill the phone together go on filling it", arguments: phones)
+    func rows(phone: PageSize) throws {
+        func page(_ aspect: Double) throws -> PageComposition {
+            let one = TemplateFrame.made(aspect, across: 0.02...0.98)
+            return try #require(PageComposer.compose([one, one], shape: .full, on: phone))
+        }
+        // Each gives up a sixth of its width.
+        let filled = try page(2 * phone.aspect * 1.2)
+        #expect(filled.name == "rows" && filled.fill > 0.99)
+        // Too wide for that, they stand between bands and keep their sides.
+        let between = try page(2 * phone.aspect * 1.6)
+        #expect(between.fill < 0.9 && between.crops.allSatisfy { $0.width > 0.85 })
+    }
+
+    @Test("A small tile has no bands: it is cut as it was")
+    func tileWithoutBands() {
+        // What people look at reaches from side to side, and nobody was found.
+        let frame = TemplateFrame.made(4.0 / 3, across: 0.02...0.98)
+        #expect(TileWindow(of: frame, aspect: shape).keepsEverybody)
     }
 }

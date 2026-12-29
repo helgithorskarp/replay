@@ -24,12 +24,15 @@ public enum CropWindow {
     ///
     /// - Parameter isPlayed: a page plays a clip, so whoever is in it at another moment
     ///   counts as well. Everywhere else its still stands for it.
+    /// - Parameter betweenBands: the page leaves ground above or below what it shows. One
+    ///   that is filled, and a small tile, do not.
     public static func solve(
-        _ frame: TemplateFrame, aspect: Double, keeping least: Double, isPlayed: Bool = false
+        _ frame: TemplateFrame, aspect: Double, keeping least: Double, isPlayed: Bool = false,
+        betweenBands: Bool = false
     ) -> Solved? {
         var framing = frame.framing
         if !isPlayed { framing?.peopleInFilm = nil }
-        return solve(frame, framing, aspect: aspect, keeping: least)
+        return solve(frame, framing, aspect: aspect, keeping: least, betweenBands: betweenBands)
     }
 
     /// The window a wide clip is seen through when nothing else fits. Nobody
@@ -42,6 +45,7 @@ public enum CropWindow {
         let still = frame.framing ?? PhotoFraming()
         var framing = still
         framing.animals = []
+        framing.inFront = nil
         framing.words = []
         if framing.peopleInFilm == nil { framing.people = [] }
         if let window = solve(frame, framing, aspect: aspect, keeping: 0) { return window }
@@ -52,7 +56,8 @@ public enum CropWindow {
             + facesThatMatter(framing.faces + frame.faces).map {
                 span($0, sideways: true, before: 1, after: 1)
             }
-            + still.animals.filter { area($0) > 0.01 }.map {
+            + (still.animals + animalsInFront(in: still).filter { !isRow($0, in: frame) })
+            .filter { area($0) > 0.01 }.map {
                 span($0, sideways: true, before: 0.05, after: 0.05)
             }
         guard var first = held.map(\.lowerBound).min(), var last = held.map(\.upperBound).max()
@@ -87,7 +92,7 @@ public enum CropWindow {
 
     private static func solve(
         _ frame: TemplateFrame, _ framing: PhotoFraming?, aspect: Double, keeping least: Double,
-        isTrim: Bool = false
+        isTrim: Bool = false, betweenBands: Bool = false
     ) -> Solved? {
         let sideways = aspect < frame.aspect
         let keep = sideways ? aspect / frame.aspect : frame.aspect / aspect
@@ -104,7 +109,8 @@ public enum CropWindow {
 
         var best: Place?, gentlest: Place?
         for place in places(
-            for: keep, of: frame, framing, sideways: sideways, isTrim: isTrim, isSliver: isSliver
+            for: keep, of: frame, framing, sideways: sideways, isTrim: isTrim, isSliver: isSliver,
+            betweenBands: betweenBands
         ) {
             if place.score > best?.score ?? -.infinity { best = place }
             if place.pull >= least,
@@ -125,7 +131,8 @@ public enum CropWindow {
     /// Where a window of the share `keep` may start.
     private static func places(
         for keep: Double, of frame: TemplateFrame, _ framing: PhotoFraming,
-        sideways: Bool, isTrim: Bool, isSliver: Bool, holding more: [ClosedRange<Double>] = []
+        sideways: Bool, isTrim: Bool, isSliver: Bool, betweenBands: Bool = false,
+        holding more: [ClosedRange<Double>] = []
     ) -> [Place] {
         let held = musts(of: frame, framing, sideways: sideways, isTrim: isTrim) + more
         let first = held.map(\.lowerBound).min() ?? 1
@@ -140,10 +147,9 @@ public enum CropWindow {
         let attention = Profile(sideways ? framing.attentionColumns : framing.attentionRows)
         let objects = Profile(sideways ? framing.objectColumns : framing.objectRows)
         let letters = lines(of: framing, sideways: sideways)
-        // A picture wider than the glass of any iPhone leaves ground above and below
-        // anyway. It wins nothing by an edge through what people look at, with a part of
-        // that outside.
-        let isStrict = sideways && !isTrim && !frame.isVideo && frame.aspect * keep > 0.57
+        // Between bands, and wider than the glass of any iPhone, a picture wins nothing by
+        // an edge through what people look at, with a part of that outside.
+        let isStrict = betweenBands && sideways && !frame.isVideo && frame.aspect * keep > 0.57
         // Beside a face that looks away there is more head than its box says.
         let heads = !sideways ? [] : facesThatMatter(framing.faces + frame.faces).map {
             span($0, sideways: true, before: 0.35, after: 0.35)
@@ -282,10 +288,8 @@ public enum CropWindow {
         // Somebody as high in a panorama as in any other picture is a small part of it.
         let share = frame.aspect >= PageMetrics.panorama ? frame.aspect * 3 / 4 : 1
         let animals = framing.animals.filter { area($0) * share > 0.01 }
-        // Whatever is longer than any animal and wider than half the picture is a row of them.
         held += animalsInFront(in: framing).filter {
-            area($0) * share > 0.01
-                && ($0.width < 0.5 || $0.width * frame.aspect < 2.5 * $0.height)
+            area($0) * share > 0.01 && !isRow($0, in: frame)
         }.map { spared($0, framing, sideways: sideways) }
         if isTrim {
             // One that lies along the edge would lose more of itself than its paws.
@@ -318,6 +322,11 @@ public enum CropWindow {
         }
         let largest = animals.map(area).max() ?? 0
         return animals.count > 3 ? animals.filter { area($0) >= largest / 2 } : animals
+    }
+
+    /// Whatever is longer than any animal and wider than half the picture is a row of them.
+    private static func isRow(_ animal: NormalizedRect, in frame: TemplateFrame) -> Bool {
+        animal.width >= 0.5 && animal.width * frame.aspect >= 2.5 * animal.height
     }
 
     /// What has to stay of an animal of which nobody knows where its head is. Where people
