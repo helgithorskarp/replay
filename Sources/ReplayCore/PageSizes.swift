@@ -18,7 +18,8 @@ import Foundation
 /// picture, and the next page cuts its own to another shape. Most of what such an app
 /// sends is the room, the lunch and the boots, so of those pictures only the ones with
 /// somebody in them come in, and only if nothing about them looks saved and nobody wrote
-/// across them (`LetteredBand`).
+/// across them (`LetteredBand`). They are guests (`guests`): the feed is made without
+/// them, and then they are told in the room that is left (`FeedRanker.tellGuests`).
 enum PageSizes {
     static let ofALink = 1_200
     static let ofANetwork = 1_080
@@ -77,9 +78,37 @@ enum PageSizes {
     }
 
     /// The same before anybody has looked for a camera's name: what will be asked for one.
+    /// What was given is asked last as well, because it is told last.
     static func doubtful(among assets: [AssetRecord]) -> Set<String> {
         let sized = assets.filter(isOfSuchASize)
-        return notGiven(strangers(among: sized, finished: false), among: sized)
+        let strangers = strangers(among: sized, finished: false)
+        return RuleSwitches.isDisabled("rank.givenAreGuests")
+            ? notGiven(strangers, among: sized) : Set(strangers.map(\.stableID))
+    }
+
+    /// Everything of a size in which somebody gives the reader pictures a few at a time.
+    static func given(among assets: [AssetRecord]) -> Set<String> {
+        Set(sent(among: assets).filter(\.isMostOfAll).flatMap(\.all).map(\.stableID))
+    }
+
+    /// Those of them that are nobody's album, whatever they show and whoever marked them.
+    static func guests(among assets: [AssetRecord]) -> Set<String> {
+        let given = given(among: assets)
+        return given.isEmpty ? [] : given.intersection(
+            batches(of: assets, finished: false).others.joined()
+                .filter(\.provenance.headerProvenAbsent).map(\.stableID)
+        )
+    }
+
+    /// The guests as they came: of one size, and no pause longer than the longest one.
+    static func deliveries(of guests: [AssetRecord]) -> [CaptureEvent] {
+        let batches = batches(of: guests, finished: false)
+        return (batches.albums + batches.others).map {
+            CaptureEvent(
+                id: "given:\($0[0].stableID)", assetIDs: $0.map(\.stableID),
+                startDate: $0[0].creationDate, endDate: $0[$0.count - 1].creationDate, localDayKey: ""
+            )
+        }
     }
 
     private static func notGiven(
@@ -91,14 +120,13 @@ enum PageSizes {
 
     /// The same once the pictures were looked at: of what was given, only what shows
     /// somebody is kept. A finished feed asks the question above, because it holds none
-    /// of the others.
+    /// of the others. `given` is what the whole library says, where these are a part of it.
     static func saved(
         among assets: [AssetRecord], signals: [String: VisionSignals],
-        plates: [String: GreyPlate], configuration: TuningConfiguration
+        plates: [String: GreyPlate], configuration: TuningConfiguration,
+        given: Set<String>? = nil
     ) -> Set<String> {
-        let given = Set(
-            sent(among: assets).filter(\.isMostOfAll).flatMap(\.all).map(\.stableID)
-        )
+        let given = given ?? self.given(among: assets)
         return Set(nobodySigned(among: assets, finished: false).filter { asset in
             guard given.contains(asset.stableID), let signal = signals[asset.stableID]
             else { return true }
@@ -205,7 +233,7 @@ enum PageSizes {
     /// Those of one size that came without a long pause, whether or not their files have
     /// been read: the albums, and the others. One with a heart counts, or the heart would
     /// take the others out.
-    private static func batches(
+    static func batches(
         of assets: [AssetRecord], finished: Bool
     ) -> (albums: [[AssetRecord]], others: [[AssetRecord]]) {
         struct Size: Hashable { let long, short: Int }

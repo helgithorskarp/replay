@@ -50,6 +50,8 @@ extension FeedRanker {
     private static let postsPerPet = 15
     /// One post in this many may be an occasion that somebody only filmed.
     private static let postsPerFilm = 8
+    /// One post in this many may be of what somebody else took and sent.
+    private static let postsPerGuest = 10
     /// Shorter than this a clip is a thumb on the wrong button.
     private static let shortestClip: TimeInterval = 2.5
     /// So many photographs before and behind one that was sent are asked for another take
@@ -2061,6 +2063,108 @@ extension FeedRanker {
         outcome.told += marked
         tellHappenings()
         return outcome
+    }
+
+    /// What a nursery sends, told behind the feed of the reader's own pictures, so that none
+    /// of those gives up its seat, its opener or its company. A delivery is one occasion;
+    /// `told` are the posts of such pictures that stand there. What the reader `marked`, in
+    /// Photos or by loving its post, comes before all others and always has a seat. From
+    /// `nextWeek` on one more comes without any.
+    static func tellGuests(
+        _ deliveries: [CaptureEvent], marked: Set<String>, loved: [PostSpec], beside told: [PostSpec],
+        up: Set<String>, nextWeek: Date?, in result: inout RankingResult, context: RankingContext
+    ) {
+        let own = context.feedState.queue + result.posts
+        guard !own.isEmpty, let telling = context.telling else { return }
+        var context = context
+        context.worthByID.merge(context.worths(of: deliveries.flatMap(\.assetIDs))) { own, _ in own }
+        // Without the hearts the others are told as they would be, each in its turn.
+        let left = Leftovers(
+            context: context, assetsByID: (context.assets + context.hidden)
+                .reduce(into: [:]) { $0[$1.stableID] = $1.withoutItsHeart },
+            assetSubjectKeys: [:],
+            alike: max(context.configuration.coherenceAttachDistance, leastAlike),
+            posts: own.map(\.orderedAssetIDs), everythingIsKnown: true, repeats: []
+        )
+        let desk = left.desk
+        let hidden = Set(context.feedState.readerChoices.hidden.flatMap(\.assetIDs))
+        let judge = PostVerdict.Context(
+            signals: context.signals, assets: context.assets,
+            faceAreaBar: context.faceAreaBar, worthByID: context.worthByID
+        )
+        /// Many of these are a meal, a room or somebody else's child. One that is alone
+        /// has to be a good picture of somebody.
+        func isGoodAlone(_ id: String) -> Bool {
+            guard let asset = desk.assetsByID[id], let signal = desk.signals[id] else { return false }
+            let side = Double(min(asset.pixelWidth, asset.pixelHeight))
+            return left.merit(id) >= left.fair && signal.aestheticScore >= desk.aestheticMedian
+                && signal.faceRects.contains { $0.width * Double(asset.pixelWidth) >= side / 10 }
+        }
+        /// Nothing of that is asked of what is `marked`, nor what the verdict thinks of it.
+        func post(_ event: CaptureEvent, _ ids: [String], marked: Bool = false) -> PreparedPost? {
+            guard marked || (ids.count == 1 ? isGoodAlone(ids[0]) : isWorthTelling(ids, left: left))
+                    && left.hasAReason(ids) && !left.areNobodysDay(ids),
+                  let opener = openingFrame(of: marked ? ids : ids.filter(left.isStrong), desk: desk),
+                  let post = telling(event.id, [opener] + ids.filter { $0 != opener }.sorted {
+                      (left.date($0), $0) < (left.date($1), $1)
+                  }) else { return nil }
+            switch marked ? .publish : PostVerdict.assess(
+                post: post, signals: context.signals, context: judge,
+                configuration: context.configuration
+            ) {
+            case .publish, .decline(check: "singleMomentPost"), .decline(check: "acquiredSolo"),
+                 .decline(check: "namelessSolo"), .trim(dropping: _, check: "singleMomentPost"):
+                return post
+            default: return nil
+            }
+        }
+        var shown = Set((own + told).flatMap(\.orderedAssetIDs)).union(hidden)
+        let seats = max(shortFeed - own.count, own.count / postsPerGuest) - told.count
+        var born: [PreparedPost] = [], chosen: [PreparedPost] = []
+        let waiting = deliveries.map { event in
+            let ids = event.assetIDs.filter { !left.isLikeOne(of: hidden, $0) }
+            return (event: event, hers: ids.filter {
+                marked.contains($0) && desk.assetsByID[$0].map(left.isFitWithAHeart) == true
+                    && (!context.heartsAreNotes || left.showsLifeOrAPlace($0))
+            }.sorted { (left.merit($1), $0) < (left.merit($0), $1) }, pool: ids.filter {
+                left.isWelcome($0) && desk.assetsByID[$0].map(left.isFit) == true
+            }.sorted(by: left.isBetter))
+        }.sorted {
+            // In a finished feed what has just come goes before what no seat was left for.
+            context.feedIsFinished ? $0.event.startDate > $1.event.startDate
+                : (left.best(of: $1.pool), $0.event.id) < (left.best(of: $0.pool), $1.event.id)
+        }
+        /// What was up until now keeps its place, however many seats there are.
+        func wasUp(_ event: CaptureEvent) -> Bool { !up.isDisjoint(with: event.assetIDs) }
+        var free = seats - waiting.count { !$0.hers.isEmpty || wasUp($0.event) }
+        for (event, hers, pool) in waiting where !hers.isEmpty || wasUp(event) || free > 0
+            || born.isEmpty && chosen.isEmpty && nextWeek.map({ event.startDate >= $0 }) == true {
+            let new = pool.filter { !left.isKnownByItsMoment($0, among: shown) }
+            let best = left.choose(from: new, joining: hers, beside: [], shown: shown)
+            let all = hers + best.prefix(max(0, ofOneThing - hers.count))
+            guard var post = (all.count > max(1, hers.count) ? post(event, all) : nil) ?? (hers.isEmpty
+                ? new.lazy.compactMap { post(event, [$0]) }.first
+                : post(event, Array(hers.prefix(fullPost)), marked: true)) else { continue }
+            // One that the reader loves is that post again, whatever joined it.
+            if let id = loved.first(where: { $0.orderedAssetIDs.contains(where: hers.contains) })?.id,
+               !(own + told + chosen.map(\.spec)).contains(where: { $0.id == id }) { post.spec.id = id }
+            if hers.isEmpty { born.append(post) } else { chosen.append(post) }
+            if hers.isEmpty, !wasUp(event) { free -= 1 }
+            shown.formUnion(post.spec.orderedAssetIDs)
+        }
+        born = chosen + born
+        // Behind the head, and two of the reader's own between two of these while there are any.
+        let window = max(1, context.configuration.occasionSpacingPositions)
+        let head = max(1, window - context.feedState.queue.count)
+        let step = max(2, (result.posts.count - head) / (born.count + 1))
+        var place = head + step
+        for post in born {
+            result.posts.insert(post.spec, at: min(place, result.posts.count))
+            place += step + 1
+        }
+        result.mintedCandidates = (result.mintedCandidates ?? []) + born.map(\.candidate)
+        result.selectedCandidateIDs += born.map(\.candidate.id)
+        result.worth?.merge(context.worths(of: born.flatMap(\.spec.orderedAssetIDs))) { own, _ in own }
     }
 
     /// The occasions these pictures belong to. The library no longer counts what the

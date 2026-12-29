@@ -2272,7 +2272,7 @@ final class AppModel {
         // Core has to know these exclusions before it ranks, so that a hidden post is
         // replaced rather than leaving a gap. Hidden posts travel in
         // `feedStateForRanking`.
-        return ReplayPipelineInput(
+        var input = ReplayPipelineInput(
             assets: persisted.assets,
             signals: persisted.signals,
             fullEmbeddings: fullEmbeddings,
@@ -2304,6 +2304,10 @@ final class AppModel {
             placeNames: Self.placeNames,
             page: devicePage
         )
+        input.newAssetIDs = persisted.checkpoint.unrankedAssetIDs ?? []
+        // An arrangement around fewer of the posts (`redraftUnread`) tells the others again.
+        input.standingAssetIDs = Set(persisted.feedState.queue.flatMap(\.orderedAssetIDs))
+        return input
     }
 
     /// The bundled offline gazetteer (GeoNames extract, CC BY 4.0 — see the

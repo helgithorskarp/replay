@@ -285,6 +285,21 @@ final class ReachTests: XCTestCase {
 
     // MARK: What comes down while nobody looks
 
+    /// The feed was made without them, and what somebody gives the reader is told only when
+    /// it is named as new. What is up is named too, for an arrangement around less of it.
+    @MainActor
+    func testAnArrangementHearsWhichPicturesCameNow() {
+        DeferredFetchGate.shared.pretended = Self.home
+        let model = makeModel(["waited", "up", "old"], copies: ["waited"], cloud: Cloud())
+        model.persisted.feedState.queue = [Self.post(of: "up")]
+        XCTAssertEqual(model.makePipelineInput().newAssetIDs, [])
+        XCTAssertEqual(model.makePipelineInput().standingAssetIDs, ["up"])
+        model.persisted.ioFailureReasons["waited"] = AppModel.deferredFetchReason
+        XCTAssertEqual(model.takeBackWhatWaited(), ["waited"])
+        XCTAssertEqual(model.makePipelineInput().newAssetIDs, ["waited"])
+        XCTAssertEqual(model.makePipelineInput().standingAssetIDs, ["up"])
+    }
+
     /// They come back to the page they left, and the new memories are the next ones.
     @MainActor
     func testWhatCameFromICloudFollowsThePageTheReaderComesBackTo() {

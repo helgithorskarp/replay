@@ -67,6 +67,12 @@ public struct ReplayPipelineInput: Sendable {
     /// The page of the screen the reader swipes, which packing depends on. Hosts
     /// that do not say, such as harnesses and tests, get the reference page.
     public var page: PageSize
+    /// Pictures that this arrangement of a finished feed is to bring: just taken or given,
+    /// or only now out of iCloud.
+    public var newAssetIDs: Set<String> = []
+    /// The pictures of the posts that are up. Where the queue holds only some of those posts,
+    /// the others are told once more, and none of them has to earn its place again.
+    public var standingAssetIDs: Set<String> = []
 
     public init(
         assets: [AssetRecord],
@@ -410,6 +416,143 @@ public enum ReplayPipeline {
         onStage: (@Sendable (String) -> Void)? = nil
     ) -> ReplayPipelineOutput {
         defer { PlateDesk.shared.clearBench() }
+        guard let (own, guests) = Guests.apart(from: rawInput) else {
+            return arrange(rawInput, onStage: onStage)
+        }
+        let output = arrange(own, guests: guests, onStage: onStage)
+        // Whoever has nothing else to show has a feed of these.
+        return (own.assets.isEmpty || own.visionScoringComplete)
+            && output.state.queue.allSatisfy(guests.areAllOf)
+            ? arrange(rawInput, onStage: onStage) : output
+    }
+
+    /// What a nursery, a school or a club sends (`PageSizes.guests`). The feed of the
+    /// reader's own pictures is made without knowing of it, so it takes no seat, no opener
+    /// and no name from them, and what is usual in a library is read off the others.
+    private struct Guests {
+        /// The library, with only the assets that `arrange` does not get.
+        var input: ReplayPipelineInput
+        var ids: Set<String>
+        let given: Set<String>
+        /// Everything that is given, whoever's it is by now.
+        let sent: [AssetRecord]
+        /// The rest of the library.
+        var own: Set<String> = []
+
+        func areAllOf(_ post: PostSpec) -> Bool { ids.isSuperset(of: post.orderedAssetIDs) }
+
+        static func apart(from raw: ReplayPipelineInput) -> (ReplayPipelineInput, Guests)? {
+            // Without the interest head nobody can say which of them are worth telling.
+            guard !RuleSwitches.isDisabled("rank.givenAreGuests"),
+                  raw.configuration.worthinessProbe != nil else { return nil }
+            let given = PageSizes.given(among: raw.assets)
+            var guests = Guests(
+                input: raw.normalized(), ids: PageSizes.guests(among: raw.assets),
+                given: given, sent: raw.assets.filter { given.contains($0.stableID) }
+            )
+            // A heart makes nobody's picture the reader's own: it only says which of these
+            // they want to see. A post that was made with one of them stays as it is.
+            let state = raw.feedState, choices = state.readerChoices
+            let queue = PipelineRules.retiresQueue(state) ? [] : state.queue
+            var others = state.hiddenAssetIDs
+            repeat {
+                guests.ids.subtract(others)
+                others = Set(queue.filter { !guests.areAllOf($0) }.flatMap(\.orderedAssetIDs))
+            } while !others.isDisjoint(with: guests.ids)
+            let ids = guests.ids
+            guard !ids.isEmpty else { return nil }
+            var own = raw
+            own.assets.removeAll { ids.contains($0.stableID) }
+            guests.own = Set(own.assets.map(\.stableID))
+            // What looks like something the reader put away is known by its print.
+            let seen = ids.subtracting(choices.hidden.flatMap(\.assetIDs))
+            own.signals = own.signals.filter { !seen.contains($0.key) }
+            own.calibration?.assets.removeAll { ids.contains($0.stableID) }
+            own.feedState.queue.removeAll(where: guests.areAllOf)
+            guests.input.assets.removeAll { !ids.contains($0.stableID) }
+            return (own, guests)
+        }
+
+        /// The posts of these that stay where they are. A feed made anew has none, and
+        /// like any other post one leaves when it was hidden or cannot be loaded.
+        var standing: [PostSpec] {
+            let state = input.feedState
+            guard input.retainedQueueIsLocked, !PipelineRules.retiresQueue(state) else { return [] }
+            return state.queue.filter {
+                areAllOf($0) && state.hiddenPostIDs?.contains($0.id) != true
+                    && input.unavailableAssetIDs.isDisjoint(with: $0.orderedAssetIDs)
+            }
+        }
+
+        /// What the reader gave a heart, in Photos or here.
+        var marked: Set<String> {
+            Set(input.feedState.readerChoices.loved.flatMap(\.post.orderedAssetIDs))
+                .union(input.assets.lazy.filter(\.isFavorite).map(\.stableID))
+        }
+
+        /// What there is to tell. Nothing of a day of which the reader hid something, and in a
+        /// finished feed only deliveries that bring something new: the others had their turn
+        /// when it was made. What is `marked` always has one. And when that feed has no seat
+        /// left, the day from which it takes one more, a week after the youngest it shows.
+        func deliveries(
+            of arrivals: [AssetRecord], beside own: [PostSpec]
+        ) -> (events: [CaptureEvent], nextWeek: Date?) {
+            let hidden = Set(input.feedState.readerChoices.hidden.flatMap(\.post.orderedAssetIDs))
+            let shown = Set((own + standing).flatMap(\.orderedAssetIDs))
+            let isFinished = input.retainedQueueIsFinished
+                && !PipelineRules.retiresQueue(input.feedState)
+            func youngest(_ pictures: [AssetRecord]) -> Date? {
+                pictures.lazy.filter { shown.contains($0.stableID) }.map(\.creationDate).max()
+            }
+            func isNew(_ picture: AssetRecord) -> Bool {
+                !isFinished || input.newAssetIDs.contains(picture.stableID)
+                    || input.standingAssetIDs.contains(picture.stableID)
+            }
+            // A nursery that writes at nine and at four sends two deliveries of one day.
+            let calendar = ReplayMath.calendar(timeZone: input.deviceTimeZone)
+            func day(_ picture: AssetRecord) -> Date { calendar.startOfDay(for: picture.creationDate) }
+            let away = Set(sent.lazy.filter { hidden.contains($0.stableID) }.map(day))
+            let whole = PageSizes.batches(of: sent, finished: false)
+            let open = Set((whole.albums + whole.others).flatMap { batch -> [AssetRecord] in
+                guard !batch.contains(where: { away.contains(day($0)) }) else { return [] }
+                // The afternoon of a morning that is told already is a delivery of its own.
+                guard let told = youngest(batch) else {
+                    return batch.contains(where: isNew) ? batch : []
+                }
+                let from = told + PostCandidateGenerator.sittingChainGap
+                return batch.filter { $0.creationDate > from && isNew($0) }
+            }.map(\.stableID))
+            let late = marked.subtracting(open).subtracting(shown).subtracting(hidden)
+            let events = PageSizes.deliveries(of: arrivals.filter { open.contains($0.stableID) })
+                + PageSizes.deliveries(of: arrivals.filter { late.contains($0.stableID) })
+            return (events, isFinished ? youngest(sent).flatMap {
+                calendar.date(byAdding: .day, value: 7, to: calendar.startOfDay(for: $0))
+            } : nil)
+        }
+
+        /// The posts they love that hold nothing but these.
+        var loved: [PostSpec] {
+            input.feedState.readerChoices.loved.map(\.post).filter { post in
+                !post.orderedAssetIDs.contains(where: own.contains)
+            }
+        }
+
+        /// The feed that stood there, with those posts where they were.
+        func putBack(into own: [PostSpec]) -> [PostSpec] {
+            let standing = Set(standing.map(\.id)), left = Set(own.map(\.id))
+            var queue = own, place = 0
+            for post in input.feedState.queue {
+                if standing.contains(post.id) { queue.insert(post, at: place) }
+                if standing.contains(post.id) || left.contains(post.id) { place += 1 }
+            }
+            return queue
+        }
+    }
+
+    private static func arrange(
+        _ rawInput: ReplayPipelineInput, guests: Guests? = nil,
+        onStage: (@Sendable (String) -> Void)? = nil
+    ) -> ReplayPipelineOutput {
         var timings: [String: TimeInterval] = [:]
         var errors: [String] = []
         // One helper so a stage can never be timed without also being
@@ -565,8 +708,24 @@ public enum ReplayPipeline {
             signals: input.signals,
             configuration: input.configuration,
             calibration: prefilterCalibration,
-            plates: input.plates
+            plates: input.plates, given: guests?.given
         )
+        // The walls, asked of the guests alone, where nobody misses a camera's name.
+        let arrived = guests.map {
+            MetadataPrefilter.run(
+                assets: $0.input.assets, exclusions: MetadataExclusions(feedState: input.feedState),
+                configuration: input.configuration
+            )
+        }
+        let pictures = (arrived?.includedAssets ?? [])
+            .filter { !unavailableAssetIDs.contains($0.stableID) }
+        let sent = guests.map {
+            CoreDedupePolicy.run(
+                assets: pictures, sessions: SessionClusterer.cluster(pictures),
+                signals: $0.input.signals, configuration: input.configuration,
+                plates: input.plates, given: $0.given
+            )
+        }
         finishStage("dedupe", since: dedupeStart)
         let rejectedAssetIDs = Set(
             dedupe.decisions.compactMap { decision -> String? in
@@ -662,7 +821,7 @@ public enum ReplayPipeline {
         let promiseStart = ProcessInfo.processInfo.systemUptime
         // Always retain the complete policy order for replays/checkpoints. The
         // pending view below subtracts already-scored signals for the App.
-        let promisePlan = VisionPromisePrioritizer.plan(
+        var promisePlan = VisionPromisePrioritizer.plan(
             clusters: lensClusters,
             assets: prefilter.includedAssets,
             referenceDate: input.referenceDate,
@@ -671,6 +830,8 @@ public enum ReplayPipeline {
             configuration: input.configuration,
             frontloadAssetIDs: input.calibrationFrontloadAssetIDs
         )
+        promisePlan.orderedAssetIDs += (sent?.decisions ?? [])
+            .filter { $0.disposition == .pendingVision }.map(\.assetID)
         let pendingVisionAssetIDs = promisePlan.orderedAssetIDs
         finishStage("promisePrioritization", since: promiseStart)
 
@@ -695,8 +856,8 @@ public enum ReplayPipeline {
             from: workingFeedState.queue, signals: input.signals
         )
         workingFeedState.queue = PageSizes.removed(
-            from: workingFeedState.queue, assets: input.assets, signals: input.signals,
-            choices: workingFeedState.readerChoices,
+            from: workingFeedState.queue, assets: input.assets + (guests?.input.assets ?? []),
+            signals: input.signals, choices: workingFeedState.readerChoices,
             deviceTimeZone: input.deviceTimeZone, configuration: input.configuration
         )
         workingFeedState.queue = repairRetainedQueue(
@@ -902,7 +1063,7 @@ public enum ReplayPipeline {
         })
         let generationContext = PostGenerationContext(
             assets: eventAssets,
-            signals: input.signals,
+            signals: guests?.input.signals ?? input.signals,
             referenceDate: input.referenceDate,
             deviceTimeZone: input.deviceTimeZone,
             namedPlaces: input.namedPlaces,
@@ -996,8 +1157,9 @@ public enum ReplayPipeline {
         // position under the same id. Barring it here is what makes the
         // reveal policy's set-membership prune correct: an id is either where
         // the lock says it is, or it is not in the feed at all.
+        let guestIDs = lockIsAPromise && !isMadeAnew ? guests?.input.feedState.queue.map(\.id) : nil
         let alreadyQueued = Set(workingFeedState.queue.map(\.id))
-            .union(lockedInputIDs)
+            .union(lockedInputIDs).union(guestIDs ?? [])
         let prepared: [PreparedPost]
         do {
             prepared = try PostMaterializer.prepare(
@@ -1042,7 +1204,13 @@ public enum ReplayPipeline {
         let isLoved = Set(heartsAreNotes ? [] : dedupe.lovedAssetIDs)
             .subtracting(unavailableAssetIDs).subtracting(workingFeedState.hiddenAssetIDs)
         let loved = prefilter.includedAssets.filter { isLoved.contains($0.stableID) }
-        let lovedByID = Dictionary(uniqueKeysWithValues: loved.map { ($0.stableID, $0) })
+        let welcome = Set(sent?.availableAssetIDs ?? [])
+            .union(heartsAreNotes ? [] : sent?.lovedAssetIDs ?? [])
+        let arrivals = pictures.filter { welcome.contains($0.stableID) }
+        let lovedByID = Dictionary(uniqueKeysWithValues: (loved + arrivals).map { ($0.stableID, $0) })
+        let (deliveries, nextWeek) = guests?
+            .deliveries(of: arrivals, beside: workingFeedState.queue) ?? ([], nil)
+        for event in deliveries { eventsByID[event.id] = event }
         let lovedOccasions = occasions(
             of: loved, among: events, deviceTimeZone: input.deviceTimeZone
         )
@@ -1050,7 +1218,10 @@ public enum ReplayPipeline {
             eventsByID[event.id] = event
         }
         let tracks = input.musicTracks
-        var rankingResult = FeedRanker.rank(
+        func ranked(
+            _ posts: [PreparedPost], context: RankingContext
+        ) -> (RankingResult, RankingContext) { (FeedRanker.rank(posts, context: context), context) }
+        var (rankingResult, rankingContext) = ranked(
             prepared,
             context: RankingContext(
                 assets: prefilter.includedAssets,
@@ -1165,6 +1336,21 @@ public enum ReplayPipeline {
                 configuration: input.configuration
             )
         }
+        // Behind everything, and moving none of it, comes what somebody sends the reader.
+        if let guests, input.visionScoringComplete, !input.isFirstChapter {
+            rankingContext.assets += arrivals
+            rankingContext.signals = guests.input.signals
+            rankingContext.sameShot = SameShot.Context(
+                assets: sameShot.assets.merging(lovedByID) { own, _ in own },
+                signals: guests.input.signals, configuration: input.configuration,
+                plates: sameShot.plates.merging(input.plates.filter { welcome.contains($0.key) }) { $1 }
+            )
+            FeedRanker.tellGuests(
+                deliveries, marked: guests.marked, loved: guests.loved, beside: guests.standing,
+                up: input.standingAssetIDs, nextWeek: nextWeek, in: &rankingResult,
+                context: rankingContext
+            )
+        }
         // Captions are a place and a date, so there is no rewording pass after
         // ranking. The same afternoon told twice is grouping's problem.
         if !rankingResult.posts.isEmpty {
@@ -1213,6 +1399,7 @@ public enum ReplayPipeline {
                 state.queue[place] = post.keeping(movedClocks, of: joined)
             }
         }
+        if let guests { state.queue = guests.putBack(into: state.queue) }
         // The queue must never hold two posts with one id: the pager's diffable
         // snapshot traps on a duplicate identifier and crashes the app. Ranking
         // rejects retained ids and the split pass skips retained part offsets; this
@@ -1241,10 +1428,11 @@ public enum ReplayPipeline {
             }
         }
 
+        prefilter.decisions += arrived?.decisions ?? []
         var decisionsByAsset = Dictionary(
             uniqueKeysWithValues: prefilter.decisions.map { ($0.assetID, $0) }
         )
-        for decision in dedupe.decisions {
+        for decision in dedupe.decisions + (sent?.decisions ?? []) {
             decisionsByAsset[decision.assetID] = decision
         }
         // AssetDecision is the canonical final disposition surface: exactly one
@@ -1263,7 +1451,8 @@ public enum ReplayPipeline {
             }
             decisionsByAsset[decision.assetID] = decision
         }
-        let decisions = input.assets.compactMap { decisionsByAsset[$0.stableID] }
+        let decisions = (input.assets + (guests?.input.assets ?? []))
+            .compactMap { decisionsByAsset[$0.stableID] }
         let readyClusterIDs = Array(
             Set(candidates.map(\.clusterID))
         ).sorted()

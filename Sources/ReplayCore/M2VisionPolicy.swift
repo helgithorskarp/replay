@@ -703,7 +703,8 @@ public enum CoreDedupePolicy {
         signals: [String: VisionSignals],
         configuration: TuningConfiguration = .default,
         calibration: CalibrationPopulation? = nil,
-        plates: [String: GreyPlate] = [:]
+        plates: [String: GreyPlate] = [:],
+        given: Set<String>? = nil
     ) -> DedupeResult {
         let sortedAssets = assets.sorted {
             $0.creationDate == $1.creationDate
@@ -931,7 +932,8 @@ public enum CoreDedupePolicy {
 
         func cameOffAPage(among assets: [AssetRecord]) -> Set<String> {
             RuleSwitches.isDisabled("wall.savedImage") ? [] : PageSizes.saved(
-                among: assets, signals: signals, plates: plates, configuration: configuration
+                among: assets, signals: signals, plates: plates, configuration: configuration,
+                given: given
             )
         }
         let offAPage = cameOffAPage(among: sortedAssets)

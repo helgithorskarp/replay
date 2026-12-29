@@ -3,7 +3,7 @@ import ReplayCore
 
 /// The things every run needs once.
 struct World: @unchecked Sendable {
-    let configuration: TuningConfiguration
+    var configuration: TuningConfiguration
     let places: PlaceNameResolver?
     let songs: [MusicTrack]
     var songIDs: Set<String> { Set(songs.map(\.id)) }

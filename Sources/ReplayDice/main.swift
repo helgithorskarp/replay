@@ -43,7 +43,10 @@ for seed in first..<(first + count) {
         try? "\(seed)".write(toFile: at, atomically: false, encoding: .utf8)
     }
     let strangeness = only ?? (seed % 10 < 6 ? .plain : seed % 10 < 9 ? .odd : .absurd)
-    var life = Life(seed: seed, strangeness: strangeness, atMost: most, world: world)
+    // Every fifth library is larger than its feed may be. Few people have one that is.
+    var its = world
+    if seed % 5 == 4 { its.configuration.maximumFeedPosts = 8 + Int(seed / 5 % 60) }
+    var life = Life(seed: seed, strangeness: strangeness, atMost: most, world: its)
     let verbose = environment["REPLAY_DICE_VERBOSE"] != nil
     if seed % 3 == 0 { life.openEarly() }
     life.begin()
