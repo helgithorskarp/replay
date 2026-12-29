@@ -283,6 +283,31 @@ final class ReachTests: XCTestCase {
         XCTAssertEqual(model.deferredAssetCount, 1)
     }
 
+    /// Its page can show a part of a wide clip. The poster shows where people were once, so
+    /// its film is asked too, also of a clip that was read before. An upright one is not cut
+    /// that way.
+    @MainActor
+    func testAWideClipIsLookedThroughBeforeItsPageIsLaidOut() async throws {
+        let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).mov")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try await ShareExportTests.makeClip(at: url)
+        for (width, isLookedThrough) in [(4_000, true), (2_000, false)] {
+            let model = makeModel(["clip"], copies: [], cloud: Cloud(), mediaType: .video)
+            model.persisted.assets[0].pixelWidth = width
+            model.persisted.assets[0].pixelHeight = 3_000
+            model.persisted.signals["clip"]?.textReadLongestSide = 1_024
+            model.rebuildAssetIndex()
+            let films = OSAllocatedUnfairLock(initialState: 0)
+            model.picturesToRead.film = { _, mayFetch in
+                XCTAssertFalse(mayFetch, "nothing comes out of iCloud for that")
+                films.withLock { $0 += 1 }
+                return AVURLAsset(url: url)
+            }
+            _ = await model.readOn(posts: 1, width: { 1 }, passGen: model.passGeneration)
+            XCTAssertEqual(films.withLock { $0 }, isLookedThrough ? 1 : 0, "\(width) wide")
+        }
+    }
+
     // MARK: What comes down while nobody looks
 
     /// The feed was made without them, and what somebody gives the reader is told only when

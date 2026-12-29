@@ -32,7 +32,7 @@ public struct PageComposition: Hashable, Sendable {
 /// subject allows: it fills the phone, or all of it above the words, from its
 /// upper edge or from under the clock, or the room between the words and as much
 /// ground at the top, and stands whole when all of these would lose something
-/// that matters.
+/// that matters. A panorama is cut to a quarter of the page and no further.
 /// Several run from edge to edge with a hairline between them, and fill the
 /// phone when each can give up the same small share.
 public enum PageComposer {
@@ -138,10 +138,14 @@ public enum PageComposer {
             let shape = max(room, grown[0])
             if frame.isVideo, frame.aspect > 1,
                let window = CropWindow.forClip(frame, aspect: shape) {
+                let seen = window.rect.width * frame.aspect
                 return PageComposition(
-                    "clip", [centred(aspect: shape, on: page)], [window.rect], on: page
+                    "clip", [centred(aspect: seen, on: page)], [window.rect], on: page
                 )
             }
+        } else if let page = fitted("grown", 4 * page.aspect) {
+            // A panorama is no thinner than a quarter of the page.
+            return page
         }
         return PageComposition(
             "whole", [centred(aspect: frame.aspect, on: page)], [.full], on: page

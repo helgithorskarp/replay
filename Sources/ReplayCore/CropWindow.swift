@@ -28,14 +28,26 @@ public enum CropWindow {
     }
 
     /// The window a wide clip is seen through when nothing else fits. Nobody
-    /// framed a clip the way one frames a photograph, so only a face, at any
-    /// moment the scan looked at, may refuse it.
+    /// framed a clip the way one frames a photograph, so only a face or somebody,
+    /// at any moment that was looked at, may refuse it. Then it is as wide as all
+    /// of them need, and there is none when that is the whole clip.
     public static func forClip(_ frame: TemplateFrame, aspect: Double) -> Solved? {
         var framing = frame.framing ?? PhotoFraming()
-        framing.people = []
         framing.animals = []
         framing.words = []
-        return solve(frame, framing, aspect: aspect, keeping: 0)
+        if let window = solve(frame, framing, aspect: aspect, keeping: 0) { return window }
+        // Then they need all of themselves. Of somebody known by the face alone that is
+        // the hair and the shoulders beside it.
+        let held = peopleThatMatter(framing).map { span($0, sideways: true, before: 0, after: 0) }
+            + facesThatMatter(framing.faces + frame.faces).map {
+                span($0, sideways: true, before: 1, after: 1)
+            }
+        guard let first = held.map(\.lowerBound).min(), let last = held.map(\.upperBound).max(),
+              last - first < 1 - 1e-6 else { return nil }
+        return Solved(
+            rect: NormalizedRect(x: first, y: 0, width: last - first, height: 1),
+            pull: Profile(framing.attentionColumns).share(from: first, to: last)
+        )
     }
 
     /// The window that takes a few per cent off so that no thin frame of ground
@@ -193,6 +205,12 @@ public enum CropWindow {
         return faces.filter { area($0) >= 0.12 * biggest }
     }
 
+    /// The people of a picture without those far behind.
+    private static func peopleThatMatter(_ framing: PhotoFraming) -> [NormalizedRect] {
+        let tallest = framing.people.map(\.height).max() ?? 0
+        return framing.people.filter { $0.height >= 0.45 * tallest && area($0) > 0.015 }
+    }
+
     private static func area(_ box: NormalizedRect) -> Double { box.width * box.height }
 
     /// What a box takes of one axis with so much of its own length before and
@@ -227,10 +245,7 @@ public enum CropWindow {
             held += animals.map { span($0, before: sideways ? -0.13 : 0, after: -0.13) }
             return sideways ? held : held + framing.people.map { span($0, before: 0, after: -1) }
         }
-        let tallest = framing.people.map(\.height).max() ?? 0
-        held += framing.people.filter {
-            $0.height >= 0.45 * tallest && area($0) > 0.015
-        }.map { person in
+        held += peopleThatMatter(framing).map { person in
             let face = faces.filter(person.contains(centreOf:)).map(\.height).max()
             // How much of a person may go on either side. A shoulder may, of
             // somebody near; of a whole figure that is a hand. Where no face

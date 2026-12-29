@@ -1,3 +1,4 @@
+import AVFoundation
 import CoreGraphics
 import Foundation
 import ReplayCore
@@ -13,8 +14,7 @@ enum FramingReader {
     /// page one thing it knows, and not its size.
     nonisolated static func read(_ image: CGImage) -> PhotoFraming? {
         let faces = VNDetectFaceRectanglesRequest()
-        let people = VNDetectHumanRectanglesRequest()
-        people.upperBodyOnly = false
+        let people = everybody()
         let animals = VNRecognizeAnimalsRequest()
         let words = VNDetectTextRectanglesRequest()
         let attention = VNGenerateAttentionBasedSaliencyImageRequest()
@@ -35,6 +35,45 @@ enum FramingReader {
             objectRows: PhotoFraming.profile(stood.rows),
             light: light
         )
+    }
+
+    /// Everybody in a clip, at a moment of each of its thirds. The still that stands
+    /// for it shows where they were once, and they move.
+    nonisolated static func people(in film: AVAsset) async -> [ReplayCore.NormalizedRect] {
+        guard let length = try? await film.load(.duration).seconds, length.isFinite, length > 0
+        else { return [] }
+        let generator = AVAssetImageGenerator(asset: film)
+        generator.appliesPreferredTrackTransform = true
+        // The size a photograph is read at.
+        generator.maximumSize = CGSize(width: 1_024, height: 1_024)
+        func time(_ sixths: Double) -> CMTime {
+            CMTime(seconds: length * sixths / 6, preferredTimescale: 600)
+        }
+        // Any frame of the third will do, and most are quicker than one exact one.
+        generator.requestedTimeToleranceBefore = time(1)
+        generator.requestedTimeToleranceAfter = time(1)
+        let isWaitedFor = Task.currentPriority >= .userInitiated
+        var found: [ReplayCore.NormalizedRect] = []
+        for moment in [time(1), time(3), time(5)] {
+            guard let image = try? await generator.image(at: moment).image else { continue }
+            // Vision works on the thread that asks.
+            found += await withCheckedContinuation { answer in
+                DispatchQueue.global(qos: isWaitedFor ? .userInitiated : .utility).async {
+                    answer.resume(returning: autoreleasepool {
+                        let people = everybody()
+                        ask([people], about: image)
+                        return boxes(people.results, atLeast: 0.6)
+                    })
+                }
+            }
+        }
+        return found
+    }
+
+    nonisolated private static func everybody() -> VNDetectHumanRectanglesRequest {
+        let request = VNDetectHumanRectanglesRequest()
+        request.upperBodyOnly = false
+        return request
     }
 
     /// All at once, which shares the work. One that an iPhone cannot answer takes the
