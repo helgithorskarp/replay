@@ -200,18 +200,18 @@ actor ExportService {
     ) async throws -> URL {
         // A file on disk is copied stream by stream. Slow motion and other
         // edits arrive as a composition, and those have to be rendered. So does
-        // a file that carries text, where some cameras write their location,
-        // and one whose streams cannot be copied.
+        // a file whose streams cannot be copied. Some cameras write their location
+        // beside picture and sound, so nothing but those two is taken along.
         let original = clip.asset as? AVURLAsset
         var presets = [AVAssetExportPresetHEVCHighestQuality]
-        if let original, try await !Self.carriesText(original) {
-            presets.insert(AVAssetExportPresetPassthrough, at: 0)
-        }
+        if original != nil { presets.insert(AVAssetExportPresetPassthrough, at: 0) }
         let isMP4 = ["mp4", "m4v"].contains(
             original?.url.pathExtension.lowercased() ?? ""
         )
         let url = base.appendingPathExtension(isMP4 ? "mp4" : "mov")
         let metadata = await Self.metadata(of: clip.asset, filmed: day)
+        let asset = try await Self.pictureAndSound(of: clip.asset)
+        let clip = SharedClip(asset: asset, audioMix: clip.audioMix)
         for preset in presets {
             do {
                 try await export(
@@ -220,7 +220,7 @@ actor ExportService {
                 )
                 let result = AVURLAsset(url: url)
                 if try await !Self.namesAPlace(result),
-                   try await !Self.carriesText(result) { return url }
+                   try await Self.isPictureAndSound(result) { return url }
             } catch {
                 try Task.checkCancellation()
                 if (error as? AVError)?.code == .diskFull || AppModel.isOutOfRoom(error) {
@@ -286,10 +286,31 @@ actor ExportService {
         return kept + [item]
     }
 
-    private static func carriesText(_ asset: AVAsset) async throws -> Bool {
-        try await asset.load(.tracks).contains {
-            [.text, .subtitle, .closedCaption].contains($0.mediaType)
+    private static func isPictureAndSound(_ asset: AVAsset) async throws -> Bool {
+        try await asset.load(.tracks).allSatisfy { [.video, .audio].contains($0.mediaType) }
+    }
+
+    /// The clip without anything else that lies in it. The streams stay as they are.
+    private static func pictureAndSound(of asset: AVAsset) async throws -> AVAsset {
+        if try await isPictureAndSound(asset) { return asset }
+        if let edited = (asset as? AVComposition)?.mutableCopy() as? AVMutableComposition {
+            for track in edited.tracks where ![.video, .audio].contains(track.mediaType) {
+                edited.removeTrack(track)
+            }
+            return edited
         }
+        let alone = AVMutableComposition()
+        for track in try await asset.load(.tracks)
+        where [.video, .audio].contains(track.mediaType) {
+            let copy = alone.addMutableTrack(
+                withMediaType: track.mediaType, preferredTrackID: track.trackID
+            )
+            let time = try await track.load(.timeRange)
+            try copy?.insertTimeRange(time, of: track, at: time.start)
+            copy?.preferredTransform = try await track.load(.preferredTransform)
+            copy?.isEnabled = try await track.load(.isEnabled)
+        }
+        return alone
     }
 
     /// Checked on the finished file, because a promise about privacy should not

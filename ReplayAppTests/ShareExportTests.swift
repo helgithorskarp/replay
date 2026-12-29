@@ -313,6 +313,48 @@ final class ShareExportTests: XCTestCase {
         XCTAssertEqual(duration, 2, accuracy: 0.1)
     }
 
+    /// A camera may write more beside the picture than the system's own filter knows:
+    /// a timecode with the name of its tape, or where it was at every moment. The picture
+    /// is copied as it is all the same.
+    func testNothingButPictureAndSoundTravels() async throws {
+        let known = folder.appending(path: "known.mov")
+        try await Self.makeClip(at: known)
+        let bytes = try Data(contentsOf: known)
+        func track(_ handler: String, _ format: String) throws -> URL {
+            var bytes = bytes
+            for (old, new) in [("mhlrmeta", "mhlr" + handler), ("mebx", format)] {
+                let place = try XCTUnwrap(bytes.range(of: Data(old.utf8)), old)
+                bytes.replaceSubrange(place, with: Data(new.utf8))
+            }
+            let url = folder.appending(path: "\(handler)-\(format).mov")
+            try bytes.write(to: url)
+            return url
+        }
+        let timed = folder.appending(path: "timed.mov")
+        try await Self.addTimecode(to: known, at: timed)
+        for (clip, isSlow) in [
+            (known, false), (timed, false), (timed, true), (try track("meta", "gpmd"), false),
+            (try track("camm", "camm"), false), (try track("data", "djmd"), false),
+        ] {
+            let name = "\(clip.deletingPathExtension().lastPathComponent) \(isSlow)"
+            let files = try await ExportService().export(
+                [.clip(assetID: "a")], from: TestSource(clips: ["a": clip], isSlow: isSlow),
+                named: name, into: folder
+            )
+            let file = try XCTUnwrap(files.first), asset = AVURLAsset(url: file)
+            let tracks = try await asset.load(.tracks)
+            XCTAssertEqual(tracks.map(\.mediaType.rawValue).sorted(), ["soun", "vide"], name)
+            let sent = try Data(contentsOf: file)
+            XCTAssertNil(sent.range(of: Data("+10.5000".utf8)), name)
+            let duration = try await asset.load(.duration).seconds
+            XCTAssertEqual(duration, isSlow ? 4 : 2, accuracy: 0.25, name)
+            guard !isSlow else { continue }
+            let picture = try await asset.loadTracks(withMediaType: .video)[0]
+                .load(.formatDescriptions)
+            XCTAssertEqual(picture.first?.mediaSubType, .h264, "\(name) was compressed again")
+        }
+    }
+
     /// Read back from the raw bytes and by the system. A new file has today's date
     /// in its header, and Photos would put the clip under today.
     func testAClipKeepsTheDayItWasFilmed() async throws {
@@ -1472,6 +1514,60 @@ extension ShareExportTests {
         audio.markAsFinished()
         await writer.finishWriting()
         XCTAssertEqual(writer.status, .completed, "\(String(describing: writer.error))")
+    }
+
+    /// The same clip with a timecode beside it, whose tape is called after a place.
+    static func addTimecode(to clip: URL, at url: URL) async throws {
+        let whole = AVURLAsset(url: clip)
+        let reader = try AVAssetReader(asset: whole)
+        let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
+        var copies: [(AVAssetWriterInput, AVAssetReaderTrackOutput)] = []
+        for track in try await whole.load(.tracks) where track.mediaType != .metadata {
+            let output = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
+            let input = AVAssetWriterInput(
+                mediaType: track.mediaType, outputSettings: nil,
+                sourceFormatHint: try await track.load(.formatDescriptions).first
+            )
+            input.expectsMediaDataInRealTime = true
+            reader.add(output)
+            writer.add(input)
+            copies.append((input, output))
+        }
+        var format: CMTimeCodeFormatDescription?
+        CMTimeCodeFormatDescriptionCreate(
+            allocator: nil, timeCodeFormatType: kCMTimeCodeFormatType_TimeCode32,
+            frameDuration: CMTime(value: 1, timescale: 30), frameQuanta: 30, flags: 0,
+            extensions: [kCMTimeCodeFormatDescriptionExtension_SourceReferenceName: [
+                kCMTimeCodeFormatDescriptionKey_Value: "+10.5000+020.2500/",
+                kCMTimeCodeFormatDescriptionKey_LangCode: 0,
+            ] as CFDictionary] as CFDictionary,
+            formatDescriptionOut: &format
+        )
+        let clock = AVAssetWriterInput(
+            mediaType: .timecode, outputSettings: nil, sourceFormatHint: format
+        )
+        writer.add(clock)
+        let first = [UInt8](repeating: 1, count: 4)
+        let block = try CMBlockBuffer(length: 4)
+        try first.withUnsafeBytes { try block.replaceDataBytes(with: $0) }
+        let sample = try CMSampleBuffer(
+            dataBuffer: block, formatDescription: format, numSamples: 1,
+            sampleTimings: [CMSampleTimingInfo(
+                duration: CMTime(value: 2, timescale: 1), presentationTimeStamp: .zero,
+                decodeTimeStamp: .invalid
+            )], sampleSizes: [4]
+        )
+        XCTAssertTrue(writer.startWriting() && reader.startReading())
+        writer.startSession(atSourceTime: .zero)
+        XCTAssertTrue(clock.append(sample))
+        clock.markAsFinished()
+        for (input, output) in copies {
+            while let sample = output.copyNextSampleBuffer() { input.append(sample) }
+            input.markAsFinished()
+        }
+        await writer.finishWriting()
+        XCTAssertEqual(writer.status, .completed, "\(String(describing: writer.error))")
+        XCTAssertNotNil(try Data(contentsOf: url).range(of: Data("+10.5000".utf8)))
     }
 
     /// One second of text, in the format cameras and players share.
