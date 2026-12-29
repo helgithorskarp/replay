@@ -1071,6 +1071,40 @@ struct FullerFeedTests {
         #expect(feed([told], leaving: [], choices: loved) == [["a", "c"]])
     }
 
+    /// The new feed tells a day in two posts where they loved one. The post with most of it
+    /// takes the rest, or no post would show the heart. The other keeps what is its own, and
+    /// one that would be left with a single picture goes along.
+    @Test func aPostWithAHeartIsNotTornInTwo() {
+        func at(_ id: String, _ minute: Double, _ axis: Int, clip: Bool = false) -> Frame {
+            Frame(id: id, day: 100, minute: minute, axis: axis, clip: clip, seconds: 12)
+        }
+        let early = [at("boat", 0, 0), at("swim", 20, 4), at("own", 40, 8)]
+        let late = [at("meal", 300, 16), at("film", 320, 20, clip: true), at("dance", 340, 24), at("night", 360, 28)]
+        let theirs = ["boat", "swim", "meal"]
+        func day(_ late: [Frame], loved: [[String]], finished: Bool = false) -> [[String]] {
+            let mine = Set((early + late).map(\.id))
+            return feed(pairs + [early, late], leaving: [], choices: ReaderChoices(
+                loved: loved.enumerated().map {
+                    LovedPost(post: Self.post("day-\($0)", $1, at: start).spec, lovedAt: start)
+                }
+            ), finished: finished).filter { !mine.isDisjoint(with: $0) }
+        }
+        let apart = [early.map(\.id), late.map(\.id)]
+        #expect(day(late, loved: []) == apart)
+        #expect(day(late, loved: [theirs]) == [["boat", "swim", "own", "meal"], ["dance", "film", "night"]])
+        #expect(day(Array(late.prefix(2)), loved: [theirs]) == [["boat", "swim", "own", "meal", "film"]])
+        #expect(day([late[0]], loved: [theirs]) == [["boat", "swim", "own", "meal"]])
+        // One they loved as it is gives up nothing, and a finished feed stays what it is.
+        #expect(day(late, loved: [theirs, apart[1]]) == apart)
+        #expect(day(late, loved: [theirs], finished: true) == apart)
+        // Ten pictures are a full post.
+        func many(_ count: Int) -> [Frame] {
+            [late[0]] + (0..<count).map { at("more\($0)", 400 + Double($0) * 20, 32 + $0 * 2) }
+        }
+        #expect(day(many(6), loved: [["boat", "swim"] + many(6).map(\.id)]).map(\.count) == [10])
+        #expect(day(many(7), loved: [["boat", "swim"] + many(7).map(\.id)]).map(\.count) == [3, 8])
+    }
+
     /// Two takes of one shot stood in the post they loved, and a third picture of that hour.
     /// The new feed chose other takes. Theirs stand there again, each in the place of the
     /// take that is likest, and the third beside them.

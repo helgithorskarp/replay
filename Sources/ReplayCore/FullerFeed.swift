@@ -1934,7 +1934,55 @@ extension FeedRanker {
             )
             outcome.told += born
         }
+        /// The posts that tell something of what they loved, and how much. The dog's season and
+        /// then and now are about no day, and take in nothing of one.
+        func tellers(of its: Set<String>, beside born: [Int]) -> [(index: Int, held: Int)] {
+            (selected + born).compactMap { index in
+                let held = its.intersection(prepared[index].spec.orderedAssetIDs).count
+                return held > 0 && tellsADay(prepared[index].spec) ? (index, held) : nil
+            }
+        }
+        /// They loved one post. Where the new feed tells it in two, the one with most of it takes
+        /// the rest: out of a post that has two pictures without them, and else all of that one.
+        func keepWhatTheyLovedInOnePost(beside born: [Int]) {
+            guard !RuleSwitches.isDisabled("heart.keepsItsPost") else { return }
+            for ids in Set(chosen.values).sorted(by: { $0.lexicographicallyPrecedes($1) }) {
+                let its = tellers(of: Set(ids), beside: born)
+                guard let host = its.max(by: { ($0.held, $1.index) < ($1.held, $0.index) })?.index
+                else { continue }
+                for (donor, _) in its where donor != host && selected.contains(donor) {
+                    let own = prepared[donor].spec
+                    var rest = own.orderedAssetIDs.filter { !ids.contains($0) }
+                    if rest.count == 1 { rest = [] }
+                    let more = own.orderedAssetIDs.filter { !rest.contains($0) }
+                    let whole = prepared[host].spec.orderedAssetIDs + more
+                    guard whole.count <= fullPost, whole.count(where: desk.isClip) <= clipsOfAPost,
+                          !choices.loved.contains(where: { own.tellsAll(of: $0.post) })
+                    else { continue }
+                    if rest.isEmpty {
+                        selected.removeAll { $0 == donor }
+                        outcome.told.removeAll { $0 == donor }
+                    } else {
+                        // A post opens on a photograph where it has one.
+                        if desk.isClip(rest[0]),
+                           let still = rest.firstIndex(where: { !desk.isClip($0) }) {
+                            rest.insert(rest.remove(at: still), at: 0)
+                        }
+                        hold(rest, in: &prepared[donor].spec, assetsByID: assetsByID)
+                        reseat(
+                            rest, at: donor,
+                            prepared: &prepared, descriptors: &descriptors,
+                            candidateAssetSets: &candidateAssetSets,
+                            candidateRecipes: &candidateRecipes,
+                            assetsByID: assetsByID, context: context
+                        )
+                    }
+                    grow(host, by: more)
+                }
+            }
+        }
         guard !hearts.isEmpty else {
+            keepWhatTheyLovedInOnePost(beside: [])
             tellHappenings()
             addAnotherMoment()
             return outcome
@@ -2025,13 +2073,8 @@ extension FeedRanker {
         func isMissing(_ id: String) -> Bool {
             !shown.contains { $0 == id || SameShot.isSame(id, $0, in: all.context.sameShot) }
         }
-        /// The posts that tell something of what they loved, and how much. The dog's season and
-        /// then and now are about no day, and take in nothing of one.
         func tellers(of its: Set<String>) -> [(index: Int, held: Int)] {
-            (selected + new[before...].map(\.index)).compactMap { index in
-                let held = its.intersection(prepared[index].spec.orderedAssetIDs).count
-                return held > 0 && tellsADay(prepared[index].spec) ? (index, held) : nil
-            }
+            tellers(of: its, beside: new[before...].map(\.index))
         }
         let waitingAbove = Set((context.feedState.queue + outcome.rejoined).flatMap(\.orderedAssetIDs))
         for ids in returning.compactMap({ chosen[$0] })
@@ -2053,6 +2096,7 @@ extension FeedRanker {
             else { continue }
             grow(post.index, by: [id])
         }
+        keepWhatTheyLovedInOnePost(beside: new[before...].map(\.index))
         /// Those of a day that is told, and that no page has room for.
         var waiting: [String] = []
         for asset in inOrder where !shown.contains(asset.stableID) {
