@@ -239,6 +239,25 @@ struct SavingSessionTests {
         #expect(bothWays(evenings(25, long: 4_000) + phone(200)) == [0, 0, 0])
     }
 
+    /// Where the headers of a whole life are lost every evening looks like a sitting. Each of
+    /// hundreds once went through the whole library, and the feed waited seconds for it.
+    @Test("Four times the photographs do not take ten times as long")
+    func aWholeLifeWithoutHeaders() {
+        var shortest = [60: UInt64.max, 240: .max]
+        let lives = shortest.keys.sorted().map { ($0, evenings($0)) }
+        // In turns, and by the work of this thread alone: other tests run beside it.
+        for _ in 0..<5 {
+            for (days, life) in lives {
+                let start = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+                let found = SavingSession.all(in: life)
+                let work = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - start
+                shortest[days] = min(shortest[days]!, work)
+                #expect(found.isEmpty)
+            }
+        }
+        #expect(shortest[240]! < shortest[60]! * 10)
+    }
+
     @Test("The camera somebody carried about for years scanned nothing on its long days")
     func aFormerCamera() {
         /// So small that `LostHeaders` does not know it for a phone.

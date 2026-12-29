@@ -40,16 +40,39 @@ public struct SavingSession: Codable, Hashable, Sendable {
         let unsigned = judged.filter {
             (cameWithoutCamera($0) || $0.cameraHeaderLikelihood == LostHeaders.ofAFormerPhone)
                 && !$0.provenance.statesAcquisition
-        }
+        }.sorted { $0.creationDate < $1.creationDate }
         let days = Set(unsigned.map { Int($0.creationDate.timeIntervalSince1970 / 86_400) })
-        return found.filter { sitting in
-            // Whoever carried a camera about has most of its pictures from other days.
-            let size = unsigned.filter {
-                $0.mediaType != .video && length($0) == sitting.longSide
-            }
-            let saved = size.count { still in found.contains { $0.holds(still) } }
-            return saved * 2 >= size.count && !sitting.isOwnLife(among: unsigned, on: days.count)
+        // Where the headers of a whole life are lost there are hundreds of sittings and
+        // thousands of stills, so each sitting is asked of its own hours only.
+        let own = found.map { $0.pictures(among: unsigned) }
+        let saved = Set(own.joined().map(\.stableID))
+        var sizes: [Int: (all: Int, saved: Int)] = [:]
+        for still in unsigned where still.mediaType != .video {
+            let isSaved = saved.contains(still.stableID)
+            sizes[length(still), default: (0, 0)].all += 1
+            if isSaved { sizes[length(still), default: (0, 0)].saved += 1 }
         }
+        return zip(found, own).filter { sitting, own in
+            // Whoever carried a camera about has most of its pictures from other days.
+            let size = sizes[sitting.longSide] ?? (0, 0)
+            return size.saved * 2 >= size.all
+                && !isOwnLife(own, of: unsigned.count, on: days.count)
+        }.map(\.0)
+    }
+
+    /// What it holds of these, which stand in the order they were taken.
+    private func pictures(among stills: [AssetRecord]) -> [AssetRecord] {
+        func first(from date: Date) -> Int {
+            var low = 0, high = stills.count
+            while low < high {
+                let middle = (low + high) / 2
+                if stills[middle].creationDate < date { low = middle + 1 } else { high = middle }
+            }
+            return low
+        }
+        // A second more than it asks for on either side: `holds` decides.
+        let from = first(from: start.addingTimeInterval(-2)), to = first(from: end.addingTimeInterval(2))
+        return from < to ? stills[from..<to].filter(holds) : []
     }
 
     /// What stands behind the day of old prints wherever days are told apart. The scanning
@@ -72,15 +95,20 @@ public struct SavingSession: Codable, Hashable, Sendable {
                 sittings.append([still])
             }
         }
-        return sittings.compactMap(SavingSession.init).map { $0.reaching(over: assets) }
+        let found = sittings.compactMap(SavingSession.init)
+        // Those of one size are the same for every sitting of that size.
+        var dates: [Int: [Date]] = [:]
+        for sitting in found where dates[sitting.longSide] == nil {
+            dates[sitting.longSide] = assets.filter { asset in
+                sitting.hasTheirSize(asset) && (mayBeSaved(asset) || isUnopened(asset))
+            }.map(\.creationDate).sorted()
+        }
+        return found.map { $0.reaching(over: dates[$0.longSide] ?? []) }
     }
 
     /// The sitting from its first print to its last, opened or not.
-    private func reaching(over assets: [AssetRecord]) -> SavingSession {
+    private func reaching(over dates: [Date]) -> SavingSession {
         var whole = self
-        let dates = assets.filter { asset in
-            hasTheirSize(asset) && (Self.mayBeSaved(asset) || Self.isUnopened(asset))
-        }.map(\.creationDate).sorted()
         for date in dates where date > whole.end
             && date.timeIntervalSince(whole.end) <= Self.longestPause { whole.end = date }
         for date in dates.reversed() where date < whole.start
@@ -93,10 +121,9 @@ public struct SavingSession: Codable, Hashable, Sendable {
     /// is, and a few other pictures beside it change nothing: nine tenths of a half are
     /// enough. A wrong "Saved in" on somebody's own evening is worse than the day of the
     /// scanning on a print, so whatever is less keeps its day.
-    private func isOwnLife(among unsigned: [AssetRecord], on days: Int) -> Bool {
-        let own = unsigned.filter(holds)
-        return own.contains { !$0.provenance.headerProvenAbsent }
-            && (days >= Self.daysOfOnesOwn || own.count * 20 < unsigned.count * 9)
+    private static func isOwnLife(_ own: [AssetRecord], of unsigned: Int, on days: Int) -> Bool {
+        own.contains { !$0.provenance.headerProvenAbsent }
+            && (days >= daysOfOnesOwn || own.count * 20 < unsigned * 9)
     }
 
     private init?(_ sitting: [AssetRecord]) {
