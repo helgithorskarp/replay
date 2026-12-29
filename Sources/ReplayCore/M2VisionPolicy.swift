@@ -403,6 +403,10 @@ public struct DedupeResult: Codable, Hashable, Sendable {
     /// makes one a lone card, nor a post of only them below the shared-batch
     /// floor. Optional so older checkpoints stay decodable.
     public var downloadSessionAssetIDs: [String]
+    /// Pictures with a heart from Photos that a wall refuses all the same, for guessing
+    /// what is worth seeing, or that lost to another take. Only the last pass of a
+    /// finished feed asks for them (`FeedRanker.tellMore`), so that they move nothing.
+    public var lovedAssetIDs: [String] = []
 
     public init(
         availableAssetIDs: [String],
@@ -430,6 +434,9 @@ public struct DedupeResult: Codable, Hashable, Sendable {
         ) ?? []
         downloadSessionAssetIDs = try container.decodeIfPresent(
             [String].self, forKey: .downloadSessionAssetIDs
+        ) ?? []
+        lovedAssetIDs = try container.decodeIfPresent(
+            [String].self, forKey: .lovedAssetIDs
         ) ?? []
     }
 
@@ -652,6 +659,39 @@ public enum CoreDedupePolicy {
         return screenAcquisitionCorroborated(
             asset, signal: signal, configuration: configuration
         ) ? .condemned : .unsure
+    }
+
+    /// Whose picture it is has marked it in Photos. That is their own word, and the walls
+    /// that guess whether anybody wants to see a drawing, a dark picture or one that somebody
+    /// sent have none against it. What came off a screen is no guess about that, and
+    /// a heart on somebody's papers is none (`PersonalDocument.withoutTheirHearts`).
+    private static func isMarked(_ asset: AssetRecord, signal: VisionSignals) -> Bool {
+        asset.isFavorite && !RuleSwitches.isDisabled("heart.opensWalls")
+            && !asset.isScreenshot && !asset.sourceHints.contains(.savedFromWeb)
+            && !asset.sourceHints.contains(.screenRecording) && !recordsAScreen(signal)
+    }
+
+    /// Whether the hearts of this library mark what somebody wants to find again: the
+    /// whiteboard, the wiring, the slide of a lecture. A third of them on such pictures is
+    /// enough. Then no heart says that anybody wants to see the picture in a feed.
+    ///
+    /// A child's drawing is none of those: Vision finds paper on it and not that it is of
+    /// use. And a staircase is of use without being a note.
+    static func heartsAreNotes(
+        _ assets: [AssetRecord], signals: [String: VisionSignals]
+    ) -> Bool {
+        guard !RuleSwitches.isDisabled("heart.onNotes") else { return false }
+        var hearts = 0, notes = 0
+        for asset in assets where asset.isFavorite {
+            guard let signal = signals[asset.stableID] else { continue }
+            hearts += 1
+            if asset.isScreenshot || signal.isUtility && signal.sceneLabels.contains(where: {
+                let label = normalizedLabel($0.label)
+                return $0.confidence >= 0.3
+                    && (documentFamilyLabels.contains(label) || screenFamilyLabels.contains(label))
+            }) { notes += 1 }
+        }
+        return notes > 0 && notes * 3 >= hearts
     }
 
     /// Stage-D Core policy. Vision utility and the adaptive bottom-percentile
@@ -889,11 +929,16 @@ public enum CoreDedupePolicy {
             }
         }
 
-        let offAPage = RuleSwitches.isDisabled("wall.savedImage")
-            ? [] : PageSizes.saved(
-                among: sortedAssets, signals: signals, plates: plates,
-                configuration: configuration
+        func cameOffAPage(among assets: [AssetRecord]) -> Set<String> {
+            RuleSwitches.isDisabled("wall.savedImage") ? [] : PageSizes.saved(
+                among: assets, signals: signals, plates: plates, configuration: configuration
             )
+        }
+        let offAPage = cameOffAPage(among: sortedAssets)
+        // A heart takes a picture out of those. It opens no other wall for them.
+        let offAPageButForAHeart = sortedAssets.contains(where: \.isFavorite)
+            ? cameOffAPage(among: sortedAssets.map(\.withoutItsHeart)) : []
+        var marked: [String] = []
 
         var dispositions: [String: AssetDisposition] = [:]
         // Frames the probe convicted with nothing to corroborate it, reported for audit.
@@ -928,6 +973,8 @@ public enum CoreDedupePolicy {
                 dispositions[asset.stableID] = .junk(reason: .savedImage)
                 continue
             }
+            if Self.isMarked(asset, signal: signal),
+               !offAPageButForAHeart.contains(asset.stableID) { marked.append(asset.stableID) }
             if LetteredPicture.isOne(
                 asset, signal: signal, plate: plates[asset.stableID]
             ) {
@@ -1211,7 +1258,7 @@ public enum CoreDedupePolicy {
             return nil
         }
         let survivingSet = Set(surviving)
-        return DedupeResult(
+        var result = DedupeResult(
             availableAssetIDs: surviving,
             decisions: decisions,
             siblingsByKeptID: siblings,
@@ -1219,6 +1266,10 @@ public enum CoreDedupePolicy {
             downloadSessionAssetIDs: downloadSessionMemberIDs
                 .filter(survivingSet.contains).sorted()
         )
+        result.lovedAssetIDs = marked.filter {
+            !survivingSet.contains($0) || unsureAssetIDs.contains($0)
+        }
+        return result
     }
 
     /// Vision's `isUtility` asks whether an image looks non-memorable, not whether

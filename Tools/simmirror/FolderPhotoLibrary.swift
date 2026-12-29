@@ -354,6 +354,9 @@ final class PhotoLibraryAdapter: NSObject {
     nonisolated func assetIdentifiers() async -> Set<String> {
         Set(Self.records.map(\.stableID))
     }
+    nonisolated func hearts() async -> Set<String> {
+        Set(Self.records.lazy.filter(\.isFavorite).map(\.stableID))
+    }
     nonisolated func present(among ids: Set<String>) async -> Set<String> {
         ids.intersection(await assetIdentifiers())
     }

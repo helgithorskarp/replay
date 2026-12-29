@@ -157,6 +157,15 @@ final class PhotoLibraryAdapter: NSObject {
         }.value
     }
 
+    /// Those with a heart in Photos.
+    nonisolated func hearts() async -> Set<String> {
+        await Task.detached(priority: .utility) {
+            let options = PHFetchOptions()
+            options.predicate = NSPredicate(format: "favorite == YES")
+            return Self.identifiers(in: PHAsset.fetchAssets(with: options))
+        }.value
+    }
+
     /// Which of these still exist.
     nonisolated func present(among ids: Set<String>) async -> Set<String> {
         await Task.detached(priority: .userInitiated) {

@@ -213,6 +213,13 @@ extension FeedRanker {
                 func isFree(_ take: String) -> Bool {
                     !beside.contains { SameShot.isSame($0, take, in: shot) }
                 }
+                if let loved = lovedTake(of: id, among: others, beside: beside, in: context) {
+                    better[id] = loved
+                    outcome.betterTakes[loved] = id
+                    up.insert(loved)
+                    replaced.insert(id)
+                    continue
+                }
                 var rivals = SameShot.rivals(of: id, among: others, in: shot)
                 let worth = context.worths(of: rivals.isEmpty ? [] : [id] + rivals)
                 var shown = id
@@ -249,6 +256,23 @@ extension FeedRanker {
             guard !better.isEmpty else { continue }
             exchange(better, in: &prepared[index], assetsByID: assetsByID, context: context)
         }
+    }
+
+    /// The take of this shot that somebody gave a heart in Photos. They have seen them all,
+    /// so nothing measured is asked, neither faces nor sharpness. Another picture of the
+    /// shot that is up already and has a heart itself is enough.
+    private static func lovedTake(
+        of id: String, among others: [String], beside: [String], in context: RankingContext
+    ) -> String? {
+        let shot = context.sameShot
+        func isLoved(_ id: String) -> Bool { shot.assets[id]?.isFavorite == true }
+        guard !RuleSwitches.isDisabled("heart.choosesTheTake"), !isLoved(id) else { return nil }
+        let loved = others.filter { take in
+            isLoved(take) && SameShot.isSame(id, take, in: shot)
+                && !beside.contains { isLoved($0) && SameShot.isSame($0, take, in: shot) }
+        }
+        let worth = context.worths(of: loved)
+        return loved.max { (worth[$0] ?? 0, $1) < (worth[$1] ?? 0, $0) }
     }
 
     /// Whether what was measured since then found a take that fills the phone for a
@@ -360,23 +384,31 @@ extension FeedRanker {
         context: RankingContext
     ) {
         for new in places.values {
-            guard let asset = assetsByID[new] else { continue }
-            let signal = context.signals[new]
-            post.spec.cropRects[new] = CropPlanner.resolvedRect(
-                from: CropPlanner.hint(
-                    for: asset, signal: signal,
-                    frame: PostCandidateGenerator.frameKind(for: post.spec.archetype)
-                )
-            )
-            if asset.mediaType == .video {
-                post.spec.videoTrims[new] =
-                    PostCandidateGenerator.bestVideoTrim(for: asset, signal: signal)
-            }
+            measure(new, for: &post.spec, assetsByID: assetsByID, context: context)
         }
         show(
             post.spec.orderedAssetIDs.map { places[$0] ?? $0 },
             in: &post, assetsByID: assetsByID, context: context
         )
+    }
+
+    /// The crop and the trim of a picture that is new to this post.
+    static func measure(
+        _ new: String, for spec: inout PostSpec,
+        assetsByID: [String: AssetRecord], context: RankingContext
+    ) {
+        guard let asset = assetsByID[new] else { return }
+        let signal = context.signals[new]
+        spec.cropRects[new] = CropPlanner.resolvedRect(
+            from: CropPlanner.hint(
+                for: asset, signal: signal,
+                frame: PostCandidateGenerator.frameKind(for: spec.archetype)
+            )
+        )
+        if asset.mediaType == .video {
+            spec.videoTrims[new] =
+                PostCandidateGenerator.bestVideoTrim(for: asset, signal: signal)
+        }
     }
 
     /// The post now holds these frames, and says so everywhere it says anything.
@@ -386,16 +418,23 @@ extension FeedRanker {
         assetsByID: [String: AssetRecord],
         context: RankingContext
     ) {
-        post.spec.orderedAssetIDs = frames
         post.candidate.orderedAssetIDs = frames
-        post.spec.cropRects = post.spec.cropRects.filter { frames.contains($0.key) }
-        post.spec.videoTrims = post.spec.videoTrims.filter { frames.contains($0.key) }
-        post.spec.tileDimensionsAgree = PostLayout.framesTile(
+        hold(frames, in: &post.spec, assetsByID: assetsByID)
+        post.candidate.tileDimensionsAgree = post.spec.tileDimensionsAgree
+        refreshCaptionAfterTrim(&post, assetsByID: assetsByID, context: context)
+    }
+
+    /// The same without its words.
+    static func hold(
+        _ frames: [String], in spec: inout PostSpec, assetsByID: [String: AssetRecord]
+    ) {
+        spec.orderedAssetIDs = frames
+        spec.cropRects = spec.cropRects.filter { frames.contains($0.key) }
+        spec.videoTrims = spec.videoTrims.filter { frames.contains($0.key) }
+        spec.tileDimensionsAgree = PostLayout.framesTile(
             dimensions: frames.compactMap { assetsByID[$0] }
                 .map { ($0.pixelWidth, $0.pixelHeight) }
         )
-        post.candidate.tileDimensionsAgree = post.spec.tileDimensionsAgree
-        post.spec.layout = nil
-        refreshCaptionAfterTrim(&post, assetsByID: assetsByID, context: context)
+        spec.layout = nil
     }
 }

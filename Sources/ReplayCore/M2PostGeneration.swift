@@ -3875,10 +3875,13 @@ public enum PostCandidateGenerator {
     /// One occasion with the pictures the last look chose for it, in their order. Asked
     /// for by the ranker, which knows what the finished feed leaves out and has no
     /// places, zones or labels to describe it with.
+    ///
+    /// `loved` are pictures nothing else here knows of (`DedupeResult.lovedAssetIDs`).
     static func telling(
-        of event: CaptureEvent, with ids: [String], context: PostGenerationContext
+        of event: CaptureEvent, with ids: [String], context: PostGenerationContext,
+        loved: [String: AssetRecord] = [:]
     ) -> PostCandidate? {
-        let chosen = ids.compactMap { context.assetsByID[$0] }
+        let chosen = ids.compactMap { context.assetsByID[$0] ?? loved[$0] }
         guard !chosen.isEmpty, chosen.count == ids.count else { return nil }
         // Too small for a page of its own, it still has room beside others.
         if chosen.count == 1,

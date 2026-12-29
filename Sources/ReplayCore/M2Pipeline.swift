@@ -999,9 +999,20 @@ public enum ReplayPipeline {
 
         let rankingStart = ProcessInfo.processInfo.systemUptime
         let offered = Set(dedupe.availableAssetIDs).subtracting(barred)
-        let eventsByID = Dictionary(
+        var eventsByID = Dictionary(
             events.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }
         )
+        let heartsAreNotes = CoreDedupePolicy.heartsAreNotes(assetsAsMarked, signals: input.signals)
+        let isLoved = Set(heartsAreNotes ? [] : dedupe.lovedAssetIDs)
+            .subtracting(unavailableAssetIDs).subtracting(workingFeedState.hiddenAssetIDs)
+        let loved = prefilter.includedAssets.filter { isLoved.contains($0.stableID) }
+        let lovedByID = Dictionary(uniqueKeysWithValues: loved.map { ($0.stableID, $0) })
+        let lovedOccasions = occasions(
+            of: loved, among: events, deviceTimeZone: input.deviceTimeZone
+        )
+        for event in lovedOccasions.values where eventsByID[event.id] == nil {
+            eventsByID[event.id] = event
+        }
         let tracks = input.musicTracks
         var rankingResult = FeedRanker.rank(
             prepared,
@@ -1053,10 +1064,14 @@ public enum ReplayPipeline {
                     workingFeedState.hiddenAssetIDs.contains($0.stableID)
                 },
                 takes: offered.union(otherTakes),
-                telling: { event, pictures in
+                loved: lovedOccasions.mapValues(\.id),
+                lovedPlates: input.plates.filter { isLoved.contains($0.key) },
+                heartsAreNotes: heartsAreNotes,
+                telling: { [eventsByID] event, pictures in
                     guard let event = eventsByID[event],
                           let candidate = PostCandidateGenerator.telling(
-                              of: event, with: pictures, context: generationContext
+                              of: event, with: pictures, context: generationContext,
+                              loved: lovedByID
                           ),
                           let post = try? PostMaterializer.prepare(
                               candidate: candidate, tracks: tracks
@@ -1245,6 +1260,29 @@ public enum ReplayPipeline {
                 pinnedNames: Set(input.namedPlaces.values),
                 deviceTimeZone: input.deviceTimeZone
             )
+        }
+    }
+
+    /// The occasion each of these pictures was taken in, which was made without them: the
+    /// one whose pictures lie around it, or end or begin within one sitting of it.
+    /// Otherwise its day is one of its own.
+    private static func occasions(
+        of assets: [AssetRecord], among events: [CaptureEvent], deviceTimeZone: TimeZone
+    ) -> [String: CaptureEvent] {
+        let gap = PostCandidateGenerator.sittingChainGap
+        return assets.reduce(into: [:]) { occasions, asset in
+            let date = asset.creationDate
+            func away(_ event: CaptureEvent) -> TimeInterval {
+                max(0, event.startDate.timeIntervalSince(date),
+                    date.timeIntervalSince(event.endDate))
+            }
+            let day = PlaceIdentity.localDayIndex(for: asset, deviceTimeZone: deviceTimeZone)
+            occasions[asset.stableID] = events.filter { away($0) <= gap }
+                .min { (away($0), $0.id) < (away($1), $1.id) }
+                ?? CaptureEvent(
+                    id: "loved-\(day.map(String.init) ?? asset.stableID)", assetIDs: [],
+                    startDate: date, endDate: date, localDayKey: ""
+                )
         }
     }
 

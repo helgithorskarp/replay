@@ -253,6 +253,27 @@ final class ComingBackTests: XCTestCase {
         XCTAssertEqual(after, before)
     }
 
+    /// One given in Photos, days later: its picture is asked for as if it were new. What the
+    /// feed shows has nothing to ask for, and neither has a heart that was taken away.
+    @MainActor
+    func testAHeartGivenInPhotosBringsItsPicture() async {
+        let model = finishedModel()
+        model.persisted.checkpoint.lastCompletedAt = .now
+        var list = model.persisted.assets
+        list.append(AssetRecord(stableID: "left out", creationDate: .now.addingTimeInterval(-90_000)))
+        await model.reconcile(with: list)
+        XCTAssertNil(model.persisted.checkpoint.unrankedAssetIDs)
+        for at in list.indices where ["left out", "asset-0-0"].contains(list[at].stableID) {
+            list[at].isFavorite = true
+        }
+        await model.reconcile(with: list)
+        XCTAssertEqual(model.persisted.checkpoint.unrankedAssetIDs, ["left out"])
+        model.persisted.checkpoint.unrankedAssetIDs = nil
+        list[list.count - 1].isFavorite = false
+        await model.reconcile(with: list)
+        XCTAssertNil(model.persisted.checkpoint.unrankedAssetIDs)
+    }
+
     // MARK: Deleted photographs
 
     @MainActor

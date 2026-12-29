@@ -34,6 +34,8 @@ struct FullerFeedTests {
         var spot: Coordinate?
         var size = (3024, 4032)
         var favourite = false
+        /// A wall refused it, and only its heart speaks for it.
+        var refused = false
         /// Its people stand close by, and not from head to foot.
         var near = true
         /// What the first of its faces does, when somebody has looked. That face fills a
@@ -59,13 +61,15 @@ struct FullerFeedTests {
         repeats: Set<String> = [],
         limit: Int? = nil, lens: LensType = .day,
         banished: [Frame] = [], pageless: Set<String> = [], loose: Double? = nil,
-        grounds: [GazetteerFixture.Row] = [], already: Int = 0
+        read: Bool = false, grounds: [GazetteerFixture.Row] = [], already: Int = 0,
+        finished: Bool = false, names: [Int: String] = [:], shapes: [Int: PostArchetype] = [:]
     ) -> [[String]] {
         var assets: [AssetRecord] = []
         var hidden: [AssetRecord] = []
         var signals: [String: VisionSignals] = [:]
         var worth: [String: Double] = [:]
         var events: [String: String] = [:]
+        var loved: [String: String] = [:]
         var plates: [String: GreyPlate] = [:]
         for f in (top + posts).flatMap({ $0 }) + left + banished {
             plates[f.id] = f.plate
@@ -110,7 +114,11 @@ struct FullerFeedTests {
             }
             assets.append(asset)
             worth[f.id] = f.worth
-            events[f.id] = "day-\(f.day)"
+            if f.refused {
+                loved[f.id] = "day-\(f.day)"
+            } else {
+                events[f.id] = "day-\(f.day)"
+            }
         }
         var configuration = TuningConfiguration.default
         var weights = [Double](repeating: 0, count: 64 + 11)
@@ -123,11 +131,12 @@ struct FullerFeedTests {
         state.queue = top.enumerated().map { number, frames in
             Self.post("t\(number)", frames.map(\.id), at: byID[frames[0].id]?.creationDate).spec
         }
+        if read { state = TellingHistory.record(state.queue[0], in: state, wasSeen: true) }
         let context = RankingContext(
             assets: assets, signals: signals, clusters: [], feedState: state,
             referenceDate: start.addingTimeInterval(86_400 * 400),
             deviceTimeZone: .gmt, configuration: configuration,
-            evidenceFraction: looked, isFirstChapter: first,
+            evidenceFraction: looked, isFirstChapter: first, feedIsFinished: finished,
             placeNamer: (try? GazetteerFixture.resolver(grounds)).map {
                 PlaceNamer(
                     resolver: $0, assets: assets, signals: signals, placeIdentity: .empty,
@@ -138,7 +147,8 @@ struct FullerFeedTests {
             sameShot: SameShot.Context(
                 assets: byID, signals: signals, configuration: configuration, plates: plates
             ),
-            offered: Set(byID.keys).subtracting(arrived), arrived: arrived, hidden: hidden,
+            offered: Set(events.keys).subtracting(arrived), arrived: arrived, hidden: hidden,
+            loved: loved,
             telling: { event, ids in
                 pageless.isSuperset(of: ids)
                     ? nil : Self.post(event, ids, at: byID[ids[0]]?.creationDate)
@@ -146,9 +156,11 @@ struct FullerFeedTests {
         )
         var prepared = posts.enumerated().map { number, frames in
             Self.post(
-                "p\(number)", frames.map(\.id), at: byID[frames[0].id]?.creationDate, lens: lens
+                names[number] ?? "p\(number)", frames.map(\.id),
+                at: byID[frames[0].id]?.creationDate, lens: lens
             )
         }
+        for (post, shape) in shapes { prepared[post].spec.archetype = shape }
         for post in 0..<already {
             prepared[post].spec.captionInputs?.venueName = grounds[0].name
         }
@@ -764,11 +776,17 @@ struct FullerFeedTests {
         ], choices: loved) == [["a", "b", "c"]])
     }
 
-    /// The same occasion was told differently since. The heart does not make one post of
-    /// the two.
-    @Test func aHeartDoesNotJoinTwoTellings() {
+    /// The same occasion is told differently in a feed that was made anew. The post they
+    /// loved showed that picture, and so does this one. A finished feed changes nothing.
+    @Test func aPictureOfAPostWithAHeartIsShownAgain() {
         let loved = ReaderChoices(loved: [LovedPost(post: Self.post("p0", ["a", "b"], at: start).spec, lovedAt: start)])
-        #expect(feed([told], leaving: [Frame(id: "b", day: 0, minute: 30, axis: 8)], choices: loved) == [["a", "c"]])
+        let left = [Frame(id: "b", day: 0, minute: 30, axis: 8, worth: 0.2)]
+        #expect(feed([told], leaving: left) == [["a", "c"]])
+        #expect(feed([told], leaving: left, choices: loved) == [["a", "b", "c"]])
+        #expect(feed([told], leaving: left, choices: loved, finished: true) == [["a", "c"]])
+        // Unless they never want to see it again, or a wall has taken it out.
+        #expect(feed([told], leaving: [], choices: loved, banished: left) == [["a", "c"]])
+        #expect(feed([told], leaving: [], choices: loved) == [["a", "c"]])
     }
 
     /// A post that was told here and was given a heart is told again as it was.
@@ -969,6 +987,322 @@ struct FullerFeedTests {
         #expect(!feed(pairs, leaving: [one]).joined().contains("one"))
         one.favourite = true
         #expect(feed(pairs, leaving: [one]).contains(["one"]))
+        // One that is badly taken, one that is a long strip, and one the junk probe doubts.
+        for (score, size, junk) in [(0.1, (3024, 4032), 0.0), (0.6, (9000, 3800), 0), (0.6, (3024, 4032), 0.5)] {
+            (one.score, one.size, one.junk) = (score, size, junk)
+            #expect(feed(pairs, leaving: [one]).contains(["one"]))
+            one.favourite = false
+            #expect(!feed(pairs, leaving: [one]).joined().contains("one"))
+            one.favourite = true
+        }
+    }
+
+    /// What has a heart comes in behind everything else. Whatever is in the feed without it
+    /// stays, and stays where it is.
+    @Test func aHeartAddsAndMovesNobody() {
+        let untold = (0..<12).map { Frame(
+            id: "u\($0)", day: 200 + $0, axis: 30 + 2 * $0, worth: 0.7, faces: 2
+        ) }
+        let hearts = [
+            Frame(id: "same hour", day: 0, minute: 30, axis: 56, score: 0.1, junk: 0.5,
+                  favourite: true, refused: true),
+            Frame(id: "own day", day: 300, axis: 58, worth: 0.1, score: 0.1,
+                  labels: [SceneLabel("document", confidence: 0.9)], favourite: true, refused: true),
+            Frame(id: "strip", day: 310, axis: 60, worth: 0.3, faces: 0, size: (9000, 3800),
+                  favourite: true),
+        ]
+        let before = feed(pairs, leaving: untold)
+        let after = feed(pairs, leaving: untold + hearts)
+        #expect(after[0] == ["a", "same hour", "c"])
+        #expect(after.contains(["own day"]) && after.contains(["strip"]))
+        let ids = Set(hearts.map(\.id))
+        #expect(after.map { $0.filter { !ids.contains($0) } }.filter { !$0.isEmpty } == before)
+        // Not while the library is still being read, and not twice.
+        #expect(feed(pairs, leaving: untold + hearts, looked: 0.6).joined().allSatisfy {
+            !["same hour", "own day"].contains($0)
+        })
+        var again = hearts[1]
+        (again.id, again.minute) = ("again", 1)
+        let both = feed(pairs, leaving: [hearts[1], again]).joined()
+        #expect(both.count { ["own day", "again"].contains($0) } == 1)
+    }
+
+    /// Somebody marked one take, and the feed chose another three seconds away. The one with
+    /// the heart stands there then, also in a post that was told last or that nobody has
+    /// been to yet.
+    @Test func theTakeWithTheHeartStandsWhereTheOtherStood() {
+        let shown = Frame(id: "shown", day: 100, axis: 56, worth: 0.8, faces: 2)
+        let heart = Frame(
+            id: "heart", day: 100, minute: 0.05, axis: 56, turned: off(0.2), worth: 0.5,
+            faces: 2, favourite: true, refused: true
+        )
+        func swapped(_ feed: [[String]]) -> [[String]] {
+            feed.map { $0.map { $0 == "shown" ? "heart" : $0 } }
+        }
+        let before = feed(pairs, leaving: [shown])
+        #expect(before.contains(["shown"]))
+        #expect(feed(pairs, leaving: [shown, heart]) == swapped(before))
+        // The other one has a heart too.
+        var both = shown
+        both.favourite = true
+        #expect(feed(pairs, leaving: [both, heart]) == before)
+
+        let more = Frame(id: "more", day: 100, minute: 20, axis: 58, worth: 0.7)
+        let standing = feed(pairs, under: [[shown, more]], leaving: [])
+        #expect(standing[0] == ["shown", "more"])
+        #expect(feed(pairs, under: [[shown, more]], leaving: [heart]) == swapped(standing))
+        #expect(feed(pairs, under: [[shown, more]], leaving: [heart], read: true) == standing)
+        var choices = ReaderChoices()
+        choices.love(Self.post("t0", ["shown", "more"], at: nil).spec, at: start)
+        #expect(feed(pairs, under: [[shown, more]], leaving: [heart], choices: choices)
+            == standing)
+    }
+
+    /// Within a minute the look is enough, whoever has come into the picture. And what stood
+    /// beside it and is the same shot too would be shown twice.
+    @Test func ofOneMinuteTheTakeWithTheHeartIsEnough() {
+        let one = Frame(id: "one", day: 100, axis: 56, worth: 0.8, faces: 2)
+        // Two thirds of what is called alike, and two more people.
+        var heart = Frame(
+            id: "heart", day: 100, minute: 0.6, axis: 56, turned: off(0.52), faces: 4,
+            favourite: true, refused: true
+        )
+        #expect(feed(pairs, leaving: [one, heart]).contains(["heart"]))
+        // Later it is another picture, and stands beside that one.
+        heart.minute = 1.2
+        #expect(feed(pairs, leaving: [one, heart]).contains(["one", "heart"]))
+
+        // A picture and the clip of the same moment, and a heart on what lies between them.
+        let clip = Frame(
+            id: "clip", day: 100, minute: 0.4, axis: 56, turned: off(0.6), faces: 2,
+            clip: true, seen: 4
+        )
+        #expect(feed(pairs, leaving: [one, clip]).contains(["one", "clip"]))
+        (heart.minute, heart.turned, heart.faces) = (0.2, off(0.3), 2)
+        let after = feed(pairs, leaving: [one, clip, heart])
+        #expect(after.contains(["heart"]) && !after.joined().contains("clip"))
+        // In two posts they are two moments, and it can stand in one of them only.
+        let two = pairs + [[one], [clip]]
+        #expect(feed(two, leaving: [heart]) == feed(two, leaving: []))
+    }
+
+    /// What belongs beside it is found at once, so that the next opening changes nothing.
+    @Test func openedAgainItHasTheSameCompany() {
+        let one = Frame(id: "one", day: 100, axis: 56, worth: 0.8, faces: 2)
+        let heart = Frame(
+            id: "heart", day: 100, minute: 0.6, axis: 56, turned: off(0.65), faces: 2,
+            favourite: true, refused: true
+        )
+        let first = feed(pairs, leaving: [one, heart], loose: 1)
+        #expect(first.contains(["heart", "one"]))
+        let frames = Dictionary(uniqueKeysWithValues: (pairs.joined() + [one, heart]).map { ($0.id, $0) })
+        #expect(feed([], under: first.map { $0.compactMap { frames[$0] } }, leaving: [], loose: 1) == first)
+    }
+
+    /// Two pictures alike and minutes apart are not one shot taken twice. With a heart the
+    /// second stands beside the first. Without room there it is no post of its own.
+    @Test func whatIsOnlyAlikeStandsBesideIt() {
+        let one = Frame(id: "one", day: 100, axis: 56, worth: 0.8, faces: 2)
+        func heart(at minute: Double) -> Frame {
+            Frame(id: "heart", day: 100, minute: minute, axis: 56, turned: off(0.65), faces: 2, favourite: true)
+        }
+        #expect(feed(pairs + [[one]], leaving: [heart(at: 6)]).contains(["one", "heart"]))
+        let full = [one] + (0..<9).map { Frame(id: "f\($0)", day: 100, minute: 10, axis: 20 + 2 * $0) }
+        #expect(feed(pairs + [full], leaving: [heart(at: 6)]) == feed(pairs + [full], leaving: []))
+    }
+
+    /// Nobody knows when what friends sent was taken, and one table with friends looks like
+    /// another. Sent months later and with a heart it is a picture of its own.
+    @Test func whatWasSentMonthsLaterIsNoSecondLook() {
+        func sent(_ id: String, day: Int, turned: Double, heart: Bool) -> Frame {
+            Frame(
+                id: id, day: day, axis: 56, turned: turned, worth: 0.8, faces: 3, header: false,
+                place: false, size: (1280, 960), favourite: heart
+            )
+        }
+        let shown = sent("shown", day: 100, turned: 0, heart: false)
+        func areTwo(day: Int) -> Bool {
+            let all = feed(
+                pairs + [[shown]], leaving: [sent("heart", day: day, turned: off(0.6), heart: true)],
+                arrived: ["shown", "heart"]
+            )
+            return all.contains(["shown"]) && all.contains(["heart"])
+        }
+        #expect(areTwo(day: 250))
+        #expect(!areTwo(day: 100))
+    }
+
+    /// A clip with a heart stands in the post of its photograph, which opens on a photograph
+    /// all the same while it has one.
+    @Test func aClipWithAHeartOpensNoPostOfPhotographs() {
+        let shown = Frame(id: "shown", day: 100, axis: 56, worth: 0.8, faces: 2)
+        let more = Frame(id: "more", day: 100, minute: 20, axis: 58, worth: 0.7)
+        let clip = Frame(
+            id: "clip", day: 100, minute: 0.05, axis: 56, turned: off(0.2), faces: 2,
+            clip: true, seen: 4, favourite: true, refused: true
+        )
+        #expect(feed(pairs, under: [[shown, more]], leaving: [clip])[0] == ["more", "clip"])
+        #expect(feed(pairs, leaving: [shown, clip]).contains(["clip"]))
+    }
+
+    /// A file saved again two years later is the same picture and no take of it. With it the
+    /// post would say another day.
+    @Test func aCopyOfAnotherYearTakesNoPlace() {
+        let shown = Frame(id: "shown", day: 100, axis: 56, worth: 0.8, faces: 2, header: false)
+        let copy = Frame(
+            id: "copy", day: 300, axis: 56, turned: off(0.1), faces: 2, header: false,
+            favourite: true, refused: true
+        )
+        let before = feed(pairs, leaving: [shown])
+        #expect(before.contains(["shown"]))
+        #expect(feed(pairs, leaving: [shown, copy]) == before)
+    }
+
+    /// The same dog on another day is another moment to whoever gave it a heart.
+    @Test func aHeartIsKnownByItsOwnMoment() {
+        let lane = Frame(id: "lane", day: 100, axis: 56, faces: 0)
+        var hill = Frame(id: "hill", day: 200, axis: 56, turned: off(0.5), worth: 0.8, faces: 0,
+                         labels: [SceneLabel("outdoor", confidence: 0.9)])
+        func isTold(_ hill: Frame) -> Bool {
+            feed(pairs + [[lane]], leaving: [hill]).contains(["hill"])
+        }
+        #expect(!isTold(hill))
+        hill.favourite = true
+        #expect(isTold(hill))
+        // Twenty minutes later it is that moment still.
+        (hill.day, hill.minute) = (100, 20)
+        #expect(!isTold(hill))
+    }
+
+    /// A picture of friends in a shape no phone makes, and nothing of a camera with it. The
+    /// heart says that they are friends. A thing in it says nothing.
+    @Test func aHeartOnFriendsNeedsNoCamera() {
+        func isTold(_ change: (inout Frame) -> Void) -> Bool {
+            var sent = Frame(
+                id: "sent", day: 200, axis: 56, worth: 0.8, faces: 2, header: false, place: false,
+                size: (1500, 1500), favourite: true
+            )
+            change(&sent)
+            return feed(pairs, leaving: [sent], arrived: ["sent"]).contains(["sent"])
+        }
+        #expect(isTold { _ in })
+        #expect(!isTold { $0.favourite = false })
+        #expect(!isTold { $0.faces = 0 })
+    }
+
+    /// The beach of a travel page, saved during the birthday, is no picture of the birthday.
+    /// Among others that were saved it may stand, and somebody they know anywhere.
+    @Test func whatIsOffAPageJoinsNoDayOfTheirOwn() {
+        func home(faces: Int = 0, saved: Bool = false) -> [String]? {
+            let day = (0..<2).map {
+                Frame(
+                    id: "d\($0)", day: 100, minute: 6 * Double($0), axis: 40 + 2 * $0,
+                    header: saved ? false : true, place: !saved, size: saved ? (1500, 1500) : (3024, 4032)
+                )
+            }
+            let beach = Frame(
+                id: "beach", day: 100, minute: 11, axis: 56, worth: 0.3, junk: 0.3, faces: faces,
+                header: false, place: false, size: (1280, 960), favourite: true
+            )
+            return feed(pairs + [day], leaving: [beach], arrived: ["beach"])
+                .first { $0.contains("beach") }
+        }
+        #expect(home() == nil)
+        #expect(home(faces: 2)?.contains("d0") == true)
+        #expect(home(saved: true)?.contains("d0") == true)
+    }
+
+    /// Eight pictures, saved from a chat in one minute and each with a heart. The clock says
+    /// when they were saved, and they are not eight takes of one minute.
+    @Test func heartsOnWhatWasSavedTogetherAllCount() {
+        func shown(header: Bool) -> Int {
+            let saved = (0..<8).map {
+                Frame(
+                    id: "s\($0)", day: 100, minute: Double($0) / 12, axis: 40 + 2 * $0, worth: 0.6,
+                    faces: 2, header: header, place: false, size: (1600, 1200), favourite: true
+                )
+            }
+            return feed(pairs, leaving: saved, arrived: header ? [] : Set(saved.map(\.id)))
+                .joined().count { $0.hasPrefix("s") }
+        }
+        #expect(shown(header: true) == 3)
+        #expect(shown(header: false) == 8)
+    }
+
+    /// A heart on a post that was gathered holds on to each of its pictures, also to one that
+    /// would make no post of its own any more. They are gathered again after this.
+    @Test func eachPictureOfALovedGatheredPostHasASeat() {
+        let three = (0..<3).map {
+            Frame(id: "g\($0)", day: 100 + 30 * $0, axis: 50 + 2 * $0, worth: 0.3, near: false)
+        }
+        #expect(!feed(pairs, leaving: three).joined().contains { $0.hasPrefix("g") })
+        var post = Self.post("gathered:g0", three.map(\.id), at: start).spec
+        var choices = ReaderChoices()
+        choices.love(post, at: start)
+        let told = feed(pairs, leaving: three, choices: choices)
+        #expect(three.allSatisfy { told.contains([$0.id]) })
+        // A collection somebody loved that was never told here is none of this pass's business.
+        post.provenance.clusterID = "subject:dog"
+        choices = ReaderChoices()
+        choices.love(post, at: start)
+        #expect(!feed(pairs, leaving: three, choices: choices).joined().contains { $0.hasPrefix("g") })
+    }
+
+    /// Two pictures and one with a heart are three. Whoever deletes that one has the two again.
+    @Test func aPostIsAgainWhatItWasBeforeTheHeart() throws {
+        let post = Self.post("two", ["a", "b"], at: start).spec
+        var three = post
+        three.orderedAssetIDs = ["a", "heart", "b"]
+        let assets = Dictionary(uniqueKeysWithValues: ["a", "heart", "b"].map {
+            ($0, AssetRecord(stableID: $0, creationDate: start))
+        })
+        func left(_ post: PostSpec) -> [String]? {
+            post.removing(["heart"], assets: assets, deviceTimeZone: .gmt, configuration: .default)?
+                .orderedAssetIDs
+        }
+        #expect(left(three) == nil)
+        three.madeOf = [post]
+        #expect(left(three) == ["a", "b"])
+    }
+
+    /// Two pictures a day are no bag, and neither was shown. And many hearts of one hour
+    /// share a post as long as its pages have room.
+    @Test func aDayWithHeartsIsNoFloodOfPosts() {
+        let loose = [
+            Frame(id: "hill", day: 100, axis: 56, worth: 0.3, faces: 0, favourite: true),
+            Frame(id: "bearing", day: 100, minute: 200, axis: 58, worth: 0.1, faces: 0),
+        ]
+        #expect(feed(pairs, leaving: loose).filter { !Set($0).isDisjoint(with: ["hill", "bearing"]) }
+            == [["hill"]])
+        let many = (0..<6).map { Frame(
+            id: "m\($0)", day: 100, minute: 6 * Double($0), axis: 56 + $0, worth: 0.3, faces: 0,
+            favourite: true, refused: true
+        ) }
+        let told = feed(pairs, leaving: many)
+        #expect(told.count <= pairs.count + 2)
+        #expect(Set(told.joined()).isSuperset(of: many.map(\.id)))
+    }
+
+    /// Twenty hearts on a wedding are not twenty posts. What its posts have no room for makes
+    /// one more, and none when it was told three times already.
+    @Test func manyHeartsOnOneDayStayOneDay() {
+        func wedding(told: Int) -> (posts: Int, hearts: Int) {
+            let posts = (0..<told).map { n in
+                (0..<10).map {
+                    Frame(id: "w\(n)-\($0)", day: 100, minute: Double(n * 20 + $0), axis: 20 + (n * 10 + $0) % 30)
+                }
+            }
+            let hearts = (0..<6).map {
+                Frame(
+                    id: "h\($0)", day: 100, minute: 150 + 80 * Double($0), axis: 52 + $0, worth: 0.3,
+                    faces: 0, favourite: true
+                )
+            }
+            let feed = feed(pairs + posts, leaving: hearts)
+            return (feed.count - pairs.count - told, feed.joined().count { $0.hasPrefix("h") })
+        }
+        #expect(wedding(told: 2) == (1, 6))
+        #expect(wedding(told: 3) == (0, 0))
     }
 
     /// By its print the series is like a picture the feed shows, and it was pressed for far

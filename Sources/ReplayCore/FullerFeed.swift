@@ -28,6 +28,9 @@ extension FeedRanker {
         /// What was asked here, and the occasions the reader put away. `giveBack` asks too.
         var left: Leftovers?
         var closed: Set<String> = []
+        /// How many posts grew or were told before the hearts came in, which take no part
+        /// in arranging the opening.
+        var arranged = 0
     }
 
     /// As many as a person swipes through before the next post has to be better.
@@ -37,6 +40,8 @@ extension FeedRanker {
     static let toldLast = ":told-last:"
     /// One occasion is told at most this often.
     private static let tellingsOfAnOccasion = 3
+    /// What lies closer than this is one day, also past midnight.
+    private static let halfADay: TimeInterval = 12 * 3_600
     /// No more single pictures than stories, or the share of them the feed had. A feed
     /// shorter than this one has no good picture to spare.
     private static let singles = 0.5
@@ -497,6 +502,43 @@ extension FeedRanker {
                 )
         }
 
+        /// The same with what these pictures are worth, which nobody asked before, and
+        /// with the pixels to know them by.
+        /// - Parameter marked: pictures with a heart that Photos knows nothing of.
+        func knowing(_ loved: [String], marked: Dictionary<String, [String]>.Keys) -> Leftovers {
+            func withHearts(_ assets: [String: AssetRecord]) -> [String: AssetRecord] {
+                marked.reduce(into: assets) { $0[$1]?.isFavorite = true }
+            }
+            var all = self
+            all.context.worthByID.merge(context.worths(of: loved)) { own, _ in own }
+            all.context.sameShot = SameShot.Context(
+                assets: withHearts(context.sameShot.assets), signals: context.signals,
+                configuration: context.configuration,
+                plates: context.sameShot.plates.merging(context.lovedPlates) { own, _ in own }
+            )
+            all.desk = EditorDesk(context: all.context, assetsByID: withHearts(desk.assetsByID))
+            return all
+        }
+
+        /// Whether a picture with a heart may be shown. The heart answers what only guesses
+        /// how interesting or how well taken it is, and not whether it came off a screen.
+        func isFitWithAHeart(_ asset: AssetRecord) -> Bool {
+            let id = asset.stableID
+            return desk.worth[id] != nil
+                && (!desk.isClip(id) || asset.duration >= shortestClip)
+                && !isMadeOnAScreen(id, shapes: shapes, desk: desk)
+                && (!desk.isMadeOnAScreen(id) || junk(id) <= 0.05)
+        }
+
+        /// Somebody, an animal, a show or a place under the sky: what nobody marks only to
+        /// find it again.
+        func showsLifeOrAPlace(_ id: String) -> Bool {
+            desk.hasLife(id) || desk.signals[id]?.sceneLabels.contains {
+                $0.confidence >= 0.5 && (SceneWords.nature.contains($0.label.lowercased())
+                    || SceneWords.experience.contains($0.label.lowercased()))
+            } ?? false
+        }
+
         func isCompanion(_ id: String) -> Bool {
             assetSubjectKeys[id].flatMap(RecurringSubjectBudget.pet)
                 .map(companions.contains) ?? false
@@ -653,6 +695,31 @@ extension FeedRanker {
             shown.contains {
                 isSecondLook(id, at: $0) || SameShot.isSame(id, $0, in: context.sameShot)
             }
+        }
+
+        /// The same for a picture with a heart. The dog on another day is another moment to
+        /// whoever marked it, however alike the two look, and so is another table with
+        /// friends, although nobody knows when what was sent was taken.
+        func isKnownByItsMoment(_ id: String, among shown: Set<String>) -> Bool {
+            shown.contains {
+                abs(date(id).timeIntervalSince(date($0))) <= oneThing && isSecondLook(id, at: $0)
+                    || SameShot.isSame(id, $0, in: context.sameShot)
+            }
+        }
+
+        /// Those of these pictures that are another take of this one, the likest first. A
+        /// file that was saved again on another day is none: it is the same picture.
+        func takes(of id: String, among shown: Set<String>) -> [String] {
+            shown.compactMap { other -> (isSame: Bool, look: Double, id: String)? in
+                guard abs(date(id).timeIntervalSince(date(other))) <= SameShot.stillWindow
+                else { return nil }
+                let (look, time) = between(id, other)
+                let isSame = SameShot.isSame(id, other, in: context.sameShot)
+                return isSame || time <= SameShot.retakeWindow && look <= 0.7
+                    ? (isSame, look, other) : nil
+            }.sorted {
+                $0.isSame == $1.isSame ? ($0.look, $0.id) < ($1.look, $1.id) : $0.isSame
+            }.map(\.id)
         }
 
         /// How much of a post is about this already: one stage from five seats.
@@ -1050,6 +1117,13 @@ extension FeedRanker {
         func tellsADay(_ spec: PostSpec) -> Bool {
             isOfOneOccasion(spec) && !choices.mostlyRepeatsAHiddenStory(spec.orderedAssetIDs)
         }
+        let never = Set(choices.hidden.filter { !$0.isStory }.flatMap(\.assetIDs))
+        /// What they loved comes back, and not with it what they hid: no such picture, no other
+        /// take of one, and nothing that looks like one they never want to see.
+        func isPutAway(_ id: String, _ left: Leftovers) -> Bool {
+            hidden.contains(id) || left.isLikeOne(of: never, id)
+                || hidden.contains { SameShot.isSame(id, $0, in: left.context.sameShot) }
+        }
         /// The posts that tell an occasion and may take in more of it. More of a page that is
         /// about none is only a longer page.
         var hosts: [String: [Int]] = [:]
@@ -1062,6 +1136,7 @@ extension FeedRanker {
                 let more = before.filter {
                     !shown.contains($0) && (context.offered.contains($0)
                         || context.arrived.contains($0) || kept[$0] != nil)
+                        && !isPutAway($0, left)
                 }
                 if !more.isEmpty, Set(spec.orderedAssetIDs).isSubset(of: before) {
                     grow(index, by: more)
@@ -1158,6 +1233,7 @@ extension FeedRanker {
             }
             for ids in given where new.count < free && ids.allSatisfy({
                 (context.offered.contains($0) || kept[$0] != nil) && !shown.contains($0)
+                    && !isPutAway($0, left)
             }) {
                 if let event = context.eventOfAsset[ids[0]], let post = post(event, ids) {
                     add(post, to: event)
@@ -1521,6 +1597,8 @@ extension FeedRanker {
         )
         outcome.told += last
 
+        outcome.arranged = outcome.grown + outcome.told.count
+
         // A day at a large ground, such as a zoo, that nothing else tells. What is worth
         // seeing there is often far away. Whoever looks at one picture sees no reason to
         // stop for it, and the junk probe takes it for something off a television.
@@ -1566,6 +1644,243 @@ extension FeedRanker {
             outcome.told += born
         }
 
+        // Behind everything else comes what somebody gave a heart in Photos and no post
+        // shows. It joins the post of its hour or is one, and because it comes last, every
+        // other post stays what and where it is.
+        //
+        // A heart in the app is one for every picture of its post. A feed that is made anew
+        // may tell that day another way, with other takes, and still shows all of them.
+        let chosen: [String: [String]] = !isComplete || context.feedIsFinished
+                || RuleSwitches.isDisabled("heart.keepsItsPictures") ? [:]
+            : choices.loved.map(\.post).filter(tellsADay).map(\.orderedAssetIDs)
+                .reduce(into: [:]) { posts, ids in
+                    for id in ids where posts[id].map({ $0.count < ids.count }) ?? true {
+                        posts[id] = ids
+                    }
+                }
+        // Told in one post with what they hid, such a day goes in the end. It goes now, and what
+        // they loved of it is told again.
+        let days = Set(chosen.keys.compactMap { context.eventOfAsset[$0] })
+        let leaving = selected.filter { index in
+            let ids = prepared[index].spec.orderedAssetIDs
+            return choices.mostlyRepeatsAHiddenStory(ids)
+                && ids.contains { context.eventOfAsset[$0].map(days.contains) ?? false }
+        }
+        selected.removeAll(where: leaving.contains)
+        shown.subtract(
+            Set(leaving.flatMap { prepared[$0].spec.orderedAssetIDs }).subtracting(hidden)
+        )
+        let hearts = !isComplete || RuleSwitches.isDisabled("heart.opensWalls")
+            ? [] : context.assets.filter {
+                let id = $0.stableID, isChosen = chosen[id] != nil
+                return ($0.isFavorite || isChosen) && !shown.contains(id)
+                    && (context.offered.contains(id) || context.arrived.contains(id)
+                        || context.loved[id] != nil || isChosen && context.takes.contains(id))
+            }
+        // Where hardly any picture names its camera, a missing name says nothing.
+        let stills = context.assets.filter { $0.mediaType != .video }
+        let areSigned = stills.count(where: \.provenance.isWitnessed) * 2 >= stills.count
+        guard !hearts.isEmpty else {
+            return outcome
+        }
+        let all = left.knowing(hearts.map(\.stableID), marked: chosen.keys), before = new.count
+        // A season of the dog is about no hour, and takes in nothing of the day it touches.
+        let open = Set(hosts.values.joined()).union(outcome.told.filter { index in
+            !prepared[index].spec.provenance.clusterID.contains("subject:")
+                && !choices.loved.contains { $0.post.tellsTheSameStory(as: prepared[index].spec) }
+        }), firstLoved = prepared.count
+        let read = ReplayPipeline.seenPostIDs(in: context.feedState)
+        /// What the reader has been to, or chose or put away, keeps its pictures.
+        func mayChange(_ spec: PostSpec) -> Bool {
+            !read.contains(spec.id) && !choices.mostlyRepeatsAHiddenStory(spec.orderedAssetIDs)
+                && !choices.loved.contains { $0.post.tellsTheSameStory(as: spec) }
+        }
+        /// Where the feed shows another take of the shot, the one with the heart stands. The
+        /// post keeps its name and its place.
+        func takeThePlace(_ id: String) {
+            var takes = all.takes(of: id, among: shown)
+            // Two takes stood beside each other in the post they loved, and may again.
+            if let its = chosen[id] { takes.removeAll(where: its.contains) }
+            guard let other = takes.first, hidden.isDisjoint(with: takes),
+                  !takes.contains(where: all.isLoved) else { return }
+            let gone = Set(takes.filter {
+                $0 == other || SameShot.isSame($0, id, in: all.context.sameShot)
+            })
+            /// The post with this take in it. More of the same shot beside it goes, and where
+            /// another post shows more of it nothing changes, or the feed has it twice.
+            /// A post that is only being made now may always take back what they loved.
+            func changed(_ spec: PostSpec, isNew: Bool) -> PostSpec? {
+                guard gone.isSubset(of: spec.orderedAssetIDs), isNew && chosen[id] != nil
+                        ? !choices.mostlyRepeatsAHiddenStory(spec.orderedAssetIDs) : mayChange(spec)
+                else { return nil }
+                let first = spec.orderedAssetIDs.first(where: gone.contains)
+                var order = spec.orderedAssetIDs.compactMap {
+                    $0 == first ? id : gone.contains($0) ? nil : $0
+                }
+                guard !choices.mostlyRepeatsAHiddenStory(order) else { return nil }
+                // A post opens on a photograph where it has one.
+                if order[0] == id, desk.isClip(id),
+                   let still = order.firstIndex(where: { !desk.isClip($0) }) {
+                    order.insert(order.remove(at: still), at: 0)
+                }
+                var post = spec
+                if order.count == 1 { post.archetype = .heroShot }
+                hold(order, in: &post, assetsByID: assetsByID)
+                measure(id, for: &post, assetsByID: assetsByID, context: context)
+                shown.subtract(gone)
+                show([id])
+                return post
+            }
+            for index in selected + new[outcome.told.count...].map(\.index) {
+                let own = prepared[index].spec.orderedAssetIDs
+                guard let post = changed(prepared[index].spec, isNew: true) else { continue }
+                founders[index] = founders[index] ?? own
+                prepared[index].spec = post
+                prepared[index].candidate.archetype = post.archetype
+                // What belongs beside it is found now, or the next opening would find it.
+                grow(index, by: company(for: post))
+                return
+            }
+            for spec in context.feedState.queue {
+                let at = outcome.rejoined.firstIndex { $0.id == spec.id }
+                guard var post = changed(at.map { outcome.rejoined[$0] } ?? spec, isNew: false)
+                else { continue }
+                let more = company(for: post)
+                show(more)
+                post = grown(post, by: more).restated(with: ([id] + more).compactMap { assetsByID[$0] })
+                if let at { outcome.rejoined[at] = post } else { outcome.rejoined.append(post) }
+                return
+            }
+        }
+        /// Somebody they know, whoever took it: the heart says so. A thing off a page is no
+        /// picture of their own day. It stands with others that were saved, and alone it has
+        /// to show more than a thing.
+        func isTheirs(_ id: String) -> Bool {
+            desk.hasFace(id) || !areSigned || !all.hasArrived(id)
+        }
+        let inOrder = hearts.sorted { all.isBetter($0.stableID, $1.stableID) }
+        // What a post they loved showed goes back to the post that tells most of it by now.
+        // Where none tells any of it, the one they loved is told again, also of a day that they
+        // hid another post of.
+        let returning = inOrder.filter {
+            chosen[$0.stableID] != nil && all.isFitWithAHeart($0) && !isPutAway($0.stableID, all)
+        }.map(\.stableID)
+        returning.forEach(takeThePlace)
+        func isMissing(_ id: String) -> Bool {
+            !shown.contains { $0 == id || SameShot.isSame(id, $0, in: all.context.sameShot) }
+        }
+        /// The posts that tell something of what they loved, and how much. The dog's season and
+        /// then and now are about no day, and take in nothing of one.
+        func tellers(of its: Set<String>) -> [(index: Int, held: Int)] {
+            (selected + new[before...].map(\.index)).compactMap { index in
+                let held = its.intersection(prepared[index].spec.orderedAssetIDs).count
+                return held > 0 && tellsADay(prepared[index].spec) ? (index, held) : nil
+            }
+        }
+        let waitingAbove = Set((context.feedState.queue + outcome.rejoined).flatMap(\.orderedAssetIDs))
+        for ids in returning.compactMap({ chosen[$0] })
+        where waitingAbove.isDisjoint(with: ids) && tellers(of: Set(ids)).isEmpty {
+            let its = ids.filter { returning.contains($0) && isMissing($0) }
+            guard let event = its.lazy.compactMap({ context.eventOfAsset[$0] }).first,
+                  let post = context.telling?(event, its)
+                      ?? context.telling?(event, its.filter { context.eventOfAsset[$0] != nil })
+            else { continue }
+            add(post, to: event)
+        }
+        for id in returning where isMissing(id) {
+            let open = tellers(of: Set(chosen[id] ?? [])).filter { index, _ in
+                let own = prepared[index].spec.orderedAssetIDs
+                return own.count < fullPost
+                    && (!desk.isClip(id) || own.count(where: desk.isClip) < clipsOfAPost)
+            }
+            guard let post = open.max(by: { ($0.held, $1.index) < ($1.held, $0.index) })
+            else { continue }
+            grow(post.index, by: [id])
+        }
+        /// Those of a day that is told, and that no page has room for.
+        var waiting: [String] = []
+        for asset in inOrder where !shown.contains(asset.stableID) {
+            let id = asset.stableID
+            guard let event = context.eventOfAsset[id] ?? context.loved[id],
+                  !closed.contains(event), all.isFitWithAHeart(asset),
+                  !context.heartsAreNotes || chosen[id] != nil || all.showsLifeOrAPlace(id),
+                  !hidden.contains(where: { all.isSecondLook(id, at: $0) })
+            else { continue }
+            // What is only like it, minutes away, is no other take of it. It may stand beside
+            // that one, and is no post of its own.
+            let isAlike = all.isKnownByItsMoment(id, among: shown)
+            if isAlike, desk.isClip(id) || !all.takes(of: id, among: shown).isEmpty
+                || shown.contains(where: { SameShot.isSame(id, $0, in: all.context.sameShot) }) {
+                takeThePlace(id)
+                continue
+            }
+            func away(_ other: String) -> TimeInterval {
+                abs(left.date(other).timeIntervalSince(asset.creationDate))
+            }
+            // Three of one thing tell it, also with a heart on every one of them.
+            let hour = shown.filter { away($0) <= 2 * oneThing }
+            guard desk.isClip(id) || all.hasArrived(id)
+                    || all.sitting(of: id, among: Array(hour)) <= ofOneThing,
+                  all.alreadyTold(id, in: Array(hour)) < ofOneThing else { continue }
+            /// The posts that tell something of the same day, the nearest first.
+            let near = (selected + new[before...].map(\.index)).compactMap { index in
+                prepared[index].spec.orderedAssetIDs.map(away).min().map { (index: index, away: $0) }
+            }.filter { $0.away <= halfADay }.sorted { ($0.away, $0.index) < ($1.away, $1.index) }
+            // With twenty hearts on a wedding it is still one wedding.
+            let isToldEnough = tellingsOfAnOccasion <= near.count
+                + context.feedState.queue.count { $0.orderedAssetIDs.contains { away($0) <= halfADay } }
+            /// The nearest whose pages have room for these too.
+            func home(for more: [String]) -> Int? {
+                near.first { index, distance in
+                    let spec = prepared[index].spec, whole = spec.orderedAssetIDs + more
+                    guard open.contains(index) || index >= firstLoved,
+                          distance <= 2 * oneThing || isToldEnough,
+                          more.allSatisfy(isTheirs) || spec.orderedAssetIDs.allSatisfy(all.hasArrived)
+                    else { return false }
+                    return whole.count <= fullPost
+                        && (!more.contains(where: desk.isClip)
+                            || whole.count(where: desk.isClip) <= clipsOfAPost)
+                        && room(grown(spec, by: more)) - room(spec)
+                            >= roomOfItsOwn * Double(more.count)
+                }?.index
+            }
+            func join(_ index: Int, _ more: [String]) {
+                let before = prepared[index].spec
+                grow(index, by: more)
+                // As what `giveBack` brings: when it is deleted, this is the post it was.
+                if before.madeOf == nil, before.orderedAssetIDs.count
+                    < context.configuration.minimumShrunkenStoryAssets {
+                    prepared[index].spec.madeOf = [before]
+                }
+            }
+            if let post = home(for: [id]) {
+                join(post, [id])
+            } else if isAlike {
+                continue
+            } else if isToldEnough {
+                // One more makes the others smaller where two or three more fill a page.
+                waiting.append(id)
+                let its = waiting.filter { away($0) <= halfADay }
+                for count in 2...3 where its.count >= count {
+                    let more = Array(its.suffix(count))
+                    guard let post = home(for: more) else { continue }
+                    join(post, more)
+                    waiting.removeAll(where: more.contains)
+                    break
+                }
+            } else if hasRoom(for: [id]), !all.areNobodysDay([id]) || desk.hasFace(id),
+                      isTheirs(id) || all.showsLifeOrAPlace(id),
+                      let post = context.telling?(event, [id]) {
+                add(post, to: event)
+            }
+        }
+        let marked = new[before...].map(\.index)
+        weave(
+            marked, into: &selected,
+            prepared: prepared, assetsByID: assetsByID, context: context,
+            isAboutCompanion: left.isAboutCompanion
+        )
+        outcome.told += marked
         return outcome
     }
 

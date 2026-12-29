@@ -1,0 +1,344 @@
+import Foundation
+import Testing
+
+@testable import ReplayCore
+
+/// A heart given in Photos is the word of whoever took the picture. It opens the walls that
+/// guess what is worth seeing, it says which take is shown, and it has a place in the feed.
+/// Papers, screens and what was saved from a page stay out all the same.
+@Suite("A heart given in Photos counts")
+struct HeartTests {
+    private static let start = Date(timeIntervalSince1970: 1_700_000_000)
+
+    // MARK: - The walls
+
+    /// Whether the wall still refuses a picture among ninety good ones, and whether its heart
+    /// brings it to the last pass.
+    private func fate(
+        loved: Bool, labels: [(String, Double)] = [("outdoor", 0.8)], looks: Double = 0.7,
+        utility: Bool = false, faces: Int = 0, words: [String] = [], header: Bool = true,
+        size: (Int, Int) = (4_032, 3_024), junk: Double = -20,
+        change: (inout AssetRecord) -> Void = { _ in }
+    ) -> (disposition: AssetDisposition?, isLoved: Bool) {
+        var assets: [AssetRecord] = [], signals: [String: VisionSignals] = [:]
+        for number in 0..<90 {
+            let id = "other-\(number)"
+            assets.append(AssetRecord(
+                stableID: id, creationDate: Self.start.addingTimeInterval(Double(number) * 86_400),
+                pixelWidth: 4_032, pixelHeight: 3_024, hasCameraMetadata: true
+            ))
+            signals[id] = VisionSignals(
+                assetID: id, aestheticScore: 0.6 + 0.001 * Double(number),
+                sceneLabels: [SceneLabel("outdoor", confidence: 0.8)], featureVector: [0]
+            )
+        }
+        var asset = AssetRecord(
+            stableID: "it", creationDate: Self.start.addingTimeInterval(95 * 86_400),
+            pixelWidth: size.0, pixelHeight: size.1, isFavorite: loved, hasCameraMetadata: header
+        )
+        change(&asset)
+        assets.append(asset)
+        signals["it"] = VisionSignals(
+            assetID: "it", aestheticScore: looks, isUtility: utility,
+            faceRects: (0..<faces).map {
+                NormalizedRect(x: 0.2 + 0.3 * Double($0), y: 0.3, width: 0.13, height: 0.16)
+            },
+            sceneLabels: labels.map { SceneLabel($0.0, confidence: $0.1) }, featureVector: [1],
+            recognizedText: words.map { RecognizedTextLine(text: $0, confidence: 1) }
+        )
+        // Of the others the probe has no opinion.
+        var configuration = TuningConfiguration.default
+        configuration.junkProbe = junk > 0 ? JunkProbe(weights: [2 * junk], bias: -junk) : nil
+        let result = CoreDedupePolicy.run(
+            assets: PersonalDocument.withoutTheirHearts(assets, signals: signals),
+            sessions: [], signals: signals, configuration: configuration
+        )
+        return (
+            result.decision(for: "it")?.disposition, result.lovedAssetIDs.contains("it")
+        )
+    }
+
+    @Test func aDrawingAndADimEveningAndAWeddingComeBack() {
+        // Vision names the drawing before the paper it is on.
+        let drawing = [("art", 0.67), ("illustrations", 0.67), ("handwriting", 0.55)]
+        // To everybody but the last pass they are what they were.
+        for loved in [false, true] {
+            #expect(fate(loved: loved, labels: drawing, words: ["MUM"])
+                == (.junk(reason: .semanticUtility), loved))
+            #expect(fate(loved: loved, looks: 0.1) == (.junk(reason: .aestheticFloor), loved))
+            #expect(fate(loved: loved, faces: 2, header: false, size: (1_600, 1_201), junk: 10)
+                == (.junk(reason: .learnedJunk), loved))
+            #expect(fate(loved: loved) == (.available, false))
+        }
+    }
+
+    @Test func aHeartBringsBackNoPapersNoScreensAndNothingOffAPage() {
+        let title = ["DRIVING LICENCE", "MARTIN", "04.07.1988"]
+        #expect(fate(loved: true, faces: 1, words: title)
+            == (.junk(reason: .semanticUtility), false))
+        // Nobody could read this one. It looks like paper with a portrait on it.
+        #expect(fate(loved: true, labels: [("document", 0.68)], faces: 1)
+            == (.junk(reason: .semanticUtility), false))
+        #expect(fate(loved: true, junk: 10) { $0.isScreenshot = true }
+            == (.junk(reason: .learnedJunk), false))
+        #expect(fate(loved: true, header: false, junk: 10) { $0.sourceHints = [.savedFromWeb] }
+            == (.junk(reason: .learnedJunk), false))
+        #expect(fate(loved: true, header: false, size: (1_200, 900), junk: 10)
+            == (.junk(reason: .learnedJunk), false))
+    }
+
+    /// Cards, a licence, a finding and passport pages of which too little was read, with
+    /// what Vision said of drawings of them. A heart opens nothing for these.
+    @Test func whatMayBeAPaperStaysWithItsOldWall() {
+        typealias Look = (labels: [(String, Double)], utility: Bool, words: [String])
+        let unread: [Look] = [
+            ([("structure", 0.22), ("sign", 0.22)], true, ["4242 4242 4242 4:", "VALID THF"]),
+            ([("structure", 0.11), ("document", 0.09)], true, ["4000 0566 556", "VAL"]),
+            ([("structure", 0.11), ("sign", 0.11)], true, ["4000 0025 001", "VA"]),
+            ([("structure", 0.11), ("sticky_note", 0.09)], true, ["CREDIT UNK", "4242 4242"]),
+            ([("document", 0.23), ("printed_page", 0.23)], false, []),
+            ([("document", 0.53), ("screenshot", 0.53)], false, ["Vitamin D", "CRP"]),
+            ([("document", 0.28), ("calendar", 0.26), ("screenshot", 0.2)], false, []),
+            ([], true, []),
+            ([("document", 0.15), ("printed_page", 0.15)], false, ["UTORA PASSP", "ASSPORT"]),
+        ]
+        for look in unread {
+            let fate = fate(
+                loved: true, labels: look.labels, looks: 0.1, utility: look.utility,
+                words: look.words
+            )
+            #expect(fate.disposition != .available && !fate.isLoved, "\(look)")
+        }
+        // An identity card far away. Without words nobody knows whose face it is.
+        #expect(fate(loved: true, labels: [("people", 0.78), ("adult", 0.78), ("document", 0.24)],
+                     looks: 0.1, faces: 1) == (.junk(reason: .aestheticFloor), false))
+        // Something is named here, or there is nothing of a paper about it.
+        #expect(fate(loved: true, labels: [("people", 0.62), ("bookshelf", 0.48),
+                                           ("document", 0.33)], looks: 0.1, faces: 1).isLoved)
+        #expect(fate(loved: true, labels: [("stairs", 0.81), ("structure", 0.84)], looks: 0.1,
+                     utility: true, words: ["12"]).isLoved)
+        #expect(fate(loved: true, labels: [("structure", 0.88)], looks: 0.1, utility: true)
+            .isLoved)
+    }
+
+    /// No door behind the walls asks again whether it is a paper, so the picture must come to
+    /// all of them without its heart. An identity card far away passed every wall by itself.
+    @Test func whatMayBeAPaperIsTreatedAsIfNobodyHadMarkedIt() {
+        let (library, seen) = days()
+        func run(loved: Bool, card: Bool) -> (posts: [[String]], isShown: Bool) {
+            var assets = library, signals = seen
+            assets.append(AssetRecord(
+                stableID: "card", creationDate: Self.start.addingTimeInterval(41 * 5 * 86_400),
+                isFavorite: loved, hasCameraMetadata: true
+            ))
+            // Nothing finds it interesting.
+            var look = print(at: 45)
+            look[63] = 0.8
+            signals["card"] = VisionSignals(
+                assetID: "card", aestheticScore: 0.6,
+                faceRects: [NormalizedRect(x: 0.4, y: 0.4, width: 0.12, height: 0.16)],
+                sceneLabels: [SceneLabel("people", confidence: 0.78)]
+                    + (card ? [SceneLabel("document", confidence: 0.24)] : []),
+                featureVector: look
+            )
+            let posts = feed(of: assets, signals)
+            return (posts, posts.joined().contains("card"))
+        }
+        #expect(run(loved: true, card: true).posts == run(loved: false, card: true).posts)
+        #expect(!run(loved: true, card: true).isShown && !run(loved: false, card: false).isShown)
+        #expect(run(loved: true, card: false).isShown)
+    }
+
+    /// The whole way through: a dim picture of every third day comes into a feed in which
+    /// every other post stays what and where it was.
+    @Test func whatAHeartLetsInMovesNoPost() {
+        var (assets, signals) = days()
+        for number in 0..<12 {
+            let id = "dim-\(number)", day = Double(number * 3)
+            assets.append(AssetRecord(
+                stableID: id, creationDate: Self.start.addingTimeInterval(day * 5 * 86_400 + 9_000),
+                hasCameraMetadata: true
+            ))
+            signals[id] = VisionSignals(
+                assetID: id, aestheticScore: 0.05,
+                sceneLabels: [SceneLabel("sky", confidence: 0.8)],
+                featureVector: print(at: 45 + number)
+            )
+        }
+        let before = feed(of: assets, signals)
+        #expect(before.count > 5 && !before.joined().contains { $0.hasPrefix("dim") })
+        for at in assets.indices where assets[at].stableID.hasPrefix("dim") {
+            assets[at].isFavorite = true
+        }
+        let after = feed(of: assets, signals)
+        #expect(Set(after.joined()).isSuperset(of: (0..<12).map { "dim-\($0)" }))
+        #expect(after.map { $0.filter { !$0.hasPrefix("dim") } }.filter { !$0.isEmpty } == before)
+    }
+
+    /// Whoever marks whiteboards to find them again has not said that they are dear. Then a
+    /// heart lets nothing through a wall, and what no wall refused has to show somebody or a
+    /// place.
+    @Test func heartsOnNotesAreNoHearts() {
+        let (library, seen) = days()
+        func shown(notes: Int, drawings: Int = 0) -> Set<String> {
+            var (assets, signals) = (library, seen)
+            func add(
+                _ id: String, _ labels: [(String, Double)], looks: Double = 0.6, utility: Bool = false
+            ) {
+                let number = assets.count - library.count
+                assets.append(AssetRecord(
+                    stableID: id, creationDate: Self.start.addingTimeInterval(
+                        Double(number * 3) * 5 * 86_400 + 9_000
+                    ), isFavorite: true, hasCameraMetadata: true
+                ))
+                var look = print(at: 44 + number)
+                look[63] = 0.8
+                signals[id] = VisionSignals(
+                    assetID: id, aestheticScore: looks, isUtility: utility,
+                    sceneLabels: labels.map { SceneLabel($0.0, confidence: $0.1) }, featureVector: look
+                )
+            }
+            add("dim evening", [("sky", 0.8)], looks: 0.05)
+            add("shelf", [("structure", 0.8)])
+            add("night", [("night_sky", 0.8), ("moon", 0.7)])
+            for n in 0..<notes { add("note\(n)", [("whiteboard", 0.8), ("cord", 0.4)], utility: true) }
+            for n in 0..<drawings { add("drawing\(n)", [("art", 0.7), ("document", 0.34)]) }
+            return Set(feed(of: assets, signals).joined()).subtracting(library.map(\.stableID))
+        }
+        #expect(shown(notes: 0) == ["dim evening", "shelf", "night"])
+        #expect(shown(notes: 0, drawings: 3).isSuperset(of: ["dim evening", "shelf", "night"]))
+        #expect(shown(notes: 1).isSuperset(of: ["dim evening", "shelf", "night"]), "one of four")
+        #expect(shown(notes: 2) == ["night"])
+        #expect(shown(notes: 6) == ["night"])
+    }
+
+    private func print(at axis: Int) -> [Double] {
+        var print = [Double](repeating: 0, count: 64)
+        print[axis] = 1
+        return print
+    }
+
+    /// Forty days with four pictures each.
+    private func days() -> ([AssetRecord], [String: VisionSignals]) {
+        var assets: [AssetRecord] = [], signals: [String: VisionSignals] = [:]
+        for number in 0..<160 {
+            let id = "day-\(number / 4)-\(number % 4)"
+            assets.append(AssetRecord(
+                stableID: id, creationDate: Self.start.addingTimeInterval(
+                    Double(number / 4) * 5 * 86_400 + Double(number % 4) * 600
+                ), hasCameraMetadata: true
+            ))
+            var look = print(at: number / 4)
+            look[40 + number % 4] = 0.8
+            signals[id] = VisionSignals(
+                assetID: id, aestheticScore: 0.5 + Double(number * 7 % 30) / 60,
+                faceRects: number % 4 == 0
+                    ? [NormalizedRect(x: 0.4, y: 0.3, width: 0.2, height: 0.2)] : [],
+                sceneLabels: [SceneLabel("city", confidence: 0.8)], featureVector: look
+            )
+        }
+        return (assets, signals)
+    }
+
+    /// Every post of the feed that is made of these.
+    private func feed(
+        of assets: [AssetRecord], _ signals: [String: VisionSignals]
+    ) -> [[String]] {
+        var configuration = TuningConfiguration.default
+        let length = 64 + JunkProbe.assetScalars(
+            asset: assets[0], signal: signals[assets[0].stableID]!
+        ).count
+        var weights = [Double](repeating: 0, count: length)
+        // Not so sure that it lets everything through.
+        configuration.junkProbe = JunkProbe(weights: weights, bias: -1)
+        weights[63] = -5
+        configuration.worthinessProbe = JunkProbe(weights: weights, bias: 0.2)
+        return ReplayPipeline.run(ReplayPipelineInput(
+            assets: assets, signals: signals,
+            referenceDate: Self.start.addingTimeInterval(400 * 86_400), deviceTimeZone: .gmt,
+            namedPlaces: [:], musicTracks: [MusicTrack(
+                id: "t", filename: "t.m4a", moodTags: [], bpm: 100, energy: 0.5, valence: 0.5,
+                loopable: true, license: "CC0"
+            )], feedState: FeedState(),
+            configuration: configuration, seed: 1, visionScoringComplete: true
+        )).state.queue.map(\.orderedAssetIDs)
+    }
+
+    // MARK: - Takes
+
+    /// The wall for near duplicates chooses as if there was no heart, and the post it makes
+    /// then changes to the other take.
+    @Test func theTakeWithTheHeartIsKeptForTheEnd() {
+        var roll = Roll()
+        roll.add("sharp", at: 0, print: 1, aesthetic: 0.9)
+        roll.add("soft", at: 2, print: 1, off: 0.1, aesthetic: 0.4, star: true)
+        let result = CoreDedupePolicy.run(
+            assets: roll.assets,
+            sessions: [Session(
+                id: "s", assetIDs: roll.assets.map(\.stableID), startDate: Self.start,
+                endDate: Self.start, representativeCoordinate: nil,
+                localTimeZoneIdentifier: nil
+            )],
+            signals: roll.signals
+        )
+        #expect(result.availableAssetIDs == ["sharp"])
+        #expect(result.siblingsByKeptID == ["sharp": ["soft"]])
+        #expect(result.lovedAssetIDs == ["soft"])
+    }
+
+    @Test func theFeedShowsTheTakeWithTheHeart() throws {
+        var roll = Roll()
+        roll.add("lake", at: 0, print: 1, aesthetic: 0.9)
+        roll.add("lake, soft", at: 5, print: 1, off: 0.2, aesthetic: 0.3, star: true)
+        roll.add("boat", at: 3_000, print: 2, faces: 1, star: true, quality: 0.3)
+        roll.add("boat, too", at: 3_004, print: 2, off: 0.2, faces: 1, star: true, quality: 0.7)
+        roll.add("wood", at: 6_000, print: 3)
+        roll.add("wood, too", at: 6_004, print: 3, off: 0.2)
+        let feed = try roll.rank(
+            [("day", ["lake", "boat", "wood"])], takes: Set(roll.assets.map(\.stableID))
+        )
+        #expect(Set(feed.posts.flatMap(\.orderedAssetIDs)) == ["lake, soft", "boat", "wood"])
+    }
+
+    // MARK: - A post that is there already
+
+    /// A feed that was gone over once knows none of the papers above.
+    @Test func afterTheUpdateAFinishedFeedIsGoneOverAgain() {
+        #expect(PipelineRules.walls > 1)
+    }
+
+    private func post(_ ids: [String], as shape: PostArchetype = .montage) -> PostSpec {
+        PostSpec(
+            id: "post", archetype: shape, orderedAssetIDs: ids,
+            cropRects: Dictionary(uniqueKeysWithValues: ids.map {
+                ($0, NormalizedRect(x: 0, y: 0, width: 1, height: 1))
+            }),
+            headline: "June", subhead: "", trackID: "t", seed: 1,
+            provenance: PostProvenance(lens: .day, clusterID: "c", candidateID: "c"),
+            cohesionScore: 1
+        )
+    }
+
+    @Test func aPostLosesThePaperAndKeepsTheRest() throws {
+        var page = VisionSignals(assetID: "page", aestheticScore: 0.5)
+        page.recognizedText = [RecognizedTextLine(
+            text: "L898902C3<6UTO7408122F1204159<<<<<<<<06", confidence: 1
+        )]
+        func left(_ post: PostSpec) -> PostSpec? {
+            PersonalDocument.removed(from: [post], signals: ["page": page]).first
+        }
+        let whole = post(["a", "b", "c", "page"])
+        var choices = ReaderChoices()
+        choices.love(whole, at: Self.start)
+        let rest = try #require(left(whole))
+        #expect(rest.orderedAssetIDs == ["a", "b", "c"])
+        #expect(rest.cropRects["page"] == nil)
+        #expect(choices.isLoved(rest))
+        let one = try #require(left(post(["page", "a"])))
+        #expect(one.orderedAssetIDs == ["a"] && one.archetype == .heroShot)
+        #expect(left(post(["page"], as: .heroShot)) == nil)
+        // Then without now is not that post any more.
+        #expect(left(post(["page", "a"], as: .thenAndNow)) == nil)
+        #expect(left(post(["a", "b"])) == post(["a", "b"]))
+    }
+}

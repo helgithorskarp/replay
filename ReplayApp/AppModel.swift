@@ -2041,12 +2041,12 @@ final class AppModel {
         // finger felt it at every return to the app.
         let known = assetsByStableID, told = timesFilesWereHeard
         let wipes = timesWiped
-        var (records, index, gone) = await Task.detached(priority: .userInitiated) { [
+        var (records, index, marked, gone) = await Task.detached(priority: .userInitiated) { [
             signals = persisted.signals, hints = persisted.cropHints,
             failed = persisted.ioFailureReasons,
             looked = persisted.checkpoint.scoredAssetIDs
         ] in
-            let (records, index) = Self.keeping(known, in: assets)
+            let (records, index, marked) = Self.keeping(known, in: assets)
             var gone: Set<String> = []
             func check(_ ids: some Sequence<String>) {
                 for id in ids where !index.keys.contains(id) { gone.insert(id) }
@@ -2055,12 +2055,12 @@ final class AppModel {
             check(hints.keys)
             check(failed.keys)
             check(looked)
-            return (records, index, gone)
+            return (records, index, marked, gone)
         }.value
         // Start over must not be handed back what it has just cleared.
         guard wipes == timesWiped else { return }
         if told != timesFilesWereHeard {
-            (records, index) = Self.keeping(assetsByStableID, in: assets)
+            (records, index, marked) = Self.keeping(assetsByStableID, in: assets)
         }
         let before = (persisted.assets, assetsByStableID)
         persisted.assets = records
@@ -2075,6 +2075,15 @@ final class AppModel {
             persisted.ioFailureReasons.removeValue(forKey: id)
             persisted.checkpoint.scoredAssetIDs.remove(id)
         }
+        // Somebody who gives a photograph a heart in Photos wants to see it, and it comes in
+        // as if it were new. A feed that is still being made asks for hearts by itself.
+        if persisted.checkpoint.lastCompletedAt != nil, !marked.isEmpty {
+            marked.subtract(persisted.feedState.queue.lazy.flatMap(\.orderedAssetIDs))
+            if !marked.isEmpty {
+                persisted.checkpoint.unrankedAssetIDs =
+                    marked.union(persisted.checkpoint.unrankedAssetIDs ?? [])
+            }
+        }
         // Before anything is arranged with them, or something hidden would be shown.
         persisted.feedState.recognise(in: records, by: index, before: before.1)
         // Never-show choices outlive limited-library visibility. If access is
@@ -2085,16 +2094,19 @@ final class AppModel {
 
     /// The list as the library gives it now, with what was earned by reading a
     /// file: whether a camera made it, that it came off the web, that Replay made it.
-    /// PhotoKit's metadata knows none of that, so a fresh fetch must not erase it.
+    /// PhotoKit's metadata knows none of that, so a fresh fetch must not erase it. And
+    /// those that were given a heart in Photos since.
     nonisolated private static func keeping(
         _ known: [String: AssetRecord], in assets: [AssetRecord]
-    ) -> ([AssetRecord], [String: AssetRecord]) {
+    ) -> ([AssetRecord], [String: AssetRecord], marked: Set<String>) {
         var records = assets
         var index: [String: AssetRecord] = [:]
+        var marked: Set<String> = []
         index.reserveCapacity(records.count)
         for at in records.indices {
             let id = records[at].stableID
             if let earlier = known[id] {
+                if records[at].isFavorite, !earlier.isFavorite { marked.insert(id) }
                 if records[at].hasCameraMetadata == nil {
                     records[at].hasCameraMetadata = earlier.hasCameraMetadata
                 }
@@ -2106,7 +2118,7 @@ final class AppModel {
             }
             index[id] = records[at]
         }
-        return (records, index)
+        return (records, index, marked)
     }
 
     /// `asWholeFeed` arranges what has been looked at as if that were the whole

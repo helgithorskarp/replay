@@ -159,6 +159,13 @@ public struct RankingContext: Sendable {
     /// another take of the same shot. A finished post may change to one of
     /// these and never gains one.
     public var takes: Set<String>
+    /// Pictures with a heart from Photos that a wall refused or another take beat
+    /// (`DedupeResult.lovedAssetIDs`), each with the occasion it was taken in, and their
+    /// plates. Nothing but the end of the last pass knows of them (`FeedRanker.tellMore`).
+    public var loved: [String: String]
+    var lovedPlates: [String: GreyPlate]
+    /// The hearts mark what somebody wants to find again (`CoreDedupePolicy.heartsAreNotes`).
+    var heartsAreNotes: Bool
     /// Makes the post that tells one capture event with these pictures, words and music
     /// included. Generation answers it, because it holds the places and the zones. Nil
     /// when the caller offers none, and then an occasion no candidate told stays untold.
@@ -189,6 +196,9 @@ public struct RankingContext: Sendable {
         arrived: Set<String> = [],
         hidden: [AssetRecord] = [],
         takes: Set<String> = [],
+        loved: [String: String] = [:],
+        lovedPlates: [String: GreyPlate] = [:],
+        heartsAreNotes: Bool = false,
         telling: (@Sendable (_ event: String, _ pictures: [String]) -> PreparedPost?)? = nil
     ) {
         self.prints = prints
@@ -197,6 +207,9 @@ public struct RankingContext: Sendable {
         self.arrived = arrived
         self.hidden = hidden
         self.takes = takes
+        self.loved = loved
+        self.lovedPlates = lovedPlates
+        self.heartsAreNotes = heartsAreNotes
         self.telling = telling
         self.sameShot = sameShot ?? SameShot.Context(
             assets: Dictionary(
@@ -2016,9 +2029,7 @@ public enum FeedRanker {
             mintedIndices: coherence.mintedIndices + fuller.told,
             // One or two posts have no storefront, and what puts short posts first there
             // must not turn them round because one has grown.
-            arrangedOpening: max(
-                storefront, fuller.grown + fuller.told.count, gentle == selected ? 0 : 1
-            ),
+            arrangedOpening: max(storefront, fuller.arranged, gentle == selected ? 0 : 1),
             unaskedTakes: repeats.unasked,
             fullerTakes: repeats.fuller,
             worth: hardDays.worth(

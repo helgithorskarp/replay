@@ -33,13 +33,14 @@ extension AppModel {
         }
     }
 
-    /// Whether photographs have come or gone since the index was written.
+    /// Whether photographs, or hearts in Photos, have come or gone since the index was written.
     func libraryDiffers() async -> Bool {
         let known = persisted.assets
         let library = photoLibrary
         // Off the main actor: a hundred thousand of them is a dropped frame.
         return await Task.detached(priority: .utility) {
-            await library.assetIdentifiers() != Set(known.map(\.stableID))
+            guard await library.assetIdentifiers() == Set(known.map(\.stableID)) else { return true }
+            return await library.hearts() != Set(known.lazy.filter(\.isFavorite).map(\.stableID))
         }.value
     }
 
