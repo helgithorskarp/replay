@@ -442,6 +442,165 @@ struct PostCoherenceSplitTests {
             )
         )
     }
+
+    /// One picture of a supper is taken before midnight and one after it: two occasions on
+    /// two dates, and one evening. Somewhere else, or hours later, or only at the turn of the
+    /// day by another clock, they stay two things.
+    @Test(arguments: [
+        (minutes: 23.0, from: 10.0, to: 10.0, isOne: true),
+        (minutes: 23.0, from: nil, to: nil, isOne: true),
+        (minutes: 23.0, from: 10.0, to: 10.41, isOne: false),
+        (minutes: 23.0, from: 10.0, to: nil, isOne: false),
+        (minutes: 180.0, from: 10.0, to: 10.0, isOne: false),
+    ] as [(minutes: Double, from: Double?, to: Double?, isOne: Bool)])
+    func aSupperPastMidnightIsOnePost(
+        minutes: Double, from: Double?, to: Double?, isOne: Bool
+    ) throws {
+        func picture(_ id: String, _ date: Date, _ latitude: Double?) -> AssetRecord {
+            AssetRecord(
+                stableID: id, creationDate: date,
+                coordinate: latitude.map { Coordinate(latitude: $0, longitude: 10) }
+            )
+        }
+        let late = csDate(2025, 5, 20, 23).addingTimeInterval(54 * 60)
+        let assets = [
+            picture("before", late, from),
+            picture("after", late.addingTimeInterval(minutes * 60), to),
+        ]
+        let cluster = ClusterCandidate(
+            id: "trip:2025-05-20:2025-05-21", assetIDs: assets.map(\.stableID), lens: .trip,
+            confidence: 0.9, features: ClusterFeatures(span: minutes * 60), cohesionScore: 0.9
+        )
+        var configuration = TuningConfiguration.default
+        configuration.openingCount = 0
+        configuration.maximumHeroFraction = 0.9
+        let ranked = FeedRanker.rank(
+            try PostMaterializer.prepare(
+                candidates: [csCandidate("trip", cluster: cluster, assets: assets)],
+                tracks: [csTrack()]
+            ),
+            context: RankingContext(
+                assets: assets,
+                signals: Dictionary(uniqueKeysWithValues: assets.map {
+                    ($0.stableID, VisionSignals(
+                        assetID: $0.stableID, aestheticScore: 0.8,
+                        sceneLabels: [SceneLabel("outdoor", confidence: 0.85)]
+                    ))
+                }),
+                clusters: [cluster], referenceDate: csDate(2026, 1, 1),
+                deviceTimeZone: .gmt, configuration: configuration,
+                eventOfAsset: ["before": "event-a", "after": "event-b"]
+            )
+        )
+        #expect(ranked.posts.count == (isOne ? 1 : 2))
+        #expect(Set(ranked.posts.flatMap(\.orderedAssetIDs)) == ["before", "after"])
+    }
+
+    /// Five pictures of a dinner, two of a walk after midnight, three on the beach the next
+    /// afternoon. The night belongs to the evening, so the beach shares no day with it and
+    /// is a post of its own.
+    @Test
+    func theNextAfternoonIsNotPartOfTheEvening() throws {
+        let taken: [(id: String, hour: Double, event: String)] = [
+            ("dinner0", 21, "dinner"), ("dinner1", 21.5, "dinner"), ("dinner2", 22, "dinner"),
+            ("dinner3", 22.5, "dinner"), ("dinner4", 23.4, "dinner"),
+            ("walk0", 24.2, "walk"), ("walk1", 24.4, "walk"),
+            ("beach0", 38, "beach"), ("beach1", 38.3, "beach"), ("beach2", 38.6, "beach"),
+        ]
+        let assets = taken.map {
+            AssetRecord(
+                stableID: $0.id,
+                creationDate: csDate(2025, 5, 20, 0).addingTimeInterval($0.hour * 3_600),
+                coordinate: Coordinate(latitude: 10, longitude: 10)
+            )
+        }
+        let cluster = ClusterCandidate(
+            id: "trip:2025-05-20:2025-05-21", assetIDs: assets.map(\.stableID), lens: .trip,
+            confidence: 0.9, features: ClusterFeatures(span: 64_000), cohesionScore: 0.9
+        )
+        var configuration = TuningConfiguration.default
+        configuration.openingCount = 0
+        configuration.maximumHeroFraction = 0.9
+        let ranked = FeedRanker.rank(
+            try PostMaterializer.prepare(
+                candidates: [csCandidate("trip", cluster: cluster, assets: assets)],
+                tracks: [csTrack()]
+            ),
+            context: RankingContext(
+                assets: assets,
+                signals: Dictionary(uniqueKeysWithValues: assets.map {
+                    ($0.stableID, VisionSignals(
+                        assetID: $0.stableID, aestheticScore: 0.8,
+                        sceneLabels: [SceneLabel("outdoor", confidence: 0.85)]
+                    ))
+                }),
+                clusters: [cluster], referenceDate: csDate(2026, 1, 1),
+                deviceTimeZone: .gmt, configuration: configuration,
+                eventOfAsset: Dictionary(uniqueKeysWithValues: taken.map { ($0.id, $0.event) })
+            )
+        )
+        let posts = ranked.posts.map { Set($0.orderedAssetIDs) }
+        #expect(posts.count == 2)
+        #expect(posts.contains(Set(taken.suffix(3).map(\.id))), "\(posts)")
+        #expect(posts.contains(Set(taken.prefix(7).map(\.id))), "\(posts)")
+    }
+
+    /// Two chapters of one evening, and a morning whose page is built like the first. With
+    /// too little left to keep every distance, the two pages alike stand next to each
+    /// other, and not the evening twice in a row.
+    @Test
+    func twoTellingsOfOneOccasionArePartedBeforeTwoPagesAlike() throws {
+        func post(_ id: String, _ event: String, _ date: Date, pictures: Int)
+            -> (ClusterCandidate, [AssetRecord], PostCandidate) {
+            let assets = (0..<pictures).map {
+                AssetRecord(
+                    stableID: "\(id)-\($0)",
+                    creationDate: date.addingTimeInterval(Double($0) * 600),
+                    pixelWidth: 4_032, pixelHeight: 3_024
+                )
+            }
+            let cluster = ClusterCandidate(
+                id: id, assetIDs: assets.map(\.stableID), lens: .outing,
+                confidence: event == "evening" ? 0.9 : 0.3,
+                features: ClusterFeatures(span: 3_600), cohesionScore: 0.9
+            )
+            var candidate = csCandidate(id, cluster: cluster, assets: assets)
+            candidate.eventIDs = [event]
+            return (cluster, assets, candidate)
+        }
+        let posts = [
+            post("outing:evening:story-ch0", "evening", csDate(2024, 5, 4, 18), pictures: 3),
+            post("outing:evening:story-ch1", "evening", csDate(2024, 5, 5, 15), pictures: 2),
+            post("outing:morning", "morning", csDate(2025, 12, 9, 9), pictures: 3),
+        ]
+        let assets = posts.flatMap(\.1)
+        var configuration = TuningConfiguration.default
+        configuration.openingCount = 0
+        configuration.maximumHeroFraction = 0.9
+        let ranked = FeedRanker.rank(
+            try PostMaterializer.prepare(candidates: posts.map(\.2), tracks: [csTrack()]),
+            context: RankingContext(
+                assets: assets,
+                signals: Dictionary(uniqueKeysWithValues: assets.enumerated().map { at, asset in
+                    // No picture looks like another.
+                    (asset.stableID, VisionSignals(
+                        assetID: asset.stableID,
+                        aestheticScore: asset.stableID.contains("evening") ? 0.9 : 0.3,
+                        sceneLabels: [SceneLabel("outdoor", confidence: 0.85)],
+                        featureVector: assets.indices.map { $0 == at ? 1 : 0 }
+                    ))
+                }),
+                clusters: posts.map(\.0), referenceDate: csDate(2026, 1, 1),
+                deviceTimeZone: .gmt, configuration: configuration,
+                eventOfAsset: Dictionary(uniqueKeysWithValues: posts.flatMap { post in
+                    post.1.map { ($0.stableID, post.2.eventIDs![0]) }
+                })
+            )
+        )
+        let order = ranked.posts.map(\.provenance.clusterID)
+        #expect(order.count == 3)
+        #expect(order.dropFirst().first == "outing:morning", "\(order)")
+    }
 }
 
 private func csDate(_ year: Int, _ month: Int, _ day: Int, _ hour: Int = 12) -> Date {

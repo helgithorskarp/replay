@@ -150,6 +150,96 @@ struct SubSceneChapterTests {
             == ["a": "2024-04-02", "b": "2024-04-03"])
     }
 
+    /// The day of each picture of an evening in Athens and of what came after it. The hours
+    /// are counted from the midnight before; `apart` is how far north it was taken.
+    private func athensDays(
+        _ frames: [(id: String, hour: Double, event: String, apart: Double?)]
+    ) -> [String: String] {
+        let midnight = Date(timeIntervalSince1970: 1_788_296_400)
+        let assets = frames.map { frame in
+            AssetRecord(
+                stableID: frame.id,
+                creationDate: midnight.addingTimeInterval(frame.hour * 3_600),
+                coordinate: frame.apart.map {
+                    Coordinate(latitude: 37.98 + $0, longitude: 23.73)
+                },
+                timeZoneIdentifier: "Europe/Athens"
+            )
+        }
+        let events = Dictionary(grouping: assets) { asset in
+            frames.first { $0.id == asset.stableID }!.event
+        }.map { id, own in
+            CaptureEvent(
+                id: id, assetIDs: own.map(\.stableID),
+                startDate: own.map(\.creationDate).min()!,
+                endDate: own.map(\.creationDate).max()!, localDayKey: ""
+            )
+        }.sorted { $0.id < $1.id }
+        return PostCandidateGenerator.tripDays(
+            assets,
+            context: PostGenerationContext(
+                assets: assets, signals: [:],
+                deviceTimeZone: TimeZone(secondsFromGMT: 3_600)!, events: events
+            )
+        )
+    }
+
+    @Test("An evening abroad that runs past midnight is told with the evening")
+    func anEveningEndsInTheNight() {
+        let first = "2026-09-02", second = "2026-09-03"
+        // Dinner, a walk that begins at midnight, and the next afternoon.
+        let days = athensDays([
+            ("dinner", 23, "dinner", 0), ("toast", 23.6, "dinner", 0),
+            ("cake", 24.2, "dinner", 0), ("lights", 24.7, "walk", 0.005),
+            ("beach", 38, "beach", 0.1), ("swim", 38.5, "beach", 0.1),
+            ("ice", 39, "beach", 0.1),
+        ])
+        #expect(["dinner", "toast", "cake", "lights"].allSatisfy { days[$0] == first })
+        #expect(["beach", "swim", "ice"].allSatisfy { days[$0] == second })
+        // A picture that does not know its place goes with its own occasion only.
+        let unplaced = athensDays([
+            ("dinner", 23.7, "dinner", 0), ("sent", 24.1, "other", nil),
+            ("cake", 24.2, "dinner", nil),
+        ])
+        #expect(unplaced["cake"] == first && unplaced["sent"] == second)
+    }
+
+    /// Pictures before midnight, after it and on the next afternoon. Three make a post, so
+    /// the night stays where it was when an evening or a next day would be left with fewer.
+    @Test("The night leaves no day behind that is too small to be told", arguments: [
+        (before: 1, after: 1, next: 2, moves: false),
+        (before: 1, after: 1, next: 3, moves: false),
+        (before: 2, after: 2, next: 1, moves: false),
+        (before: 1, after: 3, next: 1, moves: false),
+        (before: 2, after: 1, next: 3, moves: true),
+        (before: 1, after: 3, next: 0, moves: true),
+        (before: 3, after: 1, next: 1, moves: true),
+    ])
+    func theNightLeavesNoDayTooSmall(before: Int, after: Int, next: Int, moves: Bool) {
+        func taken(_ id: String, _ count: Int, _ hour: Double, _ step: Double)
+            -> [(id: String, hour: Double, event: String, apart: Double?)] {
+            (0..<count).map { ("\(id)\($0)", hour + Double($0) * step, id, 0) }
+        }
+        let days = athensDays(
+            taken("before", before, 23.8, -0.4) + taken("after", after, 24.2, 0.4)
+                + taken("next", next, 38, 0.4)
+        )
+        let evening = moves ? "2026-09-02" : "2026-09-03"
+        #expect((0..<after).allSatisfy { days["after\($0)"] == evening }, "\(days)")
+        #expect((0..<next).allSatisfy { days["next\($0)"] == "2026-09-03" })
+    }
+
+    @Test("A flight, a long pause and a night without sleep still end at midnight")
+    func whatIsNoEveningEndsAtMidnight() {
+        let second = "2026-09-03"
+        let flight = athensDays([("gate", 23.5, "trip", 0), ("landing", 24.4, "trip", 2)])
+        #expect(flight["landing"] == second)
+        let later = athensDays([("dinner", 22.9, "dinner", 0), ("bar", 24.1, "dinner", 0)])
+        #expect(later["bar"] == second)
+        let shift = athensDays((0..<16).map { ("\($0)", 22 + Double($0) * 0.75, "work", 0) })
+        #expect((0..<16).allSatisfy { (shift["\($0)"] == second) == ($0 > 2) })
+    }
+
     // MARK: - The seam rule
 
     /// A day with three real beats becomes three chapters.

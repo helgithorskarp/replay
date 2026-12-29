@@ -71,6 +71,8 @@ public enum RuleSwitches {
         "caption.datesSayTheirDays", "caption.placeFollowsTheCut",
         "caption.placeNameNeedsMemberMajority", "caption.placeRelation",
         "caption.townByPull", "caption.townNextDoor",
+        // days (1): when a day ends, for a trip's chapters and for the last split.
+        "days.endInTheNight",
         // dedupe (2)
         "dedupe.fileCopies", "dedupe.videoCopies",
         // feed (2): where the feed ends, and the order of a new visit, which moves no
@@ -120,7 +122,7 @@ public enum RuleSwitches {
         "provenance.placeIsWitness",
         // own life (2): which posts and pictures are not the reader's own.
         "rank.ownLifeFrames", "rank.ownLifePosts",
-        // rank (64): `foldFindsRoom` answers one question, "has the target room for
+        // rank (65): `foldFindsRoom` answers one question, "has the target room for
         // these frames?", including the archetype refusal.
         "rank.absorbAcrossOccasions", "rank.absorbStranded",
         "rank.aggregateLensHonesty", "rank.aliveClipsWinSeats",
@@ -145,7 +147,7 @@ public enum RuleSwitches {
         "rank.monthBagHonesty",
         "rank.monthMerge", "rank.monthTellingSurvivesCoherence",
         "rank.nearDuplicateMedia", "rank.occasionAlreadyTold",
-        "rank.occasionClaimSpan", "rank.openerGuard",
+        "rank.occasionBeforeShape", "rank.occasionClaimSpan", "rank.openerGuard",
         "rank.openerGuardClusterSpacing", "rank.openerQualityFirst",
         "rank.openerSpacing", "rank.openerSpacingAfford",
         "rank.openingPrefersPeople",

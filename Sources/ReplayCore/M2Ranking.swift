@@ -5582,7 +5582,8 @@ public enum FeedRanker {
                 vector: context.signals[asset.stableID]?.featureVector ?? [],
                 eventKey: occasionAware
                     ? (context.eventOfAsset[asset.stableID] ?? "")
-                    : ""
+                    : "",
+                place: asset.coordinate
             )
         }
         func frame(_ asset: AssetRecord) -> PostCoherence.Frame {
@@ -6798,8 +6799,8 @@ public enum FeedRanker {
             return true
         }
 
-        /// Whether the post keeps clear of the last screenful's occasion and subject.
-        func spaced(_ index: Int, at position: Int, slotsLeft: Int) -> Bool {
+        /// Whether the post keeps clear of the last screenful's occasions.
+        func occasionSpaced(_ index: Int, at position: Int, slotsLeft: Int) -> Bool {
             let spec = prepared[index].spec
             if occasionSpacing > 0,
                RankingPolicy.formLedgerLenses.contains(spec.provenance.lens) {
@@ -6813,7 +6814,16 @@ public enum FeedRanker {
                     if position - last < want { return false }
                 }
             }
-            if subjectSpacing > 0, let key = subject(spec),
+            return true
+        }
+
+        /// The same for its subject, the shape of its page and its look.
+        func spaced(
+            _ index: Int, at position: Int, slotsLeft: Int, byShape: Bool = true
+        ) -> Bool {
+            guard occasionSpaced(index, at: position, slotsLeft: slotsLeft)
+            else { return false }
+            if subjectSpacing > 0, let key = subject(prepared[index].spec),
                let last = lastSubjectPosition[key] {
                 // A hard gap: relaxing it bunches the repeats at the tail.
                 if position - last < subjectSpacing { return false }
@@ -6824,7 +6834,7 @@ public enum FeedRanker {
             // forms, which arrive in clumps and are the only material for breaking a run.
             // The gap is not rounded up: that spends the multi-frame posts too fast and
             // leaves the tail with only single frames.
-            if formSpacing > 0, let key = formKeys[index],
+            if byShape, formSpacing > 0, let key = formKeys[index],
                let last = lastFormPosition[key] {
                 let want = afford(
                     formSpacing,
@@ -6879,15 +6889,37 @@ public enum FeedRanker {
                 // Deferring to rank order here does better than picking the least repetitive
                 // candidate.
                 unfixable += 1
-                // A fallback that keeps rank order and drops one rule. The occasion and
-                // subject terms go first and the pixel term is kept: a second telling of an
-                // afternoon is better than a second copy of a photograph.
-                if lookBar > 0 {
-                    pick = pending.indices.prefix(horizon).first {
-                        lookSpaced(pending[$0], slotsLeft: slotsLeft)
-                            && placeable(pending[$0])
+                // The first in rank order that looks unlike the posts around it.
+                let apart = pending.indices.prefix(horizon).first {
+                    (lookBar <= 0 || lookSpaced(pending[$0], slotsLeft: slotsLeft))
+                        && placeable(pending[$0])
+                }
+                // Only where that one would tell the occasion of the very post before it once
+                // more does another rule give way first: the shape of the page, because two
+                // pages built alike are no repetition, and then the subject. Everywhere else
+                // the order stays as it was.
+                let repeatsThePostBefore = apart.map { place in
+                    (prepared[pending[place]].spec.provenance.eventIDs ?? []).contains {
+                        lastEventPosition[$0] == position - 1
+                    }
+                } ?? true
+                if repeatsThePostBefore, !RuleSwitches.isDisabled("rank.occasionBeforeShape") {
+                    let rungs: [(Int) -> Bool] = [
+                        { spaced($0, at: position, slotsLeft: slotsLeft, byShape: false) },
+                        {
+                            occasionSpaced($0, at: position, slotsLeft: slotsLeft)
+                                && lookSpaced($0, slotsLeft: slotsLeft)
+                        },
+                    ]
+                    for holds in rungs where pick == nil {
+                        pick = pending.indices.prefix(horizon).first {
+                            holds(pending[$0]) && placeable(pending[$0])
+                        }
                     }
                 }
+                // Where only the occasion told before is left, a second telling of an
+                // afternoon is better than a second copy of a photograph.
+                pick = pick ?? apart
                 if pick == nil {
                     pick = pending.indices.prefix(horizon).first {
                         placeable(pending[$0])

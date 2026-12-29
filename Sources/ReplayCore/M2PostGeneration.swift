@@ -4823,6 +4823,12 @@ public enum PostCandidateGenerator {
     /// would open their chapter, so it reads the clock of the frame nearest to it in
     /// time that has one. A day only passed-on pictures tell is a chapter of its own
     /// and stays one.
+    ///
+    /// And a day ends when people go to bed: what follows an evening past midnight, an hour
+    /// apart at most, belongs to that evening. It has to be one occasion or one spot
+    /// (`PostCoherence.isOneEvening`), and a night that goes on until the morning, on a
+    /// flight or at work, is cut at midnight as before. So is one that would leave a next
+    /// day too small to be told, or be too small itself.
     static func tripDays(
         _ pool: [AssetRecord], context: PostGenerationContext
     ) -> [String: String] {
@@ -4841,6 +4847,8 @@ public enum PostCandidateGenerator {
             $0.timeZoneIdentifier.flatMap(TimeZone.init(identifier:)) != nil
         }
         var days: [String: String] = [:]
+        /// The clock of a neighbour, where the picture has none.
+        var zones: [String: TimeZone] = [:]
         for asset in pool { days[asset.stableID] = day(asset, context.deviceTimeZone) }
         let told = Set(clocks.compactMap { days[$0.stableID] })
         for asset in pool where told.contains(days[asset.stableID] ?? "") {
@@ -4852,9 +4860,57 @@ public enum PostCandidateGenerator {
                 return left == right ? $0.stableID < $1.stableID : left < right
             }
             guard let nearest else { continue }
-            days[asset.stableID] = day(
-                asset, ReplayMath.timeZone(for: nearest, fallback: context.deviceTimeZone)
+            zones[asset.stableID] = ReplayMath.timeZone(
+                for: nearest, fallback: context.deviceTimeZone
             )
+            days[asset.stableID] = day(asset, zones[asset.stableID] ?? context.deviceTimeZone)
+        }
+        guard !RuleSwitches.isDisabled("days.endInTheNight") else { return days }
+        let ordered = pool.sorted {
+            $0.creationDate == $1.creationDate
+                ? $0.stableID < $1.stableID : $0.creationDate < $1.creationDate
+        }
+        func isMorning(_ asset: AssetRecord) -> Bool {
+            let zone = zones[asset.stableID]
+                ?? ReplayMath.timeZone(for: asset, fallback: context.deviceTimeZone)
+            return ReplayMath.localComponents(
+                asset.creationDate, timeZone: zone, components: [.hour]
+            ).hour ?? 0 >= 5
+        }
+        func goesOn(_ from: AssetRecord, _ to: AssetRecord) -> Bool {
+            if PostCoherence.isOneEvening(
+                from.creationDate, from.coordinate, to.creationDate, to.coordinate
+            ) { return true }
+            return to.creationDate.timeIntervalSince(from.creationDate) <= PostCoherence.nightPause
+                && [from, to].contains { $0.coordinate == nil }
+                && !context.eventIndex.holders.positions(holding: [from.stableID])
+                    .filter(context.eventIndex.holders.positions(holding: [to.stableID]).contains)
+                    .isEmpty
+        }
+        for next in Set(days.values).sorted() {
+            let own = ordered.filter { days[$0.stableID] == next }
+            guard let first = own.first?.creationDate else { continue }
+            /// The end of the evening before, and what goes on from it.
+            var evening = ordered.filter {
+                days[$0.stableID] ?? "" < next && $0.creationDate <= first
+                    && first.timeIntervalSince($0.creationDate) <= PostCoherence.nightPause
+            }
+            guard let day = evening.last.flatMap({ days[$0.stableID] }) else { continue }
+            var night: [AssetRecord] = []
+            for asset in own where evening.reversed().contains(where: { goesOn($0, asset) }) {
+                evening.append(asset)
+                night.append(asset)
+            }
+            /// A day that made a post still has to make one, and so does the evening:
+            /// otherwise the pictures left over are told nowhere.
+            func isTold(_ count: Int) -> Bool { count >= smallestStory }
+            let rest = own.count - night.count
+            let whole = night.count + days.values.count { $0 == day }
+            guard !isTold(own.count) || isTold(whole) && (rest == 0 || isTold(rest))
+            else { continue }
+            if !night.contains(where: isMorning) {
+                for asset in night { days[asset.stableID] = day }
+            }
         }
         return days
     }

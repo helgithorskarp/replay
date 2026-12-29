@@ -31,16 +31,20 @@ public enum PostCoherence {
         /// The capture event this frame is in, as the segmenter decided. Empty means
         /// the caller has no event map and the clock clauses use the calendar.
         public var eventKey: String
+        /// Where it was taken, asked only of two pictures on either side of midnight.
+        var place: Coordinate?
 
         public init(
             dayKey: String,
             date: Date,
             vector: [Double],
-            eventKey: String = ""
+            eventKey: String = "",
+            place: Coordinate? = nil
         ) {
             self.init(
                 dayKey: dayKey, date: date, look: .short(vector), eventKey: eventKey
             )
+            self.place = place
         }
 
         init(dayKey: String, date: Date, look: Look, eventKey: String) {
@@ -49,6 +53,40 @@ public enum PostCoherence {
             self.look = look
             self.eventKey = eventKey
         }
+    }
+
+    /// A day ends when people go to bed, not at midnight: what lies this close together, on
+    /// one spot, is one evening whatever date it has.
+    static let nightPause: TimeInterval = 3_600
+    static let nightKilometers = 3.0
+
+    /// Whether the clock and the ground let these two be one evening. Where only one of
+    /// them knows its place, the other may have been sent by somebody who was elsewhere.
+    static func isOneEvening(
+        _ date: Date, _ place: Coordinate?, _ other: Date, _ otherPlace: Coordinate?
+    ) -> Bool {
+        guard abs(date.timeIntervalSince(other)) <= nightPause else { return false }
+        guard let place, let otherPlace else { return place == nil && otherPlace == nil }
+        return ReplayMath.haversineKilometers(place, otherPlace) <= nightKilometers
+    }
+
+    /// The day each frame is told with: what goes on from an evening past midnight has that
+    /// evening's date, so that the next afternoon shares no day with it.
+    static func eveningDays(_ frames: [Frame]) -> [String] {
+        var days = frames.map(\.dayKey)
+        guard !RuleSwitches.isDisabled("days.endInTheNight") else { return days }
+        let ordered = frames.indices.sorted {
+            frames[$0].date == frames[$1].date ? $0 < $1 : frames[$0].date < frames[$1].date
+        }
+        for (at, late) in ordered.enumerated() where !days[late].isEmpty {
+            let evening = ordered[..<at].last {
+                !days[$0].isEmpty && days[$0] < days[late] && isOneEvening(
+                    frames[$0].date, frames[$0].place, frames[late].date, frames[late].place
+                )
+            }
+            if let evening { days[late] = days[evening] }
+        }
+        return days
     }
 
     /// Connected components of ATTACH, largest first.
@@ -87,12 +125,16 @@ public enum PostCoherence {
                 // The clock clause. When both frames carry an event key it replaces the
                 // calendar: the segmenter also saw the place jump and the visual break, and a
                 // shared date must not weld an afternoon to an unrelated evening. An evening
-                // crossing midnight is already one event. Otherwise the calendar applies.
+                // crossing midnight can be two events, and stays one all the same. Without
+                // the keys the calendar applies.
                 let occasionsKnown = !lhs.eventKey.isEmpty
                     && !rhs.eventKey.isEmpty
                     && !RuleSwitches.isDisabled("rank.coherenceClockIsTheOccasion")
                 if occasionsKnown {
-                    if lhs.eventKey == rhs.eventKey {
+                    if lhs.eventKey == rhs.eventKey
+                        || lhs.dayKey != rhs.dayKey
+                        && isOneEvening(lhs.date, lhs.place, rhs.date, rhs.place)
+                        && !RuleSwitches.isDisabled("days.endInTheNight") {
                         union(a, b)
                         continue
                     }
@@ -207,11 +249,10 @@ public enum PostCoherence {
         minimumPart: Int
     ) -> [[Int]] {
         guard components.count > 1, minimumPart >= 1 else { return [] }
+        let evenings = eveningDays(frames)
         func days(_ component: [Int]) -> Set<String> {
             Set(component.compactMap {
-                frames.indices.contains($0) && !frames[$0].dayKey.isEmpty
-                    ? frames[$0].dayKey
-                    : nil
+                evenings.indices.contains($0) && !evenings[$0].isEmpty ? evenings[$0] : nil
             })
         }
         let dominantDays = days(components[0])
