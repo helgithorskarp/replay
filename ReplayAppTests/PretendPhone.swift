@@ -248,6 +248,10 @@ final class PretendPhone {
     /// The feed as the pager last had it.
     private var lastIDs: [String] = []
 
+    /// Somebody who starts over has turned no page of the new feed yet, though its first
+    /// posts can be the ones they had before.
+    func forgetThePlace() { turnedTo = nil }
+
     func forgetPagesTakenAway() { pagesTakenAway = [] }
 
     func takeOrderOfTheVisit() -> [PostSpec]? {

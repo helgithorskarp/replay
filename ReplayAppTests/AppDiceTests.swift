@@ -581,6 +581,7 @@ final class DiceLife {
     }
 
     private func forgetTheReader() {
+        phone.forgetThePlace()
         loved = []
         hiddenStories = []
         neverShown = []
