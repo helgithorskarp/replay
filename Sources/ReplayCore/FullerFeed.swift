@@ -857,6 +857,42 @@ extension FeedRanker {
             return Array(post.dropFirst(own.count))
         }
 
+        /// For a picture that stayed alone, the best one of its minute that looks alike and
+        /// shows other people, or somebody in another place. It may have lost to this one at
+        /// the wall for takes, which only saw that they are alike.
+        mutating func anotherMoment(
+            of own: String, shown: Set<String>, hidden: Set<String>
+        ) -> String? {
+            guard let asset = desk.assetsByID[own], !desk.isClip(own) else { return nil }
+            let then = asset.creationDate, gap = PostCandidateGenerator.sittingChainGap
+            var near = taken[taken.partitioningIndex { $0.date >= then - gap }...]
+                .prefix { $0.date <= then + gap }.map(\.id).filter { id in
+                    guard !shown.contains(id),
+                          context.offered.contains(id) || context.takes.contains(id),
+                          let other = desk.assetsByID[id] else { return false }
+                    let look = distance(id, own)
+                    return look > SameShot.samePrint && look < SameShot.retakeDistance
+                        && SameShot.showsOthersOrAMove(asset, other, in: context.sameShot)
+                }
+            guard !near.isEmpty else { return nil }
+            let shot = context.sameShot.withLostTakes
+            near.removeAll {
+                SameShot.linesUp($0, own, in: shot) || !SameShot.isAsSharp($0, as: own, in: shot)
+            }
+            _ = hear(near)
+            let best = near.filter { id in
+                context.prints.contains(id) == context.prints.contains(own)
+                    && (!isFromElsewhere(id) || isFromElsewhere(own)) && isWelcome(id)
+                    && desk.assetsByID[id].map { isFit($0, beside: [own]) } == true
+                    && (desk.signals[id]?.expression?.shut ?? 0) == 0
+                    && !isLikeOne(of: hidden, id) && !isARepeat(id, beside: [own])
+            }.min(by: isBetter)
+            // Another post may have it, or as good as.
+            return best.flatMap { best in
+                shown.contains { $0 != own && SameShot.isSame(best, $0, in: shot) } ? nil : best
+            }
+        }
+
         /// Two pictures of one minute that somebody would keep both of.
         private func isAnotherTake(_ id: String, of other: String) -> Bool {
             let look = distance(id, other)
@@ -1806,6 +1842,33 @@ extension FeedRanker {
         shown.subtract(
             Set(leaving.flatMap { prepared[$0].spec.orderedAssetIDs }).subtracting(hidden)
         )
+        /// When everything has its pictures and its place, whoever is still alone gets the other
+        /// moment of their minute. A post of a finished feed stays as its reader knows it.
+        func addAnotherMoment() {
+            guard isComplete, !RuleSwitches.isDisabled("full.anotherMoment") else { return }
+            func moment(for spec: PostSpec) -> String? {
+                guard spec.orderedAssetIDs.count == 1, spec.archetype != .thenAndNow,
+                      !choices.loved.contains(where: { $0.post.tellsTheSameStory(as: spec) }),
+                      !choices.mostlyRepeatsAHiddenStory(spec.orderedAssetIDs)
+                else { return nil }
+                defer { context = left.context }
+                return left.anotherMoment(of: spec.orderedAssetIDs[0], shown: shown, hidden: hidden)
+            }
+            for old in context.feedState.queue where !context.feedIsFinished {
+                let at = outcome.rejoined.firstIndex { $0.id == old.id }
+                let spec = at.map { outcome.rejoined[$0] } ?? old
+                guard let more = moment(for: spec), let asset = assetsByID[more] else { continue }
+                show([more])
+                let post = grown(spec, by: [more]).restated(with: [asset])
+                if let at { outcome.rejoined[at] = post } else { outcome.rejoined.append(post) }
+                outcome.joined += 1
+            }
+            for index in selected {
+                guard let more = moment(for: prepared[index].spec) else { continue }
+                grow(index, by: [more])
+                outcome.joined += 1
+            }
+        }
         let hearts = !isComplete || RuleSwitches.isDisabled("heart.opensWalls")
             ? [] : context.assets.filter {
                 let id = $0.stableID, isChosen = chosen[id] != nil

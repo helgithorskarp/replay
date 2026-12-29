@@ -46,6 +46,10 @@ struct FullerFeedTests {
         var moved = 0.0
         /// How many of its faces are small ones, behind the others.
         var far = 0
+        /// Where exactly its people are, when that matters.
+        var people: [NormalizedRect]?
+        /// It lost to another take of its moment at the duplicate wall.
+        var lost = false
     }
 
     private let start = Date(timeIntervalSince1970: 1_700_000_000)
@@ -71,6 +75,7 @@ struct FullerFeedTests {
         var events: [String: String] = [:]
         var loved: [String: String] = [:]
         var plates: [String: GreyPlate] = [:]
+        var lost: [String: GreyPlate] = [:]
         for f in (top + posts).flatMap({ $0 }) + left + banished {
             plates[f.id] = f.plate
             let asset = AssetRecord(
@@ -90,7 +95,7 @@ struct FullerFeedTests {
             vector[63] = f.junk
             signals[f.id] = VisionSignals(
                 assetID: f.id, aestheticScore: f.score,
-                faceRects: (0..<f.faces).map {
+                faceRects: f.people ?? (0..<f.faces).map {
                     let side = $0 >= f.faces - f.far
                         ? 0.06 : f.mood != nil && f.near ? 0.3 : f.near ? 0.15 : 0.06
                     return NormalizedRect(
@@ -114,7 +119,10 @@ struct FullerFeedTests {
             }
             assets.append(asset)
             worth[f.id] = f.worth
-            if f.refused {
+            if f.lost {
+                lost[f.id] = f.plate
+                plates[f.id] = nil
+            } else if f.refused {
                 loved[f.id] = "day-\(f.day)"
             } else {
                 events[f.id] = "day-\(f.day)"
@@ -131,6 +139,10 @@ struct FullerFeedTests {
         state.queue = top.enumerated().map { number, frames in
             Self.post("t\(number)", frames.map(\.id), at: byID[frames[0].id]?.creationDate).spec
         }
+        var sameShot = SameShot.Context(
+            assets: byID, signals: signals, configuration: configuration, plates: plates
+        )
+        sameShot.lostPlates = lost
         if read { state = TellingHistory.record(state.queue[0], in: state, wasSeen: true) }
         let context = RankingContext(
             assets: assets, signals: signals, clusters: [], feedState: state,
@@ -144,10 +156,9 @@ struct FullerFeedTests {
                 )
             },
             faceAreaBar: 0.003, eventOfAsset: events, worthByID: worth,
-            sameShot: SameShot.Context(
-                assets: byID, signals: signals, configuration: configuration, plates: plates
-            ),
+            sameShot: sameShot,
             offered: Set(events.keys).subtracting(arrived), arrived: arrived, hidden: hidden,
+            takes: Set(lost.keys),
             loved: loved,
             telling: { event, ids in
                 pageless.isSuperset(of: ids)
@@ -499,6 +510,93 @@ struct FullerFeedTests {
         #expect(pair(faces: 2, seconds: 35) == ["two"])
         // Nobody walks in that fast. A face more or fewer is the detector then.
         #expect(pair(faces: 5, seconds: 2) == ["two"])
+    }
+
+    /// Faces of one size, each at its place across the picture and up it.
+    private func faces(_ places: (Double, Double)..., side: Double = 0.1) -> [NormalizedRect] {
+        places.map { NormalizedRect(x: $0.0, y: $0.1, width: side, height: side * 0.75) }
+    }
+
+    /// The feed of somebody who has the first picture alone and the other one left.
+    private func moment(
+        _ first: [NormalizedRect], _ second: [NormalizedRect], seconds: Double = 8,
+        off distance: Double = 0.4, plates: (GreyPlate, GreyPlate)? = nil,
+        lost: Bool = false, finished: Bool = false, up: Bool = false
+    ) -> [String] {
+        let one = Frame(
+            id: "one", day: 0, axis: 0, plate: plates?.0 ?? Scene(1).plate(people: 2), people: first
+        )
+        let two = Frame(
+            id: "two", day: 0, minute: seconds / 60, axis: 0, turned: off(distance),
+            plate: plates?.1 ?? Scene(1).plate(people: 3), people: second, lost: lost
+        )
+        return feed(up ? others : [[one]] + others, under: up ? [[one]] : [], leaving: [two],
+                    finished: finished)[0]
+    }
+
+    /// Two friends in turn with the same third one, and the two look nearly alike.
+    @Test func otherPeopleAreAnotherMoment() {
+        let pair = faces((0.3, 0.6), (0.55, 0.6))
+        // The third stands where he stood, and not one but two others are beside him.
+        let others = faces((0.05, 0.55), (0.2, 0.75), (0.55, 0.6))
+        #expect(moment(pair, others) == ["one", "two"])
+        #expect(moment(others, pair) == ["one", "two"])
+        // Everybody is where they were and one face more was found: within seconds that is
+        // the reader of faces, and later somebody came.
+        let more = faces((0.3, 0.6), (0.55, 0.6), (0.8, 0.6))
+        #expect(moment(pair, more) == ["one"])
+        #expect(moment(more, pair) == ["one"])
+        #expect(moment(pair, more, seconds: 40) == ["one", "two"])
+        // One press of the shutter, the same picture again, and no face in one of them.
+        #expect(moment(pair, others, seconds: 1) == ["one"])
+        #expect(moment(pair, others, off: 0.25) == ["one"])
+        #expect(moment(pair, [], seconds: 40) == ["one"])
+    }
+
+    /// Three stand there, and in the second picture one of them does something else.
+    @Test func whoeverMovedMakesAnotherMoment() {
+        let still = faces((0.2, 0.5), (0.4, 0.6), (0.6, 0.5))
+        #expect(moment(still, faces((0.2, 0.5), (0.4, 0.6), (0.68, 0.5))) == ["one", "two"])
+        #expect(moment(still, faces((0.2, 0.5), (0.4, 0.6), (0.63, 0.5))) == ["one"])
+        // The camera was held aside, or a step closer.
+        #expect(moment(still, faces((0.3, 0.42), (0.5, 0.52), (0.7, 0.42))) == ["one"])
+        #expect(moment(
+            still, faces((0.05, 0.4), (0.35, 0.55), (0.65, 0.4), side: 0.15)
+        ) == ["one"])
+        // Of five in a row the reader of faces missed another one each time.
+        #expect(moment(
+            faces((0.1, 0.5), (0.25, 0.5), (0.4, 0.5), (0.55, 0.5)),
+            faces((0.1, 0.5), (0.4, 0.5), (0.55, 0.5), (0.7, 0.5))
+        ) == ["one"])
+        // A face alone says nothing, and neither do heads in a crowd.
+        #expect(moment(faces((0.2, 0.5)), faces((0.5, 0.5))) == ["one"])
+        #expect(moment(
+            faces((0.2, 0.5), (0.4, 0.6), (0.6, 0.5), side: 0.04),
+            faces((0.2, 0.5), (0.4, 0.6), (0.64, 0.5), side: 0.04)
+        ) == ["one"])
+    }
+
+    /// The second has to be as good a picture as the first, and another one.
+    @Test func aBlurredOrEqualPictureIsNoOtherMoment() {
+        let still = faces((0.2, 0.5), (0.4, 0.6), (0.6, 0.5))
+        let moved = faces((0.2, 0.5), (0.4, 0.6), (0.68, 0.5))
+        let here = Scene(1).plate(people: 2), again = Scene(1).plate(people: 3)
+        #expect(moment(still, moved, plates: (here, again)) == ["one", "two"])
+        #expect(moment(still, moved, plates: (here, again.outOfFocus())) == ["one"])
+        #expect(moment(still, moved, plates: (here, here)) == ["one"])
+        #expect(moment(still, moved, plates: (here, Scene(1).plate(side: 0.96, people: 2))) == ["one"])
+    }
+
+    /// The wall for takes saw two alike and kept one. That one stands alone, and the other
+    /// shows something else.
+    @Test func whatLostToAnotherTakeMayBeAnotherMoment() {
+        let still = faces((0.2, 0.5), (0.4, 0.6), (0.6, 0.5))
+        let moved = faces((0.2, 0.5), (0.4, 0.6), (0.68, 0.5))
+        #expect(moment(still, moved, lost: true) == ["one", "two"])
+        #expect(moment(still, still, lost: true) == ["one"])
+        // A post that was up gets it when everything has been looked at, and not after that.
+        #expect(moment(still, moved, lost: true, up: true) == ["one", "two"])
+        #expect(moment(still, moved, lost: true, finished: true, up: true) == ["one"])
     }
 
     /// Two pictures have each other. What moves is still news to them.

@@ -1038,14 +1038,16 @@ public enum ReplayPipeline {
             .union(unavailableAssetIDs)
             .union(workingFeedState.hiddenAssetIDs)
         let otherTakes = Set(dedupe.siblingsByKeptID.values.joined()).subtracting(barred)
-        let sameShot = SameShot.Context(
+        let lostPlates = input.plates.filter { otherTakes.contains($0.key) }
+        var sameShot = SameShot.Context(
             assets: includedAssetsByID,
             signals: input.signals,
             configuration: input.configuration,
             plates: input.plates.filter {
                 visionAvailableIDs.contains($0.key) || heldForShownIDs.contains($0.key)
             }
-        ).admitting(input.plates.filter { otherTakes.contains($0.key) })
+        ).admitting(lostPlates)
+        sameShot.lostPlates = lostPlates
         // Places are built over the whole eligible library, not over `eventAssets`:
         // "how many days of my life happened here" must count days whose only frames
         // were bursts or screenshots.

@@ -99,6 +99,8 @@ public enum SameShot {
         /// like this. What was made before it has always taken them for one, and a feed with
         /// many clips would come out in another order.
         var filmsOfOneSecondAreMany = false
+        /// Plates of what only lost to another take. The last pass asks for company there too.
+        var lostPlates: [String: GreyPlate] = [:]
 
         /// `plates` should hold survivors of the junk walls only. Two captures
         /// of one app's screen line up as well as two takes of a sunset.
@@ -115,6 +117,14 @@ public enum SameShot {
             files = self.plates.keys.sorted().compactMap { assets[$0] }
             fromCamera = Set(
                 files.filter(\.provenance.attestsCapture).map(\.stableID)
+            )
+        }
+
+        /// The same with the plates of the takes that lost.
+        var withLostTakes: Context {
+            Context(
+                assets: assets, signals: signals, configuration: configuration,
+                plates: plates.merging(lostPlates) { own, _ in own }
             )
         }
 
@@ -275,6 +285,13 @@ public enum SameShot {
         let one = first.crispness, two = second.crispness
         return min(one, two) <= softness * max(one, two)
             && first.outline.likeness(to: second.outline) >= sameOutline
+    }
+
+    /// As much detail as the other has, or nearly.
+    static func isAsSharp(_ a: String, as b: String, in context: Context) -> Bool {
+        guard let first = context.plates[a]?.pixels(),
+              let second = context.plates[b]?.pixels() else { return false }
+        return first.crispness >= softness * second.crispness
     }
 
     private static func hasSamePrint(
@@ -461,6 +478,63 @@ public enum SameShot {
         }
         return stay(left, right) && stay(right, left)
     }
+
+    /// Whether other people stand in the second picture, or somebody has moved, however alike
+    /// the two look. A camera held a little aside or closer moves everybody by as much. So
+    /// one picture is laid on the other by every face in turn, and it counts who is left over.
+    static func showsOthersOrAMove(
+        _ left: AssetRecord, _ right: AssetRecord, in context: Context
+    ) -> Bool {
+        typealias Face = (x: Double, y: Double, width: Double)
+        func people(_ asset: AssetRecord) -> [Face] {
+            let faces = context.signals[asset.stableID]?.faceRects ?? []
+            let tall = Double(asset.pixelHeight) / Double(max(1, asset.pixelWidth))
+            let bar = max(
+                leastFace, (faces.map { $0.width * $0.height }.max() ?? 0) * mainFace * mainFace
+            )
+            return faces.filter { $0.width * $0.height >= bar }.map {
+                ($0.x + $0.width / 2, ($0.y + $0.height / 2) * tall, $0.width)
+            }
+        }
+        let both = [people(left), people(right)].sorted { $0.count < $1.count }
+        let few = both[0], many = both[1]
+        let gap = abs(left.creationDate.timeIntervalSince(right.creationDate))
+        guard gap > onePress, !few.isEmpty else { return false }
+        let isNew = isNewCast(few.count, many.count)
+            && isNewCast(context.signals[left.stableID], context.signals[right.stableID])
+        if isNew, gap > context.configuration.sameMomentWindow { return true }
+        guard isNew || few.count == many.count && few.count >= 2 else { return false }
+
+        func middle(_ people: [Face]) -> Double { people.map(\.width).sorted()[people.count / 2] }
+        var fewest = Int.max, step = Double.infinity
+        for closer in [1, middle(many) / middle(few)] {
+            for own in few {
+                for its in many {
+                    /// How far apart these two are then, in widths of the larger face.
+                    func apart(_ one: Face, _ two: Face) -> Double {
+                        hypot(
+                            two.x - its.x - (one.x - own.x) * closer,
+                            two.y - its.y - (one.y - own.y) * closer
+                        ) / max(one.width * closer, two.width)
+                    }
+                    let mine = few.filter { one in many.allSatisfy { apart(one, $0) > 0.5 } }
+                    let theirs = many.filter { two in few.allSatisfy { apart($0, two) > 0.5 } }
+                    let alone = isNew ? mine.count : max(mine.count, theirs.count)
+                    let far = mine.count == 1 && theirs.count == 1
+                        ? apart(mine[0], theirs[0]) : .infinity
+                    if (alone, far) < (fewest, step) { (fewest, step) = (alone, far) }
+                }
+            }
+        }
+        // Within seconds a face more is mostly one that was not found before, and so are two
+        // that seem to have changed places. Whoever moved is still close by.
+        return isNew ? fewest > 0 : fewest == 1 && step <= farthestStep
+    }
+
+    /// The least of a picture a face fills whose place is sure, and how far somebody moves
+    /// between two takes, in widths of that face. Shoulder to shoulder two are further apart.
+    private static let leastFace = 0.0025
+    private static let farthestStep = 1.25
 
     static func mainFaces(_ signal: VisionSignals?) -> Int {
         let edges = (signal?.faceRects ?? []).map { ($0.width * $0.height).squareRoot() }
