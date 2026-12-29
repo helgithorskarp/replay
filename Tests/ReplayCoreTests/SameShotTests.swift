@@ -34,6 +34,21 @@ struct SameShotTests {
         #expect(SameShot.isSame("sent", "sent twice", in: roll.context))
     }
 
+    @Test("Two films saved in one second are two, and only the last pass says so")
+    func twoFilmsOfOneSecond() {
+        var roll = Roll()
+        roll.add("first film", at: 0, print: 1, video: true)
+        roll.add("first film, cut shorter", at: 0, print: 1, off: 0.61, video: true)
+        roll.add("second film", at: 0, print: 1, off: 0.78, video: true)
+        roll.add("photo", at: 0, print: 1, off: 0.78)
+        var context = roll.context
+        #expect(SameShot.isSame("first film", "second film", in: context))
+        context.filmsOfOneSecondAreMany = true
+        #expect(!SameShot.isSame("first film", "second film", in: context))
+        #expect(SameShot.isSame("first film", "first film, cut shorter", in: context))
+        #expect(SameShot.isSame("first film", "photo", in: context))
+    }
+
     @Test("Once more, please: within a minute a looser print is still a retake")
     func withinAMinute() {
         var roll = Roll()
@@ -56,6 +71,74 @@ struct SameShotTests {
         #expect(SameShot.isSame("two friends", "a stranger behind them", in: roll.context))
         #expect(!SameShot.isSame("two friends", "a third friend", in: roll.context))
         #expect(!SameShot.isSame("two friends", "a crowd behind them", in: roll.context))
+    }
+
+    /// Pressed twice within seconds, the phone held a little differently the second time.
+    @Test("Everybody stands where they stood a moment ago: one picture, taken twice")
+    func everybodyWhereTheyStood() {
+        var roll = Roll()
+        roll.add("group", at: 0, print: 1, faces: 4)
+        roll.add("again", at: 3, print: 1, off: 0.62, faces: 4)
+        roll.add("a nod", at: 4, print: 1, off: 0.62, faces: 4)
+        roll.step("a nod", face: 3, by: 0.4)
+        roll.add("a step aside", at: 5, print: 1, off: 0.62, faces: 4)
+        roll.step("a step aside", face: 3, by: 0.75)
+        roll.add("from the other side", at: 6, print: 1, off: 0.72, faces: 4)
+        roll.add("film", at: 7, print: 1, off: 0.62, faces: 4, video: true)
+        roll.add("later", at: 33, print: 1, off: 0.62, faces: 4)
+        for (other, isOne) in [
+            ("again", true), ("a nod", true), ("a step aside", false),
+            ("from the other side", false), ("film", false), ("later", false),
+        ] {
+            #expect(SameShot.isSame("group", other, in: roll.context) == isOne, "\(other)")
+            #expect(SameShot.isSame(other, "group", in: roll.context) == isOne, "\(other)")
+        }
+        // Every selfie has its face in the same place.
+        roll.add("one", at: 100, print: 2, faces: 1)
+        roll.add("one again", at: 103, print: 2, off: 0.62, faces: 1)
+        #expect(!SameShot.isSame("one", "one again", in: roll.context))
+    }
+
+    /// The two friends have not moved, and the picture is of six people now. The clock is
+    /// that of a second press.
+    @Test("Whoever steps in behind two friends makes another picture, however small they are")
+    func aCrowdBehindThem() {
+        for people in [4, 6] {
+            for (gap, off) in [(4.0, 0.62), (11, 0.46), (16, 0.52), (29, 0.69)] {
+                var roll = Roll()
+                roll.add("two friends", at: 0, print: 1, faces: 2)
+                roll.add("crowd", at: gap, print: 1, off: off, faces: people, far: people - 2)
+                #expect(!SameShot.isSame("two friends", "crowd", in: roll.context))
+                #expect(!SameShot.isSame("crowd", "two friends", in: roll.context))
+                let page = SameShot.Telling(frames: ["two friends", "crowd"])
+                #expect(SameShot.leaving([page], in: roll.context) == [[]])
+            }
+        }
+        // One more far behind them is somebody walking past.
+        var roll = Roll()
+        roll.add("two friends", at: 0, print: 1, faces: 2)
+        roll.add("a stranger", at: 4, print: 1, off: 0.62, faces: 3, far: 1)
+        #expect(SameShot.isSame("two friends", "a stranger", in: roll.context))
+    }
+
+    @Test("Somebody who marked both takes of a group keeps both")
+    func bothTakesMarked() {
+        for (first, second) in [(true, true), (true, false), (false, true), (false, false)] {
+            var roll = Roll()
+            roll.add("one", at: 0, print: 1, faces: 4, star: first)
+            roll.add("two", at: 4, print: 1, off: 0.62, faces: 4, star: second)
+            let together = SameShot.leaving([.init(frames: ["one", "two"])], in: roll.context)
+            let apart = SameShot.leaving(
+                [.init(frames: ["one"]), .init(frames: ["two"])], in: roll.context
+            )
+            if first, second {
+                #expect(together == [[]])
+                #expect(apart == [[], []])
+            } else {
+                #expect(together == [[second ? "one" : "two"]])
+                #expect(apart.flatMap { $0 } == [second ? "one" : "two"])
+            }
+        }
     }
 
     @Test("A view and the panorama of it are not both on one page")
@@ -576,6 +659,56 @@ struct SameShotTests {
         }
         #expect(try hearts(loved: true) == ["copy", "earlier"])
         #expect(try hearts(loved: false) == [])
+    }
+
+    /// What a friend sent the next day gave its place to its original, and that was one shot
+    /// with a picture of the evening before. Then the last pass found the sent ones again.
+    @Test("What was taken out as a repeat does not come back at the end")
+    func theRepeatStaysOut() throws {
+        func shown(sweeping: Bool = true, _ sent: [String]) throws -> [[String]] {
+            var roll = Roll()
+            let evening = 40_000_000.0
+            for (at, name) in ["two", "five"].enumerated() {
+                let then = evening + 1_200 * Double(at), plate = Scene(20 + at).plate()
+                roll.add(name, at: then, print: 500 + at, off: 0.5, faces: 2 + 3 * at,
+                         camera: true, plate: Scene(30 + at).plate(), shape: (3_024, 4_032))
+                roll.add("next \(name)", at: then + 3, print: 500 + at, faces: 2 + 3 * at,
+                         camera: true, plate: plate, shape: (3_024, 4_032))
+                roll.add("sent \(name)", at: then + 86_400, print: 500 + at, off: -0.15,
+                         faces: 2 + 3 * at, camera: false, plate: plate, shape: (3_024, 4_032))
+                roll.add("sister of \(name)", at: then + 86_460, print: 500 + at, off: -0.45,
+                         faces: 2 + 3 * at, camera: false, plate: Scene(40 + at).plate(),
+                         shape: (3_024, 4_032))
+            }
+            var tellings = [("evening", ["two", "five"]), ("next day", ["sent two", "sent five"])]
+            for post in 0..<12 {
+                let ids = (0..<2).map { "full\(post)-\($0)" }
+                for (at, id) in ids.enumerated() {
+                    roll.add(id, at: 90_000 * Double(post) + 4_000 * Double(at),
+                             print: 11 + 2 * post + at, faces: 1, camera: true,
+                             shape: (3_024, 4_032))
+                }
+                tellings.append((ids[0], ids))
+            }
+            let left = roll.assets.map(\.stableID).filter {
+                !$0.hasPrefix("next") && (!$0.hasPrefix("s") || sent.contains($0))
+            }
+            return try roll.rank(
+                sweeping ? tellings : tellings.filter { $0.0 != "next day" },
+                worth: Dictionary(uniqueKeysWithValues: left.map { ($0, 0.7) }),
+                lastPass: Dictionary(uniqueKeysWithValues: left.map {
+                    ($0, $0.hasPrefix("s") ? "next day" : $0.hasPrefix("full")
+                        ? String($0.dropLast(2)) : "evening")
+                })
+            ).posts.map(\.orderedAssetIDs).filter { !$0[0].hasPrefix("full") }
+        }
+        let sent = ["sent two", "sent five"], sisters = ["sister of two", "sister of five"]
+        // By themselves they are good enough for the last pass.
+        #expect(try shown(sweeping: false, sisters).flatMap { $0 }.contains(sisters[0]))
+        for left in [sent, sent + sisters] {
+            let posts = try shown(left)
+            #expect(posts.map { $0.sorted() } == [["five", "two"]])
+        }
     }
 
     /// At the duplicate wall the original gave way to the take a second later. What
@@ -1386,6 +1519,14 @@ struct Roll {
         )
     }
 
+    /// One of its people moves, in widths of their own face.
+    mutating func step(_ id: String, face: Int, by widths: Double) {
+        let old = signals[id]!.faceRects[face]
+        signals[id]!.faceRects[face] = NormalizedRect(
+            x: old.x + widths * old.width, y: old.y, width: old.width, height: old.height
+        )
+    }
+
     mutating func replacePlate(of id: String, with plate: GreyPlate) {
         plates[id] = plate
     }
@@ -1421,7 +1562,8 @@ struct Roll {
     func rank(
         _ tellings: [(id: String, frames: [String])],
         feedState: FeedState = FeedState(), plates: Bool = true,
-        takes: Set<String> = [], worth: [String: Double] = [:], head: JunkProbe? = nil
+        takes: Set<String> = [], worth: [String: Double] = [:], head: JunkProbe? = nil,
+        lastPass events: [String: String]? = nil
     ) throws -> RankingResult {
         let prepared = try PostMaterializer.prepare(
             candidates: tellings.map { candidate($0.id, $0.frames) },
@@ -1432,15 +1574,26 @@ struct Roll {
         configuration.maximumFeedPosts = 40
         configuration.maximumHeroFraction = 0.9
         configuration.worthinessProbe = head
+        if events != nil { configuration.junkProbe = self.head(saying: 0.02) }
+        @Sendable func tell(_ event: String, _ ids: [String]) -> PreparedPost? {
+            try? PostMaterializer.prepare(
+                candidates: [candidate(event + FeedRanker.toldLast + ids[0], ids)],
+                tracks: [Self.track]
+            ).first
+        }
         return FeedRanker.rank(prepared, context: RankingContext(
             assets: assets, signals: signals,
             clusters: tellings.map { cluster(Self.home($0.id), $0.frames) },
             feedState: feedState,
             referenceDate: Self.start.addingTimeInterval(60_000_000),
             configuration: configuration,
+            faceAreaBar: events == nil ? 0 : 0.003,
+            eventOfAsset: events ?? [:],
             worthByID: worth,
             sameShot: context(plates: plates),
-            takes: takes
+            offered: Set((events ?? [:]).keys),
+            takes: takes,
+            telling: events == nil ? nil : tell
         ))
     }
 

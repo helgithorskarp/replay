@@ -32,6 +32,9 @@ public enum SameShot {
     /// may be for it. Ten of eleven pairs that near were one shot by eye.
     static let onePress: TimeInterval = 1.5
     static let onePressDistance = 0.85
+    /// The same of two films saved in one second. One saved twice, once cut shorter, is
+    /// known by another of its moments each time, and lies up to this far from itself.
+    static let savedTwiceDistance = 0.70
     /// No screen and no other photograph is this much longer than it is wide.
     static let panorama = 2.3
     /// Once more, please: within a minute, with nobody new in it, and how far
@@ -91,6 +94,11 @@ public enum SameShot {
         var inherited: Set<String> = []
         /// What the reader does not want to see. It is nobody's original.
         var hidden: Set<String> = []
+        /// Nobody starts two films in one second: clips that say so were saved together, and
+        /// are two unless they look alike (`savedTwiceDistance`). Only the last pass asks it
+        /// like this. What was made before it has always taken them for one, and a feed with
+        /// many clips would come out in another order.
+        var filmsOfOneSecondAreMany = false
 
         /// `plates` should hold survivors of the junk walls only. Two captures
         /// of one app's screen line up as well as two takes of a sunset.
@@ -176,7 +184,9 @@ public enum SameShot {
            distance <= context.configuration.sameMomentPageDistance { return true }
         // Ten pictures a friend sent are saved in one second and dated by it.
         // That second is a press of a shutter only if a camera wrote it.
-        if gap <= onePress, let distance, distance <= onePressDistance,
+        let films = left.mediaType == .video && right.mediaType == .video
+        let bar = films && context.filmsOfOneSecondAreMany ? savedTwiceDistance : onePressDistance
+        if gap <= onePress, let distance, distance <= bar,
            !left.provenance.headerProvenAbsent, !right.provenance.headerProvenAbsent,
            !RuleSwitches.isDisabled("shot.sitting") { return true }
         let faces = (one?.faceCount ?? 0, two?.faceCount ?? 0)
@@ -189,6 +199,10 @@ public enum SameShot {
                 : context.configuration.sameMomentDistance
             if distance <= bar { return true }
         }
+        if gap <= sceneWindow, let distance, distance < standingDistance,
+           left.mediaType != .video, right.mediaType != .video,
+           !RuleSwitches.isDisabled("shot.allWhereTheyStood"),
+           allStandWhereTheyStood(left, right, in: context) { return true }
         guard let first = context.plates[a], let second = context.plates[b]
         else { return false }
         let match = PlateDesk.shared.match(first, second)
@@ -418,6 +432,34 @@ public enum SameShot {
         let all = (a?.faceCount ?? 0, b?.faceCount ?? 0)
         return isNewCast(all.0, all.1)
             && (abs(all.0 - all.1) != 1 || mainFaces(a) != mainFaces(b))
+    }
+
+    /// Two people or more, and each of them is where they were in the other picture: a face
+    /// lies within half its width of one over there, and the other way round. One person
+    /// alone proves nothing, for every selfie has its face in the same place. Whoever stepped
+    /// in behind them makes another picture of it, and two that somebody marked stay two.
+    static func allStandWhereTheyStood(
+        _ left: AssetRecord, _ right: AssetRecord, in context: Context
+    ) -> Bool {
+        guard !isNewCast(context.signals[left.stableID], context.signals[right.stableID]),
+              !context.isLoved(left.stableID) || !context.isLoved(right.stableID)
+        else { return false }
+        func stay(_ here: AssetRecord, _ there: AssetRecord) -> Bool {
+            let faces = context.signals[here.stableID]?.faceRects ?? []
+            let others = context.signals[there.stableID]?.faceRects ?? []
+            let tall = Double(here.pixelHeight) / Double(max(1, here.pixelWidth))
+            let bar = (faces.map { $0.width * $0.height }.max() ?? 0) * mainFace * mainFace
+            let people = faces.filter { $0.width * $0.height >= bar }
+            return people.count >= 2 && people.allSatisfy { face in
+                others.contains {
+                    hypot(
+                        $0.x + $0.width / 2 - face.x - face.width / 2,
+                        ($0.y + $0.height / 2 - face.y - face.height / 2) * tall
+                    ) <= face.width / 2
+                }
+            }
+        }
+        return stay(left, right) && stay(right, left)
     }
 
     static func mainFaces(_ signal: VisionSignals?) -> Int {

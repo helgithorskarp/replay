@@ -9,6 +9,8 @@ import Foundation
 extension FeedRanker {
     struct RepeatSweep {
         var frames = 0
+        /// What went because the feed shows it already.
+        var taken: Set<String> = []
         /// Prepared indices of posts that showed nothing of their own.
         var withdrawn: [Int] = []
         /// Copies whose place their own source took.
@@ -69,6 +71,7 @@ extension FeedRanker {
         for (position, index) in selected.enumerated() {
             let gone = leaving[queue.count + position]
             guard !gone.isEmpty else { continue }
+            outcome.taken.formUnion(gone)
             let kept = prepared[index].spec.orderedAssetIDs.filter { !gone.contains($0) }
             guard !kept.isEmpty else {
                 outcome.withdrawn.append(index)

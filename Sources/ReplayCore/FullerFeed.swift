@@ -94,12 +94,15 @@ extension FeedRanker {
         /// frame of it, and that one is dark, far away and full of other people's heads,
         /// or the moment somebody turns round.
         private(set) var isWorthWatching: Set<String> = []
+        /// What the last look took out, because the feed shows it already.
+        let repeats: Set<String>
 
         init(
             context: RankingContext, assetsByID: [String: AssetRecord],
             assetSubjectKeys: [String: String], alike: Double, posts: [[String]],
-            everythingIsKnown: Bool
+            everythingIsKnown: Bool, repeats: Set<String>
         ) {
+            self.repeats = repeats
             let desk = EditorDesk(context: context, assetsByID: assetsByID)
             self.desk = desk
             self.context = context
@@ -384,6 +387,22 @@ extension FeedRanker {
             return look <= (time <= sitting / 6 ? 1 : time <= oneThing ? 0.85 : 0.72)
         }
 
+        /// The last look took this out, or another take of it. Whoever marked it wants to see it.
+        /// A child at the table looks alike a year later, so what is no more than alike has to be
+        /// of these days. The animal of the house looks alike on every one, and its seats ask for
+        /// themselves. A copy of `own`, the picture that is looking for company, forbids nothing.
+        func isARepeat(_ id: String, beside own: [String] = []) -> Bool {
+            !isLoved(id) && !isCompanion(id) && repeats.contains { gone in
+                guard SameShot.isSame(id, gone, in: context.sameShot)
+                    || abs(date(id).timeIntervalSince(date(gone))) <= Self.sentAgain
+                    && isSecondLook(id, at: gone) else { return false }
+                return !own.contains { SameShot.isSame($0, gone, in: context.sameShot) }
+            }
+        }
+
+        /// How much later a friend sends the pictures of an evening.
+        private static let sentAgain: TimeInterval = 3 * 86_400
+
         /// The feed has this already, or its scene, whenever that was.
         func isKnown(_ id: String, among shown: Set<String>) -> Bool {
             shown.contains {
@@ -459,7 +478,7 @@ extension FeedRanker {
                     && !isFromElsewhere(id) && isWelcome(id)
                     && desk.assetsByID[id].map(isFit) == true
                     && (desk.signals[id]?.expression?.shut ?? 0) == 0
-                    && !hidden.contains { isSecondLook(id, at: $0) }
+                    && !hidden.contains { isSecondLook(id, at: $0) } && !isARepeat(id, beside: own)
             }
             minute.sort(by: isBetter)
             let elsewhere = shown.subtracting(own)
@@ -494,8 +513,15 @@ extension FeedRanker {
             // unless somebody in it has moved.
             return !SameShot.linesUp(id, other, in: context.sameShot)
                 && (gap > SameShot.sceneWindow || isAnotherFace(id, other)
-                    || hasMoved(id, other)
-                    || !SameShot.differInFocus(id, other, in: context.sameShot))
+                    || !allStandWhereTheyStood(id, other) && (hasMoved(id, other)
+                        || !SameShot.differInFocus(id, other, in: context.sameShot)))
+        }
+
+        private func allStandWhereTheyStood(_ id: String, _ other: String) -> Bool {
+            guard !RuleSwitches.isDisabled("shot.allWhereTheyStood"), !desk.isClip(id),
+                  !desk.isClip(other), let one = desk.assetsByID[id],
+                  let two = desk.assetsByID[other] else { return false }
+            return SameShot.allStandWhereTheyStood(one, two, in: context.sameShot)
         }
 
         /// Within seconds somebody the picture is of has moved: a face in the one and none in
@@ -557,7 +583,8 @@ extension FeedRanker {
         }
     }
 
-    /// `gone` are pictures that gave their seat to a better one of their own occasion.
+    /// `gone` are pictures that gave their seat to a better one of their own occasion, and
+    /// `repeats` those that the last look took out. No other take of these comes in either.
     static func tellMore(
         selected: inout [Int],
         prepared: inout [PreparedPost],
@@ -568,10 +595,13 @@ extension FeedRanker {
         assetSubjectKeys: [String: String],
         looseBar: Double?,
         gone: Set<String>,
+        repeats: Set<String> = [],
         pageLaw: PageLaw,
         context: RankingContext
     ) -> FullerFeed {
         var outcome = FullerFeed()
+        var context = context
+        context.sameShot.filmsOfOneSecondAreMany = true
         // Not before everything has been looked at does an occasion get a post that
         // nobody told: the pictures still missing may be the ones that tell it. And a
         // first feed opens when there is enough to choose from, which these are not.
@@ -589,7 +619,7 @@ extension FeedRanker {
             alike: max(
                 looseBar ?? context.configuration.coherenceAttachDistance, leastAlike
             ),
-            posts: posts, everythingIsKnown: isComplete
+            posts: posts, everythingIsKnown: isComplete, repeats: repeats
         )
         let desk = left.desk
 
@@ -626,7 +656,7 @@ extension FeedRanker {
                   let event = context.eventOfAsset[id] else { continue }
             let isWelcome = left.isWelcome(id)
             guard isWelcome || told[event] == nil && !desk.isClip(id), left.isFit(asset),
-                  !hidden.contains(where: { left.isSecondLook(id, at: $0) })
+                  !hidden.contains(where: { left.isSecondLook(id, at: $0) }), !left.isARepeat(id)
             else { continue }
             switch (isWelcome, left.isCompanion(id)) {
             case (true, true): pets[event, default: []].append(id)

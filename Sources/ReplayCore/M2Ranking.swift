@@ -1878,7 +1878,8 @@ public enum FeedRanker {
             selected: &selected, prepared: &prepared, descriptors: &descriptors,
             candidateAssetSets: &candidateAssetSets, candidateRecipes: &candidateRecipes,
             assetsByID: withHearts, assetSubjectKeys: assetSubjectKeys,
-            looseBar: attachBar, gone: best.gone, pageLaw: pageLaw, context: context
+            looseBar: attachBar, gone: best.gone, repeats: repeats.taken, pageLaw: pageLaw,
+            context: context
         )
         // They did not compete for a place, so there is no score to report.
         base += fuller.told.map { RankedValue(index: $0, total: 0, components: [:]) }

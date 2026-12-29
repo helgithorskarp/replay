@@ -40,6 +40,8 @@ struct FullerFeedTests {
         var plate: GreyPlate?
         /// How far the last of its faces stands from its place, in widths of that face.
         var moved = 0.0
+        /// How many of its faces are small ones, behind the others.
+        var far = 0
     }
 
     private let start = Date(timeIntervalSince1970: 1_700_000_000)
@@ -52,6 +54,7 @@ struct FullerFeedTests {
         _ posts: [[Frame]], under top: [[Frame]] = [], leaving left: [Frame], looked: Double = 1,
         first: Bool = false, pets: Set<String> = [], arrived: Set<String> = [],
         choices: ReaderChoices = ReaderChoices(), gone: Set<String> = [],
+        repeats: Set<String> = [],
         limit: Int? = nil, lens: LensType = .day,
         banished: [Frame] = [], pageless: Set<String> = [], loose: Double? = nil
     ) -> [[String]] {
@@ -81,7 +84,8 @@ struct FullerFeedTests {
             signals[f.id] = VisionSignals(
                 assetID: f.id, aestheticScore: f.score,
                 faceRects: (0..<f.faces).map {
-                    let side = f.mood != nil && f.near ? 0.3 : f.near ? 0.15 : 0.06
+                    let side = $0 >= f.faces - f.far
+                        ? 0.06 : f.mood != nil && f.near ? 0.3 : f.near ? 0.15 : 0.06
                     return NormalizedRect(
                         x: 0.1 + 0.2 * Double($0) + ($0 == f.faces - 1 ? f.moved * side : 0),
                         y: 0.3, width: side, height: side
@@ -150,7 +154,7 @@ struct FullerFeedTests {
             candidateAssetSets: &sets, candidateRecipes: &recipes,
             assetsByID: byID,
             assetSubjectKeys: Dictionary(uniqueKeysWithValues: pets.map { ($0, "dog") }),
-            looseBar: loose ?? alike, gone: gone,
+            looseBar: loose ?? alike, gone: gone, repeats: repeats,
             pageLaw: PageLaw(assetsByID: byID, signals: signals), context: context
         )
         return state.queue.map { old in
@@ -327,6 +331,32 @@ struct FullerFeedTests {
                 table.plate(people: 2), table.plate(people: 3), clip: clip
             ) == ["one", "two"])
         }
+    }
+
+    /// A group, and three seconds later the same group out of focus and a little closer. The
+    /// pixels line up no more, and still it is one picture.
+    @Test func aGroupPressedTwiceIsNoCompany() {
+        func pair(
+            faces: Int, seconds: Double = 3, moved: Double = 0, clip: Bool = false,
+            behind: Int = 0, marked: Bool = false
+        ) -> [String] {
+            let one = Frame(id: "one", day: 0, axis: 0, faces: faces, favourite: marked)
+            let two = Frame(
+                id: "two", day: 0, minute: seconds / 60, axis: 0, turned: off(0.62),
+                faces: faces + behind, clip: clip, favourite: marked, moved: moved, far: behind
+            )
+            return feed([[one]] + others, leaving: [two])[0]
+        }
+        #expect(pair(faces: 5) == ["one"])
+        #expect(pair(faces: 5, moved: 0.4) == ["one"])
+        #expect(pair(faces: 5, moved: 0.75) == ["one", "two"])
+        #expect(pair(faces: 5, seconds: 35) == ["one", "two"])
+        #expect(pair(faces: 5, clip: true) == ["one", "two"])
+        #expect(pair(faces: 1) == ["one", "two"])
+        // Others stepped in behind them, or somebody marked both.
+        #expect(pair(faces: 2, behind: 2) == ["one", "two"])
+        #expect(pair(faces: 2) == ["one"])
+        #expect(pair(faces: 5, marked: true) == ["one", "two"])
     }
 
     /// Pressed twice, and the focus missed once. Whether the sharp one came first or the
@@ -774,6 +804,47 @@ struct FullerFeedTests {
 
     @Test func whatGaveItsSeatToABetterOneStaysOut() {
         #expect(feed([told], leaving: [Frame(id: "b", day: 0, minute: 30, axis: 8)], gone: ["b"]) == [["a", "c"]])
+    }
+
+    /// Another take of what the last look took out does not come in: not to a post of its
+    /// day, not as a post by itself, and not as company.
+    @Test func whatWasTakenOutAsARepeatStaysOut() {
+        // Out of another post, and like nothing that the feed shows. A friend sent it the next day.
+        var taken = Frame(id: "r", day: 1, axis: 60)
+        let again = Frame(id: "s", day: 0, minute: 30, axis: 60, turned: off(0.5), worth: 0.7)
+        #expect(feed([told], leaving: [taken, again], repeats: [])[0] == ["a", "s", "c"])
+        #expect(feed([told], leaving: [taken, again], repeats: ["r"])[0] == ["a", "c"])
+
+        taken.day = 101
+        let alone = Frame(id: "s", day: 100, axis: 60, turned: off(0.5), worth: 0.7, faces: 2)
+        #expect(feed(pairs, leaving: [taken, alone], gone: ["r"]).contains(["s"]))
+        #expect(!feed(pairs, leaving: [taken, alone], repeats: ["r"]).contains(["s"]))
+
+        let own = [Frame(id: "x", day: 100, axis: 56, faces: 2)]
+        let other = Frame(id: "s", day: 100, minute: 1, axis: 60, turned: off(0.5), faces: 2)
+        #expect(feed([own], leaving: [taken, other], gone: ["r"])[0] == ["x", "s"])
+        #expect(feed([own], leaving: [taken, other], repeats: ["r"])[0] == ["x"])
+
+        // The same child at the same table a year later is another day.
+        let later = Frame(id: "r", day: 465, axis: 60)
+        #expect(feed(pairs, leaving: [later, alone], repeats: ["r"]).contains(["s"]))
+        // A copy of the lone picture itself went. The next take is its company all the same.
+        let copy = Frame(id: "r", day: 101, axis: 56, faces: 2, header: false)
+        let next = Frame(id: "s", day: 100, minute: 1, axis: 56, turned: off(0.57), faces: 2)
+        #expect(feed([own], leaving: [copy, next], gone: ["r"])[0] == ["x", "s"])
+        #expect(feed([own], leaving: [copy, next], repeats: ["r"])[0] == ["x", "s"])
+
+        // Whoever marked it wants to see it.
+        func marked(_ frame: Frame) -> Frame {
+            var frame = frame
+            frame.favourite = true
+            return frame
+        }
+        taken.day = 1
+        #expect(feed([told], leaving: [taken, marked(again)], repeats: ["r"])[0] == ["a", "s", "c"])
+        taken.day = 101
+        #expect(feed(pairs, leaving: [taken, marked(alone)], repeats: ["r"]).contains(["s"]))
+        #expect(feed([own], leaving: [taken, marked(other)], repeats: ["r"])[0] == ["x", "s"])
     }
 
     /// What a season left over is about no occasion.
