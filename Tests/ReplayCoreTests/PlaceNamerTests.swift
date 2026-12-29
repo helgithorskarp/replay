@@ -702,6 +702,24 @@ struct PlaceNamerTests {
         #expect(try name(Self.waterPark, [inside, town, town]) == PlaceNamer.Name())
     }
 
+    /// A week around the corner from a park was no week at the park, and the drive home at
+    /// night belongs to the day there.
+    @Test func aParkIsNotTheNameOfAnotherDay() throws {
+        let inside = Frame(latitude: 52.9920, longitude: -1.8930)
+        func venue(day: Int, hour: Double, at latitude: Double = 52.9750) throws -> String? {
+            let other = Frame(latitude: latitude, longitude: -1.8930, day: day, hour: hour)
+            return try name(Self.waterPark, [inside, inside, other], home: livingAt(50.0, -12.0)).venue
+        }
+        #expect(try venue(day: 0, hour: 2) == "Alton Towers")
+        #expect(try venue(day: 0, hour: 11.5) == "Alton Towers")
+        #expect(try venue(day: 0, hour: 21) == nil)
+        #expect(try venue(day: 3, hour: 2) == nil)
+        #expect(try venue(day: 3, hour: 2, at: 52.9921) == "Alton Towers")
+        // Six hundred metres from the middle it may be the hotel at the gate.
+        #expect(try venue(day: 0, hour: 2, at: 52.9966) == "Alton Towers")
+        #expect(try venue(day: 3, hour: 2, at: 52.9966) == nil)
+    }
+
     // MARK: - parks a state has named
 
     /// A town in the open sea, `kilometres` north of it a spot.

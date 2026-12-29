@@ -344,6 +344,26 @@ public final class PlaceNamer: @unchecked Sendable {
     /// where there is no town that could be meant instead.
     private static let parkPaths = 1.0
 
+    /// So long after a picture on a ground it is still the day spent there, the drive home at
+    /// night included.
+    private static let dayOut: TimeInterval = 12 * 3_600
+
+    /// Under the name of a ground a post says that each of its days was spent there. A street
+    /// beside it is no day there, so of a post of several days each has to have a picture from
+    /// the middle of it.
+    private func isGroundOfEachDay(_ standing: [Standing], members: [AssetRecord]) -> Bool {
+        let dates = members.map(\.creationDate)
+        guard let first = dates.min(), let last = dates.max(),
+              last.timeIntervalSince(first) > Self.dayOut else { return true }
+        let there = standing.filter { frame in
+            let ground = frame.venue
+            return ground.holdsTheSpot || ground.kilometres <= ground.kind.coreKilometres ?? .infinity
+        }.map(\.frame.creationDate)
+        return dates.allSatisfy { date in
+            there.contains { abs($0.timeIntervalSince(date)) <= Self.dayOut }
+        }
+    }
+
     /// The cover was on the ground, its car park and its paths included: three
     /// times as far out as it may claim, as for a town. The rest of the day may
     /// have strayed as far as a village names its country roads. A town is still
@@ -355,7 +375,8 @@ public final class PlaceNamer: @unchecked Sendable {
         if RuleSwitches.isDisabled("caption.placeNameNeedsMemberMajority") {
             return true
         }
-        guard let ground = standing.first?.venue else { return false }
+        guard let ground = standing.first?.venue, isGroundOfEachDay(standing, members: members)
+        else { return false }
         return isTrue(of: members, coverAsks: Self.speaksFor) { spot, isCover in
             let kilometres = ReplayGeography.distanceKilometers(
                 from: spot, to: ground.centre
