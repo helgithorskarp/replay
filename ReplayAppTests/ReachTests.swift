@@ -362,7 +362,7 @@ final class ReachTests: XCTestCase {
     /// Its words were read before and its poster can be measured, but one moment of its film
     /// cannot be looked at. That is not nobody there, so nothing is written down.
     @MainActor
-    func testAWideClipWhoseFilmCouldNotBeLookedThroughIsNotMeasured() async throws {
+    func testAWideClipWhoseFilmCouldNotBeLookedThroughIsJudgedByItsStill() async throws {
         struct NotNow: Error {}
         for (isAway, canBeDecoded) in [(true, false), (true, true), (false, false), (false, true)] {
             let (model, left, right, _) = try await wideClip()
@@ -384,10 +384,11 @@ final class ReachTests: XCTestCase {
                 return Task.isCancelled
             }
             let hasStopped = await pass.value
-            XCTAssertNil(model.persisted.signals["clip"]?.framing)
             // Behind the lock screen it stays unasked, and is measured when the app is back.
-            // With the app on screen it is the film's own fault: the pass goes on, and nobody
-            // asks again before the next start.
+            // With the app on screen it is the film's own fault: the pass goes on, and the page
+            // is judged by the still.
+            XCTAssertEqual(model.persisted.signals["clip"]?.framing == nil, isAway)
+            XCTAssertNil(model.persisted.signals["clip"]?.framing?.peopleInFilm)
             XCTAssertEqual(hasStopped, isAway)
             XCTAssertEqual(model.needsFraming("clip"), isAway)
             guard isAway else { continue }

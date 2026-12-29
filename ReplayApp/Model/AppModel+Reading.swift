@@ -718,7 +718,13 @@ extension AppModel {
         // A film's is read off the film, which had to come first.
         let probe = asked.header && isClip ? await pictures.file(id, false) : await said
         var measured = await framing
-        if wasLookedThrough { measured?.peopleInFilm = people } else { measured = nil }
+        measured?.peopleInFilm = people
+        // Behind the lock screen iOS refuses to look, and the clip is asked again. With the app
+        // in front it is the film's own fault, and it is judged by its still, like one whose
+        // film lies in iCloud.
+        if !wasLookedThrough, await vision.isRefusedInBackground(whenReading: false) {
+            measured = nil
+        }
         let smile = await expression
         await StageProfiler.shared.record(
             "app.text-read", duration: start.duration(to: .now), itemCount: 1

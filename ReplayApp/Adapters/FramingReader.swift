@@ -41,18 +41,22 @@ enum FramingReader {
     /// stands for it shows where they were once, and they move. `nil` when one of these
     /// moments could not be looked at: that is not the same as nobody there.
     nonisolated static func people(in film: AVAsset) async -> [ReplayCore.NormalizedRect]? {
-        guard let length = try? await film.load(.duration).seconds, length.isFinite, length > 0
+        // Of the picture and not of the file: the sound may go on after it.
+        guard let track = try? await film.loadTracks(withMediaType: .video).first,
+              let range = try? await track.load(.timeRange),
+              case let length = range.duration.seconds, length.isFinite, length > 0
         else { return nil }
         let generator = AVAssetImageGenerator(asset: film)
         generator.appliesPreferredTrackTransform = true
         // The size a photograph is read at.
         generator.maximumSize = CGSize(width: 1_024, height: 1_024)
         func time(_ sixths: Double) -> CMTime {
-            CMTime(seconds: length * sixths / 6, preferredTimescale: 600)
+            range.start + CMTime(seconds: length * sixths / 6, preferredTimescale: 600)
         }
         // Any frame of the third will do, and most are quicker than one exact one.
-        generator.requestedTimeToleranceBefore = time(1)
-        generator.requestedTimeToleranceAfter = time(1)
+        let sixth = CMTime(seconds: length / 6, preferredTimescale: 600)
+        generator.requestedTimeToleranceBefore = sixth
+        generator.requestedTimeToleranceAfter = sixth
         let isWaitedFor = Task.currentPriority >= .userInitiated
         let look = pretended?.people ?? everybody
         var found: [ReplayCore.NormalizedRect] = []
