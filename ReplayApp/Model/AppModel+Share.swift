@@ -1,4 +1,5 @@
 import Foundation
+import LinkPresentation
 import ReplayCore
 
 /// The one share being prepared.
@@ -84,17 +85,35 @@ extension AppModel {
         }
     }
 
-    /// Prepares the files and opens the system sheet. Starting a share always
-    /// ends the one before it.
     func share(_ post: PostSpec, page: Int, scope: ShareScope) {
-        cancelShare()
         let items = shareItems(
             for: post, page: page, scope: scope, pageSize: ShareSheet.pageSize
         )
-        let share = ActiveShare(postID: post.id, page: page)
         let name = shareName(for: items, of: post), title = shareTitle(for: items, of: post)
+        send(
+            ActiveShare(postID: post.id, page: page),
+            isOne: items.flatMap(\.assetIDs).count == 1,
+            again: { [weak self] in self?.share(post, page: page, scope: scope) }
+        ) { [exporter, photoLibrary] folder, progress in
+            let files = try await exporter.export(
+                items, from: photoLibrary, named: name, into: folder, progress: progress
+            )
+            return (files, await ShareSheet.head(title, for: files[0]))
+        }
+    }
+
+    /// Prepares the files and opens the system sheet. Starting a share always
+    /// ends the one before it.
+    ///
+    /// - Parameter prepare: writes them into a folder of their own.
+    func send(
+        _ share: ActiveShare, isOne: Bool, again: @escaping @MainActor () -> Void,
+        prepare: @escaping @MainActor (URL, @escaping ShareSource.Progress) async throws
+            -> (files: [URL], head: LPLinkMetadata)
+    ) {
+        cancelShare()
         sharing = share
-        shareTask = Task { [weak self, exporter, photoLibrary] in
+        shareTask = Task { [weak self] in
             let revealing = Task {
                 try await Task.sleep(for: .milliseconds(300))
                 self?.updateShare(share.id) { $0.showsProgress = true }
@@ -104,22 +123,19 @@ extension AppModel {
             do {
                 let made = try ShareFolder.make()
                 folder = made
-                let files = try await exporter.export(
-                    items, from: photoLibrary, named: name, into: made
-                ) { value in
+                let ready = try await prepare(made) { value in
                     Task { @MainActor in
                         self?.updateShare(share.id) {
                             $0.progress = max($0.progress, value)
                         }
                     }
                 }
-                let head = await ShareSheet.head(title, for: files[0])
                 // Never while a page is moving: the reader may be leaving.
                 await ShareSheet.untilTheFeedIsFree()
                 guard let self, self.sharing?.id == share.id,
                       !Task.isCancelled else { throw CancellationError() }
                 self.sharing = nil
-                ShareSheet.present(files, head: head) { ShareFolder.remove(made) }
+                ShareSheet.present(ready.files, head: ready.head) { ShareFolder.remove(made) }
             } catch {
                 if let folder { ShareFolder.remove(folder) }
                 await ShareSheet.untilTheFeedIsFree()
@@ -127,10 +143,7 @@ extension AppModel {
                 // ends a share is a failure, and is said out loud.
                 guard let self, self.sharing?.id == share.id else { return }
                 self.sharing = nil
-                ShareSheet.explain(
-                    ShareError(ending: error),
-                    isOne: items.flatMap(\.assetIDs).count == 1
-                ) { self.share(post, page: page, scope: scope) }
+                ShareSheet.explain(ShareError(ending: error), isOne: isOne, tryAgain: again)
             }
         }
     }

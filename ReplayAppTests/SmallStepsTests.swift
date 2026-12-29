@@ -1,4 +1,5 @@
 #if DEBUG
+import AVFoundation
 import ReplayCore
 import SwiftUI
 import UIKit
@@ -298,6 +299,71 @@ final class SmallStepsTests: XCTestCase {
         XCTAssertFalse(knows(), "it has only just begun to stand there")
         let isLearnt = try await until(3) { knows() }
         XCTAssertTrue(isLearnt)
+    }
+
+    // MARK: Loved and the earth
+
+    func testADeletedPhotographLeavesAnOpenLovedAtOnce() async throws {
+        let posts = story(4)
+        let model = model(posts)
+        model.toggleLike(posts[0])
+        model.toggleLike(posts[1])
+        let window = try open(model)
+        model.lovedShelf = model.lovedPosts
+        XCTAssertEqual(model.lovedShelf?.map(\.id), ["p1", "p0"])
+        let isOpen = try await until { self.pagers(in: window).count == 2 }
+        XCTAssertTrue(isOpen)
+
+        // A heart taken away in here stays until they leave.
+        model.toggleLike(posts[0])
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertEqual(model.lovedShelf?.map(\.id), ["p1", "p0"])
+        model.persisted.assets.removeAll { $0.stableID.hasPrefix("p1-") }
+        model.rebuildAssetIndex()
+        model.publishPersistedState()
+        let isGone = try await until { model.lovedShelf?.map(\.id) == ["p0"] }
+        XCTAssertTrue(isGone)
+    }
+
+    func testSharingTheEarthEndsWhenThePageIsLeft() {
+        let model = model(story(3))
+        model.shareTheEarth()
+        XCTAssertTrue(model.needsScreen)
+        XCTAssertNotNil(model.shareTask)
+        model.cancelShare(unlessShowing: "p2")
+        XCTAssertNil(model.shareTask)
+        XCTAssertNil(model.sharing)
+    }
+
+    /// Nothing can be written where the files of a share go.
+    func testSharingTheEarthOnAFullPhoneSaysSo() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "Share")
+        try? FileManager.default.removeItem(at: folder)
+        try Data().write(to: folder)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let model = model(story(3))
+        model.shareTheEarth()
+        let root = try XCTUnwrap(keyWindow?.rootViewController)
+        let isSaid = try await until(30) { root.presentedViewController is UIAlertController }
+        XCTAssertTrue(isSaid)
+        XCTAssertNil(model.sharing)
+        guard root.presentedViewController != nil else { return }
+        await withCheckedContinuation { done in root.dismiss(animated: false) { done.resume() } }
+    }
+
+    /// The post leaves the screen a moment after Loved has closed over it.
+    func testTheClipOfTheFeedPlaysOnWhenLovedIsClosedFromAPost() async throws {
+        let model = model(story(5))
+        for post in story(5) { model.toggleLike(post) }
+        await model.playback.putClipForTesting(AVPlayer(), id: "p0-0")
+        model.lovedShelf = model.lovedPosts
+        model.cameBackToTheWall()
+        XCTAssertNil(model.playback.activeVideoAssetID, "the wall shows no clip")
+
+        model.lovedShelf = nil
+        await model.playback.putClipForTesting(AVPlayer(), id: "p1-0")
+        model.cameBackToTheWall()
+        XCTAssertEqual(model.playback.activeVideoAssetID, "p1-0")
     }
 
     // MARK: The stage

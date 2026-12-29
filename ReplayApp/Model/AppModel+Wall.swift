@@ -60,4 +60,29 @@ extension AppModel {
         let left = shelf.compactMap { loved[$0.id] }
         if left.map(\.orderedAssetIDs) != shelf.map(\.orderedAssetIDs) { lovedShelf = left }
     }
+
+    /// Whether an open Loved holds a photograph that is no longer in the library.
+    var lovedShelfHasAHole: Bool {
+        _ = persistedStateRevision
+        return lovedShelf?.contains {
+            $0.orderedAssetIDs.contains { assetsByStableID[$0] == nil }
+        } == true
+    }
+
+    /// Nothing can be drawn where a deleted photograph was, so it leaves an open Loved at
+    /// once, wherever the reader is in there. A heart taken away waits until they are out.
+    func letGoOfDeleted() {
+        lovedShelf = lovedShelf?.compactMap { post in
+            post.keepingOnly { assetsByStableID[$0] != nil }
+        }
+    }
+
+    /// Somebody is back on the wall from one of its posts. That post leaves the screen a
+    /// moment later than they do: when Loved was closed meanwhile, the clip that plays by
+    /// now is the feed's.
+    func cameBackToTheWall() {
+        guard lovedShelf != nil else { return }
+        cancelShare()
+        playback.suspendVideoPlayback()
+    }
 }

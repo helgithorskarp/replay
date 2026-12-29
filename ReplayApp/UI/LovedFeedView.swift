@@ -50,6 +50,11 @@ struct LovedFeedView: View {
                 )
             }
         }
+        // Somebody went to Photos, deleted one of these, and came back.
+        .onChange(of: model.lovedShelfHasAHole) { _, hasAHole in
+            guard hasAHole else { return }
+            withAnimation(ReplayStyle.reducedMotion) { model.letGoOfDeleted() }
+        }
         // One container, or every element in it is a modal of its own and
         // VoiceOver is left with the last: a close button and nothing to close.
         .accessibilityElement(children: .contain)
@@ -154,7 +159,6 @@ private struct LovedWall: View {
             }
         }
         .background { Color.black.ignoresSafeArea() }
-        // Somebody went to Photos, deleted one of these, and came back.
         .onChange(of: model.lovedPosts.map(\.orderedAssetIDs)) {
             if opened == nil { tidy() }
         }
@@ -167,8 +171,7 @@ private struct LovedWall: View {
     }
 
     private func comeBack() {
-        model.cancelShare()
-        model.playback.suspendVideoPlayback()
+        model.cameBackToTheWall()
         tidy()
     }
 

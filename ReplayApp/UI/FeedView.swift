@@ -289,7 +289,7 @@ struct FeedView: View {
             // Once, when it becomes true, and never over the first glance.
             guard model.storageIsFull, !model.isWaiting,
                   await look.rest(for: .seconds(2)) else { return }
-            look.messages.say(.almostFull)
+            look.messages.sayAlmostFull()
         }
         .onChange(of: look.messages.answered) { _, message in
             guard let message else { return }

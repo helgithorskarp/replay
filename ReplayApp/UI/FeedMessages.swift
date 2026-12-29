@@ -80,6 +80,12 @@ final class FeedMessages {
         next()
     }
 
+    /// Also aloud: it would be gone before somebody who listens had come to it.
+    func sayAlmostFull() {
+        say(.almostFull)
+        AccessibilityNotification.Announcement(FeedMessage.almostFull.words).post()
+    }
+
     func withdraw(_ message: FeedMessage) {
         waiting.remove(message)
         next()

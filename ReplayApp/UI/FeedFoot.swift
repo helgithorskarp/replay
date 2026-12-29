@@ -66,7 +66,7 @@ struct FeedFoot: View {
     /// One that a full phone cannot keep says so every time.
     private func keptAHeart() {
         if model.storageIsFull {
-            look.messages.say(.almostFull)
+            look.messages.sayAlmostFull()
         } else if model.lovedPosts.count <= 3, !pager.isTurning(), look.messages.sayKept() {
             AccessibilityNotification.Announcement(FeedMessage.kept.words).post()
         }

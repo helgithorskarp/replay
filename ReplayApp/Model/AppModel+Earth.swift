@@ -6,29 +6,27 @@ extension AppModel {
     /// Sends a picture of the last page: the earth with every place of this
     /// feed lit, and the numbers under it. No place is named.
     func shareTheEarth() {
-        cancelShare()
         let posts = readablePosts, records = assetsByStableID, library = library
-        let count = photosLookedAt
-        shareTask = Task {
+        let count = photosLookedAt, told = Self.counted(self.posts.count, "post")
+        send(
+            ActiveShare(postID: "earth", page: 0), isOne: true,
+            again: { [weak self] in self?.shareTheEarth() }
+        ) { folder, _ in
             let survey = await LibrarySurvey.of(posts, in: records)
             let since = await Task.detached(priority: .userInitiated) {
                 LibrarySurvey.noun(for: library, calendar: .current)
             }.value
             let words = EarthPicture.Words(
-                posts: Self.counted(self.posts.count, "post"),
+                posts: told,
                 places: survey.places.count,
                 photographs: "\(count.formatted()) \(since)"
             )
-            guard let picture = await EarthPicture.draw(survey, words: words),
-                  !Task.isCancelled, let folder = try? ShareFolder.make() else { return }
-            let file = await Task.detached(priority: .userInitiated) {
-                try? ExportService.write(picture, at: folder.appending(path: ReplayMark.software))
+            guard let picture = await EarthPicture.draw(survey, words: words)
+            else { throw ShareError.failed }
+            let file = try await Task.detached(priority: .userInitiated) {
+                try ExportService.write(picture, at: folder.appending(path: ReplayMark.software))
             }.value
-            guard let file else { return ShareFolder.remove(folder) }
-            let head = await ShareSheet.head(EarthPicture.title, for: file)
-            await ShareSheet.untilTheFeedIsFree()
-            guard !Task.isCancelled else { return ShareFolder.remove(folder) }
-            ShareSheet.present([file], head: head) { ShareFolder.remove(folder) }
+            return ([file], await ShareSheet.head(EarthPicture.title, for: file))
         }
     }
 }
