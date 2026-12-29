@@ -18,6 +18,7 @@ struct JourneyTests {
         var worth = 0.5
         var clip = false
         var faces = 0
+        var holiday: String?
     }
 
     private static let may = Date(timeIntervalSince1970: 1_714_521_600)
@@ -30,11 +31,13 @@ struct JourneyTests {
         Picture(id: "home\($0)", day: Double($0), spot: home)
     }
 
-    private static func spec(_ ids: [String], at date: Date, place: String?) -> PostSpec {
+    private static func spec(
+        _ ids: [String], at date: Date, place: String?, holiday: String? = nil
+    ) -> PostSpec {
         var inputs = CaptionInputs(
             startDate: date, endDate: date, season: .summer, assetCount: ids.count, placeIsHome: false
         )
-        inputs.placeName = place
+        (inputs.placeName, inputs.holiday) = (place, holiday)
         return PostSpec(
             id: "post \(ids[0])", archetype: ids.count == 1 ? .heroShot : .montage,
             orderedAssetIDs: ids, cropRects: [:], headline: ids[0], subhead: "", trackID: "t", seed: 1,
@@ -96,7 +99,9 @@ struct JourneyTests {
         var state = FeedState()
         for post in loved { state.readerChoices.love(post, at: Self.may) }
         var prepared = (others + posts).map {
-            Self.prepared(Self.spec($0.map(\.id), at: byID[$0[0].id]!.creationDate, place: place))
+            Self.prepared(Self.spec(
+                $0.map(\.id), at: byID[$0[0].id]!.creationDate, place: place, holiday: $0[0].holiday
+            ))
         }
         var selected = Array(prepared.indices)
         let outcome = FeedRanker.gather(
@@ -162,6 +167,40 @@ struct JourneyTests {
         #expect(pictures(try feed(away([40, 41, 45, 46]))) == [["a40"], ["a41"], ["a45"], ["a46"]])
         // No post is longer than a heading of days.
         #expect(try feed(away([40, 42, 44, 46, 48, 50])).map(\.orderedAssetIDs.count) == [4, 1, 1])
+    }
+
+    /// A week in one town is one stay, whatever of it other posts tell. Four days that nobody
+    /// photographed are still any four days, and a week later in another town is another journey.
+    @Test func aWeekInOneTownIsOnePost() throws {
+        func posts(_ between: [Double], at spot: Coordinate = Self.harbour) throws -> Int {
+            try feed(away([40, 45, 46]), library: Self.atHome + between.map {
+                Picture(id: "told\($0)", day: $0, spot: spot)
+            }).count
+        }
+        #expect(try posts([42]) == 1)
+        #expect(try posts([43], at: Self.island) == 1)
+        #expect(try posts([]) == 3)
+        #expect(try posts([41]) == 3)
+        #expect(try posts([42, 43], at: Self.home) == 3)
+        let told = Self.atHome + [Picture(id: "told", day: 42, spot: Self.harbour)]
+        for there in [Self.island, nil] {
+            #expect(try feed(away([40]) + away([45, 46], at: there), library: told).count == 3)
+        }
+    }
+
+    /// A lone picture of a holiday is a day of the journey. Two under its name are a post, and
+    /// only more of that day joins them. The days before and after it are one journey still.
+    @Test func aHolidayOnAJourneyIsADayOfIt() throws {
+        var days = away([40, 41, 42, 43])
+        days[1][0].holiday = "Midsummer"
+        #expect(pictures(try feed(days)) == [["a40", "a41", "a42", "a43"]])
+        days[1].append(Picture(id: "b41", day: 41.1))
+        #expect(pictures(try feed(days)) == [["a40", "a42", "a43"], ["a41", "b41"]])
+        days[0][0].holiday = "Midsummer"
+        #expect(pictures(try feed(days)) == [["a40", "a41", "b41"], ["a42"], ["a43"]])
+        var year = withOthers([41, 120, 200])
+        year[1][0].holiday = "Midsummer"
+        #expect(try feed(year).count == 3)
     }
 
     /// Many cameras do not say where. The days beside it do.

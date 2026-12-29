@@ -23,6 +23,7 @@ extension FeedRanker {
         var day: Int
         /// Where its heading says that it was taken.
         var place: String?
+        var holiday: String?
     }
 
     /// Returns the posts whose picture went into another, and the posts that were in the feed
@@ -122,12 +123,12 @@ extension FeedRanker {
             for group in lookalikes(among: free, context: context) { join(group, byTheClock: true) }
         }
         // Clips too. What came by message says when it came, and not when that was.
-        func small() -> [(post: Lone, ids: [String])] {
+        func small(withHolidays: Bool = false) -> [(post: Lone, ids: [String])] {
             selected.enumerated().compactMap { at, index in
                 let spec = prepared[index].spec, ids = spec.orderedAssetIDs
                 guard queue.count + at >= untouchedPosts, !gone.contains(index), ids.count <= 3,
                       spec.archetype != .thenAndNow, !isJudged(spec),
-                      spec.captionInputs?.holiday == nil,
+                      withHolidays || spec.captionInputs?.holiday == nil,
                       !spec.provenance.clusterID.contains("subject:"),
                       !spec.provenance.clusterID.hasPrefix(gathered),
                       !ids.contains(where: {
@@ -137,7 +138,8 @@ extension FeedRanker {
                       let id = ids.first, let day = day(id) else { return nil }
                 return (Lone(
                     at: queue.count + at, index: index, id: id, day: day,
-                    place: spec.captionInputs.flatMap(TimePlaceCaption.placeName)
+                    place: spec.captionInputs.flatMap(TimePlaceCaption.placeName),
+                    holiday: spec.captionInputs?.holiday
                 ), ids)
             }
         }
@@ -151,7 +153,9 @@ extension FeedRanker {
         }
         if withJourneys, !RuleSwitches.isDisabled("rank.oneJourneyOnePost"),
            let journeys = Journeys(context.placeIdentity, configuration: context.configuration) {
-            join(journeys.groups(small(), assetsByID: assetsByID, context: context, day: day))
+            join(journeys.groups(
+                small(withHolidays: true), assetsByID: assetsByID, context: context, day: day
+            ))
         }
         if withJourneys, !RuleSwitches.isDisabled("rank.oneGroundOnePost") {
             join(grounds(among: small(), assetsByID: assetsByID, context: context, day: day))
@@ -355,7 +359,7 @@ extension FeedRanker {
     private struct Journeys {
         /// So many pictures are a post, and not one more page beside another.
         private static let least = 3, most = 8
-        /// From one of its posts to the next.
+        /// From one of its posts to the next, or to a day that only other posts tell.
         private static let longestPause = 3
         /// Somebody who was there on so many days around that time lived there, if only for a
         /// summer (`homeMinimumDistinctDays`).
@@ -403,11 +407,38 @@ extension FeedRanker {
             return nearest.contains(true) && !nearest.contains(false)
         }
 
+        /// Two or three pictures under the name of a holiday are a post already, and only more of
+        /// that day joins them. A lone one is a day of the journey.
+        private func areTwo(
+            _ one: (post: Lone, ids: [String]), _ other: (post: Lone, ids: [String])
+        ) -> Bool {
+            one.post.holiday != other.post.holiday
+                && [one, other].contains { $0.ids.count > 1 && $0.post.holiday != nil }
+        }
+
+        /// Whether a post goes on where the one before it ended. A week in one town is one stay,
+        /// whatever of it other posts tell. From one town to another it is two journeys, or two
+        /// ends of one that have nothing in common.
+        private func goesOn(_ last: Int, _ next: Int, inOneTown: Bool) -> Bool {
+            let known = (last...max(last, next)).filter { awayOnDay[$0] != nil }
+            guard known.allSatisfy({ awayOnDay[$0] == true }) else { return false }
+            let days = [last] + (inOneTown ? known : []) + [next]
+            return zip(days, days.dropFirst()).allSatisfy { $1 - $0 <= Self.longestPause }
+        }
+
+        private func areInOneTown(_ ids: [String], _ assetsByID: [String: AssetRecord]) -> Bool {
+            let spots = ids.compactMap { assetsByID[$0]?.coordinate }
+            return spots.count == ids.count && spots.allSatisfy {
+                ReplayGeography.distanceKilometers(from: spots[0], to: $0)
+                    < configuration.tripDistanceFromHomeKilometers
+            }
+        }
+
         func groups(
             _ small: [(post: Lone, ids: [String])], assetsByID: [String: AssetRecord],
             context: RankingContext, day: (String) -> Int?
         ) -> [[Lone]] {
-            var groups: [(posts: [Lone], ids: [String], first: Int, last: Int)] = []
+            var groups: [(parts: [(post: Lone, ids: [String])], first: Int, last: Int)] = []
             let away = small.compactMap { post, ids -> (post: Lone, ids: [String], first: Int, last: Int)? in
                 let days = ids.compactMap(day)
                 guard !isTold(ids, context: context), days.count == ids.count,
@@ -418,19 +449,28 @@ extension FeedRanker {
                 return (post, ids, first, last)
             }.sorted { ($0.first, $0.last, $0.post.id) < ($1.first, $1.last, $1.post.id) }
             for one in away {
-                if let group = groups.last, one.first - group.last <= Self.longestPause,
-                   max(one.last, group.last) - group.first < TimePlaceCaption.dayRangeLongest,
-                   group.ids.count + one.ids.count <= Self.most,
-                   !(group.last...max(group.last, one.first)).contains(where: { awayOnDay[$0] == false }),
-                   one.ids.allSatisfy({ isNew($0, beside: group.ids, context: context) }) {
-                    groups[groups.count - 1] = (
-                        group.posts + [one.post], group.ids + one.ids, group.first, max(one.last, group.last)
-                    )
-                } else {
-                    groups.append(([one.post], one.ids, one.first, one.last))
+                let part = (post: one.post, ids: one.ids)
+                // A post that stands for itself does not end the journey it lies in.
+                guard let at = groups.lastIndex(where: { group in
+                    let ids = group.parts.flatMap(\.ids)
+                    return max(one.last, group.last) - group.first < TimePlaceCaption.dayRangeLongest
+                        && ids.count + one.ids.count <= Self.most
+                        && goesOn(
+                            group.last, one.first,
+                            inOneTown: areInOneTown(ids + one.ids, assetsByID)
+                        )
+                        && !group.parts.contains { areTwo($0, part) }
+                        && one.ids.allSatisfy { isNew($0, beside: ids, context: context) }
+                }) else {
+                    groups.append(([part], one.first, one.last))
+                    continue
                 }
+                groups[at].parts.append(part)
+                groups[at].last = max(one.last, groups[at].last)
             }
-            return groups.filter { $0.posts.count > 1 && $0.ids.count >= Self.least }.map(\.posts)
+            return groups
+                .filter { $0.parts.count > 1 && $0.parts.flatMap(\.ids).count >= Self.least }
+                .map { $0.parts.map(\.post) }
         }
     }
 
